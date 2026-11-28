@@ -155,7 +155,7 @@ const AppRoutes = () => {
         {/* Attendance calendar — dedicated full-page grid view */}
         <Route path="/:orgSlug/attendance-calendar" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ProtectedRoute area="reports" allowedRoles={['manager', 'admin', 'admin_viewer']}>
               <AttendanceCalendarPage />
             </ProtectedRoute>
           </TenantWrapper>
@@ -174,14 +174,14 @@ const AppRoutes = () => {
             :staffId present = edit, absent (/staff/new) = create */}
         <Route path="/:orgSlug/staff/new" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin']}>
               <StaffDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
         } />
         <Route path="/:orgSlug/staff/:staffId" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
               <StaffDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
@@ -211,14 +211,14 @@ const AppRoutes = () => {
             (/services/new) = create. */}
         <Route path="/:orgSlug/services/new" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
               <ServiceDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
         } />
         <Route path="/:orgSlug/services/:serviceId" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
               <ServiceDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
