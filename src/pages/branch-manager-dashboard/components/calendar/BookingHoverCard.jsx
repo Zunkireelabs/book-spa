@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import Icon from '../../../../components/AppIcon';
 import AvailabilityNoteLine from '../../../../components/ui/AvailabilityNoteLine';
 import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
+import { useCategoryColors } from './categoryColors';
+import { categoryFill, findCategory } from '../../../../utils/calendarCategoryColors';
 import { paymentStatusLabel } from '../../../../utils/paymentStatusLabel';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
@@ -162,7 +164,9 @@ function Avatars({ names }) {
 
 export function BookingHoverContent({ booking, draggable }) {
   const [use24h] = useUse24h();
-  const colors = getBookingStatusColors(isNoShow(booking) ? 'No Show' : booking.status);
+  const colors = getBookingStatusColors(isNoShow(booking) ? 'No Show' : booking.status); // the pill names the status, so it stays a status colour
+  const { flagOn: byCategory, categories } = useCategoryColors();
+  const catFill = byCategory ? categoryFill(findCategory(categories, booking.serviceCategory)?.color) : null;
   const range = compactRange(booking.startTime, booking.endTime, use24h);
   const names = (booking.therapistName || '').split(/,\s*/).filter(Boolean);
   const shownNames = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
@@ -179,7 +183,10 @@ export function BookingHoverContent({ booking, draggable }) {
         {booking.isNewCustomer && <span className="flex-shrink-0 px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-medium">New</span>}
         <span className="ml-auto flex-shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap" style={{ backgroundColor: colors.fill, color: colors.text }}>{booking.status}</span>
       </div>
-      <div className="font-body text-text-primary">{[range, booking.serviceName].filter(Boolean).join(' · ')}</div>
+      <div className="font-body text-text-primary">
+        {catFill && <span aria-hidden="true" className="inline-block w-2.5 h-2.5 rounded-sm border border-black/20 mr-1.5 align-baseline" style={{ backgroundColor: catFill }} />}
+        {[range, booking.serviceName].filter(Boolean).join(' · ')}
+      </div>
       {(names.length > 0 || booking.roomName) && (
         <div className="flex items-center gap-2 text-text-secondary min-w-0">
           {names.length > 0 && <Avatars names={names} />}

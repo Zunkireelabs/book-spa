@@ -934,6 +934,33 @@ export async function setExtendByDrag({ enabled }) {
   }
 }
 
+// ZNLY-414: per-org "Colour calendar cards by category" (migration 441). Manager/admin only (the database refuses anyone else).
+export async function setCalendarColorByCategory({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_calendar_color_by_category', { p_value: !!enabled });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setCalendarColorByCategory error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-414: every category's name + colour (any status), read once for the calendar cards and legend. Any signed-in role may read it.
+export async function fetchCategoryColors() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) return { data: [], error: null };
+    const { data, error } = await supabase.from('service_categories').select('id, name, color, display_order').eq('org_id', profile.org_id).order('display_order', { ascending: true });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchCategoryColors error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
 /**
  * ZNLY-407: make a booking longer (or back to its own length). `extraMinutes` = minutes on top of the service's length (0 = back to normal, steps of 5).
  * Length only: the price never changes. Refusals come back as { code, message, overridable } with a plain sentence (never SQL text); outside the person's
@@ -7051,12 +7078,12 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
         'visit_id', 'booking_group_id', // booking_group_id: the earlier-balance chip drops the checkout's group siblings (ZNLY-403)
         vis.canViewPrices && 'base_amount, discount_amount, final_amount',
         'special_requests', 'referred_by',
-        'service:services(name, duration_minutes, requires_therapist, is_couple)',
+        'service:services(name, duration_minutes, requires_therapist, is_couple, category)',
         'therapist:therapists(id, name)',
         'room:rooms(id, name)',
         'creator:users!created_by(full_name)',
         'booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name))',
-        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes), therapist:therapists(id, name))',
+        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category), therapist:therapists(id, name))',
         vis.canViewPrices && 'payments(amount, payment_mode)',
         vis.canViewPrices && 'payment_refunds(amount)', // ZNLY-435: the instant card's paid = payments - refunds, exactly as the fetched card
       ].filter(Boolean).join(', ');
@@ -14644,7 +14671,7 @@ export async function fetchCategoriesForManagement() {
     // Get categories with service count - filtered by org
     const { data: categories, error } = await supabase
       .from('service_categories')
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .eq('org_id', profile.org_id)
       .order('display_order', { ascending: true });
 
@@ -14689,7 +14716,7 @@ export async function fetchActiveCategories() {
 
     const { data, error } = await supabase
       .from('service_categories')
-      .select('id, name, offer_enabled, offer_percent')
+      .select('id, name, offer_enabled, offer_percent, color')
       .eq('org_id', profile.org_id)
       .eq('is_active', true)
       .order('display_order', { ascending: true });
@@ -14705,7 +14732,7 @@ export async function fetchActiveCategories() {
 /**
  * Create a new category
  */
-export async function createCategory({ name, description, offerEnabled, offerPercent }) {
+export async function createCategory({ name, description, offerEnabled, offerPercent, color }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -14739,8 +14766,9 @@ export async function createCategory({ name, description, offerEnabled, offerPer
         org_id: profile.org_id,
         offer_enabled: isOfferEnabled,
         offer_percent: isOfferEnabled ? offerPercent : null,
+        color: color || null,
       })
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .single();
 
     if (error) {
@@ -14759,7 +14787,7 @@ export async function createCategory({ name, description, offerEnabled, offerPer
 /**
  * Update an existing category
  */
-export async function updateCategory({ categoryId, name, description, offerEnabled, offerPercent }) {
+export async function updateCategory({ categoryId, name, description, offerEnabled, offerPercent, color }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -14796,12 +14824,14 @@ export async function updateCategory({ categoryId, name, description, offerEnabl
       updateData.offer_percent = isOfferEnabled ? offerPercent : null;
     }
 
+    if (color !== undefined) updateData.color = color || null;
+
     const { data, error } = await supabase
       .from('service_categories')
       .update(updateData)
       .eq('id', categoryId)
       .eq('org_id', profile.org_id)  // Tenant isolation filter
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .single();
 
     if (error) {

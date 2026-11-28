@@ -186,7 +186,7 @@ const CustomSelect = ({
               : valueClassName || 'text-text-primary'
           }`}
         >
-          {displayLabel}
+          {selectedOption?.swatch && <span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20 mr-2 align-[-1px]" style={{ backgroundColor: selectedOption.swatch }} />}{displayLabel}
         </span>
         <Icon
           name="ChevronDown"
@@ -258,7 +258,7 @@ const CustomSelect = ({
                       isOptionDisabled ? '' : isSelected ? 'text-primary font-medium' : 'text-gray-700'
                     } ${isOptionDisabled ? '' : 'hover:bg-gray-50'}`}
                   >
-                    {opt.label}{opt.suffix && <span className="ml-1.5 text-text-tertiary font-normal">{opt.suffix}</span>}
+                    {opt.swatch && <span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20 mr-2 align-[-1px]" style={{ backgroundColor: opt.swatch }} />}{opt.label}{opt.suffix && <span className="ml-1.5 text-text-tertiary font-normal">{opt.suffix}</span>}
                   </button>
                 );
               })
