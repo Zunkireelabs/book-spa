@@ -121,12 +121,17 @@ GRANT EXECUTE ON FUNCTION public._can_open_reports(uuid, text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.set_reports_pin(p_pin text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
-DECLARE v_org uuid := get_user_org_id();
+DECLARE v_org uuid := get_user_org_id(); v_first boolean;
 BEGIN
   IF get_user_role() IS DISTINCT FROM 'admin' OR v_org IS NULL THEN RAISE EXCEPTION 'set_reports_pin: admin only'; END IF;
   IF p_pin IS NULL OR p_pin !~ '^\d{4}$' THEN RAISE EXCEPTION 'PIN must be exactly 4 digits'; END IF;
   INSERT INTO public.org_report_pins (org_id, pin_hash, updated_by) VALUES (v_org, crypt(p_pin, gen_salt('bf')), auth.uid())
-  ON CONFLICT (org_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now(), updated_by = EXCLUDED.updated_by;
+  ON CONFLICT (org_id) DO UPDATE SET pin_hash = EXCLUDED.pin_hash, updated_at = now(), updated_by = EXCLUDED.updated_by
+  RETURNING (xmax = 0) INTO v_first;   -- true only when this INSERT created the row (the FIRST PIN)
+  -- The first PIN also turns "Ask for a PIN" on; changing a PIN never touches the switch (the admin can still turn it off on its own).
+  IF v_first THEN
+    UPDATE public.organizations SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{reports_pin_required}', 'true'::jsonb, true) WHERE id = v_org;
+  END IF;
   DELETE FROM public.report_pin_attempts WHERE user_id IN (SELECT id FROM public.users WHERE org_id = v_org);   -- a new PIN starts clean
 END $$;
 REVOKE ALL ON FUNCTION public.set_reports_pin(text) FROM PUBLIC, anon;

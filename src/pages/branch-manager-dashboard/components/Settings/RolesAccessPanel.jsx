@@ -157,7 +157,11 @@ const RolesAccessPanel = () => {
           : <button type="button" disabled={!canEdit} onClick={() => setPanelOpen(true)} className="mt-3 px-3 py-1.5 rounded-spa bg-primary text-white text-sm disabled:opacity-50">Set PIN</button>)}
       </section>
 
-      <SetPinPanel isOpen={panelOpen} onClose={() => setPanelOpen(false)} onSaved={() => { setPanelOpen(false); loadPin(); notify(pinStatus?.has_pin ? 'Saved. The Reports PIN is changed.' : 'Saved. Now you can turn the PIN on.'); }} />
+      <SetPinPanel isOpen={panelOpen} onClose={() => setPanelOpen(false)} onSaved={async () => { // the first PIN also switched the PIN on (server side); a change leaves the switch alone
+        const first = !pinStatus?.has_pin;
+        setPanelOpen(false); await loadPin(); if (first) await refreshOrg?.();
+        notify(first ? 'PIN set. Reports now ask for it.' : 'PIN changed.');
+      }} />
     </div>
     </>
   );
