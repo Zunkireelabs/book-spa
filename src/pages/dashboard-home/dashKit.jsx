@@ -139,11 +139,15 @@ export const weekdayName = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateStr
 /** Whole-percent change vs last same weekday, or null without a baseline. */
 export const pctChange = (now, prev) => (now == null || prev == null || Number(prev) === 0 ? null : Math.round(((now - prev) / prev) * 100));
 
-export const Tile = ({ label, value, sub, icon, onClick }) => (
-  <button type="button" onClick={onClick} className="text-left bg-white rounded-lg border border-gray-200 p-4 hover:border-primary/40 transition-colors">
+// No onClick = a plain tile (ZNLY-411: a role without Reports still sees the figure, but it links nowhere).
+export const Tile = ({ label, value, sub, icon, onClick }) => {
+  const Root = onClick ? 'button' : 'div';
+  return (
+  <Root {...(onClick ? { type: 'button', onClick } : {})} className={`text-left bg-white rounded-lg border border-gray-200 p-4 ${onClick ? 'hover:border-primary/40 transition-colors' : ''}`}>
     <div className="flex items-center justify-between text-xs text-gray-500"><span>{label}</span><Icon name={icon} size={14} /></div>
     <div className="text-2xl font-semibold text-gray-900 mt-1 break-words">{value}</div>
     <div className="text-xs text-gray-500 mt-0.5 break-words">{sub}</div>
-  </button>
-);
+  </Root>
+  );
+};
 

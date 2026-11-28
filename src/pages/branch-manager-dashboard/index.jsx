@@ -63,6 +63,10 @@ import SettingsLayout from './components/Settings/SettingsLayout';
 import { isSettingsView } from './components/Settings/settingsRegistry';
 import ReportsLayout from './components/Reports/ReportsLayout';
 import { isReportView } from './components/Reports/reportRegistry';
+import ReportsPinGate from './components/Reports/ReportsPinGate';
+import RolesAccessPanel from './components/Settings/RolesAccessPanel';
+import { canOpenView, areaOfView } from 'navigation/viewAccess';
+import { useToast } from './components/Area/listKit';
 import AttendanceCalendarPage from 'pages/attendance-calendar';
 import TransferReportPanel from './components/TransferReportPanel';
 import ReferralsReportPanel from './components/Referrals/ReferralsReportPanel';
@@ -100,7 +104,8 @@ const BranchManagerDashboard = () => {
   const { profile, user } = useAuth();
   // Gates the online-booking-limit panel: the cap only bites when customers DON'T pick a staff member (check_branch_online_capacity()
   // exempts bookings with a therapist_id). orgLoading matters because settings are null until the org loads.
-  const { showStaffSelection, loading: orgLoading, orgId } = useOrg();
+  const { showStaffSelection, loading: orgLoading, orgId, orgSettings } = useOrg();
+  const { notify: notifyAccess, toastNode: accessToast } = useToast();
   const { branchId, branchName, isOverall, loading: branchLoading } = useBranch();
   const { items: persistentNotifs, openItem: openNotificationItem, markAllRead: markAllPersistentRead } = useNotifications();
   const { isOpen: isAssistantOpen, toggleAssistant } = useAIAssistant();
@@ -275,6 +280,16 @@ const BranchManagerDashboard = () => {
     if (viewMode === 'voucher-overview') navigate('?view=vouchers', { replace: true });
   }, [viewMode, navigate]);
 
+  // ZNLY-411: a page the owner took away from this role (or never gave it): back to the dashboard with a plain message.
+  // Nothing of the page renders meanwhile (blockedView), also while the org settings are still loading.
+  const blockedView = !canOpenView(profile?.role, viewMode, orgSettings?.role_access);
+  const accessPending = orgLoading && !!areaOfView(viewMode);
+  useEffect(() => {
+    if (!blockedView || orgLoading) return;
+    notifyAccess("You don't have access to that page.");
+    navigate('?view=dashboard', { replace: true });
+  }, [blockedView, orgLoading, navigate, notifyAccess]);
+
   // Overall is read-only: redirect away from booking-creation / per-branch write views.
   useEffect(() => {
     const writeOnlyViews = ['new-booking', 'check-booking', 'attendance', 'rooms', 'services', 'categories'];
@@ -436,6 +451,7 @@ const BranchManagerDashboard = () => {
       case 'rooms': return <RoomManagementPanel branchId={branchId} />;
       case 'services': return <ServiceManagementPanel />;
       case 'categories': return <CategoryManagementPanel />;
+      case 'roles-access': return <RolesAccessPanel />;
       case 'payment-methods': return <PaymentMethodsPanel />;
       case 'reward-catalog': return <RewardCatalogPanel />;
       case 'booking-settings': return (
@@ -541,11 +557,12 @@ const BranchManagerDashboard = () => {
         aside={<AIAssistantPanel />}
         asideOpen={isAssistantOpen}
       >
+          {accessToast}
           {viewMode === 'dashboard' && renderDashboardView()}
           {viewMode === 'calendar' && renderCalendarView()}
-          {isReportsView && <ReportsLayout view={viewMode} renderReport={renderReportView} />}
-          {isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}
-          {areaForView && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
+          {!blockedView && !accessPending && isReportsView && <ReportsPinGate><ReportsLayout view={viewMode} renderReport={renderReportView} /></ReportsPinGate>}
+          {!blockedView && !accessPending && isSettingsViewActive && <SettingsLayout view={viewMode} renderSetting={renderSettingView} />}
+          {!blockedView && !accessPending && areaForView && <AreaTabs area={areaForView} view={viewMode}>{renderAreaView(viewMode)}</AreaTabs>}
           {viewMode === 'customers' && (branchLoading ? <BranchPending /> : <CustomersPanel branchId={branchId} readOnly={isOverall} />)}
           {CAMPAIGNS_ENABLED && viewMode === 'campaigns' && ['manager','admin'].includes(profile?.role) && <CampaignsPanel />}
       </AppShell>

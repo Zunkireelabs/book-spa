@@ -33,6 +33,7 @@ function uiKeys() {
   add(/saveSetting\(\s*'([a-z_]+)'/g, profile);
   add(/\{\s*key:\s*'([a-z_]+)'/g, profile);
   add(/\[\s*'(billing_[a-z_]+)'/g, read(`${MASTER}BillingSettingsPanel.jsx`));
+  add(/updateOrgProfileSetting\(\s*'([a-z_]+)'/g, read('src/pages/branch-manager-dashboard/components/Settings/RolesAccessPanel.jsx')); // ZNLY-411
   const api = read('src/services/api.js');
   const bk = api.match(/BILLING_SETTING_KEYS\s*=\s*\[([\s\S]*?)\]/);
   if (bk) add(/'([a-z_]+)'/g, bk[1]);
@@ -44,7 +45,7 @@ describe('update_org_profile_settings allowlist', () => {
   const ui = uiKeys();
 
   it('finds the keys the UI writes', () => {
-    for (const k of ['calendar_start_time', 'calendar_end_time', 'calendar_interval_minutes', 'calendar_show_full_day', 'cancellation_reasons', 'about', 'billing_enabled']) {
+    for (const k of ['calendar_start_time', 'calendar_end_time', 'calendar_interval_minutes', 'calendar_show_full_day', 'cancellation_reasons', 'about', 'billing_enabled', 'role_access', 'reports_pin_required']) {
       expect(ui.has(k), `parser lost ${k}`).toBe(true);
     }
   });

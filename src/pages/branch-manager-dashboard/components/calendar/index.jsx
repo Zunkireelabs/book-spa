@@ -40,6 +40,7 @@ import AssignFlow from './AssignFlow';
 import { dayAssignCount } from '../../../../utils/unassignedList';
 import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useCanOpenView } from 'hooks/useAccess';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { readUse24h } from '../../../../utils/clockPref';
@@ -55,6 +56,7 @@ import { offStaffReasons } from '../../../../utils/staffFit';
 
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
+  const canOpenView = useCanOpenView();
   const { orgSettings, enforceStaffAvailability, canExtend } = useOrg();
   const navigate = useNavigate();
   const { orgSlug } = useParams();
@@ -480,7 +482,7 @@ const OperationalCalendar = ({ branchId }) => {
             branchId={branchId}
             userRole={userRole}
             onPrint={() => setPrintReportOpen(true)}
-            onEditRoster={isOverallBranch(branchId) ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
+            onEditRoster={isOverallBranch(branchId) || !canOpenView('roster') ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
             onBlockWholeCalendar={isOverallBranch(branchId) ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
             onCalendarSettings={() => navigate(`/${orgSlug}/dashboard?view=calendar-settings`)}
             onClosedDates={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)}

@@ -160,6 +160,23 @@ export const RadioCards = ({ options, value, onChange, label, id, error }) => {
   );
 };
 
+// The bare switch (also used inside tables, where there is no label row beside it).
+export const SwitchButton = ({ checked, onChange, id, labelledBy, ariaLabel, disabled }) => (
+  <button
+    type="button"
+    role="switch"
+    id={id}
+    aria-checked={checked}
+    aria-labelledby={labelledBy}
+    aria-label={ariaLabel}
+    disabled={disabled}
+    onClick={() => onChange(!checked)}
+    className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-border'}`}
+  >
+    <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+  </button>
+);
+
 // Switch row (label + description on the left, a switch on the right), the kit's way to toggle a setting.
 export const SwitchRow = ({ label, description, checked, onChange, id, disabled }) => (
   <div className="flex items-start justify-between gap-4 border border-border rounded-spa px-3 py-2.5">
@@ -167,18 +184,7 @@ export const SwitchRow = ({ label, description, checked, onChange, id, disabled 
       <p id={id ? `${id}-label` : undefined} className="text-[13px] font-body-medium text-text-primary">{label}</p>
       {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
     </div>
-    <button
-      type="button"
-      role="switch"
-      id={id}
-      aria-checked={checked}
-      aria-labelledby={id ? `${id}-label` : undefined}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-border'}`}
-    >
-      <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
-    </button>
+    <SwitchButton checked={checked} onChange={onChange} id={id} labelledBy={id ? `${id}-label` : undefined} disabled={disabled} />
   </div>
 );
 

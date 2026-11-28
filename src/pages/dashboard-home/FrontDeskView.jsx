@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useCanOpenView } from 'hooks/useAccess';
 import { nameForList, viewerAccess } from '../../services/dataMasking';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSearchParams } from 'react-router-dom';
@@ -38,6 +39,7 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
   const [busyId, setBusyId] = useState(null);
   const canAct = role === 'manager' || role === 'admin'; // assigning, bookable chips and memberships/vouchers stay manager+
   const go = (view) => setSearchParams({ view });
+  const canOpen = useCanOpenView();
 
   const load = useCallback(async () => {
     if (!branchId) return;
@@ -112,7 +114,9 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
                   </button>
                 ))}
                 {free.length > MAX_CHIPS && (
-                  <button type="button" onClick={() => go('therapists')} className="px-3 py-1 text-sm text-primary font-medium hover:underline">+{free.length - MAX_CHIPS} more</button>
+                  canOpen('therapists')
+                    ? <button type="button" onClick={() => go('therapists')} className="px-3 py-1 text-sm text-primary font-medium hover:underline">+{free.length - MAX_CHIPS} more</button>
+                    : <span className="px-3 py-1 text-sm text-text-secondary">+{free.length - MAX_CHIPS} more</span>
                 )}
               </div>
             )}

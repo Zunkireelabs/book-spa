@@ -8,6 +8,7 @@ import { invalidateAuthenticatedUser } from '../lib/authProfileCache';
 import { clearCalendarStatic } from '../lib/calendarStaticCache';
 import { isRestricted } from '../services/dataMasking';
 import { setClockProfile } from '../utils/clockPref';
+import { clearReportsUnlock } from '../lib/reportsUnlock';
 
 // Ceiling on how long the profile fetch may run before we give up and treat it
 // as "service unavailable" rather than leaving the app on a spinner forever.
@@ -229,6 +230,7 @@ export const AuthProvider = ({ children }) => {
 
   const signOut = async () => {
     reset();
+    clearReportsUnlock();
     invalidateAuthenticatedUser();
     clearCalendarStatic();
     setRestrictedReads(false);

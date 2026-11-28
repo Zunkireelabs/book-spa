@@ -21532,3 +21532,25 @@ export async function fetchPublicBill(token) {
     return { data: null, error };
   }
 }
+
+// ── ZNLY-411: Reports PIN (migration-442). The hash never leaves the database; the browser only asks these functions. ──
+// → { required, has_pin } for the signed-in person's organisation.
+export async function fetchReportsPinStatus() {
+  const { data, error } = await supabase.rpc('reports_pin_status');
+  if (error) return { data: null, error };
+  return { data, error: null };
+}
+
+// Admin only (checked in the function). Exactly 4 digits.
+export async function setReportsPin(pin) {
+  const { error } = await supabase.rpc('set_reports_pin', { p_pin: pin });
+  if (error) return { error: { code: error.code || 'SET_FAILED', message: friendlyError(error, "Couldn't save the PIN. Check your connection and try again.") } };
+  return { error: null };
+}
+
+// → { ok, tries_left, locked_minutes }. `error` set means we could not ask (offline / server), which is NOT a wrong PIN.
+export async function checkReportsPin(pin) {
+  const { data, error } = await supabase.rpc('check_reports_pin', { p_pin: pin });
+  if (error) return { data: null, error };
+  return { data, error: null };
+}

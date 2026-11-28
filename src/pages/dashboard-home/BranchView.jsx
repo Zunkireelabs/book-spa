@@ -7,6 +7,7 @@ import PendingDiscountsPanel from '../branch-manager-dashboard/components/Pendin
 import DailyClosingPanel from '../branch-manager-dashboard/components/DailyClosingPanel';
 import Floor from './Floor';
 import SetupChecklist from './SetupChecklist';
+import { useCanOpenView } from 'hooks/useAccess';
 import { DashPanels } from './DashboardPanels';
 import { fetchNeeds, updateBookingStatus } from '../../services/api';
 import { supabase } from '../../lib/supabase';
@@ -99,6 +100,8 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
 
   const refresh = () => { loadNeeds(); onReload?.(); };
   const go = (view) => setSearchParams({ view });
+  const canOpen = useCanOpenView();
+  const toReports = canOpen('all-reports') ? () => go('all-reports') : undefined; // ZNLY-411: no Reports, no link (the figure stays)
   const openBooking = (id) => setPanel({ type: 'booking', id });
   const openCreate = (slot) => setPanel({ type: 'create', slot: { day: today, colType: null, colId: null, ...slot } });
   const closePanel = () => setPanel(null);
@@ -271,9 +274,9 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
       <>
         {bad ? <Card icon="CalendarDays" title="Today so far" error onRetry={refresh} /> : <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
           <Tile label="Bookings today" value={pulse.bookings ?? 0} sub={splitLine(split)} icon="CalendarDays" onClick={() => go('bookings')} />
-          <Tile label="Taken today" value={canMoney ? npr(pulse.revenue) : '—'} sub={canMoney ? (data?.money?.after_close?.amount ? `incl. ${npr(data.money.after_close.amount)} after close` : (newTenant ? 'No comparison yet' : <Delta now={pulse.revenue} prev={pulse.revenue_prev} unit="%" />)) : 'Managers see this'} icon="Banknote" onClick={() => go('all-reports')} />
+          <Tile label="Taken today" value={canMoney ? npr(pulse.revenue) : '—'} sub={canMoney ? (data?.money?.after_close?.amount ? `incl. ${npr(data.money.after_close.amount)} after close` : (newTenant ? 'No comparison yet' : <Delta now={pulse.revenue} prev={pulse.revenue_prev} unit="%" />)) : 'Managers see this'} icon="Banknote" onClick={toReports} />
           <Tile label="Free time left" value={newTenant ? '—' : fmtFreeTotal(free.total)} sub={newTenant ? 'Fills in once you take bookings' : free.biggest ? `${free.total >= 24 * 60 ? `across ${plural(free.people, (staffLabel || 'person').toLowerCase(), (staffLabelPlural || 'people').toLowerCase())} · ` : ''}Biggest gap ${fmtRange(free.biggest.from_min, free.biggest.to_min)}` : 'No gaps of 1h or more'} icon="Clock" onClick={() => go('calendar')} />
-          <Tile label="Booked hours" value={newTenant || share == null ? '—' : `${sharePct(share)}%`} sub={newTenant ? 'No comparison yet' : <>Of {(staffLabel || 'staff').toLowerCase()} hours · <Delta now={share} prev={pulse.booked_share_prev} unit="pts" /></>} icon="Users" onClick={() => go('all-reports')} />
+          <Tile label="Booked hours" value={newTenant || share == null ? '—' : `${sharePct(share)}%`} sub={newTenant ? 'No comparison yet' : <>Of {(staffLabel || 'staff').toLowerCase()} hours · <Delta now={share} prev={pulse.booked_share_prev} unit="pts" /></>} icon="Users" onClick={toReports} />
         </div>}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-3 sm:gap-4">
           <div className="lg:col-span-3 space-y-3 sm:space-y-4">
@@ -288,7 +291,7 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {myDay}{frontDesk}{newTenant && setup && <SetupChecklist steps={setup} onGo={go} />}{body}
+      {myDay}{frontDesk}{newTenant && setup && <SetupChecklist steps={setup.filter((s) => canOpen(s.view))} onGo={go} />}{body}
       <DashPanels panel={panel} branchId={branchId} onClose={closePanel} onChanged={refresh} />
       {toastNode}
     </div>

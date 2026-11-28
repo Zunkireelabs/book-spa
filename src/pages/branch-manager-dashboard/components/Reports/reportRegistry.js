@@ -1,4 +1,5 @@
 import { CUSTOMER_REFERRALS_ENABLED } from 'lib/featureFlags';
+import { canOpenArea } from 'services/roleAccess';
 import { localizeBranch } from '../../../../utils/industryTerms';
 
 // One source of truth for the Reports area (ZNLY-159): the internal menu, the home, the sidebar's active check, the command palette and the
@@ -76,23 +77,23 @@ export const canOpenReport = (report, role, view = null) => {
 };
 
 // What the menu and home list for this role: no `soon` reports.
-export const getVisibleReports = (role) => REPORTS.filter((r) => r.status !== 'soon' && r.roles.includes(role));
+export const getVisibleReports = (role, roleAccess) => (canOpenArea(role, 'reports', roleAccess) ? REPORTS.filter((r) => r.status !== 'soon' && r.roles.includes(role)) : []);
 
-export const getVisibleGroups = (role) => REPORT_GROUPS
-  .map((g) => ({ ...g, items: getVisibleReports(role).filter((r) => r.group === g.id) }))
+export const getVisibleGroups = (role, roleAccess) => REPORT_GROUPS
+  .map((g) => ({ ...g, items: getVisibleReports(role, roleAccess).filter((r) => r.group === g.id) }))
   .filter((g) => g.items.length);
 
 // Every openable view (reports and their tabs) for the command palette: a tab such as "Sales by category" stays searchable.
-export const getSearchableReportViews = (role) => getVisibleReports(role).flatMap((r) => {
+export const getSearchableReportViews = (role, roleAccess) => getVisibleReports(role, roleAccess).flatMap((r) => {
   const tabs = getReportTabs(r, role);
   const views = tabs.length > 1 ? tabs.map((t) => ({ view: t.view, title: t.view === r.view ? r.title : `${r.title} · ${t.label}` })) : [{ view: r.view, title: r.title }];
   return views.map((v) => ({ ...v, icon: r.icon, keywords: r.keywords }));
 });
 
 // Is this report id one a person can open right now (an insight's "Open ..." button hides itself when not)?
-export const isReportOpenable = (view, role) => {
+export const isReportOpenable = (view, role, roleAccess) => {
   const r = getReportByView(view);
-  return canOpenReport(r, role, view);
+  return canOpenArea(role, 'reports', roleAccess) && canOpenReport(r, role, view);
 };
 
 // Favourites were saved under the old report ids; they follow the report to its new id.

@@ -35,8 +35,8 @@ const rank = (items, query) => items
 const viewHref = (basePath, view, extra = '') => `${basePath}?view=${view}${extra}`;
 
 // ── Pages + Actions (from the registries, already role / flag / Overall filtered) ─────────────────────────────────────
-export const buildPages = ({ hidePrices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath }) => {
-  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel });
+export const buildPages = ({ hidePrices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, roleAccess }) => {
+  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess });
   const pages = [];
   const seenViews = new Set();
   const add = (item) => { if (!seenViews.has(item.view)) { seenViews.add(item.view); pages.push(item); } };
@@ -45,12 +45,12 @@ export const buildPages = ({ hidePrices, role, isOverall, staffLabel, staffLabel
     add({ key: `page:${n.view || n.id}`, kind: 'page', label: n.label, icon: n.icon, view: n.view || n.id, href: navPath(n, basePath), keywords: n.keywords }));
 
   // Report pages (staff have none), settings pages, and the tabs of each area ("Bookings · New booking")
-  getSearchableReportViews(role).forEach((r) =>
+  getSearchableReportViews(role, roleAccess).forEach((r) =>
     add({ key: `page:${r.view}`, kind: 'page', label: fillLabels(r.title, { staffLabel, staffLabelPlural }), secondary: 'Reports', icon: r.icon, view: r.view, href: viewHref(basePath, r.view), keywords: r.keywords }));
-  getVisibleSettings({ role, isOverall, enableRooms }).forEach((s) =>
+  getVisibleSettings({ role, isOverall, enableRooms, roleAccess }).forEach((s) =>
     add({ key: `page:${s.view}`, kind: 'page', label: s.location ? (locationLabelPlural || s.title) : s.title, secondary: 'Settings', icon: s.icon, view: s.view, href: viewHref(basePath, s.view), keywords: s.keywords }));
   AREAS.forEach((area) => {
-    const ctx = { hidePrices, role, isOverall, staffLabelPlural, productLabel };
+    const ctx = { hidePrices, role, isOverall, staffLabelPlural, productLabel, roleAccess };
     const tabs = getVisibleTabs(area, ctx);
     if (tabs.length < 2) return;
     const title = typeof area.title === 'function' ? area.title(ctx) : area.title;

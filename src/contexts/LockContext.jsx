@@ -10,6 +10,7 @@ import React, { createContext, useContext, useState, useCallback, useMemo, useRe
 import { useAuth } from './AuthContext';
 import { loginWithPin } from '../services/pinAuth';
 import { fetchOwnHasPin } from '../services/api';
+import { clearReportsUnlock } from '../lib/reportsUnlock';
 
 const LockContext = createContext(null);
 
@@ -114,6 +115,7 @@ export const LockProvider = ({ children }) => {
   const lock = useCallback(() => {
     if (!profile || hasPin !== true) return;   // never lock someone who has no PIN to come back with
     setIsLocked(true);
+    clearReportsUnlock(); // the Reports PIN is asked again after the screen lock
     setFailedAttempts(0);
     try { localStorage.setItem(lockedKey(profile), '1'); } catch { /* ignore */ }
     try { localStorage.removeItem(attemptsKey(profile)); } catch { /* ignore */ }

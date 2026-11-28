@@ -6,6 +6,7 @@ import { useGuardedNavigate } from '../../contexts/DirtyGuardContext';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
+import { useOrg } from 'contexts/OrgContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { matchLocal, buildPages, searchCustomerRows, searchBookingRows } from './sources';
 import { requestGoToday } from 'pages/branch-manager-dashboard/components/calendar/calendarSignals';
@@ -25,14 +26,15 @@ const CommandPalette = ({ onClose }) => {
   const { profile } = useAuth();
   const { branchId, isOverall } = useBranch();
   const { staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural } = useIndustry();
+  const roleAccess = useOrg().orgSettings?.role_access;
 
   const role = profile?.role;
   const userId = profile?.id;
   const orgSlug = urlOrgSlug || profile?.organizations?.slug;
   const basePath = orgSlug ? `/${orgSlug}/dashboard` : '/dashboard';
   const ctx = useMemo(
-    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug }),
-    [profile?.role, profile?.can_view_prices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug]
+    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess }),
+    [profile?.role, profile?.can_view_prices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess]
   );
 
   const [query, setQuery] = useState('');
