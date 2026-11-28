@@ -57,6 +57,14 @@ const ReportsPinGate = ({ children }) => {
     setFocusKey((k) => k + 1); // boxes cleared, focus back in box 1
   };
 
+  // The house pattern for phone sheets: hide the floating nav pill + new-booking button while the sheet is up (tailwind.css).
+  const prompting = state === 'prompt';
+  useEffect(() => {
+    if (!prompting) return undefined;
+    document.body.classList.add('mobile-panel-open');
+    return () => document.body.classList.remove('mobile-panel-open');
+  }, [prompting]);
+
   const onChange = (v) => { setPin(v); if (v.length === 4 && !busy) submit(v); };
 
   if (state === 'open') return children;
@@ -68,7 +76,7 @@ const ReportsPinGate = ({ children }) => {
     <div className="relative h-full">
       <div className="fixed inset-0 z-modal bg-black/30 md:hidden" aria-hidden="true" />
       <div className="flex min-h-full items-center justify-center p-6 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-modal-overlay max-md:p-0 max-md:min-h-0">
-        <div className="w-full max-w-[380px] bg-surface border border-border rounded-spa-lg shadow-spa-elevated text-center px-6 py-7 max-md:max-w-none max-md:rounded-b-none max-md:shadow-spa-modal max-md:pb-28" role="dialog" aria-labelledby="reports-locked-title">
+        <div className="w-full max-w-[380px] bg-surface border border-border rounded-spa-lg shadow-spa-elevated text-center px-6 py-7 max-md:max-w-none max-md:rounded-b-none max-md:shadow-spa-modal" role="dialog" aria-labelledby="reports-locked-title">
           <Icon name="Lock" size={24} className="mx-auto text-text-secondary mb-1" />
           <h2 id="reports-locked-title" className="text-lg font-semibold">Reports are locked</h2>
           <p className="text-sm text-text-secondary mt-1">Enter the Reports PIN</p>
