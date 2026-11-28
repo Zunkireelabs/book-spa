@@ -1,3 +1,4 @@
+import { canOpenArea } from 'services/roleAccess';
 import { OWN_BOOKINGS_HEADER } from 'services/dataMasking';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED, PRODUCTS_ENABLED } from 'lib/featureFlags';
 import { wordBranch, wordBranches } from '../../../../utils/industryTerms';
@@ -118,7 +119,9 @@ export const resolveAreaView = (view) => AREA_VIEW_ALIASES[view] || view;
 export const getAreaForView = (view) => { const v = resolveAreaView(view); return AREAS.find((a) => a.tabs.some((t) => t.view === v)) || null; };
 
 // Tabs this role / branch can see, in order (labels resolved).
-export const getVisibleTabs = (area, { role, isOverall, hidePrices, ...labels }) =>
-  area.tabs
+// ZNLY-411: the Staff and Payroll areas can be taken away from a role (the other areas are not access areas).
+const ACCESS_AREA_OF = { therapists: 'staff', payroll: 'payroll' };
+export const getVisibleTabs = (area, { role, isOverall, hidePrices, roleAccess, ...labels }) =>
+  (ACCESS_AREA_OF[area.id] && !canOpenArea(role, ACCESS_AREA_OF[area.id], roleAccess) ? [] : area.tabs)
     .filter((t) => t.roles.includes(role) && !(isOverall && t.overallHidden) && !(hidePrices && t.money)) // money tabs: a no-prices login never sees them (ZNLY-235)
     .map((t) => ({ ...t, label: typeof t.label === 'function' ? t.label(labels) : t.label }));

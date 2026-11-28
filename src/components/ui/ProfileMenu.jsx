@@ -5,6 +5,7 @@ import Icon from '../AppIcon';
 import { useAuth } from 'contexts/AuthContext';
 import { useLock } from 'contexts/LockContext';
 import { useMenuNav } from './useMenuNav';
+import { useCanOpenView } from 'hooks/useAccess';
 import { pinHint } from './pinHint';
 
 const ROLE_LABELS = {
@@ -53,7 +54,8 @@ const ProfileMenu = () => {
 
   // "Settings" opens the first Setup page the role can see (Setup is manager/admin/admin_viewer only).
   // Branch-scoped Setup pages are hidden in the Overall view, where only the Audit Log is available.
-  const canSettings = role === 'manager' || role === 'admin' || role === 'admin_viewer';
+  const canOpenView = useCanOpenView();
+  const canSettings = (role === 'manager' || role === 'admin' || role === 'admin_viewer') && canOpenView('settings'); // ZNLY-411: not when the owner took Settings away
   // One entry point: ?view=settings is the home on a phone and the first menu page on desktop (SettingsLayout decides).
   const settingsView = 'settings';
 

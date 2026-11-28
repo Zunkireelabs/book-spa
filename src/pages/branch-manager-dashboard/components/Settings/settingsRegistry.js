@@ -1,4 +1,5 @@
 import { CUSTOMER_REFERRALS_ENABLED } from 'lib/featureFlags';
+import { canOpenArea } from 'services/roleAccess';
 
 // Registry for the Settings area (same shape as the report registry, plus `overallHidden`). Roles, gates and icons mirror the
 // sidebar's former "Setup" group. Reward Catalog moved here from Reports.
@@ -33,6 +34,8 @@ export const SETTINGS = [
 
   { id: 'attendance-settings', view: 'attendance-settings', title: 'Attendance', description: 'How this branch tracks attendance.', icon: 'Clock', category: 'booking', roles: MGR_ADMIN, overallHidden: true, keywords: 'late grace check out shift' },
   { id: 'notifications', view: 'notifications', title: 'Notifications', description: 'What interrupts you: pop-ups, sound and desktop alerts.', icon: 'Bell', category: 'account', roles: STAFF_UP, keywords: 'alerts pop-up sound inbox' },
+  // ZNLY-411: admin edits, admin_viewer reads. Managers never see it.
+  { id: 'roles-access', view: 'roles-access', title: 'Roles & access', description: 'Who can open what, and the Reports PIN.', icon: 'ShieldCheck', category: 'account', roles: ['admin', 'admin_viewer'], keywords: 'permissions roles access pin lock reports manager' },
   { id: 'audit', view: 'audit', title: 'Audit Log', description: 'Every change made in your business, and who made it.', icon: 'History', category: 'account', roles: STAFF_UP, keywords: 'history log changes who' },
 ];
 
@@ -44,5 +47,5 @@ export const getSettingByView = (view) => SETTINGS.find((s) => s.view === view) 
 export const canOpenSetting = (item, role, isOverall) => !!item && item.roles.includes(role) && !(isOverall && item.overallHidden);
 
 // Visible pages for the role / branch / industry, in menu order.
-export const getVisibleSettings = ({ role, isOverall, enableRooms }) =>
-  SETTINGS.filter((s) => s.roles.includes(role) && !(isOverall && s.overallHidden) && !(s.needsRooms && !enableRooms));
+export const getVisibleSettings = ({ role, isOverall, enableRooms, roleAccess }) =>
+  !canOpenArea(role, 'settings', roleAccess) ? [] : SETTINGS.filter((s) => s.roles.includes(role) && !(isOverall && s.overallHidden) && !(s.needsRooms && !enableRooms));

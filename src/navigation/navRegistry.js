@@ -1,5 +1,6 @@
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, OUTREACH_ENABLED, PRODUCTS_ENABLED, CAMPAIGNS_ENABLED } from 'lib/featureFlags';
 import { isReportView } from 'pages/branch-manager-dashboard/components/Reports/reportRegistry';
+import { canOpenArea } from 'services/roleAccess';
 import { isSettingsView } from 'pages/branch-manager-dashboard/components/Settings/settingsRegistry';
 
 /**
@@ -26,7 +27,7 @@ export const NAV_SECTIONS = [
     { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', view: 'dashboard', roles: ALL },
     { id: 'inbox', label: 'Inbox', icon: 'Inbox', path: 'inbox', keywords: 'notifications alerts approvals', roles: ALL },
     { id: 'calendar', label: 'Calendar', icon: 'CalendarDays', view: 'calendar', keywords: 'schedule diary bookings', roles: ALL },
-    { id: 'reports', label: 'Reports', icon: 'BarChart3', view: 'all-reports', keywords: 'analytics insights', roles: STAFF_UP, isActiveView: isReportView },
+    { id: 'reports', label: 'Reports', icon: 'BarChart3', view: 'all-reports', keywords: 'analytics insights', roles: STAFF_UP, area: 'reports', isActiveView: isReportView },
   ] },
   { id: 'operations', label: 'Operations', items: [
     { id: 'bookings', label: 'Bookings', icon: 'ClipboardList', view: 'bookings', keywords: 'appointments', roles: ALL,
@@ -47,9 +48,9 @@ export const NAV_SECTIONS = [
     ]),
   ] },
   { id: 'people', label: 'People', items: [ // the future HRMS module
-    { id: 'therapists', label: ({ staffLabelPlural }) => staffLabelPlural || 'Staff', icon: 'UserCog', view: 'therapists', keywords: 'team staff', roles: STAFF_UP },
+    { id: 'therapists', label: ({ staffLabelPlural }) => staffLabelPlural || 'Staff', icon: 'UserCog', view: 'therapists', keywords: 'team staff', roles: STAFF_UP, area: 'staff' },
     { id: 'attendance', label: 'Attendance', icon: 'Clock', view: 'attendance', keywords: 'check in leave', roles: STAFF_UP, overallHidden: true },
-    { id: 'payroll', label: 'Payroll', icon: 'Banknote', view: 'payroll', keywords: 'salary wages pay', roles: ['admin', 'admin_viewer'] },
+    { id: 'payroll', label: 'Payroll', icon: 'Banknote', view: 'payroll', keywords: 'salary wages pay', roles: ['admin', 'admin_viewer'], area: 'payroll' },
   ] },
   { id: 'marketing', label: 'Marketing', items: [
     ...flagged(CAMPAIGNS_ENABLED, [
@@ -64,7 +65,7 @@ export const NAV_SECTIONS = [
 
 // Pinned to the bottom of the nav column.
 export const NAV_FOOTER = [
-  { id: 'settings', label: 'Settings', icon: 'Settings', view: 'settings', keywords: 'preferences setup configuration', roles: STAFF_UP, isActiveView: isSettingsView },
+  { id: 'settings', label: 'Settings', icon: 'Settings', view: 'settings', keywords: 'preferences setup configuration', roles: STAFF_UP, area: 'settings', isActiveView: isSettingsView },
 ];
 
 // Most pages are `?view=` tabs of the dashboard route; a few (the Inbox) are routes of their own (`path`).
@@ -80,8 +81,8 @@ export const isNavItemActive = (item, view) =>
  */
 export const MAX_UNLABELLED = 4;
 
-export const getNav = ({ role, isOverall, staffLabelPlural, productLabel }) => {
-  const visible = (item) => item.roles.includes(role) && !(isOverall && item.overallHidden);
+export const getNav = ({ role, isOverall, staffLabelPlural, productLabel, roleAccess }) => {
+  const visible = (item) => item.roles.includes(role) && !(isOverall && item.overallHidden) && (!item.area || canOpenArea(role, item.area, roleAccess)); // ZNLY-411: an area the owner took away
   const resolve = (item) => ({ ...item, label: typeof item.label === 'function' ? item.label({ staffLabelPlural, productLabel }) : item.label });
 
   const sections = NAV_SECTIONS

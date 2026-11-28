@@ -98,7 +98,8 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
 
   // The nav is generated from the module registry (src/navigation/navRegistry.js): flat items under section labels, Settings pinned
   // at the bottom. Labels are hidden when the role sees only a handful of items (staff).
-  const { sections, footer, showLabels } = getNav({ role: userRole, isOverall, staffLabelPlural, productLabel });
+  const roleAccess = useOrg().orgSettings?.role_access; // ZNLY-411: areas the owner took away from a role
+  const { sections, footer, showLabels } = getNav({ role: userRole, isOverall, staffLabelPlural, productLabel, roleAccess });
 
   // The current `?view=`; the bare dashboard URL is the landing view: the dashboard for managers/admins, the calendar for staff.
   const onDashboard = location.pathname === basePath;
