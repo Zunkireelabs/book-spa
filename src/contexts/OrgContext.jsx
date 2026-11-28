@@ -25,7 +25,7 @@ export const OrgProvider = ({ children }) => {
     try {
       const { data, error: fetchError } = await supabase
         .from('organizations')
-        .select('id, name, code, slug, timezone, currency, is_active, settings, industry_type, logo_url, hero_image_url, enforce_staff_availability, allow_staff_overlap, require_customer_phone, multi_service_bookings, extend_by_drag')
+        .select('id, name, code, slug, timezone, currency, is_active, settings, industry_type, logo_url, hero_image_url, enforce_staff_availability, allow_staff_overlap, require_customer_phone, multi_service_bookings, extend_by_drag, calendar_color_by_category')
         .eq('id', profile.org_id)
         .single();
 
@@ -103,6 +103,8 @@ export const OrgProvider = ({ children }) => {
     // ZNLY-407: staff may make an appointment longer. The org's own choice wins; unset = beauty ON, every other industry OFF (same rule as org_can_extend() in the database).
     canExtend: org?.extend_by_drag ?? (org?.industry_type === 'beauty'),
     extendByDragSetting: org?.extend_by_drag ?? null,
+    // ZNLY-414: colour calendar cards by service category (default off; also while the org is loading).
+    calendarColorByCategory: org?.calendar_color_by_category === true,
     // ZNLY-390: a customer's phone is required unless the org switched that off (default on; also while the org is loading).
     requireCustomerPhone: org?.require_customer_phone !== false,
     showStaffSelection: org?.settings?.show_staff_selection === true,

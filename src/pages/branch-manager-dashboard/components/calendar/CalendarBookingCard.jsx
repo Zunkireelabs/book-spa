@@ -4,7 +4,7 @@ import { nameForList } from '../../../../services/dataMasking';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 
-import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
+import { useCategoryColors } from './categoryColors';
 import { useBookingHover, HOVER_CARD_ID } from './BookingHoverCard';
 import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
 import { isNoShow } from '../../../../services/bookingTransformers';
@@ -62,7 +62,9 @@ export function canDragBooking(booking) {
 }
 
 const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate, onClientActivate, onClientDeactivate, sameClient = false, hideSensitive = false, use24h = false, outsideHours = null, phone = false, narrow = false, chipWidth = 0, extendEnabled = false, onExtend, pxPerMin = 2 }) => {
-  const colors = getBookingStatusColors(isNoShow(booking) ? 'No Show' : booking.status);
+  // ZNLY-414: switch OFF = exactly the status colours; ON = category fill, status stays the (5 px) left border.
+  const { flagOn: byCategory, colorsFor } = useCategoryColors();
+  const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
   const isDraggable = canDragBooking(booking);
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
@@ -244,7 +246,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       }}
       className={`group/card absolute left-1 right-1 rounded-spa overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected ? 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]' : ''}`}
+      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected ? (byCategory ? 'shadow-[inset_2px_0_0_0_#fff,inset_5px_0_0_0_rgba(217,119,6,0.55)]' : 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]') : ''}`}
       data-booking-card="true"
       data-booking-key={booking.bookingId || booking.id}
       data-outside-hours={outsideHours ? 'true' : undefined}
@@ -260,7 +262,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Secondary copies of a shared booking stay readable: a lighter fill and a softer bar, not ghosted.
         // The open booking: one step deeper than its own status fill (ZNLY-285), so it stands out from same-client outlines.
         backgroundColor: isPanelSelected ? `color-mix(in srgb, ${colors.fill} 80%, ${colors.bar})` : booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
-        borderLeft: `3px solid ${booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar}`,
+        borderLeft: `${byCategory ? 5 : 3}px solid ${booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar}`,
         opacity: isDragging ? 0.3 : 1,
         // Booked before the therapist's hours / break / leave changed: left where it is, flagged (ZNLY-100).
         ...(outsideHours && !isDragging ? { boxShadow: `inset 0 0 0 1.5px ${OUTSIDE_HOURS_OUTLINE}` } : {}),

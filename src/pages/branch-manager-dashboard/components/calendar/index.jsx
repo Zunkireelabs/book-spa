@@ -48,6 +48,7 @@ import { todayStr, addDays, addMonths, getStepDays } from './calendarDates';
 import { staffWord } from '../../../../utils/industryTerms';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { clampPhoneZoom } from './phoneCalendarLayout';
+import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
 
 // ── Component ────────────────────────────────────────────────
@@ -505,6 +506,8 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={() => { setHiddenStaffIds([]); setSelectedPositions([]); }} className="text-primary hover:underline">Clear filter</button>
             </div>
           )}
+          {/* ZNLY-414: on a phone the colour key is a scroll row above the grid (the bottom bar covers anything below it) */}
+          {isPhoneView && <CategoryColorLegend phone />}
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
@@ -624,6 +627,7 @@ const OperationalCalendar = ({ branchId }) => {
               onRefreshCalendar={refreshCalendar}
             />
           </div>
+          {!isPhoneView && <CategoryColorLegend />}
         </div>
 
         <DragPreviewOverlay

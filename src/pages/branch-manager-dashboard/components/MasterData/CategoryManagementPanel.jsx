@@ -6,7 +6,12 @@ import { useFlashRow, rowTone, rowBar } from '../../../../components/ui/PanelFor
 import CategoryFormPanel from './CategoryFormPanel';
 import { friendlyError } from '../../../../utils/friendlyError';
 import FilterBar from '../../../../components/ui/FilterBar';
+import { useAuth } from '../../../../contexts/AuthContext';
+import { useOrg } from '../../../../contexts/OrgContext';
+import { categoryFill, CATEGORY_PALETTE } from '../../../../utils/calendarCategoryColors';
+import { invalidateCategoryColors } from '../calendar/categoryColors';
 import {
+  setCalendarColorByCategory,
   fetchCategoriesForManagement,
   toggleCategoryActive,
   deleteCategory,
@@ -22,6 +27,17 @@ const CategoryManagementPanel = () => {
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [flashId, flash] = useFlashRow();
+  // ZNLY-414: one switch per business. Managers and admins only (this whole screen is), saved through the same path as the other org rules.
+  const { calendarColorByCategory, refreshOrg } = useOrg();
+  const canSetColours = ['manager', 'admin'].includes(useAuth().profile?.role);
+  const [savingSwitch, setSavingSwitch] = useState(false);
+  const toggleColourSwitch = async () => {
+    setSavingSwitch(true);
+    setError(null);
+    const r = await setCalendarColorByCategory({ enabled: !calendarColorByCategory });
+    if (r.error) setError(friendlyError(r.error, 'Could not change this setting. Please try again.')); else { invalidateCategoryColors(); await refreshOrg(); }
+    setSavingSwitch(false);
+  };
 
   // Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -92,6 +108,7 @@ const CategoryManagementPanel = () => {
         setError(friendlyError(result.error, 'Delete failed.'));
       }
     } else {
+      invalidateCategoryColors();
       await loadCategories();
     }
 
@@ -132,6 +149,23 @@ const CategoryManagementPanel = () => {
         </div>
       )}
 
+      {/* ZNLY-414: colour calendar cards by category (default off) */}
+      {canSetColours && <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="colour-by-category-row">
+        <div className="pr-4">
+          <span className="font-body font-body-medium text-sm text-text-primary">Colour calendar cards by category</span>
+          <p className="font-caption text-xs text-text-secondary">
+            Off: cards show the booking status colour. On: cards show the category colour below, and the status stays as the card's left border.
+          </p>
+        </div>
+        <button
+          type="button" role="switch" aria-checked={calendarColorByCategory} aria-label="Colour calendar cards by category"
+          disabled={savingSwitch} onClick={toggleColourSwitch}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${calendarColorByCategory ? 'bg-success' : 'bg-border'} ${savingSwitch ? 'opacity-50' : ''}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${calendarColorByCategory ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      </label>}
+
       {/* Filter Bar */}
       <FilterBar
         search={{
@@ -165,6 +199,7 @@ const CategoryManagementPanel = () => {
             <tr className="bg-background border-b border-border">
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Category Name</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden md:table-cell">Description</th>
+              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Calendar colour</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Services</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
               <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Actions</th>
@@ -173,7 +208,7 @@ const CategoryManagementPanel = () => {
           <tbody>
             {filteredCategories.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+                <td colSpan={6} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
                   {categories.length === 0 ? (
                     <>No categories yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first category</button></>
                   ) : 'No categories match your filters.'}
@@ -185,6 +220,11 @@ const CategoryManagementPanel = () => {
                   <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.category?.id === c.id || flashId === c.id)}`}>{c.name}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell max-w-[250px] truncate">
                     {c.description || '—'}
+                  </td>
+                  <td className="px-4 py-3 font-body text-sm text-text-primary">
+                    {categoryFill(c.color)
+                      ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20" style={{ backgroundColor: categoryFill(c.color) }} />{CATEGORY_PALETTE.find((p) => p.key === c.color)?.name}</span>
+                      : <span className="text-text-secondary">—</span>}
                   </td>
                   <td className="px-4 py-3 font-data text-sm text-text-primary">{c.service_count}</td>
                   <td className="px-4 py-3">
@@ -270,7 +310,8 @@ const CategoryManagementPanel = () => {
         <CategoryFormPanel
           category={panel.category}
           onClose={() => setPanel(null)}
-          onSaved={(id, isNew) => { setPanel(null); loadCategories(); if (isNew && id) flash(id); }}
+          categories={categories}
+          onSaved={(id, isNew) => { setPanel(null); invalidateCategoryColors(); loadCategories(); if (isNew && id) flash(id); }}
         />
       )}
     </div>

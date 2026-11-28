@@ -665,6 +665,7 @@ const CalendarGrid = ({
         customerId: b.customer_id || null, // ZNLY-281: same-client highlight matches on this id only
         visitId: b.visit_id || null, // ZNLY-402: same-visit link (NULL = its own visit); utils/visit.js
         serviceName: b.service?.name || 'Service',
+        serviceCategory: b.service?.category || null, // ZNLY-414: colours the card when "by category" is on
         serviceDuration: b.service?.duration_minutes || null,
         status: b.status,
         paymentStatus: b.payment_status,
@@ -717,6 +718,7 @@ const CalendarGrid = ({
           map[bookingDate][colId].push({
             ...baseEntry,
             serviceName: ci.service?.name || baseEntry.serviceName,
+            serviceCategory: ci.service?.category || baseEntry.serviceCategory,
             serviceDuration: ci.service?.duration_minutes || null,
             roomId: ci.room_id || b.room_id,
             roomName: roomMap[ci.room_id] || baseEntry.roomName,
