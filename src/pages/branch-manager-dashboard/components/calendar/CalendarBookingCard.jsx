@@ -246,7 +246,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       }}
       className={`group/card absolute left-1 right-1 rounded-spa overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected ? (byCategory ? 'shadow-[inset_2px_0_0_0_#fff,inset_5px_0_0_0_rgba(217,119,6,0.55)]' : 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]') : ''}`}
+      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]' : ''}`}
       data-booking-card="true"
       data-booking-key={booking.bookingId || booking.id}
       data-outside-hours={outsideHours ? 'true' : undefined}
