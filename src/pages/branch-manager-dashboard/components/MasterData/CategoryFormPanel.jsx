@@ -3,9 +3,11 @@ import { PanelShell, FormBody, Field, TextInput, SwitchRow, InlineError, control
 import { createCategory, updateCategory } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { useIndustry } from '../../../../hooks/useIndustry';
+import CustomSelect from '../../../../components/ui/CustomSelect';
+import { CATEGORY_PALETTE, nextUnusedColor } from '../../../../utils/calendarCategoryColors';
 
 // "New category" / "Edit category" in the right-hand panel. Callbacks: onClose(), onSaved(id, isNew).
-const CategoryFormPanel = ({ category, onClose, onSaved }) => {
+const CategoryFormPanel = ({ category, categories = [], onClose, onSaved }) => {
   const { examples } = useIndustry();
   const editing = !!category;
   const original = useMemo(() => ({
@@ -13,7 +15,8 @@ const CategoryFormPanel = ({ category, onClose, onSaved }) => {
     description: category?.description || '',
     offerEnabled: !!category?.offer_enabled,
     offerPercent: category?.offer_percent != null ? String(category.offer_percent) : '',
-  }), [category]);
+    color: category ? (category.color || '') : nextUnusedColor(categories), // a new category starts on the next colour no category uses
+  }), [category]); // eslint-disable-line react-hooks/exhaustive-deps
   const [form, setForm] = useState(original);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
@@ -22,7 +25,7 @@ const CategoryFormPanel = ({ category, onClose, onSaved }) => {
 
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setServerError(null); };
   const clear = (k) => setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e));
-  const changed = form.name !== original.name || form.description !== original.description || form.offerEnabled !== original.offerEnabled
+  const changed = form.name !== original.name || form.description !== original.description || form.offerEnabled !== original.offerEnabled || form.color !== original.color
     || (form.offerEnabled && form.offerPercent !== original.offerPercent);
   const reason = editing && !changed ? 'No changes' : !form.name.trim() ? 'Enter the category name' : (form.offerEnabled && !form.offerPercent ? 'Enter the offer percentage' : '');
 
@@ -41,7 +44,7 @@ const CategoryFormPanel = ({ category, onClose, onSaved }) => {
     savingRef.current = true;
     setSaving(true);
     setServerError(null);
-    const payload = { name: form.name.trim(), description: form.description.trim() || null, offerEnabled: form.offerEnabled, offerPercent: form.offerEnabled ? pct : null };
+    const payload = { name: form.name.trim(), description: form.description.trim() || null, offerEnabled: form.offerEnabled, offerPercent: form.offerEnabled ? pct : null, color: form.color || null };
     const result = editing ? await updateCategory({ categoryId: category.id, ...payload }) : await createCategory(payload);
     savingRef.current = false;
     setSaving(false);
@@ -72,6 +75,15 @@ const CategoryFormPanel = ({ category, onClose, onSaved }) => {
           <textarea
             id="cat-description" value={form.description} onChange={(e) => set({ description: e.target.value })} rows={3} placeholder="Optional"
             className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+          />
+        </Field>
+        <Field label="Calendar colour" id="cat-color" hint="Shown on the calendar when &quot;Colour calendar cards by category&quot; is on.">
+          <CustomSelect
+            value={form.color} onChange={(v) => set({ color: v })} placeholder="No colour"
+            options={CATEGORY_PALETTE.map((p) => {
+              const other = categories.find((c) => c.color === p.key && c.id !== category?.id);
+              return { value: p.key, label: p.name, swatch: p.fill, suffix: other ? `also used by ${other.name}` : undefined };
+            })}
           />
         </Field>
         <SwitchRow

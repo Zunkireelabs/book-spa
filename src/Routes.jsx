@@ -21,6 +21,7 @@ import { PLATFORM_ADMIN_ENABLED } from 'lib/featureFlags';
 const CustomerBookingFlowV2 = lazy(() => import("pages/customer-booking-flow-v2"));
 const StaffLoginAuthentication = lazy(() => import("pages/login"));
 const BranchStaffDashboard = lazy(() => import("pages/branch-staff-dashboard"));
+const PublicBill = lazy(() => import("pages/public-bill"));
 const BookingDetailsAssignmentModal = lazy(() => import("pages/booking-details-assignment-modal"));
 const StaffDetailPage = lazy(() => import("pages/staff-detail"));
 const LocationDetailPage = lazy(() => import("pages/location-detail"));
@@ -124,6 +125,9 @@ const AppRoutes = () => {
 
         {/* ==================== ORG-SCOPED STAFF ROUTES ==================== */}
 
+        {/* The customer's bill link: public, no login (ZNLY-410) */}
+        <Route path="/:orgSlug/bill/:token" element={<PublicBill />} />
+
         {/* Org-scoped login */}
         <Route path="/:orgSlug/login" element={
           <TenantWrapper>
@@ -151,7 +155,7 @@ const AppRoutes = () => {
         {/* Attendance calendar — dedicated full-page grid view */}
         <Route path="/:orgSlug/attendance-calendar" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ProtectedRoute area="reports" allowedRoles={['manager', 'admin', 'admin_viewer']}>
               <AttendanceCalendarPage />
             </ProtectedRoute>
           </TenantWrapper>
@@ -170,14 +174,14 @@ const AppRoutes = () => {
             :staffId present = edit, absent (/staff/new) = create */}
         <Route path="/:orgSlug/staff/new" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin']}>
               <StaffDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
         } />
         <Route path="/:orgSlug/staff/:staffId" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
               <StaffDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
@@ -207,14 +211,14 @@ const AppRoutes = () => {
             (/services/new) = create. */}
         <Route path="/:orgSlug/services/new" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
               <ServiceDetailPage />
             </ProtectedRoute>
           </TenantWrapper>
         } />
         <Route path="/:orgSlug/services/:serviceId" element={
           <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
+            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
               <ServiceDetailPage />
             </ProtectedRoute>
           </TenantWrapper>

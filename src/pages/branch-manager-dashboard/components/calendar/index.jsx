@@ -31,13 +31,16 @@ import { useCalendarPanels } from './hooks/useCalendarPanels';
 import { useCalendarShortcuts } from './hooks/useCalendarShortcuts';
 import { useGoTodaySignal } from './calendarSignals';
 import { useBookingActions } from './hooks/useBookingActions';
-import { isOverallBranch, assignTherapist, extendBooking } from '../../../../services/api';
+import { isOverallBranch, assignTherapist, fetchBranchWorkingHours, extendBooking } from '../../../../services/api';
+import RosterDayDialog from '../../../../components/ui/RosterDayDialog';
+import { hoursFromShiftRow, dbDowOfDate } from '../../../../utils/staffDay';
 import { supabase } from '../../../../lib/supabase';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
 import AssignFlow from './AssignFlow';
 import { dayAssignCount } from '../../../../utils/unassignedList';
 import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useCanOpenView } from 'hooks/useAccess';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { readUse24h } from '../../../../utils/clockPref';
@@ -46,12 +49,14 @@ import { todayStr, addDays, addMonths, getStepDays } from './calendarDates';
 import { staffWord } from '../../../../utils/industryTerms';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { clampPhoneZoom } from './phoneCalendarLayout';
+import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
 
 // ── Component ────────────────────────────────────────────────
 
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
+  const canOpenView = useCanOpenView();
   const { orgSettings, enforceStaffAvailability, canExtend } = useOrg();
   const navigate = useNavigate();
   const { orgSlug } = useParams();
@@ -165,6 +170,17 @@ const OperationalCalendar = ({ branchId }) => {
     setTimeout(tick, 250);
   };
 
+
+  // Staff header menu -> "Change hours for <day>": the same day box the Roster uses, then the shading re-reads.
+  const [dayHoursBox, setDayHoursBox] = useState(null); // { therapist, date, current, usual, changed }
+  const openDayHours = async (col) => {
+    const date = currentDate;
+    const row = shiftsByTherapist?.[col.id]?.[date];
+    const { data: map } = await fetchBranchWorkingHours(branchId);
+    const usual = (map?.get(col.id) || []).find((r) => r.dayOfWeek === dbDowOfDate(date)) || { isDayOff: true, startTime: null, endTime: null, breaks: [] };
+    const hrs = hoursFromShiftRow(row);
+    setDayHoursBox({ therapist: { id: col.id, name: col.name }, date, usual, changed: hrs.source === 'override', current: hrs.missing || hrs.source === 'none' ? usual : hrs });
+  };
 
   const {
     calendarData, setCalendarData, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
@@ -466,7 +482,7 @@ const OperationalCalendar = ({ branchId }) => {
             branchId={branchId}
             userRole={userRole}
             onPrint={() => setPrintReportOpen(true)}
-            onEditRoster={isOverallBranch(branchId) ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
+            onEditRoster={isOverallBranch(branchId) || !canOpenView('roster') ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
             onBlockWholeCalendar={isOverallBranch(branchId) ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
             onCalendarSettings={() => navigate(`/${orgSlug}/dashboard?view=calendar-settings`)}
             onClosedDates={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)}
@@ -492,6 +508,8 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={() => { setHiddenStaffIds([]); setSelectedPositions([]); }} className="text-primary hover:underline">Clear filter</button>
             </div>
           )}
+          {/* ZNLY-414: on a phone the colour key is a scroll row above the grid (the bottom bar covers anything below it) */}
+          {isPhoneView && <CategoryColorLegend phone />}
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
@@ -547,6 +565,11 @@ const OperationalCalendar = ({ branchId }) => {
                   pickMode={!!rebookSource}
                   onEditManualBlock={(range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
                   onEditTransfer={transfersAvailable ? (col) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingTransferTherapist({ id: col.id, name: col.name }))) : undefined}
+                  staffDayActions={['manager', 'admin'].includes(userRole) && !isOverallBranch(branchId) ? {
+                    changeHours: openDayHours,
+                    usualHours: (col) => navigate(`/${orgSlug}/staff/${col.id}#working-hours`),
+                    profile: (col) => navigate(`/${orgSlug}/staff/${col.id}`),
+                  } : undefined}
                   hideSensitive={hideSensitive}
                   startHour={calendarStartHour}
                   endHour={calendarEndHour}
@@ -606,6 +629,7 @@ const OperationalCalendar = ({ branchId }) => {
               onRefreshCalendar={refreshCalendar}
             />
           </div>
+          {!isPhoneView && <CategoryColorLegend />}
         </div>
 
         <DragPreviewOverlay
@@ -663,6 +687,14 @@ const OperationalCalendar = ({ branchId }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {dayHoursBox && (
+        <RosterDayDialog
+          {...dayHoursBox}
+          onClose={() => setDayHoursBox(null)}
+          onSaved={() => { setDayHoursBox(null); refreshCalendar(); }}
+        />
       )}
 
       {printReportOpen && (

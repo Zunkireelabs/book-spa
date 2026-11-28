@@ -2,6 +2,8 @@ import React from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLock } from '../contexts/LockContext';
+import { useOrg } from '../contexts/OrgContext';
+import { canOpenArea } from '../services/roleAccess';
 import BrandMark from './ui/BrandMark';
 import LockScreenOverlay from './ui/LockScreenOverlay';
 
@@ -50,7 +52,12 @@ const ServiceUnavailableScreen = ({ onRetry }) => (
   </div>
 );
 
-const ProtectedRoute = ({ children, allowedRoles }) => {
+// A view of each access area: the dashboard router's own gate then shows "You don't have access to that page." (ZNLY-411).
+const AREA_VIEW = { staff: 'therapists', settings: 'settings', reports: 'all-reports' };
+
+// `area`: a standalone page that belongs to an access area the owner can take away from a role (services/roleAccess.js).
+const ProtectedRoute = ({ children, allowedRoles, area }) => {
+  const { orgSettings, loading: orgLoading } = useOrg();
   const { user, profile, loading, authUnavailable, retryProfile } = useAuth();
   const { isLocked } = useLock();
   const { orgSlug: urlOrgSlug } = useParams();
@@ -105,6 +112,13 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     if (userOrgSlug && urlOrgSlug !== userOrgSlug) {
       // URL org doesn't match user's org - redirect to user's actual org
       return <Navigate to={`/${userOrgSlug}/dashboard`} replace />;
+    }
+  }
+
+  if (area) {
+    if (orgLoading) return <LoadingScreen />;
+    if (!canOpenArea(profile.role, area, orgSettings?.role_access)) {
+      return <Navigate to={`/${profile?.organizations?.slug || urlOrgSlug}/dashboard?view=${AREA_VIEW[area]}`} replace />;
     }
   }
 
