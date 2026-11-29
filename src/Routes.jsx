@@ -7,6 +7,8 @@ import ErrorBoundary from "components/ErrorBoundary";
 import ProtectedRoute from "components/ProtectedRoute";
 import { NotificationsProvider } from "contexts/NotificationsContext";
 import InboxPage from "pages/inbox";
+import ScreenReadyProbe from "components/ScreenReadyProbe";
+import DashboardRum from "components/DashboardRum";
 import { TenantProvider } from "contexts/TenantContext";
 import { useAuth } from "contexts/AuthContext";
 import { PlatformAuthProvider } from 'contexts/PlatformAuthContext';
@@ -106,11 +108,12 @@ const UnifiedDashboard = () => {
   const { profile } = useAuth();
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(profile?.role);
 
-  if (isManagerOrAdmin) {
-    return <BranchManagerDashboard />;
-  }
-
-  return <BranchStaffDashboard />;
+  return (
+    <>
+      <DashboardRum defaultView={isManagerOrAdmin ? 'dashboard' : 'calendar'} />
+      {isManagerOrAdmin ? <BranchManagerDashboard /> : <BranchStaffDashboard />}
+    </>
+  );
 };
 
 const AppRoutes = () => {
@@ -171,6 +174,7 @@ const AppRoutes = () => {
         } />
         <Route path="/:orgSlug/staff/:staffId" element={
           <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="staff_profile" />
             <StaffDetailPage />
           </ProtectedRoute>
         } />
@@ -207,6 +211,7 @@ const AppRoutes = () => {
         {/* Org-scoped customer detail */}
         <Route path="/:orgSlug/customers/:customerId" element={
           <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="customer_profile" />
             <CustomerDetailPage />
           </ProtectedRoute>
         } />

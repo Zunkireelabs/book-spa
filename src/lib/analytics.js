@@ -20,6 +20,9 @@ export function init() {
     // Capture page-views ourselves where needed
     capture_pageview: false,
     persistence: 'localStorage',
+    // ZNLY-457: Core Web Vitals (LCP, INP, CLS, FCP, TTFB) via PostHog's own capture, batched with its other events (no extra request before first paint).
+    // The project must also have "Web vitals" switched on in PostHog settings (see docs/PERFORMANCE.md).
+    capture_performance: { web_vitals: true, web_vitals_allowed_metrics: ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'] },
   });
 
   _initialized = true;
