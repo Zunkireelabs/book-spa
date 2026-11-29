@@ -27,6 +27,8 @@ Screens: `dashboard`, `calendar`, `bookings`, `staff` (therapists list and its t
 
 **`screen_ready` is a lower bound of "data painted".** It uses one uniform definition for every screen, the same "settled" definition as the 28 Nov prod baseline (`temp_ss/perf-412/baseline.md`), so the numbers compare. It does not wait for React to render the rows. A screen that has its own "first data is on screen" flag can opt in with `<ScreenReadyProbe screen="…" ready={flag} />` (then `ready_basis` = `screen_flag`).
 
+**Known limit (shortcut):** a `?view=` switch to an uncached lazy panel can under-read. The panel has its own Suspense boundary, so the 120 ms quiet window can pass while its JS chunk is still downloading and no Supabase request is in flight yet. Route-level probes (`staff_profile`, `customer_profile`) and cold loads are not affected: they mount only after their chunk has loaded. Upgrade: that panel passes `ready` to `ScreenReadyProbe`.
+
 **Privacy:** no names, phones, emails, booking numbers, customer ids or amounts in any property. The org slug and role are the only identifiers (already sent by `setGroup`/`identify`). Paths are normalised in `normalizePath` (unit-tested).
 
 > needs-verification: the `$web_vitals` event and `$web_vitals_*_value` property names are from the posthog-js docs/types; confirm them against the first real prod events before building insight 3.
