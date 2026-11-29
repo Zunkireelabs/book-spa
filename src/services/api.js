@@ -113,7 +113,9 @@ import { getPeriodRange, getTodayISO } from '../utils/periodPresets';
 import { transferOccurrencesForDate } from '../utils/transferOccurrences';
 import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
 import { isNewTenant } from '../lib/dashboardTenant';
-import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser } from '../lib/authProfileCache';
+import { createSharedRead } from '../lib/sharedRead';
+import { pageAllRows } from '../lib/pageAllRows';
+import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
 import { addDays as addDaysISO } from '../utils/reportPeriod';
 import { attendanceDays, busyMinutesInSpans } from '../pages/branch-manager-dashboard/components/Performance/therapistInnerView';
@@ -330,6 +332,12 @@ async function loadAuthenticatedUser() {
   const cached = getCachedAuthProfile(key);
   if (cached) return cached;
   const promise = (async () => {
+    // ZNLY-454: AuthContext is reading this same row right now: take its answer (same columns, same row); if that read fails, read it ourselves below.
+    const inflight = getPendingProfile(user.id);
+    if (inflight) {
+      const p = await inflight.catch(() => null);
+      if (p && p.id === user.id) return { user, profile: narrowAuthProfile(p), error: null };
+    }
     const { data: profile, error: profileError } = await supabase
       .from('users')
       .select('id, role, branch_id, org_id, calendar_visibility, can_view_customer_details, can_view_prices')
@@ -1225,10 +1233,14 @@ export async function fetchBookingsForList(branchId, { dateFrom, dateTo }) {
   }
 }
 
+// ZNLY-454: the whole service_therapists table (~7.8k rows = 8 pages) was read separately by three screens (16 requests on the staff list). One shared read, dropped on any write below.
+export const invalidateServiceTherapistRows = () => serviceTherapistRows.invalidate();
+const serviceTherapistRows = createSharedRead(() => pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id')));
+
 /** Who can do which service (service_therapists): { [serviceId]: [therapistId…] }. A service with no rows has no restriction. */
 export async function fetchServiceEligibility() {
   try {
-    const rows = await pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id'));
+    const rows = await serviceTherapistRows();
     const out = {};
     for (const r of rows) (out[r.service_id] ||= []).push(r.therapist_id);
     return { data: out, error: null };
@@ -1246,7 +1258,7 @@ export async function fetchServiceEligibility() {
 export async function fetchServiceStaffIndex() {
   try {
     const [rows, staff, svcs] = await Promise.all([
-      pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id')),
+      serviceTherapistRows(),
       pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
       pageAllRows(() => supabase.from('services').select('id, name').order('id')),
     ]);
@@ -8906,6 +8918,7 @@ export async function setServiceTherapists(serviceId, therapistIds, branchId) {
       p_therapist_ids: ids,
       p_branch_id: branchId,
     });
+    serviceTherapistRows.invalidate();
     if (error) throw error;
     return { data: ids, error: null };
   } catch (error) {
@@ -9021,6 +9034,7 @@ export async function toggleTherapistServiceEligibility(serviceId, therapistId, 
       const { error } = await supabase
         .from('service_therapists')
         .upsert({ service_id: serviceId, therapist_id: therapistId }, { onConflict: 'service_id,therapist_id' });
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     } else {
       const { error } = await supabase
@@ -9028,6 +9042,7 @@ export async function toggleTherapistServiceEligibility(serviceId, therapistId, 
         .delete()
         .eq('service_id', serviceId)
         .eq('therapist_id', therapistId);
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     }
 
@@ -9073,6 +9088,7 @@ export async function excludeTherapistFromServices(serviceIds, branchId, therapi
       const { error } = await supabase
         .from('service_therapists')
         .upsert(rows, { onConflict: 'service_id,therapist_id' });
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     }
 
@@ -9169,7 +9185,7 @@ export async function fetchTherapistsOverview(branchId, date) {
       withBranch(supabase.from('bookings')
         .select('id, therapist_id, status, start_time, end_time, customer_name, service_name_snapshot, booking_therapists(therapist_id, start_time, end_time), booking_combo_items(therapist_id, start_time, end_time, service:services(name))')
         .eq('date', date).not('status', 'in', '("Cancelled","No Show")'), scopeBranch),
-      pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id')),
+      serviceTherapistRows(),
       supabase.from('services').select('id, name, is_active, requires_therapist').order('name'),
       canSeeRates
         ? withBranch(supabase.from('staff_compensation').select('therapist_id, monthly_salary, commission_rate, product_commission_rate, therapists!inner(branch_id)'), scopeBranch, 'therapists.branch_id')
@@ -12753,18 +12769,6 @@ export async function getCustomerIntelligence({ branchId }) {
   }
 }
 
-// Pages every row of a big table with .range() so PostgREST's 1,000-row cap never truncates it.
-const pageAllRows = async (buildQuery) => {
-  const PAGE = 1000;
-  const rows = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await buildQuery().range(from, from + PAGE - 1);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < PAGE) break;
-  }
-  return rows;
-};
 
 // The directory is computed in SQL (migration 419: customer_directory_page / customer_directory_summary), org-wide through the
 // caller's RLS. "Today"/"now" come from the server's Nepal clock, never the browser's. The old version downloaded every customer and
