@@ -11,9 +11,10 @@
 --   "Restricted staff money rows" policies stay as they are, and bookings_safe keeps its own-bookings-only clause.
 --
 -- What changes:
---   * NEW view accessible_bookings_v(id): the rule above, owner-privileged (it must NOT go through bookings RLS, which would change who sees
+--   * NEW view private.accessible_bookings_v(id) (private schema: not exposed by the PostgREST API, so no new /rest/v1 surface; authenticated gets
+--     USAGE on the schema, safe because its only other object, outreach_function_config, has no grants): the rule above, owner-privileged (it must NOT go through bookings RLS, which would change who sees
 --     payments, e.g. staff that hide customer details). Every helper call is wrapped as (SELECT fn()) so it runs once per statement.
---   * payments policy "Staff can read permitted payments": booking_id IN (SELECT id FROM accessible_bookings_v).
+--   * payments policy "Staff can read permitted payments": booking_id IN (SELECT id FROM private.accessible_bookings_v).
 --   * bookings_safe: the LIVE definition (428: includes visit_id) with only the WHERE changed to the inline rule.
 -- What does NOT change: accessible_booking_ids(), caller_visible_booking_ids(), caller_own_booking_ids() stay defined and untouched (the other
 --   *_safe views, _visit_rows, restricted_set_booking_* and the RESTRICTIVE policies still use them). No write policy is touched.
@@ -26,12 +27,13 @@
 --   CREATE POLICY "Staff can read permitted payments" ON public.payments FOR SELECT TO authenticated
 --     USING (booking_id IN (SELECT public.accessible_booking_ids()));
 --   bookings_safe: re-run its CREATE OR REPLACE VIEW from migration 428 (identical columns; WHERE id IN (SELECT public.caller_visible_booking_ids())).
---   DROP VIEW public.accessible_bookings_v;  DELETE FROM public.schema_migrations WHERE version = '444';
+--   DROP VIEW private.accessible_bookings_v;  (REVOKE USAGE ON SCHEMA private FROM authenticated; only if nothing else needs it)  DELETE FROM public.schema_migrations WHERE version = '444';
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE OR REPLACE VIEW public.accessible_bookings_v AS
+GRANT USAGE ON SCHEMA private TO authenticated;
+CREATE OR REPLACE VIEW private.accessible_bookings_v AS
 SELECT bk.id
 FROM public.bookings bk
 JOIN public.branches br ON br.id = bk.branch_id
@@ -41,12 +43,12 @@ WHERE br.org_id = (SELECT public.get_user_org_id())
     OR bk.branch_id = (SELECT public.get_user_branch_id())
     OR (SELECT public.get_user_role()) IN ('admin'::user_role, 'admin_viewer'::user_role)
   );
-REVOKE ALL ON public.accessible_bookings_v FROM PUBLIC, anon;
-GRANT SELECT ON public.accessible_bookings_v TO authenticated;
+REVOKE ALL ON private.accessible_bookings_v FROM PUBLIC, anon;
+GRANT SELECT ON private.accessible_bookings_v TO authenticated;
 
 DROP POLICY IF EXISTS "Staff can read permitted payments" ON public.payments;
 CREATE POLICY "Staff can read permitted payments" ON public.payments FOR SELECT TO authenticated
-  USING (booking_id IN (SELECT id FROM public.accessible_bookings_v));
+  USING (booking_id IN (SELECT id FROM private.accessible_bookings_v));
 
 -- bookings_safe: live definition (migration 428) with only the WHERE changed.
 CREATE OR REPLACE VIEW public.bookings_safe AS

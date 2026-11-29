@@ -26,7 +26,7 @@ DROP POLICY IF EXISTS "Staff can read own org payment refunds" ON public.payment
 CREATE POLICY "Staff can read own org payment refunds" ON public.payment_refunds FOR SELECT TO authenticated
   USING (
     org_id = (SELECT public.get_user_org_id())
-    AND booking_id IN (SELECT id FROM public.accessible_bookings_v)
+    AND booking_id IN (SELECT id FROM private.accessible_bookings_v)
   );
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('445', 'refunds-rls-follow-payments')
