@@ -3,7 +3,7 @@ import Icon from '../../../../components/AppIcon';
 import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
 import PhoneField, { phoneFieldProblem } from '../../../../components/ui/PhoneField';
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
-import PaymentMethodSelector from '../../../../components/ui/PaymentMethodSelector';
+import SplitTenderEditor from '../../../../components/ui/SplitTenderEditor';
 import {
   PanelShell, FormBody, Field, SelectField, Segmented, DateField, MoneyInput, RadioCards,
   InlineError, InlineWarning, CONTROL, CONTROL_ERROR, controlA11y,
@@ -17,21 +17,12 @@ import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { samePhone } from '../../../../utils/phone';
 import { maskDob, parseDob } from '../../../../utils/dobInput';
+import { firstLeafValue, resolveTenders, tenderReason, round2 } from '../../../../utils/splitTenders';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 const digitsOf = (v) => String(v || '').replace(/\D/g, '');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_RADIO_TIERS = 4;
-const SPLIT = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
-
-// First immediately-selectable leaf of the payment tree (a group's name isn't selectable once it has sub-methods).
-function firstLeafValue(tree) {
-  for (const item of tree) {
-    if (!item.subMethods || item.subMethods.length === 0) return item.value;
-    return item.subMethods[0].value;
-  }
-  return undefined;
-}
 
 // "15 Oct 2027" for the validity line.
 const longDate = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -67,7 +58,8 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   // Which fields were filled from the pick (and not typed since): they are cleared again when the pick is dropped.
   const pickSourced = useRef({ email: false, gender: false });
   const [deposit, setDeposit] = useState('');
-  const [paymentMode, setPaymentMode] = useState(() => firstLeafValue(paymentTree));
+  // Split payment: one row = the single method (amount follows the deposit); 2+ rows = an explicit split that must sum to it.
+  const [tenderRows, setTenderRows] = useState(() => [{ amount: '', paymentMode: firstLeafValue(paymentTree) }]);
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
   const [showBackdate, setShowBackdate] = useState(false);
@@ -98,7 +90,12 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
     return () => { cancelled = true; };
   }, [orgId, branchId]);
 
-  useEffect(() => { if (!paymentMode) setPaymentMode(firstLeafValue(paymentTree)); }, [paymentTree, paymentMode]);
+  // Methods can arrive after mount: give a lone method-less row its default. A no-op (same state, no re-render) when there is nothing to set.
+  useEffect(() => {
+    const leaf = firstLeafValue(paymentTree);
+    if (!leaf) return;
+    setTenderRows((rows) => (rows.length === 1 && !rows[0].paymentMode ? [{ ...rows[0], paymentMode: leaf }] : rows));
+  }, [paymentTree]);
 
   // Focus the first field once the panel has slid in (never scroll an ancestor while it is still moving).
   useEffect(() => {
@@ -136,7 +133,8 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
     : phoneOwner ? 'Phone already on file'
     : !selectedTier ? 'Pick a plan'
     : depositNum <= 0 ? 'Enter the deposit'
-    : '';
+    : tenderReason(tenderRows, depositNum)
+    || '';
 
   // ── Handlers ───────────────────────────────────────────────────────────────────────────────────
   const clearError = (key) => { setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e)); setServerError(null); };
@@ -166,6 +164,16 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   };
   const onNameChange = (v) => { setName(v); unpick(); clearError('name'); };
   const onPhoneChange = (v) => { setPhone(v.replace(/\D/g, '').slice(0, 15)); unpick(); clearError('phone'); };
+
+  // Fill the deposit with the plan's advance; in a split the first row takes whatever the other rows do not cover.
+  const fillAdvance = () => {
+    setDeposit(String(advance));
+    if (tenderRows.length > 1) {
+      const others = tenderRows.slice(1).reduce((sum, r) => sum + round2(r.amount), 0);
+      setTenderRows((rows) => rows.map((r, i) => (i === 0 ? { ...r, amount: String(Math.max(0, round2(advance - others))) } : r)));
+    }
+    clearError('deposit');
+  };
 
   const submit = async () => {
     if (submittingRef.current || reason) return;
@@ -212,11 +220,13 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
       customerId = cust?.customerId;
     }
 
+    const tenders = resolveTenders(tenderRows, depositNum);
     const { data, error: rpcError } = await enrollMember({
       customerId,
       tierId,
       initialDeposit: depositNum,
-      paymentMode,
+      paymentMode: tenders[0]?.paymentMode,
+      tenders,
       notes: notes.trim() || null,
       branchId,
       activationDate: activationDate || null,
@@ -385,22 +395,19 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
           )}
         </Field>
 
-        <div className={SPLIT}>
-          <Field label="Deposit" required id="enr-deposit" error={errors.deposit}>
-            <MoneyInput
-              {...controlA11y('enr-deposit', errors.deposit)}
-              value={deposit}
-              onChange={(v) => { setDeposit(v); clearError('deposit'); }}
-              error={errors.deposit}
-            />
-          </Field>
-          <Field label="Method" required>
-            <PaymentMethodSelector value={paymentMode} onChange={setPaymentMode} paymentMethods={paymentMethods} />
-          </Field>
-        </div>
+        <Field label="Deposit" required id="enr-deposit" error={errors.deposit}>
+          <MoneyInput
+            {...controlA11y('enr-deposit', errors.deposit)}
+            value={deposit}
+            onChange={(v) => { setDeposit(v); clearError('deposit'); }}
+            error={errors.deposit}
+          />
+        </Field>
         {selectedTier && advance > 0 && depositNum !== advance && (
-          <button type="button" onClick={() => { setDeposit(String(advance)); clearError('deposit'); }} className="-mt-2 text-[13px] font-body-medium text-primary hover:underline">Fill advance ({formatNPR(advance)})</button>
+          <button type="button" onClick={fillAdvance} className="-mt-2 text-[13px] font-body-medium text-primary hover:underline">Fill advance ({formatNPR(advance)})</button>
         )}
+        <SplitTenderEditor rows={tenderRows} onChange={setTenderRows} total={depositNum} paymentMethods={paymentMethods}
+          defaultMode={firstLeafValue(paymentTree) || 'Cash'} idPrefix="enr-pay" label="Method" />
 
         {selectedTier && depositNum > 0 && (
           meetsThreshold ? (
