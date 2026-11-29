@@ -1,7 +1,7 @@
 -- ZNLY-383 / ZNLY-386: EXPLAIN (ANALYZE, BUFFERS) before/after on a bulk-seeded copy, always ROLLBACK. LOCAL DB ONLY.
 --   psql "$DB" -X -v ON_ERROR_STOP=1 -f scripts/perf/explain-payments-rls.sql
 -- Seeds 40k bookings (+~24k payments) in the smoke org, measures as admin and staff: payments by 150 booking ids, bookings_safe for one day,
--- payment_refunds list; applies migration 444 (and 445 when -v m445=1) in the same transaction; measures again.
+-- payment_refunds list; applies migration 445 (and 446 when -v m446=1) in the same transaction; measures again.
 \set ON_ERROR_STOP on
 \timing off
 BEGIN;
@@ -45,11 +45,11 @@ BEGIN
 END $f$;
 SELECT pg_temp.run('before');
 SELECT pg_temp.run('before');  -- second pass = warm cache; the table keeps both, the report below takes the later row
-\set mig444 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-444-payments-rls-inline-access.sql`
-SELECT :'mig444' \gexec
-\if :{?m445}
-\set mig445 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-445-refunds-rls-follow-payments.sql`
+\set mig445 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-445-payments-rls-inline-access.sql`
 SELECT :'mig445' \gexec
+\if :{?m446}
+\set mig446 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-446-refunds-rls-follow-payments.sql`
+SELECT :'mig446' \gexec
 \endif
 SELECT pg_temp.run('after');
 SELECT pg_temp.run('after');

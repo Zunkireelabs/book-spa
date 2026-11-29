@@ -1,9 +1,9 @@
 -- ZNLY-383 / ZNLY-386 equivalence gate (security-sensitive money visibility). Re-runnable, always ROLLBACK.
 -- Run from the repo root against a LOCAL (or read-only-safe) DB:
---   psql "$DB" -v ON_ERROR_STOP=1 -v m444=1 [-v m445=1] -f scripts/perf/equivalence-payments-rls.sql
+--   psql "$DB" -v ON_ERROR_STOP=1 -v m445=1 [-v m446=1] -f scripts/perf/equivalence-payments-rls.sql
 -- Per user, as role authenticated with that user's claims: count + md5 of the visible ids of payments, payment_refunds, bookings_safe,
 -- BEFORE the migration(s), apply them in the same transaction, capture AFTER, print every difference, ROLLBACK.
--- Expected: 444 alone = zero differences. With 445: only admin_viewer (and multi-branch managers) gain refunds.
+-- Expected: 445 alone = zero differences. With 446: only admin_viewer (and multi-branch managers) gain refunds.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -49,11 +49,11 @@ END $f$;
 
 SELECT pg_temp.eq_capture('before');
 
-\set mig444 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-444-payments-rls-inline-access.sql`
-SELECT :'mig444' \gexec
-\if :{?m445}
-\set mig445 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-445-refunds-rls-follow-payments.sql`
+\set mig445 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-445-payments-rls-inline-access.sql`
 SELECT :'mig445' \gexec
+\if :{?m446}
+\set mig446 `sed '/^BEGIN;$/d;/^COMMIT;$/d' supabase/migration-446-refunds-rls-follow-payments.sql`
+SELECT :'mig446' \gexec
 \endif
 
 SELECT pg_temp.eq_capture('after');
