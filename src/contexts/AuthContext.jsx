@@ -7,6 +7,7 @@ import { setRestrictedReads } from '../lib/restrictedReads';
 import { invalidateAuthenticatedUser, seedAuthenticatedUser, setPendingProfile } from '../lib/authProfileCache';
 import { PROFILE_SELECT } from '../lib/orgColumns';
 import { invalidateSharedReads } from '../lib/sharedRead';
+import { rum } from '../lib/rum';
 import { clearCalendarStatic } from '../lib/calendarStaticCache';
 import { isRestricted } from '../services/dataMasking';
 import { setClockProfile } from '../utils/clockPref';
@@ -206,6 +207,7 @@ export const AuthProvider = ({ children }) => {
         throw new Error(LOGIN_OFF_MESSAGE);
       }
 
+      rum.markNavigation(); // the time spent typing credentials is not the screen's load time
       seedAuthenticatedUser(data.user, data.session.access_token, userProfile);
       setUser(data.user);
       setProfile(userProfile);
