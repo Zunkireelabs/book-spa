@@ -2,12 +2,12 @@
 
 > **Generated from Plane by `/project-pm sync`. Do not edit by hand.** Plane (project **Zennly WebApp**, key `ZNLY`) is the source of truth.
 
-Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366)
+Last synced: **2026-11-29** by Project Manager · 389 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366)
 
 ---
 
 ## Flags from the last sync
-- **Open PRs:** not checked ([Errno 2] No such file or directory: '/Users/sadinshrestha/Projects/book-spa').
+- **Open PRs without `ZNLY-` in the title:** #425, #415, #30 (3 open PRs).
 - **Urgent/high with no owner:** ZNLY-336, ZNLY-335, ZNLY-258, ZNLY-256, ZNLY-220, ZNLY-218, ZNLY-216, ZNLY-213, ZNLY-210, ZNLY-209, ZNLY-208, ZNLY-207, ZNLY-206, ZNLY-199, ZNLY-197, ZNLY-196, ZNLY-183, ZNLY-179, ZNLY-26, ZNLY-18, ZNLY-15, ZNLY-14, ZNLY-13, ZNLY-12.
 
 ## In progress
@@ -33,6 +33,8 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-348 | Sadin | high | Marketplace: no blank sections. Empty rails/moods hidden, designed empty cards for filter and search, one "studios joining soon" block when nothing is listed |
 | ZNLY-349 | Sadin | high | Marketplace: studios with no reviews show "★ 0.0" on cards (reads as a terrible rating); show no rating or "New" until there are reviews |
 | ZNLY-367 | Sadin | high | Prod perf audit: calendar, branch switch, customers, business report, list pages |
+| ZNLY-452 | Sadin | high | Shifts set-based: therapist_shifts_for_range computes a whole branch/range in one query, called once per report/screen |
+| ZNLY-453 | Sadin | high | Find and fix the 3–9 s start-up freezes (users/organizations calls stall together on about 1 load in 10) |
 | ZNLY-192 | Anish | medium | Wire 11 hardcoded "Therapist" labels to the dynamic staffLabel system |
 | ZNLY-255 | Sadin | medium | Safe dependency upgrades (router 6.x, vite 5.x, supabase-js, posthog, dompurify, postcss) before stage PR |
 | ZNLY-271 | Sadin | medium | Calendar card icons: one calm icon set (payment tag, note vs customer alert, first visit, online, package session, group) + Icons legend with on/off |
@@ -40,7 +42,8 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-276 | Sadin | medium | Dashboard strip "50 of 54 done (1 no-show)" reads as 4 left when 3 are open |
 | ZNLY-281 | Sadin | medium | Calendar: hover/open a booking lights up every booking of the same client on screen (Fresha-style), no link lines |
 | ZNLY-350 | Sadin | medium | Marketplace account: status pill reads "Waiting For The Studio To Confirm" (CSS capitalize on a sentence) and the booking card has no booking number |
-| ZNLY-414 | Sadin | medium | Service-category colours on the calendar (status moves to a dot, icon or border) |
+| ZNLY-412 | Sadin | medium | Speed of the remaining slow screens: measure on prod, fix the slowest |
+| ZNLY-450 | Sadin | none | Post-release checks for #498: items not yet verified |
 
 ## In review / on stage
 | Ticket | Owner | Priority | State | What |
@@ -154,11 +157,8 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-404 | Sadin | high | On Stage | Double-booking warning when a booking overlaps the same staff member (create, move, resize) |
 | ZNLY-405 | Sadin | high | On Stage | Add more services inside New booking (each with its own staff and time) |
 | ZNLY-408 | Sadin | high | On Stage | Time format (12h/24h) consistent everywhere via one shared formatter |
-| ZNLY-409 | Sadin | high | On Stage | Roster clean-up (opens on today) and per-day shift edit from the calendar staff header |
-| ZNLY-410 | Sadin | high | On Stage | Invoice template redesign, "Send to" channel dropdown (WhatsApp/Email), editable and re-sendable from customer profile |
 | ZNLY-423 | Sadin | high | On Stage | Restricted logins cannot see visit_id: recreate view bookings_safe with visit_id |
 | ZNLY-435 | Sadin | high | On Stage | Booking panel: one layout for every booking (1-service = the same 'This booking' card), no single-layout flash when opening a multi-service booking, 'Also booked today' counts bookings |
-| ZNLY-445 | Sadin | high | On Stage | Bill and outreach emails: replies go to the business (Reply-To = business email), sender = business name on a Zennly address |
 | ZNLY-67 | Sadin | medium | In Review | UI-1: Calendar exact-match port + app shell from ClinicMD (pre-V5) |
 | ZNLY-68 | Sadin | medium | In Review | UI-2 (V5–V9): Panel unification — forms, details, settings, campaigns → right-hand panels |
 | ZNLY-69 | Sadin | medium | In Review | UI-3 (V11–V13): Customers redesign — list, lifecycle strip, panel, collect, Spotlight, one-scroll header |
@@ -199,7 +199,6 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-243 | Sadin | low | QC Accepted | Calendar settings "Calendar interval" uses a native <select> (breaks CLAUDE.md rule 8) |
 | ZNLY-326 | Sadin | low | On Stage | Booking panel (phone): collapsing the sheet asks "Discard unsaved changes?" even when Edit details was not changed |
 | ZNLY-426 | Sadin | low | In Review | Commit .claude/settings.json to enable Ponytail trial for all bookX checkouts |
-| ZNLY-444 | Sadin | none | On Stage | Customer profile tiles: Upcoming shows an amount with "Nothing booked", Visits 0 for a customer who paid today |
 
 ## Todo
 | Ticket | Owner | Priority | What |
@@ -219,6 +218,7 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-245 | Sadin | high | Sami's onboarding: import the Fresha export (staff, customers, services, products) into production, rehearsed and reconciled |
 | ZNLY-284 | Sadin | high | Interim: Staff › Access stops offering "(view only)" calendar options until ZNLY-283 enforces them; existing view-only logins get an honest note |
 | ZNLY-341 | Sadin | high | Marketplace data readiness: Sami's hours 09:00–20:00 (staging + prod), missing branch phones, Nuad branches with no staff/rooms, run readiness report on staging + prod |
+| ZNLY-454 | Sadin | high | Session bootstrap cache + request dedupe (profile/org fetched once; service_therapists ×16 → one call; one bookings fetch shared by page and calendar) |
 | ZNLY-17 | — | medium | Flip STAGING_DOMAIN to dev-app.zennly.io and verify stage health check |
 | ZNLY-130 | Sadin | medium | Calendar header shows "From Lazimpat" instead of "Here <window>" for a visiting therapist |
 | ZNLY-136 | Anish | medium | Group booking (Fresha-style): book multiple people, one shared slot, one checkout |
@@ -232,13 +232,12 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-188 | Anish | medium | Group booking: collect per-guest First/Last Name, Email, Phone, Gender (fixes shared-customer-record overwrite) |
 | ZNLY-189 | Anish | medium | Group booking: retry rollback + alert staff when a group booking gets stuck |
 | ZNLY-260 | — | medium | Four in-shell high-fidelity mockup redraws (team member panel, service pricing, checkout invoice dialog, calendar + waitlist) |
-| ZNLY-411 | Sadin | medium | Configurable access management: per-role permissions and Reports PIN prompt |
-| ZNLY-412 | Sadin | medium | Speed of the remaining slow screens: measure on prod, fix the slowest |
 | ZNLY-413 | Sadin | medium | Service reminders over WhatsApp / email / SMS: audit and improve |
 | ZNLY-437 | Sadin | medium | Dialogs: use the shared frosted backdrop everywhere (sidebar and header stay sharp today) |
 | ZNLY-415 | Sadin | low | Consent forms: sent with online booking or triggered by staff, stored on the customer |
 | ZNLY-416 | Sadin | low | Reports more insightful (continues ZNLY-159) |
 | ZNLY-417 | Sadin | low | AI chat assistant for social channels (Zennly business side), later round |
+| ZNLY-451 | Sadin | none | Record verify_jwt=false for send-message in supabase/config.toml |
 
 ## Waiting on owner
 | Ticket | Owner | Priority | What |
@@ -415,6 +414,7 @@ Last synced: **2026-11-28** by Project Manager · 389 open tickets (epics exclud
 | ZNLY-438 | — | none | Meta Business verification for Zennly as WhatsApp tech provider (owner/Zennly setup) |
 | ZNLY-439 | — | none | Register each business's WhatsApp number on the WhatsApp Cloud API (coexistence with the WhatsApp Business app) |
 | ZNLY-440 | — | none | Get the "bill_ready" WhatsApp message template approved by Meta |
-| ZNLY-441 | — | none | Sami's email sender on prod: add the Resend from-address row in outreach_provider_config |
 | ZNLY-442 | — | none | Auto-send the bill after full payment (Outreach rework) |
 | ZNLY-443 | — | none | WhatsApp as a channel in Outreach rules (general) |
+| ZNLY-448 | Sadin | none | All payments page: list of every payment transaction |
+| ZNLY-449 | Sadin | none | Block hidden areas' data on the server (Roles & access + Reports PIN) |
