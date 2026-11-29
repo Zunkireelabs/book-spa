@@ -21,7 +21,7 @@
 --   restore migrations 234/156/236/156/185 function bodies + 392/420 reader bodies; DROP VIEW public.package_tenders;
 --   DROP TABLE public.package_payments; DROP FUNCTION public._split_tenders(jsonb, numeric, text);
 --   DELETE FROM public.schema_migrations WHERE version = '444';
--- Applied: NOT YET APPLIED (stage pending, prod HELD).
+-- Applied: stage 2026-11-29 (user-approved, psql) / prod HELD (CI applies it on merge to main, behind the production-db reviewer).
 
 BEGIN;
 
