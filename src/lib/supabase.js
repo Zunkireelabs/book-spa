@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { createRetryingFetch } from './supabaseRetry';
 import { captureApiError } from './analytics';
-import { withRestrictedReads } from './restrictedReads';
+import { withRestrictedReads, isReadingViaSafeViews } from './restrictedReads';
+import { dedupeFetch } from './dedupeFetch';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -36,7 +37,8 @@ export const retryingFetch = createRetryingFetch({ onError: captureApiError });
 // land on these routes with tokens in the URL now.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { detectSessionInUrl: false },
-  global: { fetch: withRestrictedReads(retryingFetch) },  // ZNLY-235: restricted logins read the masked *_safe views
+  // ZNLY-235: restricted logins read the masked *_safe views. ZNLY-454: identical concurrent GETs share one request (lib/dedupeFetch).
+  global: { fetch: dedupeFetch(withRestrictedReads(retryingFetch), { extraKey: () => String(isReadingViaSafeViews()) }) },
 });
 
 // Separate client for customer-facing auth (own storage key) so a customer

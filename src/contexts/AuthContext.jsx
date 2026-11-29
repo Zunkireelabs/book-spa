@@ -5,6 +5,7 @@ import { isTransientStatus, ServiceUnavailableError } from '../lib/supabaseRetry
 import { isLoginAllowed, LOGIN_OFF_MESSAGE, isLoginOffHookError, LOGIN_OFF_HOOK_MESSAGE } from '../services/loginAccess';
 import { setRestrictedReads } from '../lib/restrictedReads';
 import { invalidateAuthenticatedUser } from '../lib/authProfileCache';
+import { invalidateSharedReads } from '../lib/sharedRead';
 import { clearCalendarStatic } from '../lib/calendarStaticCache';
 import { isRestricted } from '../services/dataMasking';
 import { setClockProfile } from '../utils/clockPref';
@@ -246,6 +247,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') invalidateSharedReads(); // a different user must never see the last one's shared lists (ZNLY-454)
         // During signIn(), we handle user + profile ourselves.
         // Only update state from the listener when signIn is NOT active.
         if (signInActiveRef.current) return;
