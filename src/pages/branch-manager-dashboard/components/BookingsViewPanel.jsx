@@ -210,11 +210,12 @@ const BookingsViewPanel = ({ branchId }) => {
   const [usual, setUsual] = useState({});         // customerId -> usual therapist id
   useEffect(() => {
     if (!isTodayView) { setSignals(null); return undefined; }
+    if (loading) return undefined; // ZNLY-454: not while the list is still loading: that run read the same four things again one moment later
     let alive = true;
     Promise.all([fetchAttendance({ branchId, date: today }), fetchBlocksForRange(branchId, today, today), fetchTransferOccurrences(branchId, today, today)])
       .then(([att, blocks, transfers]) => { if (alive) setSignals({ attendance: att.data || [], blocks: blocks.data || [], transfers: transfers.data || [] }); });
     return () => { alive = false; };
-  }, [branchId, today, isTodayView, rows]);
+  }, [branchId, today, isTodayView, rows, loading]);
   const therapistKey = therapists.map((t) => t.id).join(',');
   useEffect(() => {
     if (!isTodayView || !therapistKey) { setRoster(null); return undefined; }
