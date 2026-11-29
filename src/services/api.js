@@ -115,7 +115,7 @@ import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './query
 import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
 import { pageAllRows } from '../lib/pageAllRows';
-import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser } from '../lib/authProfileCache';
+import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
 import { addDays as addDaysISO } from '../utils/reportPeriod';
 import { attendanceDays, busyMinutesInSpans } from '../pages/branch-manager-dashboard/components/Performance/therapistInnerView';
@@ -332,6 +332,12 @@ async function loadAuthenticatedUser() {
   const cached = getCachedAuthProfile(key);
   if (cached) return cached;
   const promise = (async () => {
+    // ZNLY-454: AuthContext is reading this same row right now: take its answer (same columns, same row); if that read fails, read it ourselves below.
+    const inflight = getPendingProfile(user.id);
+    if (inflight) {
+      const p = await inflight.catch(() => null);
+      if (p && p.id === user.id) return { user, profile: narrowAuthProfile(p), error: null };
+    }
     const { data: profile, error: profileError } = await supabase
       .from('users')
       .select('id, role, branch_id, org_id, calendar_visibility, can_view_customer_details, can_view_prices')

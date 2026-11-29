@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { getOrgPaymentMethods } from '../services/paymentMethods';
 import { setIndustryTerms } from '../utils/industryTerms';
+import { ORG_COLUMNS } from '../lib/orgColumns';
 
 const OrgContext = createContext(null);
 
@@ -25,7 +26,7 @@ export const OrgProvider = ({ children }) => {
     try {
       const { data, error: fetchError } = await supabase
         .from('organizations')
-        .select('id, name, code, slug, timezone, currency, is_active, settings, industry_type, logo_url, hero_image_url, enforce_staff_availability, allow_staff_overlap, require_customer_phone, multi_service_bookings, extend_by_drag, calendar_color_by_category')
+        .select(ORG_COLUMNS)
         .eq('id', profile.org_id)
         .single();
 
@@ -43,10 +44,20 @@ export const OrgProvider = ({ children }) => {
     }
   }, [profile?.org_id]);
 
+  // ZNLY-454: the profile already carries this org (and its industry) from the same read: use it instead of asking again.
+  // refreshOrg() still reads fresh. If the profile has no matching org (should not happen), fall back to the read.
+  const seeded = profile?.organizations;
   useEffect(() => {
     if (authLoading) return;
+    if (seeded?.id && seeded.id === profile?.org_id) {
+      const { industries, ...orgRow } = seeded;
+      setOrg(orgRow);
+      setIndustry(industries || null);
+      setLoading(false);
+      return;
+    }
     loadOrg();
-  }, [authLoading, loadOrg]);
+  }, [authLoading, loadOrg, seeded, profile?.org_id]);
 
   // Fetch industry data when org loads
   useEffect(() => {
@@ -55,6 +66,7 @@ export const OrgProvider = ({ children }) => {
         setIndustry(null);
         return;
       }
+      if (industry?.id === org.industry_type) return; // already here (came with the profile)
 
       try {
         const { data, error: fetchError } = await supabase

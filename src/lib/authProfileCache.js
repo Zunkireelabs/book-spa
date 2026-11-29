@@ -11,11 +11,33 @@ export function getCachedAuthProfile(key) {
   return entry && entry.key === key && Date.now() - entry.at < TTL_MS ? entry.promise : null;
 }
 export function setCachedAuthProfile(key, promise) { entry = { key, at: Date.now(), promise }; }
+/**
+ * ZNLY-454: the profile AuthContext just read (same users row, same moment) answers the api layer's own lookup, so it is not read twice at start-up.
+ * Only the SAME columns loadAuthenticatedUser reads are copied (role + the ZNLY-411 access flags come from this one row), keyed by user AND token like the lookup.
+ */
+export const narrowAuthProfile = (p) => ({ id: p.id, role: p.role, branch_id: p.branch_id, org_id: p.org_id, calendar_visibility: p.calendar_visibility, can_view_customer_details: p.can_view_customer_details, can_view_prices: p.can_view_prices });
+
+// The profile read AuthContext has in flight right now (null when none). A lookup that starts at the same moment waits for it instead of reading the same row again.
+let pending = null; // { userId, promise }
+export function setPendingProfile(userId, promise) {
+  const mine = { userId, promise };
+  pending = mine;
+  const clear = () => { if (pending === mine) pending = null; };
+  promise.then(clear, clear);
+}
+export const getPendingProfile = (userId) => (pending && pending.userId === userId ? pending.promise : null);
+
+export function seedAuthenticatedUser(user, accessToken, p) {
+  if (!user?.id || !accessToken || !p || p.id !== user.id) return;
+  const profile = narrowAuthProfile(p);
+  setCachedAuthProfile(`${user.id}:${accessToken}`, Promise.resolve({ user, profile, error: null }));
+}
 /** Drop the lookup only if it is still this one (a failed lookup must not stay cached). */
 export function dropCachedAuthProfile(promise) { if (entry?.promise === promise) entry = null; }
 /** Forget everything: after anything that can change the user's own role/visibility, and on sign-out. */
 export function invalidateAuthenticatedUser() {
   entry = null;
+  pending = null;
   invalidateSharedReads(); // shared lists (ZNLY-454) must not outlive the user who read them
   clearCalendarStatic(); // the calendar's saved team/rooms/hours depend on the same user + visibility (ZNLY-372)
 }
