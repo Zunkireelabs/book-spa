@@ -6,6 +6,7 @@ import { issueInvoice, recordInvoicePrint, fetchInvoiceDialogInfo, fetchBillUnit
 import { buildBill, billSource } from '../../utils/buildBill';
 import { printBill } from './Bill/Bill';
 import { useBillOrg } from './Bill/useBillOrg';
+import { useIndustry } from '../../hooks/useIndustry';
 
 const LAYOUT_OPTIONS = [
   { value: 'a4', title: 'A4 page', detail: 'Full page. For a customer who asks for a bill with PAN.' },
@@ -31,6 +32,7 @@ const FieldLabel = ({ children }) => (
 
 const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
   const { orgInfo } = useBillOrg();
+  const { sessionLabel } = useIndustry();
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -78,7 +80,7 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
     <ModalShell onClose={working ? undefined : onClose} className="max-w-md" aria-label="Print invoice">
       <div className="flex items-center justify-between p-5 border-b border-border">
         <h3 className="font-heading font-heading-semibold text-base text-text-primary">Print invoice</h3>
-        <span className="text-[13px] text-text-secondary">{info?.booking?.booking_number ? `Session ${info.booking.booking_number}` : ''}</span>
+        <span className="text-[13px] text-text-secondary">{info?.booking?.booking_number ? `${sessionLabel} ${info.booking.booking_number}` : ''}</span>
       </div>
 
       <div className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">

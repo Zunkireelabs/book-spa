@@ -4,7 +4,10 @@ import { identify, reset, setGroup } from '../lib/analytics';
 import { isTransientStatus, ServiceUnavailableError } from '../lib/supabaseRetry';
 import { isLoginAllowed, LOGIN_OFF_MESSAGE, isLoginOffHookError, LOGIN_OFF_HOOK_MESSAGE } from '../services/loginAccess';
 import { setRestrictedReads } from '../lib/restrictedReads';
-import { invalidateAuthenticatedUser } from '../lib/authProfileCache';
+import { invalidateAuthenticatedUser, seedAuthenticatedUser, setPendingProfile } from '../lib/authProfileCache';
+import { PROFILE_SELECT } from '../lib/orgColumns';
+import { invalidateSharedReads } from '../lib/sharedRead';
+import { rum } from '../lib/rum';
 import { clearCalendarStatic } from '../lib/calendarStaticCache';
 import { isRestricted } from '../services/dataMasking';
 import { setClockProfile } from '../utils/clockPref';
@@ -86,7 +89,9 @@ export const getSafeRedirect = (from, orgSlug) => {
 // ZNLY-216: an explicit column list, never '*': users.pin is not readable by the app (migration-384), so '*' would be refused.
 // ZNLY-235: the restricted-read flag is set HERE, before the profile reaches React, so no child query can fire first.
 async function fetchProfile(userId, accessToken) {
-  const p = await fetchProfileRaw(userId, accessToken);
+  const read = fetchProfileRaw(userId, accessToken);
+  setPendingProfile(userId, read); // ZNLY-454: the api layer's own profile lookup waits for this read instead of repeating it
+  const p = await read;
   setRestrictedReads(isRestricted(p));
   return p;
 }
@@ -95,7 +100,7 @@ async function fetchProfileRaw(userId, accessToken) {
   try {
     if (accessToken) {
       const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/users`
-        + `?select=id,email,full_name,role,branch_id,is_active,created_at,org_id,login_access,calendar_visibility,can_view_customer_details,can_view_prices,branches!users_branch_id_fkey(name),organizations(id,name,code,slug,industry_type,industries(id,name,staff_label,staff_label_plural,location_label,location_label_plural,enable_rooms,enable_staff_gender))&id=eq.${userId}`;
+        + `?select=${encodeURIComponent(PROFILE_SELECT.replace(/\s+/g, ''))}&id=eq.${userId}`;
       // Routed through the shared retryingFetch (not a raw fetch) so this PostgREST
       // call gets the same 25P02/40001/40P01 retry + telemetry as every request
       // issued through the supabase-js clients — this is the same poisoned-pool
@@ -137,7 +142,7 @@ async function fetchProfileRaw(userId, accessToken) {
     // Fallback: use supabase client (session from localStorage)
     const { data, error } = await supabase
       .from('users')
-      .select('id, email, full_name, role, branch_id, is_active, created_at, org_id, login_access, calendar_visibility, can_view_customer_details, can_view_prices, branches!users_branch_id_fkey(name), organizations(id, name, code, slug, industry_type, industries(id, name, staff_label, staff_label_plural, location_label, location_label_plural, enable_rooms, enable_staff_gender))')
+      .select(PROFILE_SELECT)
       .eq('id', userId)
       .single();
 
@@ -202,6 +207,8 @@ export const AuthProvider = ({ children }) => {
         throw new Error(LOGIN_OFF_MESSAGE);
       }
 
+      rum.markNavigation(); // the time spent typing credentials is not the screen's load time
+      seedAuthenticatedUser(data.user, data.session.access_token, userProfile);
       setUser(data.user);
       setProfile(userProfile);
       setAuthUnavailable(false);
@@ -246,6 +253,7 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') invalidateSharedReads(); // a different user must never see the last one's shared lists (ZNLY-454)
         // During signIn(), we handle user + profile ourselves.
         // Only update state from the listener when signIn is NOT active.
         if (signInActiveRef.current) return;
@@ -284,6 +292,8 @@ export const AuthProvider = ({ children }) => {
         setUser(null);
         return null;
       }
+      const { data: { session } } = await supabase.auth.getSession();
+      seedAuthenticatedUser(session?.user, session?.access_token, p);
       setProfile(p);
       setAuthUnavailable(false);
       return p;
