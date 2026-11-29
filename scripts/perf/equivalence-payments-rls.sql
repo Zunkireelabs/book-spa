@@ -29,7 +29,7 @@ INSERT INTO eq_users VALUES
  ('admin@smoke.test','admin'), ('viewer@smoke.test','admin_viewer'), ('manager@smoke.test','manager multi-branch (seeded grant)'),
  ('manager@samis.test','manager single-branch'), ('staff@smoke.test','staff'), ('restricted@smoke.test','restricted: own + hides prices/details'),
  ('pema@cp7.test','restricted: own, sees prices'), ('restricted@samis-import-qc.test','restricted: hides prices/details, all calendar'),
- ('admin@cp7zero.test','other org (empty org)'), ('admin@cp7.test','other org (cp7)');
+ ('admin@cp7zero.test','other org: empty org (sees none of ours)'), ('admin@cp7.test','other org: cp7 (sees only its own)');
 CREATE TEMP TABLE eq_res (phase text, label text, rel text, n bigint, h text);
 GRANT ALL ON eq_res TO authenticated;
 
