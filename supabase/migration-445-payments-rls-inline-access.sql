@@ -1,4 +1,4 @@
--- Migration 444 (ZNLY-383, step D of ZNLY-412): payments + bookings_safe stop scanning every booking of the org on each query.
+-- Migration 445 (ZNLY-383, step D of ZNLY-412): payments + bookings_safe stop scanning every booking of the org on each query.
 --
 -- Why: the payments SELECT policy called the opaque SETOF function accessible_booking_ids(), and bookings_safe called
 -- caller_visible_booking_ids() (which calls it). The planner cannot push a filter into a SETOF SECURITY DEFINER function, so every statement
@@ -27,7 +27,7 @@
 --   CREATE POLICY "Staff can read permitted payments" ON public.payments FOR SELECT TO authenticated
 --     USING (booking_id IN (SELECT public.accessible_booking_ids()));
 --   bookings_safe: re-run its CREATE OR REPLACE VIEW from migration 428 (identical columns; WHERE id IN (SELECT public.caller_visible_booking_ids())).
---   DROP VIEW private.accessible_bookings_v;  (REVOKE USAGE ON SCHEMA private FROM authenticated; only if nothing else needs it)  DELETE FROM public.schema_migrations WHERE version = '444';
+--   DROP VIEW private.accessible_bookings_v;  (REVOKE USAGE ON SCHEMA private FROM authenticated; only if nothing else needs it)  DELETE FROM public.schema_migrations WHERE version = '445';
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -154,7 +154,7 @@ SELECT id,
     )
     AND (NOT (SELECT public.is_own_bookings_only()) OR b.id IN (SELECT public.caller_own_booking_ids()));
 
-INSERT INTO public.schema_migrations (version, name) VALUES ('444', 'payments-rls-inline-access')
+INSERT INTO public.schema_migrations (version, name) VALUES ('445', 'payments-rls-inline-access')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;
