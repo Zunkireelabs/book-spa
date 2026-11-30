@@ -71,9 +71,9 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
   const clash = value.kind === 'new'
     ? customerClash(customers, { phone: value.phone.replace(/\D/g, '') ? e164(value) : null, email: value.email })
     : null;
-  const useCustomer = (c) => onChange({ kind: 'existing', customer: c, name: c.full_name, dial: '+977', phone: '', email: c.email || '' });
+  const pickCustomer = (c) => onChange({ kind: 'existing', customer: c, name: c.full_name, dial: '+977', phone: '', email: c.email || '' });
   const onPick = (c) => {
-    if (c.kind === 'existing') return useCustomer(c.customer);
+    if (c.kind === 'existing') return pickCustomer(c.customer);
     const seed = seedFromSearch(c.seed);
     return onChange({ ...EMPTY_CUSTOMER, kind: 'new', name: seed.name, phone: seed.phone });
   };
@@ -99,7 +99,7 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
           {clash && clash.customers.length === 1 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-spa border border-border text-[13px]" role="alert" data-customer-clash>
               <span className="flex-1 min-w-0 text-text-primary">{clash.message}</span>
-              <button type="button" onClick={() => useCustomer(clash.customers[0])} className="font-body-medium text-primary hover:underline whitespace-nowrap max-md:min-h-11">
+              <button type="button" onClick={() => pickCustomer(clash.customers[0])} className="font-body-medium text-primary hover:underline whitespace-nowrap max-md:min-h-11">
                 Use {String(clash.customers[0].full_name).split(' ')[0]}
               </button>
             </div>
@@ -108,7 +108,7 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
             <div className="rounded-spa border border-border overflow-hidden text-[13px]" role="alert" data-customer-clash>
               <p className="px-3 py-2 text-text-primary">{clash.message}</p>
               {clash.customers.map((c) => (
-                <button key={c.id} type="button" onClick={() => useCustomer(c)}
+                <button key={c.id} type="button" onClick={() => pickCustomer(c)}
                   className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[54px] border-t border-[#EEF0F1] text-left hover:bg-background">
                   <span aria-hidden="true" className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm font-semibold bg-primary/10 text-primary">{(String(c.full_name || '?').trim()[0] || '?').toUpperCase()}</span>
                   <span className="flex-1 min-w-0 truncate text-sm text-text-primary">{c.full_name}{c.phone ? ` · ${formatPhoneGrouped(c.phone)}` : ''}</span>

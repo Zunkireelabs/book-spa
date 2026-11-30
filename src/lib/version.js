@@ -1,3 +1,4 @@
+/* global __APP_VERSION__ */
 // "New version available" logic (ZNLY-462). Pure helpers so the banner and the tests share one source of truth.
 export const CURRENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : { id: 'dev' };
 export const SNOOZE_MS = 30 * 60 * 1000;
