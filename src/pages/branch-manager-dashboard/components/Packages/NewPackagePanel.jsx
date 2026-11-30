@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
-import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
-import PhoneField, { phoneFieldProblem, phoneFieldValue } from '../../../../components/ui/PhoneField';
-import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
-import PaymentMethodSelector from '../../../../components/ui/PaymentMethodSelector';
+import CustomerPick, { EMPTY_CUSTOMER, customerFromInitial, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
+import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, TextInput, MoneyInput, DateField, InfoRows, InlineError,
   CONTROL, CONTROL_ERROR, controlA11y,
@@ -16,10 +14,10 @@ import { fetchPackageTypes, createPackageType, fetchServicesForManagement, issue
 import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
+import { resolveTenders, splitReason } from '../../../../utils/splitTenders';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
-const digitsOf = (v) => String(v || '').replace(/\D/g, '');
 const SPLIT = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
 const EMPTY_NEW_TYPE = { name: '', serviceId: '', defaultSessions: '', standardPrice: '', validityDays: '365' };
 const plusDays = (ymd, n) => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + n); return toDateInputValue(d); };
@@ -34,14 +32,15 @@ const EXPIRY_CHIPS = [
 const intOnly = (v) => String(v).replace(/\D/g, '').slice(0, 4);
 
 // "New package": the right-hand panel (same shell, fields and footer as New voucher). Issues via issue_package() (migration-141).
-// There is no manual code (package_code stays NULL) and no tender rows: the package records paid_amount as one number.
+// There is no manual code (package_code stays NULL). Paid can be split across payment methods (SplitPayment → issue_package p_tenders).
 // Callbacks are unchanged: onClose(), onIssued(issuedPackage).
 // Optional prefill (Packages page): `initialCustomer` ({ id?, full_name, phone }) for Renew, `initialPackageTypeId` for Renew / Sell.
 const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, initialPackageTypeId = null }) => {
   const { branchId, branchName, isOverall } = useBranch();
   const pickerBranchId = isOverall ? null : branchId;
   const { profile } = useAuth();
-  const { orgId, paymentMethods } = useOrg();
+  const { orgId, paymentMethods, requireCustomerPhone } = useOrg();
+  const qrs = usePaymentQrs();
   const isAdmin = (userRole || profile?.role) === 'admin';
   const today = toDateInputValue(new Date());
 
@@ -54,22 +53,19 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const [newTypeSubmitting, setNewTypeSubmitting] = useState(false);
 
   const [packageTypeId, setPackageTypeId] = useState('');
-  const [guestName, setGuestName] = useState('');
-  const [linkedCustomer, setLinkedCustomer] = useState(null);
-  const [guestCountryCode, setGuestCountryCode] = useState('+977');
-  const [guestPhone, setGuestPhone] = useState('');
-  const [guestPhoneOrig, setGuestPhoneOrig] = useState(undefined); // a picked customer's stored number: not re-checked while untouched
-  const [guestOtherInfo, setGuestOtherInfo] = useState('');
+  // ZNLY-463: every package sits on a customer profile (picked, or a new one saved with the sale). Renew / Sell prefill starts Existing (with an id) or New.
+  const [customer, setCustomer] = useState(() => customerFromInitial(initialCustomer));
+  const customers = useCustomerList(branchId);
+  const linkedCustomer = customer.kind === 'existing' ? customer.customer : null;
   const [paidAmount, setPaidAmount] = useState('');
   const [sessionsTotal, setSessionsTotal] = useState('');
   const [dueHolderName, setDueHolderName] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [tenderRows, setTenderRows] = useState([{ amount: '', paymentMode: 'Cash' }]);
   const [issuedDate, setIssuedDate] = useState(today);
   const [expiryDate, setExpiryDate] = useState('');
   const [expiryTouched, setExpiryTouched] = useState(false);
   const [remarks, setRemarks] = useState('');
   const [showRemarks, setShowRemarks] = useState(false);
-  const phoneFromPick = useRef(false);
 
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
@@ -77,7 +73,6 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const submittingRef = useRef(false);
   const [issued, setIssued] = useState(null);
   const [copied, setCopied] = useState(false);
-  const guestRef = useRef(null);
 
   const clearError = (key) => { setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e)); setServerError(null); };
 
@@ -105,7 +100,6 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   };
   useEffect(() => {
     loadTypes(initialPackageTypeId ? { selectId: initialPackageTypeId } : undefined);
-    if (initialCustomer?.full_name) onGuestSelect(initialCustomer);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, []);
 
@@ -119,12 +113,6 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     return () => { cancelled = true; };
   }, [isAdmin]);
 
-  useEffect(() => {
-    if (issued) return undefined;
-    const t = setTimeout(() => guestRef.current?.focus({ preventScroll: true }), 260);
-    return () => clearTimeout(t);
-  }, [issued, isOverall]);
-
   // ── Derived ────────────────────────────────────────────────────────────────────────────────────
   const selectedType = (types || []).find((t) => t.id === packageTypeId) || null;
   const paidAmountNum = Number(paidAmount) || 0;
@@ -136,18 +124,17 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const tierName = linkedCustomer?.primaryMembership?.tierName || '';
   const tierStatus = linkedCustomer?.primaryMembership?.status || '';
 
-  const dirty = !!(guestName || guestPhone || guestOtherInfo || remarks || dueHolderName || expiryTouched || issuedDate !== today
+  const dirty = !!(customer.kind || remarks || dueHolderName || expiryTouched || issuedDate !== today
     || (selectedType && (paidAmount !== (selectedType.standard_price != null ? String(selectedType.standard_price) : '')
       || (!fixedSessions && sessionsTotal))));
 
-  const phoneIssue = digitsOf(guestPhone) ? phoneFieldProblem({ dial: guestCountryCode, national: guestPhone, original: guestPhoneOrig }) : '';
   const reason = types === null ? 'Loading package types…'
     : !packageTypeId ? 'Pick a package type'
-    : !guestName.trim() ? 'Enter the guest name'
-    : phoneIssue ? phoneIssue
+    : customers === null ? 'Loading customers…'
+    : customerProblem(customer, customers, requireCustomerPhone) ? customerProblem(customer, customers, requireCustomerPhone)
     : !(sessionsTotalNum > 0) ? 'Enter the sessions'
     : dueAmountNum > 0 && !dueHolderName.trim() ? 'Name who settles the due'
-    : '';
+    : splitReason(tenderRows, paidAmountNum, splitPendingQr(tenderRows, qrs, paidAmountNum));
 
   // ── Handlers ───────────────────────────────────────────────────────────────────────────────────
   const handleTypeChange = (id) => { applyType((types || []).find((x) => x.id === id), issuedDate); clearError('type'); clearError('paid'); clearError('due'); };
@@ -159,29 +146,6 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
       const base = new Date(value);
       base.setDate(base.getDate() + (selectedType.validity_days || 365));
       setExpiryDate(toDateInputValue(base));
-    }
-  };
-
-  // Editing the guest name drops the link and the phone filled from the pick.
-  const onGuestNameChange = (val) => {
-    setGuestName(val);
-    clearError('guest');
-    if (linkedCustomer) {
-      setLinkedCustomer(null);
-      if (phoneFromPick.current) setGuestPhone('');
-      phoneFromPick.current = false;
-    }
-  };
-  const onGuestSelect = (customer) => {
-    setGuestName(customer.full_name);
-    setLinkedCustomer(customer);
-    clearError('guest');
-    if (customer.phone) {
-      const { dial, national } = parsePhone(customer.phone);
-      setGuestCountryCode(dial);
-      setGuestPhone(national);
-      setGuestPhoneOrig(customer.phone);
-      phoneFromPick.current = true;
     }
   };
 
@@ -212,12 +176,11 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const submit = async () => {
     if (submittingRef.current || reason || isOverall) return;
     const next = {};
-    const phoneDigits = digitsOf(guestPhone);
     if (baseAmount != null && paidAmountNum > baseAmount) next.paid = `Paid can't be more than the price (${formatNPR(baseAmount)}).`;
     if (issuedDate > today) next.issued = "The issued date can't be in the future.";
     if (!issuedDate || !expiryDate || expiryDate < issuedDate) next.expiry = 'Expiry date cannot be before the issued date.';
     setErrors(next);
-    const first = ['phone', 'paid', 'issued', 'expiry'].find((k) => next[k]);
+    const first = ['paid', 'issued', 'expiry'].find((k) => next[k]);
     if (first) {
       const el = document.getElementById(`pkg-${first}`);
       el?.focus({ preventScroll: true });
@@ -228,21 +191,27 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     submittingRef.current = true;
     setSubmitting(true);
     setServerError(null);
-    // Guest Info is one column: a phone number takes priority (same convention as the voucher).
+    const tenders = resolveTenders(tenderRows, paidAmountNum);
+    // The customer profile first (found or created), then the sale carries its id. guest_name / guest_info keep the name and the
+    // phone (or email) as before, so checkout's search and the lists work for new and old packages alike.
+    const who = await resolveCustomer(customer, { orgId, branchId });
+    if (who.error) { submittingRef.current = false; setSubmitting(false); setServerError(friendlyError(who.error, 'Could not save the customer.')); return; }
+    const ident = customerIdentity(customer);
     const { data, error } = await issuePackage({
       orgId,
       branchId,
       packageTypeId,
-      customerId: linkedCustomer?.id || null,
-      guestName: guestName.trim() || null,
-      guestInfo: phoneDigits ? phoneFieldValue({ dial: guestCountryCode, national: guestPhone, original: guestPhoneOrig }) : (guestOtherInfo.trim() || null),
+      customerId: who.id,
+      guestName: ident.name || null,
+      guestInfo: ident.info || null,
       issuedDate,
       expiryDate,
       paidAmount: paidAmountNum,
       sessionsTotal: sessionsTotalNum,
       remarks: remarks.trim() || null,
       dueHolderName: dueAmountNum > 0 ? dueHolderName.trim() : null,
-      paymentMethod: paidAmountNum > 0 ? paymentMethod : null,
+      paymentMethod: tenders[0]?.paymentMode || null,
+      tenders,
     });
     submittingRef.current = false;
     setSubmitting(false);
@@ -268,9 +237,9 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
   const issueAnother = () => {
     const t = selectedType;
     setIssued(null);
-    setGuestName(''); setLinkedCustomer(null); setGuestPhone(''); setGuestOtherInfo(''); setGuestCountryCode('+977');
-    setRemarks(''); setShowRemarks(false); setIssuedDate(today); setExpiryTouched(false); setPaymentMethod('Cash');
-    setErrors({}); setServerError(null); phoneFromPick.current = false;
+    setCustomer(EMPTY_CUSTOMER);
+    setRemarks(''); setShowRemarks(false); setIssuedDate(today); setExpiryTouched(false); setTenderRows([{ amount: '', paymentMode: 'Cash' }]);
+    setErrors({}); setServerError(null);
     applyType(t, today, { keepExpiryTouched: false });
   };
 
@@ -318,7 +287,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
             <p className="mt-3 font-data font-data-medium text-2xl text-primary tabular-nums">{issued.sessions_total} session{issued.sessions_total !== 1 ? 's' : ''}</p>
           )}
           <p className="mt-4 text-[13px] text-text-secondary tabular-nums">
-            {issued.package_code ? `${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''} · ` : ''}{guestName.trim() || 'Linked customer'} · {formatNPR(issued.paid_amount)} paid · expires {longDate(expiryDate)}
+            {issued.package_code ? `${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''} · ` : ''}{customer.name.trim() || 'Linked customer'} · {formatNPR(issued.paid_amount)} paid · expires {longDate(expiryDate)}
           </p>
           {due > 0 && <p className="mt-1 text-[13px] text-warning tabular-nums">{formatNPR(due)} due · {dueHolderName.trim()}</p>}
         </div>
@@ -335,7 +304,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
       busy={submitting}
       reason={reason}
       primary={isOverall ? undefined : {
-        label: submitting ? 'Issuing…' : (paidAmountNum > 0 ? `Issue · ${formatNPR(paidAmountNum)}` : 'Issue package'),
+        label: submitting ? 'Issuing…' : splitPrimaryLabel(tenderRows, qrs, paidAmountNum, paidAmountNum > 0 ? `Issue · ${formatNPR(paidAmountNum)}` : 'Issue package'),
         onClick: submit,
         disabled: !!reason,
         loading: submitting,
@@ -353,44 +322,11 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
           <p className="-mt-1 text-xs text-text-secondary">{branchName}{profile?.full_name ? ` · issued by ${profile.full_name}` : ''}</p>
           <InlineError message={serverError || loadError} />
 
-          <Field
-            label="Guest name"
+          <CustomerPick value={customer} onChange={(v) => { setCustomer(v); clearError('guest'); }} customers={customers} branchId={branchId}
+            requirePhone={requireCustomerPhone} title="Customer" idPrefix="pkg-cust" invalid={!!errors.guest}
             labelExtra={linkedCustomer && tierName ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-body text-text-secondary whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />{tierName} member{tierStatus && tierStatus !== 'active' ? ` · ${tierStatus}` : ''}</span>
-            ) : null}
-            required
-            id="pkg-guest"
-            error={errors.guest}
-          >
-            <CustomerAutocomplete
-              id="pkg-guest"
-              value={guestName}
-              onChange={onGuestNameChange}
-              onSelect={onGuestSelect}
-              branchId={branchId}
-              inputRef={guestRef}
-              searchBy="name"
-              placeholder="Full name"
-              inputClassName={CONTROL}
-            />
-          </Field>
-
-          <Field label="Phone" id="pkg-phone">
-            <PhoneField
-              id="pkg-phone" placeholder="9841234567" original={guestPhoneOrig}
-              dial={guestCountryCode} national={guestPhone}
-              onChange={({ dial, national }) => { if (dial !== guestCountryCode) setGuestCountryCode(dial); else { setGuestPhone(national.slice(0, 15)); phoneFromPick.current = false; clearError('phone'); } }}
-              inputClassName={`flex-1 min-w-0 h-10 px-3 text-[13px] max-md:text-[16px] border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary ${errors.phone ? 'border-error' : 'border-border'}`}
-            />
-          </Field>
-
-          <Field
-            label="Company or club"
-            id="pkg-company"
-            hint={digitsOf(guestPhone) && guestOtherInfo.trim() ? 'Only the phone is saved when both are given.' : undefined}
-          >
-            <TextInput id="pkg-company" value={guestOtherInfo} onChange={(e) => setGuestOtherInfo(e.target.value)} placeholder="Optional" />
-          </Field>
+            ) : null} />
 
           <Field label="Package type" required id="pkg-type" error={errors.type}>
             <SelectField
@@ -464,16 +400,12 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
             </Field>
           )}
 
-          <div className={SPLIT}>
-            <Field label="Paid amount" id="pkg-paid" error={errors.paid}>
-              <MoneyInput {...controlA11y('pkg-paid', errors.paid)} error={errors.paid} value={paidAmount} onChange={(v) => { setPaidAmount(v); clearError('paid'); }} />
-            </Field>
-            {paidAmountNum > 0 && (
-              <Field label="Payment method">
-                <PaymentMethodSelector paymentMethods={paymentMethods} value={paymentMethod} onChange={setPaymentMethod} />
-              </Field>
-            )}
-          </div>
+          <Field label="Paid amount" id="pkg-paid" error={errors.paid}>
+            <MoneyInput {...controlA11y('pkg-paid', errors.paid)} error={errors.paid} value={paidAmount} onChange={(v) => { setPaidAmount(v); clearError('paid'); }} />
+          </Field>
+          {paidAmountNum > 0 && (
+            <SplitPayment rows={tenderRows} onChange={setTenderRows} total={paidAmountNum} paymentMethods={paymentMethods} qrs={qrs} idPrefix="pkg-pay" onSingleConfirm={submit} submitDisabled={!!reason} submitReason={reason} />
+          )}
 
           <InfoRows rows={priceRows} />
 

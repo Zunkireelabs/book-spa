@@ -38,6 +38,8 @@
 
 @layer base {
   :root {
+    --version-strip-bg: linear-gradient(90deg, #EEF5EB 0%, #E8F1E4 50%, #DFEBDA 100%); /* the version strip and the area behind the app card's corners */
+    --app-banner-h: 0px; /* height of the top strip (VersionBanner); the fixed sidebar, shell and side panel start below it */
     /* Primary Colors */
     --color-primary: #2D5A27; /* deep forest green */
     --color-primary-foreground: #FFFFFF; /* white */
@@ -377,6 +379,7 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
 .toast-bottom { bottom: calc(6rem + env(safe-area-inset-bottom)); }
 .toast-top { top: calc(4rem + env(safe-area-inset-top)); }
 @media (min-width: 640px) { .toast-top { top: 5rem; } }
+@media (min-width: 1024px) { .toast-top { top: calc(5rem + var(--app-banner-h)); } }
 @media (min-width: 1024px) { .toast-bottom { bottom: var(--toast-lg, 1.5rem); } }
 
 /* Phone: the content surface runs to the screen's bottom edge behind the floating pill nav (no band), and every scroller
@@ -404,3 +407,27 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
     overflow: visible !important;
   }
 }
+
+/* Version banner (ZNLY-462): 150ms slide-down on appear; none for people who prefer reduced motion. */
+@keyframes version-banner-in { from { transform: translateY(-100%); opacity: 0; } to { transform: none; opacity: 1; } }
+.version-banner {
+  animation: version-banner-in 150ms ease-out;
+  background: var(--version-strip-bg); /* today's pale green with a few % of gradient (light left, a touch darker right) */
+  /* 12px taller than what shows (40px / 44px on a phone): the app below is a card in front of the strip, started 12px higher
+     (VersionBanner publishes --app-banner-h minus these 12px) and covering the strip's bottom edge, so its rounded corners show the strip itself. */
+  min-height: 52px; padding-bottom: 12px; margin-bottom: -12px;
+}
+@media (max-width: 767.98px) { .version-banner { min-height: 56px; } }
+/* While the strip shows (data-app-banner on <html>, set by VersionBanner): the card = sidebar + header + side panel with 12px top corners and one soft
+   shadow cast up onto the strip. No attribute = none of this applies. */
+html[data-app-banner] .app-shell { border-radius: 12px 12px 0 0; }
+html[data-app-banner] .app-sidebar { border-top-left-radius: 12px; }
+html[data-app-banner] .app-shell-main > header { border-top-right-radius: 12px; }
+@media (max-width: 1023.98px) { html[data-app-banner] .app-shell-main > header { border-top-left-radius: 12px; } }
+html[data-app-banner] [data-side-panel] { border-top-left-radius: 0; border-top-right-radius: 12px; }
+/* ONE continuous shadow for the whole card (sidebar + header + corners): a transparent full-width box on the card's top edge, above the strip and below the header / sidebar. */
+html[data-app-banner] body::before {
+  content: ''; position: fixed; left: 0; right: 0; top: var(--app-banner-h); height: 16px; pointer-events: none;
+  z-index: theme('zIndex.app-banner-edge'); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10);
+}
+@media (prefers-reduced-motion: reduce) { .version-banner { animation: none; } }

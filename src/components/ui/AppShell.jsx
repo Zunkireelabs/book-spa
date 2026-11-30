@@ -36,15 +36,15 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
 
   return (
     <CommandPaletteProvider>
-    <div className={`app-shell min-h-screen bg-surface-sidebar lg:h-dvh lg:overflow-hidden ${fill ? 'h-dvh overflow-hidden' : ''}`}>
+    <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-sidebar lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
       <StaffSidebar {...sidebar} onCollapseChange={setCollapsed} />
 
-      <div className={`app-shell-main ${collapsed ? 'lg:ml-16' : 'lg:ml-60'} transition-all duration-200 flex flex-col lg:h-dvh ${fill ? 'h-dvh' : ''}`}>
+      <div className={`app-shell-main ${collapsed ? 'lg:ml-16' : 'lg:ml-60'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         <AppHeader {...header} />
         {banner}
         {floating}
 
-        <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px)] lg:min-h-0'}`}>
+        <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
           <main className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip rounded-tl-2xl border-l border-t border-border bg-surface-dim">
             <ScrollerContext.Provider value={scrollerRef}>
               <div

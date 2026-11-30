@@ -1,4 +1,5 @@
 import { NEPAL_TZ, nepalToday, nepalDateOf, addDays } from '../utils/nepalTime';
+import { toRpcTenders, assertTendersCover } from '../utils/splitTenders';
 import { getCalendarStatic, setCalendarStatic } from '../lib/calendarStaticCache';
 import { buildQueue, needsOf } from '../lib/dashboardNeeds';
 import { WALLET_MODES, addTender, isTendered, canonicalMode, dayMoneyView, applyRefundsToBuckets } from '../lib/dayMoney';
@@ -1425,7 +1426,7 @@ export async function getDayMoneyForDate(branchId, date) {
 // revenue exactly once, on the day the customer actually pays, and excluded again
 // via WALLET_MODES/'SessionPackage' on the day it's later redeemed against a
 // booking — so neither figure double-counts the other.
-async function getWalletProductSalesForDate(branchId, date) {
+export async function getWalletProductSalesForDate(branchId, date) {
   const nextDayBoundary = new Date(`${date}T00:00:00+05:45`);
   nextDayBoundary.setUTCDate(nextDayBoundary.getUTCDate() + 1);
 
@@ -1455,21 +1456,21 @@ async function getWalletProductSalesForDate(branchId, date) {
     addTender(byMode, d.payment_mode || 'Cash', amount);
   }
 
+  // One row per payment (migration-444 package_tenders): a split package contributes one row per method, a legacy
+  // package one row from paid_amount/payment_method (already defaulted to Cash there).
   let packagesQuery = supabase
-    .from('packages')
-    .select('paid_amount, payment_method')
+    .from('package_tenders')
+    .select('amount, payment_mode')
     .eq('issued_date', date);
   packagesQuery = withBranch(packagesQuery, branchId);
   const { data: packagesIssued, error: packagesError } = await packagesQuery;
   if (packagesError) throw packagesError;
   let packageSoldTotal = 0;
   for (const p of (packagesIssued || [])) {
-    const amount = Number(p.paid_amount);
+    const amount = Number(p.amount);
     packageSoldTotal += amount;
-    // payment_method is nullable (migration-185) with no "required when paid"
-    // check — default to Cash rather than falling through into fonepay.
-    modeBreakdown[classifyPaymentMode(p.payment_method || 'Cash')] += amount;
-    addTender(byMode, p.payment_method || 'Cash', amount);
+    modeBreakdown[classifyPaymentMode(p.payment_mode || 'Cash')] += amount;
+    addTender(byMode, p.payment_mode || 'Cash', amount);
   }
 
   return { membershipSoldTotal, packageSoldTotal, modeBreakdown, byMode };
@@ -5465,6 +5466,15 @@ export async function getTodayInsights(branchId, from, to) {
       ).order('id')
     );
 
+    // Per-method money for those packages (migration-444): one row per payment, so a split package lands in
+    // each of its methods. The count/value above stay on `packages` (one row per package).
+    const packageTendersResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('package_tenders').select('amount, payment_mode', opts).gte('issued_date', rangeStart).lte('issued_date', rangeEnd),
+        branchId
+      ).order('payment_id')
+    );
+
     const packageRedemptionsResult = pagedResult((opts) =>
       withBranch(
         supabase.from('package_redemptions').select('id', opts).gte('redeemed_date', rangeStart).lte('redeemed_date', rangeEnd),
@@ -5490,6 +5500,7 @@ export async function getTodayInsights(branchId, from, to) {
       { data: deposits, error: depositsError },
       { data: deductions, error: deductionsError },
       { data: packagesIssued, error: packagesIssuedError },
+      { data: packageTenders, error: packageTendersError },
       { data: packagesRedeemed, error: packagesRedeemedError },
       { data: productSalesRows, error: productSalesError },
       { data: utilization, error: utilizationError },
@@ -5501,6 +5512,7 @@ export async function getTodayInsights(branchId, from, to) {
       depositsResult,
       deductionsResult,
       packagesIssuedResult,
+      packageTendersResult,
       packageRedemptionsResult,
       productSalesResult,
       getUtilizationIntelligence({ branchId, from: rangeStart, to: rangeEnd }),
@@ -5628,12 +5640,12 @@ export async function getTodayInsights(branchId, from, to) {
       value: (packagesIssued || []).reduce((sum, p) => sum + Number(p.paid_amount), 0),
     };
     // Real tendered cash, same as memberships above — folds into totalSales/modeTotals.
-    for (const p of (packagesIssued || [])) {
-      const amount = Number(p.paid_amount);
+    if (packageTendersError) throw packageTendersError;
+    for (const p of (packageTenders || [])) {
+      const amount = Number(p.amount);
       totalSales += amount;
-      // payment_method is nullable (migration-185) with no "required when
-      // paid" check — default to Cash so the amount lands in a real bucket.
-      const mode = p.payment_method || 'Cash';
+      // package_tenders already defaults a legacy package's missing method to Cash.
+      const mode = p.payment_mode || 'Cash';
       modeTotals[mode] = (modeTotals[mode] || 0) + amount;
     }
 
@@ -15507,9 +15519,7 @@ export async function finalizePayroll({ runId }) {
 // Reads use direct selects; RLS scopes rows to caller's org. Public marketing page
 // reads membership_tiers anonymously.
 
-// Deposit/top-up payment modes (exclude 'Membership' — you can't pay a deposit with
-// your own balance). Mirrors PAYMENT_MODES above, minus 'Membership'.
-export const MEMBERSHIP_DEPOSIT_MODES = ['Cash', 'Card', 'MobileBanking', 'Cheque', 'Esewa', 'Khalti'];
+// Deposit/top-up/renew payment methods come from the org's own list (SplitTenderEditor); wallet modes are never offered.
 
 // Org-wide lookup-or-create for a customer. Mirrors the identity logic embedded in
 // createBooking() (look up by org+phone first, then org+email; fall back to INSERT;
@@ -15541,14 +15551,17 @@ export async function findOrCreateCustomer({ orgId, branchId, fullName, phone, e
       existing = data;
     }
     if (!existing && normalizedEmail) {
-      const { data } = await supabase
+      // Duplicate emails exist (no DB constraint). One match = that customer; MORE than one is ambiguous, so link and update nobody.
+      const { data: byEmail } = await supabase
         .from('customers')
         .select('id, full_name, phone, email, gender, date_of_birth')
         .eq('org_id', orgId)
         .eq('email', normalizedEmail)
-        .limit(1)
-        .maybeSingle();
-      existing = data;
+        .limit(2);
+      if ((byEmail || []).length > 1) {
+        return { data: null, error: { code: 'AMBIGUOUS_EMAIL', message: 'This email is on more than one customer. Pick the right one from the list.' } };
+      }
+      existing = (byEmail || [])[0] || null;
     }
 
     if (existing) {
@@ -16204,22 +16217,32 @@ export async function getCustomerMembershipTransactions(membershipId) {
   }
 }
 
-export async function enrollMember({ customerId, tierId, initialDeposit, paymentMode, notes = null, branchId = null, activationDate = null }) {
+// Split-payment RPC params. `tenders` (`{amount, paymentMode}[]`) must cover `total`; one tender (or none) sends only the legacy
+// single-mode parameter, 2+ also send `p_tenders`. The server re-validates the sum, wallet modes and mode length.
+function splitPayParams(modeKey, tenders, fallbackMode, total) {
+  assertTendersCover(tenders, total);
+  const { mode, rpc } = toRpcTenders(tenders);
+  return { [modeKey]: mode ?? fallbackMode, ...(rpc ? { p_tenders: rpc } : {}) };
+}
+
+// `tenders` splits the deposit across payment methods; omit it (or pass one) for the single `paymentMode`.
+export async function enrollMember({ customerId, tierId, initialDeposit, paymentMode, notes = null, branchId = null, activationDate = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, initialDeposit);
     const { data, error } = await supabase.rpc('enroll_member', {
       p_customer_id: customerId,
       p_tier_id: tierId,
       p_initial_deposit: initialDeposit,
-      p_payment_mode: paymentMode,
       p_notes: notes,
       p_branch_id: isOverallBranch(branchId) ? null : branchId,
       p_activation_date: activationDate,
+      ...payParams,
     });
     if (error) throw error;
-    capture('staff_membership_enrolled', { tier_id: tierId, initial_deposit: initialDeposit, payment_mode: paymentMode });
+    capture('staff_membership_enrolled', { tier_id: tierId, initial_deposit: initialDeposit, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1 });
     return { data: { membershipId: data }, error: null };
   } catch (error) {
     console.error('[API] enrollMember error:', error.message);
@@ -16227,11 +16250,12 @@ export async function enrollMember({ customerId, tierId, initialDeposit, payment
   }
 }
 
-export async function topUpMembership({ membershipId, amount, paymentMode, notes = null, branchId = null, backdatedAt = null }) {
+export async function topUpMembership({ membershipId, amount, paymentMode, notes = null, branchId = null, backdatedAt = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, amount);
     // backdatedAt routes through migration-236's admin-only RPC instead — see
     // adjustMembership below for the same pattern.
     const { data, error } = backdatedAt
@@ -16239,23 +16263,23 @@ export async function topUpMembership({ membershipId, amount, paymentMode, notes
           p_membership_id: membershipId,
           p_kind: 'deposit',
           p_amount: amount,
-          p_payment_mode: paymentMode,
           p_notes: notes,
           p_branch_id: isOverallBranch(branchId) ? null : branchId,
           p_backdated_at: backdatedAt,
+          ...payParams,
         })
       : await supabase.rpc('record_membership_transaction', {
           p_membership_id: membershipId,
           p_kind: 'deposit',
           p_amount: amount,
-          p_payment_mode: paymentMode,
           p_booking_id: null,
           p_payment_id: null,
           p_notes: notes,
           p_branch_id: isOverallBranch(branchId) ? null : branchId,
+          ...payParams,
         });
     if (error) throw error;
-    capture('staff_membership_topup', { membership_id: membershipId, amount, payment_mode: paymentMode, backdated: !!backdatedAt });
+    capture('staff_membership_topup', { membership_id: membershipId, amount, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1, backdated: !!backdatedAt });
     return { data: { transactionId: data }, error: null };
   } catch (error) {
     console.error('[API] topUpMembership error:', error.message);
@@ -16266,21 +16290,22 @@ export async function topUpMembership({ membershipId, amount, paymentMode, notes
 // Renews a depleted/lapsed membership: records the deposit AND starts a fresh
 // validity cycle from today (optionally on a different tier) -- unlike
 // topUpMembership, which just adds to the balance without touching dates.
-export async function renewMembership({ membershipId, amount, paymentMode, tierId = null, notes = null, branchId = null }) {
+export async function renewMembership({ membershipId, amount, paymentMode, tierId = null, notes = null, branchId = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, amount);
     const { data, error } = await supabase.rpc('renew_membership', {
       p_membership_id: membershipId,
       p_amount: amount,
-      p_payment_mode: paymentMode,
       p_tier_id: tierId,
       p_notes: notes,
       p_branch_id: isOverallBranch(branchId) ? null : branchId,
+      ...payParams,
     });
     if (error) throw error;
-    capture('staff_membership_renewed', { membership_id: membershipId, amount, payment_mode: paymentMode, tier_id: tierId });
+    capture('staff_membership_renewed', { membership_id: membershipId, amount, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1, tier_id: tierId });
     return { data: { transactionId: data }, error: null };
   } catch (error) {
     console.error('[API] renewMembership error:', error.message);
@@ -17426,7 +17451,7 @@ export async function issuePackage({
   orgId, branchId, packageTypeId, customerId = null, guestName = null,
   guestInfo = null, issuedDate = null, expiryDate = null, paidAmount = null,
   sessionsTotal = null, remarks = null, discountType = null, discountValue = null,
-  dueHolderName = null, paymentMethod = null,
+  dueHolderName = null, paymentMethod = null, tenders = null,
 }) {
   try {
     guestName = toTitleCase(guestName);
@@ -17494,7 +17519,7 @@ export async function issuePackage({
       p_discount_type: discountType,
       p_discount_value: discountValue,
       p_due_holder_name: dueHolderName,
-      p_payment_method: paymentMethod,
+      ...splitPayParams('p_payment_method', tenders, paymentMethod, paidAmount),
     });
     if (error) throw error;
     capture('package_issued', { package_type_id: packageTypeId, branch_id: branchId, linked_to_customer: !!customerId });
@@ -17602,7 +17627,7 @@ export async function fetchPackage(packageId) {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const [packageRes, balanceRes] = await Promise.all([
+    const [packageRes, balanceRes, tendersRes] = await Promise.all([
       supabase
         .from('packages')
         .select(`
@@ -17622,6 +17647,8 @@ export async function fetchPackage(packageId) {
         .select('sessions_used, sessions_remaining, status, last_redeemed_date')
         .eq('package_id', packageId)
         .maybeSingle(),
+      // One row per method (migration-444 package_tenders; a legacy package is one row). A failed read only hides the split line.
+      supabase.from('package_tenders').select('amount, payment_mode, created_at').eq('package_id', packageId).order('created_at', { ascending: true }),
     ]);
     if (packageRes.error) throw packageRes.error;
 
@@ -17657,6 +17684,7 @@ export async function fetchPackage(packageId) {
         finalAmount: p.final_amount != null ? Number(p.final_amount) : null,
         dueHolderName: p.due_holder_name || null,
         paymentMethod: p.payment_method || null,
+        tenders: (tendersRes.data || []).map((t) => ({ paymentMode: t.payment_mode, amount: Number(t.amount) })),
         dueAmount: p.final_amount != null
           ? Math.max(0, Math.round((Number(p.final_amount) - Number(p.paid_amount || 0)) * 100) / 100)
           : 0,

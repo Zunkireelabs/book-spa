@@ -155,7 +155,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className={`fixed left-0 top-0 h-full z-staff-sidebar bg-surface-sidebar flex flex-col transition-all duration-200 ${
+      <aside className={`app-sidebar fixed left-0 top-[var(--app-banner-h)] h-[calc(100dvh-var(--app-banner-h))] z-staff-sidebar bg-surface-sidebar flex flex-col transition-all duration-200 ${
         isCollapsed ? 'w-16' : 'w-60'
       } hidden lg:flex`}>
         {/* Header */}

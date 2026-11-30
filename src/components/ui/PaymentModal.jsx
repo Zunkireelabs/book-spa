@@ -1,6 +1,6 @@
 import { NEPAL_TZ, nepalToday } from '../../utils/nepalTime';
 import { friendlyError } from '../../utils/friendlyError';
-import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, forwardRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
@@ -8,6 +8,7 @@ import { useIndustry } from '../../hooks/useIndustry';
 import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
+import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent } from './SplitPayment';
 import {
   fetchMembershipForBooking,
   fetchReferralRewardForBooking,
@@ -60,23 +61,6 @@ const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const CREDIT_MODES = ['Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage'];
 const isCreditMode = (m) => CREDIT_MODES.includes(m);
 
-const METHOD_ICONS = [
-  [/cash/i, 'Banknote'],
-  [/qr|fonepay/i, 'QrCode'],
-  [/card|visa|master/i, 'CreditCard'],
-  [/esewa|khalti|ime|wallet|pay/i, 'Smartphone'],
-  [/bank/i, 'Landmark'],
-  [/cheque|check/i, 'FileText'],
-];
-const methodIcon = (mode) => {
-  if (mode === 'Membership' || mode === 'ReferralWallet') return 'Wallet';
-  if (mode === 'VoucherWallet') return 'Ticket';
-  if (mode === 'ReferralVoucher') return 'Gift';
-  if (mode === 'SessionPackage') return 'PackageCheck';
-  const hit = METHOD_ICONS.find(([re]) => re.test(String(mode)));
-  return hit ? hit[1] : 'CircleDollarSign';
-};
-
 // Small presentational pieces (module scope so they keep a stable identity across renders).
 const Check = ({ on, disabled }) => (
   <span className={`w-[14px] h-[14px] rounded-[4px] border grid place-items-center flex-none ${on ? 'bg-primary border-primary text-white' : 'bg-white border-[#CFD0CC]'} ${disabled ? 'opacity-70' : ''}`}>
@@ -88,117 +72,11 @@ const SectionLabel = ({ children, hint }) => (
     <span>{children}</span>{hint && <span className="normal-case tracking-normal font-normal">{hint}</span>}
   </div>
 );
-// Amount field: shows "1,800" while state keeps the raw "1800" (so every calculation downstream is untouched).
-const sanitizeAmount = (s) => {
-  const [a, ...rest] = String(s).replace(/[^0-9.]/g, '').split('.');
-  return rest.length ? `${a}.${rest.join('')}` : a;
-};
-const formatAmountDisplay = (raw) => {
-  if (raw == null || raw === '') return '';
-  const [i, d] = String(raw).split('.');
-  const intPart = i === '' ? '' : Number(i).toLocaleString('en-IN');
-  return d === undefined ? intPart : `${intPart || '0'}.${d}`;
-};
-const AmountInput = forwardRef(function AmountInput({ value, onChange, ...rest }, ref) {
-  const innerRef = useRef(null);
-  const caretRef = useRef(null); // count of digits/dots left of the caret after the last edit
-  const display = formatAmountDisplay(value);
-  useLayoutEffect(() => {
-    const el = innerRef.current;
-    if (caretRef.current == null || !el || document.activeElement !== el) { caretRef.current = null; return; }
-    let seen = 0, pos = 0;
-    while (pos < display.length && seen < caretRef.current) { if (/[0-9.]/.test(display[pos])) seen++; pos++; }
-    el.setSelectionRange(pos, pos);
-    caretRef.current = null;
-  }, [display]);
-  return (
-    <input
-      {...rest}
-      ref={(el) => { innerRef.current = el; if (typeof ref === 'function') ref(el); else if (ref) ref.current = el; }}
-      type="text" inputMode="decimal" value={display}
-      onChange={(e) => {
-        const el = e.target;
-        caretRef.current = (el.value.slice(0, el.selectionStart ?? el.value.length).match(/[0-9.]/g) || []).length;
-        onChange(sanitizeAmount(el.value));
-      }}
-    />
-  );
-});
 // The REST row of a split: the first non-credit row that has a method, while staff haven't typed in it.
 // Its amount is always "total minus every other row" (see the sync effect in PaymentModal).
 const restIndexOf = (rows, restOn) => {
   if (!restOn || rows.length < 2) return -1;
   return rows.findIndex((t) => t.paymentMode && !isCreditMode(t.paymentMode));
-};
-
-// Per-row method dropdown menu: grouped listbox (design-system pattern, never a native <select>), portalled so the
-// scroll areas can't clip it. Methods already used on another row are shown disabled with "in use".
-const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClose }) => {
-  const ref = useRef(null);
-  const groups = useMemo(() => tree.map((item) => (item.subMethods && item.subMethods.length
-    ? { title: item.label, items: item.subMethods }
-    : { title: null, items: [item] })), [tree]);
-  const flat = useMemo(() => groups.flatMap((g) => g.items.map((it) => ({ ...it, disabled: usedValues.has(String(it.value)) }))), [groups, usedValues]);
-  const [hi, setHi] = useState(() => {
-    const a = flat.findIndex((o) => !o.disabled && String(o.value) === String(activeValue));
-    return a >= 0 ? a : flat.findIndex((o) => !o.disabled);
-  });
-  useEffect(() => {
-    ref.current?.focus();
-    const onDown = (e) => {
-      if (ref.current?.contains(e.target) || e.target.closest?.('[data-method-trigger]')) return;
-      onClose();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [onClose]);
-  const move = (dir) => {
-    if (!flat.some((o) => !o.disabled)) return;
-    let i = hi;
-    for (let n = 0; n < flat.length; n++) { i = (i + dir + flat.length) % flat.length; if (!flat[i].disabled) break; }
-    setHi(i);
-    requestAnimationFrame(() => ref.current?.querySelector(`#mm-opt-${i}`)?.scrollIntoView({ block: 'nearest' }));
-  };
-  const onKeyDown = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-    else if (e.key === 'Home') { e.preventDefault(); setHi(flat.findIndex((o) => !o.disabled)); }
-    else if (e.key === 'End') { e.preventDefault(); for (let i = flat.length - 1; i >= 0; i--) if (!flat[i].disabled) { setHi(i); break; } }
-    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (hi >= 0 && !flat[hi].disabled) onPick(flat[hi].value); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); }
-    else if (e.key === 'Tab') { e.preventDefault(); onClose(); }
-  };
-  const width = Math.max(rect.width, 224);
-  const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-  const flipUp = rect.bottom + 330 > window.innerHeight && rect.top > 330;
-  let idx = -1;
-  return (
-    <div ref={ref} role="listbox" tabIndex={-1} aria-label="Payment method" data-checkout-menu aria-activedescendant={hi >= 0 ? `mm-opt-${hi}` : undefined}
-      onKeyDown={onKeyDown}
-      style={{ position: 'fixed', left, width, ...(flipUp ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }) }}
-      className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-[320px] overflow-y-auto text-[13px] outline-none">
-      {groups.map((g, gi) => (
-        <div key={gi}>
-          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-[#8A8A90]">{g.title}</div>}
-          {g.items.map((it) => {
-            idx += 1;
-            const i = idx;
-            const o = flat[i];
-            const selected = String(activeValue) === String(it.value);
-            return (
-              <div key={it.value} id={`mm-opt-${i}`} role="option" aria-selected={selected} aria-disabled={o.disabled || undefined}
-                onMouseEnter={() => !o.disabled && setHi(i)} onClick={() => !o.disabled && onPick(it.value)}
-                className={`flex items-center gap-2 px-2.5 h-9 rounded-md select-none ${o.disabled ? 'text-[#B4B4BA] cursor-not-allowed' : 'cursor-pointer text-[#0E0D0C]'} ${hi === i && !o.disabled ? 'bg-[#F4F4F2]' : ''} ${selected ? 'font-medium text-primary' : ''}`}>
-                <Icon name={methodIcon(it.value)} size={14} strokeWidth={1.6} className={o.disabled ? 'text-[#CFD0CC]' : 'text-[#515152]'} />
-                <span className="flex-1 truncate">{it.label}</span>
-                {o.disabled ? <span className="text-[11px] text-[#B4B4BA]">in use</span> : selected && <Icon name="Check" size={13} strokeWidth={2.4} />}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
 };
 
 // Member discount line under a service (V22): on (gold, "Remove"), removed ("Add back"), a better member rate than the
@@ -1472,41 +1350,10 @@ const PaymentModal = ({
 
   // The QR card under a row: the code, what to collect, and (in a split) the row's own confirm button.
   const qrWhere = [orgName, branchName].filter(Boolean).join(', ');
-  const renderQrCard = (t, i) => {
-    const usable = qrUsable(t);
-    const label = tenderLabel(t);
-    return (
-      <div className="border-t border-[#F1F1EF] px-3 py-3 flex gap-4" data-testid="qr-card">
-        <div className="w-[140px] h-[140px] flex-none rounded-[8px] border border-[#E7E8E6] bg-white p-2 grid place-items-center">
-          {usable
-            ? <img src={qrFor(t).url} alt={`${label} QR code`} onError={() => markQrBroken(t.paymentMode)} className="w-full h-full object-contain" />
-            : <Icon name="QrCode" size={28} strokeWidth={1.4} className="text-[#B4B4BA]" />}
-        </div>
-        <div className="min-w-0 flex-1 pt-1">
-          <div className="text-[14px] font-semibold">{label}</div>
-          <div className="text-[12.5px] text-[#515152] tabular-nums mt-0.5">NPR {fmt(t.amount)}{qrWhere ? ` · ${qrWhere}` : ''}</div>
-          {usable ? (
-            <>
-              <p className="text-[12.5px] text-[#8A8A90] mt-2 leading-[1.5]">Ask the guest to scan and pay. Once the payment shows in your {label} app, confirm it {singleMode ? 'below' : 'here'}.</p>
-              <div className="mt-2.5 flex items-center gap-3 flex-wrap">
-                {!singleMode && (
-                  <button type="button" onClick={() => confirmQrRow(i)}
-                    className="h-8 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-[#F7F7F5]">
-                    <Icon name="Check" size={13} strokeWidth={2.2} className="text-primary" />Confirm NPR {fmt(t.amount)} received
-                  </button>
-                )}
-                <button type="button" onClick={() => setPresentIdx(i)} className="text-primary font-medium text-[12.5px] inline-flex items-center gap-1.5 hover:underline">
-                  <Icon name="Maximize2" size={13} strokeWidth={2} />Present to guest
-                </button>
-              </div>
-            </>
-          ) : (
-            <p className="text-[12.5px] text-[#8A8A90] mt-2 inline-flex items-center gap-1.5"><Icon name="AlertCircle" size={13} className="flex-none" />QR couldn't load. Take the payment as usual.</p>
-          )}
-        </div>
-      </div>
-    );
-  };
+  const renderQrCard = (t, i) => (
+    <QrCard label={tenderLabel(t)} amount={t.amount} where={qrWhere} url={qrFor(t)?.url} usable={qrUsable(t)} single={singleMode}
+      onBroken={() => markQrBroken(t.paymentMode)} onPresent={() => setPresentIdx(i)} onConfirm={() => confirmQrRow(i)} />
+  );
 
   // "Present to guest": the QR full screen over Checkout. Only what the guest needs (QR, amount, method, who is
   // being paid); no booking or guest details. Esc / ✕ / a click outside close only this overlay.
@@ -1516,25 +1363,9 @@ const PaymentModal = ({
     else confirmQrRow(presentIdx);
   };
   const presentEl = presentT && qrUsable(presentT) && (
-    <div className="fixed inset-0 z-notification flex items-center justify-center p-4 bg-[rgba(24,22,20,.86)] backdrop-blur-xl" data-testid="qr-present"
-      role="dialog" aria-modal="true" aria-label={`${tenderLabel(presentT)} QR for the guest`}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); setPresentIdx(null); } }}>
-      <div className="relative bg-white rounded-[16px] px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)] shadow-[0_24px_64px_-12px_rgba(14,13,12,.45)]">
-        <button type="button" aria-label="Close QR" onClick={() => setPresentIdx(null)}
-          className="absolute top-3 right-3 w-8 h-8 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={18} /></button>
-        {qrWhere && <div className="text-[13px] text-[#8A8A90]">{qrWhere}</div>}
-        <div className="mt-0.5 text-[15px] font-semibold">{tenderLabel(presentT)}</div>
-        <img src={qrFor(presentT).url} alt={`${tenderLabel(presentT)} QR code`} onError={() => { markQrBroken(presentT.paymentMode); setPresentIdx(null); }}
-          className="mt-5 object-contain w-[min(calc(100vh-280px),480px)] h-[min(calc(100vh-280px),480px)] max-w-full" />
-        <div className="mt-4 text-[30px] leading-none font-semibold tabular-nums"><span className="text-[15px] font-medium text-[#8A8A90] mr-1.5">NPR</span>{fmt(presentT.amount)}</div>
-        <p className="text-[13px] text-[#8A8A90] mt-2">Scan with your banking or wallet app to pay</p>
-        <button ref={presentConfirmRef} type="button" onClick={confirmFromOverlay} disabled={qrSingle && !canSubmit}
-          className="mt-5 h-10 px-5 rounded-[9px] bg-primary text-white text-[13.5px] font-medium inline-flex items-center gap-2 hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/25">
-          <Icon name="Check" size={15} strokeWidth={2.2} />Confirm NPR {fmt(presentT.amount)} received
-        </button>
-        {qrSingle && !canSubmit && blockReason && <p className="mt-2 text-[12px] text-[#B45309]">{blockReason}</p>}
-      </div>
-    </div>
+    <QrPresent label={tenderLabel(presentT)} where={qrWhere} url={qrFor(presentT).url} amount={presentT.amount}
+      onBroken={() => { markQrBroken(presentT.paymentMode); setPresentIdx(null); }} onClose={() => setPresentIdx(null)}
+      onConfirm={confirmFromOverlay} confirmDisabled={qrSingle && !canSubmit} reason={qrSingle && !canSubmit && blockReason ? blockReason : ''} confirmRef={presentConfirmRef} />
   );
   const menuEl = menu && tenders[menu.idx] && createPortal(
     <MethodMenu rect={menu.rect} tree={PAYMENT_TREE}
