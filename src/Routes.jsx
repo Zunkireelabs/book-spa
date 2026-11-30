@@ -2,6 +2,7 @@ import React, { useEffect, lazy, Suspense } from "react";
 import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";
+import VersionBanner from "components/ui/VersionBanner";
 import BrandMark from "components/ui/BrandMark";
 import ErrorBoundary from "components/ErrorBoundary";
 import ProtectedRoute from "components/ProtectedRoute";
@@ -326,6 +327,7 @@ const LegacyBookingRedirect = () => {
 const Routes = () => (
   <BrowserRouter>
     <DirtyGuardProvider>
+      <VersionBanner />
       <NotificationsProvider>
         <AppRoutes />
       </NotificationsProvider>

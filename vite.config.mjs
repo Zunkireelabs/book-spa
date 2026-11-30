@@ -1,8 +1,24 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
+import { execSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+
+// Build id = git short sha + build time. The running app compares it with /version.json to offer a refresh (ZNLY-462).
+// Docker builds have no .git, so fall back to the CI sha or "dev". VERSION_IMPORTANT=1 marks a release as important.
+const sha = (() => { try { return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return (process.env.GITHUB_SHA || "dev").slice(0, 7); } })();
+const buildId = process.env.BUILD_ID || `${sha}.${Date.now().toString(36)}`;
+const APP_VERSION = { id: buildId, builtAt: new Date().toISOString() };
+const versionJson = () => ({
+  name: "version-json",
+  apply: "build",
+  closeBundle() {
+    writeFileSync("build/version.json", JSON.stringify({ ...APP_VERSION, important: process.env.VERSION_IMPORTANT === "1" }));
+  },
+});
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   build: {
     outDir: "build",
     // Lowered from 2000 deliberately. The old limit was set high enough to
@@ -46,7 +62,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [tsconfigPaths(), react()],
+  plugins: [tsconfigPaths(), react(), versionJson()],
   test: {
     // Nested git worktrees under .claude/worktrees/ carry their own src/ trees;
     // vitest's default include glob has no awareness of them and sweeps every
