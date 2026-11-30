@@ -8,14 +8,17 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 //  - code-driven navigation that goes through useGuardedNavigate() (profile menu, command palette, the page's own buttons) does too.
 // react-router 6.0 has no navigation blocker, so this is a small context rather than a router upgrade.
 const DirtyGuardContext = createContext(null);
+// Separate, read-only: lets the version banner follow the dirty flag without re-rendering every guard user.
+const DirtyStateContext = createContext(false);
 
 export const DirtyGuardProvider = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const guardRef = useRef({ dirty: false, count: 0 });
   const [pending, setPending] = useState(null); // { go: () => void, count }
+  const [dirty, setDirty] = useState(false);
 
-  const setGuard = useCallback((dirty, count = 0) => { guardRef.current = { dirty: !!dirty, count }; }, []);
+  const setGuard = useCallback((d, count = 0) => { guardRef.current = { dirty: !!d, count }; setDirty(!!d); }, []);
 
   /** Run `go` now, or after the person confirms leaving when a page is dirty. */
   const requestLeave = useCallback((go) => {
@@ -43,6 +46,7 @@ export const DirtyGuardProvider = ({ children }) => {
 
   return (
     <DirtyGuardContext.Provider value={value}>
+      <DirtyStateContext.Provider value={dirty}>
       {children}
       {pending && (
         <ConfirmDialog
@@ -54,6 +58,7 @@ export const DirtyGuardProvider = ({ children }) => {
           onClose={() => setPending(null)}
         />
       )}
+      </DirtyStateContext.Provider>
     </DirtyGuardContext.Provider>
   );
 };
@@ -76,3 +81,6 @@ export function useGuardedNavigate() {
     else navigate(to, opts);
   }, [ctx, navigate]);
 }
+
+/** True while any page has unsaved changes. */
+export const useIsDirty = () => useContext(DirtyStateContext);

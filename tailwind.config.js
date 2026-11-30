@@ -10,6 +10,8 @@ module.exports = {
           // Primary Colors
           'primary': '#2D5A27', // deep forest green
           'primary-foreground': '#FFFFFF', // white
+          'primary-tint': '#E8F1E4', // pale green strip (version banner)
+          'primary-deep': '#1F3D1B', // dark green text on primary-tint
           
           // Secondary Colors
           'secondary': '#8B4513', // warm earth brown
@@ -105,6 +107,8 @@ module.exports = {
           'touch': '44px',
         },
         zIndex: {
+          'app-banner': '40', // the top strip: below the header / sidebar / side panel, which overlap its bottom edge
+          'app-banner-edge': '45', // the soft shadow the app card casts up onto the strip: above the strip, below the header / sidebar
           'sticky-filter': '50',
           'header': '100',
           'customer-header': '100',

@@ -23,7 +23,7 @@ const LIST_VIEWS = ['therapists', 'therapists-inactive'];
 // now shown as tabs. A person opens in the right-hand peek through `?open=<id>`.
 const TherapistsPage = ({ view }) => {
   const { profile } = useAuth();
-  const { branchId, branchName, isOverall } = useBranch();
+  const { branchId, branchName, isOverall, isAdmin, branches: ctxBranches } = useBranch();
   const { staffLabel, staffLabelPlural } = useIndustry();
   const navigate = useNavigate();
   const { orgSlug } = useParams();
@@ -34,7 +34,7 @@ const TherapistsPage = ({ view }) => {
   const [ov, setOv] = useState(null);
   const [error, setError] = useState(null);
   const [now, setNow] = useState(() => nepalNow());
-  const [branches, setBranches] = useState([]);
+  const [fetchedBranches, setFetchedBranches] = useState([]);
   const [customPositions, setCustomPositions] = useState([]);
   const [transfers, setTransfers] = useState(null); // null while loading
   const { notify, toastNode } = useToast();
@@ -51,7 +51,9 @@ const TherapistsPage = ({ view }) => {
   }, [branchId, staffLabelPlural]);
   useEffect(() => { setOv(null); load(); }, [load]);
   useAutoRefresh(load, { intervalMs: 60000, enabled: isList });
-  useEffect(() => { fetchAllBranches().then(({ data }) => setBranches(data || [])); }, []);
+  // ZNLY-454: an admin's branch list in BranchContext IS fetchAllBranches(), so reuse it; only a manager (whose context list is just their grants) reads the org list.
+  useEffect(() => { if (!isAdmin) fetchAllBranches().then(({ data }) => setFetchedBranches(data || [])); }, [isAdmin]);
+  const branches = isAdmin ? ctxBranches : fetchedBranches;
   useEffect(() => {
     if (view !== 'therapists-transfers') return;
     setTransfers(null);

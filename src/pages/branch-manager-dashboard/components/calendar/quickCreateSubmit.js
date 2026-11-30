@@ -31,7 +31,9 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
       // The refused service: the row the server names (booking_id + reason). Its reason is shown on THAT card (index 0 = the first service).
       const bad = refusedRow(res.error.rows);
       const idx = bad ? order.indexOf(bad.booking_id) : -1;
-      return { error: bad?.reason || friendlyError(res.error, 'Nothing was saved. Try again.'), code: res.error.code, raw: res.error, row: idx >= 0 ? idx : undefined };
+      // The row's reason is the server's raw sentence ("Room is fully booked for this time range."): put the code back in front so friendlyError words it like everywhere else.
+      const text = friendlyError(bad?.reason && res.error.code ? { message: `${res.error.code}: ${bad.reason}` } : res.error, 'Nothing was saved. Try again.');
+      return { error: text, code: res.error.code, raw: res.error, row: idx >= 0 ? idx : undefined };
     }
     return { toast: { msg: 'Booking updated' }, bookingId: order[0] };
   }

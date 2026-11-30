@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
-import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
-import PhoneField, { phoneFieldProblem, phoneFieldValue } from '../../../../components/ui/PhoneField';
-import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
-import PaymentMethodSelector from '../../../../components/ui/PaymentMethodSelector';
+import CustomerPick, { EMPTY_CUSTOMER, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
+import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import MembershipWalletCard from '../../../../components/ui/MembershipWalletCard';
 import {
   PanelShell, FormBody, Field, SelectField, TextInput, MoneyInput, DateField, InlineError, CONTROL, CONTROL_ERROR, controlA11y,
@@ -14,7 +12,7 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { fetchVoucherTypes, issueVoucher, fetchMembershipForCustomer } from '../../../../services/api';
 import { FREE_REASONS, VALID_CHIPS, freeReasonLabel, longDate } from '../../../../services/vouchersView';
 import { categoryLabel } from '../../../../services/membershipsView';
-import { addTenderRow, removeTenderRow, updateTenderRow } from '../../../../utils/tenderRows';
+import { resolveTenders, splitReason } from '../../../../utils/splitTenders';
 import { MEMBERSHIP_ENABLED } from '../../../../lib/featureFlags';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -23,7 +21,6 @@ import { wordBranch } from '../../../../utils/industryTerms';
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
-const digitsOf = (v) => String(v || '').replace(/\D/g, '');
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
 const SPLIT = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
 const DEFAULT_CHIP = '90';
@@ -31,12 +28,6 @@ const MAX_SOLD_DISCOUNT = 99; // a sale must collect something (migration-344); 
 const chipCls = (on) => `h-8 max-md:h-11 px-3 rounded-full border text-[13px] font-medium tabular-nums ${on ? 'border-primary bg-[#EEF3EC] text-primary shadow-[0_0_0_2px_rgba(45,90,39,.10)]' : 'border-border bg-white text-text-primary hover:bg-[#FAFAF9]'}`;
 const isCouponType = (t) => t?.percent_off != null;
 
-const PhoneInput = ({ id, label, dial, setDial, value, onChange, error, original }) => (
-  <PhoneField id={id} ariaLabel={label} placeholder="9841234567" original={original}
-    dial={dial} national={value}
-    onChange={({ dial: d, national }) => { if (d !== dial) setDial(d); else onChange(national.slice(0, 15)); }}
-    inputClassName={`flex-1 min-w-0 h-10 max-md:h-11 px-3 text-[13px] max-md:text-[16px] border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary ${error ? 'border-error' : 'border-border'}`} />
-);
 
 // "New voucher" (V23): the right-hand panel (same shell, footer and success receipt as before). Sold | Given free (manager/admin;
 // the type's "usually" preselects it until the user picks), type + booklet code, For (a profile link via the suggestions, phone
@@ -46,7 +37,8 @@ const PhoneInput = ({ id, label, dial, setDial, value, onChange, error, original
 const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, initialKind = null }) => {
   const { branchId, branchName, isOverall } = useBranch();
   const { profile } = useAuth();
-  const { paymentMethods } = useOrg();
+  const { paymentMethods, requireCustomerPhone } = useOrg();
+  const qrs = usePaymentQrs();
   const canGiveFree = userRole === 'manager' || userRole === 'admin';
   const canEditWorth = canGiveFree;
   const today = nepalNow().today;
@@ -60,20 +52,14 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   const kindTouched = useRef(!!initialKind);
   const [code, setCode] = useState('');
   // For
-  const [guestName, setGuestName] = useState('');
-  const [linked, setLinked] = useState(null);
-  const [dial, setDial] = useState('+977');
-  const [phone, setPhone] = useState('');
-  const [note, setNote] = useState('');
-  const phoneFromPick = useRef(false);
+  // ZNLY-463: For and Bought by are each a customer (picked, or a new profile saved with the sale): the same picker as bookings.
+  const [forC, setForC] = useState(EMPTY_CUSTOMER);
+  const customers = useCustomerList(branchId);
+  const linked = forC.kind === 'existing' ? { id: forC.customer.id, name: forC.name, tierName: forC.customer.primaryMembership?.tierName || '' } : null;
   // Bought by
   const [gift, setGift] = useState(false);
-  const [buyerName, setBuyerName] = useState('');
-  const [buyerLinked, setBuyerLinked] = useState(null);
-  const [buyerDial, setBuyerDial] = useState('+977');
-  const [buyerPhone, setBuyerPhone] = useState('');
-  const [phoneOrig, setPhoneOrig] = useState(undefined); // a picked customer's stored number: not re-checked while untouched
-  const [buyerPhoneOrig, setBuyerPhoneOrig] = useState(undefined);
+  const [buyerC, setBuyerC] = useState(EMPTY_CUSTOMER);
+  const buyerLinked = buyerC.kind === 'existing' ? { id: buyerC.customer.id, name: buyerC.name } : null;
   // Money
   const [worth, setWorth] = useState('');
   const [discount, setDiscount] = useState('0');
@@ -127,8 +113,8 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   const coupon = isCouponType(type);
   const free = kind === 'free';
   // The member discount follows whoever pays: the Bought by profile for a gift, otherwise the For profile.
-  const payer = gift && buyerName.trim() ? buyerLinked : linked;
-  const payerName = gift && buyerName.trim() ? buyerName : guestName;
+  const payer = gift && buyerC.kind ? buyerLinked : linked;
+  const payerName = gift && buyerC.kind ? buyerC.name : forC.name;
   const payerMembership = payer ? memberships[payer.id] || null : null;
   const activeMembership = payerMembership?.status === 'active' ? payerMembership : null;
   const forMembership = linked ? memberships[linked.id] : null;
@@ -151,7 +137,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   const membershipUsable = !!(MEMBERSHIP_ENABLED && !free && payer && payerMembership && payerMembership.balance > 0 && payerMembership.status !== 'depleted');
   const membershipLeaf = membershipUsable ? { value: 'Membership', label: 'Membership' } : null;
   const membershipCommitted = useMemo(() => (membershipUsable
-    ? round2(tenders.reduce((s, t) => s + (t.paymentMode === 'Membership' && Number(t.amount) > 0 ? Number(t.amount) : 0), 0)) : 0), [tenders, membershipUsable]);
+    ? round2(resolveTenders(tenders, pays).reduce((s, t) => s + (t.paymentMode === 'Membership' ? t.amount : 0), 0)) : 0), [tenders, membershipUsable, pays]);
   const walletRemaining = membershipUsable ? Math.max(0, round2(payerMembership.balance - membershipCommitted)) : 0;
   const membershipOverWallet = membershipUsable && membershipCommitted > payerMembership.balance;
   const autoTender = useRef(false); // the tender was filled from the wallet automatically (see below)
@@ -166,60 +152,35 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   useEffect(() => {
     if (!membershipUsable || payerMembership.balance < pays || pays <= 0) return;
     const pristine = tenders.length === 1 && tenders[0].paymentMode === 'Cash' && !(Number(tenders[0].amount) > 0);
-    if (pristine || autoTender.current) { autoTender.current = true; setTenders([{ amount: String(pays), paymentMode: 'Membership' }]); }
+    if (pristine || autoTender.current) { autoTender.current = true; setTenders([{ amount: '', paymentMode: 'Membership' }]); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [membershipUsable, payerMembership?.balance, pays]);
 
-  const tenderTotal = useMemo(() => tenders.reduce((s, t) => { const a = round2(Number(t.amount) || 0); return s + (a > 0 ? a : 0); }, 0), [tenders]);
-  const tenderRemaining = round2(pays - tenderTotal);
 
-  const dirty = !!(code || guestName || phone || note || buyerName || buyerPhone || reason || freeNote || tenderTotal > 0 || discountTouched
+  const dirty = !!(code || forC.kind || buyerC.kind || reason || freeNote || tenders.length > 1 || discountTouched
     || chip !== DEFAULT_CHIP || issuedDate !== today || (type && worth !== String(Number(type.standard_price))));
 
-  // A typed phone must be real (a picked customer's stored number is not re-checked): it is a footer reason in field order, top-down.
-  const phoneIssue = digitsOf(phone) ? phoneFieldProblem({ dial, national: phone, original: phoneOrig }) : '';
-  const buyerPhoneIssue = gift && digitsOf(buyerPhone) ? phoneFieldProblem({ dial: buyerDial, national: buyerPhone, original: buyerPhoneOrig }) : '';
+  // The customer parts are footer reasons in field order, top-down (the same helper as New package / New membership).
+  const forProblem = customers === null ? 'Loading customers…' : customerProblem(forC, customers, requireCustomerPhone);
+  const buyerProblem = gift ? (customers === null ? 'Loading customers…' : customerProblem(buyerC, customers, requireCustomerPhone)) : '';
   const why = types === null ? 'Loading voucher types…'
     : !typeId ? 'Pick a voucher type'
       : !code.trim() ? 'Enter the code'
-        : !guestName.trim() ? 'Enter who it is for'
-          : phoneIssue ? phoneIssue
-          : gift && !buyerName.trim() ? 'Enter who bought it'
-            : gift && buyerPhoneIssue ? buyerPhoneIssue
+        : forProblem ? forProblem
+          : buyerProblem ? buyerProblem
             : free && !reason ? 'Pick why it is free'
               : !free && !coupon && !(worthNum > 0) ? 'Enter what it is worth'
                 : !free && discountNum >= 100 ? (canGiveFree ? 'Use Given free for a free voucher' : 'A manager can give it free')
                   : !free && pays <= 0 ? (canGiveFree ? 'Nothing to collect: use Given free' : 'Nothing to collect: a manager can give it free')
                     : membershipOverWallet ? 'Wallet balance too low'
-                      : !free && tenderRemaining > 0 ? `Collect ${formatNPR(tenderRemaining)} more`
-                        : !free && tenderRemaining < 0 ? `${formatNPR(-tenderRemaining)} over the total`
-                          : '';
+                      : !free ? splitReason(tenders, pays, splitPendingQr(tenders, qrs, pays))
+                        : '';
 
   // ── Handlers ───────────────────────────────────────────────────────────────────────────────────
   const clearError = (key) => { setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e)); setServerError(null); };
-  const onGuestNameChange = (val) => {
-    setGuestName(val);
-    clearError('guest');
-    if (linked) {
-      setLinked(null);
-      if (phoneFromPick.current) setPhone('');
-      phoneFromPick.current = false;
-      if (!gift) setDiscountTouched(false);
-    }
-  };
-  const onGuestSelect = (c) => {
-    setGuestName(c.full_name);
-    setLinked({ id: c.id, name: c.full_name, tierName: c.primaryMembership?.tierName || '' });
-    clearError('guest');
-    if (c.phone) { const p = parsePhone(c.phone); setDial(p.dial); setPhone(p.national); setPhoneOrig(c.phone); phoneFromPick.current = true; }
-    if (!gift) setDiscountTouched(false); // a fresh payer: their rate applies again
-  };
-  const onBuyerSelect = (c) => {
-    setBuyerName(c.full_name);
-    setBuyerLinked({ id: c.id, name: c.full_name });
-    if (c.phone) { const p = parsePhone(c.phone); setBuyerDial(p.dial); setBuyerPhone(p.national); setBuyerPhoneOrig(c.phone); }
-    setDiscountTouched(false);
-  };
+  // A different payer: their member rate applies again.
+  const onForChange = (v) => { setForC(v); clearError('guest'); if (!gift) setDiscountTouched(false); };
+  const onBuyerChange = (v) => { setBuyerC(v); setDiscountTouched(false); };
   const onDiscountChange = (raw) => {
     const cleaned = raw.replace(/[^\d.]/g, '');
     setDiscount(Number(cleaned) > 100 ? '100' : cleaned);
@@ -230,27 +191,31 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   const submit = async () => {
     if (submittingRef.current || why || isOverall) return;
     const next = {};
-    const pd = digitsOf(phone);
-    const bd = digitsOf(buyerPhone);
     if (canBackdate && (!issuedDate || issuedDate > today)) next.issued = "The issued date can't be in the future.";
     if (!expiry || expiry < today) next.expiry = 'Pick today or a later date.';
-    if (!free && tenders.some((t) => t.paymentMode === 'Membership' && Number(t.amount) > 0) && !payer) next.pay = 'Pick the payer from the suggestions to pay by Membership.';
+    if (!free && resolveTenders(tenders, pays).some((t) => t.paymentMode === 'Membership') && !payer) next.pay = 'Pick the payer from the suggestions to pay by Membership.';
     setErrors(next);
-    const first = ['phone', 'buyerPhone', 'issued', 'expiry', 'pay'].find((k) => next[k]);
+    const first = ['issued', 'expiry', 'pay'].find((k) => next[k]);
     if (first) { const el = document.getElementById(`vch-${first}`); el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
 
     submittingRef.current = true;
     setSubmitting(true);
     setServerError(null);
-    // Guest Info is one column: a phone number takes priority (it makes the voucher searchable by phone at payment time,
-    // migration-085); the company / note is used when there's no phone.
+    // The profiles first (found or created), then the sale carries their ids. guest_name / guest_info keep the name and the phone (or
+    // email) as before: that is what makes the voucher searchable at payment time (migration-085), for old and new vouchers alike.
+    const forWho = await resolveCustomer(forC, { orgId: profile?.org_id, branchId });
+    const buyerWho = !forWho.error && gift ? await resolveCustomer(buyerC, { orgId: profile?.org_id, branchId }) : null;
+    const bad = forWho.error || buyerWho?.error;
+    if (bad) { submittingRef.current = false; setSubmitting(false); setServerError(friendlyError(bad, 'Could not save the customer.')); return; }
+    const forId = customerIdentity(forC);
+    const buyerId = gift ? customerIdentity(buyerC) : null;
     const { data, error } = await issueVoucher({
       branchId,
       voucherTypeId: typeId,
       voucherCode: code.trim(),
-      guestName: guestName.trim(),
-      guestInfo: pd ? phoneFieldValue({ dial, national: phone, original: phoneOrig }) : (note.trim() || null),
-      customerId: linked?.id || null,
+      guestName: forId.name,
+      guestInfo: forId.info || null,
+      customerId: forWho.id,
       discountPercent: discountNum,
       actualPrice: coupon ? priceNum : worthNum,
       issuedDate: canBackdate ? issuedDate : null,
@@ -258,10 +223,10 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
       issueKind: kind,
       freeReason: free ? reason : null,
       freeNote: free ? (freeNote.trim() || null) : null,
-      buyerName: gift ? buyerName.trim() : null,
-      buyerPhone: gift && bd ? phoneFieldValue({ dial: buyerDial, national: buyerPhone, original: buyerPhoneOrig }) : null,
-      buyerCustomerId: gift ? (buyerLinked?.id || null) : null,
-      tenders: free ? [] : tenders.map((t) => ({ amount: round2(Number(t.amount) || 0), paymentMode: t.paymentMode })).filter((t) => t.amount > 0),
+      buyerName: gift ? buyerId.name : null,
+      buyerPhone: gift ? buyerId.phone : null,
+      buyerCustomerId: gift ? buyerWho.id : null,
+      tenders: free ? [] : resolveTenders(tenders, pays),
     });
     submittingRef.current = false;
     setSubmitting(false);
@@ -297,12 +262,11 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   // "Issue another": reset everything except the voucher type and Sold / Given free.
   const issueAnother = () => {
     setIssued(null);
-    setCode(''); setGuestName(''); setLinked(null); setPhone(''); setNote(''); setDial('+977');
-    setGift(false); setBuyerName(''); setBuyerLinked(null); setBuyerPhone(''); setBuyerDial('+977');
+    setCode(''); setForC(EMPTY_CUSTOMER);
+    setGift(false); setBuyerC(EMPTY_CUSTOMER);
     setWorth(type ? String(Number(type.standard_price)) : ''); setDiscount('0'); setDiscountTouched(false);
     setReason(''); setFreeNote(''); setIssuedDate(today); setChip(DEFAULT_CHIP); setExpiry(chipDate(DEFAULT_CHIP));
     setTenders([{ amount: '', paymentMode: 'Cash' }]); setErrors({}); setServerError(null);
-    phoneFromPick.current = false;
     autoTender.current = false;
   };
 
@@ -315,7 +279,6 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
       label: <span className="inline-flex items-center gap-2 max-w-full"><span className="truncate">{t.name}</span>{tag && <KindTag kind={tag} />}</span>,
     };
   });
-  const updateTender = (i, patch) => { autoTender.current = false; updateTenderRow(setTenders, i, patch); clearError('pay'); };
   const title = free ? 'Give a voucher' : 'New voucher';
 
   if (issued) {
@@ -346,14 +309,14 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
 
   const primaryLabel = submitting ? (free ? 'Giving…' : 'Selling…')
     : free ? (coupon ? `Give coupon · ${Number(type?.percent_off)}% off` : `Give voucher · worth ${formatNPR(worthNum)}`)
-      : pays > 0 ? `Sell · collect ${formatNPR(pays)}` : 'Sell';
+      : splitPrimaryLabel(tenders, qrs, pays, pays > 0 ? `Sell · collect ${formatNPR(pays)}` : 'Sell');
   const memberLine = (() => {
     if (free || !type) return null;
     if (activeMembership && tierRate > 0) {
       return `${firstName(payerName)} is a ${activeMembership.tierName} member: ${tierRate}% off ${categoryLabel(type.category).toLowerCase()} is applied. The discount follows whoever pays.`;
     }
     if (gift && forMembership?.status === 'active' && payer?.id !== linked?.id) {
-      return `${firstName(buyerName) || 'The buyer'} is paying, so ${firstName(guestName)}'s ${forMembership.tierName} rate doesn't apply. The discount follows whoever pays.`;
+      return `${firstName(buyerC.name) || 'The buyer'} is paying, so ${firstName(forC.name)}'s ${forMembership.tierName} rate doesn't apply. The discount follows whoever pays.`;
     }
     return null;
   })();
@@ -397,15 +360,9 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
           </div>
           {types !== null && types.length === 0 && <p className="-mt-2 text-xs text-text-secondary">No voucher types on sale. An admin can add one in Voucher types.</p>}
 
-          <Field label="For" required id="vch-guest" error={errors.guest}
-            labelExtra={linked?.tierName ? <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-[#E7B93E]" />{linked.tierName}</span> : null}>
-            <CustomerAutocomplete id="vch-guest" value={guestName} onChange={onGuestNameChange} onSelect={onGuestSelect} branchId={branchId} searchBy="name" placeholder="Full name" inputClassName={CONTROL} />
-            <div className={`${SPLIT} mt-2`}>
-              <PhoneInput id="vch-phone" label="Phone" original={phoneOrig} dial={dial} setDial={setDial} value={phone} onChange={(val) => { setPhone(val); phoneFromPick.current = false; clearError('phone'); }} error={errors.phone} />
-              <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="Company or note (optional)" aria-label="Company or note" />
-            </div>
-            {digitsOf(phone) && note.trim() && <p className="mt-1 text-xs text-text-secondary">Only the phone is saved when both are given.</p>}
-          </Field>
+          <CustomerPick value={forC} onChange={onForChange} customers={customers} branchId={branchId} requirePhone={requireCustomerPhone}
+            title="For" idPrefix="vch-for" invalid={!!errors.guest}
+            labelExtra={linked?.tierName ? <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary whitespace-nowrap"><span className="w-1.5 h-1.5 rounded-full bg-[#E7B93E]" />{linked.tierName}</span> : null} />
 
           {!free && (
             <div className="space-y-3">
@@ -419,11 +376,8 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
                 </span>
               </button>
               {gift && (
-                <Field label="Bought by" required id="vch-buyer">
-                  <CustomerAutocomplete id="vch-buyer" value={buyerName} branchId={branchId} searchBy="name" placeholder="Who is paying" inputClassName={CONTROL}
-                    onChange={(val) => { setBuyerName(val); if (buyerLinked) { setBuyerLinked(null); setDiscountTouched(false); } }} onSelect={onBuyerSelect} />
-                  <div className="mt-2"><PhoneInput id="vch-buyerPhone" label="Buyer phone" original={buyerPhoneOrig} dial={buyerDial} setDial={setBuyerDial} value={buyerPhone} onChange={setBuyerPhone} error={errors.buyerPhone} /></div>
-                </Field>
+                <CustomerPick value={buyerC} onChange={onBuyerChange} customers={customers} branchId={branchId} requirePhone={requireCustomerPhone}
+                  title="Bought by" idPrefix="vch-buyer" />
               )}
               {memberLine && (
                 <p className="flex items-start gap-2 text-[12.5px] text-[#515152]" data-member-line>
@@ -494,42 +448,14 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
 
           {!free && pays > 0 && (
             <div className="space-y-2">
-              <p className="font-body font-body-medium text-[13px] text-text-primary">Payment</p>
-              {tenders.map((t, i) => {
-                const isMembership = t.paymentMode === 'Membership';
-                const overWallet = isMembership && Number(t.amount) > (payerMembership?.balance || 0);
-                return (
-                  <div key={i}>
-                    <div className="flex items-start gap-2">
-                      <div className="w-36 flex-shrink-0">
-                        <PaymentMethodSelector paymentMethods={paymentMethods} value={t.paymentMode} onChange={(val) => updateTender(i, { paymentMode: val })} extraLeaf={membershipLeaf} size="md" />
-                      </div>
-                      <div className="flex-1 min-w-0"><MoneyInput id={`vch-pay-${i}`} aria-label={`Amount ${i + 1}`} value={t.amount} onChange={(val) => updateTender(i, { amount: val })} /></div>
-                      {tenders.length > 1 && (
-                        <button type="button" onClick={() => { autoTender.current = false; removeTenderRow(setTenders, i); }} aria-label="Remove method" className="h-10 w-8 max-md:h-11 max-md:w-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/[0.05]"><Icon name="X" size={14} /></button>
-                      )}
-                    </div>
-                    {isMembership && (
-                      <p className={`mt-1 text-xs ${overWallet ? 'text-error' : 'text-text-secondary'}`}>
-                        {overWallet ? `Exceeds ${firstName(payerName)}'s wallet (${formatNPR(payerMembership?.balance || 0)}).` : `${firstName(payerName)}'s wallet: ${formatNPR(walletRemaining)} left`}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
+              <SplitPayment rows={tenders} onChange={(next) => { autoTender.current = false; setTenders(next); clearError('pay'); }} total={pays} paymentMethods={paymentMethods}
+                extraLeaf={membershipLeaf} qrs={qrs} idPrefix="vch-pay" onSingleConfirm={submit} submitDisabled={!!why} submitReason={why}
+                rowHint={(t) => (t.paymentMode === 'Membership'
+                  ? ((tenders.length === 1 ? pays : Number(t.amount)) > (payerMembership?.balance || 0)
+                    ? { error: true, text: `Exceeds ${firstName(payerName)}'s wallet (${formatNPR(payerMembership?.balance || 0)}).` }
+                    : { text: `${firstName(payerName)}'s wallet: ${formatNPR(walletRemaining)} left` })
+                  : null)} />
               {errors.pay && <p id="vch-pay-error" role="alert" className="text-xs text-error">{errors.pay}</p>}
-              <div className="flex items-center justify-between gap-3">
-                <button type="button" onClick={() => { autoTender.current = false; addTenderRow(setTenders, { amount: '', paymentMode: 'Cash' }); }} className="max-md:py-3 text-[13px] font-body-medium text-primary hover:underline">+ Add method</button>
-                {tenderRemaining === 0 ? (
-                  <p className="flex items-center gap-1.5 text-[13px] text-success" aria-live="polite"><Icon name="Check" size={13} />Fully collected</p>
-                ) : (
-                  <p className="text-[13px] text-warning tabular-nums" aria-live="polite">
-                    {tenderRemaining > 0 ? `${formatNPR(tenderRemaining)} left to collect · ` : `${formatNPR(-tenderRemaining)} over · `}
-                    <button type="button" onClick={() => { const last = tenders.length - 1; const cur = round2(Number(tenders[last].amount) || 0); updateTender(last, { amount: String(Math.max(0, round2(cur + tenderRemaining))) }); }}
-                      className="font-body-medium text-primary hover:underline max-md:px-2 max-md:py-3">Fill</button>
-                  </p>
-                )}
-              </div>
               {payerMembership && <MembershipWalletCard membership={payerMembership} pendingDeduction={membershipCommitted} hairline />}
             </div>
           )}

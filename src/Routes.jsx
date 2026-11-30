@@ -2,11 +2,14 @@ import React, { useEffect, lazy, Suspense } from "react";
 import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";
+import VersionBanner from "components/ui/VersionBanner";
 import BrandMark from "components/ui/BrandMark";
 import ErrorBoundary from "components/ErrorBoundary";
 import ProtectedRoute from "components/ProtectedRoute";
 import { NotificationsProvider } from "contexts/NotificationsContext";
 import InboxPage from "pages/inbox";
+import ScreenReadyProbe from "components/ScreenReadyProbe";
+import DashboardRum from "components/DashboardRum";
 import { TenantProvider } from "contexts/TenantContext";
 import { useAuth } from "contexts/AuthContext";
 import { PlatformAuthProvider } from 'contexts/PlatformAuthContext';
@@ -106,11 +109,12 @@ const UnifiedDashboard = () => {
   const { profile } = useAuth();
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(profile?.role);
 
-  if (isManagerOrAdmin) {
-    return <BranchManagerDashboard />;
-  }
-
-  return <BranchStaffDashboard />;
+  return (
+    <>
+      <DashboardRum defaultView={isManagerOrAdmin ? 'dashboard' : 'calendar'} />
+      {isManagerOrAdmin ? <BranchManagerDashboard /> : <BranchStaffDashboard />}
+    </>
+  );
 };
 
 const AppRoutes = () => {
@@ -137,54 +141,43 @@ const AppRoutes = () => {
 
         {/* Org-scoped unified dashboard (role determines view) */}
         <Route path="/:orgSlug/dashboard" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <UnifiedDashboard />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <UnifiedDashboard />
+          </ProtectedRoute>
         } />
 
         <Route path="/:orgSlug/inbox" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <InboxPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <InboxPage />
+          </ProtectedRoute>
         } />
 
         {/* Attendance calendar — dedicated full-page grid view */}
         <Route path="/:orgSlug/attendance-calendar" element={
-          <TenantWrapper>
-            <ProtectedRoute area="reports" allowedRoles={['manager', 'admin', 'admin_viewer']}>
-              <AttendanceCalendarPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="reports" allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <AttendanceCalendarPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped booking details */}
         <Route path="/:orgSlug/bookings/:bookingId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <BookingDetailsAssignmentModal />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <BookingDetailsAssignmentModal />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped staff detail (add/edit) — one page handles both flows,
             :staffId present = edit, absent (/staff/new) = create */}
         <Route path="/:orgSlug/staff/new" element={
-          <TenantWrapper>
-            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin']}>
-              <StaffDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="staff" allowedRoles={['manager', 'admin']}>
+            <StaffDetailPage />
+          </ProtectedRoute>
         } />
         <Route path="/:orgSlug/staff/:staffId" element={
-          <TenantWrapper>
-            <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
-              <StaffDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="staff_profile" />
+            <StaffDetailPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped location detail (add/edit) — same one-page-handles-both-flows
@@ -192,53 +185,42 @@ const AppRoutes = () => {
             (/locations/new) = create. Admin-only (no manager/admin_viewer — Locations
             manages branches org-wide, unlike per-branch staff/service writes). */}
         <Route path="/:orgSlug/locations/new" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['admin']}>
-              <LocationDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['admin']}>
+            <LocationDetailPage />
+          </ProtectedRoute>
         } />
         <Route path="/:orgSlug/locations/:branchId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['admin']}>
-              <LocationDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['admin']}>
+            <LocationDetailPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped service detail (add/edit) — same one-page-handles-both-flows
             pattern as staff detail above: :serviceId present = edit, absent
             (/services/new) = create. */}
         <Route path="/:orgSlug/services/new" element={
-          <TenantWrapper>
-            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
-              <ServiceDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
+            <ServiceDetailPage />
+          </ProtectedRoute>
         } />
         <Route path="/:orgSlug/services/:serviceId" element={
-          <TenantWrapper>
-            <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
-              <ServiceDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
+            <ServiceDetailPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped customer detail */}
         <Route path="/:orgSlug/customers/:customerId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <CustomerDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="customer_profile" />
+            <CustomerDetailPage />
+          </ProtectedRoute>
         } />
 
         <Route path="/:orgSlug/customers/:customerId/messages" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <CustomerSentMessagesPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <CustomerSentMessagesPage />
+          </ProtectedRoute>
         } />
 
         {/* ==================== PLATFORM ADMIN ROUTES (flag-gated) ==================== */}
@@ -345,6 +327,7 @@ const LegacyBookingRedirect = () => {
 const Routes = () => (
   <BrowserRouter>
     <DirtyGuardProvider>
+      <VersionBanner />
       <NotificationsProvider>
         <AppRoutes />
       </NotificationsProvider>

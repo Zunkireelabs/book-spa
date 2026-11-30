@@ -150,3 +150,21 @@ Noting the gap repeatedly is not the same as closing it.
 ## 2026-11-24: repeated rows must be compared side by side (ZNLY-402, piece 3b)
 - Correction (owner): "service 1 and 2 should be the same UI. Why should I be the one saying this?"
 - Rule: whenever a screen repeats a unit (service rows, staff rows, lines), the lead compares row 1 vs row 2 side by side (layout, labels, controls, order) before passing it. Also compare the same data across tabs (count, order, labels).
+
+## 2026-11-28: mockups are builder work (ZNLY-414)
+- Correction (owner): "mock up building is for builder right?? not you".
+- Rule: the lead writes the plan and the ASCII/text sketch; a builder builds the mockup page in temp_ss/; the lead reviews it (sketch + real screen) before showing the owner.
+
+## 2026-11-28: needs-verification stays until EVERY case is checked (ZNLY-411)
+- Correction (PM): I asked for needs-verification to be removed while the lock-screen case was still unchecked on staging.
+- Rule: the label comes off only when every listed case is checked where it ships. Naming the unchecked case in a comment is not enough. Keep the label and say what check removes it.
+- Also: "check everything" means the lead checks each role personally (admin, manager, admin viewer) before asking for the merge, not only from builder screenshots.
+
+## 2026-11-28: send-message must be deployed with --no-verify-jwt (prod release #498)
+- What happened: I deployed send-message to prod with the CLI default (gateway JWT check ON). The DB calls it with CRON_BEARER_TOKEN, not a user JWT, so Supabase answered 401 "Invalid JWT" and the bill email stuck at "sending".
+- Rule: send-message (and any function the DB calls with CRON_BEARER_TOKEN) deploys with `--no-verify-jwt`; the function checks the token itself. Record it in supabase/config.toml (`[functions.send-message] verify_jwt = false`) so a plain deploy can't get it wrong. Turning the gateway check off on prod needs the owner's explicit OK.
+- After any edge-function deploy, test one real call end to end (net._http_response / outreach_messages status), not only "Deployed Functions".
+
+## 2026-11-29: Check the data can happen before calling a money bug
+- I reported "a refund leaves a false Still to pay" from a local QC row (Completed + partial refund) and opened ZNLY-455. The app only creates refunds as a FULL refund when a paid booking is cancelled (trigger mig 099/398), so that state can't happen on real data.
+- Rule: before raising a money bug found on seed/QC data, find the code path that writes that state (grep the inserts/triggers). If nothing in the app can produce it, it's a fixture, not a bug. Also check the canonical rule module (src/utils/bookingMoney.js + mig 419) before naming which rule is "the app's rule".

@@ -7,8 +7,11 @@ vi.mock('../../../../services/api', () => ({
   joinVisitOfBooking: vi.fn(),
 }));
 import { createBooking, createBookingGroup, joinVisitOfBooking } from '../../../../services/api';
+import { visitUpdate } from '../../../../services/visitApi';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { buildAddServiceSlot } from './addServiceSlot';
+
+vi.mock('../../../../services/visitApi', () => ({ visitUpdate: vi.fn() }));
 
 const guard = (fn) => fn(null);
 const form = { bookingDate: '2026-11-24', bookingTime: '10:00', serviceId: 'svc', customerName: 'TEST 3a', customerPhone: '+9771', mode: 'individual' };
@@ -85,5 +88,14 @@ describe('refusedRow (Edit refusal -> the service card that failed)', () => {
     expect(refusedRow([{ booking_id: 'a', verdict: 'warn', reason: 'shift ends 8pm' }]).booking_id).toBe('a');
     expect(refusedRow([{ booking_id: 'a', verdict: 'change' }])).toBeNull();
     expect(refusedRow(undefined)).toBeNull();
+  });
+});
+
+describe('Edit refusal wording (ZNLY-461)', () => {
+  it('a refused room is said in plain words, not the raw database sentence', async () => {
+    visitUpdate.mockResolvedValue({ data: null, error: { code: 'ROOM_AT_CAPACITY', message: 'Room is fully booked for this time range.', rows: [{ booking_id: 'a', verdict: 'block', reason: 'Room is fully booked for this time range.' }] } });
+    const r = await submitQuickCreate({ formData: { ...form, edit: { visitKey: 'v', changes: {}, order: ['a'] } }, branchId: 'br', guard });
+    expect(r.error).toBe('That room is fully booked at this time. Choose another time or room.');
+    expect(r.row).toBe(0);
   });
 });

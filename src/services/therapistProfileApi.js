@@ -3,7 +3,7 @@
 // admin and admin_viewer (Payroll's rule: admin edits, admin_viewer reads; managers and staff NEVER see pay); for everyone else they
 // are null (and RLS / get_therapist_activity enforce it a second time on the server).
 import { supabase } from '../lib/supabase';
-import { computeProductCommissionBase, fetchClosedDateRanges, fetchHomePayrollBookings } from './api';
+import { computeProductCommissionBase, fetchClosedDateRanges, fetchHomePayrollBookings, invalidateServiceTherapistRows } from './api';
 import { payrollMonthBounds, tallyBookingEarnings, computeCommissionParts, totalCommissionEarned } from './payrollCalc';
 import { dbDowOfDate, effectiveHoursForDate, hoursFromShiftRow, timeToMinutes, DB_DOW_LABELS } from '../utils/staffDay';
 import { nextWorkingDay, isClosedDate } from '../utils/todayStatusLine';
@@ -504,10 +504,12 @@ export async function saveTherapistServices({ therapistId, serviceIds }) {
     }
     if (added.length) {
       const { error: e } = await supabase.from('service_therapists').upsert(added.map((service_id) => ({ service_id, therapist_id: therapistId })), { onConflict: 'service_id,therapist_id' });
+      invalidateServiceTherapistRows();
       if (e) throw e;
     }
     if (removed.length) {
       const { error: e } = await supabase.from('service_therapists').delete().eq('therapist_id', therapistId).in('service_id', removed);
+      invalidateServiceTherapistRows();
       if (e) throw e;
     }
     return { data: { added, removed, skipped }, error: null };
