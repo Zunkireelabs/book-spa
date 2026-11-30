@@ -10,6 +10,8 @@ module.exports = {
           // Primary Colors
           'primary': '#2D5A27', // deep forest green
           'primary-foreground': '#FFFFFF', // white
+          'primary-tint': '#E8F1E4', // pale green strip (version banner)
+          'primary-deep': '#1F3D1B', // dark green text on primary-tint
           
           // Secondary Colors
           'secondary': '#8B4513', // warm earth brown

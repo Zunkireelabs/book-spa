@@ -104,7 +104,7 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
       <aside
         aria-hidden={!isOpen}
         data-side-panel="true"
-        className={`fixed top-0 right-0 h-screen z-modal bg-surface border-l border-border overflow-hidden transition-transform duration-200 ease-out motion-reduce:transition-none`}
+        className={`fixed top-[var(--app-banner-h)] right-0 h-[calc(100dvh-var(--app-banner-h))] z-modal bg-surface border-l border-border overflow-hidden transition-transform duration-200 ease-out motion-reduce:transition-none`}
         style={{
           width,
           maxWidth: '100vw',
