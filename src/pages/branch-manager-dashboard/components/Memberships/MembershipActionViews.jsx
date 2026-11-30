@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
-import SplitTenderEditor from '../../../../components/ui/SplitTenderEditor';
+import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, Segmented, DateField, MoneyInput, InfoRows, InlineError, controlA11y,
 } from '../../../../components/ui/PanelFormKit';
@@ -12,7 +12,7 @@ import {
 } from '../../../../services/api';
 import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { firstLeafValue, resolveTenders, tenderReason } from '../../../../utils/splitTenders';
+import { firstLeafValue, resolveTenders, splitReason } from '../../../../utils/splitTenders';
 
 // The membership actions as stacked sub-views of the detail panel. Each one keeps the logic of the modal it replaces and the same
 // props: `membership`, `branchId`, `onBack()` (also the back arrow, through the dirty guard), `onClose()` (×) and `onDone(message)`.
@@ -84,6 +84,7 @@ const useAction = (run, onDone) => {
 export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width }) => {
   const { profile } = useAuth();
   const { paymentMethods } = useOrg();
+  const qrs = usePaymentQrs();
   const paymentTree = useMemo(() => buildPaymentMethodTree(paymentMethods), [paymentMethods]);
   const isAdmin = profile?.role === 'admin';
   const [amount, setAmount] = useState('');
@@ -110,7 +111,7 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
     return { error: rpcError, message: pending && willActivate ? `Top up recorded — ${membership.customerName}'s membership is now active.` : `Top up recorded: ${formatNPR(amountNum)} added.` };
   }, onDone);
 
-  const reason = !(amountNum > 0) ? 'Enter the amount' : tenderReason(tenderRows, amountNum);
+  const reason = !(amountNum > 0) ? 'Enter the amount' : splitReason(tenderRows, amountNum, splitPendingQr(tenderRows, qrs, amountNum));
   const onSubmit = () => {
     if (reason) return;
     submit('Failed to record the top up.');
@@ -123,13 +124,12 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
     <ActionFrame width={width}
       title="Top up" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || backdatedAt || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={onSubmit}
       focusId="mem-amount" serverError={error || fieldError}
-      primary={{ label: busy ? 'Recording…' : (amountNum > 0 ? `Top up · ${formatNPR(amountNum)}` : 'Top up'), onClick: onSubmit, disabled: !!reason, loading: busy }}
+      primary={{ label: busy ? 'Recording…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Top up · ${formatNPR(amountNum)}` : 'Top up'), onClick: onSubmit, disabled: !!reason, loading: busy }}
     >
       <Field label="Amount" required id="mem-amount">
         <MoneyInput {...controlA11y('mem-amount')} value={amount} onChange={(v) => { setAmount(v); setFieldError(null); }} />
       </Field>
-      <SplitTenderEditor rows={tenderRows} onChange={setTenderRows} total={amountNum} paymentMethods={paymentMethods}
-        defaultMode={firstLeafValue(paymentTree) || 'Cash'} idPrefix="mem-pay" label="Payment method" />
+      <SplitPayment rows={tenderRows} onChange={setTenderRows} total={amountNum} paymentMethods={paymentMethods} qrs={qrs} onSingleConfirm={onSubmit} submitDisabled={!!reason} submitReason={reason} idPrefix="mem-pay" />
       {isAdmin && (showBackdate ? (
         <DateField label="Backdate" value={backdatedAt || today} max={today} onChange={setBackdatedAt} hint="Admin only. Records the top up on an earlier date." />
       ) : (
@@ -152,6 +152,7 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
 export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width }) => {
   const { profile } = useAuth();
   const { paymentMethods } = useOrg();
+  const qrs = usePaymentQrs();
   const orgId = profile?.org_id;
   const paymentTree = useMemo(() => buildPaymentMethodTree(paymentMethods), [paymentMethods]);
   const [tiers, setTiers] = useState([]);
@@ -181,7 +182,7 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
     return { error: rpcError, message: `Membership renewed${tierChanged && tier ? ` on ${tier.name}` : ''}: ${formatNPR(amountNum)} deposited.` };
   }, onDone);
 
-  const reason = !(amountNum > 0) ? 'Enter the renewal amount' : tenderReason(tenderRows, amountNum);
+  const reason = !(amountNum > 0) ? 'Enter the renewal amount' : splitReason(tenderRows, amountNum, splitPendingQr(tenderRows, qrs, amountNum));
   const onSubmit = () => { if (!reason) submit('Failed to renew the membership.'); };
   const rows = [];
   if (tierChanged && tier) rows.push(['Plan', `${membership.tierName} → ${tier.name}`]);
@@ -192,7 +193,7 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
     <ActionFrame width={width}
       title="Renew membership" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || tierChanged || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={onSubmit}
       focusId="mem-amount" serverError={error}
-      primary={{ label: busy ? 'Renewing…' : (amountNum > 0 ? `Renew · ${formatNPR(amountNum)}` : 'Renew'), onClick: onSubmit, disabled: !!reason, loading: busy }}
+      primary={{ label: busy ? 'Renewing…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Renew · ${formatNPR(amountNum)}` : 'Renew'), onClick: onSubmit, disabled: !!reason, loading: busy }}
     >
       <p className="text-[13px] text-text-secondary">The wallet is empty. Renewing starts a fresh cycle from today on this same card; the history stays.</p>
       <Field label="Plan" required>
@@ -201,8 +202,7 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
       <Field label="Renewal amount" required id="mem-amount">
         <MoneyInput {...controlA11y('mem-amount')} value={amount} onChange={setAmount} />
       </Field>
-      <SplitTenderEditor rows={tenderRows} onChange={setTenderRows} total={amountNum} paymentMethods={paymentMethods}
-        defaultMode={firstLeafValue(paymentTree) || 'Cash'} idPrefix="mem-pay" label="Payment method" />
+      <SplitPayment rows={tenderRows} onChange={setTenderRows} total={amountNum} paymentMethods={paymentMethods} qrs={qrs} onSingleConfirm={onSubmit} submitDisabled={!!reason} submitReason={reason} idPrefix="mem-pay" />
       <NotesField value={notes} onChange={setNotes} show={showNotes} setShow={setShowNotes} />
       <InfoRows rows={rows} />
     </ActionFrame>

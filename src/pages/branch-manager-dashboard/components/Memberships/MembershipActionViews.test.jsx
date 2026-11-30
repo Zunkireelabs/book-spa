@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
+  getPaymentMethodQrs: vi.fn(async () => ({ data: {} })),
   topUpMembership: vi.fn(async () => ({ data: {}, error: null })),
   renewMembership: vi.fn(async () => ({ data: {}, error: null })),
   extendMembership: vi.fn(), adjustMembership: vi.fn(), giftBirthdayPerk: vi.fn(),
@@ -19,6 +20,9 @@ import { TopUpView, RenewView } from './MembershipActionViews';
 const membership = { id: 'm1', customerName: 'Sita', balance: 0, totalDeposited: 0, tierAdvanceAmount: 15000, status: 'active', tierId: 't1', tierName: 'Gold', expiryDate: '2026-12-01' };
 beforeEach(() => { window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }); vi.clearAllMocks(); });
 afterEach(cleanup);
+// The first row is REST (as in checkout) until staff click into it; they type the amount of the rows they add.
+const setSecond = (v) => fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: v } });
+const typeFirst = (v) => { const r = screen.queryByLabelText(/amount, rest/); if (r) fireEvent.click(r); fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: v } }); };
 
 // The primary button's label is "<verb> · NPR n" once an amount is typed.
 const primary = (verb) => screen.getAllByRole('button').find((b) => b.textContent.startsWith(verb));
@@ -28,16 +32,19 @@ const gate = (View, verb, props = {}) => {
     render(<View membership={membership} branchId="b1" onBack={() => {}} onClose={() => {}} onDone={() => {}} {...props} />);
     fireEvent.change(document.getElementById('mem-amount'), { target: { value: '15000' } });
     await waitFor(() => expect(primary(verb).disabled).toBe(false)); // single method follows the total
-    fireEvent.click(screen.getByText('+ Add method'));
-    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '5000' } });
+    fireEvent.click(screen.getByText('Split across methods'));
+    fireEvent.click(screen.getByRole('option', { name: /Esewa/ }));
+    setSecond('10000');
+    await waitFor(() => expect(primary(verb).disabled).toBe(false)); // the first row is REST: 5,000
+    typeFirst('4000');
     await waitFor(() => expect(primary(verb).disabled).toBe(true));
-    expect(screen.getAllByText(/10,000/).length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: '10000' } });
+    expect(screen.getByTestId('left-to-pay').textContent).toContain('1,000 left');
+    typeFirst('5000');
     await waitFor(() => expect(primary(verb).disabled).toBe(false));
-    expect(screen.getByText('Fully collected')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: '11000' } });
+    expect(screen.getByTestId('left-to-pay').textContent).toContain('Fully covered');
+    setSecond('11000');
     await waitFor(() => expect(primary(verb).disabled).toBe(true));
-    expect(screen.getAllByText(/over/).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('left-to-pay').textContent).toContain('Over by NPR 1,000');
   });
 };
 
@@ -46,9 +53,9 @@ describe('TopUpView split payment', () => {
   it('submitting a covered split sends both tenders', async () => {
     render(<TopUpView membership={membership} branchId="b1" onBack={() => {}} onClose={() => {}} onDone={() => {}} />);
     fireEvent.change(document.getElementById('mem-amount'), { target: { value: '15000' } });
-    fireEvent.click(screen.getByText('+ Add method'));
-    fireEvent.change(screen.getByLabelText('Amount 1'), { target: { value: '5000' } });
-    fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: '10000' } });
+    fireEvent.click(screen.getByText('Split across methods'));
+    fireEvent.click(screen.getByRole('option', { name: /Esewa/ }));
+    setSecond('10000');
     await waitFor(() => expect(primary('Top up').disabled).toBe(false));
     fireEvent.click(primary('Top up'));
     await waitFor(() => expect(api.topUpMembership).toHaveBeenCalled());

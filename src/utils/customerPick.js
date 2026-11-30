@@ -4,6 +4,8 @@ import { phoneProblem } from './phone';
 // ZNLY-327: the three ways a booking names its customer. 'new' = typed details (a profile is found or created), 'existing' = picked from the list,
 // 'walkin' = no profile at all. `null` = nothing picked yet (the form cannot be saved).
 export const PICK_REASON = 'Pick a customer or Walk-in';
+/** Panels that sell on a profile (package, voucher, membership) have no Walk-in. */
+export const PICK_REASON_PROFILE = 'Pick a customer';
 
 /** "Walk-in" or "Walk-in · Ram": what bookings.customer_name holds for a walk-in (the label is a first name, title-cased). */
 export function walkInName(label) {

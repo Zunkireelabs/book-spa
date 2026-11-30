@@ -3,7 +3,7 @@ import Icon from '../AppIcon';
 import PickShell from './PickShell';
 import { useMediaQuery } from './BottomSheet';
 import { fetchCustomersLightweight, fetchRecentCustomerIds } from '../../services/api';
-import { PICK_REASON, searchCustomers } from '../../utils/customerPick';
+import { PICK_REASON, PICK_REASON_PROFILE, searchCustomers } from '../../utils/customerPick';
 import { formatPhoneGrouped } from '../../utils/phone';
 
 // Leading circle (mockup scenes 3-4): ＋ tinted = new customer, 🚶 amber = walk-in, initial on green = a customer.
@@ -54,8 +54,8 @@ const CustomerPickRow = ({ kind = null, name = '', phone = '', branchId = null, 
   );
   return (
     <PickShell tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} renderTrigger={renderTrigger} openSignal={openSignal}
-      belowRow={invalid && empty ? <p className="mt-1.5 px-0.5 text-xs text-error" role="alert">{PICK_REASON}</p> : null}>
-      {empty ? <span className={`flex-1 text-sm ${required ? 'text-text-primary' : 'text-text-secondary'}`}>＋ Pick a customer or Walk-in</span>
+      belowRow={invalid && empty ? <p className="mt-1.5 px-0.5 text-xs text-error" role="alert">{showWalkIn ? PICK_REASON : PICK_REASON_PROFILE}</p> : null}>
+      {empty ? <span className={`flex-1 text-sm ${required ? 'text-text-primary' : 'text-text-secondary'}`}>{showWalkIn ? '＋ Pick a customer or Walk-in' : '＋ Pick a customer'}</span>
         : kind === 'walkin' ? (
           <>
             <Avatar type="walkin" />

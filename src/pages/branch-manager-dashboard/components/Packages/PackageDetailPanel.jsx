@@ -8,7 +8,7 @@ import { PanelShell, OverflowMenu } from '../../../../components/ui/PanelFormKit
 import { fetchPackage, fetchPackageRedemptions, adminCorrectPackageSessions } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useOrg } from '../../../../contexts/OrgContext';
-import { displayStatus, isLive, valuePerSession, shortName, daysUntil, ENDS_SOON_DAYS } from '../../../../services/packagesView';
+import { displayStatus, isLive, valuePerSession, shortName, daysUntil, tendersLine, ENDS_SOON_DAYS } from '../../../../services/packagesView';
 import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { Avatar, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
@@ -224,7 +224,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                 {[
                   ['Price', npr(price)],
                   pkg.discountAmount > 0 ? [`Discount${pkg.discountType === 'percentage' && pkg.discountValue ? ` (${pkg.discountValue}%)` : ''}`, `−${npr(pkg.discountAmount)}`] : null,
-                  [`Paid${pkg.paymentMethod ? ` · ${pkg.paymentMethod}` : ''}`, npr(pkg.paidAmount)],
+                  [`Paid${tendersLine(pkg.tenders) ? ` · ${tendersLine(pkg.tenders)}` : (pkg.paymentMethod ? ` · ${pkg.paymentMethod}` : '')}`, npr(pkg.paidAmount)],
                   pkg.dueAmount > 0 ? [`Due${pkg.dueHolderName ? ` · ${pkg.dueHolderName}` : ''}`, npr(pkg.dueAmount), 'due'] : null,
                   perSession != null ? ['Value per session', npr(perSession), 'total'] : null,
                 ].filter(Boolean).map(([k, v, tone], i) => (

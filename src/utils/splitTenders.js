@@ -54,3 +54,55 @@ export function assertTendersCover(tenders, total) {
   const sum = round2(tenders.reduce((s, t) => s + round2(t.amount), 0));
   if (sum !== round2(total)) throw new Error(`Payment methods add up to ${sum}, not ${round2(total)}.`);
 }
+
+// ── Split-payment rows (SplitPayment component). A row is { paymentMode, amount, qrConfirmed? }; a row with no
+// paymentMode is a new row still waiting for its method. ──
+
+// The REST row (same rule as booking checkout): once there are two rows, the FIRST row that has a method holds "total minus
+// every other row" until staff type in it. Staff type the amounts of the rows they add; the first row soaks up the difference.
+export function restIndex(rows, restOn) {
+  return restOn && (rows || []).length >= 2 ? rows.findIndex((r) => r.paymentMode) : -1;
+}
+
+// What the REST row should hold: never below 0, so it can never push the sum over the total.
+export function restAmount(rows, total, idx) {
+  const others = (rows || []).reduce((s, r, i) => (i === idx ? s : s + Math.max(0, round2(r.amount))), 0);
+  return Math.max(0, round2(round2(total) - others));
+}
+
+// Rows with the REST amount applied; the same array back when nothing changes (so an effect can't loop).
+export function withRest(rows, total, restOn) {
+  const idx = restIndex(rows, restOn);
+  if (idx < 0) return rows;
+  const want = restAmount(rows, total, idx);
+  return String(rows[idx].amount) === String(want) ? rows : rows.map((r, i) => (i === idx ? { ...r, amount: String(want) } : r));
+}
+
+// "Split across methods": ONE row stops following the total (it keeps it as a typed amount) and a method-less row is
+// added. A further "Add another method" just adds one more, prefilled with what is still left (empty when covered).
+export function addSplitRow(rows, total) {
+  if (rows.length === 1) return [{ ...rows[0], amount: round2(total) > 0 ? String(round2(total)) : '' }, { paymentMode: '', amount: '' }];
+  const left = tenderRemaining(rows, total);
+  return [...rows, { paymentMode: '', amount: left > 0 ? String(left) : '' }];
+}
+
+// Dropping a row; back to ONE row the amount follows the total again.
+export function dropSplitRow(rows, i) {
+  const next = rows.filter((_, idx) => idx !== i);
+  return next.length === 1 ? [{ ...next[0], amount: '' }] : next;
+}
+
+// Shown under the rows: what is left to pay (> 0), over the total (< 0) or exactly covered (0).
+export const leftToPay = tenderRemaining;
+
+// Footer reason for a split form ('' = ready). `pendingQr` = row indexes still waiting for "Received" (utils/paymentQr).
+export function splitReason(rows, total, pendingQr = []) {
+  if (!(round2(total) > 0)) return '';
+  if ((rows || []).length > 1 && rows.some((r) => !r.paymentMode)) return 'Choose a method for the new row';
+  const left = tenderRemaining(rows, total);
+  if (left > 0) return `Collect ${left.toLocaleString('en-IN')} more`;
+  if (left < 0) return `${(-left).toLocaleString('en-IN')} over the total`;
+  if (pendingQr.length === 1) return `Confirm the ${rows[pendingQr[0]].paymentMode} payment`;
+  if (pendingQr.length > 1) return `Confirm ${pendingQr.length} QR payments`;
+  return '';
+}

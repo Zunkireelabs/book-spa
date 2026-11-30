@@ -206,3 +206,8 @@ export function reminderText(p, today, orgName) {
   const left = remainingOf(p);
   return `Hi ${first}, a friendly reminder from ${orgName || 'us'}: your ${p.packageTypeName} package has ${plural(left, 'session')} left and ends ${when}. Reply here to book your next visit.`;
 }
+
+// "Cash 20,000 + eSewa 15,280": what a split package was paid with. '' for a single method (the page shows that as before).
+export const tendersLine = (tenders) => ((tenders || []).length > 1
+  ? tenders.map((t) => `${t.paymentMode} ${Math.round(Number(t.amount) || 0).toLocaleString('en-IN')}`).join(' + ')
+  : '');

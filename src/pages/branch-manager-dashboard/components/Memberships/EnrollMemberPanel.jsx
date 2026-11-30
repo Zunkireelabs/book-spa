@@ -1,9 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
-import { parsePhone } from '../../../../components/ui/CountryCodeSelect';
-import PhoneField, { phoneFieldProblem } from '../../../../components/ui/PhoneField';
-import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
-import SplitTenderEditor from '../../../../components/ui/SplitTenderEditor';
+import CustomerPick, { EMPTY_CUSTOMER, customerProblem, resolveCustomer } from '../../../../components/ui/CustomerPick';
+import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, Segmented, DateField, MoneyInput, RadioCards,
   InlineError, InlineWarning, CONTROL, CONTROL_ERROR, controlA11y,
@@ -12,16 +10,13 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { buildPaymentMethodTree } from '../../../../services/paymentMethods';
-import { fetchMembershipTiers, fetchCustomersLightweight, findOrCreateCustomer, enrollMember } from '../../../../services/api';
+import { fetchMembershipTiers, fetchCustomersLightweight, enrollMember } from '../../../../services/api';
 import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { samePhone } from '../../../../utils/phone';
 import { maskDob, parseDob } from '../../../../utils/dobInput';
-import { firstLeafValue, resolveTenders, tenderReason, round2 } from '../../../../utils/splitTenders';
+import { firstLeafValue, resolveTenders, splitReason } from '../../../../utils/splitTenders';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
-const digitsOf = (v) => String(v || '').replace(/\D/g, '');
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_RADIO_TIERS = 4;
 
 // "15 Oct 2027" for the validity line.
@@ -40,6 +35,7 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   const { profile } = useAuth();
   const { branchId } = useBranch();
   const { paymentMethods, requireCustomerPhone } = useOrg();
+  const qrs = usePaymentQrs();
   const orgId = profile?.org_id;
   const isAdmin = profile?.role === 'admin';
   const paymentTree = useMemo(() => buildPaymentMethodTree(paymentMethods), [paymentMethods]);
@@ -48,15 +44,12 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   const [tierId, setTierId] = useState('');
   const [customers, setCustomers] = useState(null); // the org's lightweight list (with each customer's membership status)
 
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [countryCode, setCountryCode] = useState('+977');
-  const [email, setEmail] = useState('');
+  // ZNLY-463: the customer is picked (Existing) or typed (New: name + phone or email); a new one is saved with the enrollment.
+  const [cust, setCust] = useState(EMPTY_CUSTOMER);
   const [gender, setGender] = useState('');
   const [dobText, setDobText] = useState('');
-  const [picked, setPicked] = useState(null); // the existing customer chosen from the suggestions
-  // Which fields were filled from the pick (and not typed since): they are cleared again when the pick is dropped.
-  const pickSourced = useRef({ email: false, gender: false });
+  const picked = cust.kind === 'existing' ? cust.customer : null; // the customer whose membership state we show (only a deliberate pick)
+  const name = cust.name;
   const [deposit, setDeposit] = useState('');
   // Split payment: one row = the single method (amount follows the deposit); 2+ rows = an explicit split that must sum to it.
   const [tenderRows, setTenderRows] = useState(() => [{ amount: '', paymentMode: firstLeafValue(paymentTree) }]);
@@ -69,7 +62,6 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   const [serverError, setServerError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
-  const nameRef = useRef(null);
 
   // ── Data ───────────────────────────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -97,19 +89,7 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
     setTenderRows((rows) => (rows.length === 1 && !rows[0].paymentMode ? [{ ...rows[0], paymentMode: leaf }] : rows));
   }, [paymentTree]);
 
-  // Focus the first field once the panel has slid in (never scroll an ancestor while it is still moving).
-  useEffect(() => {
-    const t = setTimeout(() => nameRef.current?.focus({ preventScroll: true }), 260);
-    return () => clearTimeout(t);
-  }, []);
-
   // ── Derived ────────────────────────────────────────────────────────────────────────────────────
-  const fullPhone = `${countryCode}${digitsOf(phone)}`;
-  // A typed number that exactly matches an existing customer who has not been picked.
-  const phoneOwner = useMemo(() => {
-    if (picked || !customers || digitsOf(phone).length < 7) return null;
-    return customers.find((c) => samePhone(c.phone, fullPhone)) || null;
-  }, [picked, customers, phone, fullPhone]);
   const subject = picked || null; // the customer whose membership state we show (only a deliberate pick)
   const pm = subject?.primaryMembership || null;
   const blockingMembership = pm && (pm.status === 'active' || pm.status === 'pending') ? pm : null;
@@ -123,55 +103,24 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   const activatesOn = activationDate || today;
   const validUntil = selectedTier ? addDays(activatesOn, selectedTier.validity_days) : null;
 
-  const dirty = !!(name || phone || email || gender || dobText || deposit || notes || activationDate);
+  const dirty = !!(cust.kind || gender || dobText || deposit || notes || activationDate);
 
-  const phoneIssue = digitsOf(phone) ? phoneFieldProblem({ dial: countryCode, national: phone, original: picked?.phone }) : '';
-  const reason = !name.trim() ? 'Enter the customer name'
-    : !digitsOf(phone) && requireCustomerPhone ? 'Enter the phone'
-    : phoneIssue ? phoneIssue
+  const customerReason = customers === null ? 'Loading customers…' : customerProblem(cust, customers, requireCustomerPhone);
+  const reason = customerReason ? customerReason
     : blockingMembership ? 'Already a member'
-    : phoneOwner ? 'Phone already on file'
     : !selectedTier ? 'Pick a plan'
     : depositNum <= 0 ? 'Enter the deposit'
-    : tenderReason(tenderRows, depositNum)
+    : splitReason(tenderRows, depositNum, splitPendingQr(tenderRows, qrs, depositNum))
     || '';
 
   // ── Handlers ───────────────────────────────────────────────────────────────────────────────────
   const clearError = (key) => { setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e)); setServerError(null); };
 
-  const handleSelect = useCallback((c) => {
-    setPicked(c);
-    setName(c.full_name || '');
-    const { dial, national } = parsePhone(c.phone);
-    setCountryCode(dial);
-    setPhone(national);
-    setEmail(c.email || '');
-    setGender(String(c.gender || '').toLowerCase()); // stored as 'Male' / 'Female'; the control uses lowercase
-    pickSourced.current = { email: true, gender: true };
-    setDobText('');
-    setErrors({});
-    setServerError(null);
-  }, []);
+  const onCustomerChange = (v) => { setCust(v); setErrors({}); setServerError(null); };
 
-  // Dropping the pick (name / phone / country edited) also drops what it filled in: a new customer must not inherit
-  // someone else's email or gender.
-  const unpick = () => {
-    if (!picked) return;
-    setPicked(null);
-    if (pickSourced.current.email) setEmail('');
-    if (pickSourced.current.gender) setGender('');
-    pickSourced.current = { email: false, gender: false };
-  };
-  const onNameChange = (v) => { setName(v); unpick(); clearError('name'); };
-  const onPhoneChange = (v) => { setPhone(v.replace(/\D/g, '').slice(0, 15)); unpick(); clearError('phone'); };
-
-  // Fill the deposit with the plan's advance; in a split the first row takes whatever the other rows do not cover.
+  // Fill the deposit with the plan's advance; in a split the REST row takes whatever the other rows do not cover.
   const fillAdvance = () => {
     setDeposit(String(advance));
-    if (tenderRows.length > 1) {
-      const others = tenderRows.slice(1).reduce((sum, r) => sum + round2(r.amount), 0);
-      setTenderRows((rows) => rows.map((r, i) => (i === 0 ? { ...r, amount: String(Math.max(0, round2(advance - others))) } : r)));
-    }
     clearError('deposit');
   };
 
@@ -179,15 +128,11 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
     if (submittingRef.current || reason) return;
     // Field-level validation: show every problem, then focus the first invalid field.
     const next = {};
-    const digits = digitsOf(phone);
-    // A picked customer's stored number is not re-checked; a typed one must be real (the shared validator).
-    if (!digits && requireCustomerPhone) next.phone = 'Enter a valid phone number.';
-    if (!picked && email.trim() && !EMAIL_RE.test(email.trim())) next.email = 'Enter a valid email address.';
     const dob = picked ? { iso: '', error: null } : parseDob(dobText);
     if (dob.error) next.dob = dob.error;
     if (!(depositNum > 0)) next.deposit = 'Enter the deposit.';
     setErrors(next);
-    const order = ['phone', 'email', 'dob', 'deposit'];
+    const order = ['dob', 'deposit'];
     const first = order.find((k) => next[k]);
     if (first) {
       const el = document.getElementById(`enr-${first}`);
@@ -200,25 +145,14 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
     setSubmitting(true);
     setServerError(null);
 
-    let customerId = picked?.id || null;
-    if (!customerId) {
-      const { data: cust, error: custErr } = await findOrCreateCustomer({
-        orgId,
-        branchId,
-        fullName: name.trim(),
-        phone: digits ? `${countryCode}${digits}` : null,
-        email: email.trim() || null,
-        gender: gender || null,
-        dateOfBirth: dob.iso || null,
-      });
-      if (custErr) {
-        submittingRef.current = false;
-        setSubmitting(false);
-        setServerError(friendlyError(custErr, 'Failed to find or create the customer.'));
-        return;
-      }
-      customerId = cust?.customerId;
+    const who = await resolveCustomer(cust, { orgId, branchId }, { gender: gender || null, dateOfBirth: dob.iso || null });
+    if (who.error) {
+      submittingRef.current = false;
+      setSubmitting(false);
+      setServerError(friendlyError(who.error, 'Failed to find or create the customer.'));
+      return;
     }
+    const customerId = who.id;
 
     const tenders = resolveTenders(tenderRows, depositNum);
     const { data, error: rpcError } = await enrollMember({
@@ -240,11 +174,11 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
         : friendlyError(rpcError, 'Failed to enroll member.'));
       return;
     }
-    const who = name.trim();
+    const nameShown = name.trim();
     onEnrolled(data?.membershipId || null, {
       message: meetsThreshold
-        ? `${who} is now a member.`
-        : `Membership created for ${who} — pending until ${formatNPR(Math.max(0, advance - depositNum))} more is paid.`,
+        ? `${nameShown} is now a member.`
+        : `Membership created for ${nameShown} — pending until ${formatNPR(Math.max(0, advance - depositNum))} more is paid.`,
     });
   };
 
@@ -260,14 +194,12 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   }, []);
 
   // ── Render ─────────────────────────────────────────────────────────────────────────────────────
-  const primaryLabel = submitting ? 'Enrolling…' : depositNum > 0 ? `Enroll · ${formatNPR(depositNum)}` : 'Enroll';
+  const primaryLabel = submitting ? 'Enrolling…' : splitPrimaryLabel(tenderRows, qrs, depositNum, depositNum > 0 ? `Enroll · ${formatNPR(depositNum)}` : 'Enroll');
   const tierOptions = (tiers || []).map((t) => ({
     value: t.id,
     title: t.name,
     detail: `${formatNPR(t.advance_amount)} advance · ${t.validity_days} days`,
   }));
-  const phoneInputClass = `flex-1 min-w-0 h-10 px-3 text-[13px] border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary ${errors.phone ? 'border-error' : 'border-border'}`;
-  const nameInputClass = `${CONTROL}`;
   const lockedContact = !!picked;
 
   return (
@@ -283,48 +215,8 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
       <FormBody>
         <InlineError message={serverError} />
 
-        <Field label="Customer name" required id="enr-name" error={errors.name}>
-          <CustomerAutocomplete
-            id="enr-name"
-            value={name}
-            onChange={onNameChange}
-            onSelect={handleSelect}
-            branchId={branchId}
-            customers={customers || undefined}
-            inputRef={nameRef}
-            inputClassName={nameInputClass}
-          />
-        </Field>
-
-        <Field label="Phone" required={requireCustomerPhone} id="enr-phone" error={errors.phone}>
-          <PhoneField
-            id="enr-phone"
-            dial={countryCode} national={phone}
-            onChange={({ dial, national }) => { if (dial !== countryCode) { setCountryCode(dial); unpick(); } else onPhoneChange(national); }}
-            renderInput={(r) => (
-              <CustomerAutocomplete
-                id="enr-phone"
-                ariaInvalid={!!errors.phone || !!phoneIssue}
-                ariaDescribedBy={errors.phone ? 'enr-phone-error' : (phoneIssue ? 'enr-phone-problem' : undefined)}
-                value={r.value}
-                onChange={r.onValueChange}
-                onSelect={handleSelect}
-                branchId={branchId}
-                customers={customers || undefined}
-                searchBy="phone"
-                inputMode={r.inputMode}
-                inputClassName={phoneInputClass}
-              />
-            )}
-          />
-        </Field>
-
-        {phoneOwner && (
-          <div className="flex items-center gap-3 px-3 py-2 rounded-spa border border-border text-[13px]">
-            <span className="flex-1 min-w-0 text-text-primary">This number belongs to <span className="font-body-medium">{phoneOwner.full_name}</span>.</span>
-            <button type="button" onClick={() => handleSelect(phoneOwner)} className="font-body-medium text-primary hover:underline whitespace-nowrap">Use {phoneOwner.full_name.split(' ')[0]}</button>
-          </div>
-        )}
+        <CustomerPick value={cust} onChange={onCustomerChange} customers={customers} branchId={branchId} requirePhone={requireCustomerPhone}
+          title="Customer" idPrefix="enr-cust" />
 
         {blockingMembership && (
           <div className="space-y-2">
@@ -345,23 +237,11 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
           </div>
         )}
 
-        <Field label="Email" id="enr-email" error={errors.email} hint={lockedContact ? "Edit contact details from the customer's profile." : undefined}>
-          <input
-            {...controlA11y('enr-email', errors.email)}
-            type="email"
-            value={email}
-            onChange={(e) => { setEmail(e.target.value); pickSourced.current.email = false; clearError('email'); }}
-            disabled={lockedContact}
-            placeholder="customer@email.com"
-            className={`${CONTROL} ${errors.email ? CONTROL_ERROR : ''}`}
-          />
-        </Field>
-
-        <Field label="Gender">
+        <Field label="Gender" hint={lockedContact ? "Edit contact details from the customer's profile." : undefined}>
           <Segmented
             options={[['male', 'Male'], ['female', 'Female']]}
-            value={gender}
-            onChange={(v) => { setGender(gender === v ? '' : v); pickSourced.current.gender = false; }}
+            value={lockedContact ? String(picked.gender || '').toLowerCase() : gender}
+            onChange={(v) => setGender(gender === v ? '' : v)}
             disabled={lockedContact}
           />
         </Field>
@@ -406,8 +286,7 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
         {selectedTier && advance > 0 && depositNum !== advance && (
           <button type="button" onClick={fillAdvance} className="-mt-2 text-[13px] font-body-medium text-primary hover:underline">Fill advance ({formatNPR(advance)})</button>
         )}
-        <SplitTenderEditor rows={tenderRows} onChange={setTenderRows} total={depositNum} paymentMethods={paymentMethods}
-          defaultMode={firstLeafValue(paymentTree) || 'Cash'} idPrefix="enr-pay" label="Method" />
+        <SplitPayment rows={tenderRows} onChange={setTenderRows} total={depositNum} paymentMethods={paymentMethods} qrs={qrs} idPrefix="enr-pay" onSingleConfirm={submit} submitDisabled={!!reason} submitReason={reason} />
 
         {selectedTier && depositNum > 0 && (
           meetsThreshold ? (

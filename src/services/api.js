@@ -15551,14 +15551,17 @@ export async function findOrCreateCustomer({ orgId, branchId, fullName, phone, e
       existing = data;
     }
     if (!existing && normalizedEmail) {
-      const { data } = await supabase
+      // Duplicate emails exist (no DB constraint). One match = that customer; MORE than one is ambiguous, so link and update nobody.
+      const { data: byEmail } = await supabase
         .from('customers')
         .select('id, full_name, phone, email, gender, date_of_birth')
         .eq('org_id', orgId)
         .eq('email', normalizedEmail)
-        .limit(1)
-        .maybeSingle();
-      existing = data;
+        .limit(2);
+      if ((byEmail || []).length > 1) {
+        return { data: null, error: { code: 'AMBIGUOUS_EMAIL', message: 'This email is on more than one customer. Pick the right one from the list.' } };
+      }
+      existing = (byEmail || [])[0] || null;
     }
 
     if (existing) {
@@ -17624,7 +17627,7 @@ export async function fetchPackage(packageId) {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const [packageRes, balanceRes] = await Promise.all([
+    const [packageRes, balanceRes, tendersRes] = await Promise.all([
       supabase
         .from('packages')
         .select(`
@@ -17644,6 +17647,8 @@ export async function fetchPackage(packageId) {
         .select('sessions_used, sessions_remaining, status, last_redeemed_date')
         .eq('package_id', packageId)
         .maybeSingle(),
+      // One row per method (migration-444 package_tenders; a legacy package is one row). A failed read only hides the split line.
+      supabase.from('package_tenders').select('amount, payment_mode, created_at').eq('package_id', packageId).order('created_at', { ascending: true }),
     ]);
     if (packageRes.error) throw packageRes.error;
 
@@ -17679,6 +17684,7 @@ export async function fetchPackage(packageId) {
         finalAmount: p.final_amount != null ? Number(p.final_amount) : null,
         dueHolderName: p.due_holder_name || null,
         paymentMethod: p.payment_method || null,
+        tenders: (tendersRes.data || []).map((t) => ({ paymentMode: t.payment_mode, amount: Number(t.amount) })),
         dueAmount: p.final_amount != null
           ? Math.max(0, Math.round((Number(p.final_amount) - Number(p.paid_amount || 0)) * 100) / 100)
           : 0,
