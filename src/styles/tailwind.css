@@ -418,11 +418,16 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
   min-height: 52px; padding-bottom: 12px; margin-bottom: -12px;
 }
 @media (max-width: 767.98px) { .version-banner { min-height: 56px; } }
-/* While the strip shows (data-app-banner on <html>, set by VersionBanner): the card = sidebar + header + side panel with 12px top corners and a soft
+/* While the strip shows (data-app-banner on <html>, set by VersionBanner): the card = sidebar + header + side panel with 12px top corners and one soft
    shadow cast up onto the strip. No attribute = none of this applies. */
 html[data-app-banner] .app-shell { border-radius: 12px 12px 0 0; }
-html[data-app-banner] .app-sidebar { border-top-left-radius: 12px; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10); }
-html[data-app-banner] .app-shell-main > header { border-top-right-radius: 12px; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10); }
+html[data-app-banner] .app-sidebar { border-top-left-radius: 12px; }
+html[data-app-banner] .app-shell-main > header { border-top-right-radius: 12px; }
 @media (max-width: 1023.98px) { html[data-app-banner] .app-shell-main > header { border-top-left-radius: 12px; } }
-html[data-app-banner] [data-side-panel] { border-top-left-radius: 0; border-top-right-radius: 12px; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10); }
+html[data-app-banner] [data-side-panel] { border-top-left-radius: 0; border-top-right-radius: 12px; }
+/* ONE continuous shadow for the whole card (sidebar + header + corners): a transparent full-width box on the card's top edge, above the strip and below the header / sidebar. */
+html[data-app-banner] body::before {
+  content: ''; position: fixed; left: 0; right: 0; top: var(--app-banner-h); height: 16px; pointer-events: none;
+  z-index: theme('zIndex.app-banner-edge'); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10);
+}
 @media (prefers-reduced-motion: reduce) { .version-banner { animation: none; } }

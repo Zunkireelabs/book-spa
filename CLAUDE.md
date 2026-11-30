@@ -311,6 +311,7 @@ Thin PostHog wrapper — every export (`init / identify / reset / capture / setG
 | Token | Value | Usage |
 |-------|-------|-------|
 | `z-app-banner` | 40 | Top version/notice strip: sits under the header and sidebar, which overlap its bottom 12px (ZNLY-462) |
+| `z-app-banner-edge` | 45 | The app card's single upward shadow over the strip (ZNLY-462) |
 | `z-sticky-filter` | 50 | Sticky filter bars |
 | `z-header` | 100 | Main header |
 | `z-sidebar` | 200 | Navigation sidebars |

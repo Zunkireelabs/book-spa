@@ -108,6 +108,7 @@ module.exports = {
         },
         zIndex: {
           'app-banner': '40', // the top strip: below the header / sidebar / side panel, which overlap its bottom edge
+          'app-banner-edge': '45', // the soft shadow the app card casts up onto the strip: above the strip, below the header / sidebar
           'sticky-filter': '50',
           'header': '100',
           'customer-header': '100',
