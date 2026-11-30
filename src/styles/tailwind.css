@@ -38,6 +38,7 @@
 
 @layer base {
   :root {
+    --version-strip-bg: linear-gradient(90deg, #EEF5EB 0%, #E8F1E4 50%, #DFEBDA 100%); /* the version strip and the area behind the app card's corners */
     --app-banner-h: 0px; /* height of the top strip (VersionBanner); the fixed sidebar, shell and side panel start below it */
     /* Primary Colors */
     --color-primary: #2D5A27; /* deep forest green */
@@ -409,5 +410,17 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
 
 /* Version banner (ZNLY-462): 150ms slide-down on appear; none for people who prefer reduced motion. */
 @keyframes version-banner-in { from { transform: translateY(-100%); opacity: 0; } to { transform: none; opacity: 1; } }
-.version-banner { animation: version-banner-in 150ms ease-out; }
+.version-banner {
+  animation: version-banner-in 150ms ease-out;
+  /* today's pale green with a few % of gradient (light left, a touch darker right) + the card's shadow cast up onto the strip */
+  background: var(--version-strip-bg);
+  box-shadow: inset 0 -7px 10px -6px rgba(20, 30, 20, 0.2); /* a soft fade only: no hairline, so no seam against the card's corners */
+}
+/* While the strip shows, the app below it is a card in front of it: top corners rounded-spa-lg (12px) and the area behind the corners takes the strip's
+   tone. Driven by data-app-banner on <html> (VersionBanner), never per page. The fixed sidebar and side panel get the same corner so they don't poke out. */
+/* Behind the corners: the strip's own gradient, so the gap below the strip continues its colour exactly (a horizontal gradient is the same at every height). */
+html[data-app-banner] body { background: var(--version-strip-bg); }
+html[data-app-banner] .app-shell { border-radius: 12px 12px 0 0; overflow: clip; }
+html[data-app-banner] .app-sidebar { border-top-left-radius: 12px; }
+html[data-app-banner] [data-side-panel] { border-top-left-radius: 0; border-top-right-radius: 12px; }
 @media (prefers-reduced-motion: reduce) { .version-banner { animation: none; } }

@@ -7,6 +7,7 @@ import { CURRENT_VERSION, STALE_EVENT, fetchRemoteVersion, isNewer, isSnoozed, s
 
 // "New version available" strip (ZNLY-462). Sits at the very top of the staff app, above the sidebar and header, and pushes the
 // whole app down: it publishes its height as --app-banner-h, which the fixed sidebar, the shell and the side panel start below.
+// While it shows, the app below is a card in front of it (data-app-banner on <html>, see tailwind.css).
 // Never reloads by itself: a half-filled booking must not be lost.
 const CHECK_MS = 5 * 60 * 1000;
 const PUBLIC_SECOND_SEGMENTS = ['book', 'bill', 'manage', 'login'];
@@ -69,10 +70,12 @@ export default function VersionBanner() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--app-banner-h', visible && ref.current ? `${ref.current.offsetHeight}px` : '0px');
+    // The app below the strip becomes a card while it shows (styles in tailwind.css, keyed on this attribute). No strip = no attribute = today's look.
+    if (visible) root.setAttribute('data-app-banner', ''); else root.removeAttribute('data-app-banner');
     if (!visible || !ref.current) return undefined;
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (ref.current) root.style.setProperty('--app-banner-h', `${ref.current.offsetHeight}px`); });
     ro?.observe(ref.current);
-    return () => { ro?.disconnect(); root.style.setProperty('--app-banner-h', '0px'); };
+    return () => { ro?.disconnect(); root.style.setProperty('--app-banner-h', '0px'); root.removeAttribute('data-app-banner'); };
   }, [visible]);
 
   // Snooze expiry: wake the component when the 30 minutes are up even if nothing else re-renders it.
@@ -94,7 +97,7 @@ export default function VersionBanner() {
       role="status"
       aria-live="polite"
       data-version-banner
-      className="version-banner relative z-header flex items-center justify-center gap-2 min-h-[40px] max-md:min-h-[44px] bg-primary-tint text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12 border-b border-primary/15"
+      className="version-banner relative z-header flex items-center justify-center gap-2 min-h-[40px] max-md:min-h-[44px] text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12 border-b border-primary/15"
     >
       <Icon name="RefreshCw" size={16} className="flex-none" />
       {important && <span className="flex-none rounded-full bg-white border border-primary/30 text-primary text-[11px] font-semibold px-2 py-px">Important</span>}
