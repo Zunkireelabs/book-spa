@@ -107,6 +107,7 @@ module.exports = {
           'touch': '44px',
         },
         zIndex: {
+          'app-banner': '40', // the top strip: below the header / sidebar / side panel, which overlap its bottom edge
           'sticky-filter': '50',
           'header': '100',
           'customer-header': '100',

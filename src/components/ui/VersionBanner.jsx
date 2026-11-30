@@ -10,6 +10,7 @@ import { CURRENT_VERSION, STALE_EVENT, fetchRemoteVersion, isNewer, isSnoozed, s
 // While it shows, the app below is a card in front of it (data-app-banner on <html>, see tailwind.css).
 // Never reloads by itself: a half-filled booking must not be lost.
 const CHECK_MS = 5 * 60 * 1000;
+const OVERLAP = 12; // the strip is 12px taller than what shows: the app card (rounded-spa-lg) starts 12px up and covers it (see .version-banner)
 const PUBLIC_SECOND_SEGMENTS = ['book', 'bill', 'manage', 'login'];
 const PUBLIC_FIRST_SEGMENTS = ['login', 'customer-booking-flow', 'booking-management-portal'];
 
@@ -69,11 +70,11 @@ export default function VersionBanner() {
   // Publish the strip's height so everything fixed below starts under it (0 when hidden).
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--app-banner-h', visible && ref.current ? `${ref.current.offsetHeight}px` : '0px');
+    root.style.setProperty('--app-banner-h', visible && ref.current ? `${ref.current.offsetHeight - OVERLAP}px` : '0px');
     // The app below the strip becomes a card while it shows (styles in tailwind.css, keyed on this attribute). No strip = no attribute = today's look.
     if (visible) root.setAttribute('data-app-banner', ''); else root.removeAttribute('data-app-banner');
     if (!visible || !ref.current) return undefined;
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (ref.current) root.style.setProperty('--app-banner-h', `${ref.current.offsetHeight}px`); });
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (ref.current) root.style.setProperty('--app-banner-h', `${ref.current.offsetHeight - OVERLAP}px`); });
     ro?.observe(ref.current);
     return () => { ro?.disconnect(); root.style.setProperty('--app-banner-h', '0px'); root.removeAttribute('data-app-banner'); };
   }, [visible]);
@@ -97,7 +98,7 @@ export default function VersionBanner() {
       role="status"
       aria-live="polite"
       data-version-banner
-      className="version-banner relative z-header flex items-center justify-center gap-2 min-h-[40px] max-md:min-h-[44px] text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12"
+      className="version-banner relative z-app-banner flex items-center justify-center gap-2 text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12"
     >
       <Icon name="RefreshCw" size={16} className="flex-none" />
       {important && <span className="flex-none rounded-full bg-white border border-primary/30 text-primary text-[11px] font-semibold px-2 py-px">Important</span>}
