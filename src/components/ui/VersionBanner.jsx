@@ -97,7 +97,7 @@ export default function VersionBanner() {
       role="status"
       aria-live="polite"
       data-version-banner
-      className="version-banner relative z-header flex items-center justify-center gap-2 min-h-[40px] max-md:min-h-[44px] text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12 border-b border-primary/15"
+      className="version-banner relative z-header flex items-center justify-center gap-2 min-h-[40px] max-md:min-h-[44px] text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12"
     >
       <Icon name="RefreshCw" size={16} className="flex-none" />
       {important && <span className="flex-none rounded-full bg-white border border-primary/30 text-primary text-[11px] font-semibold px-2 py-px">Important</span>}
