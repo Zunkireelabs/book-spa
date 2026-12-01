@@ -12,6 +12,7 @@ import {
   updateRoom,
   deleteRoom,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const RoomManagementPanel = ({ branchId }) => {
   const { enableRooms, locationLabel, locationLabelPlural } = useIndustry();
@@ -177,8 +178,8 @@ const RoomManagementPanel = ({ branchId }) => {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-2">
-                      <button onClick={() => setPanel({ room })} aria-label="Edit" title="Edit" className="p-1 hover:text-primary"><Icon name="Pencil" size={16} /></button>
-                      <button onClick={() => setConfirmDelete(room)} aria-label="Delete" title="Delete" className="p-1 hover:text-error"><Icon name="Trash2" size={16} /></button>
+                      <Tooltip label="Edit" className="contents"><button onClick={() => setPanel({ room })} aria-label="Edit" className="p-1 hover:text-primary"><Icon name="Pencil" size={16} /></button></Tooltip>
+                      <Tooltip label="Delete" className="contents"><button onClick={() => setConfirmDelete(room)} aria-label="Delete" className="p-1 hover:text-error"><Icon name="Trash2" size={16} /></button></Tooltip>
                     </div>
                   </td>
                 </tr>

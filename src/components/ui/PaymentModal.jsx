@@ -38,6 +38,7 @@ import {
   allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError,
 } from '../../services/checkoutAllocation';
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
+import Tooltip from 'components/ui/Tooltip';
 
 // First immediately-selectable leaf value in the tree — a plain method, or a
 // group's first sub-method (the group name itself isn't selectable once it has
@@ -1835,8 +1836,8 @@ const PaymentModal = ({
                           {qrFor(t) && (isQrConfirmed(t) && qrUsable(t) ? (
                             <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
                               <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
-                              <button type="button" aria-label={`Undo: ${label} not received yet`} title="Undo" onClick={() => updateTender(i, { qrConfirmed: null })}
-                                className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2] hover:text-[#0E0D0C]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button>
+                              <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => updateTender(i, { qrConfirmed: null })}
+                                className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2] hover:text-[#0E0D0C]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
                             </span>
                           ) : (
                             <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpenIdx === i} onClick={() => setQrOpenIdx(qrOpenIdx === i ? null : i)}
@@ -2023,11 +2024,11 @@ const PaymentModal = ({
           {paidElsewhere ? (
             <button type="button" autoFocus onClick={requestClose} className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] px-4 rounded-[7px] bg-primary border border-primary text-white font-medium">Close</button>
           ) : (
-          <button type="button" onClick={doSubmit} disabled={!canSubmit} title={blockReason || undefined}
+          <Tooltip label={blockReason || undefined} className="contents"><button type="button" onClick={doSubmit} disabled={!canSubmit}
             className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] max-md:justify-center max-md:text-[16px] max-md:rounded-[12px] pl-4 pr-3 rounded-[7px] bg-primary border border-primary text-white font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? 'Recording…' : primaryLabel}
             {!busy && <kbd className="max-[959px]:hidden text-[10.5px] px-1.5 rounded border border-white/25 bg-white/10 font-sans">↵</kbd>}
-          </button>
+          </button></Tooltip>
           )}
         </div>
       </div>

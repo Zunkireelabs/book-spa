@@ -29,6 +29,7 @@ import { toKathmanduParts } from '../calendar/calendarDates';
 import { formatClockTime } from '../calendar/timeFormat';
 import { TodayCell, BookingsCell, todayLabels } from './therapistBits';
 import { wordBranch, wordBranchCap } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const positionParts = (p) => (p ? p.split('/').map((x) => x.trim()).filter(Boolean) : []);
 const NAME_MIN = 230;
@@ -46,10 +47,10 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
       className={`group cursor-pointer focus:outline-none ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
       <td className={`${CELL} pr-0 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
         {sortable && !visitor && (
-          <button type="button" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`} title="Drag to change the Calendar order"
+          <Tooltip label="Drag to change the Calendar order" className="contents"><button type="button" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`}
             className="ml-1 p-1 rounded cursor-grab active:cursor-grabbing text-[#B4B4BA] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-text-primary">
             <Icon name="GripVertical" size={15} />
-          </button>
+          </button></Tooltip>
         )}
       </td>
       <td className={CELL}>
@@ -94,10 +95,10 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
           {(close) => menuItems(t).map((it, i) => (it.divider
             ? <div key={`d${i}`} className="border-t border-border my-1" />
             : (
-              <button key={it.key} type="button" disabled={it.disabled} title={it.disabled ? it.reason : undefined} onClick={() => { close(); it.run(); }} data-menu-item={it.key}
+              <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button type="button" disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key}
                 className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2.5 disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}>
                 <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-[#8A8A90]'} />{it.label}
-              </button>)))}
+              </button></Tooltip>)))}
         </Menu>
       </td>
     </tr>

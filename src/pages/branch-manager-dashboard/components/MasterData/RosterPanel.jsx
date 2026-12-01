@@ -15,6 +15,7 @@ import RosterDayDialog from '../../../../components/ui/RosterDayDialog';
 import { weekDates, cellKind } from '../../../../utils/rosterWeek';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { useClock } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -338,15 +339,14 @@ const RosterPanel = ({ branchId }) => {
                       if (kind === 'closed') {
                         return (
                           <td key={d.date} className={tdCls}>
-                            <div
+                            <Tooltip label="Business closed" className="contents"><div
                               className="w-full h-16 flex items-center justify-center rounded-spa text-text-tertiary text-[11px] font-body font-body-medium gap-1 border border-border"
                               style={{ background: 'repeating-linear-gradient(45deg,#f3f4f6,#f3f4f6 6px,#e5e7eb 6px,#e5e7eb 12px)' }}
-                              title="Business closed"
                               data-cell="closed"
                             >
                               <Icon name="Lock" size={11} />
                               <span>Closed</span>
-                            </div>
+                            </div></Tooltip>
                           </td>
                         );
                       }
@@ -354,12 +354,11 @@ const RosterPanel = ({ branchId }) => {
                       const brk = eff.breaks || [];
                       return (
                         <td key={d.date} className={tdCls}>
-                          <button
+                          <Tooltip label="Change hours for this day" className="contents"><button
                             type="button"
                             data-cell={kind}
                             data-changed={changed || undefined}
                             onClick={() => setEditTarget({ therapist: t, dateInfo: d })}
-                            title="Change hours for this day"
                             className={`w-full h-16 flex flex-col items-center justify-center gap-0.5 rounded-spa border text-center spa-transition-fast hover:shadow-spa-resting ${
                               changed ? 'border-amber-400 bg-amber-50' : kind === 'off' ? 'border-dashed border-border bg-background/60' : 'border-border bg-surface'
                             }`}
@@ -370,17 +369,16 @@ const RosterPanel = ({ branchId }) => {
                               <span className="px-2 font-data text-[10.5px] leading-tight text-text-secondary">{clock(String(eff.startTime).slice(0, 5))}–<wbr />{clock(String(eff.endTime).slice(0, 5))}</span>
                             )}
                             {kind === 'usual' && brk.length > 0 && (
-                              <span
+                              <Tooltip label={brk.map((b) => `${b.name || 'Break'} ${b.startTime}–${b.endTime}`).join(', ')} className="contents"><span
                                 data-testid="roster-cell-breaks"
-                                title={brk.map((b) => `${b.name || 'Break'} ${b.startTime}–${b.endTime}`).join(', ')}
                                 className="inline-flex items-center rounded px-1 font-data text-[9px] leading-4 whitespace-nowrap"
                                 style={{ background: SHADE_STYLES.break.solid, color: SHADE_STYLES.break.color }}
                               >
                                 {brk.length === 1 ? `${brk[0].name ? `${brk[0].name} ` : ''}${brk[0].startTime}–${brk[0].endTime}` : `${brk.length} breaks`}
-                              </span>
+                              </span></Tooltip>
                             )}
                             {changed && <span className="font-caption text-[9.5px] font-caption-medium text-amber-700">Changed</span>}
-                          </button>
+                          </button></Tooltip>
                         </td>
                       );
                     })}

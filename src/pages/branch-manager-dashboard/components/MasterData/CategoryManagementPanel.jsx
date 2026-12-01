@@ -16,6 +16,7 @@ import {
   toggleCategoryActive,
   deleteCategory,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const CategoryManagementPanel = () => {
   const [categories, setCategories] = useState([]);
@@ -245,32 +246,29 @@ const CategoryManagementPanel = () => {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <button
+                      <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                         onClick={() => setPanel({ category: c })}
                         className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                        title="Edit"
                       >
                         <Icon name="Pencil" size={16} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'} className="contents"><button aria-label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'}
                         onClick={() => setConfirmDelete(c)}
                         className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                        title={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'}
                         disabled={c.service_count > 0}
                       >
                         <Icon name="Trash2" size={16} className={c.service_count > 0 ? 'opacity-30' : ''} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label={c.is_active ? 'Deactivate' : 'Activate'} className="contents"><button aria-label={c.is_active ? 'Deactivate' : 'Activate'}
                         onClick={() => handleToggle(c)}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
                           c.is_active ? 'bg-success' : 'bg-border'
                         }`}
-                        title={c.is_active ? 'Deactivate' : 'Activate'}
                       >
                         <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
                           c.is_active ? 'translate-x-6' : 'translate-x-1'
                         }`} />
-                      </button>
+                      </button></Tooltip>
                     </div>
                   </td>
                 </tr>

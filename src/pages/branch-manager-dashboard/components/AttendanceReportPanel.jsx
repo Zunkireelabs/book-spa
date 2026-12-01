@@ -7,6 +7,7 @@ import FilterBar from '../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/periodPresets';
 import { fetchAttendanceReport } from '../../../services/api';
 import { wordBranch } from '../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const STAFF_TYPE_OPTIONS = [
   { value: 'all', label: 'All staff' },
@@ -167,9 +168,9 @@ const AttendanceGrid = ({ rankedStaff, data }) => {
                   >
                     {/* Sticky staff name */}
                     <td className={`sticky left-0 z-10 px-4 py-2.5 min-w-[180px] ${rowIdx % 2 === 1 ? 'bg-background/30' : 'bg-surface'}`}>
-                      <p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[160px]" title={s.therapistName}>
+                      <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[160px]">
                         {s.therapistName}
-                      </p>
+                      </p></Tooltip>
                       <p className="font-caption text-[10px] text-text-tertiary">
                         {s.isServiceStaff ? 'Service' : 'Support'}
                       </p>
@@ -185,12 +186,11 @@ const AttendanceGrid = ({ rankedStaff, data }) => {
                         <td
                           key={iso}
                           className={`px-1 py-2 text-center ${isWeekend ? 'bg-background/20' : ''}`}
-                          title={`${s.therapistName} · ${iso} · ${cell.title}`}
-                        >
+                        ><Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
                           <span
                             className={`inline-block w-7 h-7 rounded-sm ${cell.bg}`}
                           />
-                        </td>
+                        </Tooltip></td>
                       );
                     })}
 
@@ -389,51 +389,47 @@ const AttendanceReportPanel = ({ branchId }) => {
         <div className="flex items-center gap-2 self-start flex-wrap">
           {/* View toggle */}
           <div className="flex items-center gap-0.5 p-0.5 bg-background border border-border rounded-spa">
-            <button
+            <Tooltip label="Table view" className="contents"><button
               onClick={() => setDisplayMode('table')}
-              title="Table view"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-body-medium transition-colors ${
                 displayMode === 'table' ? 'bg-surface text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
               <Icon name="List" size={14} />
               Table
-            </button>
-            <button
+            </button></Tooltip>
+            <Tooltip label="Calendar grid view" className="contents"><button
               onClick={() => setDisplayMode('grid')}
-              title="Calendar grid view"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-body-medium transition-colors ${
                 displayMode === 'grid' ? 'bg-surface text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
               <Icon name="LayoutGrid" size={14} />
               Grid
-            </button>
+            </button></Tooltip>
           </div>
 
           {orgSlug && (
-            <Link
+            <Tooltip label="Open attendance calendar in full page" className="contents"><Link
               to={`/${orgSlug}/attendance-calendar`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast"
-              title="Open attendance calendar in full page"
             >
               <Icon name="ExternalLink" size={14} />
               Full page
-            </Link>
+            </Link></Tooltip>
           )}
 
-          <button
+          <Tooltip label="Export to CSV" className="contents"><button
             onClick={handleExportCSV}
             disabled={!data || totals.marked === 0}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background disabled:opacity-50 disabled:cursor-not-allowed spa-transition-fast"
-            title="Export to CSV"
           >
             <Icon name="Download" size={15} />
             Export CSV
-          </button>
-          <button onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors" title="Refresh">
+          </button></Tooltip>
+          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh" onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
             <Icon name="RefreshCw" size={16} className="text-text-tertiary" />
-          </button>
+          </button></Tooltip>
         </div>
       </div>
 

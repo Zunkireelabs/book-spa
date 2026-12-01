@@ -9,6 +9,7 @@ import { formatLate, groupInfo, visitCount } from '../../../../utils/bookingsLis
 import { teamMemberWord } from '../../../../utils/industryTerms';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { useClock } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 export const COLUMN_DEFS = [
   { id: 'service', label: 'Service' },
@@ -70,9 +71,9 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
       </td>
       <td className={`${cell} pr-3 ${dim ? 'opacity-[.55]' : ''}`}>
         <div className={`text-[13.5px] tracking-[-0.1px] flex items-center gap-1.5 text-text-primary ${unread ? 'font-semibold' : 'font-medium'}`}>
-          {unread && <i className="w-2 h-2 rounded-full bg-[#22A04B] flex-shrink-0" aria-label="New online booking, not opened yet" title="New online booking · not opened yet" />}
+          {unread && <Tooltip label="New online booking · not opened yet" className="contents"><i className="w-2 h-2 rounded-full bg-[#22A04B] flex-shrink-0" aria-label="New online booking, not opened yet" /></Tooltip>}
           <span className="truncate">{nameForList(b.customerName, b.customerPhone)}</span>
-          {b.specialRequests && <span title={b.specialRequests} aria-label={`Note: ${b.specialRequests}`} className="text-[#8A8A90] flex-shrink-0"><Icon name="MessageSquare" size={13} /></span>}
+          {b.specialRequests && <Tooltip label={b.specialRequests} className="contents"><span aria-label={`Note: ${b.specialRequests}`} className="text-[#8A8A90] flex-shrink-0"><Icon name="MessageSquare" size={13} /></span></Tooltip>}
           {b.isWalkIn && <span className="h-5 rounded-full px-[7px] text-[11.5px] font-medium inline-flex items-center bg-warning/15 text-warning flex-shrink-0">Walk-in</span>}
           {isOnline && <span className="h-5 rounded-full px-[7px] text-[11.5px] font-medium inline-flex items-center bg-[#EEF0FF] text-[#4F46E5] flex-shrink-0">Online</span>}
         </div>
@@ -92,17 +93,17 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
             <>
               <div className="text-[13px] font-medium text-[#B45309]">Unassigned</div>
               {suggestion && (
-                <button type="button" title={suggestion.label} aria-label={`Assign ${suggestion.therapist.name}: ${suggestion.label}`} data-suggest={suggestion.therapist.id}
+                <Tooltip label={suggestion.label} className="contents"><button type="button" aria-label={`Assign ${suggestion.therapist.name}: ${suggestion.label}`} data-suggest={suggestion.therapist.id}
                   onClick={(e) => { e.stopPropagation(); onSuggest(suggestion.therapist.id); }}
                   className="text-[12px] text-[#8A8A90] mt-0.5 hover:text-text-primary text-left max-w-full truncate block">
                   <span aria-hidden="true" className="text-primary">✦ </span>Suggest <b className="text-primary font-medium">{suggestion.therapist.name}</b> · free
-                </button>
+                </button></Tooltip>
               )}
             </>
           ) : (
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-6 h-6 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-[10px] font-semibold grid place-items-center flex-shrink-0">{initials(people[0].name)}</span>
-              <span className="text-[13px] truncate" title={people.map((t) => t.name).join(' + ')}>{people.map((t) => t.name).join(' + ')}</span>
+              <Tooltip label={people.map((t) => t.name).join(' + ')} className="contents"><span className="text-[13px] truncate">{people.map((t) => t.name).join(' + ')}</span></Tooltip>
             </div>
           )}
         </td>
@@ -115,8 +116,8 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
       <td className={`${cell} w-[112px] pl-1 pr-1`}>
         <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
           {action && (
-            <button type="button" disabled={busy || !!action.blocked} title={action.blocked || undefined} onClick={(e) => { e.stopPropagation(); onAction(action); }}
-              className="h-[26px] px-[9px] flex-shrink-0 whitespace-nowrap border border-[#CFDCCC] rounded-md bg-white text-[12px] font-medium text-primary hover:bg-[#F2F6F0] disabled:opacity-50">{busy ? '…' : action.label}</button>
+            <Tooltip label={action.blocked || undefined} className="contents"><button type="button" disabled={busy || !!action.blocked} onClick={(e) => { e.stopPropagation(); onAction(action); }}
+              className="h-[26px] px-[9px] flex-shrink-0 whitespace-nowrap border border-[#CFDCCC] rounded-md bg-white text-[12px] font-medium text-primary hover:bg-[#F2F6F0] disabled:opacity-50">{busy ? '…' : action.label}</button></Tooltip>
           )}
           <Icon name="ChevronRight" size={15} className="flex-shrink-0" />
         </div>

@@ -7,6 +7,14 @@ const SHOW_DELAY = 60;     // ms
 const WARM_WINDOW = 250;   // moving between neighbouring tooltips shows the next one at once (no flicker)
 let lastHideAt = 0;
 
+// A wrapper with className="contents" has no box of its own (so wrapping never shifts a layout); measure what it holds instead.
+const rectOf = (el) => {
+  if (getComputedStyle(el).display !== 'contents') return el.getBoundingClientRect();
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  return r.getBoundingClientRect();
+};
+
 export default function Tooltip({ label, children, className = 'inline-flex' }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
@@ -28,7 +36,7 @@ export default function Tooltip({ label, children, className = 'inline-flex' }) 
 
   useLayoutEffect(() => {
     if (!open || !anchorRef.current || !tipRef.current) return;
-    const a = anchorRef.current.getBoundingClientRect();
+    const a = rectOf(anchorRef.current);
     const t = tipRef.current.getBoundingClientRect();
     const above = a.top - t.height - 6 >= 4;
     const left = Math.min(Math.max(a.left + a.width / 2 - t.width / 2, 4), window.innerWidth - t.width - 4);
@@ -42,7 +50,12 @@ export default function Tooltip({ label, children, className = 'inline-flex' }) 
       ref={anchorRef}
       className={className}
       aria-describedby={open ? id : undefined}
-      onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(false); }}
+      data-tt=""
+      // pointerover bubbles: with nested tooltips only the innermost one under the pointer shows (like native title)
+      onPointerOver={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        if (e.target.closest('[data-tt]') === e.currentTarget) show(false); else hide();
+      }}
       onPointerLeave={hide}
       onPointerDown={hide}
       onFocus={() => show(true)}

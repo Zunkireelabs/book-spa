@@ -7,6 +7,7 @@ import CustomSelect from './CustomSelect';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
 import { useClock } from '../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // Shared building blocks for the calendar's block / transfer forms so they look and behave like quick-create:
 // 13px labels, 40px controls, a "Mon 12 Oct" date button with the mini-month popover, a 12-hour time picker snapped to
@@ -237,18 +238,16 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
       {open && (
         <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
           {items.map((it) => (
-            <button
-              key={it.key}
+            <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button
               type="button"
               role="menuitem"
               disabled={it.disabled}
-              title={it.disabled ? it.reason : undefined}
               onClick={() => { setOpen(false); it.run(); }}
               className={`w-full flex items-center gap-2 px-3 h-9 max-md:h-11 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? 'text-error' : 'text-text-primary'}`}
             >
               {it.icon && <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />}
               <span className="flex-1">{it.label}</span>
-            </button>
+            </button></Tooltip>
           ))}
         </div>
       )}

@@ -8,6 +8,7 @@ import {
   createClosedDateRange,
   deleteClosedDateRange,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 function toLocalISO(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -194,14 +195,13 @@ const ClosedDatesPanel = ({ branchId }) => {
               >
                 Edit
               </button>
-              <button
+              <Tooltip label="Remove" className="contents"><button aria-label="Remove"
                 type="button"
                 onClick={() => handleDelete(range)}
-                title="Remove"
                 className="w-9 h-9 flex items-center justify-center rounded-spa bg-error/10 text-error hover:bg-error hover:text-white spa-transition-fast"
               >
                 <Icon name="Trash2" size={15} />
-              </button>
+              </button></Tooltip>
             </div>
           ))
         )}

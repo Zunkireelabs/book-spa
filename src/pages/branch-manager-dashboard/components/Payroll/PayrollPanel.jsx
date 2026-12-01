@@ -16,6 +16,7 @@ import {
 } from '../../../../services/api';
 import { Avatar, thClass, ErrorBlock, EmptyBlock, shortDate } from '../Area/listKit';
 import { teamMemberLower, teamMemberWord, wordBranch } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 // Display-only mirror of services/api.js's SICK_LEAVE_PAID_CAP_DAYS/ANNUAL_LEAVE_PAID_CAP_DAYS
 // (the actual deduction is computed server-side) — keep these two numbers in sync if the policy
@@ -342,7 +343,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
               <tr>
                 <th scope="col" className={`${th} text-left pl-2`}>{teamMemberWord()}</th>
                 <th scope="col" className={`${th} text-right pr-3`}>Base salary</th>
-                <th scope="col" className={`${th} text-right pr-3`} title="Present / Absent / Half / Leave">P/A/H/L</th>
+                <th scope="col" className={`${th} text-right pr-3`}><Tooltip label="Present / Absent / Half / Leave" className="contents">P/A/H/L</Tooltip></th>
                 <th scope="col" className={`${th} text-right pr-3`}>Deduction</th>
                 <th scope="col" className={`${th} text-right pr-3`}>Treatments</th>
                 <th scope="col" className={`${th} text-right pr-3`}>Treatment commission</th>
@@ -363,7 +364,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
                     <td className={num}>{fmt(item.monthlySalary)}</td>
                     <td className={`${num} text-[#8A8A90]`}>
                       {item.presentDays}/{item.absentDays}/{item.halfDays}/{item.leaveDays}
-                      {item.unpaidLeaveDays > 0 && <span className="ml-1 text-[11px] text-error font-medium" title={`${item.unpaidLeaveDays} leave day(s) beyond the paid cap (${SICK_LEAVE_CAP} sick / ${ANNUAL_LEAVE_CAP} annual per year), deducted like Absent`}>({item.unpaidLeaveDays} unpaid)</span>}
+                      {item.unpaidLeaveDays > 0 && <Tooltip label={`${item.unpaidLeaveDays} leave day(s) beyond the paid cap (${SICK_LEAVE_CAP} sick / ${ANNUAL_LEAVE_CAP} annual per year), deducted like Absent`} className="contents"><span className="ml-1 text-[11px] text-error font-medium">({item.unpaidLeaveDays} unpaid)</span></Tooltip>}
                     </td>
                     <td className={`${num} ${item.attendanceDeduction > 0 ? 'text-error' : 'text-[#B4B4BA]'}`}>{item.attendanceDeduction > 0 ? `−${fmt(item.attendanceDeduction)}` : '—'}</td>
                     <td className={`${num} text-[#515152]`}>

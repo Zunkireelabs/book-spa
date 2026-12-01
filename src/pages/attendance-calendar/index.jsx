@@ -9,6 +9,7 @@ import AppShell from 'components/ui/AppShell';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO, toISO } from 'utils/periodPresets';
 import { fetchAttendanceReport } from 'services/api';
 import { useAutoRefresh } from 'hooks/useAutoRefresh';
+import Tooltip from 'components/ui/Tooltip';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -110,7 +111,7 @@ function CalendarMonth({ year, month, attendanceByDate, today, large = false }) 
           const { bg, fg } = dayStyle(day);
           return (
             <div key={idx} className={`flex items-center justify-center aspect-square ${large ? 'p-1' : 'p-px'}`}>
-              <div
+              <Tooltip label={iso} className="contents"><div
                 className="w-full h-full flex items-center justify-center rounded-full"
                 style={{
                   backgroundColor: isToday ? '#2D5A27' : (bg || 'transparent'),
@@ -118,10 +119,9 @@ function CalendarMonth({ year, month, attendanceByDate, today, large = false }) 
                   fontWeight: (isToday || bg) ? 600 : 400,
                   fontSize: large ? 16 : 12,
                 }}
-                title={iso}
               >
                 {day}
-              </div>
+              </div></Tooltip>
             </div>
           );
         })}
@@ -521,13 +521,12 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
                 </button>
               </>
             )}
-            <button
+            <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
               onClick={load}
               className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
-              title="Refresh"
             >
               <Icon name="RefreshCw" size={16} />
-            </button>
+            </button></Tooltip>
           </div>
         </div>
       ) : (
@@ -573,13 +572,12 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
               </button>
             </>
           )}
-          <button
+          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
             onClick={load}
             className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
-            title="Refresh"
           >
             <Icon name="RefreshCw" size={16} />
-          </button>
+          </button></Tooltip>
         </div>
       </header>
       )}
@@ -845,24 +843,22 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
                         <td className="sticky left-0 z-10 bg-background border-r border-border min-w-[200px]" />
                         <td colSpan={dates.length} className="bg-background px-3 py-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <button
+                            <Tooltip label="Previous week" className="contents"><button aria-label="Previous week"
                               onClick={() => setWeekOffset((o) => o + 1)}
                               className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast"
-                              title="Previous week"
                             >
                               <Icon name="ChevronLeft" size={15} />
-                            </button>
+                            </button></Tooltip>
                             <span className="font-body text-xs font-medium text-text-primary whitespace-nowrap">
                               {fmtShort(range.startDate)} – {fmtShort(range.endDate)}
                             </span>
-                            <button
+                            <Tooltip label="Next week" className="contents"><button aria-label="Next week"
                               onClick={() => setWeekOffset((o) => o - 1)}
                               disabled={weekOffset === 0}
                               className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Next week"
                             >
                               <Icon name="ChevronRight" size={15} />
-                            </button>
+                            </button></Tooltip>
                           </div>
                         </td>
                       </tr>
@@ -908,9 +904,9 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
                         return (
                           <tr key={s.therapistId} className={`border-b border-border last:border-b-0 ${rowBg}`}>
                             <td className={`sticky left-0 z-10 px-5 py-3 min-w-[200px] border-r border-border ${rowBg}`}>
-                              <p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[180px]" title={s.therapistName}>
+                              <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[180px]">
                                 {s.therapistName}
-                              </p>
+                              </p></Tooltip>
                               <p className="font-caption text-[10px] text-text-tertiary mt-0.5">
                                 {s.isServiceStaff ? 'Service' : 'Support'}
                               </p>
@@ -924,10 +920,9 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
                                 <td
                                   key={iso}
                                   className={`px-1 py-2.5 text-center ${isWeekend ? 'bg-background/20' : ''}`}
-                                  title={`${s.therapistName} · ${iso} · ${cell.title}`}
-                                >
+                                ><Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
                                   <span className={`inline-block w-7 h-7 rounded-sm ${cell.bg}`} />
-                                </td>
+                                </Tooltip></td>
                               );
                             })}
                           </tr>

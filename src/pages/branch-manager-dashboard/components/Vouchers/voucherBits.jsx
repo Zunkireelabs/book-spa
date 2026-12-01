@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { isCoupon, remainingOf, valueOf, npr } from '../../../../services/vouchersView';
+import Tooltip from 'components/ui/Tooltip';
 
 // Voucher-only bits (V23), next to the shared list kit in Area/listKit.
 
@@ -55,9 +56,9 @@ export const TicketCard = ({ v, sub, left, right, rightTone = '' }) => {
       )}
       <div className={`flex justify-between items-center gap-3 text-[11px] tracking-[.08em] uppercase text-[#9A6B0B] font-semibold ${v.issueKind === 'free' ? 'pr-10' : ''}`}>
         <span className="truncate">{v.voucherTypeName}</span>
-        <button type="button" onClick={() => copy(v.voucherCode)} className="inline-flex items-center gap-1.5 font-data tracking-[.06em] normal-case text-[#6B5413] hover:text-text-primary flex-shrink-0" aria-label="Copy voucher code" title={copied ? 'Copied' : 'Copy code'}>
+        <Tooltip label={copied ? 'Copied' : 'Copy code'} className="contents"><button type="button" onClick={() => copy(v.voucherCode)} className="inline-flex items-center gap-1.5 font-data tracking-[.06em] normal-case text-[#6B5413] hover:text-text-primary flex-shrink-0" aria-label="Copy voucher code">
           {v.voucherCode}<Icon name={copied ? 'Check' : 'Copy'} size={12} />
-        </button>
+        </button></Tooltip>
       </div>
       <p className="text-[28px] font-semibold tracking-[-0.8px] mt-3 text-text-primary" data-ticket-value>{coupon ? `${Number(v.percentOff)}% off` : npr(remainingOf(v))}</p>
       <p className="text-[12.5px] text-[#7A6A45] mt-0.5">{sub}</p>
