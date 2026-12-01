@@ -4,6 +4,7 @@ import Icon from '../AppIcon';
 import PhoneField, { usePhoneState } from './PhoneField';
 import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
 import EmailChangeOtpStep from './EmailChangeOtpStep';
+import ModalShell from './ModalShell';
 
 // Customer self-service profile editor on /account. Name + phone save
 // directly via updateContactInfo(); email is handled separately (a
@@ -67,15 +68,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
   };
 
   return (
-    <>
-      <div className="fixed inset-0 bg-black/40 z-modal" onClick={onClose} aria-hidden="true" />
-      <div
-        className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profile-edit-title"
-      >
-        <div className="bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-md max-h-[90vh] overflow-y-auto">
+    <ModalShell onClose={onClose} aria-labelledby="profile-edit-title" className="max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="sticky top-0 bg-surface border-b border-border px-5 py-3 flex items-center justify-between z-header">
             <h2 id="profile-edit-title" className="font-heading font-heading-semibold text-base text-text-primary">
               Edit profile
@@ -187,9 +180,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
               )}
             </div>
           </div>
-        </div>
-      </div>
-    </>
+    </ModalShell>
   );
 };
 
