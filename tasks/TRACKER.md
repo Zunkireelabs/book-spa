@@ -2,12 +2,12 @@
 
 > **Generated from Plane by `/project-pm sync`. Do not edit by hand.** Plane (project **Zennly WebApp**, key `ZNLY`) is the source of truth.
 
-Last synced: **2026-12-01** by Project Manager · 225 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366)
+Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366)
 
 ---
 
 ## Flags from the last sync
-- **Open PRs without `ZNLY-` in the title:** #425, #30 (2 open PRs).
+- **Open PRs without `ZNLY-` in the title:** #425, #30 (3 open PRs).
 - **Urgent/high with no owner:** ZNLY-336, ZNLY-335, ZNLY-258, ZNLY-256, ZNLY-213, ZNLY-197, ZNLY-196, ZNLY-183, ZNLY-179, ZNLY-26, ZNLY-18, ZNLY-15, ZNLY-14, ZNLY-13.
 
 ## In progress
@@ -24,7 +24,9 @@ Last synced: **2026-12-01** by Project Manager · 225 open tickets (epics exclud
 | ZNLY-121 | Sadin | high | On Stage | Customer booking flow shows every date "Full" at Sanepa (local, after migrations 324–327) |
 | ZNLY-306 | Sadin | high | On Stage | QC: Services settings (phone) — the services table squeezes each service name onto about 5 lines |
 | ZNLY-405 | Sadin | high | On Stage | Add more services inside New booking (each with its own staff and time) |
+| ZNLY-472 | Sadin | high | On Stage | Bookings follow edits to customer/service/staff/room until finished |
 | ZNLY-215 | Sadin | medium | QC Accepted | Managers may only grant the Staff role, and only at their own branches; Manager/Admin roles are admin-only (owner decision 16 Nov) |
+| ZNLY-437 | Sadin | medium | On Stage | Dialogs: use the shared frosted backdrop everywhere (sidebar and header stay sharp today) |
 | ZNLY-466 | Sadin | medium | On Stage | Platform notices in the top banner (Christmas, New Year, maintenance, new features) |
 | ZNLY-40 | Sadin | low | On Stage | Retire stale docs now superseded by Plane |
 | ZNLY-471 | Sadin | none | On Stage | Sidebar collapsed by default, nav clicks never expand it, instant tooltips everywhere |
@@ -68,7 +70,6 @@ Last synced: **2026-12-01** by Project Manager · 225 open tickets (epics exclud
 | ZNLY-260 | — | medium | Four in-shell high-fidelity mockup redraws (team member panel, service pricing, checkout invoice dialog, calendar + waitlist) |
 | ZNLY-350 | Sadin | medium | Marketplace account: status pill reads "Waiting For The Studio To Confirm" (CSS capitalize on a sentence) and the booking card has no booking number |
 | ZNLY-413 | Sadin | medium | Service reminders over WhatsApp / email / SMS: audit and improve |
-| ZNLY-437 | Sadin | medium | Dialogs: use the shared frosted backdrop everywhere (sidebar and header stay sharp today) |
 | ZNLY-415 | Sadin | low | Consent forms: sent with online booking or triggered by staff, stored on the customer |
 | ZNLY-416 | Sadin | low | Reports more insightful (continues ZNLY-159) |
 | ZNLY-417 | Sadin | low | AI chat assistant for social channels (Zennly business side), later round |
