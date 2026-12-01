@@ -4,6 +4,7 @@ import Icon from '../../../components/AppIcon';
 import { Card, Loading, Problem } from './ui';
 import TransferPill from '../../../components/ui/TransferPill';
 import { attendanceTone, attendanceSummary } from '../profileModel';
+import Tooltip from 'components/ui/Tooltip';
 
 const TONE_CLASS = { 'on-time': 'bg-primary/70', late: 'bg-warning', leave: 'bg-blue-300', off: 'bg-border', absent: 'bg-error/70', none: 'bg-border/40' };
 const TONE_LABEL = { 'on-time': 'On time', late: 'Late', leave: 'Leave', off: 'Day off', absent: 'Absent' };
@@ -29,7 +30,7 @@ const HistorySection = ({
             <div className="flex flex-wrap gap-1">
               {attendance.map((r) => {
                 const tone = attendanceTone(r);
-                return <span key={r.date} title={`${fmtDate(`${r.date}T12:00:00+05:45`)} · ${TONE_LABEL[tone] || 'Nothing recorded'}`} className={`h-6 w-6 sm:w-7 rounded-sm ${TONE_CLASS[tone]}`} />;
+                return <Tooltip key={r.date} label={`${fmtDate(`${r.date}T12:00:00+05:45`)} · ${TONE_LABEL[tone] || 'Nothing recorded'}`} className="contents"><span className={`h-6 w-6 sm:w-7 rounded-sm ${TONE_CLASS[tone]}`} /></Tooltip>;
               })}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">

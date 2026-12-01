@@ -4,6 +4,7 @@ import Icon from '../../../../components/AppIcon';
 import { canDragBooking } from './CalendarBookingCard';
 import { useBookingHover } from './BookingHoverCard';
 import { formatClockRange } from '../../../../utils/clockTime';
+import Tooltip from 'components/ui/Tooltip';
 
 // One row in the overflow popover's hidden-bookings list. Draggable exactly
 // like CalendarBookingCard (same activation constraint tells clicks from
@@ -106,14 +107,13 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
       >
         <div className="flex-shrink-0 flex items-center justify-between px-1.5 py-0.5 border-b border-border bg-background/60" style={{ height: 20 }}>
           <span className="text-[10px] font-semibold text-text-primary truncate">+{count} more</span>
-          <button
+          <Tooltip label="Collapse" className="contents"><button aria-label="Collapse"
             type="button"
-            title="Collapse"
             className="flex-shrink-0 text-text-secondary hover:text-text-primary"
             onClick={(e) => { e.stopPropagation(); setExpanded(false); }}
           >
             <Icon name="X" size={11} />
-          </button>
+          </button></Tooltip>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
           {(bookings || []).map((booking) => (
@@ -144,9 +144,8 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
       style={style}
     >
       {!!onAdd && (
-        <button
+        <Tooltip label="Add booking at this time" className="contents"><button aria-label="Add booking at this time"
           type="button"
-          title="Add booking at this time"
           className="flex-shrink-0 flex items-center justify-center border-b border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-white spa-transition-fast"
           style={{ height: 18 }}
           onClick={(e) => {
@@ -155,11 +154,10 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
           }}
         >
           <Icon name="Plus" size={12} strokeWidth={3} />
-        </button>
+        </button></Tooltip>
       )}
-      <button
+      <Tooltip label={`${count} more booking${count === 1 ? '' : 's'} — click to view`} className="contents"><button
         type="button"
-        title={`${count} more booking${count === 1 ? '' : 's'} — click to view`}
         className="flex-1 min-h-0 flex items-center justify-center cursor-pointer hover:bg-background"
         onClick={(e) => {
           e.stopPropagation();
@@ -169,7 +167,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
         <span className="font-data text-[10px] leading-tight text-text-secondary px-0.5 whitespace-nowrap">
           +{count}
         </span>
-      </button>
+      </button></Tooltip>
     </div>
   );
 };

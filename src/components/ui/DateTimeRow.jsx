@@ -5,6 +5,7 @@ import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/c
 import { todayStr } from '../../pages/branch-manager-dashboard/components/calendar/calendarDates';
 import { parseTimeInput, buildTimeOptions, formatDateChip } from '../../utils/timeInput';
 import { useClock } from '../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // The time field on its own (typable, 15-minute list, shown as "11:00pm"): the New booking panel's time AND each extra service's start use this one control.
 export const TimeField = ({ time, onTimeChange, branchHours, ringClass = '', fieldAttr, ariaLabel = 'Time', disabled = false }) => {
@@ -92,11 +93,10 @@ const DateTimeRow = ({ date, time, onDateChange, onTimeChange, branchHours, time
   return (
     <div className="grid grid-cols-2 gap-2">
       <div className="relative" ref={dateRef}>
-        <button
+        <Tooltip label={dateTitle} className="contents"><button
           type="button"
           onClick={() => setDateOpen((v) => !v)}
           disabled={dateDisabled}
-          title={dateTitle}
           aria-haspopup="dialog"
           aria-expanded={dateOpen}
           aria-label="Date"
@@ -104,7 +104,7 @@ const DateTimeRow = ({ date, time, onDateChange, onTimeChange, branchHours, time
         >
           <Icon name="Calendar" size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
           <span className="truncate">{formatDateChip(date)}</span>
-        </button>
+        </button></Tooltip>
         {dateOpen && (
           <div ref={dateIntoView} className="absolute left-0 top-full mt-1 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-3">
             <MiniMonthCalendar

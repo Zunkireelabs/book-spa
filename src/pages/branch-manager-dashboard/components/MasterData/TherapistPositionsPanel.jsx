@@ -4,6 +4,7 @@ import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { PanelShell, FormBody, InlineError, CONTROL, CONTROL_ERROR } from '../../../../components/ui/PanelFormKit';
 import { updateTherapist } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
+import Tooltip from 'components/ui/Tooltip';
 
 // `inline` renders the editor as the page's Positions tab (V28); otherwise it is the right-hand panel it used to be.
 const Wrap = ({ inline, onClose, children }) => (inline
@@ -128,7 +129,7 @@ const TherapistPositionsPanel = ({ therapists, customPositions, onCustomChange, 
                           {editError && <p role="alert" className="mt-1 text-xs text-error">{editError}</p>}
                         </>
                       ) : (
-                        <button type="button" onClick={() => { setEditing(pos); setEditValue(pos); setEditError(null); }} title="Click to rename" className="block max-w-full truncate text-left text-[13px] text-text-primary hover:underline">{pos}</button>
+                        <Tooltip label="Click to rename" className="contents"><button type="button" onClick={() => { setEditing(pos); setEditValue(pos); setEditError(null); }} className="block max-w-full truncate text-left text-[13px] text-text-primary hover:underline">{pos}</button></Tooltip>
                       )}
                     </div>
                     <span className="text-xs text-text-tertiary tabular-nums whitespace-nowrap">{count} staff</span>

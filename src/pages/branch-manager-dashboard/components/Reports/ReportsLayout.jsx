@@ -14,6 +14,7 @@ import { useBusinessHealth } from './useBusinessHealth';
 import { DeltaChip, PeriodPicker } from './ReportFrame';
 import { buildTiles, num, isEmptyPeriod, hasPreviousData } from './businessHealthView';
 import { wordBranch, wordBranches } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const MENU_KEY = 'zennly.reports.menu';
 const favKey = (userId) => `zennly.reports.favs.${userId || 'anon'}`;
@@ -22,16 +23,15 @@ const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getIt
 const writeJSON = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ } };
 
 const Star = ({ on, onToggle, label, className = '' }) => (
-  <button
+  <Tooltip label={on ? 'Remove from favourites' : 'Add to favourites'} className="contents"><button
     type="button"
     onClick={(e) => { e.stopPropagation(); onToggle(); }}
     aria-pressed={on}
     aria-label={on ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
-    title={on ? 'Remove from favourites' : 'Add to favourites'}
     className={`p-1.5 rounded-spa hover:bg-black/[0.05] spa-transition-fast ${on ? 'text-warning' : 'text-text-tertiary hover:text-text-secondary'} ${className}`}
   >
     <Icon name="Star" size={16} fill={on ? 'currentColor' : 'none'} />
-  </button>
+  </button></Tooltip>
 );
 
 // Sparkline of Sales by day for the Start here card (this period solid, previous dashed).

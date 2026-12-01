@@ -36,6 +36,7 @@ import BookingRow, { COLUMN_DEFS } from './Bookings/BookingRow';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
+import Tooltip from 'components/ui/Tooltip';
 
 const COLS_KEY = 'zennly.bookings.columns';
 const readCols = () => { try { return { service: true, therapist: true, amount: true, ...JSON.parse(localStorage.getItem(COLS_KEY) || '{}') }; } catch { return { service: true, therapist: true, amount: true }; } };
@@ -457,7 +458,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const [actionsEl, setActionsEl] = useState(null);
   useEffect(() => { setActionsEl(document.getElementById('area-header-actions')); }, []);
   const liveBadge = live === 'connected'
-    ? <span className="inline-flex items-center gap-1.5 text-[12px] text-[#8A8A90]" title="This list updates by itself"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span>
+    ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-[12px] text-[#8A8A90]"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
     : live === 'idle' ? <span className="text-[12px] text-[#8A8A90]">Updated {clockLabel(nowHM)}</span>
       : <span className="inline-flex items-center gap-1.5 text-[12px] text-[#B45309]" role="status"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{live === 'connecting' ? 'Connecting…' : 'Offline'}</span>;
   const headerActions = actionsEl && createPortal(

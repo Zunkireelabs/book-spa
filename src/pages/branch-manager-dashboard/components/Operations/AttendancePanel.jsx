@@ -31,6 +31,7 @@ import AttendanceSidePanel from './AttendanceSidePanel';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // therapist_shifts_for_range row -> { start, end, breaks } (null when the person doesn't work that day).
 const shiftShape = (r) => (!r || !r.works || !r.start_time ? null : {
@@ -619,11 +620,11 @@ const AttendancePanel = ({ branchId }) => {
     const viewpoint = transferViewpoint(r.id);
     const d = describeTransfer(toTransferInput(row), { viewpoint, use24h, short: true, day: selectedDate, labels: { branch: (locationLabel || 'branch').toLowerCase() } });
     return (
-      <button type="button" onClick={() => setTransferTarget({ therapistId: r.id, therapistName: r.name })} title={spaceAmPm(d.sentence)} data-transfer-cell={d.state}
+      <Tooltip label={spaceAmPm(d.sentence)} className="contents"><button type="button" onClick={() => setTransferTarget({ therapistId: r.id, therapistName: r.name })} data-transfer-cell={d.state}
         className="flex items-center gap-2 h-6 max-w-full min-w-0 text-left hover:bg-background rounded-spa">
         <TransferPill state={d.state}>{spaceAmPm(d.pill)}</TransferPill>
         <TransferFitText candidates={spaced(d.state === 'now' ? d.afterPills : viewpoint === 'receiving' ? [d.sentence, d.short, d.tiny] : [d.full, d.short, d.tiny])} className="text-[11.5px] text-text-tertiary flex-1 min-w-0 overflow-hidden" />
-      </button>
+      </button></Tooltip>
     );
   };
 

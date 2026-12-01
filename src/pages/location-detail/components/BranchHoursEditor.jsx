@@ -2,6 +2,7 @@ import React from 'react';
 import Icon from '../../../components/AppIcon';
 import TimeBoxInput from '../../../components/ui/TimeBoxInput';
 import { formatClockNow } from '../../../utils/clockTime';
+import Tooltip from 'components/ui/Tooltip';
 
 // No breaks concept here — branch_working_hours (migration-308) has no sibling breaks
 // table, unlike therapist_working_hours. Toggle-per-day + two time inputs only.
@@ -44,16 +45,15 @@ const BranchHoursEditor = ({ rows, onChange }) => {
         const open = !row.isDayOff;
         return (
           <div key={row.dayOfWeek} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <button
+            <Tooltip label={open ? 'Mark as closed' : 'Mark as open'} className="contents"><button
               type="button"
               onClick={() => toggleWorking(row)}
-              title={open ? 'Mark as closed' : 'Mark as open'}
               aria-pressed={open}
               aria-label={`${row.dayLabel}: ${open ? 'open' : 'closed'}`}
               className={`flex-shrink-0 w-7 h-7 max-lg:w-11 max-lg:h-11 rounded-full flex items-center justify-center spa-transition-fast ${open ? 'bg-primary' : 'bg-border'}`}
             >
               {open && <Icon name="Check" size={14} className="text-white" />}
-            </button>
+            </button></Tooltip>
             <span className="w-24 flex-shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
             {open ? (
               <div className="flex flex-wrap items-center gap-2">

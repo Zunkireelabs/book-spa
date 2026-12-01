@@ -4,6 +4,7 @@ import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { fetchPendingDiscounts, approveDiscount, rejectDiscount } from '../../../services/api';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
+import Tooltip from 'components/ui/Tooltip';
 
 const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
   const [discounts, setDiscounts] = useState([]);
@@ -93,13 +94,12 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
             </p>
           </div>
         </div>
-        <button
+        <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
           onClick={loadPending}
           className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-          title="Refresh"
         >
           <Icon name="RefreshCw" size={16} className="text-gray-500" />
-        </button>
+        </button></Tooltip>
       </div>
 
       {error && (

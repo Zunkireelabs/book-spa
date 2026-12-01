@@ -10,6 +10,7 @@ import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import { fetchStaffTransfers } from '../../../services/api';
 import { wordBranch } from '../../../utils/industryTerms';
 import { formatStampNow } from '../../../utils/clockTime';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatDateTime(d) {
   if (!d) return '—';
@@ -270,7 +271,7 @@ const TransferReportPanel = () => {
                         // Return legs are the automatic way back: they read as the ended state.
                         if (isReturnLeg(t)) return <TransferPill state="ended">Returned</TransferPill>;
                         const d = describeTransfer(toTransferInput(t), { viewpoint: 'home', labels: { branch: (locationLabel || 'branch').toLowerCase() } });
-                        return <span title={d.sentence}><TransferPill state={d.state}>{d.pill}</TransferPill></span>;
+                        return <Tooltip label={d.sentence} className="contents"><span><TransferPill state={d.state}>{d.pill}</TransferPill></span></Tooltip>;
                       })()}
                     </td>
                     <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">
@@ -290,13 +291,12 @@ const TransferReportPanel = () => {
                                 ? `${formatDuration(earlyMinutes)} late`
                                 : 'on time';
                           return t.reverted ? (
-                            <span
+                            <Tooltip label={`Scheduled ${formatDateTime(t.revertAt)} — Reverted ${formatDateTime(t.revertedAt)} (${earlyLabel})`} className="contents"><span
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-success/10 text-success"
-                              title={`Scheduled ${formatDateTime(t.revertAt)} — Reverted ${formatDateTime(t.revertedAt)} (${earlyLabel})`}
                             >
                               <Icon name="CheckCircle" size={12} />
                               {formatDateTime(t.revertedAt)}{earlyLabel ? ` · ${earlyLabel}` : ''}
-                            </span>
+                            </span></Tooltip>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-accent/10 text-accent">
                               <Icon name="Clock" size={12} />
@@ -305,13 +305,12 @@ const TransferReportPanel = () => {
                           );
                         })()
                       ) : isReturnLeg(t) ? (
-                        <span
+                        <Tooltip label={`Returned ${formatDateTime(t.transferredAt)}`} className="contents"><span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-success/10 text-success"
-                          title={`Returned ${formatDateTime(t.transferredAt)}`}
                         >
                           <Icon name="CheckCircle" size={12} />
                           {formatDateTime(t.transferredAt)}
-                        </span>
+                        </span></Tooltip>
                       ) : (
                         <span className="font-body text-sm text-text-tertiary">—</span>
                       )}

@@ -42,6 +42,7 @@ import { CAL_STEP_MIN } from '../../../../utils/calendarStep';
 import {
   PHONE_HOUR_BASE, PHONE_MAX_LANES, phoneColumnCount, phoneColumnWidth, clampPhoneZoom, assignPhoneLanes, coupleName, shortName, avatarColor,
 } from './phoneCalendarLayout';
+import Tooltip from 'components/ui/Tooltip';
 
 // Export these constants for time calculation in parent
 export const SLOT_HEIGHT = 36; // px per 30-min slot (72px per hour) - for visual grid lines
@@ -1269,25 +1270,23 @@ const CalendarGrid = ({
         } : undefined}
       >
         {stackedHeader ? (
-          <div className="flex flex-col items-center justify-center gap-[2px] min-w-0 w-full" title={phoneDay ? col.name : undefined}>
+          <Tooltip label={phoneDay ? col.name : undefined} className="contents"><div className="flex flex-col items-center justify-center gap-[2px] min-w-0 w-full">
             {isUnassigned && col.onlineUnassignedCount > 0 && (
-              <span
+              <Tooltip label={onlineUnassignedTooltip} className="contents"><span
                 className="absolute left-1.5 top-1.5 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
-                title={onlineUnassignedTooltip}
                 aria-label={onlineUnassignedTooltip}
               >
                 {col.onlineUnassignedCount}
-              </span>
+              </span></Tooltip>
             )}
             {isUnassigned && onToggleFreezeUnassigned && !phoneDay && (
-              <button
+              <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><button aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
                 data-no-drag-create
                 onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
                 className={`absolute right-1.5 top-1.5 p-0.5 rounded hover:bg-black/5 spa-transition-fast ${freezeUnassigned ? 'text-primary' : 'text-text-tertiary'}`}
-                title={freezeUnassigned ? 'Unpin column' : 'Pin column'}
               >
                 <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
-              </button>
+              </button></Tooltip>
             )}
             {isUnassigned && columnMode !== 'room' ? (
               <>
@@ -1314,10 +1313,9 @@ const CalendarGrid = ({
                     {col.type === 'therapist' ? initials : <Icon name={col.icon} size={14} />}
                   </span>
                   {col.type === 'therapist' && (
-                    <span
+                    <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
                       className={`absolute -right-px -top-px w-[9px] h-[9px] rounded-full border-2 border-white ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
-                      title={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'}
-                    />
+                    /></Tooltip>
                   )}
                 </span>
                 <span className={`flex items-center justify-center gap-0.5 min-w-0 ${phoneDay ? 'max-w-[94%]' : 'max-w-full'}`}>
@@ -1332,7 +1330,7 @@ const CalendarGrid = ({
                 {col.type === 'therapist' && statusLine(true)}
               </>
             )}
-          </div>
+          </div></Tooltip>
         ) : (
         <div className="flex items-center gap-2 overflow-hidden min-w-0">
           <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center flex-shrink-0 text-[10px] font-medium">
@@ -1357,30 +1355,27 @@ const CalendarGrid = ({
             )}
           </span>
           {isUnassigned && col.onlineUnassignedCount > 0 && (
-            <span
+            <Tooltip label={onlineUnassignedTooltip} className="contents"><span
               className="flex-shrink-0 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
-              title={onlineUnassignedTooltip}
               aria-label={onlineUnassignedTooltip}
             >
               {col.onlineUnassignedCount}
-            </span>
+            </span></Tooltip>
           )}
           {col.type === 'therapist' && (
-            <span
+            <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
               className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
-              title={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'}
-            />
+            /></Tooltip>
           )}
           {isUnassigned && onToggleFreezeUnassigned && (
-            <button
+            <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><button aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
               onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
               className={`p-0.5 rounded hover:bg-black/5 spa-transition-fast ${
                 freezeUnassigned ? 'text-primary' : 'text-text-tertiary'
               }`}
-              title={freezeUnassigned ? 'Unpin column' : 'Pin column'}
             >
               <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
-            </button>
+            </button></Tooltip>
           )}
         </div>
         )}
@@ -1712,10 +1707,8 @@ const CalendarGrid = ({
       const look = SHADE_STYLES[seg.kind];
       const tip = seg.label || (row && slotVerdict(row, seg.startMin, seg.endMin, { therapistName: name })?.message) || undefined;
       return (
-        <div
-          key={`shade-${seg.kind}-${seg.startMin}-${i}`}
+        <Tooltip key={`shade-${seg.kind}-${seg.startMin}-${i}`} label={selectedBookingId || draftGhost ? undefined : tip} className="contents"><div
           data-shade={seg.kind}
-          title={selectedBookingId || draftGhost ? undefined : tip}
           onClick={seg.kind === 'branch' && onEditTransfer && (col.transferredOut || col.transferredIn || col.scheduledTransfer)
             ? (e) => { e.stopPropagation(); onEditTransfer(col); }
             : undefined}
@@ -1725,7 +1718,7 @@ const CalendarGrid = ({
           {seg.label && height >= 28 && (
             <span className="absolute left-2 top-1 font-body text-[11px] leading-tight truncate pr-2" style={{ color: look.color, maxWidth: '100%' }}>{seg.label}</span>
           )}
-        </div>
+        </div></Tooltip>
       );
     });
   };
@@ -1878,9 +1871,8 @@ const CalendarGrid = ({
             );
           })()}
           {!layout.badge && !phoneDay && !!onEmptySlotClick && (
-            <button
+            <Tooltip label="Add booking at this time" className="contents"><button aria-label="Add booking at this time"
               type="button"
-              title="Add booking at this time"
               className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-primary text-white shadow-spa-resting flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast z-dropdown hover:bg-primary/90"
               onClick={(e) => {
                 e.stopPropagation();
@@ -1890,7 +1882,7 @@ const CalendarGrid = ({
               }}
             >
               <Icon name="Plus" size={12} />
-            </button>
+            </button></Tooltip>
           )}
         </div>
       );
@@ -2173,11 +2165,11 @@ const CalendarGrid = ({
                     const only = therapists.length === 1 ? therapists[0] : null;
                     const desc = only ? describeTransferOnDay(columns.find((c) => c.id === only.id) || only, day, { use24h, labels: { branch: (locationLabel || 'branch').toLowerCase() } }) : null;
                     return desc ? (
-                      <button type="button" data-transfer-day-icon={desc.state} title={desc.sentence} aria-label={desc.sentence}
+                      <Tooltip label={desc.sentence} className="contents"><button type="button" data-transfer-day-icon={desc.state} aria-label={desc.sentence}
                         onClick={(e) => { e.stopPropagation(); onEditTransfer?.(only); }}
                         className={`ml-1 align-middle ${desc.state === 'now' ? 'text-primary' : 'text-text-tertiary'}`}>
                         <Icon name="ArrowRightLeft" size={11} />
-                      </button>
+                      </button></Tooltip>
                     ) : null;
                   })()}
                 </div>

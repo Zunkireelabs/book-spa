@@ -6,6 +6,7 @@ import { fetchCheckoutProducts, fetchGuestProductHistory, fetchProductSellers } 
 import { buildRows, matchesProductSearch, sizeCount } from '../../services/productsView';
 import { canAddOne, capQty, lineTotal, productsTotalOf, stockLeft } from '../../services/checkoutAllocation';
 import { useIndustry } from '../../hooks/useIndustry';
+import Tooltip from 'components/ui/Tooltip';
 
 // The Products block of Checkout (V26): "Add a product" → picker (what this guest bought before, then matches; stock here; sizes as
 // chips; scan a barcode / type a SKU; out-of-stock greyed; items for sale only; never cost) → cart lines with a stepper capped at the
@@ -130,7 +131,7 @@ const Floating = ({ rect, width = 320, onClose, children, label, flip = true }) 
 const Thumb = ({ image, name, size = 28, faded }) => (
   image
     ? <img src={image} alt="" className={`rounded-md object-cover flex-none border border-[#E7E8E6] ${faded ? 'opacity-50' : ''}`} style={{ width: size, height: size }} />
-    : <span className={`rounded-md grid place-items-center flex-none bg-[#F1F1EF] text-[#8A8A90] ${faded ? 'opacity-60' : ''}`} style={{ width: size, height: size }} aria-hidden="true" title={name}><Icon name="Package" size={Math.round(size * .5)} /></span>
+    : <Tooltip label={name} className="contents"><span className={`rounded-md grid place-items-center flex-none bg-[#F1F1EF] text-[#8A8A90] ${faded ? 'opacity-60' : ''}`} style={{ width: size, height: size }} aria-hidden="true"><Icon name="Package" size={Math.round(size * .5)} /></span></Tooltip>
 );
 
 // "Sold by" listbox: the team, then "No one". Focus returns to the trigger on close. `current` is an id, null (No one) or 'section'.
@@ -330,7 +331,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
           <div key={l.variantId} data-line={l.variantId} className={`flex items-start gap-2 py-2 border-b border-[#F1F1EF] last:border-b-0 ${busy ? 'bg-[#FEF7E8] -mx-2 px-2 rounded-lg border-b-0' : ''}`}>
             <Thumb image={l.image} name={l.name} />
             <div className="min-w-0 flex-1">
-              <div className="font-medium truncate" title={`${l.name}${l.size ? ` · ${l.size}` : ''}`}>{l.name}{l.size ? ` · ${l.size}` : ''}</div>
+              <Tooltip label={`${l.name}${l.size ? ` · ${l.size}` : ''}`} className="contents"><div className="font-medium truncate">{l.name}{l.size ? ` · ${l.size}` : ''}</div></Tooltip>
               <div className="text-[12px] text-[#8A8A90] flex items-center gap-1 min-w-0">
                 {busy
                   ? <span className="text-[#B45309] truncate inline-flex items-center gap-1" role="status"><Icon name="AlertCircle" size={11} />Only {busy.left} left now</span>

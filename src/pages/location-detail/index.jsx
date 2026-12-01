@@ -9,6 +9,7 @@ import StaffSidebar from '../../components/ui/StaffSidebar';
 import BranchHoursEditor, { closesBeforeOpens } from './components/BranchHoursEditor';
 import LocationPhotoField from './components/LocationPhotoField';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import { useOrg } from '../../contexts/OrgContext';
 import {
   fetchBranchesForManagement,
@@ -44,7 +45,7 @@ const LocationDetailPage = () => {
   const userRole = profile?.role || 'staff';
   const isEdit = !!branchId;
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed] = useSidebarCollapsed();
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState(null);
 
@@ -183,7 +184,7 @@ const LocationDetailPage = () => {
   const pageTitle = `${isEdit ? 'Edit' : 'Add'} location`;
   return (
     <div className="min-h-screen bg-background">
-      <StaffSidebar userRole={userRole} onCollapseChange={setSidebarCollapsed} />
+      <StaffSidebar userRole={userRole} />
 
       <div className={`${sidebarCollapsed ? 'lg:ml-16' : 'lg:ml-60'} lg:mb-0 mb-16 spa-transition-slow`}>
         <div className="sticky top-0 z-header bg-surface border-b border-border px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
