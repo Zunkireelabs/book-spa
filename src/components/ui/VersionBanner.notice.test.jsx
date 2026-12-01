@@ -57,6 +57,16 @@ describe('VersionBanner carries platform notices', () => {
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(screen.queryByRole('status')).toBeNull();
   });
+  it('never on the platform admin pages (the update strip there is unchanged)', async () => {
+    serve({ id: CURRENT_ID });
+    mount('/platform/notices');
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(screen.queryByRole('status')).toBeNull();
+    cleanup();
+    serve({ id: 'new-build' });
+    mount('/platform/notices');
+    expect(await screen.findByRole('button', { name: /refresh now/i })).toBeTruthy();
+  });
   it('never on the customer pages', () => {
     serve({ id: CURRENT_ID });
     mount('/nuad/book');

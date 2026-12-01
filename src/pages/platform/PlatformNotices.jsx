@@ -15,7 +15,7 @@ const STATUS = {
   ended: ['Ended', 'bg-gray-100 text-gray-600'],
 };
 const EMPTY = { id: null, title: 'New notice', message: '', tone: 'info', emoji: '', link_url: '', link_label: '', starts: '', ends: '', who: 'all', org_ids: [] };
-const btn = 'inline-flex items-center rounded-spa border border-border bg-surface px-3 h-9 text-[13px] font-body text-text-primary hover:bg-background whitespace-nowrap';
+const btn = 'inline-flex items-center rounded-spa border border-border bg-surface px-3 h-9 max-md:h-11 text-[13px] font-body text-text-primary hover:bg-background whitespace-nowrap';
 
 const Chip = ({ on, onClick, children }) => (
   <button type="button" role="radio" aria-checked={on} onClick={onClick}
@@ -84,6 +84,19 @@ export default function PlatformNotices() {
     catch { setConfirm(null); setError('Could not do that. Try again.'); }
   };
 
+  const distance = (n) => { const st = statusOf(n, now); return st === 'scheduled' ? `starts ${inOrAgo(Date.parse(n.starts_at), now)}` : st === 'live' ? `ends ${inOrAgo(Date.parse(n.ends_at), now)}` : `ended ${inOrAgo(Date.parse(n.ends_at), now)}`; };
+  const StatusChip = ({ n }) => { const st = statusOf(n, now); return <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${STATUS[st][1]}`}>{STATUS[st][0]}</span>; };
+  const RowButtons = ({ n }) => {
+    const st = statusOf(n, now);
+    return (
+      <>
+        {st === 'ended' ? <button type="button" className={btn} onClick={() => copyAsNew(n)}>Use again</button> : <button type="button" className={btn} onClick={() => startEdit(n)}>Edit</button>}
+        {st === 'live' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'end', row: n })}>End now</button>}
+        {st === 'scheduled' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</button>}
+      </>
+    );
+  };
+
   const preview = form && form.message.trim() ? { ...form, message: form.message.trim(), emoji: form.emoji.trim(), link_url: form.link_url.trim(), link_label: form.link_label.trim() } : null;
 
   return (
@@ -95,7 +108,7 @@ export default function PlatformNotices() {
             <h2 className="font-heading font-heading-semibold text-xl text-text-primary">Notices</h2>
             <p className="font-body text-sm text-text-secondary">Shown in the top strip of the staff app. One at a time; a version update shows first.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-full border border-border bg-surface px-3 py-1 text-[13px] font-body font-semibold">Now: {fmtNepal(new Date(now).toISOString())} Nepal</span>
             {!form && <button type="button" onClick={startNew} className="inline-flex items-center rounded-spa bg-primary text-primary-foreground px-4 h-9 text-[13px] font-medium hover:bg-primary/90">+ New notice</button>}
           </div>
@@ -157,31 +170,37 @@ export default function PlatformNotices() {
         )}
 
         {loading ? <p className="font-body text-sm text-text-secondary">Loading…</p> : (
-          <div className="overflow-x-auto bg-surface rounded-spa-lg shadow-spa-resting border border-border">
+          <>
+          <div className="hidden md:block overflow-x-auto bg-surface rounded-spa-lg shadow-spa-resting border border-border">
             <table className="w-full text-[13px] font-body">
               <thead className="text-text-secondary border-b border-border bg-background text-left text-[12px]">
                 <tr><th className="px-3 py-2 font-medium">Notice</th><th className="px-3 py-2 font-medium">Shows (Nepal time)</th><th className="px-3 py-2 font-medium">Status</th><th /></tr>
               </thead>
               <tbody>
-                {rows.map((n) => {
-                  const st = statusOf(n, now);
-                  return (
-                    <tr key={n.id} className="border-b border-border last:border-0 align-top">
-                      <td className="px-3 py-2.5"><div className="font-medium text-text-primary">{n.message}</div><div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div></td>
-                      <td className="px-3 py-2.5 text-[12.5px]">{fmtNepal(n.starts_at)} → {fmtNepal(n.ends_at)}<br /><span className="text-text-secondary">{st === 'scheduled' ? `starts ${inOrAgo(Date.parse(n.starts_at), now)}` : st === 'live' ? `ends ${inOrAgo(Date.parse(n.ends_at), now)}` : `ended ${inOrAgo(Date.parse(n.ends_at), now)}`}</span></td>
-                      <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${STATUS[st][1]}`}>{STATUS[st][0]}</span></td>
-                      <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5">
-                        {st === 'ended' ? <button type="button" className={btn} onClick={() => copyAsNew(n)}>Use again</button> : <button type="button" className={btn} onClick={() => startEdit(n)}>Edit</button>}
-                        {st === 'live' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'end', row: n })}>End now</button>}
-                        {st === 'scheduled' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</button>}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {rows.map((n) => (
+                  <tr key={n.id} className="border-b border-border last:border-0 align-top">
+                    <td className="px-3 py-2.5"><div className="font-medium text-text-primary">{n.message}</div><div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div></td>
+                    <td className="px-3 py-2.5 text-[12.5px]">{fmtNepal(n.starts_at)} → {fmtNepal(n.ends_at)}<br /><span className="text-text-secondary">{distance(n)}</span></td>
+                    <td className="px-3 py-2.5"><StatusChip n={n} /></td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5"><RowButtons n={n} /></td>
+                  </tr>
+                ))}
                 {rows.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-text-secondary">No notices yet.</td></tr>}
               </tbody>
             </table>
           </div>
+          <ul className="md:hidden space-y-3" aria-label="Notices">
+            {rows.map((n) => (
+              <li key={n.id} className="bg-surface rounded-spa-lg shadow-spa-resting border border-border p-3 space-y-2 font-body text-[13px]">
+                <div className="flex items-start justify-between gap-2"><div className="font-medium text-text-primary break-words min-w-0">{n.message}</div><StatusChip n={n} /></div>
+                <div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div>
+                <div className="text-[12.5px]"><div>Starts {fmtNepal(n.starts_at)}</div><div>Ends {fmtNepal(n.ends_at)}</div><div className="text-text-secondary">{distance(n)}</div></div>
+                <div className="flex flex-wrap gap-2 pt-1"><RowButtons n={n} /></div>
+              </li>
+            ))}
+            {rows.length === 0 && <li className="text-center text-text-secondary py-6">No notices yet.</li>}
+          </ul>
+          </>
         )}
       </main>
       {confirm && (

@@ -71,8 +71,9 @@ export default function VersionBanner() {
   // Important updates can't be snoozed. The snooze check re-runs on each render (the 5-min poll and any state change bring it back).
   const versionVisible = staff && online && !!remote && (important || !isSnoozed());
   const auth = useOptionalAuth();
-  const { notice, dismiss } = usePlatformNotice(staff && online, auth?.user?.id);
-  const noticeVisible = staff && online && !versionVisible && !!notice;
+  const tenantApp = staff && pathname.split('/')[1] !== 'platform'; // notices belong to the tenant app, not the platform admin pages
+  const { notice, dismiss } = usePlatformNotice(tenantApp && online, auth?.user?.id);
+  const noticeVisible = tenantApp && online && !versionVisible && !!notice;
   const visible = versionVisible || noticeVisible;
 
   // Publish the strip's height so everything fixed below starts under it (0 when hidden).
