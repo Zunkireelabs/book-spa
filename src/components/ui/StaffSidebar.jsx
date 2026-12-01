@@ -444,11 +444,10 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
             })()}
 
             {/* Lock Screen */}
-            <button
+            <Tooltip label={canLock ? undefined : pinHint(userRole, true)} className="contents"><button
               onClick={canLock ? () => { setMobileMoreOpen(false); lock(); } : undefined}
               aria-label="Lock screen"
               aria-disabled={!canLock}
-              title={canLock ? undefined : pinHint(userRole, true)}
               data-lock-item
               data-lock-off={canLock ? undefined : 'true'}
               className={`flex items-center gap-3 px-4 py-3 w-full text-text-primary hover:bg-background transition-colors border-t border-border ${canLock ? '' : 'opacity-60 cursor-not-allowed'}`}
@@ -456,7 +455,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
               <Icon name="Lock" size={20} className="flex-shrink-0" />
               <span className="flex-1 text-left font-body font-body-medium text-sm">Lock Screen{canLock ? null : <span className="block text-[11px] font-normal text-text-tertiary">{pinHint(userRole)}</span>}</span>
               {canLock && <Icon name="ChevronRight" size={16} className="flex-shrink-0" />}
-            </button>
+            </button></Tooltip>
 
             {/* Logout */}
             <button

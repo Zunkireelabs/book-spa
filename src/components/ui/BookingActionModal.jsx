@@ -73,6 +73,7 @@ import StaffPickRow from './StaffPickRow';
 import { pickedRowStatus, pickedRowStatusMulti, staffDayRanges, rangeLabel, clockToMin } from '../../utils/staffFit';
 import { useDayAvailability } from '../../hooks/useDayAvailability';
 import { staffPickIncomplete } from '../../utils/staffFit';
+import Tooltip from 'components/ui/Tooltip';
 
 function getNepalNow() {
   return new Date(new Date().toLocaleString('en-US', { timeZone: NEPAL_TZ }));
@@ -1717,10 +1718,10 @@ const BookingActionModal = ({
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           {canEditDetails && (
-            <button type="button" onClick={openEdit} title="Edit booking details" aria-label="Edit booking details"
+            <Tooltip label="Edit booking details" className="contents"><button type="button" onClick={openEdit} aria-label="Edit booking details"
               className="w-8 h-8 max-lg:w-11 max-lg:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background hover:text-primary spa-transition-fast">
               <Icon name="Pencil" size={15} />
-            </button>
+            </button></Tooltip>
           )}
           {useSheet && <SheetExpandButton full={detent === 'full'} onToggle={() => changeDetent(detent === 'full' ? 'half' : 'full')} />}
           <button type="button" onClick={requestPanelClose} aria-label="Close"
@@ -1917,18 +1918,16 @@ const BookingActionModal = ({
             {moreOpen && (
               <div role="menu" className="absolute bottom-full left-0 mb-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
                 {overflowItems.map((it) => (
-                  <button
-                    key={it.key}
+                  <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button
                     type="button"
                     role="menuitem"
                     disabled={it.disabled}
-                    title={it.disabled ? it.reason : undefined}
                     onClick={() => { setMoreOpen(false); it.run(); }}
                     className={`w-full flex items-center gap-2 px-3 h-9 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}
                   >
                     <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />
                     <span>{it.label}</span>
-                  </button>
+                  </button></Tooltip>
                 ))}
               </div>
             )}
@@ -2130,14 +2129,13 @@ const BookingActionModal = ({
                             </div>
                             <span className="font-data text-sm text-text-primary flex-shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
-                              <button
+                              <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
                                 type="button"
-                                title="View this booking"
                                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(rb.id); }}
                                 className="flex-shrink-0 p-1 rounded hover:bg-background text-text-secondary hover:text-primary"
                               >
                                 <Icon name="ChevronRight" size={16} />
-                              </button>
+                              </button></Tooltip>
                             )}
                           </label>
                         );
@@ -2251,28 +2249,26 @@ const BookingActionModal = ({
                         return (
                           <React.Fragment key={status}>
                             {status === 'cancelled' && onRescheduleStart && (
-                              <Button
+                              <Tooltip label={booking.paymentStatus === 'paid' ? 'Cannot reschedule a paid booking.' : rescheduleDisabled ? 'This service has already started.' : undefined} className="contents"><Button
                                 variant="outline"
                                 size="sm"
                                 className="min-h-[40px] sm:min-h-0 sm:h-auto"
                                 onClick={() => onRescheduleStart(booking)}
                                 disabled={rescheduleDisabled}
-                                title={booking.paymentStatus === 'paid' ? 'Cannot reschedule a paid booking.' : rescheduleDisabled ? 'This service has already started.' : undefined}
                               >
                                 Reschedule
-                              </Button>
+                              </Button></Tooltip>
                             )}
-                            <Button
+                            <Tooltip label={noShowBlocked ? (futureBlock || "Available after the booking's scheduled time") : undefined} className="contents"><Button
                               variant={needsConfirm ? 'outline' : 'primary'}
                               size="sm"
                               className="min-h-[40px] sm:min-h-0 sm:h-auto"
                               onClick={() => needsConfirm ? setPendingStatus(status) : handleStatusUpdate(status)}
                               loading={isLoading}
                               disabled={noShowBlocked}
-                              title={noShowBlocked ? (futureBlock || "Available after the booking's scheduled time") : undefined}
                             >
                               {status === 'in-progress' ? 'Start' : status === 'no show' ? 'No show' : status.charAt(0).toUpperCase() + status.slice(1)}
-                            </Button>
+                            </Button></Tooltip>
                           </React.Fragment>
                         );
                       })}
@@ -2286,10 +2282,10 @@ const BookingActionModal = ({
                   const extras = previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null;
                   const copy = (v) => { try { navigator.clipboard?.writeText(v); } catch (_) { /* clipboard unavailable */ } };
                   const copyBtn = (value, label) => (
-                    <button type="button" onClick={() => copy(value)} aria-label={label} title={label}
+                    <Tooltip label={label} className="contents"><button type="button" onClick={() => copy(value)} aria-label={label}
                       className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast">
                       <Icon name="Copy" size={12} />
-                    </button>
+                    </button></Tooltip>
                   );
                   const sectionHead = 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap';
                   return (
@@ -2386,13 +2382,12 @@ const BookingActionModal = ({
                         {isPanel ? 'Customer' : 'Customer Information'}
                       </h3>
                       {editAllowed && !isEditing && !showAdminCorrection && onEditBooking && (
-                        <button
+                        <Tooltip label="Edit booking details" className="contents"><button aria-label="Edit booking details"
                           onClick={openEdit}
                           className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-primary"
-                          title="Edit booking details"
                         >
                           <Icon name="Pencil" size={14} />
-                        </button>
+                        </button></Tooltip>
                       )}
                     </div>
                     <div className="space-y-2.5 sm:space-y-3">
@@ -2767,11 +2762,11 @@ const BookingActionModal = ({
                     <span className="tabular-nums" data-booking-reference>{block.reference}</span>
                     {block.reference !== booking.id && <span className="tabular-nums text-text-tertiary/80">· this service {booking.id}</span>}
                     {booking.id && (
-                      <button type="button" onClick={() => { try { navigator.clipboard?.writeText(String(block.reference)); } catch (_) { /* clipboard unavailable */ } }}
-                        aria-label="Copy booking number" title="Copy booking number"
+                      <Tooltip label="Copy booking number" className="contents"><button type="button" onClick={() => { try { navigator.clipboard?.writeText(String(block.reference)); } catch (_) { /* clipboard unavailable */ } }}
+                        aria-label="Copy booking number"
                         className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa hover:text-primary hover:bg-background spa-transition-fast">
                         <Icon name="Copy" size={12} />
-                      </button>
+                      </button></Tooltip>
                     )}
                     {creator?.createdByName && <span>· Created by {creator.createdByName}{creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}</span>}
                     {creator && !creator.createdByName && creator.acknowledgedAt && creator.acknowledgedByName && <span>· Seen by {creator.acknowledgedByName} · {formatCreatedAt(creator.acknowledgedAt)}</span>}
@@ -3030,16 +3025,15 @@ const BookingActionModal = ({
                         // lets each checked service get its own rate instead of the shared value above.
                         const renderOverrideInput = (id) => (
                           <div className="pl-5 mt-1 flex items-center gap-1.5">
-                            <input
+                            <Tooltip label={discountType === 'percentage' ? 'Same as shared %' : 'Same as shared NPR'} className="contents"><input
                               type="number"
                               min="0"
                               value={rowDiscountOverrides[id] ?? ''}
                               onWheel={(e) => e.target.blur()}
                               onChange={(e) => setRowOverride(id, e.target.value)}
                               placeholder={discountType === 'percentage' ? 'Same %' : 'Same NPR'}
-                              title={discountType === 'percentage' ? 'Same as shared %' : 'Same as shared NPR'}
                               className="w-20 px-2 py-1 border border-border rounded-spa bg-surface text-text-primary text-xs focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast"
-                            />
+                            /></Tooltip>
                             <span className="font-caption text-[10px] text-text-secondary">
                               {discountType === 'percentage' ? '% for just this service' : 'NPR for just this service'}
                             </span>
@@ -3555,14 +3549,13 @@ const BookingActionModal = ({
                               <div className="flex items-center space-x-1.5">
                                 <span className="font-data text-text-tertiary">NPR {Number(p.amount).toLocaleString('en-IN')}</span>
                                 {userRole === 'admin' && (
-                                  <button
+                                  <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
                                     type="button"
                                     onClick={() => setCorrectingPayment(p)}
-                                    title="Correct payment"
                                     className="p-0.5 rounded hover:bg-background text-text-tertiary hover:text-primary"
                                   >
                                     <Icon name="Pencil" size={11} />
-                                  </button>
+                                  </button></Tooltip>
                                 )}
                               </div>
                             </div>
@@ -3581,10 +3574,10 @@ const BookingActionModal = ({
                         </div>
                       ))}
                       {(booking.refunds || []).map((r) => (
-                        <div key={r.id || `refund-${r.amount}`} className="flex items-center justify-between pl-2 text-[11px]" title={r.reason || ''}>
+                        <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between pl-2 text-[11px]">
                           <span className="text-error">Refunded</span>
                           <span className="font-data text-error">- NPR {r.amount.toLocaleString('en-IN')}</span>
-                        </div>
+                        </div></Tooltip>
                       ))}
                       <div className="flex items-center justify-between border-t border-border pt-2">
                         <span className="font-body font-body-medium text-xs text-text-primary">Balance Due</span>
@@ -3641,14 +3634,13 @@ const BookingActionModal = ({
                             </div>
                             <span className="font-data text-sm text-warning flex-shrink-0">NPR {Number(pb.amountDue).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
-                              <button
+                              <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
                                 type="button"
-                                title="View this booking"
                                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(pb.bookingId); }}
                                 className="flex-shrink-0 p-1 rounded hover:bg-background text-text-secondary hover:text-warning"
                               >
                                 <Icon name="ChevronRight" size={16} />
-                              </button>
+                              </button></Tooltip>
                             )}
                           </label>
                         );
@@ -3751,14 +3743,13 @@ const BookingActionModal = ({
                             <div className="flex items-center space-x-2">
                               <span className="font-data text-text-primary">NPR {Number(p.amount).toLocaleString('en-IN')}</span>
                               {userRole === 'admin' && p.id && (
-                                <button
+                                <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
                                   type="button"
                                   onClick={() => setCorrectingPayment(p)}
-                                  title="Correct payment"
                                   className="p-1 rounded hover:bg-background text-text-secondary hover:text-primary"
                                 >
                                   <Icon name="Pencil" size={12} />
-                                </button>
+                                </button></Tooltip>
                               )}
                             </div>
                         </div>
@@ -3771,10 +3762,10 @@ const BookingActionModal = ({
                       </div>
                     ))}
                     {(booking.refunds || []).map((r) => (
-                      <div key={r.id || `refund-${r.amount}`} className="flex items-center justify-between px-3 py-1.5 text-xs" title={r.reason || ''}>
+                      <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between px-3 py-1.5 text-xs">
                         <span className="text-error">Refunded</span>
                         <span className="font-data text-error">- NPR {r.amount.toLocaleString('en-IN')}</span>
-                      </div>
+                      </div></Tooltip>
                     ))}
                     {booking.refundTotal > 0 && (
                       <div className="flex items-center justify-between px-3 py-1.5 text-xs border-t border-border pt-2">
@@ -4198,14 +4189,13 @@ const BookingActionModal = ({
                     already started or the day is locked — a sanity check independent of what
                     the button does, not a data-safety boundary (rebook never mutates the
                     original booking either way). */}
-                <button
+                <Tooltip label={isServiceStarted ? 'This service has already started.' : undefined} className="contents"><button
                   onClick={() => onRebookStart?.(booking)}
                   disabled={isServiceStarted || isLocked}
-                  title={isServiceStarted ? 'This service has already started.' : undefined}
                   className="flex items-center justify-center text-center px-3 py-1.5 text-xs font-body font-body-medium text-text-secondary border border-border rounded-spa hover:bg-background spa-transition-fast min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                 >
                   {rebookLabel}
-                </button>
+                </button></Tooltip>
                 {!isTerminal && !isLocked && extendOptions.length > 0 && (
                   <button
                     onClick={() => setShowExtendPanel(true)}

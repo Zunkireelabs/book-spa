@@ -2,6 +2,7 @@ import React from 'react';
 import Icon from '../../../components/AppIcon';
 import TimeBoxInput from '../../../components/ui/TimeBoxInput';
 import { dayWorkingMinutes, weekWorkingMinutes, formatMinutes } from '../../../utils/staffDay';
+import Tooltip from 'components/ui/Tooltip';
 
 // Display only. These hours and breaks are shown on the staff calendar as
 // per-column shading (see calendar/CalendarGrid's roster overlay, resolved via
@@ -57,16 +58,15 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
           return (
             <div key={row.dayOfWeek} className={`py-3 first:pt-0 last:pb-0 ${changedDays.includes(row.dayOfWeek) ? 'border-l-2 border-warning pl-3 -ml-3' : ''}`}>
               <div className="flex items-start gap-3">
-                <button
+                <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><button
                   type="button"
                   onClick={() => toggleWorking(row)}
-                  title={working ? 'Mark as not working' : 'Mark as working'}
                   className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center spa-transition-fast ${
                     working ? 'bg-primary' : 'bg-border'
                   }`}
                 >
                   {working && <Icon name="Check" size={14} className="text-white" />}
-                </button>
+                </button></Tooltip>
                 <span className="w-24 flex-shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
 
                 {working ? (
@@ -109,14 +109,13 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                           value={brk.endTime}
                           onChange={(v) => updateBreak(row, index, { endTime: v })}
                         />
-                        <button
+                        <Tooltip label="Remove break" className="contents"><button aria-label="Remove break"
                           type="button"
                           onClick={() => removeBreak(row, index)}
-                          title="Remove break"
                           className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
                         >
                           <Icon name="Trash2" size={14} />
-                        </button>
+                        </button></Tooltip>
                       </div>
                     ))}
                   </div>
@@ -126,10 +125,10 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                   </span>
                 )}
                 {working && (
-                  <span className="ml-auto flex-shrink-0 text-right font-data text-xs text-text-secondary pt-2" title="Working time with breaks taken off">
+                  <Tooltip label="Working time with breaks taken off" className="contents"><span className="ml-auto flex-shrink-0 text-right font-data text-xs text-text-secondary pt-2">
                     {formatMinutes(dayWorkingMinutes(row))}
                     {breaks.length > 0 && <span className="block text-text-tertiary">{breaks.length} break{breaks.length === 1 ? '' : 's'}</span>}
-                  </span>
+                  </span></Tooltip>
                 )}
               </div>
             </div>

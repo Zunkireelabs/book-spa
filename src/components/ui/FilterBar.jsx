@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import CustomSelect from './CustomSelect';
+import Tooltip from 'components/ui/Tooltip';
 
 /**
  * Reusable FilterBar component for consistent filtering UI across the app.
@@ -58,13 +59,12 @@ const FilterBar = ({
         </span>
       )}
       {hasActiveFilters && onClear && (
-        <button
+        <Tooltip label="Clear filters" className="contents"><button aria-label="Clear filters"
           onClick={onClear}
           className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition-colors"
-          title="Clear filters"
         >
           <Icon name="X" size={16} />
-        </button>
+        </button></Tooltip>
       )}
     </div>
   );

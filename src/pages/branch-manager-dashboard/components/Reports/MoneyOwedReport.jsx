@@ -17,6 +17,7 @@ import { isReportOpenable } from './reportRegistry';
 import { num } from './businessHealthView';
 import { buildOwedTiles, ageBars, isEmptyOwed, statusLabel, dayLabel, TABS, owedExportRows, responsibleOf, UNASSIGNED } from './moneyOwedView';
 import { wordBranch, wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const DEFINITIONS = [
   { term: 'Owed', text: 'Completed bookings with payment not "paid" and balance = final amount − payments − refunds > 0, any date. Same rule as the dashboard (dashboardMoney.js + mig 368).' },
@@ -150,7 +151,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
           <tr key={`${r.src}-${r.id}`}>
             <td className={`${td} whitespace-nowrap`}>{r.customer_name}<Sm>{[r.ref, r.branch_name].filter(Boolean).join(' · ')}</Sm></td>
             <td className={`${td} whitespace-nowrap`}>{dayLabel(r.date)}<Sm>{ageText(r.age_days)}</Sm></td>
-            <td className={`${td} max-w-[135px]`}><span className="block truncate" title={r.service}>{r.service}</span><Sm>{r.staff || ''}</Sm></td>
+            <td className={`${td} max-w-[135px]`}><Tooltip label={r.service} className="contents"><span className="block truncate">{r.service}</span></Tooltip><Sm>{r.staff || ''}</Sm></td>
             <td className={`${td} whitespace-nowrap ${r.responsible ? '' : 'text-text-tertiary'}`}>
               {r.responsible || r.src !== 'booking' || !canAssign ? responsibleOf(r) : assigning === r.id ? (
                 <div className="flex items-center gap-1.5">
@@ -184,7 +185,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
             <td className={`${td} text-right whitespace-nowrap print:hidden`}>
               {canCollect && r.src === 'booking' && <button type="button" onClick={() => openPay(r)} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Collect</button>}
               {r.src === 'package' && <button type="button" onClick={() => onOpenView('packages')} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Open package</button>}{' '}
-              <button type="button" onClick={() => remind([r], false)} className="h-7 px-2 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03] inline-flex items-center gap-1" title="Copy reminder" aria-label="Copy reminder"><Icon name="Copy" size={12} />Remind</button>
+              <Tooltip label="Copy reminder" className="contents"><button type="button" onClick={() => remind([r], false)} className="h-7 px-2 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03] inline-flex items-center gap-1" aria-label="Copy reminder"><Icon name="Copy" size={12} />Remind</button></Tooltip>
             </td>
           </tr>
         ))}

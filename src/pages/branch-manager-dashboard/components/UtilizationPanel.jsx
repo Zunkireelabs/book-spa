@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { getUtilizationIntelligence } from '../../../services/api';
 import { useIndustry } from '../../../hooks/useIndustry';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatMinutes(min) {
   if (min < 60) return `${min}m`;
@@ -219,13 +220,12 @@ const UtilizationPanel = ({ branchId, period }) => {
             const isPeak = h === summary.peakHour && count > 0;
             return (
               <div key={h} className="flex-1 flex flex-col items-center justify-end h-full">
-                <div
+                <Tooltip label={`${formatHour(h)}: ${count} booking${count !== 1 ? 's' : ''}`} className="contents"><div
                   className={`w-full rounded-t transition-all duration-300 ${
                     isPeak ? 'bg-green-500' : count > 0 ? 'bg-green-200' : 'bg-gray-100'
                   }`}
                   style={{ height: `${Math.max(heightPct, 4)}%`, minHeight: '2px' }}
-                  title={`${formatHour(h)}: ${count} booking${count !== 1 ? 's' : ''}`}
-                />
+                /></Tooltip>
               </div>
             );
           })}

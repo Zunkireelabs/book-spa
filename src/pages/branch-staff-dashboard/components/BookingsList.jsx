@@ -7,6 +7,7 @@ import StatusLegend from '../../../components/ui/StatusLegend';
 import { fetchBookingById } from '../../../services/api';
 import { transformBooking, futureBookingMessage } from '../../../services/bookingTransformers';
 import { useClock } from '../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const DATE_RANGE_LABELS = {
   today: "Today's Appointments",
@@ -117,28 +118,26 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
           </Button>
         )}
         {booking.status === 'confirmed' && (
-          <Button
+          <Tooltip label={futureBookingMessage(booking.date, 'start') || undefined} className="contents"><Button
             variant="default"
             size={buttonSize}
             className={buttonClass}
             onClick={() => handleQuickStatusUpdate(booking, 'in-progress')}
             disabled={!!futureBookingMessage(booking.date, 'start')}
-            title={futureBookingMessage(booking.date, 'start') || undefined}
           >
             Start
-          </Button>
+          </Button></Tooltip>
         )}
         {booking.status === 'in-progress' && (
-          <Button
+          <Tooltip label={futureBookingMessage(booking.date, 'complete') || undefined} className="contents"><Button
             variant="outline"
             size={buttonSize}
             className={buttonClass}
             onClick={() => handleQuickStatusUpdate(booking, 'completed')}
             disabled={!!futureBookingMessage(booking.date, 'complete')}
-            title={futureBookingMessage(booking.date, 'complete') || undefined}
           >
             Complete
-          </Button>
+          </Button></Tooltip>
         )}
       </>
     );
@@ -329,10 +328,10 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
                             </span>
                           )}
                           {booking.isLocked && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700" title="Day Closed — Locked">
+                            <Tooltip label="Day Closed — Locked" className="contents"><span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700">
                               <Icon name="Lock" size={10} className="mr-1" />
                               Locked
-                            </span>
+                            </span></Tooltip>
                           )}
                         </div>
                         <div className="flex items-center gap-4 text-xs text-gray-500">

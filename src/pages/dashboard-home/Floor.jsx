@@ -3,6 +3,7 @@ import Icon from '../../components/AppIcon';
 import { axisBounds, fmtClock, fmtDuration, upcomingGaps } from '../../lib/dashboardFloor';
 import { formatHourLabel } from '../../utils/clockTime';
 import { readUse24h } from '../../utils/clockPref';
+import Tooltip from 'components/ui/Tooltip';
 
 const KIND_STYLE = {
   done: 'bg-gray-100 text-gray-500',
@@ -50,11 +51,11 @@ const GapBlock = ({ g, onClick, style }) => {
   }, [g.from_min, g.to_min]);
   const dur = fmtDuration(g.to_min - g.from_min);
   return (
-    <button ref={box} type="button" onClick={onClick} title={`Free ${dur}, ${fmtClock(g.from_min)}–${fmtClock(g.to_min)}: book it`}
+    <Tooltip label={`Free ${dur}, ${fmtClock(g.from_min)}–${fmtClock(g.to_min)}: book it`} className="contents"><button ref={box} type="button" onClick={onClick}
       className="absolute top-0 bottom-0 rounded px-1 text-[11px] flex items-center gap-0.5 whitespace-nowrap overflow-hidden bg-accent/20 text-secondary border border-accent/60 hover:bg-accent/30" style={style}>
       <span ref={full} aria-hidden="true" className="absolute invisible whitespace-nowrap pointer-events-none flex items-center gap-0.5"><Icon name="Plus" size={11} /> Free {dur}</span>
       {short ? 'Free' : <><Icon name="Plus" size={11} /> Free {dur}</>}
-    </button>
+    </button></Tooltip>
   );
 };
 
@@ -106,8 +107,8 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
                 <div className="flex items-center gap-2 pr-2 py-1.5 min-w-0 max-md:sticky max-md:left-0 max-md:z-header max-md:bg-surface max-md:pl-4 max-md:border-r max-md:border-gray-100">
                   <span className="w-7 h-7 rounded-full bg-primary/10 text-primary text-[11px] font-medium flex items-center justify-center flex-shrink-0">{initials(t.name)}</span>
                   <div className="min-w-0">
-                    <div className="text-sm text-gray-900 leading-tight line-clamp-2 break-words" title={t.name}>{t.name}</div>
-                    <div className="text-[11px] text-gray-500 leading-tight truncate" title={subline(t, nowMin)}>{subline(t, nowMin)}</div>
+                    <Tooltip label={t.name} className="contents"><div className="text-sm text-gray-900 leading-tight line-clamp-2 break-words">{t.name}</div></Tooltip>
+                    <Tooltip label={subline(t, nowMin)} className="contents"><div className="text-[11px] text-gray-500 leading-tight truncate">{subline(t, nowMin)}</div></Tooltip>
                   </div>
                 </div>
                 <div className="relative h-9 my-1.5 self-center">
@@ -115,15 +116,13 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
                     const clickable = !!b.booking_id;
                     const Tag = clickable ? 'button' : 'div';
                     return (
-                      <Tag
-                        key={`${b.from}-${i}`}
+                      <Tooltip key={`${b.from}-${i}`} label={`${b.label || b.kind} · ${b.from}–${b.to}`} className="contents"><Tag
                         {...(clickable ? { type: 'button', onClick: () => onOpenBooking?.(b.booking_id) } : {})}
-                        title={`${b.label || b.kind} · ${b.from}–${b.to}`}
                         className={`absolute top-0 bottom-0 rounded px-1.5 text-[11px] leading-tight flex items-center overflow-hidden whitespace-nowrap ${KIND_STYLE[b.kind] || KIND_STYLE.booked} ${clickable ? 'hover:brightness-95' : ''}`}
                         style={{ left: pos(b.from_min), width: `calc(${(((b.to_min - b.from_min) / span) * 100).toFixed(2)}% - 3px)` }}
                       >
                         <span className="truncate">{b.label || (b.kind === 'break' ? 'Break' : 'Off')}</span>
-                      </Tag>
+                      </Tag></Tooltip>
                     );
                   })}
                   {upcomingGaps(t.gaps, nowMin).map((g) => (

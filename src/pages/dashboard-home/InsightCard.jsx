@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../../components/AppIcon';
 import { sourceLine } from '../../lib/insightText';
+import Tooltip from 'components/ui/Tooltip';
 
 /**
  * One Insight ✦ (ZNLY-146): the key fact in bold, ONE primary action, "Why?" with the evidence, then 👍 👎 Snooze Dismiss.
@@ -31,10 +32,10 @@ const InsightCard = ({ item, copy, onAct, onFeedback, busy = false, note = null,
             )}
             <button type="button" onClick={() => setWhy((w) => !w)} aria-expanded={why} className="rounded-lg px-2.5 py-[5px] text-xs font-medium text-gray-600 hover:text-gray-900">Why?</button>
             <span className="ml-auto flex items-center">
-              <button type="button" onClick={() => sendVote('up')} aria-pressed={vote === 'up'} aria-label="Helpful" title="Helpful" className={`${icon} ${vote === 'up' ? 'text-primary' : ''}`}><Icon name="ThumbsUp" size={15} /></button>
-              <button type="button" onClick={() => sendVote('down')} aria-pressed={vote === 'down'} aria-label="Not helpful" title="Not helpful" className={`${icon} ${vote === 'down' ? 'text-error' : ''}`}><Icon name="ThumbsDown" size={15} /></button>
-              <button type="button" onClick={() => onFeedback(item, 'snooze')} aria-label="Snooze" title="Snooze" className={icon}><Icon name="AlarmClock" size={15} /></button>
-              <button type="button" onClick={() => onFeedback(item, 'dismiss')} aria-label="Dismiss" title="Dismiss" className={icon}><Icon name="X" size={15} /></button>
+              <Tooltip label="Helpful" className="contents"><button type="button" onClick={() => sendVote('up')} aria-pressed={vote === 'up'} aria-label="Helpful" className={`${icon} ${vote === 'up' ? 'text-primary' : ''}`}><Icon name="ThumbsUp" size={15} /></button></Tooltip>
+              <Tooltip label="Not helpful" className="contents"><button type="button" onClick={() => sendVote('down')} aria-pressed={vote === 'down'} aria-label="Not helpful" className={`${icon} ${vote === 'down' ? 'text-error' : ''}`}><Icon name="ThumbsDown" size={15} /></button></Tooltip>
+              <Tooltip label="Snooze" className="contents"><button type="button" onClick={() => onFeedback(item, 'snooze')} aria-label="Snooze" className={icon}><Icon name="AlarmClock" size={15} /></button></Tooltip>
+              <Tooltip label="Dismiss" className="contents"><button type="button" onClick={() => onFeedback(item, 'dismiss')} aria-label="Dismiss" className={icon}><Icon name="X" size={15} /></button></Tooltip>
             </span>
           </div>
           {note && <p className="mt-1.5 text-[12.5px] text-success" role="status">{note}</p>}

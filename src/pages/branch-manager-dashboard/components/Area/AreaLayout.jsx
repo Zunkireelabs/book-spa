@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import Icon from 'components/AppIcon';
+import Tooltip from 'components/ui/Tooltip';
 
 // Shared "area" shell used by Reports and Settings: a 232px internal menu (collapsible, persisted per area) beside a content
 // column. `children` is a render function receiving `{ reopen }` (the » button to place in the content header while the menu is
@@ -15,18 +16,20 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
   const toggleMenu = () => setMenuOpen((o) => { try { localStorage.setItem(menuStorageKey, o ? 'collapsed' : 'open'); } catch { /* ignore */ } return !o; });
 
   const reopen = !menuOpen && (
-    <button type="button" onClick={toggleMenu} aria-label={`Show ${title.toLowerCase()} menu`} title={`Show ${title.toLowerCase()} menu`} className="hidden lg:inline-flex p-1.5 -ml-1.5 rounded-spa hover:bg-black/[0.05] text-text-secondary">
-      <Icon name="PanelLeftOpen" size={16} />
-    </button>
+    <Tooltip label={`Show ${title.toLowerCase()} menu`} className="hidden lg:contents">
+      <button type="button" onClick={toggleMenu} aria-label={`Show ${title.toLowerCase()} menu`} className="inline-flex p-1.5 -ml-1.5 rounded-spa hover:bg-black/[0.05] text-text-secondary">
+        <Icon name="PanelLeftOpen" size={16} />
+      </button>
+    </Tooltip>
   );
 
   const menu = menuOpen && (
     <aside className="hidden lg:flex w-[232px] flex-shrink-0 flex-col border-r border-border bg-background">
       <div className="h-11 px-3 flex items-center justify-between flex-shrink-0">
         <span className="text-[13px] font-semibold text-text-primary px-0.5">{title}</span>
-        <button type="button" onClick={toggleMenu} aria-label={`Hide ${title.toLowerCase()} menu`} title={`Hide ${title.toLowerCase()} menu`} className="p-1.5 rounded-spa hover:bg-black/[0.05] text-text-tertiary hover:text-text-secondary">
+        <Tooltip label={`Hide ${title.toLowerCase()} menu`} className="contents"><button type="button" onClick={toggleMenu} aria-label={`Hide ${title.toLowerCase()} menu`} className="p-1.5 rounded-spa hover:bg-black/[0.05] text-text-tertiary hover:text-text-secondary">
           <Icon name="PanelLeftClose" size={16} />
-        </button>
+        </button></Tooltip>
       </div>
       <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 pb-4" aria-label={title}>
         {menuTop}

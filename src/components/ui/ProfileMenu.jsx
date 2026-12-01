@@ -7,6 +7,7 @@ import { useLock } from 'contexts/LockContext';
 import { useMenuNav } from './useMenuNav';
 import { useCanOpenView } from 'hooks/useAccess';
 import { pinHint } from './pinHint';
+import Tooltip from 'components/ui/Tooltip';
 
 const ROLE_LABELS = {
   admin: 'Admin',
@@ -91,7 +92,7 @@ const ProfileMenu = () => {
             <div className="min-w-0">
               <p className="text-sm font-semibold text-text-primary truncate">{name}</p>
               {email && <p className="text-[13px] text-text-secondary truncate">{email}</p>}
-              <p className="text-xs text-text-tertiary truncate" title={roleLine}>{roleLine}</p>
+              <Tooltip label={roleLine} className="contents"><p className="text-xs text-text-tertiary truncate">{roleLine}</p></Tooltip>
             </div>
           </div>
           {canSettings && (
@@ -101,11 +102,10 @@ const ProfileMenu = () => {
             </button>
           )}
           <div className="my-1.5 h-px bg-border" />
-          <button type="button" role="menuitem" className={`${row} ${canLock ? '' : 'opacity-60 cursor-not-allowed'}`} aria-label="Lock screen" aria-disabled={!canLock}
-            title={canLock ? undefined : pinHint(role, true)} onClick={canLock ? run(() => lock()) : undefined} data-lock-item data-lock-off={canLock ? undefined : 'true'}>
+          <Tooltip label={canLock ? undefined : pinHint(role, true)} className="contents"><button type="button" role="menuitem" className={`${row} ${canLock ? '' : 'opacity-60 cursor-not-allowed'}`} aria-label="Lock screen" aria-disabled={!canLock} onClick={canLock ? run(() => lock()) : undefined} data-lock-item data-lock-off={canLock ? undefined : 'true'}>
             <Icon name="Lock" size={16} className="text-text-tertiary" />
             <span className="flex-1">Lock screen{canLock ? '' : <span className="block text-[11px] font-normal text-text-tertiary">{pinHint(role)}</span>}</span>
-          </button>
+          </button></Tooltip>
           <button type="button" role="menuitem" className={row} onClick={run(() => signOut())}>
             <Icon name="LogOut" size={16} className="text-text-tertiary" />
             <span className="flex-1">Sign out</span>

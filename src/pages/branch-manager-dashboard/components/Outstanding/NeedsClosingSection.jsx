@@ -6,6 +6,7 @@ import { getNeedsClosing } from '../../../../services/api';
 import { daysSinceNepal } from '../Reports/moneyOwedView';
 import { staffWord } from '../../../../utils/industryTerms';
 import { teamMemberWord } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const fmtDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -113,7 +114,7 @@ const NeedsClosingSection = ({ branchId, from, to, collapsible = false, therapis
                   <tr key={b.bookingId}>
                     <td className={`${td} whitespace-nowrap`}>{b.customerName}<Sm>{b.bookingNumber} · {b.stillInProgress ? 'Still in progress' : b.status}{b.isLocked ? ' · Closed day' : ''}</Sm></td>
                     <td className={`${td} whitespace-nowrap`}>{shortDay(b.date)}<Sm>{[b.startTime, daysAgo(b.date)].filter(Boolean).join(' · ')}</Sm></td>
-                    <td className={`${td} max-w-[160px]`}><span className="block truncate" title={b.serviceName}>{b.serviceName}</span><Sm>{b.therapistName || ''}</Sm></td>
+                    <td className={`${td} max-w-[160px]`}><Tooltip label={b.serviceName} className="contents"><span className="block truncate">{b.serviceName}</span></Tooltip><Sm>{b.therapistName || ''}</Sm></td>
                     <td className={`${td} text-right font-data tabular-nums whitespace-nowrap`}>{b.stillInProgress ? <span className="text-text-tertiary">—</span> : Number(b.atStake || 0).toLocaleString('en-IN')}</td>
                     <td className={`${td} text-right whitespace-nowrap`}>
                       <button type="button" onClick={() => navigate(`/${orgSlug}/bookings/${b.bookingId}`)} className="inline-flex items-center gap-1 text-primary text-xs font-medium hover:underline">Open<Icon name="ArrowUpRight" size={12} /></button>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerDocuments, uploadCustomerDocument, deleteCustomerDocument } from '../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatDate(d) {
   return d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -99,15 +100,14 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
               </a>
               <div className="flex items-center gap-3 flex-shrink-0">
                 <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
-                <button
+                <Tooltip label="Remove document" className="contents"><button aria-label="Remove document"
                   type="button"
                   onClick={() => setConfirmId(d.id)}
                   disabled={deletingId === d.id}
-                  title="Remove document"
                   className="w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
                 >
                   <Icon name="Trash2" size={14} />
-                </button>
+                </button></Tooltip>
               </div>
             </div>
           ))}
