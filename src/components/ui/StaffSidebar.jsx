@@ -15,8 +15,10 @@ import { getNav, navPath } from 'navigation/navRegistry';
 import { resolveActiveNav } from 'navigation/navActive';
 import { useNotifications } from 'contexts/NotificationsContext';
 import { pinHint } from './pinHint';
+import Tooltip from './Tooltip';
+import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 
-const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, onCollapseChange, collapsed }) => {
+const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch }) => {
   const location = useLocation();
   const { orgSlug: urlOrgSlug } = useParams();
   const { profile, signOut } = useAuth();
@@ -28,14 +30,8 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const { staffLabelPlural, productLabel } = useIndustry();
   const palette = useOptionalCommandPalette();
   const openPalette = palette?.openPalette;
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  // Lets a parent (e.g. Calendar's auto-collapse-for-width effect) push a collapsed
-  // state in, while the toggle button below still owns it day-to-day — undefined
-  // `collapsed` (every other call site) means this never fires, so manual-toggle-only
-  // behavior is unchanged everywhere else.
-  useEffect(() => {
-    if (collapsed !== undefined) setIsCollapsed(collapsed);
-  }, [collapsed]);
+  // Shared across pages (hooks/useSidebarCollapsed); the arrow below is the only thing that changes it.
+  const [isCollapsed, setIsCollapsed] = useSidebarCollapsed();
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimeoutRef = useRef(null);
@@ -126,10 +122,9 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
     const badgeCount = item.id === 'inbox' ? inboxUnread : (item.id === 'dashboard' ? pendingApprovals : 0);
     const showBadge = badgeCount > 0;
     return (
+      <Tooltip key={item.id} label={isCollapsed ? item.label : undefined} className="flex flex-col">
       <Link
-        key={item.id}
         to={navPath(item, basePath)}
-        title={isCollapsed ? item.label : undefined}
         className={`flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-colors ${
           isItemActive(item)
             ? 'bg-white text-gray-900 shadow-[0_0_0_1px_#E9E9EC]'
@@ -149,6 +144,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
           </span>
         )}
       </Link>
+      </Tooltip>
     );
   };
 
@@ -260,12 +256,10 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
                 )}
               </div>
           </Link>
+          <Tooltip label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <button
-            onClick={() => {
-              const next = !isCollapsed;
-              setIsCollapsed(next);
-              onCollapseChange?.(next);
-            }}
+            onClick={() => setIsCollapsed(!isCollapsed)}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className={`rounded-md hover:bg-background transition-colors shrink-0 ${isCollapsed ? 'p-1' : 'p-2'}`}
           >
             <Icon
@@ -274,20 +268,22 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
               className="text-gray-500"
             />
           </button>
+          </Tooltip>
         </div>
 
         {/* "Search… ⌘K": opens the command palette (icon-only in the collapsed rail) */}
         {openPalette && <div className={`pb-2 ${isCollapsed ? 'flex justify-center' : 'px-3'}`}>
           {isCollapsed ? (
+            <Tooltip label={`Search (${SHORTCUT_LABEL})`}>
             <button
               type="button"
               onClick={openPalette}
-              title={`Search (${SHORTCUT_LABEL})`}
               aria-label="Search"
               className="h-[var(--control-h)] w-[var(--control-h)] flex items-center justify-center rounded-spa border border-border bg-surface text-text-tertiary hover:text-text-secondary"
             >
               <Icon name="Search" size={15} />
             </button>
+            </Tooltip>
           ) : (
             <button
               type="button"
