@@ -76,7 +76,7 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
   };
 
   return (
-    <ModalShell onClose={onClose} aria-labelledby="payment-mode-correction-title" className="max-w-sm" closeOnEscape={!submitting} onClick={(e) => { if (e.target === e.currentTarget) (submitting ? () => {} : onClose)(); }}>
+    <ModalShell onClose={onClose} aria-labelledby="payment-mode-correction-title" className="max-w-sm max-h-[90vh] overflow-y-auto" closeOnEscape={!submitting} onClick={(e) => { if (e.target === e.currentTarget) (submitting ? () => {} : onClose)(); }}>
       <form onSubmit={handleSubmit}>
           <div className="border-b border-border px-5 py-3 flex items-center justify-between">
             <h2 id="payment-mode-correction-title" className="font-heading font-heading-semibold text-base text-text-primary">

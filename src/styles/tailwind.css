@@ -178,7 +178,7 @@
     box-shadow: var(--shadow-xl);
   }
 
-  /* Frosted modal backdrop: used by Checkout only (other dialogs keep the plain dim). */
+  /* Frosted modal backdrop: ModalShell (every centred dialog), Checkout, and the Reports PIN phone scrim. */
   .modal-backdrop-frost {
     background: rgba(24, 22, 20, 0.18);
     -webkit-backdrop-filter: blur(10px) saturate(0.9);
