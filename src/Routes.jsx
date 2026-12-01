@@ -42,6 +42,7 @@ const NotFound = lazy(() => import("pages/NotFound"));
 const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
 const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
 const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
+const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
 
 // External redirect component for root URL
 const ExternalRedirect = ({ to }) => {
@@ -232,6 +233,11 @@ const AppRoutes = () => {
             <Route path="/platform/dashboard" element={
               <PlatformAuthProvider>
                 <ProtectedPlatformRoute><PlatformDashboard /></ProtectedPlatformRoute>
+              </PlatformAuthProvider>
+            } />
+            <Route path="/platform/notices" element={
+              <PlatformAuthProvider>
+                <ProtectedPlatformRoute><PlatformNotices /></ProtectedPlatformRoute>
               </PlatformAuthProvider>
             } />
             <Route path="/platform/dashboard/:orgId" element={
