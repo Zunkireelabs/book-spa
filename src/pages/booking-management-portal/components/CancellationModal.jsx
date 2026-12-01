@@ -3,6 +3,7 @@ import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import Input from '../../../components/ui/Input';
 import { updateBookingStatus } from '../../../services/api';
+import ModalShell from '../../../components/ui/ModalShell';
 
 const CancellationModal = ({ isOpen, onClose, booking, onConfirm }) => {
   const [reason, setReason] = useState('');
@@ -72,8 +73,7 @@ const CancellationModal = ({ isOpen, onClose, booking, onConfirm }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-text-primary/50 backdrop-blur-sm z-modal flex items-center justify-center p-4">
-      <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-lg max-h-[90vh] overflow-hidden animate-fade-in">
+    <ModalShell closeOnEscape={false} onClose={onClose} className="max-w-lg max-h-[90vh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center space-x-3">
@@ -262,8 +262,7 @@ const CancellationModal = ({ isOpen, onClose, booking, onConfirm }) => {
             </>
           )}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

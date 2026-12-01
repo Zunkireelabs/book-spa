@@ -207,7 +207,7 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
     <>
       {scrim && (
         <div
-          className={`fixed inset-0 z-modal bg-black/30 transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
+          className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
           onClick={onClose}
           aria-hidden="true"
         />
@@ -340,7 +340,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
   return createPortal(
     <>
       <div
-        className={`fixed inset-0 z-modal bg-black/30 transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
+        className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
         onClick={onClose}
         aria-hidden="true"
       />

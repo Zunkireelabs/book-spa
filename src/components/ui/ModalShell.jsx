@@ -6,7 +6,10 @@ import { createPortal } from 'react-dom';
 // Checkout. Esc calls onClose (unless an open CustomSelect list owns the key); focus moves in on open and returns on close.
 export const MODAL_BACKDROP_CLASS = 'fixed inset-0 z-modal-overlay modal-backdrop-frost flex items-center justify-center p-4';
 
-const ModalShell = ({ onClose, closeOnEscape = true, className = 'max-w-md', children, ...rest }) => {
+// sheet: bottom sheet on phones (full width, pinned to the bottom, no gutter), centred card from sm up. The caller's className sizes the card.
+const SHEET_BACKDROP_CLASS = MODAL_BACKDROP_CLASS.replace('items-center', 'items-end sm:items-center').replace('p-4', 'sm:p-4');
+
+const ModalShell = ({ onClose, closeOnEscape = true, sheet = false, className = 'max-w-md', children, ...rest }) => {
   const frameRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -29,7 +32,7 @@ const ModalShell = ({ onClose, closeOnEscape = true, className = 'max-w-md', chi
   }, [closeOnEscape]);
 
   return createPortal(
-    <div className={MODAL_BACKDROP_CLASS} role="dialog" aria-modal="true" tabIndex={-1} ref={frameRef} {...rest}>
+    <div className={sheet ? SHEET_BACKDROP_CLASS : MODAL_BACKDROP_CLASS} role="dialog" aria-modal="true" tabIndex={-1} ref={frameRef} {...rest}>
       <div className={`bg-surface rounded-spa-lg spa-shadow-modal w-full animate-fade-in outline-none ${className}`}>
         {children}
       </div>

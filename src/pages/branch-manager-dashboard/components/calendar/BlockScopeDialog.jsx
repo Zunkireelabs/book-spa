@@ -1,19 +1,11 @@
 import React from 'react';
 import Button from '../../../../components/ui/Button';
+import ModalShell from '../../../../components/ui/ModalShell';
 
 // In-app replacement for window.confirm when a recurring block is edited or removed:
 // "which occurrences does this apply to?". Rendered above the block modal.
 const BlockScopeDialog = ({ title, verb, recurring = true, confirmLabel = 'Remove', onChoose, onCancel }) => (
-  <div
-    className="fixed inset-0 z-notification bg-black/40 flex items-center justify-center p-4"
-    onClick={onCancel}
-    role="dialog"
-    aria-modal="true"
-  >
-    <div
-      className="bg-surface rounded-spa-lg shadow-spa-modal border border-border max-w-sm w-full p-5 space-y-3"
-      onClick={(e) => e.stopPropagation()}
-    >
+  <ModalShell closeOnEscape={false} onClose={onCancel} className="max-w-sm p-5 space-y-3" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div>
         <h4 className="font-heading font-heading-medium text-base text-text-primary">{title}</h4>
         {recurring && <p className="text-[13px] text-text-secondary mt-1">This block repeats. Which blocks should be {verb}?</p>}
@@ -33,8 +25,7 @@ const BlockScopeDialog = ({ title, verb, recurring = true, confirmLabel = 'Remov
         <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
       </>)}
-    </div>
-  </div>
+  </ModalShell>
 );
 
 export default BlockScopeDialog;

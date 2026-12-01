@@ -126,7 +126,7 @@ const CommandPalette = ({ onClose }) => {
   let idx = -1;
   return createPortal(
     <div className="fixed inset-0 z-modal" onKeyDown={onKeyDown}>
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" onMouseDown={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 modal-backdrop-frost" onMouseDown={onClose} aria-hidden="true" />
       <div
         role="dialog"
         aria-modal="true"

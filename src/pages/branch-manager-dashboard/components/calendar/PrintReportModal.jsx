@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { formatClockTime } from './timeFormat';
+import ModalShell from '../../../../components/ui/ModalShell';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -91,9 +92,7 @@ const PrintReportModal = ({ date, bookings = [], onClose, use24h = false }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
-      <div className="relative bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-md" role="dialog" aria-modal="true" aria-labelledby="print-report-title">
+    <ModalShell onClose={onClose} aria-labelledby="print-report-title" className="max-w-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div className="border-b border-border px-5 py-3 flex items-center justify-between">
           <h2 id="print-report-title" className="font-heading font-heading-semibold text-base text-text-primary">Print report</h2>
           <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
@@ -148,8 +147,7 @@ const PrintReportModal = ({ date, bookings = [], onClose, use24h = false }) => {
             <span>Print</span>
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

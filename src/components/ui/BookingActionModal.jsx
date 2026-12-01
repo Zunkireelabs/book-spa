@@ -9,6 +9,7 @@ import { viewerAccess, isRestricted } from '../../services/dataMasking';
 import { supabase as supabaseClient } from '../../lib/supabase';
 import BookingHistory from './BookingHistory';
 import { createPortal } from 'react-dom';
+import ModalShell from './ModalShell';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
 import ServicePickRow from './ServicePickRow';
@@ -3902,9 +3903,7 @@ const BookingActionModal = ({
           gone entirely), so the modal closes outright and the parent re-fetches
           rather than rendering stale data — see runCorrectionSubmit. */}
       {showAdminCorrection && correctionConfirming && (
-        <div className="fixed inset-0 z-notification flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/50" onClick={correctionSubmitting ? undefined : () => setCorrectionConfirming(null)} aria-hidden="true" />
-          <div className="relative bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-sm p-5 space-y-4">
+        <ModalShell closeOnEscape={false} onClose={() => setCorrectionConfirming(null)} className="max-w-sm p-5 space-y-4" onClick={(e) => { if (e.target === e.currentTarget && !correctionSubmitting) setCorrectionConfirming(null); }}>
             <div className="flex items-start space-x-3">
               <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${correctionConfirming === 'discard' ? 'bg-error/10' : 'bg-warning/10'}`}>
                 <Icon name={correctionConfirming === 'discard' ? 'AlertTriangle' : 'ShieldAlert'} size={18} className={correctionConfirming === 'discard' ? 'text-error' : 'text-warning'} />
@@ -3975,8 +3974,7 @@ const BookingActionModal = ({
                 <span>{correctionConfirming === 'discard' ? 'Discard' : correctionMode === 'delete' ? 'Delete booking' : 'Save changes'}</span>
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
 
       {/* Payment mode correction — admin-only, from the pencil icon next to a
@@ -4098,17 +4096,11 @@ const BookingActionModal = ({
   }
 
   // Use Portal to render modal at document body level, escaping any stacking context
-  return createPortal(
+  // Shared frosted frame (portalled, covers sidebar + header). Bottom sheet on mobile (85vh to clear iOS notch), centered card on desktop.
+  // closeOnEscape off: this modal never closed on Escape, and the confirm dialogs it opens own that key.
+  return (
     <>
-      {/* Overlay */}
-      <div
-        className="fixed inset-0 bg-text-primary/50 backdrop-blur-sm z-modal flex items-end sm:items-center justify-center sm:p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="booking-modal-title"
-      >
-        {/* Modal Container - Bottom sheet on mobile (85vh to clear iOS notch), centered card on desktop */}
-        <div className="bg-surface w-full sm:max-w-2xl h-[85vh] sm:h-auto sm:max-h-[90vh] rounded-t-2xl sm:rounded-spa-lg spa-shadow-modal overflow-hidden animate-fade-in flex flex-col">
+      <ModalShell sheet closeOnEscape={false} onClose={onClose} aria-labelledby="booking-modal-title" className="sm:max-w-2xl h-[85vh] sm:h-auto sm:max-h-[90vh] max-sm:rounded-t-2xl max-sm:rounded-b-none overflow-hidden flex flex-col">
           {/* Header - Responsive padding */}
           <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border flex-shrink-0">
             <div className="flex items-center space-x-3 min-w-0">
@@ -4247,12 +4239,10 @@ const BookingActionModal = ({
             </div>
           </div>
           )}
-        </div>
-      </div>
+      </ModalShell>
 
       {overlays}
-    </>,
-    document.body
+    </>
   );
 };
 
