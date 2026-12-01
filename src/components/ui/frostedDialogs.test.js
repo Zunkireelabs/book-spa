@@ -31,6 +31,14 @@ describe('no dialog draws its own backdrop', () => {
   });
 });
 
+describe('the shared primitives use the one frosted look', () => {
+  it.each(['src/components/ui/BottomSheet.jsx', 'src/components/ui/SidePanel.jsx'])('%s scrim uses modal-backdrop-frost', (file) => {
+    const src = readFileSync(file, 'utf8');
+    expect(src).toMatch(/fixed inset-0[^'"`\n]*modal-backdrop-frost/);
+    expect(src).not.toMatch(/fixed inset-0[^'"`\n]*bg-black\/(10|30)\b(?![^'"`\n]*md:)/);
+  });
+});
+
 const DIALOGS = [
   'src/pages/customer-detail/components/CustomerEditModal.jsx',
   'src/components/ui/CustomerProfileEditModal.jsx',
