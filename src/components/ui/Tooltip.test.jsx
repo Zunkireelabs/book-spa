@@ -25,3 +25,18 @@ describe('popover layering (ZNLY-325): one token per role', () => {
     if (f !== 'PaymentModal.jsx') expect(src).not.toContain('z-notification');
   });
 });
+
+describe('nested tooltips (ZNLY-471)', () => {
+  it('only the innermost tooltip under the pointer shows', async () => {
+    render(<Tooltip label="Outer"><div><Tooltip label="Inner"><button>go</button></Tooltip></div></Tooltip>);
+    fireEvent.pointerOver(screen.getByText('go'), { pointerType: 'mouse' });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toEqual(['Inner']);
+  });
+  it('a className="contents" wrapper still opens on hover', async () => {
+    render(<Tooltip label="Hint" className="contents"><button>go</button></Tooltip>);
+    fireEvent.pointerOver(screen.getByText('go'), { pointerType: 'mouse' });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(screen.getByRole('tooltip').textContent).toBe('Hint');
+  });
+});

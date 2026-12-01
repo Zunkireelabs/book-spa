@@ -10,6 +10,7 @@ import ImageDropzone from './ImageDropzone';
 import ProductCategories from './ProductCategories';
 import { HereTag } from './productBits';
 import { wordBranch, wordBranchCap } from '../../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const OPTION_LABELS = ['Size', 'Shade', 'Colour', 'Scent', 'Flavour', 'Type'].map((v) => ({ value: v, label: v }));
 let keySeq = 0;
@@ -221,7 +222,7 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
             <div className="border border-border rounded-spa overflow-hidden" data-opening>
               <div className="grid items-center gap-2 px-3 py-1.5 bg-background text-[11.5px] font-medium text-[#8A8A90]" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
                 <span>{wordBranchCap()}</span>
-                {visibleSizes.map((s) => <span key={s.key} className="text-right truncate" title={s.name}>{multi ? (s.name || 'Size') : 'Qty'}</span>)}
+                {visibleSizes.map((s) => <Tooltip key={s.key} label={s.name} className="contents"><span className="text-right truncate">{multi ? (s.name || 'Size') : 'Qty'}</span></Tooltip>)}
               </div>
               {branches.map((b) => (
                 <div key={b.id} className="grid items-center gap-2 px-3 py-2 border-t border-border" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>

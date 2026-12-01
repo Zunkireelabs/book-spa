@@ -49,6 +49,7 @@ import { toKathmanduParts } from '../branch-manager-dashboard/components/calenda
 import { formatClockTime } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
 import { Problem, Loading, Section, EditBar } from './sections/ui';
+import Tooltip from 'components/ui/Tooltip';
 
 const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
 const FORM_KEYS = Object.keys(EMPTY_FORM);
@@ -734,7 +735,7 @@ const StaffDetailPage = () => {
                         className={`flex items-center w-full h-7 text-sm font-medium text-left transition-colors ${current === s.id ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>
                         {label}
                         {s.id === 'services' && servicesCount != null && <span className="ml-auto text-xs font-normal text-text-tertiary">{servicesCount}</span>}
-                        {isEdit && dirtySection(s.id) && editing === s.id && <span className="ml-2 w-1.5 h-1.5 rounded-full bg-amber-500" title="Unsaved changes" />}
+                        {isEdit && dirtySection(s.id) && editing === s.id && <Tooltip label="Unsaved changes" className="contents"><span className="ml-2 w-1.5 h-1.5 rounded-full bg-amber-500" /></Tooltip>}
                       </button>
                     );
                   })}

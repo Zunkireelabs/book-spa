@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback, useLayoutEffe
 import Icon from '../AppIcon';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import { fetchCustomersLightweight } from 'services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 // Color tokens for the inline membership pill (mirrors MembershipsPanel).
 const MEMBERSHIP_PILL_STYLES = {
@@ -211,13 +212,12 @@ const CustomerAutocomplete = ({
                   )}
                 </span>
                 {m && (
-                  <span
-                    title={[m.tierName, m.membershipNumber, m.status !== 'active' ? m.status : null].filter(Boolean).join(' · ')}
+                  <Tooltip label={[m.tierName, m.membershipNumber, m.status !== 'active' ? m.status : null].filter(Boolean).join(' · ')} className="contents"><span
                     className={`flex-shrink-0 max-w-[6.5rem] truncate inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium tracking-wide ${pillClass}`}
                   >
                     {m.tierName || m.membershipNumber}
                     {m.status !== 'active' && ` · ${m.status}`}
-                  </span>
+                  </span></Tooltip>
                 )}
               </button>
             );

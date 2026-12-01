@@ -5,6 +5,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { durationText } from 'utils/durationText';
 import { shortDate, dayRange, dayChips, hhmmOf } from './therapistInnerView';
+import Tooltip from 'components/ui/Tooltip';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -60,11 +61,11 @@ function MonthGrid({ days, year, month, markLink = null }) {
           const link = (d.kind === 'notMarked' || d.kind === 'noCheckin') && markLink ? markLink(d.date) : null;
           const linkTip = d.kind === 'noCheckin' ? `Add clock times for ${shortDate(d.date)}` : `Mark attendance for ${shortDate(d.date)}`;
           return (
-            <div key={d.date} title={link ? linkTip : tip} aria-label={link ? linkTip : tip} style={sq.style} onClick={link || undefined} role={link ? 'link' : undefined}
+            <Tooltip key={d.date} label={link ? linkTip : tip} className="contents"><div aria-label={link ? linkTip : tip} style={sq.style} onClick={link || undefined} role={link ? 'link' : undefined}
               className={`rounded-md h-9 sm:h-10 flex flex-col items-center justify-center leading-none ${sq.cls} ${link ? 'cursor-pointer hover:bg-black/[0.06]' : ''}`}>
               <span className="font-data tabular-nums text-[11px]">{Number(d.date.slice(8))}</span>
               {sq.label && <span className="hidden sm:block text-[9px] mt-0.5 opacity-90">{sq.label}</span>}
-            </div>
+            </div></Tooltip>
           );
         })}
       </div>

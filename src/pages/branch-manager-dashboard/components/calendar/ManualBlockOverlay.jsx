@@ -3,6 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
 import { formatClockTime } from './timeFormat';
+import Tooltip from 'components/ui/Tooltip';
 
 // A manual-block occurrence's overlay: calm neutral fill with subtle diagonal stripes (NOT amber —
 // amber is the Pending status colour). Draggable to reschedule (same DndContext/sensors as bookings),
@@ -52,26 +53,24 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
       )}
 
       {range.blockId && (
-        <button
+        <Tooltip label="Remove block" className="contents"><button
           type="button"
           onClick={onDeleteClick}
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute top-1 right-1 w-4 h-4 rounded-full bg-surface border border-border text-text-secondary hover:text-error flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast"
-          title="Remove block"
           aria-label="Remove block"
         >
           <Icon name="X" size={10} />
-        </button>
+        </button></Tooltip>
       )}
 
       {range.blockId && (
-        <div
+        <Tooltip label="Drag to resize" className="contents"><div
           onMouseDown={onResizeStart}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           className="absolute bottom-0 inset-x-0 h-1.5 cursor-row-resize opacity-0 group-hover:opacity-100 bg-text-tertiary/30"
-          title="Drag to resize"
-        />
+        /></Tooltip>
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import { getPaymentMethodQrs } from '../../services/api';
 import { buildPaymentMethodTree, humanizePaymentMethod } from '../../services/paymentMethods';
 import { isQrConfirmed, pendingQrRows, qrSignature } from '../../utils/paymentQr';
 import { addSplitRow, dropSplitRow, leftToPay, resolveTenders, restIndex, round2, withRest } from '../../utils/splitTenders';
+import Tooltip from 'components/ui/Tooltip';
 
 // ONE split-payment control (ZNLY-460), shared by booking checkout's pieces and every form that collects money
 // (membership enrol / top-up / renew, New package, New voucher). Checkout keeps its own tender state (wallet/credit rows,
@@ -287,8 +288,8 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                     {qr && (received ? (
                       <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
                         <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
-                        <button type="button" aria-label={`Undo: ${label} not received yet`} title="Undo" onClick={() => update(i, { qrConfirmed: null })}
-                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button>
+                        <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => update(i, { qrConfirmed: null })}
+                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
                       </span>
                     ) : (
                       <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpen === i} onClick={() => setQrOpen(qrOpen === i ? null : i)}

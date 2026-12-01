@@ -6,6 +6,7 @@ import { parseDobParts, splitIsoDob, formatBirthdayShort, birthdaySoonLabel, MON
 import { formatPhoneGrouped } from '../../utils/phone';
 import CustomSelect from './CustomSelect';
 import Icon from '../AppIcon';
+import Tooltip from 'components/ui/Tooltip';
 
 const MONTH_OPTIONS = MONTH_NAMES.map((n, i) => ({ value: String(i + 1), label: n.slice(0, 3) }));
 // One compact size on every screen; phones only get an invisible 44px tap area (the ::before).
@@ -57,9 +58,9 @@ const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
   };
 
   const chip = !customerId || editing ? null : dob ? (
-    <button type="button" onClick={open} title="Tap to change" className={`${CHIP} ${soon ? 'bg-[#FBF1D4] text-[#8A5A00] border-[#EBD38A]' : 'bg-background text-text-secondary border-border'}`}>
+    <Tooltip label="Tap to change" className="contents"><button type="button" onClick={open} className={`${CHIP} ${soon ? 'bg-[#FBF1D4] text-[#8A5A00] border-[#EBD38A]' : 'bg-background text-text-secondary border-border'}`}>
       <span aria-hidden="true">🎂</span>{soon || formatBirthdayShort(dob)}
-    </button>
+    </button></Tooltip>
   ) : canEdit ? (
     <button type="button" onClick={open} className={`${CHIP} bg-surface text-text-secondary border-dashed border-[#C9CBCE] hover:border-primary hover:text-primary`}>
       <Icon name="Cake" size={14} className="flex-shrink-0" />Add date of birth

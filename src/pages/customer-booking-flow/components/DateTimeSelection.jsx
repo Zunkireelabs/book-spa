@@ -14,6 +14,7 @@ import {
   isDateInRanges,
 } from '../utils/availability';
 import { buildTherapistOccupancy, isTherapistFree, anyProfessionalFree } from '../../provider-profile-flow/utils/therapistAvailability';
+import Tooltip from 'components/ui/Tooltip';
 
 // Chip strip and availability fetch both span the branch's full effective window
 // (selectedBranch?.advance_booking_days, default 30) — see `effectiveWindow` below.
@@ -518,14 +519,13 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
                 }`}
               >
                 {(isClosed || isFull || isPartial) && (
-                  <span
-                    title={isClosed ? 'Business closed on this date' : isFull ? 'Fully booked for this service' : 'Limited availability for this service'}
+                  <Tooltip label={isClosed ? 'Business closed on this date' : isFull ? 'Fully booked for this service' : 'Limited availability for this service'} className="contents"><span
                     className={`absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-caption font-caption-medium leading-none whitespace-nowrap text-white border ${
                       isSelected ? 'border-primary-foreground/40' : 'border-surface'
                     } ${isClosed ? 'bg-text-secondary' : isFull ? 'bg-error' : 'bg-warning'}`}
                   >
                     {isClosed ? 'Closed' : isFull ? 'Full' : 'Low'}
-                  </span>
+                  </span></Tooltip>
                 )}
                 <span className="font-caption font-caption-normal text-[10px] mb-0.5">
                   {date.dayName}

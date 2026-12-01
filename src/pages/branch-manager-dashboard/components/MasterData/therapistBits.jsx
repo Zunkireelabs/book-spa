@@ -5,6 +5,7 @@ import TransferFitText from '../../../../components/ui/TransferFitText';
 import TransferPill from '../../../../components/ui/TransferPill';
 import { describeTransfer } from '../../../../utils/transferText';
 import { useClock } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // Small shared bits of the Therapists list + peek (V28).
 
@@ -27,14 +28,14 @@ export const TodayCell = ({ t, pill = false, rosterReadable = true }) => {
     // ZNLY-120: a transfer starting later today is one neutral pill with the start and return time (turns into "At X until ..." when it starts).
     if (d.state === 'upcoming' && d.upcomingLine) {
       return (
-        <div className="min-w-0" data-today-key="transfer" title={d.sentence}><TransferPill state="upcoming">{d.upcomingLine}</TransferPill></div>
+        <Tooltip label={d.sentence} className="contents"><div className="min-w-0" data-today-key="transfer"><TransferPill state="upcoming">{d.upcomingLine}</TransferPill></div></Tooltip>
       );
     }
     return (
-      <div className="min-w-0 flex items-center gap-2" data-today-key="transfer" title={d.sentence}>
+      <Tooltip label={d.sentence} className="contents"><div className="min-w-0 flex items-center gap-2" data-today-key="transfer">
         <TransferPill state={d.state}>{d.pill}</TransferPill>
         {!pill && <TransferFitText candidates={d.afterPills} className="text-[12px] text-[#8A8A90] flex-1 min-w-0 overflow-hidden" />}
-      </div>
+      </div></Tooltip>
     );
   }
   // Support staff are not rostered for bookings, so "no shift set" is noise for them; a role that cannot read rosters sees "—", not a false "no shift".

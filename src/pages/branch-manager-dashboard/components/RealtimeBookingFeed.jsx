@@ -6,6 +6,7 @@ import { supabase } from '../../../lib/supabase';
 import { fetchBookings } from '../../../services/api';
 import { transformBookings } from '../../../services/bookingTransformers';
 import { useClock, useUse24h } from '../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const RealtimeBookingFeed = ({
   bookings: propBookings,
@@ -177,9 +178,8 @@ const RealtimeBookingFeed = ({
               Updated {formatLastUpdate()}
             </span>
           )}
-          <div
+          <Tooltip label={`Real-time: ${connectionConfig.label}`} className="contents"><div
             className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200"
-            title={`Real-time: ${connectionConfig.label}`}
           >
             <span className="relative flex h-2 w-2">
               {connectionStatus === 'connected' && (
@@ -190,16 +190,15 @@ const RealtimeBookingFeed = ({
             <span className="text-xs font-medium text-gray-500">
               {connectionConfig.label}
             </span>
-          </div>
+          </div></Tooltip>
           {connectionStatus === 'disconnected' && (
-            <Button
+            <Tooltip label="Refresh" className="contents"><Button aria-label="Refresh"
               variant="ghost"
               size="xs"
               onClick={loadBookings}
-              title="Refresh"
             >
               <Icon name="RefreshCw" size={14} />
-            </Button>
+            </Button></Tooltip>
           )}
         </div>
       </div>

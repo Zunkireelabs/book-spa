@@ -2,6 +2,7 @@ import React from 'react';
 import Icon from '../AppIcon';
 import { formatClockTime, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // ZNLY-402 piece 4 / ZNLY-435: the constant "This booking" card of the booking panel: every booking, every org (1 service = a card with 1 row).
 // Pure display: the numbers come from utils/bookingBlock.js, the actions from the panel. Words (U1): "booking" and "services" only.
@@ -120,11 +121,11 @@ const BookingServicesBlock = ({
                 </div>
                 {acts && (acts.start || acts.done || acts.confirm || acts.remove || acts.lock) && (
                   <div className="flex items-center gap-2 px-3 pb-2.5 -mt-1">
-                    {acts.start && <button type="button" disabled={acts.start.disabled || busyId === r.id} title={acts.start.reason || undefined} onClick={acts.start.run} className="h-8 px-3 rounded-spa border border-border text-[12px] font-medium text-text-primary hover:bg-background disabled:opacity-40">Start</button>}
+                    {acts.start && <Tooltip label={acts.start.reason || undefined} className="contents"><button type="button" disabled={acts.start.disabled || busyId === r.id} onClick={acts.start.run} className="h-8 px-3 rounded-spa border border-border text-[12px] font-medium text-text-primary hover:bg-background disabled:opacity-40">Start</button></Tooltip>}
                     {acts.confirm && <button type="button" disabled={acts.confirm.disabled || busyId === r.id} onClick={acts.confirm.run} className="h-8 px-3 rounded-spa border border-border text-[12px] font-medium text-text-primary hover:bg-background disabled:opacity-40">Confirm</button>}
-                    {acts.done && <button type="button" disabled={acts.done.disabled || busyId === r.id} title={acts.done.reason || undefined} onClick={acts.done.run} className="h-8 px-3 rounded-spa border border-border text-[12px] font-medium text-text-primary hover:bg-background disabled:opacity-40">Done</button>}
+                    {acts.done && <Tooltip label={acts.done.reason || undefined} className="contents"><button type="button" disabled={acts.done.disabled || busyId === r.id} onClick={acts.done.run} className="h-8 px-3 rounded-spa border border-border text-[12px] font-medium text-text-primary hover:bg-background disabled:opacity-40">Done</button></Tooltip>}
                     {acts.lock && <span className="inline-flex items-center gap-1 text-[12px] text-text-secondary" data-row-locked><Icon name="Lock" size={12} />{acts.lock}</span>}
-                    {acts.remove && <button type="button" disabled={acts.remove.disabled} title={acts.remove.reason || undefined} onClick={acts.remove.run} className="h-8 px-3 rounded-spa text-[12px] text-error hover:bg-error/5 disabled:opacity-40">Remove</button>}
+                    {acts.remove && <Tooltip label={acts.remove.reason || undefined} className="contents"><button type="button" disabled={acts.remove.disabled} onClick={acts.remove.run} className="h-8 px-3 rounded-spa text-[12px] text-error hover:bg-error/5 disabled:opacity-40">Remove</button></Tooltip>}
                   </div>
                 )}
                 {len && (
@@ -178,8 +179,8 @@ const BookingServicesBlock = ({
           {block.waiting > 0 && <p className="text-[12px] text-warning" data-block-waiting>{waitingNote(block.waiting)}</p>}
           {collect && (
             <div className="pt-2">
-              <button type="button" disabled={collect.disabled} title={collect.reason || undefined} onClick={collect.run}
-                className="w-full h-11 rounded-spa bg-primary text-white text-[14px] font-medium disabled:opacity-40 hover:opacity-90 spa-transition-fast">Collect payment</button>
+              <Tooltip label={collect.reason || undefined} className="contents"><button type="button" disabled={collect.disabled} onClick={collect.run}
+                className="w-full h-11 rounded-spa bg-primary text-white text-[14px] font-medium disabled:opacity-40 hover:opacity-90 spa-transition-fast">Collect payment</button></Tooltip>
               {collect.disabled && collect.reason && <p className="mt-1.5 text-[12px] text-text-secondary">{collect.reason}</p>}
             </div>
           )}

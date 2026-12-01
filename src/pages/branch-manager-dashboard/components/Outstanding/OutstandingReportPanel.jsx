@@ -13,6 +13,7 @@ import { daysBetween, nepalNow } from '../../../../utils/customerDirectory';
 import SettledDueHistoryPanel from './SettledDueHistoryPanel';
 import NeedsClosingSection from './NeedsClosingSection';
 import { useAuth } from '../../../../contexts/AuthContext';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -517,7 +518,7 @@ const OutstandingReportPanel = ({ branchId }) => {
                       {formatNPR(r.amountDue)}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {canAct && r.isLocked && <span className="mr-2 font-body text-xs text-text-tertiary" title="The day was closed; the payment is recorded today and the closed report does not change">Closed day</span>}
+                      {canAct && r.isLocked && <Tooltip label="The day was closed; the payment is recorded today and the closed report does not change" className="contents"><span className="mr-2 font-body text-xs text-text-tertiary">Closed day</span></Tooltip>}
                       {canAct && <button
                         onClick={() => openPay(r)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-spa bg-success text-white text-xs font-body-medium hover:bg-success/90 spa-transition-fast"

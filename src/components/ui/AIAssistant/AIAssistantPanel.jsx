@@ -5,6 +5,7 @@ import { useAIAssistant } from 'contexts/AIAssistantContext';
 import ChatMessage from './ChatMessage';
 import ChatInput from './ChatInput';
 import TypingIndicator from './TypingIndicator';
+import Tooltip from 'components/ui/Tooltip';
 
 // Mock responses for Zennly domain
 const getMockResponse = (message) => {
@@ -124,17 +125,16 @@ const AIAssistantPanel = () => {
             </div>
           </div>
           <div className="flex items-center gap-1">
-            <button
+            <Tooltip label={isExpanded ? 'Collapse' : 'Expand'} className="contents"><button aria-label={isExpanded ? 'Collapse' : 'Expand'}
               onClick={() => setIsExpanded(!isExpanded)}
               className="p-2 hover:bg-white/50 rounded-lg transition-colors"
-              title={isExpanded ? 'Collapse' : 'Expand'}
             >
               <Icon
                 name={isExpanded ? 'Minimize2' : 'Maximize2'}
                 size={16}
                 className="text-gray-500"
               />
-            </button>
+            </button></Tooltip>
             <button
               onClick={closeAssistant}
               className="p-2 hover:bg-white/50 rounded-lg transition-colors"

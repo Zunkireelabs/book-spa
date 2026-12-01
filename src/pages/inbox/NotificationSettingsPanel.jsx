@@ -8,6 +8,7 @@ import { playSound, SOUND_CHOICES, normalizeSound } from '../../lib/notification
 import { useIndustry } from '../../hooks/useIndustry';
 import { bookingWords } from '../../components/ui/NotificationBell';
 import { wordBranch, wordBranches, wordBranchesCap } from '../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 export const CATEGORY_META = {
   bookings: { label: 'Bookings', icon: 'CalendarDays', desc: (w) => `New online ${w.many}, guest cancels or reschedules` },
@@ -162,11 +163,11 @@ const NotificationSettingsContent = () => {
               <CustomSelect size={phone ? 'lg' : 'sm'} value={normalizeSound(settings.sound_choice)} options={SOUND_CHOICES}
                 disabled={!settings.sound_enabled} onChange={(v) => setSetting({ sound_choice: v })} />
             </div>
-            <button type="button" aria-label="Preview sound" title="Preview sound"
+            <Tooltip label="Preview sound" className="contents"><button type="button" aria-label="Preview sound"
               onClick={() => playSound(settings.sound_choice, 'bookings')}
               className="h-11 w-11 md:h-9 md:w-9 flex-shrink-0 flex items-center justify-center border border-border rounded-spa-lg hover:bg-black/[0.03]">
               <Icon name="Play" size={14} />
-            </button>
+            </button></Tooltip>
           </div>
         </Row>
         <Row icon="Moon" title="Quiet outside opening hours" desc={`No pop-ups or sound when your ${wordBranch()} is closed`}
