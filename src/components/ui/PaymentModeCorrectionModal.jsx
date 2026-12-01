@@ -1,9 +1,10 @@
 import { friendlyError } from '../../utils/friendlyError';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import PaymentMethodSelector from './PaymentMethodSelector';
 import { correctPaymentMode, correctPaymentAmount } from '../../services/api';
 import { humanizePaymentMethod } from '../../services/paymentMethods';
+import ModalShell from './ModalShell';
 
 const REASON_MIN = 10;
 
@@ -20,12 +21,6 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    const handleKey = (e) => { if (e.key === 'Escape' && !submitting) onClose(); };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose, submitting]);
 
   const reasonOk = reason.trim().length >= REASON_MIN;
   const modeChanged = newMode && newMode !== payment?.paymentMode;
@@ -81,15 +76,8 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
   };
 
   return (
-    <>
-      <div className="fixed inset-0 bg-black/40 z-modal" onClick={submitting ? undefined : onClose} aria-hidden="true" />
-      <div
-        className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="payment-mode-correction-title"
-      >
-        <form onSubmit={handleSubmit} className="bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-sm">
+    <ModalShell onClose={onClose} aria-labelledby="payment-mode-correction-title" className="max-w-sm max-h-[90vh] overflow-y-auto" closeOnEscape={!submitting} onClick={(e) => { if (e.target === e.currentTarget) (submitting ? () => {} : onClose)(); }}>
+      <form onSubmit={handleSubmit}>
           <div className="border-b border-border px-5 py-3 flex items-center justify-between">
             <h2 id="payment-mode-correction-title" className="font-heading font-heading-semibold text-base text-text-primary">
               Correct payment
@@ -186,9 +174,8 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
               <span>Apply correction</span>
             </button>
           </div>
-        </form>
-      </div>
-    </>
+      </form>
+    </ModalShell>
   );
 };
 

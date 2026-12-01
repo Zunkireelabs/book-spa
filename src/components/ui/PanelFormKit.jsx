@@ -8,6 +8,7 @@ import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
 import { useClock } from '../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
+import ModalShell from './ModalShell';
 
 // Shared building blocks for the calendar's block / transfer forms so they look and behave like quick-create:
 // 13px labels, 40px controls, a "Mon 12 Oct" date button with the mini-month popover, a 12-hour time picker snapped to
@@ -466,13 +467,7 @@ export const PanelShell = ({
     );
   }
   return (
-    <div className="fixed inset-0 z-modal-overlay bg-black/50 flex items-center justify-center p-4" onClick={requestClose}>
-      <div
-        className="bg-surface rounded-spa-lg shadow-spa-modal border border-border w-full max-w-md max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
+    <ModalShell closeOnEscape={false} onClose={requestClose} className="max-w-md max-h-[90vh] flex flex-col" onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
         <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-border flex-shrink-0">
           <h3 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
           <button type="button" onClick={requestClose} aria-label="Close" className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
@@ -481,8 +476,7 @@ export const PanelShell = ({
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
         {footerNode && <div className="border-t border-border p-4 flex-shrink-0">{footerNode}</div>}
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

@@ -123,7 +123,7 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
   // the overlay beneath the sticky app header, so the scrim would not cover the whole viewport.
   return createPortal(
     <>
-      <div className={`fixed inset-0 z-modal bg-black/10`} onClick={onClose} aria-hidden="true" />
+      <div className={`fixed inset-0 z-modal modal-backdrop-frost md:bg-black/10 md:[backdrop-filter:none] md:[-webkit-backdrop-filter:none]`} onClick={onClose} aria-hidden="true" />
       <div className={`fixed top-0 right-0 h-full w-full sm:w-[400px] max-w-full z-modal border-l border-border shadow-spa-elevated`}>
         {inner}
       </div>
