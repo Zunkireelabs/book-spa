@@ -107,7 +107,7 @@ export function exportRows(data, tab, rangeLabel) {
 }
 
 export const DEFINITIONS = [
-  { term: 'Sales (earned)', text: 'Completed bookings dated in the period at their final price, minus refunds on them, plus payments kept on no-shows; plus product sales. Advance payments for upcoming bookings are not sales yet.' },
+  { term: 'Sales (earned)', text: 'Completed bookings dated in the period at their final price, minus refunds on them, plus the money kept on no-shows and on cancelled bookings (late-cancel fees, not refunded); plus product sales. Advance payments for upcoming bookings are not sales yet.' },
   { term: 'Cash in', text: 'money actually received in the period (real methods: cash, card, QR) for services, products and prepaid, minus refunds. The bridge explains the gap to Sales line by line.' },
   { term: 'Bookings', text: 'booking date in the period, not Cancelled.' },
   { term: 'Average ticket', text: 'services delivered ÷ Completed bookings (products not included).' },
