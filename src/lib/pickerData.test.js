@@ -123,6 +123,15 @@ describe('pickerData store', () => {
     expect(peekPicker('services', 'u1', 'b1').data).toEqual([{ id: 'v2' }]);
   });
 
+  it('a loader that POSTs an unlisted rpc during its own read: 1 loader call, entry left stale, the next mount re-reads once (no loop)', async () => {
+    api.fetchServices.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 50)); emitWrite('http://x/rest/v1/rpc/unlisted_read', 'POST'); return { data: [{ id: 's1' }], error: null }; });
+    preloadPicker('services', 'u1', 'b1'); await vi.advanceTimersByTimeAsync(2000);
+    expect(api.fetchServices).toHaveBeenCalledTimes(1);
+    expect(peekPicker('services', 'u1', 'b1').data).toEqual([{ id: 's1' }]);
+    preloadPicker('services', 'u1', 'b1'); await vi.advanceTimersByTimeAsync(2000); // a picker mounts: stale -> one more read
+    expect(api.fetchServices).toHaveBeenCalledTimes(2);
+  });
+
   it('writes that cannot change a list (bookings aside for recent) leave it alone', async () => {
     preloadPickers('u1', 'b1'); await settle();
     emitWrite('http://x/rest/v1/payments', 'POST'); emitWrite('http://x/auth/v1/token', 'POST'); await settle();

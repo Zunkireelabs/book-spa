@@ -36,7 +36,7 @@ const keyOf = (kind, scope) => `${kind}|${scope}`;
 function entryFor(kind, scope, branchId) {
   const k = keyOf(kind, scope);
   let e = entries.get(k);
-  if (!e) { e = { key: k, kind, branchId: scopedBranch(kind, branchId), snap: EMPTY, at: 0, gen: 0, epoch: 0, stale: false, promise: null, subs: new Set() }; entries.set(k, e); }
+  if (!e) { e = { key: k, kind, branchId: scopedBranch(kind, branchId), snap: EMPTY, at: 0, gen: 0, epoch: 0, seq: 0, stale: false, promise: null, subs: new Set() }; entries.set(k, e); }
   return e;
 }
 const publish = (e, data, complete) => { e.snap = { data, complete }; e.subs.forEach((cb) => cb()); };
@@ -48,15 +48,15 @@ function refresh(e, { force = false } = {}) {
   if (e.promise && !force) return e.promise;
   const gen = e.gen;
   const epoch = e.epoch;
+  const seq = ++e.seq;
   const run = Promise.resolve()
     .then(() => LOADERS[e.kind](e.branchId, (partial) => { if (e.epoch === epoch && !e.snap.complete) publish(e, partial, false); }))
     .then((data) => {
       if (e.promise === run) e.promise = null;
-      if (e.epoch !== epoch) return data; // cleared meanwhile (sign-out / user change): never publish a previous user's read
+      if (e.epoch !== epoch || e.seq !== seq) return data; // cleared meanwhile (sign-out / user change) or superseded by a newer read: never publish it
       e.at = Date.now();
-      e.stale = gen !== e.gen; // a write landed while this read ran: it may predate it, so read again
+      e.stale = gen !== e.gen; // a write landed while this read ran: it may predate it, so it stays stale (an exact table write refreshes via flush; an rpc waits for the next read). Never re-read from here: a loader's own rpc would loop.
       publish(e, data, true);
-      if (e.stale) refresh(e, { force: true }).catch(() => {});
       return data;
     }, (err) => { if (e.promise === run) e.promise = null; throw err; });
   e.promise = run;
@@ -104,7 +104,7 @@ const pending = new Set();
 function flush() {
   timer = null;
   const todo = [...pending]; pending.clear();
-  todo.forEach((e) => { if (entries.get(e.key) === e && (e.subs.size || e.snap.complete)) refresh(e, { force: true }).catch(() => {}); });
+  todo.forEach((e) => { if (entries.get(e.key) === e && (e.subs.size || e.snap.complete || e.promise)) refresh(e, { force: true }).catch(() => {}); });
 }
 export function invalidateForWrite(url) {
   const w = kindsForWrite(url);
