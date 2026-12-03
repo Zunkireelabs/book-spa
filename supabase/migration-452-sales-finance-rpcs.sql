@@ -5,6 +5,7 @@
 --   1. Money kept on a Cancelled, not-refunded booking dated in the period (payments less refunds) is now part of Sales ("late-cancel fees"),
 --      like the money kept on No Show. It used to sit in the bridge line "other".
 --   2. Vouchers' cash counts on vouchers.issued_date (not voucher_payments.created_at) = the Close card (get_day_money / _dashboard_money_in).
+-- 3. One cash rule for the Close card and Business health (money in on the day it came in, out on the day it was paid back): product refunds, products without payment rows, voucher-paid membership deposits.
 -- Everything else in _rbh_period is migration 444's. No table / policy change; indexes only.
 -- Idempotent. Applied: stage - / prod -.
 
@@ -192,9 +193,9 @@ AS $f$
       FROM public.payments p JOIN public.bookings pb ON pb.id = p.booking_id, w
      WHERE pb.branch_id = ANY (p_ids) AND p.created_at >= w.d0 AND p.created_at < w.d1
     UNION ALL
-    SELECT sp.id::text, 'payment', sp.created_at, sp.payment_mode, sp.amount, ps.branch_id, upper(left(ps.id::text, 8)), ps.id, 'product', c.full_name, ps.sold_by, ps.notes, false, 'product'
-      FROM public.product_sale_payments sp JOIN public.product_sales ps ON ps.id = sp.sale_id LEFT JOIN public.customers c ON c.id = ps.customer_id, w
-     WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at IS NULL AND ps.created_at >= w.d0 AND ps.created_at < w.d1
+    SELECT COALESCE(sp.id, ps.id)::text, 'payment', COALESCE(sp.created_at, ps.created_at), COALESCE(sp.payment_mode, ps.payment_mode), COALESCE(sp.amount, ps.total_amount), ps.branch_id, upper(left(ps.id::text, 8)), ps.id, 'product', c.full_name, ps.sold_by, ps.notes, false, 'product'
+      FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id LEFT JOIN public.customers c ON c.id = ps.customer_id, w
+     WHERE ps.branch_id = ANY (p_ids) AND ps.created_at >= w.d0 AND ps.created_at < w.d1
     UNION ALL
     SELECT vp.id::text, 'payment', vp.created_at, vp.payment_mode, vp.amount, v.branch_id, v.voucher_code, v.id, 'voucher', COALESCE(v.buyer_name, v.guest_name), vp.recorded_by, vp.notes, false, 'voucher'
       FROM public.voucher_payments vp JOIN public.vouchers v ON v.id = vp.voucher_id
@@ -202,7 +203,7 @@ AS $f$
     UNION ALL
     SELECT mt.id::text, 'payment', mt.created_at, COALESCE(mt.payment_mode, 'Cash'), mt.amount, mt.branch_id, m.membership_number, m.id, 'membership', c.full_name, mt.performed_by, mt.notes, false, 'membership'
       FROM public.membership_transactions mt JOIN public.memberships m ON m.id = mt.membership_id LEFT JOIN public.customers c ON c.id = m.customer_id, w
-     WHERE mt.kind = 'deposit' AND mt.branch_id = ANY (p_ids) AND mt.created_at >= w.d0 AND mt.created_at < w.d1
+     WHERE mt.kind = 'deposit' AND mt.voucher_payment_id IS NULL AND mt.branch_id = ANY (p_ids) AND mt.created_at >= w.d0 AND mt.created_at < w.d1
     UNION ALL
     SELECT pt.payment_id::text, 'payment', pt.created_at, pt.payment_mode, pt.amount, pt.branch_id, pk.package_code, pk.id, 'package', COALESCE(c.full_name, pk.guest_name), pk.issued_by, NULL, false, 'package'
       FROM public.package_tenders pt JOIN public.packages pk ON pk.id = pt.package_id LEFT JOIN public.customers c ON c.id = pk.customer_id
@@ -212,11 +213,10 @@ AS $f$
       FROM public.payment_refunds rf JOIN public.bookings rb ON rb.id = rf.booking_id, w
      WHERE rb.branch_id = ANY (p_ids) AND rf.created_at >= w.d0 AND rf.created_at < w.d1
     UNION ALL
-    SELECT sp.id::text, 'refund', ps.refunded_at, NULL, -sp.amount, ps.branch_id, upper(left(ps.id::text, 8)), ps.id, 'product', c.full_name, ps.refunded_by, ps.refund_reason, false, 'refund'
-      FROM public.product_sale_payments sp JOIN public.product_sales ps ON ps.id = sp.sale_id LEFT JOIN public.customers c ON c.id = ps.customer_id, w
+    SELECT COALESCE(sp.id, ps.id)::text, 'refund', ps.refunded_at, NULL, -COALESCE(sp.amount, ps.total_amount), ps.branch_id, upper(left(ps.id::text, 8)), ps.id, 'product', c.full_name, ps.refunded_by, ps.refund_reason, false, 'refund'
+      FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id LEFT JOIN public.customers c ON c.id = ps.customer_id, w
      WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at >= w.d0 AND ps.refunded_at < w.d1
-       AND (ps.created_at AT TIME ZONE 'Asia/Kathmandu')::date < (ps.refunded_at AT TIME ZONE 'Asia/Kathmandu')::date
-       AND public._dashboard_canon_mode(sp.payment_mode) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage')
+       AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage')
     UNION ALL
     SELECT t.id::text, 'tip', t.created_at, NULL, t.amount, tb.branch_id, tb.booking_number, tb.id, 'booking', tb.customer_name, t.recorded_by, t.notes, false, 'tip'
       FROM public.booking_tips t JOIN public.bookings tb ON tb.id = t.booking_id, w
@@ -291,8 +291,8 @@ BEGIN
     UNION ALL SELECT 2, 'addon', count(*)::int, (count(*) FILTER (WHERE ref_thru > 0))::int, COALESCE(sum(final), 0), COALESCE(sum(ref_thru), 0) FROM sbk WHERE kind = 'c' AND addon
     UNION ALL SELECT 3, 'product', COALESCE(sum(ps.quantity), 0)::int, 0, COALESCE(sum(ps.total_amount), 0), 0 FROM public.product_sales ps
        WHERE ps.branch_id = ANY (v_ids) AND ps.refunded_at IS NULL AND ps.created_at >= d0 AND ps.created_at < d1
-    UNION ALL SELECT 4, 'noshow', count(*)::int, 0, COALESCE(sum(pay), 0), 0 FROM sbk WHERE kind = 'n' AND pay <> 0
-    UNION ALL SELECT 5, 'latecancel', count(*)::int, (count(*) FILTER (WHERE ref_thru > 0))::int, COALESCE(sum(pay), 0), COALESCE(sum(ref_thru), 0) FROM sbk WHERE kind = 'x'
+    UNION ALL SELECT 4, 'noshow', count(*)::int, 0, COALESCE(sum(pay), 0), 0 FROM sbk WHERE kind = 'n' AND pay > 0
+    UNION ALL SELECT 5, 'latecancel', count(*)::int, (count(*) FILTER (WHERE ref_thru > 0))::int, COALESCE(sum(pay), 0), COALESCE(sum(ref_thru), 0) FROM sbk WHERE kind = 'x' AND pay - ref_thru > 0
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object('key', key, 'qty', qty, 'refund_qty', rq, 'gross', gross, 'refund', ref, 'amount', gross - ref) ORDER BY ord), '[]'::jsonb),
          COALESCE(sum(gross - ref), 0)
@@ -345,8 +345,14 @@ BEGIN
            'earlier', COALESCE(sum(inp) FILTER (WHERE kind = 'o' AND st IN ('Completed', 'No Show') AND bdate < p_day), 0),
            'advance', COALESCE(sum(inp) FILTER (WHERE kind = 'o' AND st <> 'Cancelled' AND NOT (st IN ('Completed', 'No Show') AND bdate < p_day)), 0),
            'other', COALESCE(sum(inp - ref_in) FILTER (WHERE kind = 'o' AND st = 'Cancelled'), 0),
-           'refunds', COALESCE(sum(ref_in) FILTER (WHERE st <> 'Cancelled' OR kind = 'x'), 0),
+           'refunds', COALESCE(sum(ref_in) FILTER (WHERE st <> 'Cancelled' OR kind = 'x'), 0)
+             + COALESCE((SELECT sum(COALESCE(sp.amount, ps.total_amount)) FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id
+                          WHERE ps.branch_id = ANY (v_ids) AND ps.refunded_at >= d0 AND ps.refunded_at < d1
+                            AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage')), 0),
            'refunded_delivered', COALESCE(sum(ref_thru) FILTER (WHERE kind IN ('c', 'x')), 0),
+           'refunded_products', COALESCE((SELECT sum(COALESCE(sp.amount, ps.total_amount)) FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id
+                          WHERE ps.branch_id = ANY (v_ids) AND ps.refunded_at IS NOT NULL AND ps.created_at >= d0 AND ps.created_at < d1
+                            AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage')), 0),
            'use', COALESCE(sum(pm + pk + pv + po) FILTER (WHERE kind IN ('c', 'n', 'x')), 0)
              + COALESCE((SELECT sum(sp.amount) FROM public.product_sale_payments sp JOIN public.product_sales ps ON ps.id = sp.sale_id
                           WHERE ps.branch_id = ANY (v_ids) AND ps.refunded_at IS NULL AND ps.created_at >= d0 AND ps.created_at < d1
@@ -410,7 +416,54 @@ END;
 $f$;
 
 
--- Business health: late-cancel fees in Sales, vouchers by issue date (migration 444's function with those two edits)
+-- ZNLY-476: ONE cash rule for the Close card and Business health: money counts IN on the day it came in and OUT on the day it was paid back, whatever happens later.
+--  - a product sale's money counts on its sale day even if the sale is refunded later (it used to vanish, and the refund was then taken off again on the refund day)
+--  - every product refund is a refund on its refund day (same-day ones net to 0)
+--  - a product sale with no product_sale_payments row (older data) counts with product_sales.payment_mode / total_amount
+--  - a membership deposit paid by voucher (voucher_payment_id) was counted when the voucher was sold: not new money
+CREATE OR REPLACE FUNCTION public._dashboard_money_in(p_branches uuid[], p_day date)
+ RETURNS TABLE(payment_mode text, amount numeric, src text, branch_id uuid, at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  WITH w AS (SELECT p_day::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d0, (p_day + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d1),
+  skip AS (SELECT unnest(ARRAY['Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage']) AS m)
+  SELECT public._dashboard_canon_mode(x.payment_mode) AS payment_mode, x.amount, x.src, x.branch_id, x.at FROM (
+    SELECT p.payment_mode, p.amount, 'booking'::text AS src, pb.branch_id, p.created_at AS at FROM public.payments p JOIN public.bookings pb ON pb.id = p.booking_id, w
+     WHERE pb.branch_id = ANY (p_branches) AND p.created_at >= w.d0 AND p.created_at < w.d1
+    UNION ALL
+    SELECT COALESCE(sp.payment_mode, ps.payment_mode), COALESCE(sp.amount, ps.total_amount), 'product', ps.branch_id, COALESCE(sp.created_at, ps.created_at)
+      FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id, w
+     WHERE ps.branch_id = ANY (p_branches) AND ps.created_at >= w.d0 AND ps.created_at < w.d1
+    UNION ALL
+    SELECT vp.payment_mode, vp.amount, 'voucher', v.branch_id, vp.created_at FROM public.voucher_payments vp JOIN public.vouchers v ON v.id = vp.voucher_id
+     WHERE v.branch_id = ANY (p_branches) AND v.issued_date = p_day
+    UNION ALL
+    SELECT COALESCE(mt.payment_mode, 'Cash'), mt.amount, 'membership', mt.branch_id, mt.created_at FROM public.membership_transactions mt, w
+     WHERE mt.kind = 'deposit' AND mt.voucher_payment_id IS NULL AND mt.branch_id = ANY (p_branches) AND mt.created_at >= w.d0 AND mt.created_at < w.d1
+    UNION ALL
+    SELECT pt.payment_mode, pt.amount, 'package', pt.branch_id, pt.created_at FROM public.package_tenders pt
+     WHERE pt.branch_id = ANY (p_branches) AND pt.issued_date = p_day
+  ) x WHERE public._dashboard_canon_mode(x.payment_mode) NOT IN (SELECT m FROM skip) AND x.amount <> 0;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._dashboard_refund_rows(p_branches uuid[], p_day date)
+ RETURNS TABLE(amount numeric, branch_id uuid, at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  WITH w AS (SELECT p_day::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d0, (p_day + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d1)
+  SELECT rf.amount, rb.branch_id, rf.created_at FROM public.payment_refunds rf JOIN public.bookings rb ON rb.id = rf.booking_id, w
+   WHERE rb.branch_id = ANY (p_branches) AND rf.created_at >= w.d0 AND rf.created_at < w.d1
+  UNION ALL
+  SELECT COALESCE(sp.amount, ps.total_amount), ps.branch_id, ps.refunded_at FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id, w
+   WHERE ps.branch_id = ANY (p_branches) AND ps.refunded_at >= w.d0 AND ps.refunded_at < w.d1
+     AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage');
+$function$;
+
+-- Business health: late-cancel fees in Sales, vouchers by issue date, product refunds on the refund day (migration 444's function with those edits)
 CREATE OR REPLACE FUNCTION public._rbh_period(p_org uuid, p_ids uuid[], p_from date, p_to date)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -421,7 +474,7 @@ DECLARE
   d0 timestamptz := p_from::timestamp AT TIME ZONE 'Asia/Kathmandu';
   d1 timestamptz := (p_to + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu';
   v_prepaid text[] := ARRAY['Membership', 'SessionPackage', 'VoucherWallet', 'ReferralWallet', 'ReferralVoucher'];
-  v_refunds numeric; v_prod numeric; v_delivered numeric; v_sales numeric;
+  v_refunds numeric; v_prod_refunds numeric; v_prod_rin numeric; v_prod numeric; v_delivered numeric; v_sales numeric;
   v_use_mem numeric; v_use_pkg numeric; v_use_vch numeric; v_use_oth numeric; v_use numeric; v_prod_wallet numeric;
   v_sold_mem numeric; v_sold_vch numeric; v_sold_pkg numeric; v_sold numeric;
   v_cash numeric; v_card numeric; v_qr numeric; v_other numeric; v_cash_in numeric;
@@ -435,6 +488,18 @@ BEGIN
   SELECT COALESCE(sum(ps.total_amount), 0) INTO v_prod
     FROM public.product_sales ps
    WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at IS NULL AND ps.created_at >= d0 AND ps.created_at < d1;
+
+  -- Product refunds paid back in the period (cash rule: out on the day it was paid back), same rows as _dashboard_refund_rows
+  SELECT COALESCE(sum(COALESCE(sp.amount, ps.total_amount)), 0) INTO v_prod_refunds
+    FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id
+   WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at >= d0 AND ps.refunded_at < d1
+     AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage');
+
+  -- Money taken in the period for products sold in it and refunded since: cash in, but never Sales (bridge line "products sold and refunded")
+  SELECT COALESCE(sum(COALESCE(sp.amount, ps.total_amount)), 0) INTO v_prod_rin
+    FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id
+   WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at IS NOT NULL AND ps.created_at >= d0 AND ps.created_at < d1
+     AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage');
 
   -- Services delivered: Completed bookings dated in the period at their final price less refunds on them, plus the payments kept on No Show
   -- bookings dated in the period. The same per-booking rows feed the bridge lines below, so Sales and the bridge cannot drift apart.
@@ -483,6 +548,7 @@ BEGIN
     INTO v_delivered, v_notpaid, v_overpaid, v_before, v_earlier, v_advance, v_other_net, v_refunds_line, v_use_mem, v_use_pkg, v_use_vch, v_use_oth, v_refunded_delivered
     FROM k;
   v_sales := v_delivered + v_prod;
+  v_refunds_line := v_refunds_line + v_prod_refunds;
 
   -- Paid from prepaid: the prepaid-mode payments above (on the period's delivered bookings) + wallet-mode product payments in the period.
   SELECT v_use_mem + COALESCE(sum(amount) FILTER (WHERE mode = 'Membership'), 0), v_use_pkg + COALESCE(sum(amount) FILTER (WHERE mode = 'SessionPackage'), 0),
@@ -503,7 +569,7 @@ BEGIN
     UNION ALL
     SELECT 'prod', public._dashboard_canon_mode(COALESCE(pp.payment_mode, ps.payment_mode)), COALESCE(pp.amount, ps.total_amount)
       FROM public.product_sales ps LEFT JOIN public.product_sale_payments pp ON pp.sale_id = ps.id
-     WHERE ps.branch_id = ANY (p_ids) AND ps.refunded_at IS NULL AND ps.created_at >= d0 AND ps.created_at < d1
+     WHERE ps.branch_id = ANY (p_ids) AND ps.created_at >= d0 AND ps.created_at < d1
     UNION ALL
     SELECT 'mem', COALESCE(mt.payment_mode, 'Cash'), mt.amount
       FROM public.membership_transactions mt
@@ -535,7 +601,7 @@ BEGIN
     INTO v_sold_mem, v_sold_vch, v_sold_pkg, v_cash, v_card, v_qr, v_other
     FROM kind;
   v_sold := v_sold_mem + v_sold_vch + v_sold_pkg;
-  v_cash_in := v_cash + v_card + v_qr + v_other - v_refunds;
+  v_cash_in := v_cash + v_card + v_qr + v_other - v_refunds - v_prod_refunds;
 
   SELECT count(*), count(*) FILTER (WHERE b.status <> 'Cancelled'), count(*) FILTER (WHERE b.status = 'Completed'),
          count(*) FILTER (WHERE b.status IN ('Pending', 'Confirmed', 'In-Progress')),
@@ -590,7 +656,7 @@ BEGIN
     'prepaid_sold_by', jsonb_build_object('membership', v_sold_mem, 'voucher', v_sold_vch, 'package', v_sold_pkg),
     'cash_in', v_cash_in,
     'bridge', jsonb_build_object('not_paid', v_notpaid, 'overpaid', v_overpaid, 'paid_before', v_before, 'earlier', v_earlier, 'advance', v_advance,
-                                 'other', v_other_net, 'refunds', v_refunds_line, 'refunded_delivered', v_refunded_delivered),
+                                 'other', v_other_net, 'refunds', v_refunds_line, 'refunded_delivered', v_refunded_delivered, 'refunded_products', v_prod_rin),
     'by_method', jsonb_build_object('cash', v_cash, 'card', v_card, 'qr', v_qr, 'other', v_other),
     'top_service', CASE WHEN v_top_name IS NOT NULL THEN jsonb_build_object('name', v_top_name, 'share', v_top_share) END,
     'bookings', v_active, 'made', v_made, 'completed', v_completed, 'open', v_open, 'cancelled', v_cancelled, 'no_show', v_noshow,

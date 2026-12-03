@@ -60,6 +60,7 @@ export function buildBridge(c) {
     used.length ? { sub: used.join(' · ') } : null,
     { label: '+ Prepaid sold', value: signed('+', c.prepaid_sold) },
     soldBits.length ? { sub: soldBits.join(' · ') } : null,
+    has(b.refunded_products) ? { label: '+ Products sold and refunded since', value: signed('+', b.refunded_products) } : null,
     refundNet >= 0 ? { label: '− Refunds', value: refundNet === 0 ? '0' : signed('−', refundNet) } : { label: '+ Paid above the booking price', value: signed('+', -refundNet) },
     has(b.other) ? { label: 'Paid on cancelled bookings (refund or keep?)', value: signed('+', b.other) } : null,
     { label: 'Cash in', value: num(c.cash_in), total: true },
