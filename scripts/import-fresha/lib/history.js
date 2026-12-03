@@ -2,6 +2,7 @@
 // Triggers are disabled with ALTER TABLE ... DISABLE TRIGGER inside the transaction (rolls back on error; the table lock
 // blocks other writers until commit), every one re-enabled before COMMIT, and tgenabled='O' is asserted.
 import { uuid5, normName } from './parse.js';
+import { addMin, kindsOf, skipReason, fieldPatch } from './apply.js';
 
 // why each is disabled: see the report. HISTORY = past rows; ALWAYS = every row.
 export const ALWAYS = [
@@ -19,14 +20,15 @@ export const HISTORY = [
 // Triggers known on bookings/payments/booking_tips/booking_therapists (local schema with mig 424/425, plus payments.trg_audit_payments which only prod has:
 // it writes an audit row per payment, harmless). Anything else is flagged. A disable-list trigger that is ABSENT on the target is skipped and reported.
 export const KNOWN_TRIGGERS = new Set(`booking_therapists.trg_booking_therapist_room_capacity_check booking_therapists.trg_booking_therapists_guards_check booking_therapists.trg_booking_therapists_overlap bookings.bookings_normalize_phone bookings.trg_00_bookings_stamp_allows_overlap bookings.trg_advance_booking_window_check bookings.trg_audit_booking_changes bookings.trg_audit_bookings bookings.trg_booking_number bookings.trg_booking_snapshots bookings.trg_bookings_clear_acknowledgement bookings.trg_bookings_no_future_status bookings.trg_bookings_no_inactive_branch bookings.trg_bookings_require_phone bookings.trg_bookings_tier_reprice bookings.trg_compute_datetimes bookings.trg_compute_final_amount bookings.trg_enforce_booking_immutability bookings.trg_enforce_therapist_required bookings.trg_handle_booking_cancellation_refund bookings.trg_notify_big_discount_fyi bookings.trg_notify_new_online_booking bookings.trg_online_capacity_check bookings.trg_online_closed_date_check bookings.trg_room_capacity_check bookings.trg_sync_booking_therapists bookings.trg_therapist_guards_check bookings.trg_updated_at bookings.trg_zz_bookings_therapist_junction_overlap payments.trg_payment_update_booking_status payments.trg_audit_payments`.split(' '));
-const addMin = (time, m) => { const t = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + m; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}:00`; };
 
 async function toggle(c, list, on) {
   for (const [tbl, trg] of list) await c.query(`alter table public.${tbl} ${on ? 'enable' : 'disable'} trigger ${trg}`);
 }
 
-export async function historyImport(c, t, plan) {
-  const r = { inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
+// opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
+export async function historyImport(c, t, plan, opts = {}) {
+  const apply = !!opts.apply;
+  const r = { applied: [], skipped: [], heldInvoices: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
   if (t.flags.phone) throw new Error('organizations.require_customer_phone must be false before phase C');
   if (!t.flags.overlap) throw new Error('organizations.allow_staff_overlap must be true before phase C');
 
@@ -40,7 +42,7 @@ export async function historyImport(c, t, plan) {
     r.missingClients = [...missing].map(([id, name]) => ({ id, name }));
     throw new Error(`${missing.size} client(s) in the appointments are not in Zennly yet (Fresha ids: ${[...missing.keys()].slice(0, 10).join(', ')}${missing.size > 10 ? ', ...' : ''}). Run --phase customers-delta (or --phase delta) first. Nothing written.`);
   }
-  const exist = new Map((await c.query('select id, client_request_id, status::text as status, base_amount, discount_amount, date::text as date, start_time::text as start_time from bookings where client_request_id = any($1)', [plan.lines.map((l) => l.requestId)])).rows.map((x) => [x.client_request_id, x]));
+  const exist = new Map((await c.query('select id, client_request_id, status::text as status, base_amount, discount_amount, date::text as date, start_time::text as start_time, therapist_name_snapshot as th, service_name_snapshot as sv, service_duration_snapshot as dur from bookings where client_request_id = any($1)', [plan.lines.map((l) => l.requestId)])).rows.map((x) => [x.client_request_id, x]));
   const therapistName = new Map((await c.query('select id, name from therapists where org_id=$1', [t.orgId])).rows.map((x) => [x.id, x.name]));
 
   // ---- prod-drift guard: print every non-internal trigger on the touched tables; refuse unknown ones unless acknowledged by name
@@ -84,17 +86,14 @@ export async function historyImport(c, t, plan) {
     return q.rows[0].id;
   };
 
-  const todo = [];
+  const todo = []; const byRef = new Map();
   for (const l of plan.lines) {
     const e = exist.get(l.requestId);
     if (e) {
       r.existing++; idByRef.set(l.refKey, e.id);
-      const kinds = [];
-      if (e.status !== l.status) kinds.push('status');
-      if (Math.round(Number(e.base_amount) * 100) !== l.price) kinds.push('price');
-      if (String(e.date).slice(0, 10) !== l.date) kinds.push('date');
-      if (String(e.start_time).slice(0, 8) !== l.time) kinds.push('time');
-      if (kinds.length) r.changed.push({ ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds, was: { status: e.status, price: Number(e.base_amount), date: String(e.date).slice(0, 10), time: String(e.start_time).slice(0, 5) }, now: { status: l.status, price: l.price / 100, date: l.date, time: l.time.slice(0, 5) } });
+      const kinds = kindsOf(e, l);
+      if (kinds.length) r.changed.push({ ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds, was: { status: e.status, price: Number(e.base_amount), discount: Number(e.discount_amount), date: String(e.date).slice(0, 10), time: String(e.start_time).slice(0, 5), duration: Number(e.dur), staff: e.th, service: e.sv }, now: { status: l.status, price: l.price / 100, discount: l.discount / 100, date: l.date, time: l.time.slice(0, 5), duration: l.duration, staff: l.staff, service: l.service } });
+      if (kinds.length) byRef.set(l.refKey, { e, l, kinds });
     } else todo.push(l);
   }
   // future rows FIRST with the availability guards ON, one savepoint per row: a failing row is listed, not dropped silently
@@ -107,11 +106,46 @@ export async function historyImport(c, t, plan) {
   await toggle(c, HISTORY_P, false);
   for (const l of todo.filter((x) => !x.future)) { idByRef.set(l.refKey, await insert(l)); r.inserted++; }
 
+  // ---- apply changes (opt-in): fields first, status LAST (after the payments), each booking in its own savepoint
+  const toClose = []; const heldRefs = new Set(); const appliedRefs = new Set();
+  if (apply && byRef.size) {
+    const ids = [...byRef.values()].map((v) => v.e.id);
+    const edited = new Set((await c.query(`select distinct record_id::text id from audit_logs where table_name='bookings' and record_id::text = any($1::text[]) and changed_by is not null and changed_by <> $2`, [ids, t.adminId])).rows.map((x) => x.id));
+    const foreign = new Set((await c.query(`select distinct booking_id::text id from payments where booking_id::text = any($1::text[]) and coalesce(notes,'') not like 'Fresha pay %'`, [ids])).rows.map((x) => x.id));
+    const paid = new Set((await c.query(`select distinct booking_id::text id from payments where booking_id::text = any($1::text[])`, [ids])).rows.map((x) => x.id));
+    const invPaid = new Set(plan.invoices.filter((i) => i.attached && i.status !== 'Voided' && i.paid > 0).flatMap((i) => i.lines.map((l) => l.refKey)));
+    for (const [refKey, { e, l, kinds }] of byRef) {
+      const why = skipReason({ e, l, edited: edited.has(e.id), foreignPay: foreign.has(e.id), hasPay: paid.has(e.id), invPaid: invPaid.has(refKey) });
+      const item = { ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds };
+      if (why) { r.skipped.push({ ...item, reason: why }); heldRefs.add(refKey); continue; }
+      const sv = svc.get(normName(l.service)); const th = staffId.get(normName(l.staff));
+      if (!sv || !th) { r.skipped.push({ ...item, reason: `service or staff not in org (${!sv ? l.service : l.staff})` }); heldRefs.add(refKey); continue; }
+      const f = fieldPatch(l, { sv, thId: th, thName: therapistName.get(th), adminId: t.adminId });
+      await c.query('savepoint a');
+      try {
+        await c.query(`update bookings set service_id=$2, therapist_id=$3, date=$4, start_time=$5, end_time=$6, start_datetime=($4::date+$5::time) at time zone 'Asia/Kathmandu', end_datetime=($4::date+$6::time) at time zone 'Asia/Kathmandu',
+          base_amount=$7, discount_amount=$8, final_amount=$9, discount_status=$10::discount_status_enum, discount_approved_by=$11, discount_reason=$12,
+          service_name_snapshot=$13, service_duration_snapshot=$14, service_price_snapshot=$15, therapist_name_snapshot=$16, service_category_snapshot=$17 where id=$1`,
+        [e.id, f.service_id, f.therapist_id, f.date, f.start_time, f.end_time, f.base_amount, f.discount_amount, f.final_amount, f.discount_status, f.discount_approved_by, f.discount_reason,
+          f.service_name_snapshot, f.service_duration_snapshot, f.service_price_snapshot, f.therapist_name_snapshot, f.service_category_snapshot]);
+        await c.query('release savepoint a');
+        r.applied.push(item); appliedRefs.add(refKey); if (kinds.includes('status')) toClose.push({ id: e.id, status: l.status });
+      } catch (err) {
+        await c.query('rollback to savepoint a'); r.skipped.push({ ...item, reason: `the database refused the change: ${err.message.split('\n')[0].slice(0, 120)}` }); heldRefs.add(refKey);
+      }
+    }
+  }
+
   // ---- payments + tips, invoice by invoice (fill lines in order; exact to the paisa)
   for (const inv of plan.invoices) {
     const pays = inv.payments.filter((p) => p.type === 'Sale');
     if (!inv.attached) { r.notImported.push({ inv: inv.no, status: inv.status, gross: inv.gross / 100, paid: inv.paid / 100 }); continue; }
     if (inv.status === 'Voided') continue;
+    if (apply && inv.lines.some((l) => heldRefs.has(l.refKey))) {
+      // only the money NOT already in Zennly counts as held (an earlier run may have attached some of this invoice)
+      const have = Number((await c.query(`select coalesce(sum(x.a),0)::numeric s from (select amount a from payments where notes like 'Fresha pay % inv ' || $1 || ' appt %' union all select amount from booking_tips where notes = 'Fresha tip inv ' || $1) x`, [inv.no])).rows[0].s);
+      r.heldInvoices.push({ inv: inv.no, paid: Math.round((inv.paid / 100 - have) * 100) / 100, alreadyIn: have }); continue;
+    } // money of a booking we did not touch stays out
     const ids = inv.lines.map((l) => idByRef.get(l.refKey));
     const caps = inv.lines.map((l) => l.price - l.discount);
     let tipsLeft = inv.tips; const total = pays.reduce((a, p) => a + p.amount, 0);
@@ -150,17 +184,21 @@ export async function historyImport(c, t, plan) {
     }
   }
 
+  // status last; a refusal here is unexpected (fields already changed), so it aborts the whole run instead of leaving a half-applied booking
+  for (const x of toClose) {
+    try { await c.query('update bookings set status=$2::booking_status where id=$1', [x.id, x.status]); } catch (err) { throw new Error(`Status ${x.status} refused for booking ${x.id}: ${err.message.split('\n')[0]}. Nothing written.`); }
+  }
   await toggle(c, [...ALWAYS_P, ...HISTORY_P], true);
   r.lockMs = Date.now() - t0;
   const bad = (await c.query(`select c.relname, t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid where t.tgname = any($1) and t.tgenabled <> 'O' and c.relname = any($2)`, [[...ALWAYS_P, ...HISTORY_P].map((x) => x[1]), ['bookings', 'payments', 'booking_tips', 'booking_therapists']])).rows;
   if (bad.length) throw new Error(`Trigger(s) not re-enabled: ${JSON.stringify(bad)}`);
 
   // post-insert asserts: exact price/discount and true duration for EVERY imported row
-  const refs = plan.lines.map((l) => l.requestId);
+  const refs = plan.lines.map((l) => l.requestId); const byRefKey = new Map(plan.lines.map((l) => [l.ref, l.refKey]));
   const chk = (await c.query(
     `select b.client_request_id, b.base_amount, b.discount_amount, b.final_amount, b.service_duration_snapshot, extract(epoch from (b.end_datetime-b.start_datetime))/60 as mins from bookings b where b.client_request_id = any($1)`, [refs])).rows;
   const byReq = new Map(plan.lines.map((l) => [l.requestId, l]));
-  const changedRefs = new Set(r.changed.map((x) => x.ref));
+  const changedRefs = new Set(r.changed.filter((x) => !appliedRefs.has(byRefKey.get(x.ref))).map((x) => x.ref));
   const wrong = chk.filter((b) => { const l = byReq.get(b.client_request_id); if (changedRefs.has(l.ref)) return false; return Math.round(Number(b.base_amount) * 100) !== l.price || Math.round(Number(b.discount_amount) * 100) !== l.discount || Number(b.mins) !== l.duration || Number(b.service_duration_snapshot) !== l.duration; });
   if (wrong.length) throw new Error(`${wrong.length} booking(s) differ from Fresha after insert (price/discount/duration), e.g. ${JSON.stringify(wrong[0])}`);
   r.verified = chk.length;
@@ -168,8 +206,8 @@ export async function historyImport(c, t, plan) {
   // ---- reconciliation against the DB itself (all must balance or the run aborts)
   const failed = new Set(r.failedFuture.map((f) => f.ref));
   // a changed existing booking is REPORTED, not applied: it counts with its stored (old) values
-  const chBy = new Map(r.changed.map((x) => [x.ref, x.was]));
-  const exp = plan.lines.filter((l) => !failed.has(l.ref)).map((l) => { const w = chBy.get(l.ref); return w ? { ...l, status: w.status, date: w.date, price: Math.round(w.price * 100) } : l; });
+  const chBy = new Map(r.changed.filter((x) => !appliedRefs.has(byRefKey.get(x.ref))).map((x) => [x.ref, x.was]));
+  const exp = plan.lines.filter((l) => !failed.has(l.ref)).map((l) => { const w = chBy.get(l.ref); return w ? { ...l, status: w.status, date: w.date, price: Math.round(w.price * 100), discount: Math.round(w.discount * 100), staff: w.staff } : l; });
   const q1 = async (sql, p) => (await c.query(sql, p)).rows;
   const db = {
     staff: Object.fromEntries((await q1(`select therapist_name_snapshot n, count(*)::int k from bookings where client_request_id = any($1) group by 1`, [refs])).map((x) => [x.n, x.k])),
@@ -188,10 +226,10 @@ export async function historyImport(c, t, plan) {
     statusOk: same(tally((l) => l.status), db.status),
     baseOk: Math.round(db.base * 100) === exp.reduce((a, l) => a + l.price, 0), discOk: Math.round(db.disc * 100) === exp.reduce((a, l) => a + l.discount, 0),
     csvPayments: csvPay / 100, dbPayments: db.pay, dbTips: db.tips,
-    notImportedPaid: r.notImported.reduce((a, n) => a + n.paid, 0), orphanAboveAppointments: r.orphanPayments.reduce((a, o) => a + o.paisa, 0) / 100,
+    notImportedPaid: r.notImported.reduce((a, n) => a + n.paid, 0), heldPaid: r.heldInvoices.reduce((a, n) => a + n.paid, 0), orphanAboveAppointments: r.orphanPayments.reduce((a, o) => a + o.paisa, 0) / 100,
   };
-  rec.moneyIdentity = Math.round((db.pay + db.tips + rec.notImportedPaid + rec.orphanAboveAppointments) * 100) === csvPay;
+  rec.moneyIdentity = Math.round((db.pay + db.tips + rec.notImportedPaid + rec.heldPaid + rec.orphanAboveAppointments) * 100) === csvPay;
   r.reconciliation = rec;
-  if (!(rec.staffOk && rec.dayOk && rec.statusOk && rec.baseOk && rec.discOk && (rec.moneyIdentity || r.failedFuture.length))) throw new Error(`Reconciliation failed: ${JSON.stringify(rec)}`);
+  if (!(rec.staffOk && rec.dayOk && rec.statusOk && rec.baseOk && rec.discOk && (rec.moneyIdentity || r.failedFuture.length))) throw new Error(`Reconciliation failed: ${JSON.stringify(rec)}${r.failedFuture.length ? ` | ${r.failedFuture.length} future booking(s) could not be inserted, e.g. ${JSON.stringify(r.failedFuture.slice(0, 3))}` : ''}`);
   return r;
 }

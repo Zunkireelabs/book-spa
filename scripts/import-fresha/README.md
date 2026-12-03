@@ -17,3 +17,11 @@ node scripts/import-fresha/import.mjs --export <dir> --org <slug> --admin-email 
 - Tests: `npx vitest run scripts/import-fresha` (made-up rows only). Local rehearsal on a scratch DB copy:
   `scripts/import-fresha/test/rehearse-local.sh <export-dir>` (stubs the 424/425 flags, qc-snapshot before/after, `WRITER=1` adds the concurrent-writer proof);
   `test/spotcheck.mjs` compares a random sample with the CSV.
+
+## Delta with `--apply-changes` (ZNLY-391)
+`--phase delta|history --apply-changes` applies Fresha's changes (status, price, discount, date, time, duration, staff, service) to bookings that already exist,
+in the same transaction: fields first, payments next, status last. Without the flag changes are only listed. Guards (`lib/apply.js`): a booking is left alone
+and listed with its reason when a user other than the import admin touched it (audit_logs), a payment was recorded in Zennly, its stored status is not Confirmed,
+or Fresha says Cancelled/No Show while money is attached (no refund handling). The payments of a skipped booking are not added (listed as held). Reconciliation
+expects Fresha's values for applied rows and the stored ones for skipped rows; any mismatch aborts the whole run. A boundary day exported in two CSVs counts once.
+`stage-export.sh <flat-dir> <older-export> <out>` builds the 7-subfolder layout from a flat folder; files missing there fall back to the older export (flagged).

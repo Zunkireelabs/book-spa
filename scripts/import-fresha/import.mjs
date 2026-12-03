@@ -2,7 +2,7 @@
 // Fresha -> Zennly importer (ZNLY-391). Reads the Fresha CSV export from --export, never writes client data anywhere but the DB
 // and the reports in --out (default temp_ss/client-data, gitignored). Refuses a non-local DB unless --allow-remote.
 //   node scripts/import-fresha/import.mjs --export <dir> --org samis --admin-email a@b.c --staff-gender Female \
-//        --db postgresql://... --phase setup|history|all [--dry-run]
+//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes]   (delta/history: apply Fresha changes to existing bookings, guarded)
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -45,7 +45,7 @@ try {
   if (phase === 'setup' || phase === 'all') result.setup = await setupImport(c, t, x, { staffGender: a['staff-gender'] });
   if (phase === 'customers-delta' || phase === 'delta') result.customersDelta = await customersDelta(c, t, x);
   if (phase === 'products-delta' || phase === 'delta') result.productsDelta = await productsDelta(c, t, x);
-  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan);
+  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan, { apply: !!a['apply-changes'] });
   result.appMethods = (await c.query("select settings->'paymentMethods' as m from organizations where id=$1", [t.orgId])).rows[0].m;
   await c.query(dry ? 'rollback' : 'commit');
 } catch (e) { await c.query('rollback').catch(() => {}); console.error('FAILED, nothing written:', e.message); process.exit(1); }
@@ -58,4 +58,4 @@ if (result.productsDelta) { const d = result.productsDelta; console.log('product
 if (result.history) { const sheet = path.join(out, `owner-review-${a.org}.md`); fs.writeFileSync(sheet, ownerSheet({ plan, setup: result.setup, history: result.history, customersDelta: result.customersDelta, productsDelta: result.productsDelta, x, appMethods: result.appMethods, modeMap })); console.log('owner sheet:', sheet); }
 console.log(`${dry ? 'DRY-RUN (rolled back)' : 'COMMITTED'} phase=${phase}; report: ${file}`);
 if (result.setup) { const s = result.setup; console.log('B:', JSON.stringify({ customers: [s.customers.read, s.customers.created, s.customers.skipped], staff: [s.staff.read, s.staff.created, s.staff.skipped], services: [s.services.read, s.services.created], products: [s.products.read, s.products.created] })); }
-if (result.history) { const h = result.history; console.log('C:', JSON.stringify({ inserted: h.inserted, existing: h.existing, changed: h.changed.length, failedFuture: h.failedFuture, payments: h.payments, tips: h.tips, notImported: h.notImported.length, absentTriggers: h.absentTriggers, unknownTriggers: h.unknownTriggers, orphan: h.orphanPayments.length, verified: h.verified, lockMs: h.lockMs })); console.log('RECON:', JSON.stringify(h.reconciliation)); }
+if (result.history) { const h = result.history; console.log('C:', JSON.stringify({ inserted: h.inserted, existing: h.existing, changed: h.changed.length, applied: h.applied.length, skipped: h.skipped.length, heldInvoices: h.heldInvoices.length, failedFuture: h.failedFuture, payments: h.payments, tips: h.tips, notImported: h.notImported.length, absentTriggers: h.absentTriggers, unknownTriggers: h.unknownTriggers, orphan: h.orphanPayments.length, verified: h.verified, lockMs: h.lockMs })); console.log('RECON:', JSON.stringify(h.reconciliation)); }
