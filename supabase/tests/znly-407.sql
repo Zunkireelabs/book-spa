@@ -114,5 +114,5 @@ DO $$ DECLARE r1 text; r2 text; r3 text; bid uuid := (SELECT v FROM keep WHERE k
 SELECT pg_temp.rec('T407-10', 'migration 434 recorded', EXISTS (SELECT 1 FROM schema_migrations WHERE version = '434'), '');
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
-SELECT 'FAILS: ' || count(*) FROM res WHERE NOT ok;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;

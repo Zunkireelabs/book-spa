@@ -32,5 +32,5 @@ INSERT INTO seen SELECT count(*) FROM bill_numbers WHERE org_id = 'ef1cecbb-ccf3
 RESET ROLE;
 INSERT INTO res SELECT 'T410-6', 'a user of the other org cannot see the ON org''s numbers (RLS)', n = 0, n::text FROM seen;
 SELECT n || ' ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' — ' || what || ' [' || COALESCE(evidence, '') || ']' FROM res ORDER BY n;
-SELECT 'FAILS: ' || count(*) FROM res WHERE NOT ok;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;

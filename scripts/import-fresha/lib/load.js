@@ -2,8 +2,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readTable } from './csv.js';
 
+// Several exports, oldest first ("old,new" in --export, ZNLY-478): one row per Fresha key, the NEWER export wins (an appointment changed since, a client
+// edited since). Products come from the newest export only (it holds today's stock; names repeat there on purpose).
+const KEYS = { clients: (r) => r['Client ID'], team: (r) => `${r['First Name']} ${r['Last Name']}`, menu: (r) => r['Service Name'],
+  appts: (r) => String(r['Ref #']).replace(/^#/, '').trim().toLowerCase(), sales: (r) => r['Invoice #'], payments: (r) => r['Payment number'] };
+export function loadExports(dirs) {
+  const xs = dirs.map(loadOne); if (xs.length === 1) return xs[0];
+  const out = { ...xs.at(-1) };
+  for (const [k, key] of Object.entries(KEYS)) {
+    const m = new Map(); for (const x of xs) for (const r of x[k].rows) m.set(key(r), r);
+    out[k] = { ...xs.at(-1)[k], rows: [...m.values()], files: xs.flatMap((x) => x[k].files), empty: xs.reduce((a, x) => a + x[k].empty, 0) };
+  }
+  return out;
+}
+export const loadExport = (dir) => loadExports(String(dir).split(',').map((d) => d.trim()).filter(Boolean));
+
 // Reads every .csv under <dir>/<sub>/ (several files per sub are concatenated, e.g. past + future appointments).
-export function loadExport(dir) {
+function loadOne(dir) {
   const rd = (sub) => {
     const d = path.join(dir, sub);
     const files = fs.readdirSync(d).filter((f) => f.endsWith('.csv')).sort();

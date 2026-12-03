@@ -11,6 +11,7 @@ CREATE FUNCTION pg_temp.st(p text) RETURNS text LANGUAGE plpgsql AS
 $$ BEGIN RETURN public.bill_send_state(p)::text; EXCEPTION WHEN OTHERS THEN RETURN 'ERR ' || SQLERRM; END $$;
 
 INSERT INTO public.outreach_provider_config (org_id, channel, provider, from_address) VALUES ('ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', 'email', 'resend', 'x@example.test');
+INSERT INTO public.customers (org_id, branch_id, full_name, phone) VALUES ('ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', 'c9300f29-4e99-481e-8a67-897e4a463858', 'Test 410 send', '+9779800041101');   -- own made-up customer
 INSERT INTO public.outreach_messages (org_id, customer_id, channel, to_address, subject, body, status, dedupe_key)
   SELECT 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', c.id, 'email', 'a@example.test', 's', 'SECRET BODY', 'failed', 'bill:BK-TEST-1:' || gen_random_uuid()
   FROM public.customers c WHERE c.org_id = 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a' LIMIT 1;
@@ -22,5 +23,5 @@ INSERT INTO res SELECT 'T410B-3', 'another bill number has no last send', (pg_te
 SELECT pg_temp.as_user('admin@smoke.test');
 INSERT INTO res SELECT 'T410B-4', 'another org sees nothing: not ready, no last', (pg_temp.st('BK-TEST-1')::jsonb ->> 'email_ready') = 'false' AND (pg_temp.st('BK-TEST-1')::jsonb -> 'last') = 'null'::jsonb, pg_temp.st('BK-TEST-1');
 SELECT n || ' ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' — ' || what || ' [' || COALESCE(evidence, '') || ']' FROM res ORDER BY n;
-SELECT 'FAILS: ' || count(*) FROM res WHERE NOT ok;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;
