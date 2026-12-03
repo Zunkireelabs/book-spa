@@ -1,4 +1,4 @@
--- Migration 454: a booking's copied names follow a change of service, team member or room on EVERY database (prod never had the trigger).
+-- Migration 454 (ZNLY-482, found by ZNLY-480): a booking's copied names follow a change of service, team member or room on EVERY database (prod never had the trigger).
 --
 -- A booking stores copies (service name/length/list price/category, team member name, room name) that bills, reports and history read.
 -- Migration 002 added populate_booking_snapshots + trg_booking_snapshots, but prod's database never got them (found by ZNLY-480, which builds the

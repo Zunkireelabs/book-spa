@@ -1,4 +1,4 @@
--- Migration 454: a booking's copied names follow a change of service / team member / room, and a save that gives no copies fills them.
+-- ZNLY-482 (migration 454): a booking's copied names follow a change of service / team member / room, and a save that gives no copies fills them.
 -- Uses the QC test tenant (tests/fixtures/qc-tenants.sql). ROLLS BACK. Prints "480 booking copies PASSED".
 \set ON_ERROR_STOP on
 BEGIN;
