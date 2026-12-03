@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
-# ZNLY-480: runs every supabase/tests/*.sql against the database db-up.sh built (prod's structure + pending migrations). Each test makes its own
-# made-up tenant, checks with ASSERT and rolls back. Any failure fails the job, with the first error of each failing test printed.
+# ZNLY-480: runs every supabase/tests/*.sql against the database db-up.sh built (prod's structure + pending migrations).
+# Isolation: the built database is copied ONCE into a template (zt_base); each test then runs in its own fresh copy (zt_run), so a test that
+# commits its made-up rows (several do, to test permissions across transactions) can never affect another test, and a re-run is identical.
+# Copying a database needs no other session on the source: Supabase's background workers (pg_cron, pg_net) sit on "postgres", so they are
+# stopped for that one instant, which needs the cluster superuser (PGSUPERUSER, default supabase_admin; local Supabase password = postgres).
+# Any failure fails the job, with the first error of each failing test printed. supabase/tests/one-off/ is not run (see its README).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 case "${PGHOST:?}" in 127.0.0.1|localhost|host.docker.internal) ;; *) echo "local databases only"; exit 2;; esac
 export PGSSLMODE=disable
+SU="${PGSUPERUSER:-supabase_admin}"; SRC="${PGDATABASE:?}"
+su() { psql -q -v ON_ERROR_STOP=1 -U "$SU" -d "$SRC" "$@"; }
+su -c "drop database if exists zt_run" -c "drop database if exists zt_base" >/dev/null
+su -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$SRC' and pid <> pg_backend_pid()" -c "create database zt_base template $SRC" >/dev/null \
+  || { echo "could not copy the built database (another session on $SRC?)"; exit 1; }
 pass=0; fail=0
 for f in supabase/tests/*.sql; do
-  out=$(psql -q -v ON_ERROR_STOP=1 -f "$f" 2>&1)
+  su -c "drop database if exists zt_run" -c "create database zt_run template zt_base" >/dev/null || { echo "could not make a fresh copy for $f"; exit 1; }
+  out=$(psql -q -v ON_ERROR_STOP=1 -d zt_run -f "$f" 2>&1)
   if [ $? -eq 0 ]; then pass=$((pass+1)); echo "PASS $(basename "$f")"
   else fail=$((fail+1)); echo "FAIL $(basename "$f"): $(printf '%s\n' "$out" | grep -m1 -E 'ERROR|FATAL')"; fi
 done
+su -c "drop database if exists zt_run" -c "drop database if exists zt_base" >/dev/null
 echo "database tests: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
