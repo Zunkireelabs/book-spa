@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
 import { useSearchParams } from 'react-router-dom';
 import {
-  fetchServices,
   createBooking,
   rescheduleBookingAsNewBooking,
   fetchBookingById,
@@ -89,8 +88,6 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     });
   }, []);
   const [waitlistRefreshToken, setWaitlistRefreshToken] = useState(0);
-  const [servicesCache, setServicesCache] = useState(null);
-  const [servicesLoading, setServicesLoading] = useState(false);
 
   // Rebook "pick and place" mode
   // Shape: { booking, customerName, customerPhone, serviceId, serviceName, duration }
@@ -179,13 +176,8 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     }
     closeBlockPanels();
     setQuickCreateSlot(slotInfo);
-    if (!servicesCache && !servicesLoading) {
-      setServicesLoading(true);
-      const result = await fetchServices(branchId);
-      if (result.data) setServicesCache(result.data);
-      setServicesLoading(false);
-    }
-  }, [servicesCache, servicesLoading, branchId, closeBlockPanels, activeBranch, showToast]);
+    // The service list comes from the shared picker store (ZNLY-474), already loaded: nothing to fetch on open.
+  }, [branchId, closeBlockPanels, activeBranch, showToast]);
 
   // "Book in" from the waitlist panel: opens the normal quick-create form prefilled with what the person asked for. Staff still
   // pick the real slot / time / staff. A restricted account (can_view_customer_details = false) only holds MASKED name/phone, so
@@ -611,15 +603,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     // availabilityNote: the card's "why this booking breaks the availability rule" line, carried onto the fresh copy
     setSelectedBooking({ ...transformBooking(result.data), availabilityNote: booking.availabilityNote });
     setModalLoading(false);
-
-    // Pre-fetch services for "Add Another Service" / edit mode
-    if (!servicesCache && !servicesLoading) {
-      setServicesLoading(true);
-      const svcResult = await fetchServices(branchId);
-      if (svcResult.data) setServicesCache(svcResult.data);
-      setServicesLoading(false);
-    }
-  }, [servicesCache, servicesLoading, branchId]);
+  }, [branchId]);
 
   // Clicking a card: same booking → no-op; otherwise switch (through the open panel's dirty guard).
   const handleBookingClick = useCallback((booking) => {
@@ -649,7 +633,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,
     blockPanelOpen, blockRetarget,
-    servicesCache, servicesLoading, rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
+    rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
     bookingWaitlistEntryId, waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,
     handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateBack, handleQuickCreateSubmit, handleAddServiceStart, handleEditFormStart, handleRebookStart, handleRescheduleStart,

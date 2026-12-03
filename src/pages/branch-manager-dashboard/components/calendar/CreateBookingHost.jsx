@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import QuickCreatePanel from './QuickCreatePanel';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
-import { fetchAttendance, fetchServices, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
+import { fetchAttendance, getCalendarBookings, updateBookingStatus } from '../../../../services/api';
+import { usePickerList } from '../../../../lib/pickerData';
 
 /** The Calendar's New-booking panel on a given day, prefilled from `slot` ({ day, hour, minute, colType, colId }). */
 export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }) => {
   const { guard } = useAvailabilityGuard();
   const [data, setData] = useState(null);
-  const [services, setServices] = useState(null);
+  const svcStore = usePickerList('services', branchId, !!slot); // ZNLY-474: shared picker store, no fetch of its own
   const [absent, setAbsent] = useState({});
   const day = slot?.day;
 
@@ -16,10 +17,9 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
     if (!slot || !branchId) return undefined;
     let alive = true;
     (async () => {
-      const [cal, sv, att] = await Promise.all([getCalendarBookings(branchId, day, day), fetchServices(branchId), fetchAttendance({ branchId, date: day })]);
+      const [cal, att] = await Promise.all([getCalendarBookings(branchId, day, day), fetchAttendance({ branchId, date: day })]);
       if (!alive) return;
       setData(cal.data || { therapists: [], rooms: [], bookings: [] });
-      setServices(sv.data || []);
       setAbsent(Object.fromEntries((att.data || []).filter((a) => a.status === 'Absent').map((a) => [a.therapistId, true])));
     })();
     return () => { alive = false; };
@@ -30,8 +30,8 @@ export const CreateBookingHost = ({ slot, branchId, onClose, onBack, onCreated }
   return (
     <QuickCreatePanel
       slotInfo={slot}
-      services={services}
-      servicesLoading={!services}
+      services={svcStore.data}
+      servicesLoading={!svcStore.ready}
       therapists={therapists.filter((t) => t.is_service_staff !== false && !absent[t.id])}
       allTherapists={therapists}
       rooms={data?.rooms || []}

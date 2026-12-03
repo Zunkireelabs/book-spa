@@ -7,6 +7,7 @@ import { AIAssistantProvider } from "./contexts/AIAssistantContext";
 import { CustomerAuthProvider } from "./contexts/CustomerAuthContext";
 import { AvailabilityOverrideProvider } from "./contexts/AvailabilityOverrideContext";
 import Routes from "./Routes";
+import PickerPreload from "./components/PickerPreload";
 import { init as initAnalytics } from "./lib/analytics";
 
 function App() {
@@ -17,6 +18,7 @@ function App() {
       <LockProvider>
         <OrgProvider>
           <BranchProvider>
+            <PickerPreload />
             <AIAssistantProvider>
               <CustomerAuthProvider>
                 <AvailabilityOverrideProvider>
