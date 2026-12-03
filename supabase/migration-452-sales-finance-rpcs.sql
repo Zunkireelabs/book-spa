@@ -473,6 +473,23 @@ AS $function$
      AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) NOT IN ('Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher', 'SessionPackage');
 $function$;
 
+-- Cash twin of _dashboard_refund_rows (migration 398's body): every CASH product refund leaves the drawer on its refund day, same-day ones too,
+-- and older sales without product_sale_payments rows use product_sales.payment_mode / total_amount. Without this, cash expected kept a same-day refund.
+CREATE OR REPLACE FUNCTION public._dashboard_cash_refund_rows(p_branches uuid[], p_day date)
+ RETURNS TABLE(amount numeric, branch_id uuid, at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  WITH w AS (SELECT p_day::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d0, (p_day + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu' AS d1)
+  SELECT rf.cash_amount, rb.branch_id, rf.created_at FROM public.payment_refunds rf JOIN public.bookings rb ON rb.id = rf.booking_id, w
+   WHERE rb.branch_id = ANY (p_branches) AND rf.created_at >= w.d0 AND rf.created_at < w.d1 AND rf.cash_amount > 0
+  UNION ALL
+  SELECT COALESCE(sp.amount, ps.total_amount), ps.branch_id, ps.refunded_at FROM public.product_sales ps LEFT JOIN public.product_sale_payments sp ON sp.sale_id = ps.id, w
+   WHERE ps.branch_id = ANY (p_branches) AND ps.refunded_at >= w.d0 AND ps.refunded_at < w.d1
+     AND public._dashboard_canon_mode(COALESCE(sp.payment_mode, ps.payment_mode)) = 'Cash';
+$function$;
+
 -- Business health: late-cancel fees in Sales, vouchers by issue date, product refunds on the refund day (migration 444's function with those edits)
 CREATE OR REPLACE FUNCTION public._rbh_period(p_org uuid, p_ids uuid[], p_from date, p_to date)
  RETURNS jsonb
