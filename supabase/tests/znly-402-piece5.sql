@@ -509,5 +509,5 @@ BEGIN
 END $$;
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
-SELECT 'FAILS: ' || count(*) FILTER (WHERE NOT ok) || ' of ' || count(*) FROM res;
+SELECT 'FAILS: ' || count(*) FILTER (WHERE ok IS NOT TRUE) || ' of ' || count(*) FROM res;
 ROLLBACK;

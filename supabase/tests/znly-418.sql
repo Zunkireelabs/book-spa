@@ -75,5 +75,5 @@ SELECT pg_temp.rec('T418-7b', '_visit_classify: staff may not', NOT (public._vis
 SELECT pg_temp.rec('T418-8', 'migration 433 is recorded in schema_migrations', EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '433'), '');
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
-SELECT 'FAILS: ' || count(*) FROM res WHERE NOT ok;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;
