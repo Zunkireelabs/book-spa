@@ -20,8 +20,9 @@ export function kindsOf(e, l) {
 }
 
 // Why a changed booking must NOT be overwritten (null = safe to apply). The import only ever writes Confirmed for a Booked appointment,
-// so any other stored status means a person changed it in Zennly. edited = an audit_logs row by a user other than the import admin.
-export function skipReason({ e, l, edited, foreignPay, hasPay, invPaid }) {
+// so any other stored status means a person changed it in Zennly. edited = an audit_logs row with a session user (changed_by not null) after the cutoff; the importer itself has no session user.
+export function skipReason({ e, l, edited, foreignPay, hasPay, invPaid, kept }) {
+  if (kept) return 'kept by owner (left exactly as it is in Zennly)';
   if (edited) return 'edited in Zennly after the import (audit log shows a user change)';
   if (foreignPay) return 'a payment was recorded in Zennly (not from Fresha)';
   if (CLOSED.includes(e.status)) return `already ${e.status} in Zennly (closed bookings are immutable)`;

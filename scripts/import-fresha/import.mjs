@@ -2,7 +2,7 @@
 // Fresha -> Zennly importer (ZNLY-391). Reads the Fresha CSV export from --export, never writes client data anywhere but the DB
 // and the reports in --out (default temp_ss/client-data, gitignored). Refuses a non-local DB unless --allow-remote.
 //   node scripts/import-fresha/import.mjs --export <dir> --org samis --admin-email a@b.c --staff-gender Female \
-//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes]   (delta/history: apply Fresha changes to existing bookings, guarded)
+//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes] [--keep '#REF,BK-...'] [--guard-after <timestamp>]   (delta/history: apply Fresha changes to existing bookings, guarded)
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -45,7 +45,7 @@ try {
   if (phase === 'setup' || phase === 'all') result.setup = await setupImport(c, t, x, { staffGender: a['staff-gender'] });
   if (phase === 'customers-delta' || phase === 'delta') result.customersDelta = await customersDelta(c, t, x);
   if (phase === 'products-delta' || phase === 'delta') result.productsDelta = await productsDelta(c, t, x);
-  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan, { apply: !!a['apply-changes'] });
+  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan, { apply: !!a['apply-changes'], guardAfter: a['guard-after'] && a['guard-after'] !== true ? a['guard-after'] : null, keep: a.keep && a.keep !== true ? a.keep.split(',').map((x) => x.trim()).filter(Boolean) : [] });
   result.appMethods = (await c.query("select settings->'paymentMethods' as m from organizations where id=$1", [t.orgId])).rows[0].m;
   await c.query(dry ? 'rollback' : 'commit');
 } catch (e) { await c.query('rollback').catch(() => {}); console.error('FAILED, nothing written:', e.message); process.exit(1); }

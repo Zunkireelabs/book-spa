@@ -1,7 +1,7 @@
 // Phase C: bookings (history + future), payments, tips. One transaction (caller owns it).
 // Triggers are disabled with ALTER TABLE ... DISABLE TRIGGER inside the transaction (rolls back on error; the table lock
 // blocks other writers until commit), every one re-enabled before COMMIT, and tgenabled='O' is asserted.
-import { uuid5, normName } from './parse.js';
+import { uuid5, normName, normRef } from './parse.js';
 import { addMin, kindsOf, skipReason, fieldPatch } from './apply.js';
 
 // why each is disabled: see the report. HISTORY = past rows; ALWAYS = every row.
@@ -27,8 +27,9 @@ async function toggle(c, list, on) {
 
 // opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
 export async function historyImport(c, t, plan, opts = {}) {
-  const apply = !!opts.apply;
-  const r = { applied: [], skipped: [], heldInvoices: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
+  const apply = !!opts.apply; // guard: any audit row with a session user (the importer never has one, so its own writes have changed_by null) after opts.guardAfter
+  const keepRaw = opts.keep || []; const keepRefs = new Set(keepRaw.filter((k) => k.startsWith('#')).map((k) => normRef(k))); const keepNos = keepRaw.filter((k) => !k.startsWith('#'));
+  const r = { applied: [], skipped: [], heldInvoices: [], kept: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
   if (t.flags.phone) throw new Error('organizations.require_customer_phone must be false before phase C');
   if (!t.flags.overlap) throw new Error('organizations.allow_staff_overlap must be true before phase C');
 
@@ -108,14 +109,23 @@ export async function historyImport(c, t, plan, opts = {}) {
 
   // ---- apply changes (opt-in): fields first, status LAST (after the payments), each booking in its own savepoint
   const toClose = []; const heldRefs = new Set(); const appliedRefs = new Set();
+  // owner's keep-list: Fresha refs (#ABC) or booking numbers (BK-...). Never touched by apply, listed in the report and the owner sheet; a number must exist in this org
+  const keepIds = new Set();
+  if (keepRaw.length) {
+    const byNo = keepNos.length ? (await c.query(`select b.id, b.booking_number from bookings b join branches r on r.id=b.branch_id where r.org_id=$1 and b.booking_number = any($2)`, [t.orgId, keepNos])).rows : [];
+    if (byNo.length !== keepNos.length) throw new Error(`--keep: booking number(s) not found in this org: ${keepNos.filter((n) => !byNo.some((x) => x.booking_number === n)).join(', ')}`);
+    byNo.forEach((x) => keepIds.add(x.id));
+    for (const k of keepRefs) { const l = plan.lines.find((x) => x.refKey === k); const id = l && idByRef.get(l.refKey); if (!id) throw new Error(`--keep: Fresha ref ${k} is not an existing booking in this org`); keepIds.add(id); }
+    r.kept = (await c.query(`select b.booking_number, b.status::text status, b.date::text date, left(b.start_time::text,5) time, b.client_request_id is not null as imported from bookings b where b.id = any($1) order by 1`, [[...keepIds]])).rows;
+  }
   if (apply && byRef.size) {
     const ids = [...byRef.values()].map((v) => v.e.id);
-    const edited = new Set((await c.query(`select distinct record_id::text id from audit_logs where table_name='bookings' and record_id::text = any($1::text[]) and changed_by is not null and changed_by <> $2`, [ids, t.adminId])).rows.map((x) => x.id));
+    const edited = new Set((await c.query(`select distinct record_id::text id from audit_logs where table_name='bookings' and record_id::text = any($1::text[]) and changed_by is not null and changed_at > $2::timestamptz`, [ids, opts.guardAfter || '-infinity'])).rows.map((x) => x.id));
     const foreign = new Set((await c.query(`select distinct booking_id::text id from payments where booking_id::text = any($1::text[]) and coalesce(notes,'') not like 'Fresha pay %'`, [ids])).rows.map((x) => x.id));
     const paid = new Set((await c.query(`select distinct booking_id::text id from payments where booking_id::text = any($1::text[])`, [ids])).rows.map((x) => x.id));
     const invPaid = new Set(plan.invoices.filter((i) => i.attached && i.status !== 'Voided' && i.paid > 0).flatMap((i) => i.lines.map((l) => l.refKey)));
     for (const [refKey, { e, l, kinds }] of byRef) {
-      const why = skipReason({ e, l, edited: edited.has(e.id), foreignPay: foreign.has(e.id), hasPay: paid.has(e.id), invPaid: invPaid.has(refKey) });
+      const why = skipReason({ kept: keepIds.has(e.id), e, l, edited: edited.has(e.id), foreignPay: foreign.has(e.id), hasPay: paid.has(e.id), invPaid: invPaid.has(refKey) });
       const item = { ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds };
       if (why) { r.skipped.push({ ...item, reason: why }); heldRefs.add(refKey); continue; }
       const sv = svc.get(normName(l.service)); const th = staffId.get(normName(l.staff));

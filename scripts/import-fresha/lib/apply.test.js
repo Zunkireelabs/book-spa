@@ -42,6 +42,9 @@ describe('apply changes', () => {
     expect(skipReason(ctx({ l: line({ status: 'No Show' }), invPaid: true }))).toMatch(/No Show in Fresha but money/);
     expect(skipReason(ctx({ l: line({ status: 'Cancelled' }) }))).toBeNull();
   });
+  it('kept by owner wins over everything and is listed with its reason', () => {
+    expect(skipReason(ctx({ l: line({ status: 'Cancelled' }), kept: true }))).toMatch(/kept by owner/);
+  });
   it('second run: after applying, nothing differs (writes 0)', () => {
     const l = line({ status: 'Completed', price: 140000, discount: 10000, date: '2026-11-27', time: '14:30:00', duration: 75, staff: 'Maya G.', service: 'Lash Lift' });
     expect(kindsOf(stored(), l).length).toBe(8);
