@@ -133,7 +133,12 @@ export const AREAS = [
 
 // Views that are not a tab but belong to an area: `?view=new-booking` is the Bookings list with the New booking panel open on top (ZNLY-301).
 export const AREA_VIEW_ALIASES = { 'new-booking': 'bookings' };
-export const resolveAreaView = (view) => AREA_VIEW_ALIASES[view] || view;
+// An area id (`?view=payments`) opens that area's first tab, unless it is itself a tab view (`bookings`).
+export const resolveAreaView = (view) => {
+  if (AREA_VIEW_ALIASES[view]) return AREA_VIEW_ALIASES[view];
+  if (AREAS.some((a) => a.tabs.some((t) => t.view === view))) return view;
+  return AREAS.find((a) => a.id === view)?.tabs[0]?.view || view;
+};
 
 export const getAreaForView = (view) => { const v = resolveAreaView(view); return AREAS.find((a) => a.tabs.some((t) => t.view === v)) || null; };
 

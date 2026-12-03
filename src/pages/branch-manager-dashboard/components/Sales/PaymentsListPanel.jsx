@@ -27,7 +27,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
   useSlashFocus(searchRef);
 
   const kinds = sp.get('kind') ? [sp.get('kind')] : [];
-  const methods = (sp.get('m') || '').split(',').filter(Boolean);
+  const methods = (sp.get('pm') || '').split(',').filter(Boolean);
   const takenBy = sp.get('by') || '';
   const branch = sp.get('br') || '';
   const sort = PAY_SORTS[sp.get('sort')] ? sp.get('sort') : 'date_desc';
@@ -50,10 +50,10 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
     return methods.every((m) => prepaidModes.includes(m)) ? 'prepaid' : null;
   })();
   const onPickCard = useCallback((id, on) => {
-    if (id === 'in' || on) patch({ m: '', kind: '' });
-    else if (id === 'tips') patch({ m: '', kind: 'tip' });
-    else if (id === 'prepaid') patch({ m: prepaidModes.join(','), kind: '' });
-    else if (cards.byId[id]) patch({ m: cards.byId[id], kind: '' });
+    if (id === 'in' || on) patch({ pm: '', kind: '' });
+    else if (id === 'tips') patch({ pm: '', kind: 'tip' });
+    else if (id === 'prepaid') patch({ pm: prepaidModes.join(','), kind: '' });
+    else if (cards.byId[id]) patch({ pm: cards.byId[id], kind: '' });
   }, [patch, prepaidModes, cards]);
 
   useEffect(() => {
@@ -88,7 +88,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
   const th = thClass(stuck);
   const thTop = { top: stickyTop + blockH };
   const cell = 'h-[58px] border-b border-[#F1F1EF] pr-3';
-  const clear = () => { setSearchText(''); patch({ q: '', kind: '', m: '', by: '', br: '' }); };
+  const clear = () => { setSearchText(''); patch({ q: '', kind: '', pm: '', by: '', br: '' }); };
 
   let body = null;
   if (loading) {

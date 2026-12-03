@@ -7,6 +7,9 @@ import { isDate } from '../Area/listKit';
 export const PAGE_SIZE = 50;
 
 /** URL state shared by All sales and Payments: the date range (`m` = day | last7 | month | custom, plus `from` and `to`; none = today), search `q`, page `p`, plus the list's own keys. */
+/** Keys useListUrl owns: a panel must never read or write these for its own filters. */
+export const LIST_URL_KEYS = ['m', 'from', 'to', 'q', 'p'];
+
 export function useListUrl(today) {
   const [sp, setSp] = useSearchParams();
   const spRef = useRef(sp);
@@ -21,10 +24,11 @@ export function useListUrl(today) {
   const t = sp.get('to');
   const m = sp.get('m');
   const valid = isDate(f) && isDate(t) && f <= t;
-  const range = valid ? { mode: ['day', 'last7', 'month', 'custom'].includes(m) ? m : 'custom', from: f, to: t } : makeRange('day', today);
+  // Memoised: panels put `range` in effect deps, a fresh object every render loops (setLead -> render -> new range).
+  const range = useMemo(() => (valid ? { mode: ['day', 'last7', 'month', 'custom'].includes(m) ? m : 'custom', from: f, to: t } : makeRange('day', today)), [valid, m, f, t, today]);
   const to = range.to > today ? today : range.to; // never ask for the future
   const page = Math.max(1, Number(sp.get('p')) || 1);
-  const onRange = (r) => patch(r.mode === 'day' && r.from === today ? { m: '', from: '', to: '' } : { m: r.mode, from: r.from, to: r.to });
+  const onRange = useCallback((r) => patch(r.mode === 'day' && r.from === today ? { m: '', from: '', to: '' } : { m: r.mode, from: r.from, to: r.to }), [patch, today]);
   return { sp, patch, range, from: range.from, to, query: sp.get('q') || '', page, onRange };
 }
 
