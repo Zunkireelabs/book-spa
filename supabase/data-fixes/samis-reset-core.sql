@@ -91,9 +91,16 @@ begin
   delete from customers c using _cust tc where tc.id = c.id; get diagnostics v_n = row_count; raise notice 'test customers deleted: %', v_n;
 
   -- restore edited imported bookings from audit old_data (whole row; updated_at included, trg_updated_at is off)
+  -- per edited booking: columns the old audit row does not have (added by a later migration: they keep their CURRENT value) and keys that are no longer columns (ignored)
+  for x in select k.booking_number,
+             (select string_agg(c.column_name, ',' order by c.ordinal_position) from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'bookings' and c.is_generated = 'NEVER' and not (e.old_data ? c.column_name)) as missing,
+             (select string_agg(j.key, ',' order by j.key) from jsonb_object_keys(e.old_data) j(key) where not exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'bookings' and c.column_name = j.key)) as extra
+           from _edit e join _bk k on k.id = e.id order by k.booking_number loop
+    raise notice 'restore % : columns missing from old_data (keep current value): %; old_data keys that are no longer columns (ignored): %', x.booking_number, coalesce(x.missing, '-'), coalesce(x.extra, '-');
+  end loop;
   select string_agg(format('%I', column_name), ', ' order by ordinal_position) into v_cols from information_schema.columns
    where table_schema = 'public' and table_name = 'bookings' and column_name <> 'id' and is_generated = 'NEVER' and (is_identity = 'NO' or is_identity is null);
-  execute format('update public.bookings b set (%1$s) = (select %2$s from jsonb_populate_record(null::public.bookings, e.old_data) x) from _edit e where e.id = b.id',
+  execute format('update public.bookings b set (%1$s) = (select %2$s from jsonb_populate_record(b, e.old_data) x) from _edit e where e.id = b.id',
                  v_cols, (select string_agg('x.' || quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns
                            where table_schema = 'public' and table_name = 'bookings' and column_name <> 'id' and is_generated = 'NEVER' and (is_identity = 'NO' or is_identity is null)));
   get diagnostics v_n = row_count; raise notice 'bookings restored from audit: %', v_n;
