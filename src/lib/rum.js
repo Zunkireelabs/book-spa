@@ -23,7 +23,7 @@ export function normalizePath(input) {
 }
 
 /** The dashboard's ?view= names -> the screen names the speed dashboard groups by. Reports keep their own name (reports/<view>); anything unlisted is view/<view>. */
-const VIEW_SCREEN = { dashboard: 'dashboard', calendar: 'calendar', bookings: 'bookings', customers: 'customers', payroll: 'payroll', reports: 'day_close',
+const VIEW_SCREEN = { dashboard: 'dashboard', calendar: 'calendar', bookings: 'bookings', customers: 'customers', payroll: 'payroll', reports: 'day_close', 'sales-daily': 'sales_daily', 'sales-all': 'sales_all', 'payments-all': 'payments_all',
   therapists: 'staff', 'therapists-inactive': 'staff', 'therapists-positions': 'staff', 'therapists-transfers': 'staff', roster: 'staff' };
 export function screenForView(view, { isReports = false, isSettings = false } = {}) {
   const v = String(view || 'dashboard');

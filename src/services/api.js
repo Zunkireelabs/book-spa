@@ -675,6 +675,27 @@ export async function fetchBusinessHealth({ branchIds, from, to }) {
   }
 }
 
+// Sales & Finance (ZNLY-476, migration 452): one RPC per screen, rows + totals together. Each distinct call is one createSharedRead (30 s), so coming back
+// to a day / range / filter just seen is instant and two screens asking at once make one request. `fresh` drops the entry first (Retry, after a write).
+// Manager/admin/admin_viewer with price access only; branchIds are cut to the caller's branches server-side.
+const salesReads = new Map();
+async function salesRpc(name, args, fresh = false) {
+  const key = `${name}|${JSON.stringify(args)}`;
+  let read = salesReads.get(key);
+  if (fresh && read) read.invalidate();
+  if (!read) {
+    if (salesReads.size >= 80) salesReads.delete(salesReads.keys().next().value);
+    read = createSharedRead(async () => { const { data, error } = await supabase.rpc(name, args); if (error) throw error; return data; }, 30000);
+    salesReads.set(key, read);
+  }
+  try { return { data: await read(), error: null }; } catch (error) { console.error(`[API] ${name} error:`, error.message); return { data: null, error }; }
+}
+export const fetchSalesDay = ({ branchIds, day, fresh }) => salesRpc('get_sales_day', { p_branch_ids: branchIds, p_day: day }, fresh);
+export const fetchSalesRows = ({ branchIds, from, to, q = null, types = null, statuses = null, soldBy = null, sort = 'date_desc', limit = 50, offset = 0, fresh }) =>
+  salesRpc('get_sales_rows', { p_branch_ids: branchIds, p_from: from, p_to: to, p_q: q || null, p_types: types?.length ? types : null, p_statuses: statuses?.length ? statuses : null, p_sold_by: soldBy || null, p_sort: sort, p_limit: limit, p_offset: offset }, fresh);
+export const fetchPaymentsRows = ({ branchIds, from, to, q = null, kinds = null, methods = null, takenBy = null, sort = 'date_desc', limit = 50, offset = 0, fresh }) =>
+  salesRpc('get_payments_rows', { p_branch_ids: branchIds, p_from: from, p_to: to, p_q: q || null, p_kinds: kinds?.length ? kinds : null, p_methods: methods?.length ? methods : null, p_taken_by: takenBy || null, p_sort: sort, p_limit: limit, p_offset: offset }, fresh);
+
 // Therapist performance in one call (get_report_therapist_performance, migration-373): current + previous period (per-therapist rows and a team
 // total that equals Business health), weekly sales, and one block per branch. Manager/admin/admin_viewer only; branchIds are cut to the caller's branches server-side.
 export async function fetchTherapistPerformance({ branchIds, from, to }) {

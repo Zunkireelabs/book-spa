@@ -24,10 +24,10 @@ function formatDate(dateStr) {
   return d.toLocaleDateString('en-GB', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-const DailyClosingPanel = ({ branchId, onOpenBooking }) => {
+const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: the day to close (Sales daily summary); default today
   const [use24h] = useUse24h();
   const today = nepalToday();
-  const [selectedDate, setSelectedDate] = useState(today);
+  const [selectedDate, setSelectedDate] = useState(date || today);
   const [summary, setSummary] = useState(null);
   const [unfinished, setUnfinished] = useState([]);   // ZNLY-234: bookings that block the close
   const [loading, setLoading] = useState(false);

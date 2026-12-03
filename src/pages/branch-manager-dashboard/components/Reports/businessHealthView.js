@@ -60,6 +60,7 @@ export function buildBridge(c) {
     used.length ? { sub: used.join(' · ') } : null,
     { label: '+ Prepaid sold', value: signed('+', c.prepaid_sold) },
     soldBits.length ? { sub: soldBits.join(' · ') } : null,
+    has(b.refunded_products) ? { label: '+ Products sold and refunded since', value: signed('+', b.refunded_products) } : null,
     refundNet >= 0 ? { label: '− Refunds', value: refundNet === 0 ? '0' : signed('−', refundNet) } : { label: '+ Paid above the booking price', value: signed('+', -refundNet) },
     has(b.other) ? { label: 'Paid on cancelled bookings (refund or keep?)', value: signed('+', b.other) } : null,
     { label: 'Cash in', value: num(c.cash_in), total: true },
@@ -107,7 +108,7 @@ export function exportRows(data, tab, rangeLabel) {
 }
 
 export const DEFINITIONS = [
-  { term: 'Sales (earned)', text: 'Completed bookings dated in the period at their final price, minus refunds on them, plus payments kept on no-shows; plus product sales. Advance payments for upcoming bookings are not sales yet.' },
+  { term: 'Sales (earned)', text: 'Completed bookings dated in the period at their final price, minus refunds on them, plus the money kept on no-shows and on cancelled bookings (late-cancel fees, not refunded); plus product sales. Advance payments for upcoming bookings are not sales yet.' },
   { term: 'Cash in', text: 'money actually received in the period (real methods: cash, card, QR) for services, products and prepaid, minus refunds. The bridge explains the gap to Sales line by line.' },
   { term: 'Bookings', text: 'booking date in the period, not Cancelled.' },
   { term: 'Average ticket', text: 'services delivered ÷ Completed bookings (products not included).' },
