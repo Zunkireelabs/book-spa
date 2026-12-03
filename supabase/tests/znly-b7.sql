@@ -13,8 +13,8 @@ INSERT INTO auth.users (id, email) VALUES ('2b700000-0000-0000-0000-000000000101
 INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access)
   VALUES ('2b700000-0000-0000-0000-000000000101', 'zzb7-admin@example.test', 'ZZB7 Admin', 'admin', '2b700000-0000-0000-0000-0000000000a1', '2b700000-0000-0000-0000-00000000000a', 'email');
 -- one booking per branch, made while both were active
-INSERT INTO bookings (id, branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-SELECT ('2b700000-0000-0000-0000-0000000b000' || n)::uuid, ('2b700000-0000-0000-0000-0000000000a' || n)::uuid, ('2b700000-0000-0000-0000-0000000e000' || n)::uuid, '2b700000-0000-0000-0000-0000000f0001',
+INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+SELECT ('2b700000-0000-0000-0000-0000000b000' || n)::uuid, ('2b700000-0000-0000-0000-0000000000a' || n)::uuid, ('2b700000-0000-0000-0000-0000000e000' || n)::uuid, '2b700000-0000-0000-0000-0000000f0001', (SELECT s.name FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid),
        ('2b700000-0000-0000-0000-00000000000' || n)::uuid, 'ZZB7 b' || n, '9800000777', current_date + 20, '11:00', '12:00',
        ((current_date + 20) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 20) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, '2b700000-0000-0000-0000-000000000101', 'Confirmed'
 FROM generate_series(1, 2) n;
@@ -52,8 +52,8 @@ BEGIN
 
   -- a NEW booking at the inactive branch is refused (online or staff); one at the active branch is fine
   BEGIN
-    INSERT INTO bookings (branch_id, room_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-    VALUES ('2b700000-0000-0000-0000-0000000000a2', '2b700000-0000-0000-0000-0000000e0002', '2b700000-0000-0000-0000-0000000f0001', 'ZZB7 new', '9800000778', current_date + 21, '11:00', '12:00',
+    INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+    VALUES ('2b700000-0000-0000-0000-0000000000a2', '2b700000-0000-0000-0000-0000000e0002', '2b700000-0000-0000-0000-0000000f0001', (SELECT s.name FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('2b700000-0000-0000-0000-0000000f0001')::uuid), 'ZZB7 new', '9800000778', current_date + 21, '11:00', '12:00',
             ((current_date + 21) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 21) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, NULL, 'Pending');
     ASSERT false, 'I13 a new booking at an inactive branch must be refused';
   EXCEPTION WHEN raise_exception THEN

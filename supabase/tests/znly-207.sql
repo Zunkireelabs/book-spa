@@ -11,8 +11,8 @@ INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access)
   VALUES ('20700000-0000-0000-0000-000000000101', 'zz207-admin@example.test', 'ZZ207 Admin', 'admin', '20700000-0000-0000-0000-0000000000a1', '20700000-0000-0000-0000-00000000000a', 'email');
 INSERT INTO products (id, name, org_id, price_npr) VALUES ('20700000-0000-0000-0000-0000000d0001', 'ZZ207 Oil', '20700000-0000-0000-0000-00000000000a', 565);
 -- four paid bookings: 1 inclusive + product + refunded product + tip, 2 none with a discount, 3 addon, 4 for the copy / immutability checks
-INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-SELECT ('20700000-0000-0000-0000-0000000b000' || n)::uuid, '20700000-0000-0000-0000-0000000000a1', '20700000-0000-0000-0000-0000000e0001', '20700000-0000-0000-0000-0000000f0001', 'ZZ207 Massage',
+INSERT INTO bookings (id, branch_id, room_id, service_id, service_duration_snapshot, service_price_snapshot, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+SELECT ('20700000-0000-0000-0000-0000000b000' || n)::uuid, '20700000-0000-0000-0000-0000000000a1', '20700000-0000-0000-0000-0000000e0001', '20700000-0000-0000-0000-0000000f0001', (SELECT s.duration_minutes FROM services s WHERE s.id = ('20700000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('20700000-0000-0000-0000-0000000f0001')::uuid), 'ZZ207 Massage',
        'ZZ207 b' || n, '9800000207', current_date - 10 + n, '11:00', '12:00',
        ((current_date - 10 + n) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date - 10 + n) + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
        1000, 1000, '20700000-0000-0000-0000-000000000101', 'Confirmed'::booking_status

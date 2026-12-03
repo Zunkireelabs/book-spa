@@ -15,8 +15,8 @@ INSERT INTO services (id, name, duration_minutes, price_npr, org_id) VALUES ('23
 -- the closed day: yesterday (report written first, while it has no unfinished bookings), then two locked bookings on it
 INSERT INTO daily_reports (id, branch_id, report_date, total_bookings, net_revenue, cash_total, card_total, fonepay_total, closed_by)
   VALUES ('23400000-0000-0000-0000-0000000c0001', '23400000-0000-0000-0000-0000000000a1', (now() AT TIME ZONE 'Asia/Kathmandu')::date - 1, 2, 400, 400, 0, 0, '23400000-0000-0000-0000-000000000101');
-INSERT INTO bookings (id, branch_id, service_id, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status, is_locked)
-SELECT ('23400000-0000-0000-0000-0000000b000' || n)::uuid, '23400000-0000-0000-0000-0000000000a1', '23400000-0000-0000-0000-0000000f0001', 'ZZ234 Massage', 'ZZ234 c' || n, '980000023' || n,
+INSERT INTO bookings (id, branch_id, service_id, service_duration_snapshot, service_price_snapshot, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status, is_locked)
+SELECT ('23400000-0000-0000-0000-0000000b000' || n)::uuid, '23400000-0000-0000-0000-0000000000a1', '23400000-0000-0000-0000-0000000f0001', (SELECT s.duration_minutes FROM services s WHERE s.id = ('23400000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('23400000-0000-0000-0000-0000000f0001')::uuid), 'ZZ234 Massage', 'ZZ234 c' || n, '980000023' || n,
        (now() AT TIME ZONE 'Asia/Kathmandu')::date - 1, '11:00', '12:00', now() - interval '1 day', now() - interval '23 hours', 1000, 1000, '23400000-0000-0000-0000-000000000101', 'Confirmed', true
   FROM generate_series(1, 2) n;
 INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES ('23400000-0000-0000-0000-0000000b0001', 400, 'Cash', '23400000-0000-0000-0000-000000000101');
@@ -104,8 +104,8 @@ BEGIN
 END $$;
 
 -- 3. Close Day vs unfinished bookings (a different day: today - 3)
-INSERT INTO bookings (id, branch_id, service_id, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-VALUES ('23400000-0000-0000-0000-0000000b0003', '23400000-0000-0000-0000-0000000000a1', '23400000-0000-0000-0000-0000000f0001', 'ZZ234 Massage', 'ZZ234 c3', '9800000233',
+INSERT INTO bookings (id, branch_id, service_id, service_duration_snapshot, service_price_snapshot, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+VALUES ('23400000-0000-0000-0000-0000000b0003', '23400000-0000-0000-0000-0000000000a1', '23400000-0000-0000-0000-0000000f0001', (SELECT s.duration_minutes FROM services s WHERE s.id = ('23400000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('23400000-0000-0000-0000-0000000f0001')::uuid), 'ZZ234 Massage', 'ZZ234 c3', '9800000233',
         (now() AT TIME ZONE 'Asia/Kathmandu')::date - 3, '11:00', '12:00', now() - interval '3 days', now() - interval '71 hours', 1000, 1000, '23400000-0000-0000-0000-000000000101', 'Confirmed');
 SELECT set_config('request.jwt.claims', '{"sub":"23400000-0000-0000-0000-000000000101","role":"authenticated"}', true);
 SET LOCAL ROLE authenticated;

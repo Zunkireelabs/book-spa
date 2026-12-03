@@ -21,15 +21,15 @@ BEGIN
   ASSERT (SELECT count(*) FROM rooms WHERE branch_id = b_beauty) = 0, 'fixture: beauty branch must have zero rooms';
 
   -- room-less org: two overlapping bookings (different team members) with room_id NULL both save, incl. a status that needs a therapist
-  INSERT INTO bookings (branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-  VALUES (b_beauty, NULL, s_beauty, t_beauty, 'ZZ221 a', '9800000221', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000),
-         (b_beauty, NULL, s_beauty, t_beauty2, 'ZZ221 b', '9800000222', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'In-Progress', 1000, 1000);
+  INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (b_beauty, NULL, s_beauty, (SELECT s.name FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.price_npr FROM services s WHERE s.id = (s_beauty)::uuid), t_beauty, 'ZZ221 a', '9800000221', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000),
+         (b_beauty, NULL, s_beauty, (SELECT s.name FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.price_npr FROM services s WHERE s.id = (s_beauty)::uuid), t_beauty2, 'ZZ221 b', '9800000222', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'In-Progress', 1000, 1000);
   ASSERT (SELECT count(*) FROM bookings WHERE branch_id = b_beauty AND room_id IS NULL) = 2, 'room-less bookings saved';
 
   -- the team-member double-booking guard still holds without a room
   BEGIN
-    INSERT INTO bookings (branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-    VALUES (b_beauty, NULL, s_beauty, t_beauty, 'ZZ221 e', '9800000225', d, '10:30', '11:30', (d + time '10:30') at time zone 'Asia/Kathmandu', (d + time '11:30') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
+    INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+    VALUES (b_beauty, NULL, s_beauty, (SELECT s.name FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = (s_beauty)::uuid), (SELECT s.price_npr FROM services s WHERE s.id = (s_beauty)::uuid), t_beauty, 'ZZ221 e', '9800000225', d, '10:30', '11:30', (d + time '10:30') at time zone 'Asia/Kathmandu', (d + time '11:30') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
   EXCEPTION WHEN OTHERS THEN
     refused := true;
   END;
@@ -37,11 +37,11 @@ BEGIN
   refused := false;
 
   -- room org: first booking fills the 1-capacity room, an overlapping second one is refused by trg_room_capacity_check
-  INSERT INTO bookings (branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-  VALUES (b_spa, r_spa, s_spa, t_spa, 'ZZ221 c', '9800000223', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
+  INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (b_spa, r_spa, s_spa, (SELECT s.name FROM services s WHERE s.id = (s_spa)::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = (s_spa)::uuid), (SELECT s.price_npr FROM services s WHERE s.id = (s_spa)::uuid), t_spa, 'ZZ221 c', '9800000223', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
   BEGIN
-    INSERT INTO bookings (branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-    VALUES (b_spa, r_spa, s_spa, t_spa, 'ZZ221 d', '9800000224', d, '10:30', '11:30', (d + time '10:30') at time zone 'Asia/Kathmandu', (d + time '11:30') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
+    INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+    VALUES (b_spa, r_spa, s_spa, (SELECT s.name FROM services s WHERE s.id = (s_spa)::uuid), (SELECT s.duration_minutes FROM services s WHERE s.id = (s_spa)::uuid), (SELECT s.price_npr FROM services s WHERE s.id = (s_spa)::uuid), t_spa, 'ZZ221 d', '9800000224', d, '10:30', '11:30', (d + time '10:30') at time zone 'Asia/Kathmandu', (d + time '11:30') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
   EXCEPTION WHEN OTHERS THEN
     refused := SQLERRM LIKE 'ROOM_AT_CAPACITY%' OR SQLERRM LIKE '%capacity%';
   END;

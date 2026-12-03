@@ -21,8 +21,8 @@ INSERT INTO customers (id, branch_id, full_name, phone, org_id) VALUES
   ('23500000-0000-0000-0000-0000000c0001', '23500000-0000-0000-0000-0000000000a1', 'Anisha Thakuri', '+9779801000001', '23500000-0000-0000-0000-00000000000a'),
   ('23500000-0000-0000-0000-0000000c0002', '23500000-0000-0000-0000-0000000000a1', 'Bikash Gurung',  '+9779801000002', '23500000-0000-0000-0000-00000000000a'),
   ('23500000-0000-0000-0000-0000000c0003', '23500000-0000-0000-0000-0000000000a1', 'Chandra Lama',   '+9779801000003', '23500000-0000-0000-0000-00000000000a');
-INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, customer_id, customer_name, customer_phone, therapist_id, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-SELECT ('23500000-0000-0000-0000-0000000b000' || n)::uuid, '23500000-0000-0000-0000-0000000000a1', '23500000-0000-0000-0000-0000000e0001', '23500000-0000-0000-0000-0000000f0001', 'ZZ235 Massage',
+INSERT INTO bookings (id, branch_id, room_id, service_id, service_duration_snapshot, service_price_snapshot, service_name_snapshot, customer_id, customer_name, customer_phone, therapist_id, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+SELECT ('23500000-0000-0000-0000-0000000b000' || n)::uuid, '23500000-0000-0000-0000-0000000000a1', '23500000-0000-0000-0000-0000000e0001', '23500000-0000-0000-0000-0000000f0001', (SELECT s.duration_minutes FROM services s WHERE s.id = ('23500000-0000-0000-0000-0000000f0001')::uuid), (SELECT s.price_npr FROM services s WHERE s.id = ('23500000-0000-0000-0000-0000000f0001')::uuid), 'ZZ235 Massage',
        ('23500000-0000-0000-0000-0000000c000' || n)::uuid, (ARRAY['Anisha Thakuri','Bikash Gurung','Chandra Lama'])[n], '+977980100000' || n,
        (CASE WHEN n = 2 THEN '23500000-0000-0000-0000-0000000a0002' ELSE '23500000-0000-0000-0000-0000000a0001' END)::uuid,
        current_date + n, '11:00', '12:00', ((current_date + n) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + n) + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
