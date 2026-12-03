@@ -245,6 +245,8 @@ export const activityTotals = (rows) => ({
 });
 
 export const RANGES = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
   { id: 'month', label: 'This month' },
   { id: 'last-month', label: 'Last month' },
   { id: '7d', label: 'Last 7 days' },
@@ -257,6 +259,8 @@ const addDays = (s, n) => { const [y, m, d] = ymd(s); const t = new Date(Date.UT
 export function rangeFor(id, today) {
   const [y, m] = ymd(today);
   switch (id) {
+    case 'today': return { from: today, to: today };
+    case 'yesterday': { const y = addDays(today, -1); return { from: y, to: y }; }
     case 'last-month': { const py = m === 1 ? y - 1 : y; const pm = m === 1 ? 12 : m - 1; return { from: iso(py, pm, 1), to: addDays(iso(y, m, 1), -1) }; }
     case '7d': return { from: addDays(today, -6), to: today };
     case '30d': return { from: addDays(today, -29), to: today };

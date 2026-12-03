@@ -8,6 +8,7 @@ import { fetchAttendancePunches, punchIn, punchOut } from '../../services/api';
 import { dayStatus, dayMeta, dayChip, myEarnings, nextClient } from '../../lib/dashboardMyDay';
 import { fmtClock, fmtDuration, upcomingGaps } from '../../lib/dashboardFloor';
 import { friendlyError } from '../../utils/friendlyError';
+import Tooltip from 'components/ui/Tooltip';
 
 const ordinal = (n) => { const v = n % 100; return `${n}${['th', 'st', 'nd', 'rd'][(v - 20) % 10] || ['th', 'st', 'nd', 'rd'][v] || 'th'}`; };
 
@@ -125,7 +126,7 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
         <Button className="flex-1" variant={open ? 'outline' : 'primary'} iconName={open ? 'LogOut' : 'LogIn'} disabled={busy || punchError || punches == null} onClick={toggle}>
           {open ? 'Check out' : 'Check in'}
         </Button>
-        <Button className="flex-1" variant="outline" iconName="CalendarOff" disabled title="Leave requests aren't available yet">Request leave</Button>
+        <Tooltip label="Leave requests aren't available yet" className="contents"><Button className="flex-1" variant="outline" iconName="CalendarOff" disabled>Request leave</Button></Tooltip>
       </div>
       {open && <p className="text-xs text-gray-500">Checked in at {open.checkIn}</p>}
       {punchError && <p className="text-xs text-error">Couldn't load attendance. <button type="button" className="underline font-medium" onClick={loadPunches}>Retry</button></p>}

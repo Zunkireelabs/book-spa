@@ -7,6 +7,7 @@ import MiniMonthCalendar from './MiniMonthCalendar';
 import { addDays, addMonths } from './calendarDates';
 import { horizontalSwipe } from '../../../../utils/gestures';
 import { staffInitials, toggleStaff, isLastTicked, isTeamFilterActive } from './calendarFilter';
+import Tooltip from 'components/ui/Tooltip';
 
 // Phone (< md) calendar header: ONE 52px row (date title, Today, Waitlist, Views, +) and the bottom sheets that hold every
 // other control the desktop toolbar shows. Rendered by CalendarToolbar inside `md:hidden`; same props, same handlers.
@@ -222,13 +223,13 @@ const CalendarMobileHeader = ({
               const on = !hiddenStaffIds.includes(p.id);
               const locked = isLastTicked(hiddenStaffIds, p.id, teamUniverse);
               return (
-                <button key={p.id} type="button" role="checkbox" aria-checked={on} disabled={locked} title={locked ? 'At least one stays on' : undefined}
+                <Tooltip key={p.id} label={locked ? 'At least one stays on' : undefined} className="contents"><button type="button" role="checkbox" aria-checked={on} disabled={locked}
                   onClick={() => setHiddenStaffIds((prev) => toggleStaff(prev, p.id, teamUniverse))}
                   className={`w-full min-h-[44px] flex items-center gap-3 py-1.5 ${locked ? 'opacity-60 cursor-not-allowed' : 'hover:bg-background'}`}>
                   <span className={`w-5 h-5 rounded flex items-center justify-center border ${on ? 'bg-primary border-primary text-white' : 'border-border'}`}>{on && <Icon name="Check" size={14} />}</span>
                   <span className="w-7 h-7 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-[11px] font-medium">{staffInitials(p.name)}</span>
                   <span className="text-[15px] text-text-primary truncate">{p.name}</span>
-                </button>
+                </button></Tooltip>
               );
             })}
           </SheetSection>

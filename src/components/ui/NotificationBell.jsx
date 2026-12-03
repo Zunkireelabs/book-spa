@@ -8,6 +8,7 @@ import { useIndustry } from '../../hooks/useIndustry';
 import {
   categoryOf, categoriesForRole, groupNotifications, groupUnread, badgeText,
 } from '../../lib/notificationRules';
+import Tooltip from 'components/ui/Tooltip';
 
 function timeAgo(date) {
   const diff = Date.now() - new Date(date).getTime();
@@ -191,11 +192,10 @@ const NotificationBell = ({
 
   return (
     <>
-      <button
+      <Tooltip label="Notifications" className="contents"><button
         ref={btnRef}
         onClick={toggle}
         className="relative p-2 rounded-lg hover:bg-gray-100 text-gray-700 spa-transition-fast"
-        title="Notifications"
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
       >
         <Icon name="Bell" size={18} />
@@ -204,7 +204,7 @@ const NotificationBell = ({
             {badgeText(unreadCount)}
           </span>
         )}
-      </button>
+      </button></Tooltip>
 
       {open && createPortal(
         <div
@@ -218,9 +218,9 @@ const NotificationBell = ({
               {unreadCount > 0 && (
                 <button onClick={onMarkAllRead} className="text-xs text-primary hover:underline">Mark all read</button>
               )}
-              <Link to={`${inboxPath}?c=settings`} onClick={() => setOpen(false)} aria-label="Notification settings" title="Notification settings" className="text-gray-400 hover:text-gray-700">
+              <Tooltip label="Notification settings" className="contents"><Link to={`${inboxPath}?c=settings`} onClick={() => setOpen(false)} aria-label="Notification settings" className="text-gray-400 hover:text-gray-700">
                 <Icon name="Settings" size={15} />
-              </Link>
+              </Link></Tooltip>
             </div>
           </div>
 

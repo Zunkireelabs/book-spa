@@ -26,10 +26,17 @@ export function ownerSheet({ plan, setup, history, x, appMethods, modeMap = {}, 
   }
   if (history && (history.existing > 0 || customersDelta || productsDelta)) {
     h('Changes since the previous import (delta)');
-    o.push(`New appointments added: ${history.inserted}. Already in Zennly: ${history.existing}. Appointments that CHANGED in Fresha since: ${history.changed.length} (listed below, NOT applied).`);
+    o.push(`New appointments added: ${history.inserted}. Already in Zennly: ${history.existing}. Appointments that CHANGED in Fresha since: ${history.changed.length} (${history.applied.length || history.skipped.length ? `applied ${history.applied.length}, NOT applied ${history.skipped.length}: reasons below` : 'listed below, NOT applied'}).`);
     o.push(md(history.changed.map((c) => ({ ref: c.ref, client: c.client, date: c.date, changed: c.kinds.join('+'), was: `${c.was.status} ${c.was.price} ${c.was.date} ${c.was.time}`, now: `${c.now.status} ${c.now.price} ${c.now.date} ${c.now.time}` })), ['ref', 'client', 'date', 'changed', 'was', 'now']));
     const st = history.changed.filter((c) => c.kinds.includes('status'));
     o.push(`\nStatus-only changes (e.g. Booked to Cancelled/Completed): ${st.filter((c) => c.kinds.length === 1).length} of ${st.length}.`);
+    if (history.skipped.length) {
+      o.push(`\nNOT applied (left exactly as Zennly has them; Fresha's version is in the list above): ${history.skipped.length}\n` + md(history.skipped.map((c) => ({ ref: c.ref, client: c.client, date: c.date, changed: c.kinds.join('+'), reason: c.reason })), ['ref', 'client', 'date', 'changed', 'reason']));
+      if (history.heldInvoices.length) o.push(`\nPayments of those bookings were NOT added (${money(history.heldInvoices.reduce((a, i) => a + i.paid, 0) * 100)} on invoices ${history.heldInvoices.map((i) => i.inv).join(', ')}): add them by hand once the booking is settled.`);
+    }
+    if (history.gone.length) o.push(`\nGone from Fresha (deleted there, still in Zennly): ${history.gone.length}; cancelled by this run: ${history.gone.filter((g) => g.action === 'cancelled').length}. Nothing is deleted: a cancelled booking keeps its record and the reason.\n` + md(history.gone.map((g) => ({ ref: g.ref, booking: g.booking, day: g.date, was: g.was, action: g.action, reason: g.reason })), ['ref', 'booking', 'day', 'was', 'action', 'reason']));
+    if (history.kept.length) o.push(`\nKept by owner (apply-changes never touches these): ${history.kept.length}\n` + md(history.kept.map((k) => ({ booking: k.booking_number, status: k.status, day: k.date, time: k.time, from_fresha_import: k.imported })), ['booking', 'status', 'day', 'time', 'from_fresha_import']));
+    if (history.applied.length) o.push(`\nApplied from Fresha (fields first, status last): ${history.applied.length}. Kinds: ${Object.entries(history.applied.flatMap((c) => c.kinds).reduce((m, k) => ({ ...m, [k]: (m[k] || 0) + 1 }), {})).map(([k, n]) => `${k} ${n}`).join(', ')}.`);
     if (customersDelta) o.push(`\nNew clients added: ${customersDelta.created} (already there: ${customersDelta.existing}, never changed).`);
     if (productsDelta) o.push(`\nProducts: ${productsDelta.created} new, ${productsDelta.stockChanged.length} stock figures moved to the Fresha figure (new stock movement each), ${productsDelta.priceDiffers.length} prices differ (reported only):\n` + md(productsDelta.stockChanged, ['name', 'from', 'to']));
   }

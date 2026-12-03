@@ -6,6 +6,7 @@ import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/peri
 import { fetchAllDiscounts } from '../../../services/api';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import { wordBranch } from '../../../utils/industryTerms';
+import Tooltip from 'components/ui/Tooltip';
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'All Statuses' },
@@ -181,9 +182,9 @@ const DiscountsPanel = ({ branchId }) => {
               <span>Export CSV</span>
             </button>
           )}
-          <button onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors" title="Refresh">
+          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh" onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
             <Icon name="RefreshCw" size={16} className="text-text-tertiary" />
-          </button>
+          </button></Tooltip>
         </div>
       </div>
 
@@ -252,9 +253,9 @@ const DiscountsPanel = ({ branchId }) => {
                     {d.discountPercent}% · NPR {d.discountAmount.toLocaleString('en-IN')}
                   </span>
                   {d.discountReason && (
-                    <p className="font-caption text-[11px] text-text-tertiary italic truncate mt-0.5" title={d.discountReason}>
+                    <Tooltip label={d.discountReason} className="contents"><p className="font-caption text-[11px] text-text-tertiary italic truncate mt-0.5">
                       &ldquo;{d.discountReason}&rdquo;
-                    </p>
+                    </p></Tooltip>
                   )}
                 </div>
 

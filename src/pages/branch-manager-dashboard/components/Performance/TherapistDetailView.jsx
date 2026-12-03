@@ -17,6 +17,7 @@ import OverviewTab from './OverviewTab';
 import CustomersTab from './CustomersTab';
 import ServicesTab from './ServicesTab';
 import AttendanceTab from './AttendanceTab';
+import Tooltip from 'components/ui/Tooltip';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: 'LayoutGrid' },
@@ -104,8 +105,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <PeriodPicker periodId={periodId} range={range} onPeriod={onPeriod} onCustom={setCustom} />
-          <button type="button" disabled={onCustomers ? !custView : onAttendance ? !d?.attendance : !d?.bookingList}
-            title={onCustomers ? 'Export customers, one row per customer' : onServices ? 'Export what this tab shows, one row per service' : onAttendance ? 'Export attendance, one row per day' : 'Export bookings, one row per booking'}
+          <Tooltip label={onCustomers ? 'Export customers, one row per customer' : onServices ? 'Export what this tab shows, one row per service' : onAttendance ? 'Export attendance, one row per day' : 'Export bookings, one row per booking'} className="contents"><button type="button" disabled={onCustomers ? !custView : onAttendance ? !d?.attendance : !d?.bookingList}
             onClick={() => {
               const slug = String(therapistName).toLowerCase().replace(/\s+/g, '-');
               if (onCustomers) downloadCsv(`${slug}-customers-${range.from}-to-${range.to}.csv`, customerCsvRows([...custView.served, ...custView.notClosed, ...custView.upcoming, ...custView.cancelled]));
@@ -115,7 +115,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
             }}
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-primary hover:bg-black/[0.03] disabled:opacity-50">
             <Icon name="Download" size={14} />CSV
-          </button>
+          </button></Tooltip>
         </div>
       </div>
 

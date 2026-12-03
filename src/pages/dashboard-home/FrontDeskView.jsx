@@ -10,6 +10,7 @@ import { DashPanels } from './DashboardPanels';
 import { fetchFrontDeskQueue, updateBookingStatus } from '../../services/api';
 import { fmtClock, freeNow } from '../../lib/dashboardFloor';
 import DeskButtons from './DeskButtons';
+import Tooltip from 'components/ui/Tooltip';
 
 const MAX_CHIPS = 8;
 
@@ -106,12 +107,12 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
             {free.length === 0 ? <p className="text-sm text-gray-500">No one is free right now.</p> : (
               <div className="flex flex-wrap gap-2">
                 {free.slice(0, MAX_CHIPS).map((t) => (
-                  <button key={t.therapist_id} type="button" onClick={() => bookAt(t)} title="Book them now"
+                  <Tooltip key={t.therapist_id} label="Book them now" className="contents"><button type="button" onClick={() => bookAt(t)}
                     className="flex items-center gap-1.5 border border-gray-200 rounded-full pl-1 pr-2.5 py-1 text-xs bg-white hover:border-primary/50">
                     <span className="w-6 h-6 rounded-full bg-gray-100 text-[10px] font-semibold text-gray-600 flex items-center justify-center">{initials(t.name)}</span>
                     <span className="font-medium text-gray-900">{t.name.split(' ')[0]}</span>
                     {t.free_until_min < nowMin + 24 * 60 && <span className="text-gray-500">till {fmtClock(t.free_until_min)}</span>}
-                  </button>
+                  </button></Tooltip>
                 ))}
                 {free.length > MAX_CHIPS && (
                   canOpen('therapists')

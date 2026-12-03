@@ -8,6 +8,8 @@ import {
   createClosedDateRange,
   deleteClosedDateRange,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
+import ModalShell from '../../../../components/ui/ModalShell';
 
 function toLocalISO(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -194,28 +196,20 @@ const ClosedDatesPanel = ({ branchId }) => {
               >
                 Edit
               </button>
-              <button
+              <Tooltip label="Remove" className="contents"><button aria-label="Remove"
                 type="button"
                 onClick={() => handleDelete(range)}
-                title="Remove"
                 className="w-9 h-9 flex items-center justify-center rounded-spa bg-error/10 text-error hover:bg-error hover:text-white spa-transition-fast"
               >
                 <Icon name="Trash2" size={15} />
-              </button>
+              </button></Tooltip>
             </div>
           ))
         )}
       </div>
 
       {modalOpen && (
-        <div
-          className="fixed inset-0 z-modal-overlay bg-text-primary/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-          onClick={closeModal}
-        >
-          <div
-            className="bg-surface rounded-spa-lg shadow-spa-modal w-full max-w-xl animate-settle-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <ModalShell closeOnEscape={false} onClose={closeModal} className="max-w-xl" onClick={(e) => { if (e.target === e.currentTarget) closeModal(); }}>
             <div className="flex items-center justify-between px-7 py-5 border-b border-border">
               <h4 className="font-accent text-2xl text-text-primary">
                 {editingId ? 'Edit closed date' : 'Add closed date'}
@@ -297,8 +291,7 @@ const ClosedDatesPanel = ({ branchId }) => {
                 <span>{saving ? 'Saving…' : 'Save'}</span>
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

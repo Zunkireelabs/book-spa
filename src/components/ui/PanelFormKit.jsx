@@ -7,6 +7,8 @@ import CustomSelect from './CustomSelect';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
 import { useClock } from '../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
+import ModalShell from './ModalShell';
 
 // Shared building blocks for the calendar's block / transfer forms so they look and behave like quick-create:
 // 13px labels, 40px controls, a "Mon 12 Oct" date button with the mini-month popover, a 12-hour time picker snapped to
@@ -237,18 +239,16 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
       {open && (
         <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
           {items.map((it) => (
-            <button
-              key={it.key}
+            <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button
               type="button"
               role="menuitem"
               disabled={it.disabled}
-              title={it.disabled ? it.reason : undefined}
               onClick={() => { setOpen(false); it.run(); }}
               className={`w-full flex items-center gap-2 px-3 h-9 max-md:h-11 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? 'text-error' : 'text-text-primary'}`}
             >
               {it.icon && <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />}
               <span className="flex-1">{it.label}</span>
-            </button>
+            </button></Tooltip>
           ))}
         </div>
       )}
@@ -467,13 +467,7 @@ export const PanelShell = ({
     );
   }
   return (
-    <div className="fixed inset-0 z-modal-overlay bg-black/50 flex items-center justify-center p-4" onClick={requestClose}>
-      <div
-        className="bg-surface rounded-spa-lg shadow-spa-modal border border-border w-full max-w-md max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
+    <ModalShell closeOnEscape={false} onClose={requestClose} className="max-w-md max-h-[90vh] flex flex-col" onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
         <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-border flex-shrink-0">
           <h3 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
           <button type="button" onClick={requestClose} aria-label="Close" className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
@@ -482,8 +476,7 @@ export const PanelShell = ({
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
         {footerNode && <div className="border-t border-border p-4 flex-shrink-0">{footerNode}</div>}
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

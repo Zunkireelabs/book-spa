@@ -178,7 +178,7 @@
     box-shadow: var(--shadow-xl);
   }
 
-  /* Frosted modal backdrop: used by Checkout only (other dialogs keep the plain dim). */
+  /* Frosted modal backdrop: every popup backdrop: ModalShell (centred dialogs), BottomSheet and SidePanel (phone) scrims, Checkout, Reports PIN, command palette. */
   .modal-backdrop-frost {
     background: rgba(24, 22, 20, 0.18);
     -webkit-backdrop-filter: blur(10px) saturate(0.9);
@@ -431,3 +431,11 @@ html[data-app-banner] body::before {
   z-index: theme('zIndex.app-banner-edge'); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10);
 }
 @media (prefers-reduced-motion: reduce) { .version-banner { animation: none; } }
+/* Platform notices (ZNLY-466): the same strip, tinted by tone. The message wraps (up to 3 lines) and never truncates; the strip grows and --app-banner-h follows.
+   Contrast: text on the tints is 7.7-10.1:1, the white link button 5.0-7.1:1 (AA needs 4.5). */
+[data-tone='celebration'] { --notice-btn: #B3261E; color: #7A2417; background: linear-gradient(90deg, #FFF4E3 0%, #FDEBDD 50%, #FBE0DC 100%); }
+[data-tone='info'] { --notice-btn: #2556A8; color: #1E3A6B; background: linear-gradient(90deg, #EEF4FC 0%, #E4EDF9 50%, #DAE7F7 100%); }
+[data-tone='warning'] { --notice-btn: #B45309; color: #6B3A0A; background: linear-gradient(90deg, #FEF6D8 0%, #FDEFC2 50%, #FCE7A8 100%); }
+/* top padding 10px; the bottom 12px more than that sits under the app card (see .version-banner) */
+.version-banner[data-notice] { padding-top: 10px; padding-bottom: 22px; }
+.notice-preview { position: relative; display: flex; align-items: flex-start; justify-content: center; gap: 8px; padding: 10px 48px; font-size: 13.5px; border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 8px; }

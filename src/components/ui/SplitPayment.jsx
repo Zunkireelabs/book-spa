@@ -5,6 +5,8 @@ import { getPaymentMethodQrs } from '../../services/api';
 import { buildPaymentMethodTree, humanizePaymentMethod } from '../../services/paymentMethods';
 import { isQrConfirmed, pendingQrRows, qrSignature } from '../../utils/paymentQr';
 import { addSplitRow, dropSplitRow, leftToPay, resolveTenders, restIndex, round2, withRest } from '../../utils/splitTenders';
+import Tooltip from 'components/ui/Tooltip';
+import ModalShell from './ModalShell';
 
 // ONE split-payment control (ZNLY-460), shared by booking checkout's pieces and every form that collects money
 // (membership enrol / top-up / renew, New package, New voucher). Checkout keeps its own tender state (wallet/credit rows,
@@ -174,10 +176,8 @@ export const QrCard = ({ label, amount, where = '', url, usable, onBroken, singl
 // "Present to guest": the QR full screen. Only what the guest needs (QR, amount, method, who is being paid). Esc / ✕ / a click outside close
 // only this overlay.
 export const QrPresent = ({ label, where = '', url, amount, onBroken, onClose, onConfirm, confirmDisabled = false, reason = '', confirmRef = null }) => (
-  <div className="fixed inset-0 z-notification flex items-center justify-center p-4 bg-[rgba(24,22,20,.86)] backdrop-blur-xl" data-testid="qr-present"
-    role="dialog" aria-modal="true" aria-label={`${label} QR for the guest`}
+  <ModalShell onClose={onClose} data-testid="qr-present" aria-label={`${label} QR for the guest`} className="!w-auto !bg-white !rounded-[16px] relative px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)]"
     onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
-    <div className="relative bg-white rounded-[16px] px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)] shadow-[0_24px_64px_-12px_rgba(14,13,12,.45)]">
       <button type="button" aria-label="Close QR" onClick={onClose}
         className="absolute top-3 right-3 w-8 h-8 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={18} /></button>
       {where && <div className="text-[13px] text-[#8A8A90]">{where}</div>}
@@ -191,8 +191,7 @@ export const QrPresent = ({ label, where = '', url, amount, onBroken, onClose, o
         <Icon name="Check" size={15} strokeWidth={2.2} />Confirm NPR {fmt(amount)} received
       </button>
       {reason && <p className="mt-2 text-[12px] text-[#B45309]">{reason}</p>}
-    </div>
-  </div>
+  </ModalShell>
 );
 
 // The org's static merchant QRs, loaded once. `map` holds only QRs that can be shown, so a failed one never gates a payment.
@@ -287,8 +286,8 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                     {qr && (received ? (
                       <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
                         <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
-                        <button type="button" aria-label={`Undo: ${label} not received yet`} title="Undo" onClick={() => update(i, { qrConfirmed: null })}
-                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button>
+                        <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => update(i, { qrConfirmed: null })}
+                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
                       </span>
                     ) : (
                       <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpen === i} onClick={() => setQrOpen(qrOpen === i ? null : i)}

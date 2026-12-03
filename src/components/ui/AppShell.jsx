@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import StaffSidebar from './StaffSidebar';
+import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import AppHeader from './AppHeader';
 import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
@@ -20,7 +21,7 @@ export const useAppScroller = () => useContext(ScrollerContext);
 // Props: sidebar (StaffSidebar props), header (AppHeader props), banner (between header and frame), floating (toasts etc.),
 //        aside (e.g. the Assistant panel, stays fixed beside the frame), asideOpen (adds the gap while it is open).
 const AppShell = ({ sidebar, header, banner = null, floating = null, aside = null, asideOpen = false, variant = 'page', children }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed] = useSidebarCollapsed();
   const scrollerRef = useRef(null);
   const { pathname, search } = useLocation();
   const view = new URLSearchParams(search).get('view');
@@ -37,7 +38,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
   return (
     <CommandPaletteProvider>
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-sidebar lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
-      <StaffSidebar {...sidebar} onCollapseChange={setCollapsed} />
+      <StaffSidebar {...sidebar} />
 
       <div className={`app-shell-main ${collapsed ? 'lg:ml-16' : 'lg:ml-60'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         <AppHeader {...header} />

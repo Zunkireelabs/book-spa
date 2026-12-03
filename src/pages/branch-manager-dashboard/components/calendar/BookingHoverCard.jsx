@@ -11,6 +11,7 @@ import { categoryFill, findCategory } from '../../../../utils/calendarCategoryCo
 import { paymentStatusLabel } from '../../../../utils/paymentStatusLabel';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 // ── Hover-card controller (module singleton) ──────────────────────────────────────────────────────────────────────────
 // One popover for the whole calendar. Cards report enter/leave/focus; this decides when to show it:
@@ -120,15 +121,14 @@ function CopyButton({ value, label }) {
   const [done, setDone] = useState(false);
   useEffect(() => { if (!done) return undefined; const t = setTimeout(() => setDone(false), 1500); return () => clearTimeout(t); }, [done]);
   return (
-    <button
+    <Tooltip label={done ? 'Copied' : label} className="contents"><button
       type="button"
       aria-label={done ? 'Copied' : label}
-      title={done ? 'Copied' : label}
       onClick={(e) => { e.stopPropagation(); try { navigator.clipboard?.writeText(value); setDone(true); } catch (_) { /* clipboard unavailable */ } }}
       className="p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast"
     >
       <Icon name={done ? 'Check' : 'Copy'} size={12} />
-    </button>
+    </button></Tooltip>
   );
 }
 

@@ -59,7 +59,7 @@ BEGIN
   ASSERT has_pin('21000000-0000-0000-0000-000000000102') = true AND has_pin('21000000-0000-0000-0000-000000000103') = false, 'A1 admin sees who has a PIN';
   BEGIN PERFORM has_pin('21000000-0000-0000-0000-000000000105'); ASSERT false, 'A2 not across organisations';
   EXCEPTION WHEN raise_exception THEN NULL; END;
-  UPDATE users SET pin = '9999' WHERE id = '21000000-0000-0000-0000-000000000103';                       -- saving a PIN still works
+  PERFORM set_user_pin('21000000-0000-0000-0000-000000000103', '9999');                                   -- saving a PIN works (migration 416: only through set_user_pin)
   ASSERT has_pin('21000000-0000-0000-0000-000000000103') = true, 'A3 a saved PIN shows as set';
   RAISE NOTICE 'admin checks passed';
 END $$;

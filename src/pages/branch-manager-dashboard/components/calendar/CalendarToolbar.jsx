@@ -5,6 +5,7 @@ import MiniMonthCalendar from './MiniMonthCalendar';
 import { addDays, addMonths } from './calendarDates';
 import CalendarMobileHeader from './CalendarMobileHeader';
 import { teamFilterLabel, isTeamFilterActive, teamAllLabel, staffInitials, toggleStaff, isLastTicked } from './calendarFilter';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatDateTitle(dateStr, viewMode) {
   const d = new Date(dateStr + 'T00:00:00');
@@ -138,13 +139,13 @@ const CalendarToolbar = ({
     <div className="max-md:hidden flex items-center gap-2 px-4 h-[52px] border-b border-border bg-surface flex-shrink-0 overflow-x-clip">
       {/* Left */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <button onClick={goToday} title="Today (T)" aria-keyshortcuts="t" className={btn}>Today</button>
-        <button onClick={goPrev} className={iconBtn} aria-label="Previous" title={`Previous ${STEP_NOUN[viewMode] || 'day'} (J or ←)`} aria-keyshortcuts="j ArrowLeft">
+        <Tooltip label="Today (T)" className="contents"><button onClick={goToday} aria-keyshortcuts="t" className={btn}>Today</button></Tooltip>
+        <Tooltip label={`Previous ${STEP_NOUN[viewMode] || 'day'} (J or ←)`} className="contents"><button onClick={goPrev} className={iconBtn} aria-label="Previous" aria-keyshortcuts="j ArrowLeft">
           <Icon name="ChevronLeft" size={16} className="text-text-secondary" />
-        </button>
-        <button onClick={goNext} className={iconBtn} aria-label="Next" title={`Next ${STEP_NOUN[viewMode] || 'day'} (K or →)`} aria-keyshortcuts="k ArrowRight">
+        </button></Tooltip>
+        <Tooltip label={`Next ${STEP_NOUN[viewMode] || 'day'} (K or →)`} className="contents"><button onClick={goNext} className={iconBtn} aria-label="Next" aria-keyshortcuts="k ArrowRight">
           <Icon name="ChevronRight" size={16} className="text-text-secondary" />
-        </button>
+        </button></Tooltip>
         <div className="relative" ref={refs.date}>
           <button onClick={() => toggle('date')} aria-haspopup="dialog" aria-expanded={open === 'date'}
             className={`h-9 flex items-center gap-1.5 px-2.5 rounded-spa font-heading font-heading-semibold text-[15px] text-text-primary hover:bg-background spa-transition-fast whitespace-nowrap ${open === 'date' ? 'bg-background' : ''}`}>
@@ -167,12 +168,12 @@ const CalendarToolbar = ({
         </div>
         {columnMode === 'therapist' && !ownOnly && (
           <div className="relative" ref={refs.filter}>
-            <button onClick={() => toggle('filter')} aria-haspopup="true" aria-expanded={open === 'filter'} title={`Filter ${(staffLabelPlural || 'staff').toLowerCase()}`}
+            <Tooltip label={`Filter ${(staffLabelPlural || 'staff').toLowerCase()}`} className="contents"><button onClick={() => toggle('filter')} aria-haspopup="true" aria-expanded={open === 'filter'}
               className={`h-9 flex items-center gap-1.5 px-3 text-[13px] font-body font-body-medium border rounded-spa spa-transition-fast whitespace-nowrap ${filterActive ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-surface text-text-primary hover:bg-background'}`}>
               <Icon name="Filter" size={14} />
               <span>{filterLabel}</span>
               <Icon name="ChevronDown" size={14} className={`spa-transition-fast ${open === 'filter' ? 'rotate-180' : ''}`} />
-            </button>
+            </button></Tooltip>
             {open === 'filter' && (
               <div className="absolute left-0 top-full mt-1 w-64 [--panel-gap:120px] panel-fit panel-fit-nav flex flex-col bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown">
                 <label className="flex items-center gap-2 px-3 min-h-[36px] border-b border-border cursor-pointer hover:bg-background flex-shrink-0">
@@ -194,11 +195,11 @@ const CalendarToolbar = ({
                           const on = !hiddenStaffIds.includes(p.id);
                           const locked = isLastTicked(hiddenStaffIds, p.id, teamUniverse);
                           return (
-                            <label key={p.id} title={locked ? 'At least one stays on' : undefined} className={`flex items-center gap-2 px-2 min-h-[36px] rounded ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-background'}`}>
+                            <Tooltip key={p.id} label={locked ? 'At least one stays on' : undefined} className="contents"><label className={`flex items-center gap-2 px-2 min-h-[36px] rounded ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-background'}`}>
                               <input type="checkbox" checked={on} disabled={locked} onChange={() => setHiddenStaffIds((prev) => toggleStaff(prev, p.id, teamUniverse))} className="text-primary focus:ring-primary w-3.5 h-3.5 rounded" />
                               <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-[10px] font-medium flex-shrink-0">{staffInitials(p.name)}</span>
                               <span className="text-[13px] text-text-primary truncate">{p.name}</span>
-                            </label>
+                            </label></Tooltip>
                           );
                         })}
                         {shownStaff.length === 0 && <p className="px-2 py-2 text-xs text-text-tertiary">No match</p>}
@@ -241,10 +242,10 @@ const CalendarToolbar = ({
           </button>
         )}
         <div className="relative" ref={refs.view}>
-          <button onClick={() => toggle('view')} aria-haspopup="menu" aria-expanded={open === 'view'} title="View (D day · F 4-day)" className={`${btn} min-w-[84px]`}>
+          <Tooltip label="View (D day · F 4-day)" className="contents"><button onClick={() => toggle('view')} aria-haspopup="menu" aria-expanded={open === 'view'} className={`${btn} min-w-[84px]`}>
             {viewLabel}
             <Icon name="ChevronDown" size={14} className={`text-text-secondary spa-transition-fast ${open === 'view' ? 'rotate-180' : ''}`} />
-          </button>
+          </button></Tooltip>
           {open === 'view' && (
             <div role="menu" className="absolute right-0 top-full mt-1 w-44 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1">
               {VIEW_MODE_OPTIONS.map((v) => (
@@ -260,9 +261,9 @@ const CalendarToolbar = ({
         </div>
         {setUse24h && (
           <div className="relative" ref={refs.menu}>
-            <button type="button" onClick={() => toggle('menu')} title="Calendar options" aria-label="Calendar options" aria-expanded={open === 'menu'} className={`${iconBtn} text-text-secondary ${open === 'menu' ? 'bg-background' : ''}`}>
+            <Tooltip label="Calendar options" className="contents"><button type="button" onClick={() => toggle('menu')} aria-label="Calendar options" aria-expanded={open === 'menu'} className={`${iconBtn} text-text-secondary ${open === 'menu' ? 'bg-background' : ''}`}>
               <Icon name="MoreVertical" size={16} />
-            </button>
+            </button></Tooltip>
             {open === 'menu' && (
               <div className="absolute right-0 top-full mt-1 w-72 [--panel-gap:96px] panel-fit panel-fit-nav overflow-y-auto bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown py-1">
                 {iconsView && (
@@ -300,9 +301,9 @@ const CalendarToolbar = ({
                   <div className="flex items-center justify-between gap-2 px-3 min-h-[40px]">
                     <span className="text-[13px] text-text-primary">Zoom</span>
                     <div className="flex items-center border border-border rounded-spa bg-background overflow-hidden">
-                      <button type="button" onClick={() => onZoomChange(zoomScale - ZOOM_STEP)} disabled={zoomScale <= minZoom} title="Zoom out" aria-label="Zoom out" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomOut" size={14} /></button>
+                      <Tooltip label="Zoom out" className="contents"><button type="button" onClick={() => onZoomChange(zoomScale - ZOOM_STEP)} disabled={zoomScale <= minZoom} aria-label="Zoom out" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomOut" size={14} /></button></Tooltip>
                       <span className="px-2 h-8 flex items-center text-[11px] font-data text-text-secondary border-x border-border min-w-[44px] justify-center">{Math.round(zoomScale * 100)}%</span>
-                      <button type="button" onClick={() => onZoomChange(zoomScale + ZOOM_STEP)} disabled={zoomScale >= maxZoom} title="Zoom in" aria-label="Zoom in" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomIn" size={14} /></button>
+                      <Tooltip label="Zoom in" className="contents"><button type="button" onClick={() => onZoomChange(zoomScale + ZOOM_STEP)} disabled={zoomScale >= maxZoom} aria-label="Zoom in" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomIn" size={14} /></button></Tooltip>
                     </div>
                   </div>
                 )}
@@ -380,11 +381,11 @@ const CalendarToolbar = ({
           </div>
         )}
         {onNewBooking && (
-          <button type="button" onClick={onNewBooking} title="New booking (N)" aria-keyshortcuts="n" aria-label="New booking"
+          <Tooltip label="New booking (N)" className="contents"><button type="button" onClick={onNewBooking} aria-keyshortcuts="n" aria-label="New booking"
             className="h-9 min-[980px]:px-3.5 max-[979px]:w-9 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium text-white bg-primary hover:bg-primary/90 rounded-spa spa-transition-fast whitespace-nowrap">
             <Icon name="Plus" size={14} />
             <span className="max-[979px]:hidden">New booking</span>
-          </button>
+          </button></Tooltip>
         )}
       </div>
     </div>

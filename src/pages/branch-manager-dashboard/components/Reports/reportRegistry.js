@@ -26,10 +26,10 @@ export const START_HERE = ['business-health', 'money-owed', 'staff-performance']
 export const REPORTS = [
   { id: 'business-health', view: 'business-health', status: 'live', title: 'Business health', subtitle: 'What you earned, what came in, and how busy you were, vs the previous period.', icon: 'Activity', group: 'overview', roles: STAFF_UP, keywords: 'overview sales revenue cash in busy health summary' },
 
-  { id: 'day-close', view: 'reports', status: 'legacy', title: 'Day close', subtitle: 'Printable close sheet for one day', icon: 'FileText', group: 'sales', roles: STAFF_UP, keywords: 'daily report revenue closing day end sales' },
+  { id: 'day-close', view: 'reports', status: 'legacy', title: 'Daily summary', subtitle: 'What you sold and how it was paid, for one day (opens Sales)', icon: 'FileText', group: 'sales', roles: STAFF_UP, keywords: 'daily report revenue closing day end sales' },
   { id: 'revenue-by-service', view: 'service-revenue', status: 'legacy', title: 'Revenue by service', subtitle: 'What earns, by service or category', icon: 'PieChart', group: 'sales', roles: STAFF_UP, keywords: 'income sales treatments category',
     tabs: [{ view: 'service-revenue', label: 'By service' }, { view: 'category-revenue', label: 'By category' }] },
-  { id: 'payments-tips', view: 'payments-tips', status: 'soon', title: 'Payments & tips', subtitle: 'Takings by method, refunds, tips per person', icon: 'Banknote', group: 'sales', roles: STAFF_UP, keywords: 'cash qr card refunds tips' },
+  { id: 'payments-tips', view: 'payments-tips', status: 'legacy', title: 'Payments & tips', subtitle: 'Takings by method, refunds, tips per person (opens Payments)', icon: 'Banknote', group: 'sales', roles: STAFF_UP, keywords: 'cash qr card refunds tips' },
   { id: 'discounts', view: 'discounts', status: 'legacy', title: 'Discounts', subtitle: 'Given, requested vs approved, by whom', icon: 'Percent', group: 'sales', roles: STAFF_UP, keywords: 'offers waiver' },
   { id: 'money-owed', view: 'money-owed', status: 'live', aliases: ['outstanding', 'due-report'], title: 'Money owed', subtitle: 'Unpaid and partly paid, one branch or all', icon: 'AlertCircle', group: 'sales', roles: STAFF_UP, keywords: 'outstanding dues unpaid balance owed receivable due report collect remind' },
 

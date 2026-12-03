@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import CustomerPickRow from './CustomerPickRow';
 import PhoneField, { phoneFieldProblem, phoneFieldValue } from './PhoneField';
 import { Field, TextInput } from './PanelFormKit';
 import { parsePhone } from './CountryCodeSelect';
 import { seedFromSearch, PICK_REASON_PROFILE } from '../../utils/customerPick';
 import { customerClash, EMAIL_RE } from '../../utils/customerClash';
-import { findOrCreateCustomer, fetchCustomersLightweight } from '../../services/api';
+import { findOrCreateCustomer } from '../../services/api';
+import { usePickerList } from '../../lib/pickerData';
 import { wordBranch } from '../../utils/industryTerms';
 import { formatPhoneGrouped } from '../../utils/phone';
 
@@ -24,14 +25,10 @@ export function customerFromInitial(c) {
 
 /** The branch's customers for the picker list and the clash check (null while loading). */
 export function useCustomerList(branchId) {
-  const [list, setList] = useState(null);
-  useEffect(() => {
-    if (!branchId) { setList([]); return undefined; }
-    let cancelled = false;
-    fetchCustomersLightweight(branchId).then(({ data, error }) => { if (!cancelled) setList(error ? [] : (data || [])); }).catch(() => { if (!cancelled) setList([]); });
-    return () => { cancelled = true; };
-  }, [branchId]);
-  return list;
+  // ZNLY-474: the shared picker store (ready before the panel opens, one list for every picker on the screen). Null until the WHOLE list is
+  // in: the new-customer clash check must never run against a half list.
+  const { data, ready } = usePickerList('customers', branchId);
+  return ready ? data : (branchId ? null : []);
 }
 
 const e164 = (v) => phoneFieldValue({ dial: v.dial, national: v.phone, original: '' });
@@ -80,7 +77,7 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
   return (
     <div className="space-y-3">
       <Field label={title} required id={`${idPrefix}-pick`} labelExtra={labelExtra}>
-        <CustomerPickRow kind={value.kind} name={value.name} phone={value.kind === 'existing' ? (value.customer?.phone || '') : ''} branchId={branchId} customers={customers || []}
+        <CustomerPickRow kind={value.kind} name={value.name} phone={value.kind === 'existing' ? (value.customer?.phone || '') : ''} branchId={branchId} customers={customers}
           onPick={onPick} invalid={invalid} showWalkIn={false} title={title} sub={sub} disabled={disabled} />
         {value.kind === 'existing' && <p className="mt-1.5 text-xs text-text-secondary">Name and phone are fixed here. To change, pick again.</p>}
       </Field>

@@ -40,6 +40,7 @@ import AssignFlow from './AssignFlow';
 import { dayAssignCount } from '../../../../utils/unassignedList';
 import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { usePickerList } from '../../../../lib/pickerData';
 import { useCanOpenView } from 'hooks/useAccess';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { formatClockRange } from '../../../../utils/clockTime';
@@ -253,12 +254,16 @@ const OperationalCalendar = ({ branchId }) => {
     blockDeleteRequest, setBlockDeleteRequest, lastBlockWasRoomOnly,
     transferModalTarget, setTransferModalTarget, editingTransferTherapist, setEditingTransferTherapist,
     blockPanelOpen, blockRetarget,
-    servicesCache, servicesLoading, rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
+    rebookSource, rebookCardRef, reschedulePending, visitMove, setVisitMove, handleRebookCancel,
     waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,
     handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateBack, handleQuickCreateSubmit, handleAddServiceStart, handleEditFormStart, handleRebookStart, handleRescheduleStart,
     runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
   } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails });
+  // ZNLY-474: the service list is read from the shared picker store (preloaded after login / branch switch), not fetched on first open.
+  const svcStore = usePickerList('services', branchId);
+  const servicesCache = svcStore.data;
+  const servicesLoading = !svcStore.ready;
   const waitlist = useWaitlistEntries(branchId, waitlistRefreshToken);
   const [waitlistSheetOpen, setWaitlistSheetOpen] = useState(false);
 

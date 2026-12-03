@@ -21,6 +21,7 @@ import { fetchWaitlist, addToWaitlist, updateWaitlistEntry, removeFromWaitlist, 
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { useClock } from '../../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
@@ -237,15 +238,14 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
   const bookHint = overall ? 'Pick a specific location to book this person in' : undefined;
 
   const bookBtn = canBook && (
-    <button
+    <Tooltip label={bookHint} className="contents"><button
       type="button"
       onClick={() => !overall && onBookIn(entry)}
       disabled={overall}
-      title={bookHint}
       className="flex-1 h-9 max-lg:h-11 rounded-spa bg-primary text-white text-[13px] font-body font-body-medium hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed"
     >
       Book in
-    </button>
+    </button></Tooltip>
   );
   const callBtn = phone && (
     <a href={`tel:${phone}`} aria-label={`Call ${entry.customer_name}`} className={`${ICON_BTN} max-lg:w-11 max-lg:h-11`}><Icon name="Phone" size={15} /></a>
@@ -292,15 +292,14 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
   return (
     <>
       <div className="px-3.5 pb-3 space-y-2 border-b border-border">
-        <button
+        <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><button
           type="button"
           onClick={() => !overall && onAdd()}
           disabled={overall}
-          title={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined}
           className={`w-full h-9 rounded-spa text-[13px] font-body font-body-medium disabled:opacity-40 disabled:cursor-not-allowed ${compactHeader ? 'max-lg:h-11 bg-primary text-white hover:bg-primary/90' : 'border border-border text-text-primary hover:bg-background'}`}
         >
           Add to waitlist
-        </button>
+        </button></Tooltip>
         {overall && <p className="text-xs text-text-secondary">Pick a specific {locationLabel.toLowerCase()} to add someone to the waitlist</p>}
         <CustomSelect value={sort} onChange={setSort} options={SORT_OPTIONS} size="sm" />
       </div>
@@ -441,18 +440,17 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
   if (collapsed) {
     return (
       <>
-        <button
+        <Tooltip label="Show waitlist" className="contents"><button
           type="button"
           onClick={onToggleCollapse}
           className="max-lg:hidden flex-shrink-0 w-9 border-l border-border bg-background hover:bg-primary/5 flex flex-col items-center justify-start pt-4 gap-2 text-text-secondary"
-          title="Show waitlist"
           aria-label={`Show waitlist, ${wl.entries.length} waiting`}
         >
           <Icon name="ListPlus" size={16} />
           {wl.entries.length > 0 && (
             <span className="text-[10px] font-bold bg-primary text-white rounded-full min-w-4 h-4 px-1 flex items-center justify-center">{wl.entries.length}</span>
           )}
-        </button>
+        </button></Tooltip>
         {sheet}
         {overlays}
       </>
@@ -467,9 +465,9 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
             <b className="font-heading font-heading-semibold text-sm text-text-primary">Waitlist</b>
             <span className="ml-2 text-xs text-text-secondary">{wl.entries.length} waiting</span>
           </div>
-          <button type="button" onClick={onToggleCollapse} aria-label="Hide waitlist" title="Hide" className="w-[30px] h-[30px] flex items-center justify-center rounded-spa hover:bg-background text-text-secondary">
+          <Tooltip label="Hide" className="contents"><button type="button" onClick={onToggleCollapse} aria-label="Hide waitlist" className="w-[30px] h-[30px] flex items-center justify-center rounded-spa hover:bg-background text-text-secondary">
             <Icon name="PanelRightClose" size={16} />
-          </button>
+          </button></Tooltip>
         </div>
         <WaitlistList {...listProps} />
       </aside>

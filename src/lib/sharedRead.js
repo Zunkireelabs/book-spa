@@ -17,4 +17,7 @@ export function createSharedRead(load, ttlMs = 30000) {
   return read;
 }
 
-export function invalidateSharedReads() { all.forEach((r) => r.invalidate()); }
+const extra = new Set();
+/** Other shared stores (lib/pickerData) register here so sign-out / user change clears them too. */
+export function onInvalidateAll(fn) { extra.add(fn); }
+export function invalidateSharedReads() { all.forEach((r) => r.invalidate()); extra.forEach((fn) => fn()); }

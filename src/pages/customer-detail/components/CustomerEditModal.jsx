@@ -7,6 +7,7 @@ import { parsePhone } from '../../../components/ui/CountryCodeSelect';
 import PhoneField, { usePhoneState, phoneFieldProblem, phoneFieldValue } from '../../../components/ui/PhoneField';
 import CustomerPhotosTab from './CustomerPhotosTab';
 import { updateCustomerContact, updateCustomerProfileDetails } from '../../../services/api';
+import ModalShell from '../../../components/ui/ModalShell';
 
 const GENDER_OPTIONS = [
   { value: 'Male', label: 'Male' },
@@ -131,10 +132,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
   };
 
   return (
-    <>
-      <div className="fixed inset-0 bg-black/40 z-modal" onClick={onClose} aria-hidden="true" />
-      <div className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="edit-customer-title">
-        <div className="bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <ModalShell onClose={onClose} aria-labelledby="edit-customer-title" className="max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="sticky top-0 bg-surface border-b border-border px-5 py-3 flex items-center justify-between z-header">
             <h2 id="edit-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Edit Customer</h2>
             <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
@@ -262,9 +260,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
             <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
             <Button variant="primary" size="sm" onClick={handleSave} loading={saving}>Save</Button>
           </div>
-        </div>
-      </div>
-    </>
+    </ModalShell>
   );
 };
 

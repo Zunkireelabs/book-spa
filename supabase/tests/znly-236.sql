@@ -41,8 +41,9 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   -- allowed: own check-in, then own check-out
   pid := punch_in(t1, a1, clock_timestamp(), 'button', NULL, NULL);          ASSERT pid IS NOT NULL, 'S7 own check-in';
-  BEGIN PERFORM punch_in(t1, a1, clock_timestamp(), 'button', NULL, NULL); ASSERT false, 'S8 a second open check-in is refused (P0008)';
-  EXCEPTION WHEN SQLSTATE 'P0008' THEN NULL; END;
+  -- refused either as PUNCH_OPEN_EXISTS (P0008) or PUNCH_OVERLAP (P0009): which constraint fires first depends on index order (prod: overlap)
+  BEGIN PERFORM punch_in(t1, a1, clock_timestamp(), 'button', NULL, NULL); ASSERT false, 'S8 a second open check-in is refused (P0008/P0009)';
+  EXCEPTION WHEN SQLSTATE 'P0008' OR SQLSTATE 'P0009' THEN NULL; END;
   PERFORM pg_sleep(0.05);
   PERFORM punch_out(pid, NULL, NULL, clock_timestamp(), NULL, 'button');
   RAISE NOTICE 'staff self check-in ok';
@@ -56,7 +57,8 @@ SET LOCAL ROLE authenticated;
 DO $$
 DECLARE pid uuid; t2 uuid := '23600000-0000-0000-0000-0000000a0002'; t1 uuid := '23600000-0000-0000-0000-0000000a0001'; a1 uuid := '23600000-0000-0000-0000-0000000000a1';
 BEGIN
-  pid := punch_in(t2, a1, now() - interval '3 hours', 'panel', 'late entry', NULL);   ASSERT pid IS NOT NULL, 'M1 manager unchanged: can backdate with a reason for anyone at the branch';
+  -- backdated up to 3 hours but never before today's Nepal midnight: staff may only check out of TODAY's check-in (the test must not depend on the clock)
+  pid := punch_in(t2, a1, greatest(now() - interval '3 hours', ((now() AT TIME ZONE 'Asia/Kathmandu')::date + time '00:01') AT TIME ZONE 'Asia/Kathmandu'), 'panel', 'late entry', NULL);   ASSERT pid IS NOT NULL, 'M1 manager unchanged: can backdate with a reason for anyone at the branch';
   RAISE NOTICE 'manager ok';
 END $$;
 RESET ROLE;
@@ -101,10 +103,10 @@ SELECT pg_temp.as_login(3);   -- manager: unchanged, the closed day still blocks
 SET LOCAL ROLE authenticated;
 DO $$
 BEGIN
-  BEGIN PERFORM punch_in('23600000-0000-0000-0000-0000000a0003', '23600000-0000-0000-0000-0000000000a1', now() - interval '2 hours', 'panel', 'late entry', NULL);
+  BEGIN PERFORM punch_in('23600000-0000-0000-0000-0000000a0003', '23600000-0000-0000-0000-0000000000a1', greatest(now() - interval '2 hours', ((now() AT TIME ZONE 'Asia/Kathmandu')::date + time '00:01') AT TIME ZONE 'Asia/Kathmandu'), 'panel', 'late entry', NULL);
     ASSERT false, 'C4 manager punch on a closed day is still refused (unchanged)';
   EXCEPTION WHEN SQLSTATE 'P0004' THEN NULL; END;
-  BEGIN PERFORM save_punch((SELECT p.id FROM attendance_punches p WHERE p.therapist_id = '23600000-0000-0000-0000-0000000a0002' ORDER BY p.created_at LIMIT 1), now() - interval '6 hours', NULL, 'fix', 'panel');
+  BEGIN PERFORM save_punch((SELECT p.id FROM attendance_punches p WHERE p.therapist_id = '23600000-0000-0000-0000-0000000a0002' ORDER BY p.created_at LIMIT 1), greatest(now() - interval '6 hours', ((now() AT TIME ZONE 'Asia/Kathmandu')::date + time '00:01') AT TIME ZONE 'Asia/Kathmandu'), NULL, 'fix', 'panel');
     ASSERT false, 'C5 editing a closed day punch is refused';
   EXCEPTION WHEN SQLSTATE 'P0004' THEN NULL; END;
   RAISE NOTICE 'manager closed-day behaviour unchanged';

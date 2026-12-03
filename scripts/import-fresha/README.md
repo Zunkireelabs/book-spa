@@ -17,3 +17,29 @@ node scripts/import-fresha/import.mjs --export <dir> --org <slug> --admin-email 
 - Tests: `npx vitest run scripts/import-fresha` (made-up rows only). Local rehearsal on a scratch DB copy:
   `scripts/import-fresha/test/rehearse-local.sh <export-dir>` (stubs the 424/425 flags, qc-snapshot before/after, `WRITER=1` adds the concurrent-writer proof);
   `test/spotcheck.mjs` compares a random sample with the CSV.
+
+## Delta with `--apply-changes` (ZNLY-391)
+`--phase delta|history --apply-changes` applies Fresha's changes (status, price, discount, date, time, duration, staff, service) to bookings that already exist,
+in the same transaction: fields first, payments next, status last. Without the flag changes are only listed. Guards (`lib/apply.js`): a booking is left alone
+and listed with its reason when a user other than the import admin touched it (audit_logs), a payment was recorded in Zennly, its stored status is not Confirmed,
+or Fresha says Cancelled/No Show while money is attached (no refund handling). The payments of a skipped booking are not added (listed as held). Reconciliation
+expects Fresha's values for applied rows and the stored ones for skipped rows; any mismatch aborts the whole run. A boundary day exported in two CSVs counts once.
+`stage-export.sh <flat-dir> <older-export> <out>` builds the 7-subfolder layout from a flat folder; files missing there fall back to the older export (flagged).
+
+`--reset-sql supabase/data-fixes/samis-reset-core.sql --reset-t <ts> --reset-del <BK-..> --reset-edit <BK-..>` runs the test-work cleanup (supabase/data-fixes) INSIDE the importer's transaction before the delta,
+so `--dry-run` rolls both back and the delta sees the cleaned state (guard-after defaults to the transaction time). The psql wrapper `samis-reset-to-import-state.sql` does the same standalone (`-v dry=on` default = rollback, `-v dry=off` = commit).
+
+`--gone-refs '#REF,...'` (with `--apply-changes`): appointments that are in Zennly but were deleted in Fresha are CANCELLED (never deleted) with `cancellation_reason` "Removed in Fresha (not in the 3 Dec export)", only when the booking is still Confirmed, has no payment/tip, was not edited in Zennly (audit, after `--guard-after`), is not on the keep-list and its date is inside the range the new files cover. A ref that IS in the new export, or is not a booking of this org, aborts the run. Listed in the report (`history.gone`) and the owner sheet; a second run reports them as already done.
+
+## Bills linked by appointment ref (ZNLY-478)
+- A Fresha payment row names ONE appointment (`Appointment ref`): the bill's anchor. The bill pays the anchor plus that client's other Completed appointments on the
+  anchor's day that no other bill anchors (so a bill paid a day early or late still lands). Several bills on one client-day share those only when exactly one split
+  makes each bill equal its gross; otherwise the pool is listed, never guessed. (client, invoice day) only when there is no ref. Prices: Fresha's price minus the
+  real discount of the booking's own bill.
+- Money splits exact to the paisa (`splitInvoice`): appointment lines up to their final price, then the bill's extra, then the tip; anything above the bill is listed.
+- A bill above its appointments: ONE product sale "Fresha bill #<no>: item not specified" at the exact amount, on a hidden catalog item (inactive, no stock,
+  no commission), linked to the anchor booking, its payments at the Fresha payment time. Counts in Total sales and Money in like any product sale.
+- Re-run with `--export "<old>,<new>"` (newer row wins per Fresha key) and `--apply-changes`: a bill whose Fresha rows sit on the wrong bookings gets the import's own
+  rows replaced (payment method kept); a Completed booking may get a price/discount correction only (immutability trigger off inside the guarded loop). Locked
+  day, user edit (audit), Zennly payment or keep-list = left alone and listed. Payment status recomputed for touched bookings; any booking holding more Fresha money
+  than its price aborts the run. A second run writes nothing.

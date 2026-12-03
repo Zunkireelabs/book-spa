@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../AppIcon';
 import PickShell from './PickShell';
 import { useMediaQuery } from './BottomSheet';
-import { fetchCustomersLightweight, fetchRecentCustomerIds } from '../../services/api';
+import { usePickerList, useServerCustomerSearch } from '../../lib/pickerData';
 import { PICK_REASON, PICK_REASON_PROFILE, searchCustomers } from '../../utils/customerPick';
 import { formatPhoneGrouped } from '../../utils/phone';
 
@@ -20,37 +20,20 @@ const grouped = (p) => (p ? formatPhoneGrouped(p) : '');
 // { kind: 'new', seed: '<typed search text>' } | { kind: 'walkin' } | { kind: 'existing', customer }.
 // `kind` = what is picked now (null = nothing yet). Walk-in = no profile at all; the caller shows its optional Name field.
 const SHOWN = 8;
+const NONE = [];
 
 const CustomerPickRow = ({ kind = null, name = '', phone = '', branchId = null, customers: preloaded = null, onPick, invalid = false, required = true, disabled = false, title = 'Customer for the booking', sub = '', showWalkIn = true, renderTrigger = null, openSignal = 0 }) => {
-  const [fetched, setFetched] = useState([]);
-  const customers = preloaded || fetched;
-  useEffect(() => {
-    if (!branchId || preloaded) return undefined;
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await fetchCustomersLightweight(branchId);
-      if (error) { console.error('[CustomerPickRow] Failed to load customers:', error.message || error); return; }
-      if (!cancelled && data) setFetched(data);
-    })();
-    return () => { cancelled = true; };
-  }, [branchId, preloaded]);
-
-  const [recentIds, setRecentIds] = useState([]);
-  useEffect(() => {
-    if (!branchId) return undefined;
-    let cancelled = false;
-    (async () => {
-      const { data } = await fetchRecentCustomerIds(branchId, SHOWN);
-      if (!cancelled && data) setRecentIds(data);
-    })();
-    return () => { cancelled = true; };
-  }, [branchId]);
+  // ZNLY-474: the branch's customers come from the shared picker store (ready before this opens), not a fetch of its own.
+  const store = usePickerList('customers', branchId, !preloaded);
+  const customers = preloaded || store.data || NONE;
+  const ready = !!preloaded || store.ready;
+  const recentIds = usePickerList('recent', branchId).data || NONE;
   const recent = useMemo(() => recentIds.map((id) => customers.find((c) => c.id === id)).filter(Boolean), [recentIds, customers]);
 
   const empty = !kind;
   const tone = invalid && empty ? 'border-error ring-2 ring-error/20 bg-surface' : empty && !required ? 'border-dashed border-border bg-surface' : 'border-border bg-surface';
   const renderPicker = (close) => (
-    <CustomerList kind={kind} customers={customers} recent={recent} title={title} sub={sub} showWalkIn={showWalkIn} onPick={(c) => { onPick(c); close(); }} />
+    <CustomerList kind={kind} customers={customers} ready={ready} branchId={branchId} recent={recent} title={title} sub={sub} showWalkIn={showWalkIn} onPick={(c) => { onPick(c); close(); }} />
   );
   return (
     <PickShell tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} renderTrigger={renderTrigger} openSignal={openSignal}
@@ -98,13 +81,21 @@ const Row = ({ id, label, sub, checked, onChange, avatar }) => (
     </button>
   );
 
-const CustomerList = ({ kind, customers, recent, title, sub, showWalkIn, onPick }) => {
+const CustomerList = ({ kind, customers, ready = true, branchId = null, recent, title, sub, showWalkIn, onPick }) => {
   const [q, setQ] = useState('');
   const isPhone = useMediaQuery('(max-width: 767.98px)');
   const inputRef = useRef(null);
   useEffect(() => { if (!isPhone) inputRef.current?.focus(); }, [isPhone]); // never auto-focus on a phone: the keyboard would cover the list
   const searching = q.trim().length > 0;
-  const hits = useMemo(() => (searching ? searchCustomers(customers, q, SHOWN) : recent), [searching, recent, customers, q]);
+  const local = useMemo(() => (searching ? searchCustomers(customers, q, SHOWN) : recent), [searching, recent, customers, q]);
+  // The list is still loading, OR it has no match (a customer added on another device may not be in it yet): also ask the server, one bounded request.
+  const server = useServerCustomerSearch(branchId, q, searching && (!ready || local.length === 0));
+  const hits = useMemo(() => {
+    if (!server.rows.length) return local;
+    const seen = new Set(local.map((c) => c.id));
+    return [...local, ...server.rows.filter((c) => !seen.has(c.id))].slice(0, SHOWN);
+  }, [local, server.rows]);
+  const waiting = searching && server.pending && hits.length === 0;
   return (
     <div>
       <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">
@@ -118,7 +109,7 @@ const CustomerList = ({ kind, customers, recent, title, sub, showWalkIn, onPick 
       <Row id="new" avatar={<Avatar type="new" />} label="New customer" sub={searching ? `Add “${q.trim()}” as a new customer` : 'Name and phone'} checked={kind === 'new'} onChange={() => onPick({ kind: 'new', seed: q.trim() })} />
       {showWalkIn && <Row id="walkin" avatar={<Avatar type="walkin" />} label="Walk-in" sub="No customer profile" checked={kind === 'walkin'} onChange={() => onPick({ kind: 'walkin' })} />}
       <div className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">{searching ? 'Matches' : 'Recent customers'}</div>
-      {hits.length === 0
+      {waiting ? <p className="px-4 py-6 text-sm text-text-secondary text-center">Searching…</p> : hits.length === 0
         ? <p className="px-4 py-6 text-sm text-text-secondary text-center">{searching ? `No customer matches “${q.trim()}”.` : 'No recent customers yet. Search to find one.'}</p>
         : hits.map((c) => <Row key={c.id} id={c.id} avatar={<Avatar type="existing" name={c.full_name} />} label={c.full_name} sub={c.phone ? grouped(c.phone) : (c.email || '')} checked={false} onChange={() => onPick({ kind: 'existing', customer: c })} />)}
     </div>

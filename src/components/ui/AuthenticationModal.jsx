@@ -6,6 +6,7 @@ import Icon from '../AppIcon';
 import BrandMark from './BrandMark';
 import CustomSelect from './CustomSelect';
 import { useAuth } from 'contexts/AuthContext';
+import ModalShell from './ModalShell';
 
 const AuthenticationModal = ({ isOpen = true, onClose }) => {
   const navigate = useNavigate();
@@ -99,8 +100,7 @@ const AuthenticationModal = ({ isOpen = true, onClose }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-text-primary/50 backdrop-blur-sm z-modal flex items-center justify-center p-4">
-      <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-md animate-fade-in">
+    <ModalShell closeOnEscape={false} onClose={onClose} className="max-w-md">
         {/* Header */}
         <div className="p-6 border-b border-border">
           <div className="flex items-center justify-between">
@@ -261,8 +261,7 @@ const AuthenticationModal = ({ isOpen = true, onClose }) => {
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

@@ -74,7 +74,7 @@ const ReportsPinGate = ({ children }) => {
   const err = !!msg;
   return (
     <div className="relative h-full">
-      <div className="fixed inset-0 z-modal bg-black/30 md:hidden" aria-hidden="true" />
+      <div className="fixed inset-0 z-modal modal-backdrop-frost md:hidden" aria-hidden="true" />
       <div className="flex min-h-full items-center justify-center p-6 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-modal-overlay max-md:p-0 max-md:min-h-0">
         <div className="w-full max-w-[380px] bg-surface border border-border rounded-spa-lg shadow-spa-elevated text-center px-6 py-7 max-md:max-w-none max-md:rounded-b-none max-md:shadow-spa-modal" role="dialog" aria-labelledby="reports-locked-title">
           <Icon name="Lock" size={24} className="mx-auto text-text-secondary mb-1" />

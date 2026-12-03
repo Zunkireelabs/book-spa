@@ -13,6 +13,7 @@ import {
   deleteCampaign,
 } from '../../../../services/api';
 import { toDateInputValue } from '../../../../utils/date';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatDate(d) {
   return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -157,31 +158,28 @@ const CampaignsPanel = () => {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <button
+                        <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                           onClick={() => setPanel({ campaign: c })}
                           className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                          title="Edit"
                         >
                           <Icon name="Pencil" size={16} />
-                        </button>
-                        <button
+                        </button></Tooltip>
+                        <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                           onClick={() => setConfirmDelete(c)}
                           className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                          title="Delete"
                         >
                           <Icon name="Trash2" size={16} />
-                        </button>
-                        <button
+                        </button></Tooltip>
+                        <Tooltip label={c.is_active ? 'Disable' : 'Enable'} className="contents"><button aria-label={c.is_active ? 'Disable' : 'Enable'}
                           onClick={() => handleToggle(c)}
                           className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
                             c.is_active ? 'bg-success' : 'bg-border'
                           }`}
-                          title={c.is_active ? 'Disable' : 'Enable'}
                         >
                           <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
                             c.is_active ? 'translate-x-6' : 'translate-x-1'
                           }`} />
-                        </button>
+                        </button></Tooltip>
                       </div>
                     </td>
                   </tr>

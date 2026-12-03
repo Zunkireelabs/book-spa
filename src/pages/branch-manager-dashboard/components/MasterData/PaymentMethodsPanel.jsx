@@ -10,6 +10,7 @@ import { useAuth } from '../../../../contexts/AuthContext';
 import { updateOrgPaymentMethods, getPaymentMethodQrs, uploadPaymentMethodQr, removePaymentMethodQr, syncPaymentMethodQrs } from '../../../../services/api';
 import { humanizePaymentMethod } from '../../../../services/paymentMethods';
 import { isQrCapableMethod, validateQrFile, QR_MIME_TYPES } from '../../../../utils/paymentQr';
+import Tooltip from 'components/ui/Tooltip';
 
 const METHOD_ICONS = {
   Cash: 'Banknote',
@@ -196,29 +197,26 @@ const PaymentMethodsPanel = () => {
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {subs.length > 0 && (
-                    <button
+                    <Tooltip label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'} className="contents"><button aria-label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'}
                       onClick={() => toggleExpanded(index)}
                       className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                      title={isExpanded ? 'Collapse sub-options' : 'Show sub-options'}
                     >
                       <Icon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={16} />
-                    </button>
+                    </button></Tooltip>
                   )}
-                  <button
+                  <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                     onClick={() => setPanel({ index })}
                     className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                    title="Edit"
                   >
                     <Icon name="Pencil" size={16} />
-                  </button>
-                  <button
+                  </button></Tooltip>
+                  <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                     onClick={() => setConfirmDelete(index)}
                     className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                    title="Delete"
                     disabled={paymentMethods.length <= 1}
                   >
                     <Icon name="Trash2" size={16} className={paymentMethods.length <= 1 ? 'opacity-30' : ''} />
-                  </button>
+                  </button></Tooltip>
                 </div>
               </div>
               {subs.length > 0 && isExpanded && (isAdmin ? (

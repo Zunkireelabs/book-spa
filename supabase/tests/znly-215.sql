@@ -25,7 +25,8 @@ DECLARE n int;
 BEGIN
   -- allowed: Staff at a branch they manage (home A1, and A2 through their grant)
   UPDATE users SET login_access = 'none', calendar_visibility = 'all' WHERE id = '21500000-0000-0000-0000-000000000103'; GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 1, 'M1 staff at their own branch editable';
-  UPDATE users SET pin = '4321' WHERE id = '21500000-0000-0000-0000-000000000104'; GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 1, 'M2 staff at a granted branch editable';
+  UPDATE users SET full_name = 'ZZ215 edited' WHERE id = '21500000-0000-0000-0000-000000000104'; GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 1, 'M2 staff at a granted branch editable';
+  PERFORM set_user_pin('21500000-0000-0000-0000-000000000104', '4321');   -- M2b and their PIN can be set (migration 416: only through set_user_pin)
   -- not allowed: staff at a branch they do not manage; managers; admin viewers; admins (0 rows: the policy hides them)
   UPDATE users SET login_access = 'none' WHERE id = '21500000-0000-0000-0000-000000000105'; GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 0, 'M3 staff at an unmanaged branch not editable';
   UPDATE users SET login_access = 'none' WHERE id = '21500000-0000-0000-0000-000000000106'; GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 0, 'M4 another manager not editable';

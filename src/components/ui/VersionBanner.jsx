@@ -3,12 +3,16 @@ import { useLocation } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import Tooltip from './Tooltip';
 import { useIsDirty } from 'contexts/DirtyGuardContext';
+import { useOptionalAuth } from 'contexts/AuthContext';
+import usePlatformNotice from 'hooks/usePlatformNotice';
+import NoticeContent from './NoticeContent';
 import { CURRENT_VERSION, STALE_EVENT, fetchRemoteVersion, isNewer, isSnoozed, snooze } from 'lib/version';
 
 // "New version available" strip (ZNLY-462). Sits at the very top of the staff app, above the sidebar and header, and pushes the
 // whole app down: it publishes its height as --app-banner-h, which the fixed sidebar, the shell and the side panel start below.
 // While it shows, the app below is a card in front of it (data-app-banner on <html>, see tailwind.css).
 // Never reloads by itself: a half-filled booking must not be lost.
+// The same slot also carries platform notices (ZNLY-466): a version update wins while it SHOWS; once snoozed (or none), the top notice takes the slot. One strip at a time.
 const CHECK_MS = 5 * 60 * 1000;
 const OVERLAP = 12; // the strip is 12px taller than what shows: the app card (rounded-spa-lg) starts 12px up and covers it (see .version-banner)
 const PUBLIC_SECOND_SEGMENTS = ['book', 'bill', 'manage', 'login'];
@@ -65,7 +69,12 @@ export default function VersionBanner() {
 
   const important = !!remote?.important;
   // Important updates can't be snoozed. The snooze check re-runs on each render (the 5-min poll and any state change bring it back).
-  const visible = staff && online && !!remote && (important || !isSnoozed());
+  const versionVisible = staff && online && !!remote && (important || !isSnoozed());
+  const auth = useOptionalAuth();
+  const tenantApp = staff && pathname.split('/')[1] !== 'platform'; // notices belong to the tenant app, not the platform admin pages
+  const { notice, dismiss } = usePlatformNotice(tenantApp && online, auth?.user?.id);
+  const noticeVisible = tenantApp && online && !versionVisible && !!notice;
+  const visible = versionVisible || noticeVisible;
 
   // Publish the strip's height so everything fixed below starts under it (0 when hidden).
   useLayoutEffect(() => {
@@ -87,6 +96,15 @@ export default function VersionBanner() {
   }, [remote, important]);
 
   if (!visible) return null;
+
+  if (!versionVisible) {
+    return (
+      <div ref={ref} role="status" aria-live="polite" data-version-banner data-notice data-tone={notice.tone}
+        className="version-banner relative z-app-banner flex items-start justify-center gap-2 text-[13.5px] pl-4 pr-11 md:pl-12 md:pr-12">
+        <NoticeContent notice={notice} onDismiss={() => dismiss(notice.id)} />
+      </div>
+    );
+  }
 
   const text = important
     ? 'Important update ready. Please refresh when you finish this step'

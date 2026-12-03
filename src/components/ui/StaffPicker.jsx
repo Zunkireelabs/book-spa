@@ -3,7 +3,7 @@ import Icon from '../AppIcon';
 import { arrangeAssignees, STICKY_SEARCH_MIN } from '../../utils/assignList';
 import { arrangeByTime, eligibleFor, offDayLabel, offReasonFor, staffDayRanges, rangeClock, clockAmPm, clockShort, pillRange } from '../../utils/staffFit';
 import { avatarColor } from '../../pages/branch-manager-dashboard/components/calendar/phoneCalendarLayout';
-import { fetchServiceStaffIndex } from '../../services/api';
+import { usePickerList } from '../../lib/pickerData';
 import { useActiveBranchId } from '../../contexts/BranchContext';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -18,17 +18,10 @@ import { dayTag } from '../../utils/unassignedList';
 // `header` {title, sub}: opened from a row (sheet / popover). `onNone`: adds the last "No staff · assign later" row.
 // `lockedById` values: a string ("Person 2") or { pill, line } for people held by another guest of the group.
 
-let eligibilityPromise = null; // the staff lists are small and static for a session: fetch once, share (ZNLY-418: the branch-aware index, see staffFit.eligibleFor)
-const loadEligibility = () => (eligibilityPromise ||= fetchServiceStaffIndex().then((r) => r.data || null).catch(() => null));
+// ZNLY-474: the staff lists are small; they come from the shared picker store (ready before open, refreshed after an edit), not a per-session promise.
+// ZNLY-418: the branch-aware index, see staffFit.eligibleFor.
 export function useServiceEligibility(enabled) {
-  const [map, setMap] = useState(null);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    let live = true;
-    loadEligibility().then((m) => { if (live) setMap(m); });
-    return () => { live = false; };
-  }, [enabled]);
-  return map;
+  return usePickerList('eligibility', null, enabled).data;
 }
 
 const toMin = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };

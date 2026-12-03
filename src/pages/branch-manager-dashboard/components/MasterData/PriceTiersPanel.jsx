@@ -30,6 +30,7 @@ import {
   fetchTherapistsForTierAssignment,
   assignTherapistTier,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const ICON_BTN = 'w-[34px] h-[34px] rounded-spa border border-border bg-surface inline-flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-background';
 
@@ -73,12 +74,12 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
       </button>
       {!readOnly && (
         <>
-          <button type="button" onClick={() => setEditing(true)} className={ICON_BTN} aria-label={`Rename ${tier.name}`} title="Rename">
+          <Tooltip label="Rename" className="contents"><button type="button" onClick={() => setEditing(true)} className={ICON_BTN} aria-label={`Rename ${tier.name}`}>
             <Icon name="Pencil" size={14} />
-          </button>
-          <button type="button" onClick={() => onDelete(tier)} className={`${ICON_BTN} hover:!text-error hover:!bg-error/10`} aria-label={`Delete ${tier.name}`} title="Delete">
+          </button></Tooltip>
+          <Tooltip label="Delete" className="contents"><button type="button" onClick={() => onDelete(tier)} className={`${ICON_BTN} hover:!text-error hover:!bg-error/10`} aria-label={`Delete ${tier.name}`}>
             <Icon name="Trash2" size={14} />
-          </button>
+          </button></Tooltip>
         </>
       )}
     </div>

@@ -1,7 +1,7 @@
 // The one "money today" rule (ZNLY-232). SQL twin: _dashboard_money_in / _dashboard_refunds / _dashboard_net (migration 391).
 //
 //   moneyIn      = every real tender taken that Nepal day: booking payments + product sales + voucher sales + membership top-ups + package sales
-//   refunds      = money handed back that day (booking refunds + product sales refunded today that were sold on an earlier day)
+//   refunds      = money handed back that day (booking refunds + every product sale refunded today; ZNLY-476: a sale counts in on its sale day)
 //   taken        = moneyIn - refunds
 //   cashExpected = cash in - CASH refunds only (ZNLY-258: a refund of a card / online payment goes back to the card, not out of the drawer)
 //   byMethod     = one row per real method name, so  sum(byMethod) - refunds = taken  and the rows on screen always add up.

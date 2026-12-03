@@ -5,6 +5,7 @@ import { Loading, Problem, Fig, Figs, npr } from './ui';
 import { SHADE_STYLES } from '../../../services/availabilityShading';
 import { formatClockNow, formatClockRange } from '../../../utils/clockTime';
 import { readUse24h } from '../../../utils/clockPref';
+import Tooltip from 'components/ui/Tooltip';
 
 const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const short = (t) => formatClockNow(String(t || '').slice(0, 5));
@@ -29,18 +30,17 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
         style={{ backgroundImage: `repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/${n} - 1px),#EEEEEC calc(100%/${n} - 1px),#EEEEEC calc(100%/${n}))` }}
       >
         {model.breaks.map((b, i) => (
-          <div
-            key={i} title={`${b.name || 'Break'} ${formatClockRange(String(b.startTime || '').slice(0, 5), String(b.endTime || '').slice(0, 5), readUse24h())}`}
+          <Tooltip key={i} label={`${b.name || 'Break'} ${formatClockRange(String(b.startTime || '').slice(0, 5), String(b.endTime || '').slice(0, 5), readUse24h())}`} className="contents"><div
             className={`absolute top-2 bottom-2 rounded-lg border border-dashed border-[#DADAD6] ${hatch} px-2 py-1.5 text-xs text-text-secondary overflow-hidden whitespace-nowrap`}
             style={{ left: `calc(${b.left}% + 2px)`, width: `calc(${b.width}% - 4px)` }}
-          >{b.name || 'Break'}</div>
+          >{b.name || 'Break'}</div></Tooltip>
         ))}
         {model.transferSlot && (
-          <div
-            data-transfer-slot title={model.transferSlot.title || model.transferSlot.label}
+          <Tooltip label={model.transferSlot.title || model.transferSlot.label} className="contents"><div
+            data-transfer-slot
             className="absolute top-2 bottom-2 rounded-lg border border-border px-2 py-1.5 text-xs text-text-secondary overflow-hidden whitespace-nowrap"
             style={{ left: `calc(${model.transferSlot.left}% + 2px)`, width: `calc(${model.transferSlot.width}% - 4px)`, background: SHADE_STYLES.branch.background }}
-          >{model.transferSlot.label}</div>
+          >{model.transferSlot.label}</div></Tooltip>
         )}
         {model.blocks.map((b) => (
           <button
@@ -110,12 +110,12 @@ const WeekBars = ({ week, today }) => (
       const tip = off ? `${label}: day off` : d.hours.openNoHours ? `${label}: ${NO_HOURS_LABEL} · bookable in branch hours ${short(d.hours.startTime)}–${short(d.hours.endTime)}` : `${label}: ${formatClockRange(String(d.hours.startTime || '').slice(0, 5), String(d.hours.endTime || '').slice(0, 5), readUse24h())} · ${formatMinutes(mins)}${d.changed ? ' · changed on the roster' : ''}`;
       const barH = off ? 6 : Math.max(8, (full / 600) * 56);
       return (
-        <div key={d.date} title={tip} className="flex flex-col items-center justify-end gap-1 h-full text-xs text-text-secondary">
+        <Tooltip key={d.date} label={tip} className="contents"><div className="flex flex-col items-center justify-end gap-1 h-full text-xs text-text-secondary">
           <div className={`w-full rounded-md relative overflow-hidden ${off ? 'border border-dashed border-border' : isToday ? 'bg-primary' : d.changed ? 'bg-amber-300' : 'bg-[#DCE7D9]'}`} style={{ height: barH }}>
             {brk > 0 && <em className="absolute left-0 right-0 not-italic bg-[repeating-linear-gradient(135deg,rgba(255,255,255,.7)_0_2px,transparent_2px_4px]" style={{ height: `${(brk / full) * 100}%`, top: '38%' }} />}
           </div>
           <span className={isToday ? 'font-semibold text-primary' : ''}>{label}</span>
-        </div>
+        </div></Tooltip>
       );
     })}
   </div>

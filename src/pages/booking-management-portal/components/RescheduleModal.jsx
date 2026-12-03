@@ -3,6 +3,7 @@ import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useMemo } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
+import ModalShell from '../../../components/ui/ModalShell';
 
 const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Therapist' }) => {
   const [selectedDate, setSelectedDate] = useState('');
@@ -70,8 +71,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Th
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-text-primary/50 backdrop-blur-sm z-modal flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reschedule-modal-title">
-      <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-2xl max-h-[90vh] overflow-hidden animate-fade-in">
+    <ModalShell closeOnEscape={false} onClose={onClose} aria-labelledby="reschedule-modal-title" className="max-w-2xl max-h-[90vh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center space-x-3">
@@ -206,8 +206,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Th
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

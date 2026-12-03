@@ -2,7 +2,7 @@
 // Fresha -> Zennly importer (ZNLY-391). Reads the Fresha CSV export from --export, never writes client data anywhere but the DB
 // and the reports in --out (default temp_ss/client-data, gitignored). Refuses a non-local DB unless --allow-remote.
 //   node scripts/import-fresha/import.mjs --export <dir> --org samis --admin-email a@b.c --staff-gender Female \
-//        --db postgresql://... --phase setup|history|all [--dry-run]
+//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes] [--keep '#REF,BK-...'] [--guard-after <timestamp>] [--gone-refs '#REF,#REF'] [--reset-sql supabase/data-fixes/samis-reset-core.sql --reset-t <ts> --reset-del BK-..,BK-.. --reset-edit BK-..,..]   (delta/history: apply Fresha changes to existing bookings, guarded)
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -40,12 +40,23 @@ const result = { phase, dry, today };
 try {
   await c.query('begin');
   const t = await getTarget(c, a.org, a['admin-email']);
+  // optional cleanup of test work BEFORE the delta, in THIS transaction (so --dry-run rolls both back and the delta sees the cleaned state)
+  if (a['reset-sql']) {
+    c.on('notice', (m) => console.log('NOTICE:', m.message));
+    const need = (k) => { if (!a[k] || a[k] === true) { console.error(`--reset-sql needs --${k}`); process.exit(2); } return a[k]; };
+    const keepNos = (a.keep && a.keep !== true ? a.keep.split(',') : []).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const sets = { 'fix.org': a.org, 'fix.t': need('reset-t'), 'fix.del': need('reset-del'), 'fix.edit': need('reset-edit'), 'fix.keep': keepNos.join(','), 'fix.ack': a['ack-triggers'] && a['ack-triggers'] !== true ? a['ack-triggers'] : '' };
+    for (const [k, v] of Object.entries(sets)) await c.query('select set_config($1,$2,true)', [k, v]);
+    await c.query(fs.readFileSync(a['reset-sql'], 'utf8'));
+    result.reset = 'done in this transaction';
+    if (!a['guard-after']) a['guard-after'] = (await c.query('select now()::text n')).rows[0].n; // test audit rows predate this transaction; the cleanup's own restore rows equal it (the guard is strictly after)
+  }
   t.ackTriggers = a['ack-triggers'] && a['ack-triggers'] !== true ? a['ack-triggers'].split(',') : [];
   t.modeMap = modeMap;
   if (phase === 'setup' || phase === 'all') result.setup = await setupImport(c, t, x, { staffGender: a['staff-gender'] });
   if (phase === 'customers-delta' || phase === 'delta') result.customersDelta = await customersDelta(c, t, x);
   if (phase === 'products-delta' || phase === 'delta') result.productsDelta = await productsDelta(c, t, x);
-  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan);
+  if (phase === 'history' || phase === 'all' || phase === 'delta') result.history = await historyImport(c, t, plan, { apply: !!a['apply-changes'], goneRefs: a['gone-refs'] && a['gone-refs'] !== true ? a['gone-refs'].split(',').map((x) => x.trim()).filter(Boolean) : [], guardAfter: a['guard-after'] && a['guard-after'] !== true ? a['guard-after'] : null, keep: a.keep && a.keep !== true ? a.keep.split(',').map((x) => x.trim()).filter(Boolean) : [] });
   result.appMethods = (await c.query("select settings->'paymentMethods' as m from organizations where id=$1", [t.orgId])).rows[0].m;
   await c.query(dry ? 'rollback' : 'commit');
 } catch (e) { await c.query('rollback').catch(() => {}); console.error('FAILED, nothing written:', e.message); process.exit(1); }
@@ -55,7 +66,7 @@ const slim = JSON.parse(JSON.stringify({ result, plan: { lines: plan.lines.lengt
 fs.writeFileSync(file, JSON.stringify({ ...slim, invoices: plan.invoices.map((i) => ({ no: i.no, status: i.status, gross: i.gross, tips: i.tips, paid: i.paid, attached: i.attached, discount: i.discount })) }, null, 1));
 if (result.customersDelta) console.log('customers-delta:', JSON.stringify({ read: result.customersDelta.read, existing: result.customersDelta.existing, created: result.customersDelta.created, shared: result.customersDelta.sharedMobile.length, noPhone: result.customersDelta.noPhone.length }));
 if (result.productsDelta) { const d = result.productsDelta; console.log('products-delta:', JSON.stringify({ read: d.read, created: d.created, stockChanged: d.stockChanged.length, unchanged: d.unchanged, priceDiffers: d.priceDiffers.length })); }
-if (result.history) { const sheet = path.join(out, `owner-review-${a.org}.md`); fs.writeFileSync(sheet, ownerSheet({ plan, setup: result.setup, history: result.history, customersDelta: result.customersDelta, productsDelta: result.productsDelta, x, appMethods: result.appMethods, modeMap })); console.log('owner sheet:', sheet); }
+if (result.history) { const sheet = path.join(out, `owner-review-${a.org}${dry ? '-dry' : ''}.md`); fs.writeFileSync(sheet, ownerSheet({ plan, setup: result.setup, history: result.history, customersDelta: result.customersDelta, productsDelta: result.productsDelta, x, appMethods: result.appMethods, modeMap })); console.log('owner sheet:', sheet); }
 console.log(`${dry ? 'DRY-RUN (rolled back)' : 'COMMITTED'} phase=${phase}; report: ${file}`);
 if (result.setup) { const s = result.setup; console.log('B:', JSON.stringify({ customers: [s.customers.read, s.customers.created, s.customers.skipped], staff: [s.staff.read, s.staff.created, s.staff.skipped], services: [s.services.read, s.services.created], products: [s.products.read, s.products.created] })); }
-if (result.history) { const h = result.history; console.log('C:', JSON.stringify({ inserted: h.inserted, existing: h.existing, changed: h.changed.length, failedFuture: h.failedFuture, payments: h.payments, tips: h.tips, notImported: h.notImported.length, absentTriggers: h.absentTriggers, unknownTriggers: h.unknownTriggers, orphan: h.orphanPayments.length, verified: h.verified, lockMs: h.lockMs })); console.log('RECON:', JSON.stringify(h.reconciliation)); }
+if (result.history) { const h = result.history; console.log('C:', JSON.stringify({ inserted: h.inserted, existing: h.existing, changed: h.changed.length, applied: h.applied.length, skipped: h.skipped.length, heldInvoices: h.heldInvoices.length, gone: h.gone.length, goneCancelled: h.gone.filter((g) => g.action === 'cancelled').length, failedFuture: h.failedFuture, payments: h.payments, tips: h.tips, notImported: h.notImported.length, absentTriggers: h.absentTriggers, unknownTriggers: h.unknownTriggers, orphan: h.orphanPayments.length, verified: h.verified, lockMs: h.lockMs })); console.log('RECON:', JSON.stringify(h.reconciliation)); }

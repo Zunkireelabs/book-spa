@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { sendCustomerMessage } from '../../../services/api';
+import ModalShell from '../../../components/ui/ModalShell';
 
 const CHANNELS = [
   { value: 'email', label: 'Send an Email' },
@@ -47,10 +48,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
   };
 
   return (
-    <>
-      <div className="fixed inset-0 bg-black/40 z-modal" onClick={onClose} aria-hidden="true" />
-      <div className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="customer-messages-title">
-        <div className="bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+    <ModalShell onClose={onClose} aria-labelledby="customer-messages-title" className="max-w-4xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
             <h2 id="customer-messages-title" className="font-heading font-heading-semibold text-base text-text-primary">Contact {customer.fullName}</h2>
             <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
@@ -127,9 +125,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
               </div>
             </div>
           </div>
-        </div>
-      </div>
-    </>
+    </ModalShell>
   );
 };
 

@@ -12,6 +12,7 @@ import {
   createOutreachLayout,
   renderTemplatePreview,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const CHANNEL_OPTIONS = [
   { value: 'email', label: 'Email' },
@@ -357,16 +358,14 @@ const TemplateEditorPanel = () => {
               <label className="block font-body font-body-medium text-xs text-text-secondary">Body</label>
               <div className="flex items-center gap-1.5">
                 {MERGE_FIELDS.map((f) => (
-                  <button
-                    key={f.token}
+                  <Tooltip key={f.token} label={`Insert ${f.label}`} className="contents"><button
                     type="button"
                     onClick={() => insertMergeField(f.token)}
                     className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa bg-accent/10 text-secondary text-[11px] font-caption font-caption-medium hover:bg-accent/20 spa-transition-fast"
-                    title={`Insert ${f.label}`}
                   >
                     <Icon name="Plus" size={10} />
                     <span>{f.token}</span>
-                  </button>
+                  </button></Tooltip>
                 ))}
               </div>
             </div>

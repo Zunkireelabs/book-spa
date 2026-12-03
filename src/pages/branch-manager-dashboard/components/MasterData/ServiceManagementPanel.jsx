@@ -18,6 +18,7 @@ import {
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
+import Tooltip from 'components/ui/Tooltip';
 
 // "NPR 2,500 – NPR 4,000" for a tiered service: its standard price and every tier price (a blank tier charges the standard price).
 const tierRangeLabel = (service, tiers) => {
@@ -344,31 +345,28 @@ const ServiceManagementPanel = () => {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <button
+                      <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                         onClick={() => handleOpenEdit(s)}
                         className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                        title="Edit"
                       >
                         <Icon name="Pencil" size={16} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                         onClick={() => setConfirmDelete(s)}
                         className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                        title="Delete"
                       >
                         <Icon name="Trash2" size={16} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label={s.is_active ? 'Deactivate' : 'Activate'} className="contents"><button aria-label={s.is_active ? 'Deactivate' : 'Activate'}
                         onClick={() => handleToggle(s)}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
                           s.is_active ? 'bg-success' : 'bg-border'
                         }`}
-                        title={s.is_active ? 'Deactivate' : 'Activate'}
                       >
                         <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
                           s.is_active ? 'translate-x-6' : 'translate-x-1'
                         }`} />
-                      </button>
+                      </button></Tooltip>
                     </div>
                   </td>
                 </tr>
