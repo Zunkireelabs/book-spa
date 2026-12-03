@@ -1,8 +1,11 @@
+import { nepalToday, addDays } from '../../../utils/nepalTime';
+import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useMemo } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
+import ModalShell from '../../../components/ui/ModalShell';
 
-const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
+const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Therapist' }) => {
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -11,14 +14,13 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
   // Generate next 14 days
   const dates = useMemo(() => {
     const result = [];
-    const today = new Date();
+    const today = nepalToday();
     for (let i = 1; i <= 14; i++) {
-      const date = new Date(today);
-      date.setDate(today.getDate() + i);
+      const fullDate = addDays(today, i); // the Nepal calendar day, whatever the device timezone
       result.push({
-        fullDate: date.toISOString().split('T')[0],
-        display: date.toLocaleDateString('en-GB', {
-          weekday: 'short', day: 'numeric', month: 'short'
+        fullDate,
+        display: new Date(`${fullDate}T12:00:00Z`).toLocaleDateString('en-GB', {
+          weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'
         })
       });
     }
@@ -55,7 +57,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
       });
 
       if (result?.error) {
-        setError(result.error.message || 'Failed to reschedule booking.');
+        setError(friendlyError(result.error, 'Failed to reschedule booking.'));
       } else {
         onClose();
       }
@@ -69,8 +71,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-text-primary/50 backdrop-blur-sm z-modal flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reschedule-modal-title">
-      <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-2xl max-h-[90vh] overflow-hidden animate-fade-in">
+    <ModalShell closeOnEscape={false} onClose={onClose} aria-labelledby="reschedule-modal-title" className="max-w-2xl max-h-[90vh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center space-x-3">
@@ -106,7 +107,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
                 {booking?.date} at {booking?.time}
               </span>
               <span className="font-body font-body-normal text-text-secondary">
-                {booking?.therapist?.name || 'Therapist TBA'}
+                {booking?.therapist?.name || `${staffLabel} TBA`}
               </span>
             </div>
           </div>
@@ -205,8 +206,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm }) => {
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

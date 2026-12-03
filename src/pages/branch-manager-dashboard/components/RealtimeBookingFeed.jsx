@@ -1,15 +1,20 @@
+import { nepalToday } from '../../../utils/nepalTime';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { supabase } from '../../../lib/supabase';
 import { fetchBookings } from '../../../services/api';
 import { transformBookings } from '../../../services/bookingTransformers';
+import { useClock, useUse24h } from '../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const RealtimeBookingFeed = ({
   bookings: propBookings,
   onQuickStatusUpdate,
   branchId
 }) => {
+  const clock = useClock();
+  const [use24h] = useUse24h();
   const [filter, setFilter] = useState('all');
   const [internalBookings, setInternalBookings] = useState([]);
   const [connectionStatus, setConnectionStatus] = useState('connecting'); // 'connecting' | 'connected' | 'disconnected'
@@ -22,7 +27,7 @@ const RealtimeBookingFeed = ({
   const loadBookings = useCallback(async () => {
     if (!branchId) return;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = nepalToday();
     const result = await fetchBookings(branchId, { date: today });
 
     if (result.data) {
@@ -126,22 +131,15 @@ const RealtimeBookingFeed = ({
     }
   };
 
-  const formatTime = (timeString) => {
-    if (!timeString) return '';
-    return new Date(`2024-01-01 ${timeString}`).toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    });
-  };
+  const formatTime = clock;
 
   const formatLastUpdate = () => {
     if (!lastUpdate) return '';
-    return lastUpdate.toLocaleTimeString('en-US', {
+    return lastUpdate.toLocaleTimeString(use24h ? 'en-GB' : 'en-US', {
       hour: 'numeric',
       minute: '2-digit',
       second: '2-digit',
-      hour12: true
+      hour12: !use24h
     });
   };
 
@@ -180,9 +178,8 @@ const RealtimeBookingFeed = ({
               Updated {formatLastUpdate()}
             </span>
           )}
-          <div
+          <Tooltip label={`Real-time: ${connectionConfig.label}`} className="contents"><div
             className="flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200"
-            title={`Real-time: ${connectionConfig.label}`}
           >
             <span className="relative flex h-2 w-2">
               {connectionStatus === 'connected' && (
@@ -193,16 +190,15 @@ const RealtimeBookingFeed = ({
             <span className="text-xs font-medium text-gray-500">
               {connectionConfig.label}
             </span>
-          </div>
+          </div></Tooltip>
           {connectionStatus === 'disconnected' && (
-            <Button
+            <Tooltip label="Refresh" className="contents"><Button aria-label="Refresh"
               variant="ghost"
               size="xs"
               onClick={loadBookings}
-              title="Refresh"
             >
               <Icon name="RefreshCw" size={14} />
-            </Button>
+            </Button></Tooltip>
           )}
         </div>
       </div>

@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import { friendlyError } from '../../../utils/friendlyError';
+import React, { useState, useEffect, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
-import CountryCodeSelect from '../../../components/ui/CountryCodeSelect';
+import PhoneField from '../../../components/ui/PhoneField';
 import PaymentModal from '../../../components/ui/PaymentModal';
-import { getCustomerOutstandingBalance, recordPayment, recordTip, fetchDueHolderNames } from '../../../services/api';
+import { submitCheckout } from '../../../services/checkoutSubmit';
+import { getCustomerOutstandingBalance, recordPayment, recordTip, fetchDueHolderNames, recordBundledAllocations } from '../../../services/api';
 import { useBranch } from '../../../contexts/BranchContext';
+import { oneOwner } from '../../../utils/earlierBalance';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -29,6 +32,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
 
   const [payingBookings, setPayingBookings] = useState(null); // [primary, ...additional]
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const pendingFailureRef = useRef(null); // shown once Checkout is dismissed (the lookup reset would otherwise wipe it)
 
   useEffect(() => {
     fetchDueHolderNames(branchId).then(({ data }) => {
@@ -49,15 +53,17 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     const { data, error: err } = await getCustomerOutstandingBalance({
       customerPhone: `${customerCountryCode}${digits}`,
       branchId,
+      anyOwner: true, // a phone typed on purpose: find every due on it, whoever owns it
     });
     setSearching(false);
     if (err) {
-      setError(err.message || 'Failed to look up customer.');
+      setError(friendlyError(err, 'Failed to look up customer.'));
       setResult(null);
       return;
     }
     setResult(data);
-    setSelectedIds(new Set((data?.bookings || []).map((b) => b.bookingId)));
+    // Pre-tick only when one person owns them all; otherwise staff pick (never bundle someone else's debt quietly).
+    setSelectedIds(oneOwner(data?.bookings) ? new Set((data?.bookings || []).map((b) => b.bookingId)) : new Set());
   };
 
   const resetLookup = () => {
@@ -86,7 +92,9 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     setPayingBookings(selected);
   };
 
-  const handleRecordPayment = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits }) => {
+  // ZNLY-233: every checkout goes through the one shared submit, so products on the bill are saved (never dropped); no products => the treatment-only path below.
+  const handleRecordPayment = (payload) => submitCheckout({ bookingId: payingBookings?.[0]?.bookingId, payload, treatment: recordTreatmentOnly, onSaved: () => onSuccess?.('Payment recorded successfully.') });
+  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits }) => {
     if (!payingBookings || payingBookings.length === 0) {
       return { error: { message: 'No booking selected.' } };
     }
@@ -103,20 +111,19 @@ const CollectPaymentPanel = ({ onSuccess }) => {
       const tipResult = await recordTip({ bookingId: primary.bookingId, amount: split.amount, receivedBy: split.receivedBy });
       if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
     }
-    for (const alloc of (additionalAllocations || [])) {
-      await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
-    }
+    // Honest Collect: check every bundled allocation and name any booking that was NOT recorded.
+    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: additionalBookings });
     setPaymentSubmitting(false);
-    setPayingBookings(null);
-    onSuccess?.('Payment recorded successfully.');
-    resetLookup();
+    // Checkout stays open on its success state; it's dismissed via onClose (Done).
+    if (!failures.length) onSuccess?.('Payment recorded successfully.');
+    pendingFailureRef.current = failures.length ? `Payment recorded for ${primary.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
     return { error: null };
   };
 
   const [primaryBooking, ...additionalBookings] = payingBookings || [];
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="space-y-6 max-w-2xl max-md:pb-28">
       {/* Lookup form */}
       <div className="bg-surface rounded-spa-lg spa-shadow-resting border border-border p-6">
         <div className="flex items-center space-x-3 mb-4">
@@ -135,22 +142,11 @@ const CollectPaymentPanel = ({ onSuccess }) => {
 
         <form onSubmit={handleFind} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Phone <span className="text-red-500">*</span>
-              </label>
-              <div className="flex">
-                <CountryCodeSelect value={customerCountryCode} onChange={setCustomerCountryCode} />
-                <input
-                  type="tel"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, '').slice(0, 15))}
-                  placeholder="9800000000"
-                  autoFocus
-                  className="flex-1 h-10 px-3 rounded-r-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
-                />
-              </div>
-            </div>
+            <PhoneField
+              label="Phone" required id="collect-phone" placeholder="9800000000" showProblem={false} autoFocus
+              dial={customerCountryCode} national={customerPhone}
+              onChange={({ dial, national }) => { setCustomerCountryCode(dial); setCustomerPhone(national.slice(0, 15)); }}
+            />
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Customer Name <span className="text-gray-400 font-normal">(optional)</span>
@@ -160,11 +156,11 @@ const CollectPaymentPanel = ({ onSuccess }) => {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="For your reference only"
-                className="w-full h-10 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                className="w-full h-10 max-md:h-11 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
               />
             </div>
           </div>
-          <Button variant="primary" type="submit" loading={searching} iconName="Search" iconPosition="left">
+          <Button variant="primary" type="submit" loading={searching} iconName="Search" iconPosition="left" className="max-md:w-full max-md:h-11">
             Find
           </Button>
         </form>
@@ -179,7 +175,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
 
       {/* Results */}
       {searched && !searching && result && (
-        result.bookingCount === 0 ? (
+        result.bookings.length === 0 ? (
           <div className="bg-surface rounded-spa-lg spa-shadow-resting border border-border p-8 text-center">
             <div className="w-12 h-12 bg-success/10 rounded-full flex items-center justify-center mx-auto mb-3">
               <Icon name="CheckCircle" size={20} className="text-success" />
@@ -188,7 +184,9 @@ const CollectPaymentPanel = ({ onSuccess }) => {
               No outstanding balance
             </h3>
             <p className="font-body text-sm text-text-secondary">
-              This phone number doesn't match any outstanding balance.
+              {result.lockedDue > 0
+                ? `${formatNPR(result.lockedDue)} is owed on closed days and can’t be collected here.`
+                : "This phone number doesn't match any outstanding balance."}
             </p>
           </div>
         ) : (
@@ -196,10 +194,11 @@ const CollectPaymentPanel = ({ onSuccess }) => {
             <div className="flex items-center justify-between px-6 py-4 border-b border-border">
               <div>
                 <h3 className="font-heading font-heading-medium text-base text-text-primary">
-                  {formatNPR(result.totalDue)} outstanding
+                  {formatNPR(result.collectableDue)} outstanding
                 </h3>
                 <p className="font-caption text-xs text-text-secondary">
-                  Across {result.bookingCount} booking{result.bookingCount !== 1 ? 's' : ''}
+                  Across {result.bookings.length} booking{result.bookings.length !== 1 ? 's' : ''}
+                  {result.lockedDue > 0 && ` · ${formatNPR(result.lockedDue)} on closed days can’t be collected here`}
                 </p>
               </div>
               <Button
@@ -212,6 +211,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
                 Pay{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
               </Button>
             </div>
+            {!oneOwner(result.bookings) && <p data-many-owners className="px-6 py-3 text-sm text-warning border-b border-border">This phone is used by more than one client. Tick the ones being paid.</p>}
             <div className="divide-y divide-border">
               {result.bookings.map((b) => {
                 const isChecked = selectedIds.has(b.bookingId);
@@ -227,7 +227,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
                       className="text-primary focus:ring-primary w-4 h-4 rounded"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-body text-sm text-text-primary">{b.serviceName}</div>
+                      <div className="font-body text-sm text-text-primary">{b.customerName ? `${b.customerName} · ` : ''}{b.serviceName}</div>
                       <div className="font-caption text-xs text-text-secondary">
                         #{b.bookingNumber} · {b.date}
                       </div>
@@ -254,7 +254,15 @@ const CollectPaymentPanel = ({ onSuccess }) => {
           additionalBookings={additionalBookings}
           dueHolderSuggestions={dueHolderSuggestions}
           onConfirm={handleRecordPayment}
-          onClose={() => setPayingBookings(null)}
+          savesProducts
+          onClose={(res) => {
+            setPayingBookings(null);
+            if (res?.paid || res?.alreadyPaid) {
+              resetLookup();
+              if (pendingFailureRef.current) setError(pendingFailureRef.current);
+              pendingFailureRef.current = null;
+            }
+          }}
           isSubmitting={paymentSubmitting}
         />
       )}

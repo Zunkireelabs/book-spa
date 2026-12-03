@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
+import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerDocuments, uploadCustomerDocument, deleteCustomerDocument } from '../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatDate(d) {
   return d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -11,6 +13,7 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmId, setConfirmId] = useState(null);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
@@ -40,6 +43,7 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
     setDeletingId(documentId);
     const result = await deleteCustomerDocument(documentId);
     setDeletingId(null);
+    setConfirmId(null);
     if (result.error) {
       setError(result.error.message || 'Failed to delete document.');
       return;
@@ -96,19 +100,29 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
               </a>
               <div className="flex items-center gap-3 flex-shrink-0">
                 <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
-                <button
+                <Tooltip label="Remove document" className="contents"><button aria-label="Remove document"
                   type="button"
-                  onClick={() => handleDelete(d.id)}
+                  onClick={() => setConfirmId(d.id)}
                   disabled={deletingId === d.id}
-                  title="Remove document"
                   className="w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
                 >
                   <Icon name="Trash2" size={14} />
-                </button>
+                </button></Tooltip>
               </div>
             </div>
           ))}
         </div>
+      )}
+      {confirmId && (
+        <ConfirmDialog
+          title="Delete this document?"
+          message="It can't be undone."
+          confirmLabel="Delete"
+          requireReason={false}
+          onConfirm={() => handleDelete(confirmId)}
+          onClose={() => setConfirmId(null)}
+          isSubmitting={deletingId === confirmId}
+        />
       )}
     </div>
   );

@@ -1,6 +1,9 @@
+import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { getUtilizationIntelligence } from '../../../services/api';
+import { useIndustry } from '../../../hooks/useIndustry';
+import Tooltip from 'components/ui/Tooltip';
 
 function formatMinutes(min) {
   if (min < 60) return `${min}m`;
@@ -43,6 +46,7 @@ function BarRow({ label, percent, bookedMinutes, totalMinutes, color }) {
 }
 
 const UtilizationPanel = ({ branchId, period }) => {
+  const { staffLabel, staffLabelPlural } = useIndustry();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -55,7 +59,7 @@ const UtilizationPanel = ({ branchId, period }) => {
     const result = await getUtilizationIntelligence({ branchId, from: period?.from, to: period?.to });
 
     if (result.error) {
-      setError(result.error.message || 'Failed to load utilization data.');
+      setError(friendlyError(result.error, 'Failed to load utilization data.'));
       setLoading(false);
       return;
     }
@@ -156,9 +160,9 @@ const UtilizationPanel = ({ branchId, period }) => {
               <Icon name="Users" size={16} className="text-purple-600" />
             </div>
             <div>
-              <h3 className="text-sm font-medium text-gray-900">Therapist Utilization</h3>
+              <h3 className="text-sm font-medium text-gray-900">{staffLabel} Utilization</h3>
               <p className="text-[11px] text-gray-400">
-                {summary.therapistCount} active therapists
+                {summary.therapistCount} active {staffLabelPlural.toLowerCase()}
               </p>
             </div>
           </div>
@@ -181,7 +185,7 @@ const UtilizationPanel = ({ branchId, period }) => {
               />
             ))
           ) : (
-            <p className="text-xs text-gray-400 text-center py-4">No active therapists</p>
+            <p className="text-xs text-gray-400 text-center py-4">No active {staffLabelPlural.toLowerCase()}</p>
           )}
         </div>
       </div>
@@ -216,13 +220,12 @@ const UtilizationPanel = ({ branchId, period }) => {
             const isPeak = h === summary.peakHour && count > 0;
             return (
               <div key={h} className="flex-1 flex flex-col items-center justify-end h-full">
-                <div
+                <Tooltip label={`${formatHour(h)}: ${count} booking${count !== 1 ? 's' : ''}`} className="contents"><div
                   className={`w-full rounded-t transition-all duration-300 ${
                     isPeak ? 'bg-green-500' : count > 0 ? 'bg-green-200' : 'bg-gray-100'
                   }`}
                   style={{ height: `${Math.max(heightPct, 4)}%`, minHeight: '2px' }}
-                  title={`${formatHour(h)}: ${count} booking${count !== 1 ? 's' : ''}`}
-                />
+                /></Tooltip>
               </div>
             );
           })}

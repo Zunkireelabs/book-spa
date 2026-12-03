@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
+import { useMediaQuery } from '../../../components/ui/BottomSheet';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
 import StatusLegend from '../../../components/ui/StatusLegend';
 import { fetchBookingById } from '../../../services/api';
-import { transformBooking } from '../../../services/bookingTransformers';
+import { transformBooking, futureBookingMessage } from '../../../services/bookingTransformers';
+import { useClock } from '../../../hooks/useUse24h';
+import Tooltip from 'components/ui/Tooltip';
 
 const DATE_RANGE_LABELS = {
   today: "Today's Appointments",
@@ -29,7 +32,9 @@ const STATUS_STYLES = {
   'no show': 'bg-gray-100 text-gray-500',
 };
 
-const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignTherapist, onRecordPayment, onGroupPaymentRecorded, onApplyDiscount, userRole = 'staff', onRefresh, dateRange = 'today' }) => {
+const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignTherapist, onRecordPayment, onGroupPaymentRecorded, onApplyDiscount, userRole = 'staff', canViewCustomerDetails = true, onRefresh, dateRange = 'today' }) => {
+  const clock = useClock();
+  const isPhone = useMediaQuery('(max-width: 767px)');
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [showActionModal, setShowActionModal] = useState(false);
 
@@ -89,13 +94,7 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
     onStatusUpdate(booking.bookingId, newStatus);
   };
 
-  const formatTime = (timeString) => {
-    return new Date(`2024-01-01 ${timeString}`).toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    });
-  };
+  const formatTime = clock;
 
   // Render action buttons based on status
   const renderActionButtons = (booking, isMobile = false) => {
@@ -119,24 +118,26 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
           </Button>
         )}
         {booking.status === 'confirmed' && (
-          <Button
+          <Tooltip label={futureBookingMessage(booking.date, 'start') || undefined} className="contents"><Button
             variant="default"
             size={buttonSize}
             className={buttonClass}
             onClick={() => handleQuickStatusUpdate(booking, 'in-progress')}
+            disabled={!!futureBookingMessage(booking.date, 'start')}
           >
             Start
-          </Button>
+          </Button></Tooltip>
         )}
         {booking.status === 'in-progress' && (
-          <Button
+          <Tooltip label={futureBookingMessage(booking.date, 'complete') || undefined} className="contents"><Button
             variant="outline"
             size={buttonSize}
             className={buttonClass}
             onClick={() => handleQuickStatusUpdate(booking, 'completed')}
+            disabled={!!futureBookingMessage(booking.date, 'complete')}
           >
             Complete
-          </Button>
+          </Button></Tooltip>
         )}
       </>
     );
@@ -327,10 +328,10 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
                             </span>
                           )}
                           {booking.isLocked && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700" title="Day Closed — Locked">
+                            <Tooltip label="Day Closed — Locked" className="contents"><span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-700">
                               <Icon name="Lock" size={10} className="mr-1" />
                               Locked
-                            </span>
+                            </span></Tooltip>
                           )}
                         </div>
                         <div className="flex items-center gap-4 text-xs text-gray-500">
@@ -403,6 +404,7 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
 
       {/* Booking Action Modal */}
       <BookingActionModal
+        variant={isPhone ? 'panel' : 'modal'} // phones share the calendar's bottom sheet; desktop keeps the centred modal
         isOpen={showActionModal}
         // Refresh on close, matching the two calendar call sites. Without this
         // an admin correction (or any other in-modal mutation) leaves this list
@@ -414,8 +416,13 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
         onUpdateStatus={onStatusUpdate}
         onRecordPayment={handleRecordPaymentWrapper}
         onGroupPaymentRecorded={handleGroupPaymentRecordedWrapper}
+        onRefreshBooking={async (id) => {
+          const refreshed = await fetchBookingById(id);
+          if (!refreshed.error) setSelectedBooking(transformBooking(refreshed.data));
+        }}
         onApplyDiscount={onApplyDiscount}
         userRole={userRole}
+        canViewCustomerDetails={canViewCustomerDetails}
         onViewBooking={handleViewBooking}
       />
     </>

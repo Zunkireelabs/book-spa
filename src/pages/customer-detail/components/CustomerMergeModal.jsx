@@ -3,6 +3,7 @@ import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import CustomerAutocomplete from '../../../components/ui/CustomerAutocomplete';
 import { mergeCustomers } from '../../../services/api';
+import ModalShell from '../../../components/ui/ModalShell';
 
 // This customer is always the canonical/surviving record — the picked
 // duplicate's bookings/history get repointed onto this id and the
@@ -32,10 +33,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
   };
 
   return (
-    <>
-      <div className="fixed inset-0 bg-black/40 z-modal" onClick={onClose} aria-hidden="true" />
-      <div className="fixed inset-0 z-modal-overlay flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="merge-customer-title">
-        <div className="bg-surface rounded-spa-lg border border-border shadow-spa-modal w-full max-w-lg">
+    <ModalShell onClose={onClose} aria-labelledby="merge-customer-title" className="max-w-lg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
             <h2 id="merge-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Merge Customer</h2>
             <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
@@ -100,9 +98,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
               </Button>
             )}
           </div>
-        </div>
-      </div>
-    </>
+    </ModalShell>
   );
 };
 

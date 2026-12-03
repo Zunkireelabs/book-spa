@@ -1,32 +1,48 @@
-import React, { useEffect } from "react";
+import React, { useEffect, lazy, Suspense } from "react";
+import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";
+import VersionBanner from "components/ui/VersionBanner";
 import BrandMark from "components/ui/BrandMark";
 import ErrorBoundary from "components/ErrorBoundary";
 import ProtectedRoute from "components/ProtectedRoute";
+import { NotificationsProvider } from "contexts/NotificationsContext";
+import InboxPage from "pages/inbox";
+import ScreenReadyProbe from "components/ScreenReadyProbe";
+import DashboardRum from "components/DashboardRum";
 import { TenantProvider } from "contexts/TenantContext";
 import { useAuth } from "contexts/AuthContext";
-import CustomerBookingFlowV2 from "pages/customer-booking-flow-v2";
-import StaffLoginAuthentication from "pages/login";
-import BranchStaffDashboard from "pages/branch-staff-dashboard";
-import BookingDetailsAssignmentModal from "pages/booking-details-assignment-modal";
-import StaffDetailPage from "pages/staff-detail";
-import CustomerDetailPage from "pages/customer-detail";
-import CustomerSentMessagesPage from "pages/customer-sent-messages";
-import BranchManagerDashboard from "pages/branch-manager-dashboard";
-import AttendanceCalendarPage from "pages/attendance-calendar";
-import OrgFinder from "pages/org-finder";
-import CustomerOrgFinder from "pages/customer-org-finder";
-import CustomerLoginAuthentication from "pages/customer-login";
-import CustomerSignup from "pages/customer-signup";
-import CustomerAccount from "pages/customer-account";
-import NotFound from "pages/NotFound";
 import { PlatformAuthProvider } from 'contexts/PlatformAuthContext';
 import ProtectedPlatformRoute from 'components/ProtectedPlatformRoute';
-import PlatformLogin from 'pages/platform/PlatformLogin';
-import PlatformDashboard from 'pages/platform/PlatformDashboard';
-import PlatformOrgDetail from 'pages/platform/PlatformOrgDetail';
 import { PLATFORM_ADMIN_ENABLED } from 'lib/featureFlags';
+
+// Route components are lazy-loaded so a visitor only downloads the page they
+// asked for. Before this, all 20 pages were static imports, so Vite emitted a
+// single 4.19 MB chunk (986 kB gzipped) and a customer opening /:orgSlug/book
+// paid for the manager dashboard, payroll panel, charts and the XLSX exporter
+// before anything rendered. See docs/planning/perf-audit-2026-11-12.html.
+const CustomerBookingFlowV2 = lazy(() => import("pages/customer-booking-flow-v2"));
+const StaffLoginAuthentication = lazy(() => import("pages/login"));
+const BranchStaffDashboard = lazy(() => import("pages/branch-staff-dashboard"));
+const PublicBill = lazy(() => import("pages/public-bill"));
+const BookingDetailsAssignmentModal = lazy(() => import("pages/booking-details-assignment-modal"));
+const StaffDetailPage = lazy(() => import("pages/staff-detail"));
+const LocationDetailPage = lazy(() => import("pages/location-detail"));
+const ServiceDetailPage = lazy(() => import("pages/service-detail"));
+const CustomerDetailPage = lazy(() => import("pages/customer-detail"));
+const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages"));
+const BranchManagerDashboard = lazy(() => import("pages/branch-manager-dashboard"));
+const AttendanceCalendarPage = lazy(() => import("pages/attendance-calendar"));
+const OrgFinder = lazy(() => import("pages/org-finder"));
+const CustomerOrgFinder = lazy(() => import("pages/customer-org-finder"));
+const CustomerLoginAuthentication = lazy(() => import("pages/customer-login"));
+const CustomerSignup = lazy(() => import("pages/customer-signup"));
+const CustomerAccount = lazy(() => import("pages/customer-account"));
+const NotFound = lazy(() => import("pages/NotFound"));
+const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
+const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
+const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
+const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
 
 // External redirect component for root URL
 const ExternalRedirect = ({ to }) => {
@@ -94,11 +110,12 @@ const UnifiedDashboard = () => {
   const { profile } = useAuth();
   const isManagerOrAdmin = ['manager', 'admin', 'admin_viewer'].includes(profile?.role);
 
-  if (isManagerOrAdmin) {
-    return <BranchManagerDashboard />;
-  }
-
-  return <BranchStaffDashboard />;
+  return (
+    <>
+      <DashboardRum defaultView={isManagerOrAdmin ? 'dashboard' : 'calendar'} />
+      {isManagerOrAdmin ? <BranchManagerDashboard /> : <BranchStaffDashboard />}
+    </>
+  );
 };
 
 const AppRoutes = () => {
@@ -106,11 +123,15 @@ const AppRoutes = () => {
   return (
       <ErrorBoundary key={location.pathname}>
       <ScrollToTop />
+      <Suspense fallback={<LoadingScreen />}>
       <RouterRoutes>
         {/* Root redirects to Zunkireelabs product page */}
         <Route path="/" element={<ExternalRedirect to="https://www.zunkireelabs.com/products/ai-booking-engine/" />} />
 
         {/* ==================== ORG-SCOPED STAFF ROUTES ==================== */}
+
+        {/* The customer's bill link: public, no login (ZNLY-410) */}
+        <Route path="/:orgSlug/bill/:token" element={<PublicBill />} />
 
         {/* Org-scoped login */}
         <Route path="/:orgSlug/login" element={
@@ -121,63 +142,86 @@ const AppRoutes = () => {
 
         {/* Org-scoped unified dashboard (role determines view) */}
         <Route path="/:orgSlug/dashboard" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <UnifiedDashboard />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <UnifiedDashboard />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/:orgSlug/inbox" element={
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <InboxPage />
+          </ProtectedRoute>
         } />
 
         {/* Attendance calendar — dedicated full-page grid view */}
         <Route path="/:orgSlug/attendance-calendar" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
-              <AttendanceCalendarPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="reports" allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <AttendanceCalendarPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped booking details */}
         <Route path="/:orgSlug/bookings/:bookingId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <BookingDetailsAssignmentModal />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <BookingDetailsAssignmentModal />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped staff detail (add/edit) — one page handles both flows,
             :staffId present = edit, absent (/staff/new) = create */}
         <Route path="/:orgSlug/staff/new" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin']}>
-              <StaffDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="staff" allowedRoles={['manager', 'admin']}>
+            <StaffDetailPage />
+          </ProtectedRoute>
         } />
         <Route path="/:orgSlug/staff/:staffId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['manager', 'admin', 'admin_viewer']}>
-              <StaffDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute area="staff" allowedRoles={['manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="staff_profile" />
+            <StaffDetailPage />
+          </ProtectedRoute>
+        } />
+
+        {/* Org-scoped location detail (add/edit) — same one-page-handles-both-flows
+            pattern as staff/service detail above: :branchId present = edit, absent
+            (/locations/new) = create. Admin-only (no manager/admin_viewer — Locations
+            manages branches org-wide, unlike per-branch staff/service writes). */}
+        <Route path="/:orgSlug/locations/new" element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <LocationDetailPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/:orgSlug/locations/:branchId" element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <LocationDetailPage />
+          </ProtectedRoute>
+        } />
+
+        {/* Org-scoped service detail (add/edit) — same one-page-handles-both-flows
+            pattern as staff detail above: :serviceId present = edit, absent
+            (/services/new) = create. */}
+        <Route path="/:orgSlug/services/new" element={
+          <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
+            <ServiceDetailPage />
+          </ProtectedRoute>
+        } />
+        <Route path="/:orgSlug/services/:serviceId" element={
+          <ProtectedRoute area="settings" allowedRoles={['manager', 'admin']}>
+            <ServiceDetailPage />
+          </ProtectedRoute>
         } />
 
         {/* Org-scoped customer detail */}
         <Route path="/:orgSlug/customers/:customerId" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <CustomerDetailPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <ScreenReadyProbe screen="customer_profile" />
+            <CustomerDetailPage />
+          </ProtectedRoute>
         } />
 
         <Route path="/:orgSlug/customers/:customerId/messages" element={
-          <TenantWrapper>
-            <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
-              <CustomerSentMessagesPage />
-            </ProtectedRoute>
-          </TenantWrapper>
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <CustomerSentMessagesPage />
+          </ProtectedRoute>
         } />
 
         {/* ==================== PLATFORM ADMIN ROUTES (flag-gated) ==================== */}
@@ -189,6 +233,11 @@ const AppRoutes = () => {
             <Route path="/platform/dashboard" element={
               <PlatformAuthProvider>
                 <ProtectedPlatformRoute><PlatformDashboard /></ProtectedPlatformRoute>
+              </PlatformAuthProvider>
+            } />
+            <Route path="/platform/notices" element={
+              <PlatformAuthProvider>
+                <ProtectedPlatformRoute><PlatformNotices /></ProtectedPlatformRoute>
               </PlatformAuthProvider>
             } />
             <Route path="/platform/dashboard/:orgId" element={
@@ -242,6 +291,7 @@ const AppRoutes = () => {
 
         <Route path="*" element={<NotFound />} />
       </RouterRoutes>
+      </Suspense>
       </ErrorBoundary>
   );
 };
@@ -282,7 +332,12 @@ const LegacyBookingRedirect = () => {
 
 const Routes = () => (
   <BrowserRouter>
-    <AppRoutes />
+    <DirtyGuardProvider>
+      <VersionBanner />
+      <NotificationsProvider>
+        <AppRoutes />
+      </NotificationsProvider>
+    </DirtyGuardProvider>
   </BrowserRouter>
 );
 

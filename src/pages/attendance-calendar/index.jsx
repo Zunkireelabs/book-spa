@@ -1,11 +1,15 @@
+import { nepalLocalDate } from '../../utils/nepalTime';
+import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useBranch } from 'contexts/BranchContext';
 import Icon from 'components/AppIcon';
 import CustomSelect from 'components/ui/CustomSelect';
+import AppShell from 'components/ui/AppShell';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO, toISO } from 'utils/periodPresets';
 import { fetchAttendanceReport } from 'services/api';
 import { useAutoRefresh } from 'hooks/useAutoRefresh';
+import Tooltip from 'components/ui/Tooltip';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -107,7 +111,7 @@ function CalendarMonth({ year, month, attendanceByDate, today, large = false }) 
           const { bg, fg } = dayStyle(day);
           return (
             <div key={idx} className={`flex items-center justify-center aspect-square ${large ? 'p-1' : 'p-px'}`}>
-              <div
+              <Tooltip label={iso} className="contents"><div
                 className="w-full h-full flex items-center justify-center rounded-full"
                 style={{
                   backgroundColor: isToday ? '#2D5A27' : (bg || 'transparent'),
@@ -115,10 +119,9 @@ function CalendarMonth({ year, month, attendanceByDate, today, large = false }) 
                   fontWeight: (isToday || bg) ? 600 : 400,
                   fontSize: large ? 16 : 12,
                 }}
-                title={iso}
               >
                 {day}
-              </div>
+              </div></Tooltip>
             </div>
           );
         })}
@@ -137,7 +140,7 @@ const STAFF_TYPE_OPTIONS = [
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
-const AttendanceCalendarPage = () => {
+const AttendanceCalendarPage = ({ embedded = false }) => {
   const navigate = useNavigate();
   const { orgSlug } = useParams();
   const { branchId, branchName } = useBranch();
@@ -174,14 +177,14 @@ const AttendanceCalendarPage = () => {
       return { startDate: toISO(startD), endDate: toISO(endD) };
     }
     if (activePreset === 'monthly') {
-      const now = new Date();
+      const now = nepalLocalDate();
       return {
         startDate: toISO(new Date(now.getFullYear(), now.getMonth(), 1)),
         endDate: toISO(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
       };
     }
     if (activePreset === 'quarterly') {
-      const now = new Date();
+      const now = nepalLocalDate();
       const q = Math.floor(now.getMonth() / 3);
       return {
         startDate: toISO(new Date(now.getFullYear(), q * 3, 1)),
@@ -189,7 +192,7 @@ const AttendanceCalendarPage = () => {
       };
     }
     if (activePreset === 'semiannual') {
-      const now = new Date();
+      const now = nepalLocalDate();
       const half = now.getMonth() < 6 ? 0 : 6;
       return {
         startDate: toISO(new Date(now.getFullYear(), half, 1)),
@@ -197,7 +200,7 @@ const AttendanceCalendarPage = () => {
       };
     }
     if (activePreset === 'annually') {
-      const now = new Date();
+      const now = nepalLocalDate();
       return {
         startDate: toISO(new Date(now.getFullYear(), 0, 1)),
         endDate: toISO(new Date(now.getFullYear(), 12, 0)),
@@ -231,7 +234,7 @@ const AttendanceCalendarPage = () => {
     setError(null);
     const result = await fetchAttendanceReport({ branchId, ...range });
     if (result.error) {
-      setError(result.error.message || 'Failed to load attendance.');
+      setError(friendlyError(result.error, 'Failed to load attendance.'));
     } else {
       setData(result.data);
     }
@@ -493,10 +496,40 @@ const AttendanceCalendarPage = () => {
     URL.revokeObjectURL(url);
   };
 
-  return (
-    <div className="min-h-screen bg-background">
+  const content = (
+      <div className={embedded ? '' : 'bg-background min-h-full'}>
 
-      {/* ── Top bar ── */}
+      {/* ── Top bar (standalone only; embedded in Reports the layout provides the title) ── */}
+      {embedded ? (
+        <div className="mb-3 flex justify-end">
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {data && staffRows.length > 0 && !isAggregated && !tooManyDays && (
+              <>
+                <button
+                  onClick={handleExportHTML}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-primary/40 bg-primary/5 text-sm font-body-medium text-primary hover:bg-primary/10 spa-transition-fast"
+                >
+                  <Icon name="FileCode" size={15} />
+                  Export HTML
+                </button>
+                <button
+                  onClick={handleExportCSV}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
+                >
+                  <Icon name="Download" size={15} />
+                  Export CSV
+                </button>
+              </>
+            )}
+            <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
+              onClick={load}
+              className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
+            >
+              <Icon name="RefreshCw" size={16} />
+            </button></Tooltip>
+          </div>
+        </div>
+      ) : (
       <header className="sticky top-0 z-header bg-surface border-b border-border px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -539,18 +572,18 @@ const AttendanceCalendarPage = () => {
               </button>
             </>
           )}
-          <button
+          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
             onClick={load}
             className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
-            title="Refresh"
           >
             <Icon name="RefreshCw" size={16} />
-          </button>
+          </button></Tooltip>
         </div>
       </header>
+      )}
 
       {/* ── Filters ── */}
-      <div className="bg-surface border-b border-border px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-3 flex-wrap">
+      <div className={`bg-surface border-border py-3 flex items-center gap-3 flex-wrap ${embedded ? 'border rounded-spa-lg px-3' : 'border-b px-4 sm:px-6 lg:px-8'}`}>
         {/* Period presets */}
         <div className="flex items-center gap-1 flex-wrap">
           {PERIOD_PRESETS.map((p) => (
@@ -637,7 +670,7 @@ const AttendanceCalendarPage = () => {
 
       {/* ── Summary strip ── */}
       {!loading && data && (
-        <div className="bg-surface border-b border-border px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-5 flex-wrap text-xs font-body text-text-secondary">
+        <div className={`bg-surface border-border py-2 flex items-center gap-5 flex-wrap text-xs font-body text-text-secondary ${embedded ? 'border border-t-0 rounded-b-spa-lg px-3' : 'border-b px-4 sm:px-6 lg:px-8'}`}>
           <span>{fmtDate(data.startDate)} – {fmtDate(data.endDate)}</span>
           <span className="h-3 w-px bg-border" />
           {isAggregated && selectedStaff ? (
@@ -666,7 +699,7 @@ const AttendanceCalendarPage = () => {
       )}
 
       {/* ── Main content ── */}
-      <main className="px-4 sm:px-6 lg:px-8 py-6">
+      <main className={embedded ? 'py-5' : 'px-4 sm:px-6 lg:px-8 py-6'}>
 
         {loading && (
           <div className="flex flex-col items-center justify-center py-24">
@@ -810,24 +843,22 @@ const AttendanceCalendarPage = () => {
                         <td className="sticky left-0 z-10 bg-background border-r border-border min-w-[200px]" />
                         <td colSpan={dates.length} className="bg-background px-3 py-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <button
+                            <Tooltip label="Previous week" className="contents"><button aria-label="Previous week"
                               onClick={() => setWeekOffset((o) => o + 1)}
                               className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast"
-                              title="Previous week"
                             >
                               <Icon name="ChevronLeft" size={15} />
-                            </button>
+                            </button></Tooltip>
                             <span className="font-body text-xs font-medium text-text-primary whitespace-nowrap">
                               {fmtShort(range.startDate)} – {fmtShort(range.endDate)}
                             </span>
-                            <button
+                            <Tooltip label="Next week" className="contents"><button aria-label="Next week"
                               onClick={() => setWeekOffset((o) => o - 1)}
                               disabled={weekOffset === 0}
                               className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Next week"
                             >
                               <Icon name="ChevronRight" size={15} />
-                            </button>
+                            </button></Tooltip>
                           </div>
                         </td>
                       </tr>
@@ -873,9 +904,9 @@ const AttendanceCalendarPage = () => {
                         return (
                           <tr key={s.therapistId} className={`border-b border-border last:border-b-0 ${rowBg}`}>
                             <td className={`sticky left-0 z-10 px-5 py-3 min-w-[200px] border-r border-border ${rowBg}`}>
-                              <p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[180px]" title={s.therapistName}>
+                              <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[180px]">
                                 {s.therapistName}
-                              </p>
+                              </p></Tooltip>
                               <p className="font-caption text-[10px] text-text-tertiary mt-0.5">
                                 {s.isServiceStaff ? 'Service' : 'Support'}
                               </p>
@@ -889,10 +920,9 @@ const AttendanceCalendarPage = () => {
                                 <td
                                   key={iso}
                                   className={`px-1 py-2.5 text-center ${isWeekend ? 'bg-background/20' : ''}`}
-                                  title={`${s.therapistName} · ${iso} · ${cell.title}`}
-                                >
+                                ><Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
                                   <span className={`inline-block w-7 h-7 rounded-sm ${cell.bg}`} />
-                                </td>
+                                </Tooltip></td>
                               );
                             })}
                           </tr>
@@ -906,7 +936,13 @@ const AttendanceCalendarPage = () => {
           </>
         )}
       </main>
-    </div>
+      </div>
+  );
+
+  return embedded ? content : (
+    <AppShell variant="flush" sidebar={{}} header={{ realtimeStatus: 'connected' }}>
+      {content}
+    </AppShell>
   );
 };
 

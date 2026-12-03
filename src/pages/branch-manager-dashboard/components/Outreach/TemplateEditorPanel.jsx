@@ -1,3 +1,4 @@
+import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
@@ -11,6 +12,7 @@ import {
   createOutreachLayout,
   renderTemplatePreview,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const CHANNEL_OPTIONS = [
   { value: 'email', label: 'Email' },
@@ -54,11 +56,11 @@ const TemplateEditorPanel = () => {
       fetchOutreachLayouts(),
     ]);
     if (fetchError) {
-      setError(fetchError.message || 'Failed to load templates.');
+      setError(friendlyError(fetchError, 'Failed to load templates.'));
       setLoading(false);
       return;
     }
-    setTemplates(data || []);
+    setTemplates((data || []).filter((t) => !t.key.startsWith('bill_ready'))); // edited in the Bill card on Rules
     setLayouts(layoutData || []);
     setLoading(false);
   }, []);
@@ -119,7 +121,7 @@ const TemplateEditorPanel = () => {
     setSaving(false);
 
     if (saveError) {
-      setFormError(saveError.message || 'Failed to save template.');
+      setFormError(friendlyError(saveError, 'Failed to save template.'));
       return;
     }
 
@@ -132,7 +134,7 @@ const TemplateEditorPanel = () => {
     const { error: deleteError } = await deleteOutreachTemplate(id);
     setDeletingId(null);
     if (deleteError) {
-      setError(deleteError.message || 'Failed to delete template.');
+      setError(friendlyError(deleteError, 'Failed to delete template.'));
       return;
     }
     if (form.id === id) setForm(EMPTY_FORM);
@@ -156,7 +158,7 @@ const TemplateEditorPanel = () => {
       html: newLayout.html,
     });
     setNewLayoutSubmitting(false);
-    if (createErr) { setNewLayoutError(createErr.message || 'Failed to create layout.'); return; }
+    if (createErr) { setNewLayoutError(friendlyError(createErr, 'Failed to create layout.')); return; }
 
     setNewLayout(EMPTY_NEW_LAYOUT);
     setShowNewLayout(false);
@@ -346,7 +348,7 @@ const TemplateEditorPanel = () => {
               type="text"
               value={form.subject}
               onChange={(e) => setForm((prev) => ({ ...prev, subject: e.target.value }))}
-              placeholder="We miss you at Nuad Thai Spa!"
+              placeholder={`We miss you at ${orgName || 'our business'}!`}
               className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
             />
           </div>
@@ -356,16 +358,14 @@ const TemplateEditorPanel = () => {
               <label className="block font-body font-body-medium text-xs text-text-secondary">Body</label>
               <div className="flex items-center gap-1.5">
                 {MERGE_FIELDS.map((f) => (
-                  <button
-                    key={f.token}
+                  <Tooltip key={f.token} label={`Insert ${f.label}`} className="contents"><button
                     type="button"
                     onClick={() => insertMergeField(f.token)}
                     className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa bg-accent/10 text-secondary text-[11px] font-caption font-caption-medium hover:bg-accent/20 spa-transition-fast"
-                    title={`Insert ${f.label}`}
                   >
                     <Icon name="Plus" size={10} />
                     <span>{f.token}</span>
-                  </button>
+                  </button></Tooltip>
                 ))}
               </div>
             </div>

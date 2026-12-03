@@ -4,6 +4,7 @@ import Icon from '../AppIcon';
 const SIZE_CLASSES = {
   sm: 'h-9 px-3 text-sm',
   md: 'h-10 px-3 text-sm',
+  lg: 'h-11 px-3 text-sm', // 44px phone touch target
 };
 
 const CustomSelect = ({
@@ -17,6 +18,14 @@ const CustomSelect = ({
   error = false,
   valueClassName = '',
   searchable = false,
+  // Optional explicit dropdown width + anchor side — lets a narrow trigger (e.g.
+  // an inline "Select staff" button) open a wider menu without the menu's width
+  // being locked to the trigger's own width (the w-full default below). Anchor
+  // 'right' grows the menu leftward from the trigger's right edge instead of
+  // rightward from its left edge, so a narrow trigger near a panel's right edge
+  // doesn't push the menu past the panel boundary.
+  menuWidth,
+  menuAlign = 'left',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -160,7 +169,7 @@ const CustomSelect = ({
         onKeyDown={handleKeyDown}
         disabled={disabled}
         className={`
-          flex items-center justify-between gap-2 w-full
+          field-text flex items-center justify-between gap-2 w-full
           border ${error ? 'border-error' : 'border-border'} rounded-spa bg-surface
           font-body font-body-normal
           focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary
@@ -177,7 +186,7 @@ const CustomSelect = ({
               : valueClassName || 'text-text-primary'
           }`}
         >
-          {displayLabel}
+          {selectedOption?.swatch && <span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20 mr-2 align-[-1px]" style={{ backgroundColor: selectedOption.swatch }} />}{displayLabel}
         </span>
         <Icon
           name="ChevronDown"
@@ -190,9 +199,12 @@ const CustomSelect = ({
 
       {isOpen && (
         <div
-          className={`absolute left-0 w-full min-w-[120px] bg-white border border-gray-200 rounded-md shadow-lg z-50 py-1 max-h-60 overflow-hidden flex flex-col ${
+          className={`absolute ${menuAlign === 'right' ? 'right-0' : 'left-0'} ${
+            menuWidth ? '' : 'w-full min-w-[120px]'
+          } bg-white border border-gray-200 rounded-md shadow-lg z-dropdown py-1 max-h-60 overflow-hidden flex flex-col ${
             openUpward ? 'bottom-full mb-1' : 'top-full mt-1'
           }`}
+          style={menuWidth ? { width: menuWidth } : undefined}
           role="listbox"
         >
           {/* Search input */}
@@ -246,7 +258,7 @@ const CustomSelect = ({
                       isOptionDisabled ? '' : isSelected ? 'text-primary font-medium' : 'text-gray-700'
                     } ${isOptionDisabled ? '' : 'hover:bg-gray-50'}`}
                   >
-                    {opt.label}
+                    {opt.swatch && <span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20 mr-2 align-[-1px]" style={{ backgroundColor: opt.swatch }} />}{opt.label}{opt.suffix && <span className="ml-1.5 text-text-tertiary font-normal">{opt.suffix}</span>}
                   </button>
                 );
               })

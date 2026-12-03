@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Project**: Zenly — Multi-tenant Booking Web App
 **Type**: React 18 + Vite SPA with Supabase backend
 **Tech Stack**: React 18, Vite 5 (`vite.config.mjs`), Tailwind CSS 3, Supabase (Postgres, Auth, RLS, Realtime), Lucide Icons
-**Key Libraries**: date-fns (date handling), Recharts (charts), @dnd-kit (drag-and-drop), FullCalendar (calendar views, resource-timeline), posthog-js (analytics — prod only)
+**Key Libraries**: date-fns (date handling), Recharts (charts), @dnd-kit (drag-and-drop), in-house calendar (@dnd-kit-based day/4-day grid), posthog-js (analytics — prod only)
 
 ---
 
@@ -189,6 +189,7 @@ All staff/customer routes are org-scoped: `/:orgSlug/login`, `/:orgSlug/dashboar
 | `/:orgSlug/dashboard` | UnifiedDashboard (role-dispatched view) | staff, manager, admin |
 | `/:orgSlug/attendance-calendar` | AttendanceCalendarPage | manager, admin |
 | `/:orgSlug/bookings/:bookingId` | BookingDetailsAssignmentModal | staff, manager, admin |
+| `/:orgSlug/bill/:token` | PublicBill (the customer's bill link: one bill by its token, no login, noindex) | Public |
 | `/:orgSlug/book` | CustomerBookingFlow (via TenantProvider) | Public |
 | `/:orgSlug/manage` | Redirects to `/:orgSlug/book` (self-service booking search moved to staff-only "Check Booking") | Public |
 | `/:orgSlug` | CustomerBookingFlow (shortcut) | Public |
@@ -238,12 +239,12 @@ Cancelled  Cancelled / No Show (terminal)
 
 | Role | Max Discount |
 |------|-------------|
-| staff | **50% direct-apply — TEMPORARY, raised from 15% on 2026-08-31.** No manager approval step while this is in effect; the request-to-approver path is unreachable since direct-apply now equals the hard ceiling. Revert by lowering `DISCOUNT_LIMITS.staff` back to `0.15` in `api.js`. |
+| staff | **50% direct-apply — TEMPORARY, raised from 15% on 2026-08-31.** No manager approval step while this is in effect; the request-to-approver path is unreachable since direct-apply now equals the hard ceiling. Revert by lowering `DISCOUNT_LIMITS.staff` back to `0.15` in `src/services/discountLimits.js` (moved out of `api.js` in ZNLY-365 so the guidance text reads the same numbers). |
 | manager | 100% |
 | admin | 100% |
 
 Hard ceiling: staff requests capped at **50%**; manager/admin direct-apply capped at
-**100%** (enforced in `api.js` `DISCOUNT_LIMITS` + `STAFF_REQUEST_CEILING` and
+**100%** (enforced by `DISCOUNT_LIMITS` in `services/discountLimits.js` + `STAFF_REQUEST_CEILING` in `api.js` and
 `BookingActionModal.jsx`).
 
 ### PIN Login Flow
@@ -309,13 +310,16 @@ Thin PostHog wrapper — every export (`init / identify / reset / capture / setG
 ### Z-Index (semantic tokens — never use raw values)
 | Token | Value | Usage |
 |-------|-------|-------|
+| `z-app-banner` | 40 | Top version/notice strip: sits under the header and sidebar, which overlap its bottom 12px (ZNLY-462) |
+| `z-app-banner-edge` | 45 | The app card's single upward shadow over the strip (ZNLY-462) |
 | `z-sticky-filter` | 50 | Sticky filter bars |
 | `z-header` | 100 | Main header |
 | `z-sidebar` | 200 | Navigation sidebars |
 | `z-dropdown` | 300 | Dropdown menus |
-| `z-toast` | 900 | Toast notifications |
+| `z-toast` | 1150 | Toast notifications (above panels, sheets and modals; position with `.toast-bottom` / `.toast-top`) |
 | `z-modal` | 1000 | Modal dialogs |
 | `z-modal-overlay` | 1100 | Modal backdrop |
+| `z-popover` | 1125 | Portalled dropdown lists opened from inside a panel or modal (above z-modal-overlay, below z-toast) |
 | `z-notification` | 1200 | Top-level notifications |
 
 ### Shadows & Radii
@@ -453,6 +457,10 @@ plan or track there. If the `plane` tools are missing, run `/mcp` → plane → 
   `Backlog → Todo → In Progress → In Review (PR open) → On Stage (merged to stage) → Done (live on main)`
 - Done means live on `main`, not merged to `stage`.
 - Anything you can't verify gets the `needs-verification` label — never state it as fact.
+- **Which path:** one quick question or one write → Plane MCP. A known, repeated job (tracker sync) →
+  `~/Projects/zunkireelabs-org/tools/plane/plane-tracker.py` (one shell call, ~90% fewer tokens). A big
+  job needing judgement → a separate fresh session, summary back. Ids come from `plane.md`, never re-list.
+  One-time machine setup: `INSTALL.md`.
 - Full rules: `.claude/skills/project-pm/SKILL.md` ("Plane workflow").
 
 **HARD RULE — every developer, every session (human or Claude), no exceptions:**

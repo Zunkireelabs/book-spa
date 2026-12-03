@@ -1,29 +1,44 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
-import Input from '../../../../components/ui/Input';
+import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
+import { useFlashRow, rowTone, rowBar } from '../../../../components/ui/PanelFormKit';
+import CategoryFormPanel from './CategoryFormPanel';
+import { friendlyError } from '../../../../utils/friendlyError';
 import FilterBar from '../../../../components/ui/FilterBar';
+import { useAuth } from '../../../../contexts/AuthContext';
+import { useOrg } from '../../../../contexts/OrgContext';
+import { categoryFill, CATEGORY_PALETTE } from '../../../../utils/calendarCategoryColors';
+import { invalidateCategoryColors } from '../calendar/categoryColors';
 import {
+  setCalendarColorByCategory,
   fetchCategoriesForManagement,
-  createCategory,
-  updateCategory,
   toggleCategoryActive,
   deleteCategory,
 } from '../../../../services/api';
+import Tooltip from 'components/ui/Tooltip';
 
 const CategoryManagementPanel = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showModal, setShowModal] = useState(false);
-  const [editingCategory, setEditingCategory] = useState(null);
-  const [formData, setFormData] = useState({ name: '', description: '', offerEnabled: false, offerPercent: '' });
-  const [formError, setFormError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [panel, setPanel] = useState(null); // { category? } while the New / Edit panel is open
   const [confirmToggle, setConfirmToggle] = useState(null);
+  const [toggling, setToggling] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [flashId, flash] = useFlashRow();
+  // ZNLY-414: one switch per business. Managers and admins only (this whole screen is), saved through the same path as the other org rules.
+  const { calendarColorByCategory, refreshOrg } = useOrg();
+  const canSetColours = ['manager', 'admin'].includes(useAuth().profile?.role);
+  const [savingSwitch, setSavingSwitch] = useState(false);
+  const toggleColourSwitch = async () => {
+    setSavingSwitch(true);
+    setError(null);
+    const r = await setCalendarColorByCategory({ enabled: !calendarColorByCategory });
+    if (r.error) setError(friendlyError(r.error, 'Could not change this setting. Please try again.')); else { invalidateCategoryColors(); await refreshOrg(); }
+    setSavingSwitch(false);
+  };
 
   // Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,83 +58,21 @@ const CategoryManagementPanel = () => {
     return true;
   });
 
+  const hasLoadedRef = useRef(false);
   const loadCategories = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
     setError(null);
     const result = await fetchCategoriesForManagement();
     if (result.error) {
-      setError(result.error.message || 'Failed to load categories.');
+      setError(friendlyError(result.error, 'Failed to load categories.'));
     } else {
       setCategories(result.data || []);
     }
+    hasLoadedRef.current = true;
     setLoading(false);
   }, []);
 
   useEffect(() => { loadCategories(); }, [loadCategories]);
-
-  const handleOpenCreate = () => {
-    setEditingCategory(null);
-    setFormData({ name: '', description: '', offerEnabled: false, offerPercent: '' });
-    setFormError(null);
-    setShowModal(true);
-  };
-
-  const handleOpenEdit = (category) => {
-    setEditingCategory(category);
-    setFormData({
-      name: category.name,
-      description: category.description || '',
-      offerEnabled: !!category.offer_enabled,
-      offerPercent: category.offer_percent != null ? String(category.offer_percent) : '',
-    });
-    setFormError(null);
-    setShowModal(true);
-  };
-
-  const handleSave = async () => {
-    if (!formData.name.trim()) {
-      setFormError('Category name is required.');
-      return;
-    }
-
-    let offerPercentNum = null;
-    if (formData.offerEnabled) {
-      offerPercentNum = Number(formData.offerPercent);
-      if (!offerPercentNum || offerPercentNum <= 0 || offerPercentNum >= 100) {
-        setFormError('Offer percentage must be between 1 and 99.');
-        return;
-      }
-    }
-
-    setSaving(true);
-    setFormError(null);
-
-    let result;
-    if (editingCategory) {
-      result = await updateCategory({
-        categoryId: editingCategory.id,
-        name: formData.name.trim(),
-        description: formData.description.trim() || null,
-        offerEnabled: formData.offerEnabled,
-        offerPercent: formData.offerEnabled ? offerPercentNum : null,
-      });
-    } else {
-      result = await createCategory({
-        name: formData.name.trim(),
-        description: formData.description.trim() || null,
-        offerEnabled: formData.offerEnabled,
-        offerPercent: formData.offerEnabled ? offerPercentNum : null,
-      });
-    }
-
-    if (result.error) {
-      setFormError(result.error.message || 'Save failed.');
-    } else {
-      setShowModal(false);
-      await loadCategories();
-    }
-    setSaving(false);
-  };
 
   const handleToggle = async (category) => {
     if (category.is_active) {
@@ -131,9 +84,11 @@ const CategoryManagementPanel = () => {
 
   const executeToggle = async (category, newState) => {
     setError(null);
+    setToggling(true);
     const result = await toggleCategoryActive({ categoryId: category.id, isActive: newState });
+    setToggling(false);
     if (result.error) {
-      setError(result.error.message || 'Toggle failed.');
+      setError(friendlyError(result.error, 'Toggle failed.'));
     } else {
       await loadCategories();
     }
@@ -149,11 +104,12 @@ const CategoryManagementPanel = () => {
 
     if (result.error) {
       if (result.error.code === 'HAS_SERVICES') {
-        setError(result.error.message);
+        setError(friendlyError(result.error));
       } else {
-        setError(result.error.message || 'Delete failed.');
+        setError(friendlyError(result.error, 'Delete failed.'));
       }
     } else {
+      invalidateCategoryColors();
       await loadCategories();
     }
 
@@ -180,7 +136,7 @@ const CategoryManagementPanel = () => {
             {categories.length} categor{categories.length !== 1 ? 'ies' : 'y'} configured — used to organize services
           </p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={handleOpenCreate}>
+        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => setPanel({})}>
           Add Category
         </Button>
       </div>
@@ -193,6 +149,23 @@ const CategoryManagementPanel = () => {
           <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
         </div>
       )}
+
+      {/* ZNLY-414: colour calendar cards by category (default off) */}
+      {canSetColours && <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="colour-by-category-row">
+        <div className="pr-4">
+          <span className="font-body font-body-medium text-sm text-text-primary">Colour calendar cards by category</span>
+          <p className="font-caption text-xs text-text-secondary">
+            Off: cards show the booking status colour. On: cards show the category colour below, and the status stays as the card's left border.
+          </p>
+        </div>
+        <button
+          type="button" role="switch" aria-checked={calendarColorByCategory} aria-label="Colour calendar cards by category"
+          disabled={savingSwitch} onClick={toggleColourSwitch}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${calendarColorByCategory ? 'bg-success' : 'bg-border'} ${savingSwitch ? 'opacity-50' : ''}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${calendarColorByCategory ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      </label>}
 
       {/* Filter Bar */}
       <FilterBar
@@ -227,6 +200,7 @@ const CategoryManagementPanel = () => {
             <tr className="bg-background border-b border-border">
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Category Name</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden md:table-cell">Description</th>
+              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Calendar colour</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Services</th>
               <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
               <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Actions</th>
@@ -235,18 +209,23 @@ const CategoryManagementPanel = () => {
           <tbody>
             {filteredCategories.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
-                  {categories.length === 0
-                    ? 'No categories found. Click "Add Category" to create one.'
-                    : 'No categories match your filters.'}
+                <td colSpan={6} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+                  {categories.length === 0 ? (
+                    <>No categories yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first category</button></>
+                  ) : 'No categories match your filters.'}
                 </td>
               </tr>
             ) : (
               filteredCategories.map((c) => (
-                <tr key={c.id} className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast">
-                  <td className="px-4 py-3 font-body font-body-medium text-sm text-text-primary">{c.name}</td>
+                <tr key={c.id} aria-selected={panel?.category?.id === c.id || undefined} className={`border-b border-border last:border-b-0 ${rowTone(panel?.category?.id === c.id, flashId === c.id)}`}>
+                  <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.category?.id === c.id || flashId === c.id)}`}>{c.name}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell max-w-[250px] truncate">
                     {c.description || '—'}
+                  </td>
+                  <td className="px-4 py-3 font-body text-sm text-text-primary">
+                    {categoryFill(c.color)
+                      ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20" style={{ backgroundColor: categoryFill(c.color) }} />{CATEGORY_PALETTE.find((p) => p.key === c.color)?.name}</span>
+                      : <span className="text-text-secondary">—</span>}
                   </td>
                   <td className="px-4 py-3 font-data text-sm text-text-primary">{c.service_count}</td>
                   <td className="px-4 py-3">
@@ -267,32 +246,29 @@ const CategoryManagementPanel = () => {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => handleOpenEdit(c)}
+                      <Tooltip label="Edit" className="contents"><button aria-label="Edit"
+                        onClick={() => setPanel({ category: c })}
                         className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                        title="Edit"
                       >
                         <Icon name="Pencil" size={16} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'} className="contents"><button aria-label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'}
                         onClick={() => setConfirmDelete(c)}
                         className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                        title="Delete"
                         disabled={c.service_count > 0}
                       >
                         <Icon name="Trash2" size={16} className={c.service_count > 0 ? 'opacity-30' : ''} />
-                      </button>
-                      <button
+                      </button></Tooltip>
+                      <Tooltip label={c.is_active ? 'Deactivate' : 'Activate'} className="contents"><button aria-label={c.is_active ? 'Deactivate' : 'Activate'}
                         onClick={() => handleToggle(c)}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
                           c.is_active ? 'bg-success' : 'bg-border'
                         }`}
-                        title={c.is_active ? 'Deactivate' : 'Activate'}
                       >
                         <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
                           c.is_active ? 'translate-x-6' : 'translate-x-1'
                         }`} />
-                      </button>
+                      </button></Tooltip>
                     </div>
                   </td>
                 </tr>
@@ -302,161 +278,39 @@ const CategoryManagementPanel = () => {
         </table>
       </div>
 
-      {/* Create / Edit Modal — portaled to escape any ancestor stacking context (transitions/sticky headers) that would otherwise clip a fixed overlay */}
-      {showModal && createPortal(
-        <div className="fixed inset-0 z-modal-overlay bg-black/50 flex items-center justify-center p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading font-heading-semibold text-lg text-text-primary">
-                {editingCategory ? 'Edit Category' : 'Add Category'}
-              </h3>
-              <button onClick={() => setShowModal(false)} className="p-1 rounded hover:bg-background">
-                <Icon name="X" size={20} className="text-text-secondary" />
-              </button>
-            </div>
-
-            {formError && (
-              <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-                <Icon name="AlertCircle" size={16} />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="block font-body font-body-medium text-sm text-text-primary">Category Name</label>
-                <Input
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Spa, Salon, Wellness"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-body font-body-medium text-sm text-text-primary">Description</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  placeholder="Optional description..."
-                  rows={3}
-                  className="w-full rounded-spa border border-border bg-background px-3 py-2 font-body text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary spa-transition-fast resize-none"
-                />
-              </div>
-
-              {/* Offer toggle */}
-              <div className="space-y-2 p-3 bg-background rounded-spa border border-border">
-                <div className="flex items-center justify-between">
-                  <span className="font-body font-body-medium text-sm text-text-primary">Offer</span>
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, offerEnabled: !formData.offerEnabled })}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                      formData.offerEnabled ? 'bg-success' : 'bg-border'
-                    }`}
-                  >
-                    <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                      formData.offerEnabled ? 'translate-x-6' : 'translate-x-1'
-                    }`} />
-                  </button>
-                </div>
-
-                {formData.offerEnabled && (
-                  <div className="space-y-1">
-                    <Input
-                      type="number"
-                      value={formData.offerPercent}
-                      onChange={(e) => setFormData({ ...formData, offerPercent: e.target.value })}
-                      placeholder="e.g. 30"
-                      min="1"
-                      max="99"
-                    />
-                    <p className="font-caption text-xs text-text-secondary">
-                      Applies to every service in this category unless that service has its own offer enabled (which always takes priority).
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {editingCategory && (
-                <div className="p-3 bg-accent/5 border border-accent/20 rounded-spa">
-                  <p className="font-caption text-xs text-accent flex items-center gap-1.5">
-                    <Icon name="Info" size={14} />
-                    Renaming a category will update all services using it.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="ghost" size="sm" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button variant="primary" size="sm" onClick={handleSave} loading={saving}>
-                {editingCategory ? 'Save Changes' : 'Create Category'}
-              </Button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {confirmToggle && (
+        <ConfirmDialog
+          title="Deactivate category?"
+          message={`"${confirmToggle.name}" will be hidden from service dropdowns.`}
+          confirmLabel="Deactivate"
+          requireReason={false}
+          isSubmitting={toggling}
+          onConfirm={() => executeToggle(confirmToggle, false)}
+          onClose={() => !toggling && setConfirmToggle(null)}
+        />
       )}
 
-      {/* Deactivation Confirmation Dialog */}
-      {confirmToggle && createPortal(
-        <div className="fixed inset-0 z-modal-overlay bg-black/50 flex items-center justify-center p-4" onClick={() => setConfirmToggle(null)}>
-          <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-sm p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-warning/10 flex items-center justify-center">
-                <Icon name="AlertTriangle" size={20} className="text-warning" />
-              </div>
-              <div>
-                <h3 className="font-heading font-heading-semibold text-text-primary">Deactivate Category?</h3>
-                <p className="font-body text-sm text-text-secondary">
-                  "{confirmToggle.name}" will be hidden from service dropdowns.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmToggle(null)}>Cancel</Button>
-              <Button variant="warning" size="sm" onClick={() => executeToggle(confirmToggle, false)}>Deactivate</Button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete category?"
+          message={confirmDelete.service_count > 0
+            ? `"${confirmDelete.name}" has ${confirmDelete.service_count} service${confirmDelete.service_count === 1 ? '' : 's'} and can't be deleted. Reassign the services first or deactivate the category.`
+            : `"${confirmDelete.name}" will be permanently deleted.`}
+          confirmLabel="Delete"
+          requireReason={false}
+          isSubmitting={deleting}
+          onConfirm={handleDelete}
+          onClose={() => !deleting && setConfirmDelete(null)}
+        />
       )}
 
-      {/* Delete Confirmation Dialog */}
-      {confirmDelete && createPortal(
-        <div className="fixed inset-0 z-modal-overlay bg-black/50 flex items-center justify-center p-4" onClick={() => !deleting && setConfirmDelete(null)}>
-          <div className="bg-surface rounded-spa-lg spa-shadow-modal w-full max-w-sm p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-error/10 flex items-center justify-center">
-                <Icon name="Trash2" size={20} className="text-error" />
-              </div>
-              <div>
-                <h3 className="font-heading font-heading-semibold text-text-primary">Delete Category?</h3>
-                <p className="font-body text-sm text-text-secondary">
-                  "{confirmDelete.name}" will be permanently deleted.
-                </p>
-              </div>
-            </div>
-            {confirmDelete.service_count > 0 && (
-              <p className="font-body text-xs text-error bg-error/10 rounded-spa p-2">
-                This category has {confirmDelete.service_count} service(s) and cannot be deleted. Reassign services first or deactivate the category.
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(null)} disabled={deleting}>Cancel</Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleDelete}
-                loading={deleting}
-                disabled={confirmDelete.service_count > 0}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {panel && (
+        <CategoryFormPanel
+          category={panel.category}
+          onClose={() => setPanel(null)}
+          categories={categories}
+          onSaved={(id, isNew) => { setPanel(null); invalidateCategoryColors(); loadCategories(); if (isNew && id) flash(id); }}
+        />
       )}
     </div>
   );

@@ -1,14 +1,17 @@
+import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import BookingSearch from '../../booking-management-portal/components/BookingSearch';
 import BookingCard from '../../booking-management-portal/components/BookingCard';
 import BookingHistory from '../../booking-management-portal/components/BookingHistory';
-import RescheduleModal from '../../booking-management-portal/components/RescheduleModal';
+import StaffReschedulePanel from './StaffReschedulePanel';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { searchBookings, updateBookingStatus, rescheduleBooking } from '../../../services/api';
 import { transformBookings, toDbStatus } from '../../../services/bookingTransformers';
+import { useIndustry } from '../../../hooks/useIndustry';
 
 const CheckBookingPanel = ({ branchId }) => {
+  const { staffLabel } = useIndustry();
   const [currentBooking, setCurrentBooking] = useState(null);
   const [bookingHistory, setBookingHistory] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -59,7 +62,7 @@ const CheckBookingPanel = ({ branchId }) => {
     const result = await updateBookingStatus({ bookingId: booking.bookingId, newStatus: dbStatus, reason });
 
     if (result.error) {
-      showNotification(result.error.message || 'Failed to cancel booking.', 'error');
+      showNotification(friendlyError(result.error, 'Failed to cancel booking.'), 'error');
     } else {
       showNotification('Booking cancelled successfully.', 'success');
       setCurrentBooking(prev => prev ? { ...prev, status: 'cancelled' } : null);
@@ -71,7 +74,7 @@ const CheckBookingPanel = ({ branchId }) => {
     const result = await rescheduleBooking({ bookingId, newDate, newStartTime });
 
     if (result.error) {
-      return result; // RescheduleModal displays error
+      return result; // StaffReschedulePanel displays the error
     }
 
     if (result.data) {
@@ -146,7 +149,7 @@ const CheckBookingPanel = ({ branchId }) => {
 
               {bookingHistory.length > 0 && (
                 <div className="border-t border-border pt-8">
-                  <BookingHistory bookings={bookingHistory} />
+                  <BookingHistory bookings={bookingHistory} staffLabel={staffLabel} />
                 </div>
               )}
             </>
@@ -166,12 +169,14 @@ const CheckBookingPanel = ({ branchId }) => {
         </div>
       )}
 
-      <RescheduleModal
-        isOpen={showRescheduleModal}
-        onClose={() => setShowRescheduleModal(false)}
-        booking={selectedBooking}
-        onConfirm={handleRescheduleConfirm}
-      />
+      {showRescheduleModal && selectedBooking && (
+        <StaffReschedulePanel
+          booking={selectedBooking}
+          staffLabel={staffLabel}
+          onClose={() => setShowRescheduleModal(false)}
+          onConfirm={handleRescheduleConfirm}
+        />
+      )}
 
       {pendingCancel && (
         <ConfirmDialog

@@ -1,0 +1,117 @@
+// ZNLY-457: real-user speed monitoring. Two events, both through the analytics wrapper (no-ops when PostHog is off, i.e. staging and local):
+//   screen_ready  - ms from navigation (cold = full page load) or from the view switch to "the screen's first wave of requests has landed and been quiet for QUIET_MS"
+//                   (the same "settled" definition the 28 Nov prod baseline used, so the numbers compare). A screen may pass its own `ready` flag instead (see ScreenReadyProbe).
+//   slow_request  - a Supabase request that took over SLOW_MS (path normalised, never a url, never an id).
+// PRIVACY: properties never carry names, phones, emails, booking numbers, ids or amounts. Paths keep at most 4 segments and drop uuid/number segments.
+import { capture } from './analytics';
+
+export const SLOW_MS = 2500;
+export const QUIET_MS = 120;        // no request in flight for this long = the first wave has landed
+export const MAX_WAIT_MS = 20000;   // a screen that never goes quiet is reported once with timed_out
+export const SAMPLE_RATE = 1;       // 1 = every event; lower it here when traffic grows
+const FIRST_BURST_MS = 3000;        // a request that STARTED within this long of navigation counts as the start-up burst
+
+const ID_SEGMENT = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{3,})$/i;
+/** '/rest/v1/users?select=…&id=eq.<uuid>' (or a full url) -> '/rest/v1/users'. Query dropped, id-like segments become ':id', max 4 segments. */
+export function normalizePath(input) {
+  let p = String(input ?? '');
+  const proto = p.indexOf('://');
+  if (proto >= 0) { const slash = p.indexOf('/', proto + 3); p = slash >= 0 ? p.slice(slash) : '/'; }
+  p = p.split(/[?#]/)[0];
+  const segs = p.split('/').filter(Boolean).slice(0, 4).map((s) => (ID_SEGMENT.test(s) ? ':id' : s));
+  return `/${segs.join('/')}`;
+}
+
+/** The dashboard's ?view= names -> the screen names the speed dashboard groups by. Reports keep their own name (reports/<view>); anything unlisted is view/<view>. */
+const VIEW_SCREEN = { dashboard: 'dashboard', calendar: 'calendar', bookings: 'bookings', customers: 'customers', payroll: 'payroll', reports: 'day_close',
+  therapists: 'staff', 'therapists-inactive': 'staff', 'therapists-positions': 'staff', 'therapists-transfers': 'staff', roster: 'staff' };
+export function screenForView(view, { isReports = false, isSettings = false } = {}) {
+  const v = String(view || 'dashboard');
+  if (VIEW_SCREEN[v]) return VIEW_SCREEN[v];
+  if (isReports) return `reports/${v}`;
+  if (isSettings) return 'settings';
+  return `view/${v}`;
+}
+
+export function createRum({ now = () => performance.now(), emit, setTimer = setTimeout, clearTimer = clearTimeout, connection = () => (typeof navigator !== 'undefined' ? navigator.connection?.effectiveType : undefined) || null, protocolOf = () => null } = {}) {
+  let inflight = 0;
+  let lastActivity = 0;
+  let requestsSinceNav = 0;
+  let navStart = 0;
+  let cold = true;          // true until the first screen_ready or an explicit markNavigation()
+  let screen = null;
+  let watcher = null;       // { screen, props, startedAt, timer, done }
+
+  const out = (event, props) => { if (SAMPLE_RATE < 1 && Math.random() >= SAMPLE_RATE) return; emit?.(event, props); };
+
+  // readyAt: when the screen's data landed (the last request's end for the network basis; now for a screen flag)
+  const fire = (timedOut = false, readyAt = now()) => {
+    const w = watcher; if (!w || w.done) return;
+    w.done = true; clearTimer(w.timer); clearTimer(w.maxTimer);
+    const ms = Math.max(0, Math.round(readyAt - (cold ? 0 : Math.max(navStart, 0))));
+    out('screen_ready', { screen: w.screen, ms, cold, request_count: requestsSinceNav, connection: connection(), ready_basis: w.explicit ? 'screen_flag' : 'network_settled', ...(timedOut ? { timed_out: true } : {}), ...(typeof w.props === 'function' ? w.props() : w.props) });
+    cold = false;
+  };
+  // Armed when the screen starts and again whenever the last in-flight request lands; no polling.
+  const check = () => {
+    const w = watcher; if (!w || w.done || w.explicitPending) return;
+    if (inflight === 0 && now() - lastActivity >= QUIET_MS) fire(false, lastActivity);
+  };
+  const arm = () => { const w = watcher; if (w && !w.done && !w.explicitPending) { clearTimer(w.timer); w.timer = setTimer(check, QUIET_MS); } };
+
+  const rum = {
+    /** Wrap fetch: counts requests, reports the slow ones. */
+    trackFetch(baseFetch) {
+      return (input, init) => {
+        const url = typeof input === 'string' ? input : input?.url ?? String(input);
+        const startedAt = now();
+        inflight++; requestsSinceNav++; lastActivity = startedAt;
+        const finish = (ok) => {
+          inflight = Math.max(0, inflight - 1);
+          const t = now(); lastActivity = t;
+          if (inflight === 0) arm();
+          const ms = Math.round(t - startedAt);
+          if (ms > SLOW_MS) {
+            const props = { path: normalizePath(url), ms, first_burst: startedAt < FIRST_BURST_MS + (cold ? 0 : navStart), ok, screen, cold, connection: connection() };
+            // the resource entry (and so the protocol) is only complete once the body has been read: look it up a moment later
+            setTimer(() => out('slow_request', { ...props, protocol: protocolOf(url) }), 1000);
+          }
+        };
+        let p;
+        try { p = baseFetch(input, init); } catch (e) { finish(false); throw e; }
+        return Promise.resolve(p).then((r) => { finish(r.ok !== false); return r; }, (e) => { finish(false); throw e; });
+      };
+    },
+    /** A new navigation (view switch, successful sign-in): screens measure from here, and the request counter restarts. */
+    markNavigation() { navStart = now(); cold = false; requestsSinceNav = 0; },
+    setScreen(name) { screen = name; },
+    /**
+     * Start timing a screen. `props` (or a function returning them, read when the event fires) are added to the event.
+     * Network-settled basis by default; { explicit: true } + setReady(true) lets a screen use its own "first data is on screen" flag.
+     * Returns { setReady(bool), cancel() }. At most one watcher is active (a new screen replaces the old one).
+     */
+    watchScreen(name, props = {}, { explicit = false } = {}) {
+      if (watcher && !watcher.done) { clearTimer(watcher.timer); clearTimer(watcher.maxTimer); watcher.done = true; }
+      screen = name;
+      const w = watcher = { screen: name, props, explicit, explicitPending: explicit, done: false, timer: null, maxTimer: null };
+      lastActivity = Math.max(lastActivity, now());
+      arm();
+      w.maxTimer = setTimer(() => fire(true), MAX_WAIT_MS);
+      return {
+        setReady(r) { if (watcher === w && explicit && r && w.explicitPending) { w.explicitPending = false; fire(); } },
+        cancel() { if (watcher === w && !w.done) { w.done = true; clearTimer(w.timer); clearTimer(w.maxTimer); } },
+      };
+    },
+    _state: () => ({ inflight, requestsSinceNav, cold, navStart }),
+  };
+  return rum;
+}
+
+const protocolOf = (url) => {
+  try { const e = performance.getEntriesByName(url); return e.length ? (e[e.length - 1].nextHopProtocol || null) : null; } catch { return null; }
+};
+const emit = (event, props) => {
+  if (import.meta.env.DEV) console.info(`[rum] ${event} ${JSON.stringify(props)}`); // dev-only visibility; PostHog itself is off locally
+  capture(event, props);
+};
+export const rum = createRum({ emit, protocolOf });

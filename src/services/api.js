@@ -1,13 +1,138 @@
-import { supabase, supabaseCustomer } from '../lib/supabase';
-import { transformMembership, transformMemberships, toTitleCase, isNoShow } from './bookingTransformers';
+import { NEPAL_TZ, nepalToday, nepalDateOf, addDays } from '../utils/nepalTime';
+import { toRpcTenders, assertTendersCover } from '../utils/splitTenders';
+import { getCalendarStatic, setCalendarStatic } from '../lib/calendarStaticCache';
+import { buildQueue, needsOf } from '../lib/dashboardNeeds';
+import { WALLET_MODES, addTender, isTendered, canonicalMode, dayMoneyView, applyRefundsToBuckets } from '../lib/dayMoney';
+import { closeDayBlock } from '../lib/closeDay';
+import { cardModeNames, bucketForMode, getOrgPaymentMethods } from './paymentMethods';
+import { toTransferInput } from '../utils/transferText';
+import { workedAtNote } from './visitorAttendance';
+import { computeReferralCommission, payrollMonthBounds, tallyBookingEarnings, computeCommissionParts, computeNetPay, splitServiceRevenueByBranch, visitorPayrollHelpLine } from './payrollCalc';
+import { supabase, supabaseCustomer, supabaseProvision } from '../lib/supabase';
+import { groupBillUnits, billExists } from '../utils/buildBill';
+import { BILL_TEMPLATE_KEYS, DEFAULT_BILL_MESSAGE, badBillPlaceholders } from '../utils/billMessage';
+import { isReadingViaSafeViews } from '../lib/restrictedReads';
+import { maskCustomerName, maskPhone, viewerAccess, calendarColumnsFor } from './dataMasking';
+import { isOwnCalendar } from './staffAccessRules';
+import { transformMembership, transformMemberships, toTitleCase, isNoShow, futureBookingMessage } from './bookingTransformers';
 import { dedupeTransfersByKey, sortTransfersByTime } from './transferDedup';
 import { capture } from '../lib/analytics';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED } from '../lib/featureFlags';
 import { toE164, samePhone } from '../utils/phone';
+import { isNewCustomerBooking, walkInName } from '../utils/customerPick';
 import { expandBlockOccurrences } from '../utils/blockRecurrence';
+import { leafMethods, qrMethodDiff, validateQrFile } from '../utils/paymentQr';
+import { parseAvailabilityError, formatAvailabilityMessage, createEnforcementCache } from './availability';
 import { computeTherapistBranchAt, toKathmanduDate, isAfterCheckout, resolveOrphanTransferWindow } from './therapistBranchWindow';
+
+// ZNLY-266/268: the ONE place a raw database error becomes screen text. A write's catch block returns plainError(error): the same
+// { code, message } the callers already read, with a plain-language message (friendlyError). rawMessage / details / hint stay
+// for code that parses them; they are never shown. Idempotent: an already-plain error is returned as it is.
+export function plainError(error, fallback) {
+  if (!error) return error;
+  if (typeof error !== 'object') return { code: undefined, message: friendlyError(error, fallback), plain: true };
+  if (error.plain === true) return error;
+  return { code: error.code, message: friendlyError(error, fallback), rawMessage: error.message, details: error.details, hint: error.hint, plain: true };
+}
+
+// Staff-availability rule (ZNLY-100, migration-353): the guard raises OFF_SHIFT / ON_BREAK / ON_LEAVE / BLOCKED /
+// OTHER_BRANCH / OVERLAP / OVERRIDE_NOT_ALLOWED. Every booking writer maps it to { code, message, overridable, detail }
+// through here, and takes an optional `overrideReason` (manager/admin only; the DB re-checks the role).
+const availabilityFailure = (err) => {
+  const mapped = parseAvailabilityError(err);
+  return mapped ? { data: null, error: mapped } : null;
+};
+const staffAvailabilityCache = createEnforcementCache(async (branchId) => {
+  const { data, error } = await supabase.from('branches').select('organizations(enforce_staff_availability)').eq('id', branchId).maybeSingle();
+  if (error) throw error;
+  return data?.organizations?.enforce_staff_availability;
+});
+// true = the tenant switch is ON: leave/transfer windows are judged by the DB guard only (same code and message everywhere).
+const staffAvailabilityEnforced = (branchId) => staffAvailabilityCache.get(branchId);
+// ZNLY-390: true = this org does NOT require a customer phone (organizations.require_customer_phone = false). Anything unknown or failing reads as
+// "required", the safe default. Cleared when the admin flips the switch.
+const customerPhoneOptionalCache = createEnforcementCache(async (branchId) => {
+  const { data, error } = await supabase.from('branches').select('organizations(require_customer_phone)').eq('id', branchId).maybeSingle();
+  if (error) throw error;
+  return data?.organizations?.require_customer_phone === false;
+});
+const customerPhoneOptional = (branchId) => customerPhoneOptionalCache.get(branchId);
+// ZNLY-402 / ZNLY-423: true = this org has "Several services in one booking" ON (organizations.multi_service_bookings, migration 428). Every creation path
+// writes bookings.visit_id ONLY when this is true; unknown / unreadable / OFF reads as false (nothing is written, exactly as before). Cleared when the admin flips the switch.
+const multiServiceCache = createEnforcementCache(async (branchId) => {
+  const { data, error } = await supabase.from('branches').select('organizations(multi_service_bookings)').eq('id', branchId).maybeSingle();
+  if (error) throw error;
+  return data?.organizations?.multi_service_bookings === true;
+});
+const newVisitId = () => ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : null);
+
+/**
+ * ZNLY-402: "+ Service" joins the visit of the booking it was opened from. Resolves { data: visitId | null, error }.
+ * OFF org -> { data: null } (nothing is written). ON org -> the source booking's visit_id; when the source has none, a new id is stamped on the
+ * source FIRST (a normal update, so it is audited like any user action) and returned. If the new service then fails to create, the source keeping
+ * a visit_id of its own is harmless: a visit of one booking looks exactly like a booking with no visit.
+ */
+export async function joinVisitOfBooking({ sourceBookingId, branchId, date = null }) {
+  try {
+    if (!sourceBookingId || !(await multiServiceCache.get(branchId))) return { data: null, error: null };
+    const { data: src, error: readErr } = await supabase.from('bookings').select('id, visit_id, date').eq('id', sourceBookingId).maybeSingle();
+    if (readErr) throw readErr;
+    if (!src) return { data: null, error: { code: 'SOURCE_NOT_FOUND', message: 'Could not find the booking to add this service to.' } };
+    // ZNLY-436: a visit is one day. The form locks the date; this is the backstop for any other caller.
+    if (date && src.date && String(date) !== String(src.date).slice(0, 10)) {
+      const day = new Date(`${String(src.date).slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+      return { data: null, error: { code: 'OTHER_DAY', message: `A service added to this booking must be on ${day}. For another day, use Rebook.`, plain: true } };
+    }
+    if (src.visit_id) return { data: src.visit_id, error: null };
+    const visitId = newVisitId();
+    if (!visitId) return { data: null, error: null };
+    const { data: stamped, error: stampErr } = await supabase.from('bookings').update({ visit_id: visitId }).eq('id', sourceBookingId).is('visit_id', null).select('visit_id');
+    if (stampErr) throw stampErr;
+    if (stamped && stamped.length) return { data: visitId, error: null };
+    // Someone stamped it between our read and write: use theirs.
+    const { data: again, error: againErr } = await supabase.from('bookings').select('visit_id').eq('id', sourceBookingId).maybeSingle();
+    if (againErr) throw againErr;
+    return { data: again?.visit_id || null, error: null };
+  } catch (error) {
+    console.error('[API] joinVisitOfBooking error:', error.message);
+    return { data: null, error: plainError(error, 'Could not add this service to the booking. Please try again.') };
+  }
+}
+const overrideReasonOf = (reason) => (typeof reason === 'string' && reason.trim() ? reason.trim() : null);
+// The reason authorises exactly one write; clear it afterwards so it can never be mistaken for a fresh override later.
+async function clearAvailabilityOverride(bookingId) {
+  try {
+    await supabase.from('bookings').update({ availability_override_reason: null }).eq('id', bookingId);
+    await supabase.from('booking_therapists').update({ availability_override_reason: null }).eq('booking_id', bookingId).not('availability_override_reason', 'is', null);
+    await supabase.from('booking_combo_items').update({ availability_override_reason: null }).eq('booking_id', bookingId).not('availability_override_reason', 'is', null);
+  } catch (e) {
+    console.warn('[API] clearAvailabilityOverride failed:', e.message);
+  }
+}
 import { resolveJunctionRoomId, countOverlappingRoomRows } from './roomOverrideHelpers';
 import { getPeriodRange, getTodayISO } from '../utils/periodPresets';
+import { transferOccurrencesForDate } from '../utils/transferOccurrences';
+import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
+import { isNewTenant } from '../lib/dashboardTenant';
+import { createSharedRead } from '../lib/sharedRead';
+import { pageAllRows } from '../lib/pageAllRows';
+import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
+import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
+import { addDays as addDaysISO } from '../utils/reportPeriod';
+import { attendanceDays, busyMinutesInSpans } from '../pages/branch-manager-dashboard/components/Performance/therapistInnerView';
+import { summarizeMoney, classifyBooking, roundMoney, paidPaisa } from '../utils/bookingMoney';
+import { earlierBalanceKey, ownsEarlierBalance, isCheckoutSibling } from '../utils/earlierBalance';
+import { planClose, runCloseSteps } from '../utils/closeBooking';
+import { friendlyError } from '../utils/friendlyError';
+import { staffWord, staffWordPlural, wordBranch, wordBranches } from '../utils/industryTerms';
+const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+import { buildTherapistsOverview, addDaysStr, weekDatesOf } from './therapistsOverview';
+import { isClosedDate } from '../utils/todayStatusLine';
+
+// Read-only enrichment queries share these (see services/queryHelpers.js): id lists go out in chunks, optional
+// lookups fail open after a timeout, and PostgREST caps a response at 1000 rows so paged reads use this page size.
+const PG_PAGE_SIZE = 1000;
+const CALENDAR_LOOKUP_TIMEOUT_MS = 4000;
 
 // Sentinel "branch" meaning "all branches in the admin's org" (the Overall view).
 // Admin RLS is already org-scoped, so dropping the per-branch filter for this value
@@ -23,11 +148,136 @@ function resolveBranchId(branchId) {
   return 'b0000000-0000-0000-0000-000000000001';
 }
 
+// Whose opening hours a therapist drill-down uses. A real branch scope = that branch; the Overall sentinel (every branch) has no hours of its
+// own, so it falls back to the therapist's home branch.
+async function hoursBranchOf(branchId, therapistId) {
+  if (!isOverallBranch(branchId)) return resolveBranchId(branchId);
+  const { data } = await supabase.from('therapists').select('branch_id').eq('id', therapistId).single();
+  return data?.branch_id || resolveBranchId(branchId);
+}
+
+// One therapist's bookings in a period, the way the Performance report counts them: the ones they are on through booking_therapists (a combo
+// has several), else bookings.therapist_id. Each row carries `share` = 1 / therapists on it, so money can be split equally like the report does.
+async function fetchTherapistBookings({ branchId, therapistId, startDate, endDate, columns, statuses = null }) {
+  const { data: links, error: lErr } = await supabase.from('booking_therapists').select('booking_id').eq('therapist_id', therapistId);
+  if (lErr) throw lErr;
+  const ids = [...new Set((links || []).map((l) => l.booking_id))];
+  let q = supabase
+    .from('bookings')
+    .select(`${columns}, therapist_id, booking_therapists(therapist_id)`)
+    .gte('date', startDate)
+    .lte('date', endDate)
+    .or(ids.length ? `therapist_id.eq.${therapistId},id.in.(${ids.join(',')})` : `therapist_id.eq.${therapistId}`);
+  if (statuses) q = q.in('status', statuses);
+  q = withBranch(q, branchId);
+  const { data, error } = await q;
+  if (error) throw error;
+  const out = [];
+  for (const b of data || []) {
+    const on = (b.booking_therapists || []).map((t) => t.therapist_id);
+    const who = on.length ? on : [b.therapist_id];
+    if (who.includes(therapistId)) out.push({ ...b, share: 1 / who.length });
+  }
+  return out;
+}
+
 // Conditionally apply a branch_id equality filter to a Supabase query builder.
 // In the Overall view (sentinel branchId) the filter is omitted so org-wide RLS applies.
 // NOTE: never route the sentinel through resolveBranchId — it would coerce to a default branch.
 function withBranch(query, branchId, col = 'branch_id') {
   return isOverallBranch(branchId) ? query : query.eq(col, resolveBranchId(branchId));
+}
+
+// PostgREST caps unpaginated responses at 1000 rows and returns no error when it
+// truncates — any read that can exceed that must page through explicitly.
+// Takes a builder FACTORY (a function that returns a fresh query), not a built
+// query object, so the parallel branch below can safely call it once per page.
+const PAGE_SIZE = 1000;
+// The factory receives the options object for .select(): page 1 asks for the
+// exact count, later pages don't. PostgREST runs a full filtered COUNT under
+// RLS for every request carrying count=exact, so passing it on all N pages
+// would pay for the count N times and discard N-1 of them.
+export async function fetchAllPages(buildQuery) {
+  const first = await buildQuery({ count: 'exact' }).range(0, PAGE_SIZE - 1);
+  if (first.error) throw first.error;
+  const firstPage = first.data || [];
+  const total = typeof first.count === 'number' ? first.count : null;
+
+  // The count came back, so the total is already known and there's no need to
+  // probe page-by-page to find the end.
+  if (total !== null) {
+    if (firstPage.length >= total) return firstPage; // first page already has everything
+    // More pages remain — fetch them in parallel batches rather than one at a
+    // time, so an N-page read costs ceil(N/MAX_CONCURRENT) round trips.
+    const ranges = [];
+    for (let offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) {
+      ranges.push([offset, Math.min(offset + PAGE_SIZE, total) - 1]);
+    }
+    // Bounded concurrency. An unbounded fan-out would fire total/1000 requests
+    // at once — 50 parallel queries for an all-time report on a large tenant —
+    // against a PostgREST pool this project has already exhausted once
+    // (migrations 226/227 added idle_in_transaction_session_timeout for exactly
+    // that). Five at a time keeps the round-trip win without the stampede.
+    const MAX_CONCURRENT = 5;
+    const rows = [...firstPage];
+    for (let i = 0; i < ranges.length; i += MAX_CONCURRENT) {
+      const batch = ranges.slice(i, i + MAX_CONCURRENT);
+      const pages = await Promise.all(batch.map(([from, to]) => buildQuery({}).range(from, to)));
+      pages.forEach((page, j) => {
+        if (page.error) throw page.error;
+        const got = (page.data || []).length;
+        const [from, to] = batch[j];
+        const asked = to - from + 1;
+        // A non-final page that comes back short means the server capped us
+        // below PAGE_SIZE (db-max-rows lowered), so every later offset is now
+        // misaligned and rows are being skipped — silently, which is the exact
+        // failure this helper exists to prevent. Fail loudly instead.
+        //
+        // Deliberately not asserting rows.length === total: customers can be
+        // hard-deleted (see deleteCustomer), so a concurrent delete legitimately
+        // leaves the tail short. That is benign and self-corrects on reload; a
+        // misaligned page is not.
+        const isFinalRange = i + j === ranges.length - 1;
+        if (got < asked && !isFinalRange) {
+          throw new Error(
+            `fetchAllPages: page [${from}-${to}] returned ${got} of ${asked} rows. ` +
+            'The server is capping pages below PAGE_SIZE, so later offsets skip rows. ' +
+            'Refusing to return a result the caller would treat as complete.'
+          );
+        }
+        rows.push(...(page.data || []));
+      });
+    }
+    return rows;
+  }
+
+  // No usable count (the factory ignored the options argument, or the server
+  // withheld it) — fall back to the sequential loop. Still correct, just one
+  // round trip per page.
+  const rows = [...firstPage];
+  if (firstPage.length < PAGE_SIZE) return rows;
+  for (let offset = PAGE_SIZE; ; offset += PAGE_SIZE) {
+    const { data, error } = await buildQuery({}).range(offset, offset + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+// fetchAllPages throws on error. Several call sites run multiple legs through
+// Promise.all and deliberately check each leg's error in a fixed order
+// afterwards, so a caller always sees the same "first" error regardless of
+// which leg actually failed fastest — Promise.all would otherwise surface
+// whichever rejection settles first, not the one earliest in that order.
+// Wraps a fetchAllPages call back into the { data, error } shape those sites
+// already destructure, so paginating a leg doesn't change that ordering.
+async function pagedResult(buildQuery) {
+  try {
+    return { data: await fetchAllPages(buildQuery), error: null };
+  } catch (error) {
+    return { data: null, error };
+  }
 }
 
 function addMinutesToTime(timeStr, minutes) {
@@ -53,40 +303,58 @@ const VALID_TRANSITIONS = {
 
 const TERMINAL_STATUSES = ['Completed', 'Cancelled', 'No Show'];
 
-const DISCOUNT_LIMITS = {
-  // TEMPORARY (2026-08-31): raised from 0.15 to match STAFF_REQUEST_CEILING, so staff
-  // can direct-apply up to 50% with no manager approval step. Revert by setting this
-  // back to 0.15 — the request-to-manager path (STAFF_REQUEST_CEILING below) reactivates
-  // automatically once this drops below it again.
-  staff:        0.50,
-  manager:      1.00, // 100%
-  admin:        1.00, // 100%
-  admin_viewer: 0,    // view-only role — RLS blocks writes regardless, this is just a safe default
-};
+import { DISCOUNT_LIMITS, directDiscountPercent as _directDiscountPercent } from './discountLimits';
 
 // Staff can request a discount up to this band (above their direct-apply limit).
 // Manager/admin direct-apply is bounded by DISCOUNT_LIMITS above.
 const STAFF_REQUEST_CEILING = 0.50;
+// False while staff direct-apply equals the ceiling (the temporary 50% rule): then no request can reach a manager.
+export const staffCanRequestDiscountApproval = DISCOUNT_LIMITS.staff < STAFF_REQUEST_CEILING;
 
 /**
  * Fetch authenticated user + profile in one call.
  * Returns { user, profile } or a structured error.
  */
-async function getAuthenticatedUser() {
-  const { data: { user } } = await supabase.auth.getUser();
+// The signed-in user + their users row (role, org, branch, visibility flags). ~215 call sites ask for this, often several at once
+// (a branch switch used to fire 4× GET /auth/v1/user and 4× GET users). So:
+//  - the user comes from the local session (getSession: no network; the access token is refreshed when due) instead of
+//    getUser (a round trip to the auth server on every call). RLS still checks the token on every data request;
+//  - the profile is shared between concurrent callers and kept for 30 s (lib/authProfileCache). The cache is keyed by user AND access
+//    token, so a sign-out/sign-in or a token refresh misses it by itself; invalidateAuthenticatedUser() drops it on demand.
+export { invalidateAuthenticatedUser };
+
+async function loadAuthenticatedUser() {
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user || null;
   if (!user) {
     return { user: null, profile: null, error: { code: 'UNAUTHENTICATED', message: 'You must be logged in.' } };
   }
-  const { data: profile, error: profileError } = await supabase
-    .from('users')
-    .select('id, role, branch_id, org_id')
-    .eq('id', user.id)
-    .single();
-
-  if (profileError) {
-    return { user, profile: null, error: { code: 'PROFILE_ERROR', message: 'Could not load user profile.' } };
-  }
-  return { user, profile, error: null };
+  const key = `${user.id}:${session.access_token}`;
+  const cached = getCachedAuthProfile(key);
+  if (cached) return cached;
+  const promise = (async () => {
+    // ZNLY-454: AuthContext is reading this same row right now: take its answer (same columns, same row); if that read fails, read it ourselves below.
+    const inflight = getPendingProfile(user.id);
+    if (inflight) {
+      const p = await inflight.catch(() => null);
+      if (p && p.id === user.id) return { user, profile: narrowAuthProfile(p), error: null };
+    }
+    const { data: profile, error: profileError } = await supabase
+      .from('users')
+      .select('id, role, branch_id, org_id, calendar_visibility, can_view_customer_details, can_view_prices')
+      .eq('id', user.id)
+      .single();
+    if (profileError) {
+      dropCachedAuthProfile(promise); // never keep a failure
+      return { user, profile: null, error: { code: 'PROFILE_ERROR', message: 'Could not load user profile.' } };
+    }
+    return { user, profile, error: null };
+  })();
+  setCachedAuthProfile(key, promise);
+  return promise;
+}
+async function getAuthenticatedUser() {
+  return loadAuthenticatedUser();
 }
 
 /**
@@ -118,7 +386,7 @@ async function validateRoomsForBranch(roomIds, branchId) {
   const rooms = new Map((data || []).map(r => [r.id, r]));
   const missing = ids.find(id => !rooms.has(id));
   if (missing) {
-    return { rooms, error: { code: 'INVALID_ROOM', message: 'Selected room is not available in this branch.' } };
+    return { rooms, error: { code: 'INVALID_ROOM', message: `Selected room is not available in this ${wordBranch()}.` } };
   }
   const inactive = data.find(r => !r.is_active);
   if (inactive) {
@@ -188,6 +456,27 @@ function validateStatusTransition(currentStatus, newStatus) {
 // Read-only queries
 // ============================================================
 
+// ZNLY-185/186: second, independent filter alongside each caller's own
+// excluded_service_categories filter — a service only shows if both admit it.
+// Mirrors branch_service_links' own inclusion convention: a service with zero
+// rows anywhere is Overall (kept everywhere); one with rows but none for this
+// branchId is restricted elsewhere (dropped); one with a row for this
+// branchId is kept.
+// fetchServiceBranches/setServiceBranches live further down, next to
+// fetchServiceTherapists/setServiceTherapists — not redeclared here.
+async function filterServicesByBranchScope(services, branchId) {
+  if (!services?.length || !branchId) return services;
+  const serviceIds = services.map((s) => s.id);
+  const { data: links, error } = await supabase
+    .from('branch_service_links')
+    .select('service_id, branch_id')
+    .in('service_id', serviceIds);
+  if (error || !links?.length) return services;
+  const restrictedServiceIds = new Set(links.map((l) => l.service_id));
+  const allowedHere = new Set(links.filter((l) => l.branch_id === branchId).map((l) => l.service_id));
+  return services.filter((s) => !restrictedServiceIds.has(s.id) || allowedHere.has(s.id));
+}
+
 export async function fetchServices(branchId) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
@@ -196,17 +485,28 @@ export async function fetchServices(branchId) {
       return { data: [], error: null };
     }
 
+    // A staff member with prices hidden must not see the SERVICE MENU prices
+    // either — hiding the amount on a booking card while the service list
+    // still shows NPR 4,200 for the same treatment achieves nothing. The price
+    // columns are left out of the select rather than blanked afterwards, so
+    // they never reach the browser.
+    const vis = await resolveVisibility(profile);
+    const priceCols = vis.canViewPrices
+      ? ', price_npr, effective_price_npr, is_on_offer, original_price_npr'
+      : '';
+
     const { data, error } = await supabase
       .from('services_with_offer_pricing')
-      .select('id, name, duration_minutes, price_npr, description, image_url, category, is_couple, effective_price_npr, is_on_offer, original_price_npr')
+      .select(`id, name, duration_minutes, description, image_url, category, is_couple, is_combo, requires_therapist, price_type${priceCols}`)
       .eq('org_id', profile.org_id)
       .eq('is_active', true)
       .order('name');
 
     if (error) throw error;
 
+    let filtered = data;
     const resolvedBranchId = resolveBranchId(branchId || profile.branch_id);
-    if (resolvedBranchId && data) {
+    if (resolvedBranchId && filtered) {
       const { data: branch } = await supabase
         .from('branches')
         .select('excluded_service_categories')
@@ -214,11 +514,12 @@ export async function fetchServices(branchId) {
         .single();
       const excluded = branch?.excluded_service_categories;
       if (excluded?.length > 0) {
-        return { data: data.filter(s => !excluded.includes(s.category)), error: null };
+        filtered = filtered.filter(s => !excluded.includes(s.category));
       }
+      filtered = await filterServicesByBranchScope(filtered, resolvedBranchId);
     }
 
-    return { data, error: null };
+    return { data: filtered, error: null };
   } catch (error) {
     console.error('[API] fetchServices error:', error.message);
     return { data: null, error };
@@ -245,7 +546,7 @@ export async function fetchRooms(branchId) {
 // Real, room-capacity-aware availability for the customer booking flow — fetches active rooms
 // (with capacity) plus every non-cancelled booking in the branch across a date range in one call,
 // so the client can compute per-service, duration-aware slot availability without a fetch per date.
-export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate) {
+export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate, { serviceId, durationMinutes } = {}) {
   const [{ data: rooms, error: roomsError }, { data: bookings, error: bookingsError }] =
     await Promise.all([
       fetchRooms(branchId),
@@ -253,13 +554,23 @@ export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate
         p_branch_id: branchId,
         p_start_date: startDate,
         p_end_date: endDate,
+        // staff availability (migration-354): with both, the tenant's "no_staff" start times come back too
+        ...(serviceId && durationMinutes ? { p_service_id: serviceId, p_duration_minutes: durationMinutes } : {}),
       }),
     ]);
 
   if (roomsError) throw roomsError;
   if (bookingsError) throw bookingsError;
 
-  return { rooms: rooms || [], bookings: bookings || [] };
+  // 'no_staff' rows are not busy intervals: each is one 15-minute-grid START time that must not be offered
+  // (match on equality, never overlap -- see the COMMENT on the function). Keep them out of `bookings`.
+  const noStaffStarts = new Set();
+  const busy = [];
+  for (const row of bookings || []) {
+    if (row.source === 'no_staff') noStaffStarts.add(`${row.booking_date}|${String(row.start_time).slice(0, 5)}`);
+    else busy.push(row);
+  }
+  return { rooms: rooms || [], bookings: busy, noStaffStarts };
 }
 
 // Per-therapist sibling to fetchBranchAvailabilityWindow — same shape, but backed
@@ -278,6 +589,483 @@ export async function fetchTherapistAvailabilityWindow(orgSlug, branchId, startD
   });
   if (error) throw error;
   return { bookings: data || [] };
+}
+
+// The rule's own per-therapist, per-day shifts for the calendar's visible range (therapist_shifts_for_range). Best-effort:
+// the calendar still renders without shading if this fails (e.g. a database without migration-354).
+export async function fetchShiftsForRange({ branchId, startDate, endDate }) {
+  try {
+    const { data, error } = await supabase.rpc('therapist_shifts_for_range', { p_branch_id: branchId, p_from_date: startDate, p_to_date: endDate });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchShiftsForRange error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// Rule-based suggestions for the dashboard (get_dashboard_insights, migration-370). Numbers only; src/lib/insightText.js words them.
+export async function fetchDashboardInsights({ branchIds, date = null }) {
+  try {
+    const { data, error } = await supabase.rpc('get_dashboard_insights', { p_branch_ids: branchIds, p_date: date });
+    if (error) throw error;
+    return { data: data?.items || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchDashboardInsights error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// 'up' | 'down' | 'dismiss' | 'snooze' (snoozed 3 days unless `snoozeUntil`). Own rows only (RLS).
+export async function recordInsightFeedback({ rule, subject, action, snoozeUntil = null }) {
+  try {
+    const { data: u } = await supabase.auth.getUser();
+    const { data: me, error: meErr } = await supabase.from('users').select('org_id').eq('id', u?.user?.id).maybeSingle();
+    if (meErr || !me) throw meErr || new Error('No profile');
+    const { error } = await supabase.from('insight_feedback').insert({ org_id: me.org_id, rule, subject_key: subject, action, snooze_until: snoozeUntil });
+    if (error) throw error;
+    return { error: null };
+  } catch (error) {
+    console.error('[API] recordInsightFeedback error:', error.message);
+    return { error };
+  }
+}
+
+// "Draft N messages": rows for the Outreach review queue (status review). Nothing is sent. Returns how many were created.
+export async function draftInsightMessages({ rule, customerIds }) {
+  try {
+    const { data, error } = await supabase.rpc('draft_insight_messages', { p_rule: rule, p_customer_ids: customerIds });
+    if (error) throw error;
+    return { data: data || 0, error: null };
+  } catch (error) {
+    console.error('[API] draftInsightMessages error:', error.message);
+    return { data: 0, error };
+  }
+}
+
+// The whole dashboard in one call (get_dashboard, migration-368): pulse, floor, week, branches (with per-kind `needs`), money,
+// tomorrow, my_day. branchIds are cut to the caller's tenant/branches server-side; money is null for staff. `date` defaults to today.
+export async function fetchDashboard({ branchIds, date = null }) {
+  try {
+    const { data, error } = await supabase.rpc('get_dashboard', { p_branch_ids: branchIds, p_date: date });
+    if (error) throw error;
+    return { data: data || {}, error: null };
+  } catch (error) {
+    console.error('[API] fetchDashboard error:', error.message);
+    return { data: {}, error };
+  }
+}
+
+// Business health numbers in one call (get_report_business_health, migration-371): current, previous (equal-length period right before),
+// by_day, by_method, branches[]. Manager/admin/admin_viewer only; branchIds are cut to the caller's branches server-side.
+export async function fetchBusinessHealth({ branchIds, from, to }) {
+  try {
+    const { data, error } = await supabase.rpc('get_report_business_health', { p_branch_ids: branchIds, p_from: from, p_to: to });
+    if (error) throw error;
+    return { data: data || {}, error: null };
+  } catch (error) {
+    console.error('[API] fetchBusinessHealth error:', error.message);
+    return { data: {}, error };
+  }
+}
+
+// Therapist performance in one call (get_report_therapist_performance, migration-373): current + previous period (per-therapist rows and a team
+// total that equals Business health), weekly sales, and one block per branch. Manager/admin/admin_viewer only; branchIds are cut to the caller's branches server-side.
+export async function fetchTherapistPerformance({ branchIds, from, to }) {
+  try {
+    const { data, error } = await supabase.rpc('get_report_therapist_performance', { p_branch_ids: branchIds, p_from: from, p_to: to });
+    if (error) throw error;
+    return { data: data || {}, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistPerformance error:', error.message);
+    return { data: {}, error };
+  }
+}
+
+// The Customers tab of a therapist's inner page (get_therapist_customers, migration-374): one row per customer with the bookings they had with this therapist
+// in the period, sales, owed, "booked again" (339's rule, with whom), first visit, next booking and customer type. Manager/admin/admin_viewer only.
+export async function fetchTherapistCustomers({ therapistId, branchIds, from, to }) {
+  try {
+    const { data, error } = await supabase.rpc('get_therapist_customers', { p_therapist_id: therapistId, p_branch_ids: branchIds, p_from: from, p_to: to });
+    if (error) throw error;
+    return { data: data?.customers || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistCustomers error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// Money owed in one call (get_report_money_owed, migration-372): rows, totals, age buckets, the total 30 days earlier, rollups by customer / branch /
+// staff. `asOf` null = now. Manager/admin/admin_viewer only; branchIds are cut to the caller's branches server-side.
+export async function fetchMoneyOwed({ branchIds, asOf = null }) {
+  try {
+    const { data, error } = await supabase.rpc('get_report_money_owed', { p_branch_ids: branchIds, p_as_of: asOf });
+    if (error) throw error;
+    return { data: data || {}, error: null };
+  } catch (error) {
+    console.error('[API] fetchMoneyOwed error:', error.message);
+    return { data: {}, error };
+  }
+}
+
+// Completed, not fully paid bookings, any date (the candidates for lib/dashboardMoney's owed rule, which then keeps balance > 0).
+const owedBookingsQuery = (cols) => supabase.from('bookings').select(cols).eq('status', 'Completed').neq('payment_status', 'paid').order('date').order('start_time');
+
+const QUEUE_SELECT = 'id, booking_number, branch_id, customer_name, customer_phone, date, start_time, end_time, final_amount, status, payment_status, service_name_snapshot, booking_therapists(therapist_id, therapist:therapists(name)), payments(amount)';
+
+// Front desk "Next up": today's bookings that still need a desk step (assign / collect / confirm / check in) plus the ones with a client now, see lib/dashboardNeeds.
+export async function fetchFrontDeskQueue({ branchId, date }) {
+  try {
+    const [today, owed] = await Promise.all([
+      supabase.from('bookings').select(QUEUE_SELECT).eq('branch_id', branchId).eq('date', date)
+        .in('status', ['Pending', 'Confirmed', 'In-Progress', 'Completed']).order('start_time').limit(300),
+      owedBookingsQuery(QUEUE_SELECT).eq('branch_id', branchId).lt('date', date).limit(200), // earlier days still owing money
+    ]);
+    if (today.error || owed.error) throw (today.error || owed.error);
+    const queue = buildQueue([...(today.data || []), ...(owed.data || [])], date).map((b) => ({ ...b, amount_paid: (b.payments || []).reduce((n, p) => n + Number(p.amount || 0), 0) }));
+    return { data: queue, error: null };
+  } catch (error) {
+    console.error('[API] fetchFrontDeskQueue error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// Every booking that needs someone, tagged with its kind: the ONE rule in lib/dashboardNeeds (classifyNeed), whose SQL twin is
+// get_dashboard branches[].needs. Business (table, Waiting rows) and Branch (Live / Prep / Close) all read this. RLS-scoped reads of
+// bookings up to `date` (the Nepal day): anything still open, anything owed, anything with a pending discount (same candidates as the SQL).
+const NEEDS_COLS = 'id, booking_number, branch_id, customer_name, date, start_time, end_time, created_at, final_amount, base_amount, discount_amount, discount_reason, status, payment_status, discount_status, service_name_snapshot, booking_therapists(therapist_id), payments(amount), branches(name), requester:users!discount_requested_by(full_name)';
+export async function fetchNeeds({ branchIds, date }) {
+  try {
+    const [open, owed, discounts] = await Promise.all([
+      supabase.from('bookings').select(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).in('status', ['Pending', 'Confirmed', 'In-Progress']).order('date').order('start_time').limit(1000),
+      owedBookingsQuery(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).limit(1000),
+      supabase.from('bookings').select(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).eq('discount_status', 'pending').limit(1000),
+    ]);
+    const err = open.error || owed.error || discounts.error;
+    if (err) throw err;
+    const seen = new Set();
+    const rows = [...(open.data || []), ...(owed.data || []), ...(discounts.data || [])].filter((b) => !seen.has(b.id) && seen.add(b.id)).map((b) => ({ ...b, branch_name: b.branches?.name || '' }));
+    return { data: needsOf(rows, Date.now(), date), error: null };
+  } catch (error) {
+    console.error('[API] fetchNeeds error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// New-tenant check + setup checklist counts for one branch. firstBookingDate is the earliest booking's date (null when none).
+export async function fetchSetupState({ branchId, today }) {
+  try {
+    // The earliest booking decides whether this is a new tenant; the checklist counts (services, rooms, staff: five requests) are
+    // only worth fetching for one. An established branch costs a single request on every branch switch.
+    const first = await supabase.from('bookings').select('date').eq('branch_id', branchId).order('date', { ascending: true }).limit(1);
+    if (first.error) throw first.error;
+    const firstBookingDate = first.data?.[0]?.date || null;
+    if (today && !isNewTenant(firstBookingDate, today)) return { data: { counts: null, firstBookingDate }, error: null };
+    const [sv, rm, th] = await Promise.all([
+      fetchServices(branchId),
+      fetchRooms(branchId),
+      supabase.from('therapists').select('id', { count: 'exact', head: true }).eq('branch_id', branchId).eq('is_active', true),
+    ]);
+    if (th.error) throw th.error;
+    return { data: { counts: { services: (sv.data || []).length, rooms: (rm.data || []).length, staff: th.count || 0, bookings: firstBookingDate ? 1 : 0 }, firstBookingDate }, error: null };
+  } catch (error) {
+    console.error('[API] fetchSetupState error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The therapist this login is (therapists.user_id, migration-377), or null. Used by the staff "My day" view.
+export async function fetchMyTherapistId(userId) {
+  try {
+    if (!userId) return { data: null, error: null };
+    const { data, error } = await supabase.from('therapists').select('id').eq('user_id', userId).limit(1).maybeSingle();
+    if (error) throw error;
+    return { data: data?.id || null, error: null };
+  } catch (error) {
+    console.error('[API] fetchMyTherapistId error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ── Access section (ZNLY-198 4b): read one person's login, and the "Link needs review" prompt ──
+// What a role may direct-apply, in whole percent, from the one table the booking rules use (so the role cards never drift from it).
+export const directDiscountPercent = _directDiscountPercent;
+
+// One person's login: their users row, whether a PIN is set (the PIN itself is never read), and the extra branches ticked for them.
+// Does the SIGNED-IN person have a PIN? (ZNLY-210: the lock screen needs one; has_pin() answers yes/no, the PIN is never read.) { data: boolean|null }
+export async function fetchOwnHasPin() {
+  const { data, error } = await supabase.rpc('has_pin');
+  if (error) return { data: null, error };
+  return { data: data === true, error: null };
+}
+
+// data = { userId, user, hasPin, branchIds } with user = null when the person has no login yet. Writes go through grantStaffAccess / updateStaffAccess.
+export async function fetchTherapistAccess(therapistId) {
+  try {
+    const { data: t, error: tErr } = await supabase.from('therapists').select('id, user_id, branch_id').eq('id', therapistId).single();
+    if (tErr) throw tErr;
+    if (!t.user_id) return { data: { userId: null, user: null, hasPin: false, branchIds: [], homeBranchId: t.branch_id }, error: null };
+    const [u, pin, grants] = await Promise.all([
+      supabase.from('users').select('id, email, full_name, role, branch_id, login_access, calendar_visibility, can_view_customer_details, can_view_prices').eq('id', t.user_id).single(),
+      supabase.rpc('has_pin', { p_user_id: t.user_id }), // ZNLY-210: a yes/no from the database; users.pin is not readable (migration-384)
+      supabase.from('user_branches').select('branch_id').eq('user_id', t.user_id),
+    ]);
+    if (u.error) throw u.error;
+    if (grants.error) throw grants.error;
+    return { data: { userId: t.user_id, user: u.data, hasPin: pin.error ? null : pin.data === true, branchIds: (grants.data || []).map((g) => g.branch_id), homeBranchId: t.branch_id }, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistAccess error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Open migration conflicts for the admin prompt (znly205_link_conflicts, admin-only read). Excludes the login_access backfill notes.
+// Each row carries the names the sentence needs, plus whether the suggested link could work right now.
+export async function fetchLinkConflicts() {
+  try {
+    const { data: rows, error } = await supabase.from('znly205_link_conflicts')
+      .select('id, user_id, therapist_id, therapist_current_user_id, reason')
+      .is('resolved_at', null).neq('reason', 'login_access_backfilled_to_email').order('id');
+    if (error) throw error;
+    if (!rows?.length) return { data: [], error: null };
+    const userIds = [...new Set(rows.flatMap((r) => [r.user_id, r.therapist_current_user_id]).filter(Boolean))];
+    const tIds = [...new Set(rows.map((r) => r.therapist_id).filter(Boolean))];
+    const [users, ts, links] = await Promise.all([
+      supabase.from('users').select('id, email').in('id', userIds),
+      tIds.length ? supabase.from('therapists').select('id, name, user_id').in('id', tIds) : { data: [], error: null },
+      supabase.from('therapists').select('id, user_id').in('user_id', userIds),
+    ]);
+    for (const r of [users, ts, links]) if (r.error) throw r.error;
+    const email = new Map((users.data || []).map((u) => [u.id, u.email]));
+    const tById = new Map((ts.data || []).map((x) => [x.id, x]));
+    return {
+      data: rows.map((r) => {
+        const th = tById.get(r.therapist_id);
+        return {
+          id: r.id, reason: r.reason, userId: r.user_id, userEmail: email.get(r.user_id) || null, therapistId: r.therapist_id,
+          therapistName: th?.name || null, therapistUserId: th?.user_id || null, currentEmail: email.get(r.therapist_current_user_id) || null,
+          loginLinkedElsewhere: (links.data || []).some((l) => l.user_id === r.user_id && l.id !== r.therapist_id),
+        };
+      }),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchLinkConflicts error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Settle one saved conflict (admin only): action 'link' links as the row suggested, 'keep' leaves things as they are. One transaction in the
+// database (resolve_link_conflict, migration-379): a refused link leaves the row open.
+export async function resolveLinkConflict({ id, action }) {
+  try {
+    const { error } = await supabase.rpc('resolve_link_conflict', { p_conflict_id: id, p_action: action });
+    if (error) throw error;
+    return { error: null };
+  } catch (error) {
+    console.error('[API] resolveLinkConflict error:', error.message);
+    return { error };
+  }
+}
+
+// Upcoming open bookings a PROPOSED change would strand (availability_affected_bookings, migration-355). Read-only; the change
+// shapes are built in services/availabilityConflicts.js. Fails open: a database without migration-355 returns no rows so the
+// save still goes through (the rule itself is enforced by the database guard, this is only the early warning).
+export async function fetchAffectedBookings({ therapistId, change }) {
+  try {
+    const { data, error } = await supabase.rpc('availability_affected_bookings', { p_therapist_id: therapistId, p_change: change });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchAffectedBookings error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// What switching enforce_staff_availability ON would change today (availability_rollout_check, admin/manager of the org).
+export async function fetchAvailabilityRolloutCheck(orgId) {
+  try {
+    const { data, error } = await supabase.rpc('availability_rollout_check', { p_org_id: orgId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchAvailabilityRolloutCheck error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Admin only, per tenant (migration-357: organizations has no UPDATE policy, so this goes through a SECURITY DEFINER function).
+export async function setEnforceStaffAvailability({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_enforce_staff_availability', { p_value: !!enabled });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setEnforceStaffAvailability error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-389 / ZNLY-390: per-org booking rules. Admin only (migrations 424 / 425: organizations has no UPDATE policy, so SECURITY DEFINER RPCs).
+export async function setAllowStaffOverlap({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_allow_staff_overlap', { p_value: !!enabled });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setAllowStaffOverlap error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-402 / ZNLY-423: per-org "Several services in one booking" (migration 428). Admin only, SECURITY DEFINER RPC like the two above.
+export async function setMultiServiceBookings({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_multi_service_bookings', { p_value: !!enabled });
+    if (error) throw error;
+    multiServiceCache.clear();
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setMultiServiceBookings error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-407: per-org "Let staff make an appointment longer" (migration 434). Admin only. Returns the effective value.
+export async function setExtendByDrag({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_extend_by_drag', { p_value: !!enabled });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setExtendByDrag error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-414: per-org "Colour calendar cards by category" (migration 441). Manager/admin only (the database refuses anyone else).
+export async function setCalendarColorByCategory({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_calendar_color_by_category', { p_value: !!enabled });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setCalendarColorByCategory error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-414: every category's name + colour (any status), read once for the calendar cards and legend. Any signed-in role may read it.
+export async function fetchCategoryColors() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) return { data: [], error: null };
+    const { data, error } = await supabase.from('service_categories').select('id, name, color, display_order').eq('org_id', profile.org_id).order('display_order', { ascending: true });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchCategoryColors error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+/**
+ * ZNLY-407: make a booking longer (or back to its own length). `extraMinutes` = minutes on top of the service's length (0 = back to normal, steps of 5).
+ * Length only: the price never changes. Refusals come back as { code, message, overridable } with a plain sentence (never SQL text); outside the person's
+ * working hours is the usual manager/admin "Book anyway" (pass overrideReason on the repeat, via the override guard).
+ */
+export async function extendBooking({ bookingId, extraMinutes, overrideReason }) {
+  try {
+    const { data, error } = await supabase.rpc('extend_booking', { p_booking_id: bookingId, p_extra_minutes: extraMinutes, p_override_reason: overrideReasonOf(overrideReason) });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      const m = String(error.message || '').match(/^(EXTEND_[A-Z]+|DAY_LOCKED):\s*(.+)$/s);
+      if (m) return { data: null, error: { code: m[1], message: m[2].trim(), plain: true } };
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] extendBooking error:', error.message);
+    return { data: null, error: plainError(error, "Couldn't change the length. Nothing was changed.") };
+  }
+}
+
+export async function setRequireCustomerPhone({ enabled }) {
+  try {
+    const { data, error } = await supabase.rpc('set_require_customer_phone', { p_value: !!enabled });
+    if (error) throw error;
+    customerPhoneOptionalCache.clear();
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setRequireCustomerPhone error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Everything the live availability pre-check needs for one branch + date, in three reads and no write:
+// the rule's own shifts (therapist_shifts_for_range, migration-354: weekly/roster hours, breaks, leave, blocks,
+// transfer windows) plus the day's bookings (own and companion) to detect overlaps.
+// -> { data: { therapists: [{ id, name, shiftDay, bookings: [{ id, startMin, endMin, number }] }] }, error }
+export async function fetchAvailabilityDay({ branchId, date }) {
+  try {
+    const toMin = (t) => { const [h, m] = String(t || '0:0').split(':'); return Number(h) * 60 + Number(m || 0); };
+    const [shifts, therapists, mine, companions] = await Promise.all([
+      supabase.rpc('therapist_shifts_for_range', { p_branch_id: branchId, p_from_date: date, p_to_date: date }),
+      supabase.from('therapists').select('id, name').eq('branch_id', branchId).eq('is_active', true).eq('is_service_staff', true).order('display_order').order('name'),
+      supabase.from('bookings').select('id, booking_number, therapist_id, start_time, end_time')
+        .eq('branch_id', branchId).eq('date', date).not('status', 'in', '("Cancelled","No Show")').not('therapist_id', 'is', null),
+      supabase.from('booking_therapists')
+        .select('booking_id, therapist_id, start_time, end_time, booking:bookings!inner(id, booking_number, date, branch_id, status, start_time, end_time)')
+        .eq('booking.branch_id', branchId).eq('booking.date', date).not('booking.status', 'in', '("Cancelled","No Show")'),
+    ]);
+    const firstError = shifts.error || therapists.error || mine.error || companions.error;
+    if (firstError) throw firstError;
+
+    const shiftBy = new Map((shifts.data || []).map((r) => [r.therapist_id, r]));
+    const seen = new Set();
+    const bookingsBy = new Map();
+    const add = (therapistId, id, number, start, end) => {
+      const key = `${id}:${therapistId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (!bookingsBy.has(therapistId)) bookingsBy.set(therapistId, []);
+      bookingsBy.get(therapistId).push({ id, number, startMin: toMin(start), endMin: toMin(end) });
+    };
+    (mine.data || []).forEach((b) => add(b.therapist_id, b.id, b.booking_number, b.start_time, b.end_time));
+    (companions.data || []).forEach((r) => add(r.therapist_id, r.booking_id, r.booking?.booking_number, r.start_time || r.booking?.start_time, r.end_time || r.booking?.end_time));
+
+    return {
+      data: {
+        therapists: (therapists.data || []).map((t) => ({
+          id: t.id, name: t.name, shiftDay: shiftBy.get(t.id) || null, bookings: bookingsBy.get(t.id) || [],
+        })),
+      },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchAvailabilityDay error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Male/female headcount among therapists eligible for serviceId at branchId
+// (migration-307, RPC public_get_service_eligible_gender_headcount) — the
+// gender-preference availability path's service-scoped sibling to the old
+// branch-wide `.from('therapists')` count. Unlike fetchServiceTherapists,
+// this is anon-callable (no RLS on service_therapists for anon) and returns
+// only counts, never therapist identities. orgSlug is required for the same
+// reason as fetchTherapistAvailabilityWindow — tenant-scoping the RPC.
+export async function fetchServiceEligibleGenderHeadcount(orgSlug, branchId, serviceId) {
+  const { data, error } = await supabase.rpc('public_get_service_eligible_gender_headcount', {
+    p_org_slug: orgSlug,
+    p_branch_id: branchId,
+    p_service_id: serviceId,
+  });
+  if (error) throw error;
+  const row = data?.[0] || { male_count: 0, female_count: 0 };
+  return { male: row.male_count || 0, female: row.female_count || 0 };
 }
 
 export async function fetchTherapists(branchId, { date } = {}) {
@@ -305,19 +1093,56 @@ export async function fetchTherapists(branchId, { date } = {}) {
       attendancePromise = Promise.resolve({ data: [] });
     }
 
-    const [therapistsResult, attendanceResult] = await Promise.all([
+    // live therapists.branch_id only reflects the CURRENT moment (flipped by the
+    // apply/revert cron) — a therapist who visited this branch earlier today on a
+    // temporary transfer and has already reverted won't match it anymore, even
+    // though assignTherapist/createBooking (computeTherapistBranchAt) would still
+    // correctly allow assigning them to a booking during their visit window. Pull
+    // those in separately so they're selectable for same-day bookings in the past
+    // part of the day, not just whoever is physically here right now. Covers
+    // permanent transfers too — the apply-cron flips branch_id on its own
+    // schedule, so a permanent transfer whose start_time has already passed today
+    // can momentarily lag the live column the exact same way a temporary one can.
+    let transferredInPromise = Promise.resolve({ data: [] });
+    const resolvedBranchIdForTransfers = resolveBranchId(branchId);
+    if (date && !isOverallBranch(branchId) && resolvedBranchIdForTransfers) {
+      transferredInPromise = supabase
+        .from('staff_transfers')
+        .select('therapist_id')
+        .eq('to_branch_id', resolvedBranchIdForTransfers)
+        .eq('effective_date', date);
+    }
+
+    const [therapistsResult, attendanceResult, transferredInResult] = await Promise.all([
       therapistsQuery,
       attendancePromise,
+      transferredInPromise,
     ]);
 
     if (therapistsResult.error) throw therapistsResult.error;
 
+    let data = therapistsResult.data;
+
+    const existingIds = new Set(data.map(t => t.id));
+    const transferredInIds = [...new Set((transferredInResult.data || []).map(t => t.therapist_id))]
+      .filter(id => !existingIds.has(id));
+    if (transferredInIds.length > 0) {
+      const { data: extra, error: extraError } = await supabase
+        .from('therapists')
+        .select('id, name, gender, specialties, position, is_service_staff')
+        .eq('is_active', true)
+        .eq('is_service_staff', true)
+        .in('id', transferredInIds);
+      if (extraError) throw extraError;
+      data = [...data, ...(extra || [])].sort((a, b) => a.name.localeCompare(b.name));
+    }
+
     const absentIds = new Set(
       (attendanceResult.data || []).map(a => a.therapist_id)
     );
-    const data = absentIds.size > 0
-      ? therapistsResult.data.filter(t => !absentIds.has(t.id))
-      : therapistsResult.data;
+    if (absentIds.size > 0) {
+      data = data.filter(t => !absentIds.has(t.id));
+    }
 
     return { data, error: null };
   } catch (error) {
@@ -361,6 +1186,130 @@ export async function fetchBookings(branchId, { date, dateFrom, dateTo, status }
 }
 
 /**
+ * True when any booking of the day (for the branch, or org-wide on Overall) is locked ("This day is closed"). A head count
+ * with limit 1: the dashboard banner only needs this yes/no, not the day's bookings.
+ */
+export async function hasLockedBookings(branchId, date) {
+  try {
+    let query = supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('date', date).eq('is_locked', true).limit(1);
+    query = withBranch(query, branchId);
+    const { count, error } = await query;
+    if (error) throw error;
+    return { data: (count || 0) > 0, error: null };
+  } catch (error) {
+    console.error('[API] hasLockedBookings error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Bookings for the Bookings list page: a real date range (inclusive), paged past the 1,000-row API cap, with the
+ * payment + refund rows the money model needs and every assigned therapist. Sorted by date, start time.
+ */
+export async function fetchBookingsForList(branchId, { dateFrom, dateTo }) {
+  try {
+    const rows = await pageAllRows(() => withBranch(
+      supabase
+        .from('bookings')
+        .select(`
+          *,
+          service:services(id, name, duration_minutes),
+          therapist:therapists(id, name, gender),
+          room:rooms(id, name),
+          payments(id, amount, payment_mode, created_at),
+          payment_refunds(id, amount, reason, created_at),
+          booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name, gender), room:rooms(id, name))
+        `)
+        .gte('date', dateFrom)
+        .lte('date', dateTo)
+        .order('date')
+        .order('start_time')
+        .order('id'),
+      branchId,
+    ));
+    return { data: rows, error: null };
+  } catch (error) {
+    console.error('[API] fetchBookingsForList error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ZNLY-454: the whole service_therapists table (~7.8k rows = 8 pages) was read separately by three screens (16 requests on the staff list). One shared read, dropped on any write below.
+export const invalidateServiceTherapistRows = () => serviceTherapistRows.invalidate();
+const serviceTherapistRows = createSharedRead(() => pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id')));
+
+/** Who can do which service (service_therapists): { [serviceId]: [therapistId…] }. A service with no rows has no restriction. */
+export async function fetchServiceEligibility() {
+  try {
+    const rows = await serviceTherapistRows();
+    const out = {};
+    for (const r of rows) (out[r.service_id] ||= []).push(r.therapist_id);
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchServiceEligibility error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * ZNLY-418: everything the client needs to apply the "staff list" rule exactly like the database guard (see staffFit.eligibleFor):
+ * { lists: { [serviceId]: [therapistId…] }, home: { [therapistId]: homeBranchId }, names: { [serviceId]: 'service name, lower-cased' }, labels: { [serviceId]: 'Service name' } }.
+ * A service's list is judged per BRANCH (rows whose staff belong to that branch), so one branch's list never restricts another.
+ */
+export async function fetchServiceStaffIndex() {
+  try {
+    const [rows, staff, svcs] = await Promise.all([
+      serviceTherapistRows(),
+      pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
+      pageAllRows(() => supabase.from('services').select('id, name').order('id')),
+    ]);
+    const lists = {};
+    for (const r of rows) (lists[r.service_id] ||= []).push(r.therapist_id);
+    const home = {}; for (const t of staff) home[t.id] = t.branch_id;
+    const names = {}; const labels = {};
+    for (const s of svcs) { names[s.id] = String(s.name || '').trim().toLowerCase(); labels[s.id] = s.name; }
+    return { data: { lists, home, names, labels }, error: null };
+  } catch (error) {
+    console.error('[API] fetchServiceStaffIndex error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Rendered (Completed / In-Progress) visits for some customers: { [customerId]: [{ therapistId }] }, used for the "usual therapist" rule. */
+export async function fetchRenderedVisitTherapists(customerIds) {
+  try {
+    if (!customerIds?.length) return { data: {}, error: null };
+    const rows = await pageAllRows(() => supabase
+      .from('bookings')
+      .select('id, customer_id, therapist_id')
+      .in('customer_id', customerIds)
+      .in('status', ['Completed', 'In-Progress'])
+      .order('id'));
+    const out = {};
+    for (const r of rows) (out[r.customer_id] ||= []).push({ therapistId: r.therapist_id });
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchRenderedVisitTherapists error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Team-level "seen": the first staff member to open/handle a booking acknowledges it for everyone (migration-335). Fire and forget —
+ * callers don't wait on it. Read-only roles and other orgs are refused by the RPC itself.
+ */
+export async function acknowledgeBooking(bookingId) {
+  try {
+    const { data, error } = await supabase.rpc('acknowledge_booking', { p_booking_id: bookingId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.warn('[API] acknowledgeBooking:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+/**
  * Fetch who created a booking + when. Returns { createdByName, createdAt }.
  * createdByName is null for anonymous customer self-bookings (online).
  */
@@ -368,7 +1317,7 @@ export async function fetchBookingCreator(bookingId) {
   try {
     const { data, error } = await supabase
       .from('bookings')
-      .select('created_at, creator:users!created_by(full_name)')
+      .select('created_at, acknowledged_at, creator:users!created_by(full_name), acknowledger:users!acknowledged_by(full_name)')
       .eq('id', bookingId)
       .single();
 
@@ -378,6 +1327,8 @@ export async function fetchBookingCreator(bookingId) {
       data: {
         createdByName: data.creator?.full_name || null,
         createdAt: data.created_at || null,
+        acknowledgedAt: data.acknowledged_at || null,
+        acknowledgedByName: data.acknowledger?.full_name || null,
       },
       error: null,
     };
@@ -398,7 +1349,7 @@ export const PAYMENT_MODES = ['Cash', 'Card', 'MobileBanking', 'Cheque', 'Esewa'
 // membership/voucher/referral credit was originally purchased or earned, not when it's
 // later spent down. Shared by getTodayInsights, getDailySummary, and
 // getDailyOperationalReport so all three revenue calculations agree on what to exclude.
-const WALLET_MODES = new Set(['Membership', 'ReferralWallet', 'VoucherWallet', 'ReferralVoucher']);
+// (WALLET_MODES now lives in src/lib/dayMoney.js, the one money-today rule shared with the dashboard — ZNLY-232.)
 
 // Bucket key ('cash' | 'card' | 'fonepay') for the simple 3-way cash/card/other
 // split used by getDailySummary() and getDailyOperationalReport() (both the
@@ -406,10 +1357,67 @@ const WALLET_MODES = new Set(['Membership', 'ReferralWallet', 'VoucherWallet', '
 // getTodayInsights(), which returns a flat per-payment_mode total instead so the
 // Dashboard can group by the org's own configured payment-method tree
 // (WALLET_MODES above is shared across all three functions).
-function classifyPaymentMode(mode) {
+function classifyPaymentMode(rawMode) {
+  const mode = canonicalMode(rawMode);
   if (mode === 'Cash') return 'cash';
   if (mode.includes('Card')) return 'card';
   return 'fonepay'; // MobileBanking, Esewa, Khalti, Cheque (+ legacy Fonepay) → digital/other
+}
+
+// Products sold on [date] (Nepal day) at a branch, net of refunds (a refunded sale is left out entirely, like Today's Insights), with how
+// each sale was paid from product_sale_payments (migration-346). Wallet modes (the membership wallet) are a deduction, not new money in
+// the drawer, so they are counted in `gross` but not in `total` / the cash-card-other buckets — same policy as vouchers.
+//   { count, gross, total, breakdown: { cash, card, fonepay }, byMode: { 'Cash': 2300, ... } }
+export async function getProductSalesForDate(branchId, date) {
+  const next = new Date(`${date}T00:00:00+05:45`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  let q = supabase
+    .from('product_sales')
+    .select('id, total_amount, product_sale_payments(payment_mode, amount)')
+    .is('refunded_at', null)
+    .gte('created_at', `${date}T00:00:00+05:45`)
+    .lt('created_at', next.toISOString());
+  q = withBranch(q, branchId);
+  const { data, error } = await q;
+  if (error) throw error;
+  const out = { count: (data || []).length, gross: 0, total: 0, breakdown: { cash: 0, card: 0, fonepay: 0 }, byMode: {} };
+  for (const sale of (data || [])) {
+    out.gross += Number(sale.total_amount);
+    for (const p of (sale.product_sale_payments || [])) {
+      if (WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
+      const amount = Number(p.amount);
+      out.total += amount;
+      out.breakdown[classifyPaymentMode(p.payment_mode)] += amount;
+      out.byMode[p.payment_mode] = (out.byMode[p.payment_mode] || 0) + amount;
+    }
+  }
+  return out;
+}
+
+// The day's money, ONE source shared with the dashboard Close card (get_day_money -> _dashboard_money_in / _dashboard_refunds, migration 391):
+// everything TAKEN that Nepal day (any booking date) by real method name, minus refunds made that day. ZNLY-232.
+//   { byMode, refunds, cashRefunds, taken, cashExpected, serviceIn }   cashRefunds = the part of refunds paid out in cash (ZNLY-258)
+// The org's own card methods (Card -> Mastercard, Visa ...) so card brands land in the card bucket, not "fonepay" (ZNLY-234).
+async function getOrgCardNames() {
+  try {
+    const { profile } = await getAuthenticatedUser();
+    if (!profile?.org_id) return cardModeNames(null);
+    const { data } = await supabase.from('organizations').select('settings').eq('id', profile.org_id).maybeSingle();
+    return cardModeNames(getOrgPaymentMethods(data?.settings));
+  } catch (e) {
+    return cardModeNames(null);
+  }
+}
+
+export async function getDayMoneyForDate(branchId, date) {
+  const { data, error } = await supabase.rpc('get_day_money', { p_branch_id: isOverallBranch(branchId) ? null : resolveBranchId(branchId), p_date: date });
+  if (error) throw error;
+  const d = data || {};
+  return { byMode: d.by_method || {}, refunds: Number(d.refunds || 0), cashRefunds: d.cash_refunds == null ? undefined : Number(d.cash_refunds), taken: Number(d.taken || 0), cashExpected: Number(d.cash_expected || 0), serviceIn: Number(d.service_in || 0), sources: d.sources || {},
+    // money taken AFTER this day was closed (not in the closed daily_reports row), and its cash part (ZNLY-234)
+    afterClose: { amount: Number(d.after_close?.amount || 0), cash: Number(d.after_close?.cash || 0) },
+    // what the closed day held at close, from rows taken at or before closed_at (null when the day is open or a multi-branch view)
+    atClose: d.at_close ? { byMode: d.at_close.by_method || {}, refunds: Number(d.at_close.refunds || 0), cashRefunds: d.at_close.cash_refunds == null ? undefined : Number(d.at_close.cash_refunds), taken: Number(d.at_close.taken || 0), cashExpected: Number(d.at_close.cash_expected || 0), closedAt: d.at_close.closed_at || null } : null };
 }
 
 // Membership top-ups and package purchases on [date] — new cash in from selling
@@ -418,7 +1426,7 @@ function classifyPaymentMode(mode) {
 // revenue exactly once, on the day the customer actually pays, and excluded again
 // via WALLET_MODES/'SessionPackage' on the day it's later redeemed against a
 // booking — so neither figure double-counts the other.
-async function getWalletProductSalesForDate(branchId, date) {
+export async function getWalletProductSalesForDate(branchId, date) {
   const nextDayBoundary = new Date(`${date}T00:00:00+05:45`);
   nextDayBoundary.setUTCDate(nextDayBoundary.getUTCDate() + 1);
 
@@ -427,6 +1435,7 @@ async function getWalletProductSalesForDate(branchId, date) {
   // sales already do — membership and package sales are real tendered cash
   // (Cash/Card/MobileBanking) too, not a wallet mode themselves.
   const modeBreakdown = { cash: 0, card: 0, fonepay: 0 };
+  const byMode = {};
 
   let depositsQuery = supabase
     .from('membership_transactions')
@@ -444,25 +1453,27 @@ async function getWalletProductSalesForDate(branchId, date) {
     // payment_mode is nullable (migration-060) — default to Cash rather than
     // falling through classifyPaymentMode('') into the fonepay bucket.
     modeBreakdown[classifyPaymentMode(d.payment_mode || 'Cash')] += amount;
+    addTender(byMode, d.payment_mode || 'Cash', amount);
   }
 
+  // One row per payment (migration-444 package_tenders): a split package contributes one row per method, a legacy
+  // package one row from paid_amount/payment_method (already defaulted to Cash there).
   let packagesQuery = supabase
-    .from('packages')
-    .select('paid_amount, payment_method')
+    .from('package_tenders')
+    .select('amount, payment_mode')
     .eq('issued_date', date);
   packagesQuery = withBranch(packagesQuery, branchId);
   const { data: packagesIssued, error: packagesError } = await packagesQuery;
   if (packagesError) throw packagesError;
   let packageSoldTotal = 0;
   for (const p of (packagesIssued || [])) {
-    const amount = Number(p.paid_amount);
+    const amount = Number(p.amount);
     packageSoldTotal += amount;
-    // payment_method is nullable (migration-185) with no "required when paid"
-    // check — default to Cash rather than falling through into fonepay.
-    modeBreakdown[classifyPaymentMode(p.payment_method || 'Cash')] += amount;
+    modeBreakdown[classifyPaymentMode(p.payment_mode || 'Cash')] += amount;
+    addTender(byMode, p.payment_mode || 'Cash', amount);
   }
 
-  return { membershipSoldTotal, packageSoldTotal, modeBreakdown };
+  return { membershipSoldTotal, packageSoldTotal, modeBreakdown, byMode };
 }
 
 // Persists the org's admin-configured payment method list (organizations.settings
@@ -503,9 +1514,127 @@ export async function updateOrgPaymentMethods(methods) {
 
   const { data, error } = await supabase.rpc('update_org_payment_methods', { p_methods: cleaned });
   if (error) {
-    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: error.message || 'Failed to update payment methods.' } };
+    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: friendlyError(error, 'Failed to update payment methods.') } };
   }
   return { data, error: null };
+}
+
+// --- Payment QR codes (migration-337) ---
+// One static merchant QR per leaf payment method for the whole org (branch_id NULL; per-branch rows are reserved for
+// later). The image lives in the private `payment-qr` bucket at {org_id}/org/{uuid}.{ext}; only an org admin can write
+// (RLS), every org user can read via short-lived signed URLs. A QR is optional: readers must never block a payment.
+const QR_BUCKET = 'payment-qr';
+const QR_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+// The org's QR codes as { [method]: { path, url } }. Never throws and never blocks a payment: if the rows can't be read
+// the map is empty (checkout behaves as if no QR were uploaded); if only the image URLs can't be signed, each method
+// keeps its entry with url null, so checkout can say "QR couldn't load" and take the payment as usual.
+export async function getPaymentMethodQrs() {
+  let rows;
+  try {
+    const { data, error } = await supabase
+      .from('payment_method_qr')
+      .select('method, storage_path')
+      .is('branch_id', null);
+    if (error) throw error;
+    rows = data || [];
+  } catch (err) {
+    return { data: {}, error: { code: err?.code || 'QR_LOAD_FAILED', message: err?.message || 'Could not load payment QR codes.' } };
+  }
+  if (!rows.length) return { data: {}, error: null };
+  let urlByPath = new Map();
+  let signError = null;
+  try {
+    const { data: signed, error } = await supabase.storage
+      .from(QR_BUCKET)
+      .createSignedUrls(rows.map((r) => r.storage_path), 3600);
+    if (error) throw error;
+    urlByPath = new Map((signed || []).filter((s) => s.signedUrl && !s.error).map((s) => [s.path, s.signedUrl]));
+  } catch (err) {
+    signError = { code: err?.code || 'QR_SIGN_FAILED', message: err?.message || 'Could not load the QR images.' };
+  }
+  const map = {};
+  rows.forEach((r) => { map[r.method] = { path: r.storage_path, url: urlByPath.get(r.storage_path) || null }; });
+  return { data: map, error: signError };
+}
+
+const removeQrObjects = async (paths) => {
+  const list = (paths || []).filter(Boolean);
+  if (list.length) await supabase.storage.from(QR_BUCKET).remove(list).catch(() => {});
+};
+
+// Upload (or replace) the org-wide QR for one leaf method. Writes a new object every time (never upsert) so a cached
+// old image can't linger, points the row at it, then deletes the previous object.
+export async function uploadPaymentMethodQr(orgId, method, file) {
+  const invalid = validateQrFile(file);
+  if (invalid) return { data: null, error: { code: 'INVALID_FILE', message: invalid } };
+  if (!orgId || !method) return { data: null, error: { code: 'INVALID_INPUT', message: 'Missing organization or method.' } };
+
+  const path = `${orgId}/org/${crypto.randomUUID()}.${QR_EXT[file.type]}`;
+  const { error: uploadError } = await supabase.storage
+    .from(QR_BUCKET)
+    .upload(path, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+  if (uploadError) return { data: null, error: { code: 'UPLOAD_FAILED', message: uploadError.message || 'Could not upload the QR image.' } };
+
+  const { data: existing, error: findError } = await supabase
+    .from('payment_method_qr')
+    .select('id, storage_path')
+    .eq('org_id', orgId).is('branch_id', null).eq('method', method)
+    .maybeSingle();
+  const { data: userData } = await supabase.auth.getUser();
+  const stamp = { storage_path: path, updated_at: new Date().toISOString(), updated_by: userData?.user?.id || null };
+  const { error: rowError } = findError
+    ? { error: findError }
+    : existing
+      ? await supabase.from('payment_method_qr').update(stamp).eq('id', existing.id)
+      : await supabase.from('payment_method_qr').insert({ org_id: orgId, branch_id: null, method, ...stamp });
+  if (rowError) {
+    await removeQrObjects([path]);
+    return { data: null, error: { code: rowError.code || 'SAVE_FAILED', message: rowError.message || 'Could not save the QR.' } };
+  }
+  if (existing?.storage_path && existing.storage_path !== path) await removeQrObjects([existing.storage_path]);
+  return { data: { method, path }, error: null };
+}
+
+// Remove the org-wide QR of one leaf method: the row first, then its image.
+export async function removePaymentMethodQr(method) {
+  const { data: rows, error } = await supabase
+    .from('payment_method_qr')
+    .delete()
+    .is('branch_id', null).eq('method', method)
+    .select('storage_path');
+  if (error) return { data: null, error: { code: error.code || 'DELETE_FAILED', message: error.message || 'Could not remove the QR.' } };
+  await removeQrObjects((rows || []).map((r) => r.storage_path));
+  return { data: { method }, error: null };
+}
+
+// Keep QR rows in step with a payment-method save. Call AFTER updateOrgPaymentMethods succeeds, with the list before
+// and after the save and any in-place renames ({ oldLeaf: newLeaf }). Renamed leaves keep their QR; every leaf that
+// disappeared loses it (row + image). Best-effort: a failure here never undoes the method save.
+export async function syncPaymentMethodQrs(oldMethods, newMethods, renames = {}) {
+  const { renamed, removed } = qrMethodDiff(leafMethods(oldMethods), leafMethods(newMethods), renames);
+  if (!renamed.length && !removed.length) return { data: { renamed, removed }, error: null };
+  try {
+    // A stale row already sitting on a rename target would collide with the unique index: drop it with the removals.
+    const drop = [...removed, ...renamed.map(([, to]) => to)];
+    const { data: dropped, error: dropError } = await supabase
+      .from('payment_method_qr')
+      .delete()
+      .is('branch_id', null).in('method', drop)
+      .select('storage_path');
+    if (dropError) throw dropError;
+    await removeQrObjects((dropped || []).map((r) => r.storage_path));
+    for (const [from, to] of renamed) {
+      const { error } = await supabase
+        .from('payment_method_qr')
+        .update({ method: to, updated_at: new Date().toISOString() })
+        .is('branch_id', null).eq('method', from);
+      if (error) throw error;
+    }
+    return { data: { renamed, removed }, error: null };
+  } catch (err) {
+    return { data: null, error: { code: err?.code || 'QR_SYNC_FAILED', message: err?.message || 'Could not update the payment QR codes.' } };
+  }
 }
 
 // Admin-only org booking-setting toggles (settings.show_staff_selection, settings.enable_staff_ratings).
@@ -513,19 +1642,19 @@ export async function updateOrgPaymentMethods(methods) {
 export async function updateOrgBookingSetting(key, enabled) {
   const { data, error } = await supabase.rpc('update_org_booking_settings', { p_key: key, p_value: !!enabled });
   if (error) {
-    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: error.message || 'Failed to update booking setting.' } };
+    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: friendlyError(error, 'Failed to update booking setting.') } };
   }
   return { data, error: null };
 }
 
 // Admin-only org profile-settings (settings.about, settings.amenities,
-// settings.included_with_visit, settings.optional_extras, settings.cancellation_policy,
-// settings.use_provider_profile_layout). p_key is allow-listed server-side in
-// update_org_profile_settings (migration-251). p_value is jsonb — strings/arrays alike.
+// settings.included_with_visit, settings.optional_extras, settings.cancellation_policy).
+// p_key is allow-listed server-side in update_org_profile_settings (migration-251).
+// p_value is jsonb — strings/arrays alike.
 export async function updateOrgProfileSetting(key, value) {
   const { data, error } = await supabase.rpc('update_org_profile_settings', { p_key: key, p_value: value });
   if (error) {
-    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: error.message || 'Failed to update profile setting.' } };
+    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: friendlyError(error, 'Failed to update profile setting.') } };
   }
   return { data, error: null };
 }
@@ -542,17 +1671,38 @@ export async function updateOrgBranding({ logoUrl, heroImageUrl }) {
   return { data, error: null };
 }
 
+// ZNLY-206: every single-booking payment row goes through ONE database function (record_booking_payment, migration-380): it locks the
+// booking, works out what is still owed in the database, refuses a tender above it and ignores a retry with the same key.
+// `key` is per checkout attempt; one attempt that needs several calls derives a stable sub-key per call (suffix 0 = the first).
+function subKey(key, n) {
+  return n === 0 ? key : key.slice(0, -4) + (n + 4096).toString(16).slice(-4);
+}
+async function writeBookingPayment(bookingId, rows, key, notes) {
+  const { data, error } = await supabase.rpc('record_booking_payment', {
+    p_booking_id: bookingId, p_rows: rows, p_idempotency_key: key, p_notes: notes || null,
+  });
+  if (error) {
+    const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT):\s*(.*)$/s.exec(error.message || '');
+    if (m) { const e = new Error(m[2] || m[1]); e.code = m[1]; throw e; }
+    throw error;
+  }
+  return data?.payment_ids || [];
+}
+
 // Record one or more payment tenders against a booking. Supports split payments
 // (e.g. part cash + part card) and leaving a remaining balance as a due, which is
 // attributed to a free-typed responsible person (dueHolderName).
 //   recordPayment({ bookingId, tenders: [{ amount, paymentMode }], dueHolderName, notes })
 // Backward-compatible single full payment: { bookingId, paymentMode, notes }.
-export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes }) {
+const WALK_IN_NEEDS_CLIENT_MSG = 'Packages, memberships, vouchers and wallets belong to a client. Add a client to this booking first.';
+const WALK_IN_PAY_IN_FULL_MSG = 'A walk-in with no client has to pay in full. Collect the whole amount, or add a client to leave a balance.';
+export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey }) {
+  const attemptKey = idempotencyKey || crypto.randomUUID();
   try {
     // 1. Fetch booking
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, branch_id, status, payment_status, final_amount, is_locked, due_holder_name')
+      .select('id, branch_id, status, payment_status, final_amount, is_locked, due_holder_name, is_walk_in, customer_id')
       .eq('id', bookingId)
       .single();
 
@@ -563,10 +1713,14 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       throw fetchError;
     }
 
-    // 2. Lock check
-    if (booking.is_locked) {
-      return { data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed. No further modifications allowed.' } };
+    // ZNLY-327: a walk-in with no client belongs to nobody, so nothing here may draw on a person's wallet, voucher, package or membership.
+    const walkInNoClient = !!booking.is_walk_in && !booking.customer_id;
+    if (walkInNoClient && (tenders || []).some((t) => ['Membership', 'ReferralWallet', 'ReferralVoucher', 'VoucherWallet', 'SessionPackage'].includes(t.paymentMode))) {
+      return { data: null, error: { code: 'WALK_IN_NEEDS_CLIENT', message: WALK_IN_NEEDS_CLIENT_MSG } };
     }
+
+    // 2. (ZNLY-234) A closed day no longer blocks a payment: a balance on a closed-day booking stays collectable and lands on the day it is
+    //    received; the closed report never changes. Every other edit of a locked booking is still refused by the database.
 
     // 3. Already fully paid check (partial/unpaid may still receive tenders)
     if (booking.payment_status === 'paid') {
@@ -579,8 +1733,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     }
 
     // 5. Auth
-    const { user, error: authError } = await getAuthenticatedUser();
+    const { user, profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
 
     // 6. Determine already-collected and remaining
     const finalAmount = Number(booking.final_amount);
@@ -598,16 +1753,10 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       // Settle it with a zero-amount row (same trigger-driven path applyDiscount's
       // auto-settle uses) instead of blocking a bundled payment that includes a
       // real balance on another booking.
-      const { error: settleError } = await supabase
-        .from('payments')
-        .insert({
-          booking_id: bookingId,
-          amount: 0,
-          payment_mode: (Array.isArray(tenders) && tenders[0]?.paymentMode) || paymentMode || 'No Charge',
-          recorded_by: user.id,
-          notes: notes || 'Auto-settled — no balance due',
-        });
-      if (settleError) throw settleError;
+      await writeBookingPayment(bookingId, [{
+        amount: 0,
+        payment_mode: (Array.isArray(tenders) && tenders[0]?.paymentMode) || paymentMode || 'No Charge',
+      }], attemptKey, notes || 'Auto-settled — no balance due');
       return { data: { success: true, settledWithoutPayment: true }, error: null };
     }
 
@@ -663,7 +1812,13 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
     const nprTenderTotal = Math.round(tenderList.reduce((s, t) => s + t.amount, 0) * 100) / 100;
     if (nprTenderTotal > remaining) {
-      return { data: null, error: { code: 'OVERPAYMENT', message: `Payment (NPR ${nprTenderTotal}) exceeds the remaining balance (NPR ${remaining}).` } };
+      // The amounts themselves are withheld for a price-restricted staff
+      // account — "hidden everywhere, including at payment" (migration-320)
+      // — so this message must not hand the balance back in plain text.
+      const message = vis.canViewPrices
+        ? `Payment (NPR ${nprTenderTotal}) exceeds the remaining balance (NPR ${remaining}).`
+        : 'Payment exceeds the remaining balance.';
+      return { data: null, error: { code: 'OVERPAYMENT', message } };
     }
 
     // SessionPackage tenders settle whatever balance is left after the NPR
@@ -698,6 +1853,11 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     const leftover = Math.round((remaining - tenderTotal) * 100) / 100;
     const resolvedDueHolder = (dueHolderName || '').trim() || booking.due_holder_name || null;
 
+    // ZNLY-327: no balance can ever be left on nobody.
+    if (walkInNoClient && leftover > 0) {
+      return { data: null, error: { code: 'WALK_IN_PAY_IN_FULL', message: WALK_IN_PAY_IN_FULL_MSG } };
+    }
+
     // 8. If a balance is being left as due, a responsible person is required
     if (leftover > 0 && !resolvedDueHolder) {
       return { data: null, error: { code: 'DUE_HOLDER_REQUIRED', message: 'Enter who the remaining due is under before leaving a balance unpaid.' } };
@@ -725,19 +1885,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     const insertedIds = [];
 
     if (otherTenders.length > 0) {
-      const insertRows = otherTenders.map((t, i) => ({
-        booking_id: bookingId,
-        amount: t.amount,
-        payment_mode: t.paymentMode,
-        recorded_by: user.id,
-        notes: i === 0 ? (notes || null) : null,
-      }));
-      const { data: inserted, error: insertError } = await supabase
-        .from('payments')
-        .insert(insertRows)
-        .select('id');
-      if (insertError) throw insertError;
-      insertedIds.push(...(inserted || []).map((r) => r.id));
+      const ids = await writeBookingPayment(
+        bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes);
+      insertedIds.push(...ids);
     }
 
     if (membershipTenders.length > 0) {
@@ -836,19 +1986,10 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         });
         if (redeemError) throw redeemError;
 
-        const { data: paymentRow, error: insertError } = await supabase
-          .from('payments')
-          .insert({
-            booking_id: bookingId,
-            amount: sessionPackageAmounts[i],
-            payment_mode: 'SessionPackage',
-            recorded_by: user.id,
-            notes: (!priorTendersExist && i === 0) ? (notes || null) : null,
-          })
-          .select('id')
-          .single();
-        if (insertError) throw insertError;
-        if (paymentRow?.id) insertedIds.push(paymentRow.id);
+        const ids = await writeBookingPayment(
+          bookingId, [{ amount: sessionPackageAmounts[i], payment_mode: 'SessionPackage' }], subKey(attemptKey, i + 1),
+          (!priorTendersExist && i === 0) ? notes : null);
+        insertedIds.push(...ids);
       }
     }
 
@@ -891,15 +2032,14 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         success: true,
         paymentIds: insertedIds,
         bookingId,
-        amountPaid: tenderTotal,
-        amountDue: leftover,
+        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: leftover } : {}),
         fullyPaid: leftover === 0,
       },
       error: null,
     };
   } catch (error) {
     console.error('[API] recordPayment error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -947,7 +2087,7 @@ export async function recordTip({ bookingId, amount, notes, receivedBy }) {
     return { data, error: null };
   } catch (error) {
     console.error('[API] recordTip error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -1042,7 +2182,7 @@ export async function markTipsDistributed(branchId) {
     return { data: { count: data }, error: null };
   } catch (error) {
     console.error('[API] markTipsDistributed error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -1096,7 +2236,7 @@ export async function recordGroupPayment(payments) {
     };
   } catch (error) {
     console.error('[API] recordGroupPayment error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -1148,61 +2288,171 @@ export async function setDueHolder({ bookingId, dueHolderName }) {
   }
 }
 
-// Outstanding (unpaid + partial) balances grouped by responsible person.
-// from/to are ISO dates (inclusive); omit for all-time.
+// Outstanding balances grouped by responsible person: DUE only (the one money model, utils/bookingMoney). Only rendered visits
+// (In-Progress / Completed) can be owed; upcoming bookings never are; paid = payments − refunds, never payment_status (its trigger can
+// go stale), so the status is NOT a filter here. Rows are paged with .range() and summed in paisa. from/to are ISO dates (inclusive).
 export async function getOutstandingByStaff({ branchId, from, to } = {}) {
   try {
-    // payments is embedded (FK payments_booking_id_fkey) instead of fetched via a
-    // second query keyed on `.in('booking_id', bookingIds)`. With "All Time" (no
-    // date filter) a busy branch can have 1000+ outstanding bookings; a bare
-    // booking-ID .in() list that large builds a URL long enough to get rejected
-    // upstream of PostgREST with a bare 400 "Bad Request" (no detail) — confirmed
-    // against prod (Lazimpat, all-time: 1095 outstanding bookings, failing
-    // consistently above ~500-700 IDs). Embedding returns everything in one
-    // request regardless of dataset size, so there's no ceiling to hit again.
-    let query = supabase
-      .from('bookings')
-      .select('id, booking_number, customer_name, customer_phone, date, final_amount, payment_status, due_holder_name, service_name_snapshot, payments(amount)')
-      .in('payment_status', ['unpaid', 'partial'])
-      .not('status', 'in', '("Cancelled","No Show")');
-    if (from) query = query.gte('date', from);
-    if (to) query = query.lte('date', to);
-    query = withBranch(query, branchId);
-    const { data: bookings, error } = await query;
-    if (error) throw error;
-
-    const all = bookings || [];
-
+    const rows = await pageAllRows(() => {
+      let query = supabase
+        .from('bookings')
+        .select('id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, due_holder_name, service_name_snapshot, is_locked, payments(amount), payment_refunds(amount)')
+        .in('status', ['In-Progress', 'Completed'])
+        .order('id');
+      if (from) query = query.gte('date', from);
+      if (to) query = query.lte('date', to);
+      return withBranch(query, branchId);
+    });
+    const m = summarizeMoney(rows, { today: nepalNow().today });
     const groups = {};
-    for (const b of all) {
-      const collected = (b.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
-      const due = Math.round((Number(b.final_amount) - collected) * 100) / 100;
-      if (due <= 0) continue;
+    for (const b of m.dueBookings) {
       const rawName = (b.due_holder_name || '').trim();
       const key = rawName || '__unassigned__';
-      if (!groups[key]) {
-        groups[key] = { dueHolderName: rawName || null, totalDue: 0, bookingCount: 0, bookings: [] };
-      }
-      groups[key].totalDue = Math.round((groups[key].totalDue + due) * 100) / 100;
+      if (!groups[key]) groups[key] = { dueHolderName: rawName || null, totalDue: 0, bookingCount: 0, bookings: [] };
+      groups[key].totalDue = roundMoney(groups[key].totalDue + b.money.due); // paisa-exact
       groups[key].bookingCount += 1;
       groups[key].bookings.push({
         bookingId: b.id,
         bookingNumber: b.booking_number,
+        customerId: b.customer_id || null,
         customerName: b.customer_name,
         customerPhone: b.customer_phone,
         date: b.date,
         serviceName: b.service_name_snapshot || '—',
+        finalAmount: b.money.price,
+        amountPaid: b.money.paid,
+        amountDue: b.money.due,
+        paymentStatus: b.payment_status,
+        isLocked: !!b.is_locked,
+      });
+    }
+    return { data: Object.values(groups).sort((x, y) => y.totalDue - x.totalDue), error: null };
+  } catch (error) {
+    console.error('[API] getOutstandingByStaff error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Close a past Pending/Confirmed booking that never got a status ("Needs closing"). Uses the normal status path (updateBookingStatus),
+// so locks, terminal-status, role and No Show reason rules all apply. The state machine has no direct Confirmed → Completed, so completing
+// walks Pending → Confirmed → In-Progress → Completed one valid step at a time.
+export async function closePastBooking({ bookingId, outcome, reason }) {
+  const { data: b, error } = await supabase.from('bookings').select('id, status').eq('id', bookingId).single();
+  if (error) return { data: null, error: plainError(error) };
+  const steps = planClose(b.status, outcome, reason);
+  if (!steps) return { data: null, error: { code: 'NOT_OPEN', message: `This booking is already ${b.status}.` } };
+  // A later step can be refused (e.g. a closed day), leaving the booking mid-way: runCloseSteps then says where it stopped.
+  return runCloseSteps(steps, (newStatus, why) => updateBookingStatus({ bookingId, newStatus, reason: why }), (e) => friendlyError(e, 'Something went wrong.'));
+}
+
+// "Honest Collect": record each bundled booking's allocation and CHECK every result. Returns the bookings that were NOT recorded (so the
+// caller can name them) — a failed bundled payment must never be swallowed.
+export async function recordBundledAllocations({ allocations = [], notes, bookings = [] }) {
+  const failures = [];
+  for (const alloc of allocations) {
+    const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
+    if (res.error) {
+      const row = bookings.find((o) => o.bookingId === alloc.bookingId);
+      failures.push(`${row?.bookingNumber || alloc.bookingNumber || alloc.bookingId}${res.error.message ? ` (${res.error.message})` : ''}`);
+    }
+  }
+  return failures;
+}
+
+// Local-DB audit helper: how many bookings have a payment_status that disagrees with their recorded payments (payments − refunds)?
+export async function countPaymentStatusMismatches({ branchId } = {}) {
+  const rows = await pageAllRows(() => withBranch(supabase.from('bookings').select('id, status, payment_status, final_amount, date, payments(amount), payment_refunds(amount)').order('id'), branchId));
+  const today = nepalNow().today;
+  return rows.filter((b) => {
+    const m = classifyBooking(b, { today });
+    const expected = m.paid <= 0 ? 'unpaid' : m.paid + 1e-9 >= m.price && m.price > 0 ? 'paid' : 'partial';
+    return b.payment_status !== expected && !(b.payment_status === 'unpaid' && m.paid === 0);
+  }).length;
+}
+
+// Outstanding report extras: past Pending/Confirmed bookings that were never closed ("Needs closing", plus visits left In-Progress from an
+// earlier day) and the total of upcoming unpaid bookings (not owed yet). Same date-filter semantics as getOutstandingByStaff.
+export async function getNeedsClosing({ branchId, from, to } = {}) {
+  try {
+    const today = nepalNow().today;
+    const rows = await pageAllRows(() => {
+      let query = supabase
+        .from('bookings')
+        .select('id, booking_number, customer_id, customer_name, customer_phone, date, start_time, status, final_amount, service_name_snapshot, therapist_name_snapshot, therapist_id, booking_therapists(therapist_id), is_locked, payments(amount), payment_refunds(amount)')
+        .in('status', ['Pending', 'Confirmed', 'In-Progress']) // In-Progress only matters when from a previous day (stale)
+        .order('id');
+      if (from) query = query.gte('date', from);
+      if (to) query = query.lte('date', to);
+      return withBranch(query, branchId);
+    });
+    const m = summarizeMoney(rows, { today });
+    const shape = (b, extra) => ({
+      bookingId: b.id, bookingNumber: b.booking_number, customerName: b.customer_name, customerId: b.customer_id, date: b.date,
+      startTime: (b.start_time || '').slice(0, 5), serviceName: b.service_name_snapshot || '—', therapistName: b.therapist_name_snapshot || '—',
+      status: b.status, isLocked: !!b.is_locked, therapistIds: [...new Set([b.therapist_id, ...(b.booking_therapists || []).map((t) => t.therapist_id)].filter(Boolean))], ...extra,
+    });
+    const unclosed = m.unclosed.map((b) => shape(b, { atStake: b.money.atStake, stillInProgress: false }))
+      .concat(m.staleInProgress.map((b) => shape(b, { atStake: 0, stillInProgress: true }))) // its money is already in Outstanding
+      .sort((x, y) => (x.date + x.startTime < y.date + y.startTime ? -1 : 1));
+    return { data: { unclosed, unclosedAtStake: m.unclosedAtStake, upcoming: m.upcoming, upcomingCount: m.upcomingCount }, error: null };
+  } catch (error) {
+    console.error('[API] getNeedsClosing error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Org-wide outstanding (unpaid + partial) balances, grouped by branch — admin-only
+// report. Relies on RLS: role='admin' already bypasses the branch_id check on
+// "bookings" (migration-224), so an unfiltered query here returns every branch
+// in the admin's org without needing branchId/withBranch. from/to are ISO dates
+// (inclusive); omit for all-time.
+export async function getDueReportByBranch({ from, to } = {}) {
+  try {
+    const bookings = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('bookings')
+        .select(
+          'id, booking_number, branch_id, branches(name), customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, therapist_name_snapshot, client_request_id, created_by, creator:users!created_by(full_name), payments(amount)', opts)
+        .in('payment_status', ['unpaid', 'partial'])
+        .not('status', 'in', '("Cancelled","No Show")');
+      if (from) query = query.gte('date', from);
+      if (to) query = query.lte('date', to);
+      return query.order('id'); // total order — see getOutstandingByStaff
+    });
+
+    const groups = {};
+    for (const b of bookings || []) {
+      const collected = (b.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
+      const due = Math.round((Number(b.final_amount) - collected) * 100) / 100;
+      if (due <= 0) continue;
+      const branchId = b.branch_id;
+      if (!groups[branchId]) {
+        groups[branchId] = { branchId, branchName: b.branches?.name || 'Unknown Branch', totalDue: 0, bookingCount: 0, bookings: [] };
+      }
+      groups[branchId].totalDue = Math.round((groups[branchId].totalDue + due) * 100) / 100;
+      groups[branchId].bookingCount += 1;
+      groups[branchId].bookings.push({
+        bookingId: b.id,
+        bookingNumber: b.booking_number,
+        date: b.date,
+        status: b.status,
+        paymentStatus: b.payment_status,
+        customerId: b.customer_id || null,
+        customerName: b.customer_name,
+        customerPhone: b.customer_phone,
+        therapistName: b.therapist_name_snapshot || null,
+        createdByName: b.creator?.full_name || null,
+        isOnlineBooking: !b.created_by && Boolean(b.client_request_id),
         finalAmount: Number(b.final_amount),
         amountPaid: collected,
         amountDue: due,
-        paymentStatus: b.payment_status,
       });
     }
 
     const result = Object.values(groups).sort((a, b) => b.totalDue - a.totalDue);
     return { data: result, error: null };
   } catch (error) {
-    console.error('[API] getOutstandingByStaff error:', error.message);
+    console.error('[API] getDueReportByBranch error:', error.message);
     return { data: null, error };
   }
 }
@@ -1216,98 +2466,151 @@ export async function getOutstandingByStaff({ branchId, from, to } = {}) {
 // than as an exact string, since the same real customer is often recorded with
 // slightly different phone formatting (with/without country code) across visits.
 // customerName is accepted but purely cosmetic — it is never used to filter.
-export async function getCustomerOutstandingBalance({ customerPhone, branchId, excludeBookingId } = {}) {
+// anyOwner (a phone typed on purpose, Collect payment): every due on that phone, whoever owns it; each row carries customerId + customerName.
+// Every booking-keyed caller leaves it off and keeps the strict owner rule.
+export async function getCustomerOutstandingBalance({ customerPhone, customerId, branchId, excludeBookingId, anyOwner = false } = {}) {
   try {
     const normalizedPhone = toE164(customerPhone);
-    // Need a full number (country code + national) before matching — a stray
-    // fragment must not sweep up unrelated bookings.
-    if (!normalizedPhone || normalizedPhone.length < 11) {
-      return { data: { totalDue: 0, bookingCount: 0, bookings: [] }, error: null };
-    }
-
-    let query = supabase
-      .from('bookings')
-      .select('id, booking_number, customer_name, customer_phone, date, final_amount, payment_status, service_name_snapshot')
-      .in('payment_status', ['unpaid', 'partial'])
-      .not('status', 'in', '("Cancelled","No Show")');
-    if (excludeBookingId) query = query.neq('id', excludeBookingId);
-    query = withBranch(query, branchId);
-    const { data: bookings, error } = await query;
-    if (error) throw error;
-
-    const all = (bookings || []).filter((b) => samePhone(b.customer_phone, normalizedPhone));
-    const bookingIds = all.map(b => b.id);
-    const paidMap = {};
-    if (bookingIds.length > 0) {
-      const { data: payments, error: payError } = await supabase
-        .from('payments')
-        .select('booking_id, amount')
-        .in('booking_id', bookingIds);
-      if (payError) throw payError;
-      for (const p of (payments || [])) {
-        paidMap[p.booking_id] = (paidMap[p.booking_id] || 0) + Number(p.amount);
-      }
-    }
-
-    let totalDue = 0;
-    const dueBookings = [];
-    for (const b of all) {
-      const collected = paidMap[b.id] || 0;
-      const due = Math.round((Number(b.final_amount) - collected) * 100) / 100;
-      if (due <= 0) continue;
-      totalDue = Math.round((totalDue + due) * 100) / 100;
-      dueBookings.push({
-        bookingId: b.id,
-        bookingNumber: b.booking_number,
-        customerName: b.customer_name,
-        date: b.date,
-        serviceName: b.service_name_snapshot || '—',
-        finalAmount: Number(b.final_amount),
-        amountPaid: collected,
-        amountDue: due,
-        paymentStatus: b.payment_status,
-      });
-    }
-
-    return { data: { totalDue, bookingCount: dueBookings.length, bookings: dueBookings }, error: null };
+    // ONE key rule (utils/earlierBalance.js): the customer when the caller knows one, else the full normalised phone. A stray phone fragment must not sweep up unrelated bookings.
+    const key = earlierBalanceKey({ customerId, phone: normalizedPhone });
+    if (!key) return { data: dueSummary(summarizeMoney([], { today: nepalNow().today })), error: null };
+    const today = nepalNow().today;
+    // DUE only (the one money model): rendered visits (In-Progress / Completed), paid = payments − refunds. Candidates are chosen by
+    // status, NEVER by payment_status (it can be stale, and the pre-filter must never exclude a booking that is truly due). Filtered on the
+    // server by the normalised phone (bookings.customer_phone is canonicalised on write), so this no longer downloads the branch's history;
+    // samePhone below stays as a safety net for any legacy-format straggler. Fails open at the callers.
+    const rows = await pageAllRows(() => {
+      let query = supabase
+        .from('bookings')
+        .select(DUE_COLUMNS)
+        .in('status', ['In-Progress', 'Completed'])
+        .order('id');
+      // Phone key owns only rows WITHOUT a customer_id (utils/earlierBalance.js): a customer-linked row belongs to its customer.
+      query = key.customerId ? query.eq('customer_id', key.customerId) : (anyOwner ? query.eq('customer_phone', key.phone) : query.eq('customer_phone', key.phone).is('customer_id', null));
+      if (excludeBookingId) query = query.neq('id', excludeBookingId);
+      return withBranch(query, branchId);
+    });
+    const mine = key.customerId ? rows : rows.filter((b) => (anyOwner || !b.customer_id) && samePhone(b.customer_phone, key.phone));
+    return { data: dueSummary(summarizeMoney(mine, { today, excludeBookingId })), error: null };
   } catch (error) {
     console.error('[API] getCustomerOutstandingBalance error:', error.message);
     return { data: null, error };
   }
 }
 
+const DUE_COLUMNS = 'id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, is_locked, service_name_snapshot, payments(amount), payment_refunds(amount)';
+
+// Shape returned to Prev. due / Collect callers. `bookings` are only the COLLECTABLE ones: bookings on closed (locked) days can't be paid
+// from here (the day is closed), so they are reported separately (lockedDue / lockedBookings) and never bundled.
+const dueSummary = (m) => {
+  const row = (b) => ({
+    bookingId: b.id, bookingNumber: b.booking_number, customerId: b.customer_id || null, customerName: b.customer_name, date: b.date,
+    serviceName: b.service_name_snapshot || '—', finalAmount: b.money.price, amountPaid: b.money.paid, amountDue: b.money.due,
+    paymentStatus: b.payment_status, isLocked: !!b.is_locked,
+  });
+  // ZNLY-234: a balance on a closed day is collectable like any other (it is recorded on the day it is received), so nothing is "locked out" any more.
+  const collectable = m.dueBookings;
+  const locked = [];
+  return {
+    totalDue: m.due, // everything owed (the warning / chip)
+    bookingCount: m.dueCount,
+    collectableDue: roundMoney(collectable.reduce((x, b) => x + b.money.due, 0)),
+    bookings: collectable.map(row),
+    lockedDue: roundMoney(locked.reduce((x, b) => x + b.money.due, 0)),
+    lockedBookings: locked.map(row),
+  };
+};
+
 // History of bookings that used to carry an outstanding due and have since been
 // fully paid off — who owed it, when it was settled, and which payment method(s)
 // cleared it. from/to filter by settlement date (the latest payment's created_at).
 export async function getSettledDueHistory({ branchId, from, to } = {}) {
   try {
-    let query = supabase
-      .from('bookings')
-      .select('id, booking_number, customer_name, customer_phone, date, final_amount, due_holder_name, service_name_snapshot')
-      .eq('payment_status', 'paid')
-      .not('due_holder_name', 'is', null);
-    query = withBranch(query, branchId);
-    const { data: bookings, error } = await query;
-    if (error) throw error;
+    // "settledAt" is not a stored column — it's the LATEST of possibly several
+    // payments on a booking, computed in JS. from/to were then also filtered in
+    // JS (after fetching every paid+due-holder booking ever for the branch), so
+    // the date picker did nothing at the query level.
+    //
+    // schema.sql declares payments.booking_id UNIQUE, but that constraint is NOT
+    // actually present on the live database — confirmed via psql: some bookings
+    // carry 2-3 payment rows in production. So "the latest payment" genuinely
+    // needs every payment for a booking, not just whichever one falls in
+    // [from, to] — an earlier payment landing inside the window doesn't mean
+    // that's the true settledAt if a later one (possibly outside the window)
+    // exists. Two passes instead of one query:
+    //   1. Candidates — paid+due-holder bookings with >= 1 payment in [from, to].
+    //      This is what actually bounds the query by date instead of reading
+    //      all-time history.
+    //   2. For just those candidates, fetch every payment (unfiltered by date)
+    //      to compute the true settledAt and re-check it's actually in range —
+    //      a booking whose true latest payment lands outside [from, to] is
+    //      correctly excluded even though pass 1 found an earlier match.
+    //
+    // Both the query bound AND the re-check below must agree on what "in
+    // range" means. Computed once, as actual instants (Date objects), and
+    // reused for both — a prior version recomputed the re-check via
+    // `settledAt.slice(0, 10)` (a UTC calendar-date string) against the same
+    // Nepal-midnight `from`/`to`, which disagree for any payment taken between
+    // Nepal midnight and 05:45 UTC: pass 1 (Nepal-correct) would include it,
+    // the UTC-naive re-check would drop it. A due settled at 2am Nepal on the
+    // first day of the range vanished from the report for that whole 5h45m
+    // window, every day.
+    const fromInstant = from ? new Date(`${from}T00:00:00+05:45`) : null;
+    const toInstant = (() => {
+      if (!to) return null;
+      const nextDay = new Date(`${to}T00:00:00+05:45`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      return nextDay; // exclusive upper bound, same convention as getTodayInsights' nextDayBoundary
+    })();
 
-    const all = bookings || [];
-    if (all.length === 0) return { data: [], error: null };
+    const candidateRows = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('payments')
+        .select('booking_id, booking:bookings!inner(id)', opts)
+        .eq('booking.payment_status', 'paid')
+        .not('booking.due_holder_name', 'is', null);
+      if (!isOverallBranch(branchId)) {
+        query = query.eq('booking.branch_id', resolveBranchId(branchId));
+      }
+      if (fromInstant) query = query.gte('created_at', fromInstant.toISOString());
+      if (toInstant) query = query.lt('created_at', toInstant.toISOString());
+      return query.order('id');
+    });
 
-    const bookingIds = all.map((b) => b.id);
-    const { data: payments, error: payError } = await supabase
-      .from('payments')
-      .select('booking_id, amount, payment_mode, created_at')
-      .in('booking_id', bookingIds)
-      .order('created_at', { ascending: true });
-    if (payError) throw payError;
+    const candidateIds = [...new Set(candidateRows.map((r) => r.booking_id))];
+    if (candidateIds.length === 0) return { data: [], error: null };
+
+    // candidateIds is unbounded in principle — api.js:~1235 documents a bare
+    // .in() list rejected by PostgREST above ~500-700 ids. Only 12 settled-due
+    // bookings exist in production today, so this can't bite yet; chunk it
+    // (see fetchAllPages' sibling pattern elsewhere in this file) if that
+    // table ever grows past a few hundred.
+    const [allPayments, bookingRows] = await Promise.all([
+      fetchAllPages((opts) =>
+        supabase
+          .from('payments')
+          .select('booking_id, amount, payment_mode, created_at', opts)
+          .in('booking_id', candidateIds)
+          .order('id')
+      ),
+      fetchAllPages((opts) =>
+        supabase
+          .from('bookings')
+          .select('id, booking_number, customer_name, customer_phone, date, final_amount, due_holder_name, service_name_snapshot', opts)
+          .in('id', candidateIds)
+          .order('id')
+      ),
+    ]);
 
     const paymentsByBooking = {};
-    for (const p of (payments || [])) {
+    for (const p of allPayments) {
       (paymentsByBooking[p.booking_id] ||= []).push(p);
     }
 
-    let rows = all.map((b) => {
-      const tenders = paymentsByBooking[b.id] || [];
+    let rows = bookingRows.map((b) => {
+      const tenders = (paymentsByBooking[b.id] || [])
+        .slice()
+        .sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
       const settledAt = tenders.length > 0 ? tenders[tenders.length - 1].created_at : null;
       const paymentModes = [...new Set(tenders.map((t) => t.payment_mode))];
       return {
@@ -1324,8 +2627,12 @@ export async function getSettledDueHistory({ branchId, from, to } = {}) {
       };
     }).filter((r) => r.settledAt);
 
-    if (from) rows = rows.filter((r) => r.settledAt.slice(0, 10) >= from);
-    if (to) rows = rows.filter((r) => r.settledAt.slice(0, 10) <= to);
+    // Re-check against the TRUE settledAt — pass 1 only guarantees *a* payment
+    // in range, not necessarily the latest one. Same fromInstant/toInstant as
+    // the query bound above — comparing real instants, not a UTC date-string
+    // slice, so this can't disagree with pass 1 the way it did before.
+    if (fromInstant) rows = rows.filter((r) => new Date(r.settledAt) >= fromInstant);
+    if (toInstant) rows = rows.filter((r) => new Date(r.settledAt) < toInstant);
 
     rows.sort((a, b) => new Date(b.settledAt) - new Date(a.settledAt));
     return { data: rows, error: null };
@@ -1337,19 +2644,7 @@ export async function getSettledDueHistory({ branchId, from, to } = {}) {
 
 export const REFERRAL_COMMISSION_TYPES = ['percentage', 'amount'];
 
-// Earned commission for a booking from its per-booking commission config.
-// percentage -> final_amount * value / 100 ; amount -> flat value.
-function computeReferralCommission(finalAmount, type, value) {
-  const v = Number(value);
-  if (!type || !(v >= 0)) return 0;
-  if (type === 'percentage') {
-    return Math.round(((Number(finalAmount) * v) / 100) * 100) / 100;
-  }
-  if (type === 'amount') {
-    return Math.round(v * 100) / 100;
-  }
-  return 0;
-}
+// computeReferralCommission lives in ./payrollCalc (shared with the therapist profile); imported at the top of this file.
 
 // Set / change a booking's per-booking referral commission. Pass a null type to
 // clear it. Allowed while the booking's day is not locked.
@@ -1825,21 +3120,15 @@ export async function fetchCustomerReferralForBooking(bookingId) {
 // from/to are ISO dates (inclusive); omit for all-time.
 export async function getServiceRevenueByBranch({ branchId, from, to } = {}) {
   try {
-    const PAGE_SIZE = 1000; // PostgREST caps unpaginated responses at 1000 rows
-    const bookings = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
+    const bookings = await fetchAllPages((opts) => {
       let query = supabase
         .from('bookings')
-        .select('service_name_snapshot, final_amount, branch_id, branches(name)')
+        .select('service_name_snapshot, final_amount, branch_id, branches(name)', opts)
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      query = withBranch(query, branchId);
-      const { data: page, error } = await query.range(offset, offset + PAGE_SIZE - 1);
-      if (error) throw error;
-      bookings.push(...(page || []));
-      if (!page || page.length < PAGE_SIZE) break;
-    }
+      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+    });
 
     const branchMap = new Map();     // branch_id -> branch name
     const serviceMap = new Map();    // service name -> { [branchId]: { revenue, count } }
@@ -1895,21 +3184,15 @@ export async function getServiceRevenueByBranch({ branchId, from, to } = {}) {
 
 export async function getCategoryRevenueByBranch({ branchId, from, to } = {}) {
   try {
-    const PAGE_SIZE = 1000; // PostgREST caps unpaginated responses at 1000 rows
-    const bookings = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
+    const bookings = await fetchAllPages((opts) => {
       let query = supabase
         .from('bookings')
-        .select('final_amount, branch_id, service_category_snapshot, branches(name)')
+        .select('final_amount, branch_id, service_category_snapshot, branches(name)', opts)
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      query = withBranch(query, branchId);
-      const { data: page, error } = await query.range(offset, offset + PAGE_SIZE - 1);
-      if (error) throw error;
-      bookings.push(...(page || []));
-      if (!page || page.length < PAGE_SIZE) break;
-    }
+      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+    });
 
     const branchMap = new Map();     // branch_id -> branch name
     const categoryMap = new Map();   // category name -> { [branchId]: { revenue, count } }
@@ -2014,7 +3297,7 @@ export async function updateBookingStatus({ bookingId, newStatus, reason }) {
     // 1. Fetch booking
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, status, is_locked')
+      .select('id, status, is_locked, date')
       .eq('id', bookingId)
       .single();
 
@@ -2024,6 +3307,10 @@ export async function updateBookingStatus({ bookingId, newStatus, reason }) {
       }
       throw fetchError;
     }
+
+    // 1b. ZNLY-275: no Start / Complete / No-show for a later day (the DB trigger enforces it too; this gives the same sentence without a round trip)
+    const futureMsg = futureBookingMessage(booking.date, { 'In-Progress': 'start', Completed: 'complete', 'No Show': 'noshow' }[newStatus] || null);
+    if (futureMsg && ['In-Progress', 'Completed', 'No Show'].includes(newStatus)) return { data: null, error: { code: 'FUTURE_BOOKING', message: futureMsg } };
 
     // 2. Lifecycle checks
     const mutationError = validateBookingMutation(booking);
@@ -2045,14 +3332,23 @@ export async function updateBookingStatus({ bookingId, newStatus, reason }) {
     if (newStatus === 'Cancelled' || newStatus === 'No Show') {
       updatePayload.cancellation_reason = reason;
     }
-    const { data: updated, error: updateError } = await supabase
-      .from('bookings')
-      .update(updatePayload)
-      .eq('id', bookingId)
-      .select('id, status')
-      .single();
-
-    if (updateError) throw updateError;
+    // ZNLY-235: a restricted login cannot read the base row back (UPDATE ... RETURNING needs it), so it writes through a definer RPC
+    // that checks the booking is theirs.
+    let updated;
+    if (isReadingViaSafeViews()) {
+      const { data: r, error: rpcError } = await supabase.rpc('restricted_set_booking_status', { p_booking_id: bookingId, p_status: newStatus, p_reason: reason ?? null });
+      if (rpcError) throw rpcError;
+      updated = { id: r.id, status: r.status };
+    } else {
+      const { data: u, error: updateError } = await supabase
+        .from('bookings')
+        .update(updatePayload)
+        .eq('id', bookingId)
+        .select('id, status')
+        .single();
+      if (updateError) throw updateError;
+      updated = u;
+    }
 
     // 6. If this booking just completed and carries a pending customer referral,
     // credit the referring customer's reward. Non-blocking — a crediting failure
@@ -2085,19 +3381,50 @@ export async function updateBookingStatus({ bookingId, newStatus, reason }) {
     return { data: { success: true, bookingId, status: updated.status }, error: null };
   } catch (error) {
     console.error('[API] updateBookingStatus error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
-export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone }) {
+// Tiered pricing: what base_amount should a booking carry, given who is now
+// assigned? Returns null when the service isn't tiered, so callers can leave
+// the amount alone.
+//
+// Shared by assignTherapist and rescheduleBooking because BOTH change who is
+// assigned. rescheduleBooking takes a newTherapistId and rewrites the
+// booking_therapists junction, so a tiered booking moved onto a cheaper or
+// dearer therapist would otherwise keep the old price — the charge is
+// supposed to follow whoever actually delivers (migration-319).
+async function tieredBaseAmountFor(serviceId, therapistId) {
+  if (!serviceId) return null;
+  const { data: svc, error: svcErr } = await supabase
+    .from('services')
+    .select('price_type, price_npr')
+    .eq('id', serviceId)
+    .single();
+  if (svcErr) throw svcErr;
+  if (svc.price_type !== 'tiered') return null;
+
+  // Unassigned rate is the floor: no therapist, or a therapist whose tier has
+  // no price for this service, both charge it. Never zero.
+  let amount = Number(svc.price_npr);
+  if (therapistId) {
+    const { data: tierPrice, error: tierErr } = await fetchServicePriceForTherapist(serviceId, therapistId);
+    if (tierErr) throw tierErr;
+    if (tierPrice != null) amount = tierPrice;
+  }
+  return amount;
+}
+
+export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason }) {
   try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
     // Support legacy single therapistId param
     const ids = Array.isArray(therapistIds) ? therapistIds.filter(Boolean) : (therapistIds ? [therapistIds] : []);
 
     // 1. Fetch booking (include room_id + date for attendance check)
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, status, is_locked, branch_id, room_id, date, start_time')
+      .select('id, status, is_locked, branch_id, room_id, date, start_time, service_id')
       .eq('id', bookingId)
       .single();
 
@@ -2128,7 +3455,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
 
       const inactive = (therapistsData || []).find(t => !t.is_active);
       if (inactive) {
-        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Cannot assign inactive therapist: ${inactive.name}` } };
+        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Cannot assign inactive ${staffWord()}: ${inactive.name}` } };
       }
 
       // A therapist's live branch_id only reflects the CURRENT moment (flipped by the
@@ -2148,11 +3475,12 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
         (transfersByTherapist[t.therapist_id] ||= []).push(t);
       });
 
-      const wrongBranch = (therapistsData || []).find(t =>
+      const guardOwnsAvailability = await staffAvailabilityEnforced(booking.branch_id);
+      const wrongBranch = guardOwnsAvailability ? null : (therapistsData || []).find(t =>
         computeTherapistBranchAt(transfersByTherapist[t.id] || [], t.branch_id, atDate) !== booking.branch_id
       );
       if (wrongBranch) {
-        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this branch at this time (transferred elsewhere for this date).` } };
+        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date).` } };
       }
 
       if (booking.date) {
@@ -2162,12 +3490,12 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
           .in('therapist_id', ids)
           .eq('date', booking.date);
 
-        const absent = (attendanceRecords || []).find(a =>
+        const absent = guardOwnsAvailability ? null : (attendanceRecords || []).find(a =>
           a.status === 'Absent' || LEAVE_LIKE_ATTENDANCE_STATUSES.includes(a.status)
         );
         if (absent) {
           const absentTherapist = (therapistsData || []).find(t => t.id === absent.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `Cannot assign ${absentTherapist?.name || 'therapist'}: marked as ${absent.status} for this date.` } };
+          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `Cannot assign ${absentTherapist?.name || staffWord()}: marked as ${absent.status} for this date.` } };
         }
 
         const checkedOut = (attendanceRecords || []).find(a =>
@@ -2175,7 +3503,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
         );
         if (checkedOut) {
           const checkedOutTherapist = (therapistsData || []).find(t => t.id === checkedOut.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `Cannot assign ${checkedOutTherapist?.name || 'therapist'}: already checked out for this date.` } };
+          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `Cannot assign ${checkedOutTherapist?.name || staffWord()}: already checked out for this date.` } };
         }
       }
 
@@ -2190,6 +3518,20 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
     };
     if (companionName !== undefined) updatePayload.companion_name = companionName?.trim() || null;
     if (companionPhone !== undefined) updatePayload.companion_phone = companionPhone ? toE164(companionPhone) : null;
+    if (availabilityOverride) updatePayload.availability_override_reason = availabilityOverride;
+
+    // Tiered pricing: the charge follows whoever actually delivers, not who
+    // was originally quoted (migration-319's standing decision) — reassigning
+    // the primary therapist here recomputes the price right now, through the
+    // same DB function the booking and payment screens use, so none of the
+    // three can disagree about what this person costs. final_amount recomputes
+    // itself from base_amount via the existing compute_final_amount trigger.
+    if (booking.service_id) {
+      const newBaseAmount = await tieredBaseAmountFor(booking.service_id, primaryId);
+      if (newBaseAmount !== null) {
+        updatePayload.base_amount = newBaseAmount;
+      }
+    }
 
     // 6. Room assignment (if roomId provided)
     if (roomId !== undefined) {
@@ -2225,8 +3567,10 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       .single();
 
     if (updateError) {
+      const availabilityErr = availabilityFailure(updateError);
+      if (availabilityErr) return availabilityErr;
       if (updateError.code === '23P01') {
-        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: 'Therapist is already booked during this time slot.' } };
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
       }
       throw updateError;
     }
@@ -2280,8 +3624,17 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
           overridesMap: therapistRoomOverrides,
           existingRoomId: existingTimeMap[tid]?.room_id,
         }),
+        ...(availabilityOverride && tid !== primaryId ? { availability_override_reason: availabilityOverride } : {}),
       }));
       const { error: junctionError } = await supabase.from('booking_therapists').insert(rows);
+      const junctionAvailability = junctionError && availabilityFailure(junctionError);
+      if (junctionAvailability) {
+        // A companion is off shift / on break: the rows were just deleted, so put the previous ones back before
+        // reporting, instead of leaving the booking with no therapist rows.
+        const restore = (existingBt || []).map((bt) => ({ booking_id: bookingId, ...bt }));
+        if (restore.length > 0) await supabase.from('booking_therapists').insert(restore);
+        return junctionAvailability;
+      }
       if (junctionError) {
         // Non-fatal: the primary therapist/room update on `bookings` above already
         // committed. But since migration-171 added a trigger that can reject this
@@ -2296,10 +3649,11 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       }
     }
 
+    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
     return { data: { success: true, bookingId, therapistIds: ids, roomId: updated.room_id }, error: null };
   } catch (error) {
     console.error('[API] assignTherapist error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -2319,8 +3673,7 @@ export async function fetchRelatedUnpaidBookings({ customerName, date, excludeBo
   try {
     let query = supabase
       .from('bookings')
-      .select('id, booking_number, customer_id, customer_name, date, start_time, end_time, base_amount, discount_amount, final_amount, payment_status, status, service:services(name, duration_minutes), room:rooms(name), therapist:therapists(name)')
-      .eq('payment_status', 'unpaid')
+      .select('id, booking_number, customer_id, customer_name, date, start_time, end_time, base_amount, discount_amount, final_amount, payment_status, status, service:services(name, duration_minutes), room:rooms(name), therapist:therapists(name), payments(amount), payment_refunds(amount)')
       .not('status', 'in', '("Cancelled","No Show")')
       .neq('id', excludeBookingId);
 
@@ -2335,7 +3688,9 @@ export async function fetchRelatedUnpaidBookings({ customerName, date, excludeBo
     const { data, error } = await query.order('start_time');
 
     if (error) throw error;
-    return { data: data || [], error: null };
+    // "Unpaid" = nothing held on it (payments − refunds = 0), decided from the payments like every other money figure — the same rule the
+    // calendar's Prev. due uses to drop these siblings, so the two can never disagree.
+    return { data: (data || []).filter((b) => paidPaisa(b) === 0), error: null };
   } catch (error) {
     console.error('[API] fetchRelatedUnpaidBookings error:', error.message);
     return { data: [], error };
@@ -2379,19 +3734,103 @@ export async function fetchGroupBookings({ bookingGroupId, customerName, date, e
   }
 }
 
-export async function updateTherapistTime({ bookingId, therapistId, startTime, endTime }) {
+// ZNLY-402 piece 4 / ZNLY-435: EVERY row of one booking (bookings.visit_id), cancelled rows included, any payment state.
+// Read-only, for the "This booking" card in the booking panel. No visit_id = its own booking: the card is that one row (by bookingId).
+// customerId is the same safety check as above: a visit never spans two customers.
+export async function fetchBookingServices({ visitId, customerId, bookingId }) {
   try {
+    if (!visitId && !bookingId) return { data: [], error: null };
+    let query = supabase
+      .from('bookings')
+      .select('id, booking_number, customer_id, date, start_time, end_time, base_amount, discount_amount, final_amount, payment_status, status, service_id, room_id, therapist_id, service_name_snapshot, service:services(name, duration_minutes, is_couple), room:rooms(name), therapist:therapists(name), booking_therapists(therapist_id, therapist:therapists(name)), payments(amount), payment_refunds(amount)');
+    // ZNLY-435: a booking with no visit (an org with the setting OFF, or an older booking) is its own one-row card.
+    query = visitId ? query.eq('visit_id', visitId) : query.eq('id', bookingId);
+    if (customerId) query = query.eq('customer_id', customerId);
+    const { data, error } = await query.order('start_time');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchBookingServices error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// ZNLY-402 (org setting multi_service_bookings ON; OFF orgs use fetchRelatedUnpaidBookings above): "related" = the OTHER bookings of the SAME VISIT (bookings.visit_id, migration-427; one person, one Save), unpaid only: this is
+// "what to bundle into a payment". A booking with no visit_id is its own visit, so it has no related bookings: there is no fallback to
+// booking_group_id (a party of several people) or to customer_name + date (the old guess that merged two separate visits). customerId
+// (when known) stays as a safety check: a visit never spans two customers, so a stray row of another customer is never bundled into a
+// membership/wallet payment scoped to one customer (see the BK-20261011-0033/-0034 incident). Same unpaid / non-cancelled filters as before.
+export async function fetchVisitRelatedUnpaidBookings({ excludeBookingId, visitId, customerId }) {
+  try {
+    if (!visitId) return { data: [], error: null };
+    let query = supabase
+      .from('bookings')
+      .select('id, booking_number, customer_id, customer_name, date, start_time, end_time, base_amount, discount_amount, final_amount, payment_status, status, service:services(name, duration_minutes), room:rooms(name), therapist:therapists(name), payments(amount), payment_refunds(amount)')
+      .not('status', 'in', '("Cancelled","No Show")')
+      .neq('id', excludeBookingId)
+      .eq('visit_id', visitId);
+
+    if (customerId) {
+      query = query.eq('customer_id', customerId);
+    }
+
+    const { data, error } = await query.order('start_time');
+
+    if (error) throw error;
+    // "Unpaid" = nothing held on it (payments − refunds = 0), decided from the payments like every other money figure — the same rule the
+    // calendar's Prev. due uses to drop these siblings, so the two can never disagree.
+    return { data: (data || []).filter((b) => paidPaisa(b) === 0), error: null };
+  } catch (error) {
+    console.error('[API] fetchVisitRelatedUnpaidBookings error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// Every other booking of the same visit, regardless of payment_status — unlike fetchVisitRelatedUnpaidBookings above, this is purely for
+// DISPLAY (so a sibling that's already been paid never silently disappears from another sibling's modal — see the
+// BK-20260915-0025/-0026/-0027 incident, where paying 0025 made it drop out of every other sibling's "related" view). Never used to decide
+// what to bundle into a payment — only fetchVisitRelatedUnpaidBookings governs that. Same visit rule as above (ZNLY-402): no visit_id = no siblings.
+export async function fetchVisitSiblings({ visitId, excludeBookingId, customerId }) {
+  try {
+    if (!visitId) return { data: [], error: null };
+
+    let query = supabase
+      .from('bookings')
+      .select('id, booking_number, payment_status, status, final_amount, service:services(name)')
+      .not('status', 'in', '("Cancelled","No Show")')
+      .neq('id', excludeBookingId)
+      .eq('visit_id', visitId);
+    if (customerId) query = query.eq('customer_id', customerId);
+
+    const { data, error } = await query.order('booking_number');
+
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchVisitSiblings error:', error.message);
+    return { data: [], error };
+  }
+}
+
+export async function updateTherapistTime({ bookingId, therapistId, startTime, endTime, overrideReason }) {
+  try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
     const { error } = await supabase
       .from('booking_therapists')
-      .update({ start_time: startTime, end_time: endTime })
+      .update({ start_time: startTime, end_time: endTime, ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}) })
       .eq('booking_id', bookingId)
       .eq('therapist_id', therapistId);
 
-    if (error) throw error;
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      throw error;
+    }
+    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] updateTherapistTime error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -2402,8 +3841,9 @@ export async function updateTherapistTime({ bookingId, therapistId, startTime, e
 // row and is reserved for the explicit Cmd/Ctrl-selected independent-resize case).
 // Without this, resizing one therapist's card silently desyncs it from the rest
 // of the booking with no warning — see calendar/index.jsx handleBookingResize.
-export async function resizeSharedBookingTime({ bookingId, startTime, endTime }) {
+export async function resizeSharedBookingTime({ bookingId, startTime, endTime, overrideReason }) {
   try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
     // bookings is ground truth (same order/failure policy as rescheduleBooking):
     // update it first and fail loudly if it errors. booking_therapists is synced
     // second, best-effort — if that write fails, bookings is still correct and
@@ -2414,9 +3854,11 @@ export async function resizeSharedBookingTime({ bookingId, startTime, endTime })
     // the exact class of desync this function exists to prevent.
     const { error: bookingError } = await supabase
       .from('bookings')
-      .update({ start_time: startTime, end_time: endTime })
+      .update({ start_time: startTime, end_time: endTime, ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}) })
       .eq('id', bookingId);
     if (bookingError) {
+      const availabilityErr = availabilityFailure(bookingError);
+      if (availabilityErr) return availabilityErr;
       // compute_booking_datetimes trigger (migration-179): the resized time
       // + service duration would extend past midnight.
       if (bookingError.message?.includes('BOOKING_CROSSES_MIDNIGHT')) {
@@ -2427,26 +3869,95 @@ export async function resizeSharedBookingTime({ bookingId, startTime, endTime })
 
     const { error: therapistsError } = await supabase
       .from('booking_therapists')
-      .update({ start_time: startTime, end_time: endTime })
+      .update({ start_time: startTime, end_time: endTime, ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}) })
       .eq('booking_id', bookingId);
     if (therapistsError) {
+      // bookings.end_time is always start + service duration (compute_booking_datetimes), so a longer/shorter card is
+      // carried by these junction rows alone: the availability rule (off shift, break, leave...) is enforced HERE.
+      // Report it instead of swallowing it, so the resize is refused (or offers "Book anyway") like every other path.
+      const availabilityErr = availabilityFailure(therapistsError);
+      if (availabilityErr) return availabilityErr;
       console.error('[API] resizeSharedBookingTime booking_therapists sync error:', therapistsError.message);
     }
 
+    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] resizeSharedBookingTime error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-327: add a client to a walk-in booking that has none. Links bookings.customer_id and sets customer_name / customer_phone; is_walk_in
+// and walk_in_label stay, so the booking is still counted as a walk-in. Same lifecycle guards as any edit (validateBookingMutation:
+// a closed day, Cancelled and No Show refuse; a paid, in-progress or Completed booking still may get a client: it changes no money).
+// Pass { customerId } to pick an existing customer, or { customerName, customerPhone, customerEmail?, customerGender? } for a new one.
+export async function linkWalkInClient({ bookingId, customerId, customerName, customerPhone, customerEmail, customerGender }) {
+  try {
+    const { data: booking, error: fetchError } = await supabase
+      .from('bookings')
+      .select('id, status, is_locked, branch_id, is_walk_in, customer_id')
+      .eq('id', bookingId)
+      .single();
+    if (fetchError) {
+      if (fetchError.code === 'PGRST116') return { data: null, error: { code: 'BOOKING_NOT_FOUND', message: 'Booking not found.' } };
+      throw fetchError;
+    }
+    // Own guard, not validateBookingMutation: who the client is does not touch status or money, so Completed may still get one.
+    if (booking.is_locked) return { data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed. No further modifications allowed.' } };
+    if (booking.status === 'Cancelled' || booking.status === 'No Show') return { data: null, error: { code: 'BOOKING_IMMUTABLE', message: `${booking.status} bookings cannot be modified.` } };
+    if (!booking.is_walk_in) return { data: null, error: { code: 'NOT_WALK_IN', message: 'Only a walk-in booking can get a client added this way.' } };
+    if (booking.customer_id) return { data: null, error: { code: 'ALREADY_HAS_CLIENT', message: 'This booking already has a client.' } };
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    let linkId = customerId || null;
+    let name = null;
+    let phone = null;
+    if (linkId) {
+      const { data: c, error: cErr } = await supabase.from('customers').select('id, full_name, phone').eq('id', linkId).single();
+      if (cErr || !c) return { data: null, error: { code: 'CUSTOMER_NOT_FOUND', message: 'Could not find that customer.' } };
+      name = c.full_name; phone = c.phone;
+    } else {
+      if (!String(customerName || '').trim()) return { data: null, error: { code: 'INVALID_INPUT', message: 'Enter the client\'s name.' } };
+      if (!String(customerPhone || '').trim() && !(await customerPhoneOptional(booking.branch_id))) return { data: null, error: { code: 'INVALID_INPUT', message: 'Enter the client\'s phone number.' } };
+      const { data: branch, error: branchError } = await supabase.from('branches').select('org_id').eq('id', booking.branch_id).single();
+      if (branchError) throw branchError;
+      const { data: resolved, error: resolveError } = await findOrCreateCustomer({
+        orgId: branch.org_id, branchId: booking.branch_id, fullName: customerName, phone: customerPhone, email: customerEmail, gender: customerGender,
+      });
+      if (resolveError) return { data: null, error: resolveError };
+      linkId = resolved.customerId;
+      name = toTitleCase(customerName);
+      phone = toE164(customerPhone);
+    }
+
+    // The two filters make the link atomic: it only lands while the booking is still a client-less walk-in.
+    const { data: updated, error: updErr } = await supabase
+      .from('bookings')
+      .update({ customer_id: linkId, customer_name: name, customer_phone: phone })
+      .eq('id', bookingId)
+      .eq('is_walk_in', true)
+      .is('customer_id', null)
+      .select('id')
+      .maybeSingle();
+    if (updErr) throw updErr;
+    if (!updated) return { data: null, error: { code: 'ALREADY_HAS_CLIENT', message: 'This booking already has a client.' } };
+    return { data: { bookingId, customerId: linkId, customerName: name, customerPhone: phone }, error: null };
+  } catch (error) {
+    console.error('[API] linkWalkInClient error:', error.message);
     return { data: null, error };
   }
 }
 
-export async function updateBookingDetails({ bookingId, customerName, customerPhone, serviceId, date, startTime, specialRequests, referredBy }) {
+export async function updateBookingDetails({ bookingId, customerName, customerPhone, walkInLabel, serviceId, date, startTime, specialRequests, referredBy, overrideReason }) {
   try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
     customerName = toTitleCase(customerName);
     // 1. Fetch current booking
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, status, is_locked, payment_status, service_id, date, start_time, branch_id, base_amount, discount_amount, final_amount, customer_name, customer_phone, service:services(duration_minutes)')
+      .select('id, status, is_locked, payment_status, service_id, date, start_time, branch_id, base_amount, discount_amount, final_amount, customer_name, customer_phone, customer_id, is_walk_in, service:services(duration_minutes)')
       .eq('id', bookingId)
       .single();
 
@@ -2467,6 +3978,17 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
 
     // 4. Build update payload with only changed fields
     const updatePayload = {};
+
+    // ZNLY-330: a client-less walk-in has no name or phone of its own, only the optional label ("Walk-in · Ram"); a phone belongs to a client.
+    if (booking.is_walk_in && !booking.customer_id) {
+      customerName = undefined;
+      customerPhone = undefined;
+      if (walkInLabel !== undefined) {
+        const label = String(walkInLabel || '').trim() || null;
+        updatePayload.walk_in_label = label;
+        updatePayload.customer_name = walkInName(label);
+      }
+    }
 
     if (customerName !== undefined && customerName !== null) {
       updatePayload.customer_name = customerName;
@@ -2554,7 +4076,7 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
     let newServiceDurationMinutes = null;
     if (serviceId && serviceId !== booking.service_id) {
       const { data: newService, error: svcError } = await supabase
-        .from('services')
+        .from('services_with_offer_pricing')
         .select('id, name, duration_minutes, price_npr, effective_price_npr')
         .eq('id', serviceId)
         .single();
@@ -2607,6 +4129,7 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
     }
 
     // Note: Scheduling conflicts are enforced by DB constraints (error 23P01 handled below)
+    if (availabilityOverride && (dateChanged || timeChanged)) updatePayload.availability_override_reason = availabilityOverride;
 
     // 8. Only update if there are changes
     if (Object.keys(updatePayload).length === 0) {
@@ -2622,6 +4145,8 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
       .single();
 
     if (updateError) {
+      const availabilityErr = availabilityFailure(updateError);
+      if (availabilityErr) return availabilityErr;
       if (updateError.code === '23P01' || updateError.code === 'P0003') {
         return { data: null, error: { code: 'SCHEDULING_CONFLICT', message: 'The new date/time conflicts with an existing booking.' } };
       }
@@ -2653,10 +4178,11 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
       }
     }
 
+    if (updatePayload.availability_override_reason) await clearAvailabilityOverride(bookingId);
     return { data: { success: true, bookingId }, error: null };
   } catch (error) {
     console.error('[API] updateBookingDetails error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -2707,7 +4233,7 @@ export async function applyDiscount({ bookingId, discountType, discountValue, di
       discountAmount = Math.round(baseAmount * effectivePercent * 100) / 100;
     } else if (discountType === 'fixed') {
       discountAmount = Number(discountValue);
-      effectivePercent = discountAmount / baseAmount;
+      effectivePercent = baseAmount > 0 ? discountAmount / baseAmount : 0;
     } else {
       return { data: null, error: { code: 'INVALID_DISCOUNT_TYPE', message: 'Discount type must be "percentage" or "fixed".' } };
     }
@@ -2759,6 +4285,7 @@ export async function applyDiscount({ bookingId, discountType, discountValue, di
       discount_approved_by: isWithinLimit ? user.id : null,
       discount_requested_by: isWithinLimit ? null : user.id,
       discount_requested_to: isWithinLimit ? null : requestedTo,
+      member_discount: null, // V22: a manual discount replaces any member discount (migration-343)
     };
 
     // A discount applied while already-collected — reflect the new balance
@@ -2787,16 +4314,8 @@ export async function applyDiscount({ bookingId, discountType, discountValue, di
     // Insert a zero-amount payment row so the existing SUM-based trigger
     // (update_booking_payment_status) recomputes payment_status to 'paid'.
     if (updated.discount_status === 'approved' && Number(updated.final_amount) <= 0 && booking.payment_status !== 'paid') {
-      const { error: settleError } = await supabase
-        .from('payments')
-        .insert({
-          booking_id: bookingId,
-          amount: 0,
-          payment_mode: 'No Charge',
-          recorded_by: user.id,
-          notes: 'Auto-settled — 100% discount leaves no balance due',
-        });
-      if (settleError) throw settleError;
+      await writeBookingPayment(bookingId, [{ amount: 0, payment_mode: 'No Charge' }], crypto.randomUUID(),
+        'Auto-settled — 100% discount leaves no balance due');
     }
 
     capture(updated.discount_status === 'pending' ? 'staff_discount_requested' : 'staff_discount_applied', {
@@ -2817,14 +4336,29 @@ export async function applyDiscount({ bookingId, discountType, discountValue, di
     };
   } catch (error) {
     console.error('[API] applyDiscount error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
 /**
  * Fetch bookings with pending discount requests (manager view).
+ * Callers that ask at the same moment (the header feed, the sidebar and the dashboard all do on a branch switch) share one
+ * request. A 'pending-approvals-changed' event (fired after any approve/reject/request) forgets the shared request, so the
+ * refetch that follows it always reads fresh data.
  */
-export async function fetchPendingDiscounts(branchId) {
+const pendingDiscountsInFlight = new Map(); // branchId -> promise
+if (typeof window !== 'undefined') window.addEventListener('pending-approvals-changed', () => pendingDiscountsInFlight.clear());
+export function fetchPendingDiscounts(branchId) {
+  const key = String(branchId);
+  const shared = pendingDiscountsInFlight.get(key);
+  if (shared) return shared;
+  const promise = fetchPendingDiscountsUncached(branchId).finally(() => {
+    if (pendingDiscountsInFlight.get(key) === promise) pendingDiscountsInFlight.delete(key);
+  });
+  pendingDiscountsInFlight.set(key, promise);
+  return promise;
+}
+async function fetchPendingDiscountsUncached(branchId) {
   try {
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -2924,24 +4458,23 @@ export async function fetchDiscountApprovers() {
  */
 export async function fetchAllDiscounts(branchId) {
   try {
-    let query = supabase
-      .from('bookings')
-      .select(`
-        id, booking_number, customer_name, date, start_time,
-        base_amount, discount_amount, final_amount, discount_reason,
-        discount_status, status, service_id,
-        services:service_id(name),
-        requester:users!discount_requested_by(full_name),
-        approver:users!discount_approved_by(full_name),
-        requestedTo:users!discount_requested_to(full_name)
-      `)
-      .neq('discount_status', 'none')
-      .order('created_at', { ascending: false });
-    query = withBranch(query, branchId);
-
-    const { data, error } = await query;
-
-    if (error) throw error;
+    const data = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('bookings')
+        .select(`
+          id, booking_number, customer_name, date, start_time,
+          base_amount, discount_amount, final_amount, discount_reason,
+          discount_status, status, service_id,
+          services:service_id(name),
+          requester:users!discount_requested_by(full_name),
+          approver:users!discount_approved_by(full_name),
+          requestedTo:users!discount_requested_to(full_name)
+        `, opts)
+        .neq('discount_status', 'none')
+        .order('created_at', { ascending: false })
+        .order('id'); // tiebreaker — created_at is not unique
+      return withBranch(query, branchId);
+    });
 
     return {
       data: (data || []).map(b => ({
@@ -3033,7 +4566,7 @@ export async function approveDiscount(bookingId) {
     return { data: { success: true, bookingId, discountStatus: 'approved' }, error: null };
   } catch (error) {
     console.error('[API] approveDiscount error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -3102,7 +4635,7 @@ export async function rejectDiscount(bookingId) {
     return { data: { success: true, bookingId, discountStatus: 'none' }, error: null };
   } catch (error) {
     console.error('[API] rejectDiscount error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -3142,14 +4675,14 @@ async function notifyDiscountDecision(booking, decision) {
 /**
  * Fetch the current user's in-app notifications (most recent first).
  */
-export async function fetchNotifications(limit = 30) {
+export async function fetchNotifications(limit = 50) {
   try {
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
     const { data, error } = await supabase
       .from('notifications')
-      .select('id, type, title, body, booking_id, read, created_at')
+      .select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(acknowledged_at, acknowledger:users!acknowledged_by(full_name))')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -3163,14 +4696,56 @@ export async function fetchNotifications(limit = 30) {
 }
 
 /**
+ * How many of the current user's notifications are unread (the bell footer's "N of M").
+ */
+export async function fetchUnreadNotificationCount() {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { count, error } = await supabase
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .eq('read', false);
+    if (error) throw error;
+    return { data: count || 0, error: null };
+  } catch (error) {
+    console.error('[API] fetchUnreadNotificationCount error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * The current user's pop-up/sound prefs per category and their global switches (migration-365).
+ * Missing rows mean "use the defaults" (src/lib/notificationRules.js).
+ */
+export async function fetchNotificationPrefs() {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const [prefs, settings] = await Promise.all([
+      supabase.from('notification_prefs').select('category, popup, sound').eq('user_id', user.id),
+      supabase.from('notification_settings').select('sound_enabled, sound_choice, quiet_outside_hours, heard_branch_ids').eq('user_id', user.id).maybeSingle(),
+    ]);
+    if (prefs.error) throw prefs.error;
+    if (settings.error) throw settings.error;
+    const byCategory = {};
+    (prefs.data || []).forEach((r) => { byCategory[r.category] = { popup: r.popup, sound: r.sound }; });
+    return { data: { prefs: byCategory, settings: settings.data || null }, error: null };
+  } catch (error) {
+    console.error('[API] fetchNotificationPrefs error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
  * Mark a single notification as read.
  */
 export async function markNotificationRead(notificationId) {
   try {
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('id', notificationId);
+    const { error } = isReadingViaSafeViews()
+      ? await supabase.rpc('restricted_mark_notifications_read', { p_id: notificationId })  // ZNLY-235: base table is not readable for this login
+      : await supabase.from('notifications').update({ read: true }).eq('id', notificationId);
     if (error) throw error;
     return { data: { success: true }, error: null };
   } catch (error) {
@@ -3187,11 +4762,9 @@ export async function markAllNotificationsRead() {
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true })
-      .eq('user_id', user.id)
-      .eq('read', false);
+    const { error } = isReadingViaSafeViews()
+      ? await supabase.rpc('restricted_mark_notifications_read', { p_id: null })
+      : await supabase.from('notifications').update({ read: true }).eq('user_id', user.id).eq('read', false);
     if (error) throw error;
     return { data: { success: true }, error: null };
   } catch (error) {
@@ -3200,17 +4773,132 @@ export async function markAllNotificationsRead() {
   }
 }
 
+// ── Inbox (ZNLY-135 V35b). `filter` comes from buildInboxFilter (src/lib/notificationRules.js). ──────────────────────────
+const applyInboxFilter = (q, f) => {
+  let query = q.in('category', f.categories).gte('created_at', f.since);
+  if (f.unreadOnly) query = query.eq('read', false);
+  if (f.branchId) query = query.eq('branch_id', f.branchId);
+  if (f.search) query = query.or(`title.ilike.%${f.search}%,body.ilike.%${f.search}%`);
+  return query;
+};
+
+/** One page of the Inbox, newest first; pass the last row's created_at as filter.before for the next page. */
+export async function fetchInbox(filter) {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    let q = applyInboxFilter(
+      supabase.from('notifications').select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(status, date, start_time, booking_number, customer_name, acknowledged_at, acknowledged_by, acknowledger:users!acknowledged_by(full_name))').eq('user_id', user.id),
+      filter,
+    );
+    if (filter.before) q = q.lt('created_at', filter.before);
+    const { data, error } = await q.order('created_at', { ascending: false }).limit(filter.limit);
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchInbox error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Unread per category (rail counts) + how many unread discount requests wait for the approver. */
+export async function fetchInboxCounts() {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.from('notifications').select('category, type').eq('user_id', user.id).eq('read', false).limit(5000);
+    if (error) throw error;
+    const byCategory = {};
+    let approvalRequests = 0;
+    (data || []).forEach((r) => {
+      byCategory[r.category] = (byCategory[r.category] || 0) + 1;
+      if (r.type === 'discount_request') approvalRequests += 1;
+    });
+    return { data: { byCategory, approvalRequests }, error: null };
+  } catch (error) {
+    console.error('[API] fetchInboxCounts error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** When the newest notification arrived (the "all caught up" line). */
+export async function fetchLastNotificationAt() {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.from('notifications').select('created_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw error;
+    return { data: data?.created_at || null, error: null };
+  } catch (error) {
+    console.error('[API] fetchLastNotificationAt error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function markNotificationUnread(notificationId) {
+  try {
+    const { error } = await supabase.from('notifications').update({ read: false }).eq('id', notificationId);
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] markNotificationUnread error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** "Mark all read" for the current Inbox filter (every page of it, not only what is loaded). */
+export async function markInboxFilterRead(filter) {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { error } = await applyInboxFilter(supabase.from('notifications').update({ read: true }).eq('user_id', user.id), { ...filter, unreadOnly: true });
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] markInboxFilterRead error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function saveNotificationPref(category, { popup, sound }) {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { error } = await supabase.from('notification_prefs').upsert({ user_id: user.id, category, popup, sound }, { onConflict: 'user_id,category' });
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] saveNotificationPref error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Global switches: { sound_enabled?, sound_choice?, quiet_outside_hours?, heard_branch_ids? }. */
+export async function saveNotificationSettings(patch) {
+  try {
+    const { user, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { error } = await supabase.from('notification_settings').upsert({ user_id: user.id, ...patch }, { onConflict: 'user_id' });
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] saveNotificationSettings error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
 /**
  * Reschedule a booking to a new date/time.
  * Optionally reassign to a different therapist or room (cross-column drag).
  * Validates lifecycle, checks room/therapist availability, and updates the booking.
  */
-export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId }) {
+export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason }) {
   try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
     // 1. Fetch booking with service duration, room, therapist, and branch
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, status, is_locked, payment_status, room_id, therapist_id, branch_id, service:services(duration_minutes)')
+      .select('id, status, is_locked, payment_status, room_id, therapist_id, branch_id, service_id, service:services(duration_minutes)')
       .eq('id', bookingId)
       .single();
 
@@ -3253,6 +4941,7 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
       date: newDate,
       start_time: newStartTime,
       end_time: newEndTime,
+      ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
     };
 
     // 6a. Therapist reassignment
@@ -3269,7 +4958,7 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
           .single();
 
         if (therapist && !therapist.is_active) {
-          return { data: null, error: { code: 'THERAPIST_INACTIVE', message: 'Cannot assign an inactive therapist.' } };
+          return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Cannot assign an inactive ${staffWord()}.` } };
         }
         // A therapist's live branch_id only reflects the CURRENT moment (flipped by
         // the apply/revert cron) — it's the wrong thing to check against the NEW
@@ -3283,8 +4972,8 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
             .eq('therapist_id', newTherapistId);
           const atDate = toKathmanduDate(newDate, newStartTime);
           const effectiveBranch = computeTherapistBranchAt(transferRows || [], therapist.branch_id, atDate);
-          if (effectiveBranch !== booking.branch_id) {
-            return { data: null, error: { code: 'INVALID_THERAPIST', message: `${therapist.name} is not available in this branch at this time (transferred elsewhere for this date).` } };
+          if (effectiveBranch !== booking.branch_id && !(await staffAvailabilityEnforced(booking.branch_id))) {
+            return { data: null, error: { code: 'INVALID_THERAPIST', message: `${therapist.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date).` } };
           }
 
           const { data: attRow } = await supabase
@@ -3317,8 +5006,8 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
           .eq('therapist_id', booking.therapist_id);
         const atDate = toKathmanduDate(newDate, newStartTime);
         const effectiveBranch = computeTherapistBranchAt(transferRows || [], currentTherapist.branch_id, atDate);
-        if (effectiveBranch !== booking.branch_id) {
-          return { data: null, error: { code: 'INVALID_THERAPIST', message: `${currentTherapist.name} is not available in this branch at this time (transferred elsewhere for this date). Reassign or choose a different date.` } };
+        if (effectiveBranch !== booking.branch_id && !(await staffAvailabilityEnforced(booking.branch_id))) {
+          return { data: null, error: { code: 'INVALID_THERAPIST', message: `${currentTherapist.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date). Reassign or choose a different date.` } };
         }
 
         const { data: attRow } = await supabase
@@ -3385,6 +5074,22 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
       }
     }
 
+    // 7b. Tiered pricing: a reschedule can also change WHO is assigned, via
+    // newTherapistId. The charge follows whoever delivers (migration-319), so
+    // recompute here too — assignTherapist is not the only path that reassigns,
+    // and without this a tiered booking moved onto a cheaper or dearer
+    // therapist would keep the old price. Same shared helper, so the two paths
+    // cannot disagree. final_amount follows base_amount via the existing
+    // compute_final_amount trigger.
+    if (newTherapistId !== undefined && booking.service_id) {
+      const resolvedTherapistId =
+        newTherapistId === 'unassigned' || newTherapistId === null ? null : newTherapistId;
+      const newBaseAmount = await tieredBaseAmountFor(booking.service_id, resolvedTherapistId);
+      if (newBaseAmount !== null) {
+        updatePayload.base_amount = newBaseAmount;
+      }
+    }
+
     // 8. Update the booking
     const { data: updated, error: updateError } = await supabase
       .from('bookings')
@@ -3394,9 +5099,11 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
       .single();
 
     if (updateError) {
+      const availabilityErr = availabilityFailure(updateError);
+      if (availabilityErr) return availabilityErr;
       // GIST exclusion: therapist double-booking
       if (updateError.code === '23P01') {
-        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: 'Therapist is already booked during this time slot.' } };
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
       }
       // Room-capacity trigger: lost a race against a concurrent booking for the same room
       if (updateError.code === 'P0003') {
@@ -3438,6 +5145,7 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
       // the whole reschedule if this secondary sync write errors.
       console.error('[API] rescheduleBooking booking_therapists sync error:', junctionError.message);
     }
+    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
 
     return {
       data: {
@@ -3453,7 +5161,7 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     };
   } catch (error) {
     console.error('[API] rescheduleBooking error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -3463,12 +5171,22 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
 
 export async function getDailySummary(branchId, date) {
   try {
+    // Every figure this report returns is money — there's no partial redaction
+    // to do here the way getCalendarBookings keeps non-money fields. A
+    // price-restricted account gets a clean denial instead of an empty shell.
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
+    if (!vis.canViewPrices) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'This account cannot view pricing reports.' } };
+    }
+
     const overall = isOverallBranch(branchId);
 
     // 1. Fetch all bookings for the branch + date
     let bookingsQuery = supabase
       .from('bookings')
-      .select('id, status, payment_status, base_amount, discount_amount, final_amount')
+      .select('id, status, payment_status, base_amount, discount_amount, final_amount, cancellation_reason')
       .eq('date', date);
     bookingsQuery = withBranch(bookingsQuery, branchId);
     const { data: bookings, error: bookingsError } = await bookingsQuery;
@@ -3478,11 +5196,13 @@ export async function getDailySummary(branchId, date) {
     const all = bookings || [];
     const totalBookings = all.length;
     const completedBookings = all.filter(b => b.status === 'Completed').length;
-    const cancelledBookings = all.filter(b => b.status === 'Cancelled').length;
+    // Exclusive status rows that add up to the total: Completed + Cancelled + No Show + Not finished (a no-show is not also "cancelled").
+    const noShowBookings = all.filter(isNoShow).length;
+    const cancelledBookings = all.filter(b => b.status === 'Cancelled' && !isNoShow(b)).length;
+    const notFinishedBookings = totalBookings - completedBookings - cancelledBookings - noShowBookings;
 
     // 2. Gross/discount from fully-paid (settled) bookings
     const paid = all.filter(b => b.payment_status === 'paid');
-    const grossRevenue = paid.reduce((sum, b) => sum + Number(b.base_amount), 0);
     const totalDiscounts = paid.reduce((sum, b) => sum + Number(b.discount_amount), 0);
 
     // 3. Outstanding count (Confirmed/Completed not fully paid — unpaid or partial)
@@ -3497,12 +5217,16 @@ export async function getDailySummary(branchId, date) {
       .map(b => b.id);
     let netRevenue = 0;
     let paymentBreakdown = { cash: 0, card: 0, fonepay: 0 };
+    const byMode = {}; // real method name -> money in (the one rule, src/lib/dayMoney.js)
 
-    if (settledBookingIds.length > 0) {
+    // Every payment on today's bookings counts as money in, whatever the booking's status is NOW: a fully refunded booking drops back to
+    // 'unpaid', but its payment was still taken today and its refund is subtracted below (ZNLY-232 — skipping it subtracted the refund twice).
+    const dayBookingIds = all.map(b => b.id);
+    if (dayBookingIds.length > 0) {
       const { data: payments, error: paymentsError } = await supabase
         .from('payments')
         .select('amount, payment_mode')
-        .in('booking_id', settledBookingIds);
+        .in('booking_id', dayBookingIds);
 
       if (paymentsError) throw paymentsError;
 
@@ -3514,10 +5238,11 @@ export async function getDailySummary(branchId, date) {
         // today, so it's excluded here. Wallet modes (Membership/Referral/Voucher
         // balances, WALLET_MODES) have this identical "already-recognized-elsewhere"
         // property and are excluded the same way.
-        if (p.payment_mode === 'SessionPackage' || WALLET_MODES.has(p.payment_mode)) continue;
+        if (canonicalMode(p.payment_mode) === 'SessionPackage' || WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
         const amount = Number(p.amount);
         netRevenue += amount;
         paymentBreakdown[classifyPaymentMode(p.payment_mode)] += amount;
+        addTender(byMode, p.payment_mode, amount);
       }
     }
 
@@ -3545,21 +5270,45 @@ export async function getDailySummary(branchId, date) {
         // Membership-tendered voucher sales are a wallet deduction, not new
         // cash collected today — same "already-recognized-elsewhere" policy
         // as the booking-payments loop above (WALLET_MODES).
-        if (WALLET_MODES.has(p.payment_mode)) continue;
+        if (WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
         const amount = Number(p.amount);
         voucherSalesTotal += amount;
         netRevenue += amount;
         paymentBreakdown[classifyPaymentMode(p.payment_mode)] += amount;
+        addTender(byMode, p.payment_mode, amount);
       }
     }
 
     // 4c. Membership top-ups + package sales collected today — same
     // recognized-once-at-sale-time policy as vouchers above.
-    const { membershipSoldTotal, packageSoldTotal, modeBreakdown } = await getWalletProductSalesForDate(branchId, date);
+    const { membershipSoldTotal, packageSoldTotal, modeBreakdown, byMode: walletSaleModes } = await getWalletProductSalesForDate(branchId, date);
     netRevenue += membershipSoldTotal + packageSoldTotal;
     paymentBreakdown.cash += modeBreakdown.cash;
     paymentBreakdown.card += modeBreakdown.card;
     paymentBreakdown.fonepay += modeBreakdown.fonepay;
+    for (const [m, v] of Object.entries(walletSaleModes)) addTender(byMode, m, v);
+
+    // 4c-2. Products sold today (V26) — money in the drawer exactly like voucher sales, so it folds into the same buckets; also
+    // reported as its own `productSales` line so the treatment figures stay comparable (treatment = net minus this).
+    const productSales = await getProductSalesForDate(branchId, date);
+    netRevenue += productSales.total;
+    paymentBreakdown.cash += productSales.breakdown.cash;
+    paymentBreakdown.card += productSales.breakdown.card;
+    paymentBreakdown.fonepay += productSales.breakdown.fonepay;
+    for (const [m, v] of Object.entries(productSales.byMode)) addTender(byMode, m, v);
+
+    // 4c-3. Refunds handed back today come OFF the takings and the cash in the drawer (ZNLY-232) — same rule as the dashboard Close card.
+    // The money figures come from ONE source (the cash day: what was taken today whatever the booking's date, minus refunds made today).
+    const dayMoney = await getDayMoneyForDate(branchId, date);
+    const refunds = dayMoney.refunds;
+    for (const k of Object.keys(byMode)) delete byMode[k];
+    Object.assign(byMode, dayMoney.byMode);
+    paymentBreakdown = { cash: 0, card: 0, fonepay: 0 };
+    const cardNames = await getOrgCardNames();
+    for (const [m, v] of Object.entries(byMode)) paymentBreakdown[bucketForMode(m, cardNames)] += Number(v);
+    // Only refunds paid out in cash leave the cash bucket; the rest went back to card / online (ZNLY-258). The buckets still add up to taken.
+    applyRefundsToBuckets(paymentBreakdown, refunds, dayMoney.cashRefunds);
+    netRevenue = dayMoney.taken;
 
     // 4d. Tips collected today — NOT revenue (migration-240). Reported separately,
     // deliberately NEVER folded into netRevenue/paymentBreakdown, same "visible but
@@ -3587,6 +5336,11 @@ export async function getDailySummary(branchId, date) {
       existingReport = data;
     }
 
+    // Gross = services (bookings taken payment on, at list price) + everything else sold today (products, vouchers, memberships, packages)
+    // before discounts, so Gross >= Net always (Net = money in - refunds). ZNLY-232.
+    // 'grossRevenue' (the daily_reports.gross_revenue column) is MONEY IN: net + refunds, so Money in - Refunds = Taken always adds up.
+    const grossRevenue = netRevenue + refunds;
+
     return {
       data: {
         totalBookings,
@@ -3595,8 +5349,17 @@ export async function getDailySummary(branchId, date) {
         grossRevenue,
         totalDiscounts,
         netRevenue,
+        refunds,
+        cashRefunds: dayMoney.cashRefunds,
+        byMode,
+        noShowBookings,
+        notFinishedBookings,
+        sources: dayMoney.sources,
+        afterClose: dayMoney.afterClose,
+        atClose: dayMoney.atClose,
         paymentBreakdown,
         voucherSalesTotal,
+        productSales,
         tipsTotal,
         unpaidCount,
         isClosed: !!existingReport,
@@ -3626,17 +5389,135 @@ export async function getTodayInsights(branchId, from, to) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
     }
 
-    const rangeStart = from || new Date().toISOString().split('T')[0];
+    const rangeStart = from || nepalToday();
     const rangeEnd = to || rangeStart;
 
-    // 1. Bookings for the branch in range, settled or partially settled
-    let bookingsQuery = supabase
-      .from('bookings')
-      .select('id, payment_status')
-      .gte('date', rangeStart)
-      .lte('date', rangeEnd);
-    bookingsQuery = withBranch(bookingsQuery, branchId);
-    const { data: bookings, error: bookingsError } = await bookingsQuery;
+    // rangeEnd is a Nepal calendar date; the exclusive upper bound used by the
+    // timestamp-based queries below is the next day's Nepal midnight (+05:45).
+    const nextDayBoundary = new Date(`${rangeEnd}T00:00:00+05:45`);
+    nextDayBoundary.setUTCDate(nextDayBoundary.getUTCDate() + 1);
+
+    // This panel is ten independent branch+range aggregates plus two follow-up
+    // lookups that need ids from the first round. It used to issue all twelve
+    // one after another, so the dashboard paid twelve serial round trips before
+    // it could render. They go out as two batches instead — everything that
+    // only needs (branchId, rangeStart, rangeEnd), then the two that depend on
+    // ids from the first batch. Each numbered section below still processes its
+    // own result in the original order, and the error checks keep their
+    // original precedence, so a caller sees the same first error as before.
+    // Every leg below is now paginated — an Annually/Custom preset can push
+    // any of them past the PostgREST 1000-row cap (confirmed 9,204 bookings/yr
+    // at Nuad Thai Spa). pagedResult keeps each leg's { data, error } shape so
+    // the ordered error-checking below (and Promise.all's position) is unaffected.
+    const bookingsResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('bookings').select('id, payment_status', opts).gte('date', rangeStart).lte('date', rangeEnd),
+        branchId
+      ).order('id')
+    );
+
+    const vouchersInRangeResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('vouchers').select('id', opts).gte('issued_date', rangeStart).lte('issued_date', rangeEnd),
+        branchId, 'branch_id'
+      ).order('id')
+    );
+
+    const claimsResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('voucher_claims').select('amount_claimed', opts).eq('is_legacy', false).gte('redeemed_date', rangeStart).lte('redeemed_date', rangeEnd),
+        branchId, 'branch_claimed_id'
+      ).order('id')
+    );
+
+    const issuedResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('vouchers').select('total_amount_issued, issue_kind', opts).gte('issued_date', rangeStart).lte('issued_date', rangeEnd),
+        branchId, 'branch_id'
+      ).order('id')
+    );
+
+    const depositsResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('membership_transactions')
+          .select('amount, created_at, payment_mode', opts)
+          .eq('kind', 'deposit')
+          .gte('created_at', `${rangeStart}T00:00:00+05:45`)
+          .lt('created_at', nextDayBoundary.toISOString()),
+        branchId
+      ).order('id')
+    );
+
+    const deductionsResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('membership_transactions')
+          .select('amount, created_at', opts)
+          .eq('kind', 'deduction')
+          .gte('created_at', `${rangeStart}T00:00:00+05:45`)
+          .lt('created_at', nextDayBoundary.toISOString()),
+        branchId
+      ).order('id')
+    );
+
+    const packagesIssuedResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('packages').select('paid_amount, payment_method', opts).gte('issued_date', rangeStart).lte('issued_date', rangeEnd),
+        branchId
+      ).order('id')
+    );
+
+    // Per-method money for those packages (migration-444): one row per payment, so a split package lands in
+    // each of its methods. The count/value above stay on `packages` (one row per package).
+    const packageTendersResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('package_tenders').select('amount, payment_mode', opts).gte('issued_date', rangeStart).lte('issued_date', rangeEnd),
+        branchId
+      ).order('payment_id')
+    );
+
+    const packageRedemptionsResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('package_redemptions').select('id', opts).gte('redeemed_date', rangeStart).lte('redeemed_date', rangeEnd),
+        branchId
+      ).order('id')
+    );
+
+    const productSalesResult = pagedResult((opts) =>
+      withBranch(
+        supabase.from('product_sales')
+          .select('total_amount, refunded_at, product_sale_payments(payment_mode, amount)', opts)
+          .gte('created_at', `${rangeStart}T00:00:00+05:45`)
+          .lt('created_at', nextDayBoundary.toISOString()),
+        branchId
+      ).order('id')
+    );
+
+    const [
+      { data: bookings, error: bookingsError },
+      { data: vouchersInRange, error: vouchersInRangeError },
+      { data: claims, error: claimsError },
+      { data: issued, error: issuedError },
+      { data: deposits, error: depositsError },
+      { data: deductions, error: deductionsError },
+      { data: packagesIssued, error: packagesIssuedError },
+      { data: packageTenders, error: packageTendersError },
+      { data: packagesRedeemed, error: packagesRedeemedError },
+      { data: productSalesRows, error: productSalesError },
+      { data: utilization, error: utilizationError },
+    ] = await Promise.all([
+      bookingsResult,
+      vouchersInRangeResult,
+      claimsResult,
+      issuedResult,
+      depositsResult,
+      deductionsResult,
+      packagesIssuedResult,
+      packageTendersResult,
+      packageRedemptionsResult,
+      productSalesResult,
+      getUtilizationIntelligence({ branchId, from: rangeStart, to: rangeEnd }),
+    ]);
+
     if (bookingsError) throw bookingsError;
 
     const settledBookingIds = (bookings || [])
@@ -3651,11 +5532,30 @@ export async function getTodayInsights(branchId, from, to) {
     let membershipRedeemed = { count: 0, value: 0 };
     const modeTotals = {}; // { 'Cash': 17600, 'Nabil Card': 16200, 'MobileBanking': 31860, ... }
 
+    if (vouchersInRangeError) throw vouchersInRangeError;
+    const voucherIdsInRange = (vouchersInRange || []).map(v => v.id);
+
+    // Second and final batch: the two lookups that need ids from the first.
+    // Each is skipped exactly as before when its id list is empty.
+    const [
+      { data: payments, error: paymentsError },
+      { data: voucherPayments, error: voucherPaymentsError },
+    ] = await Promise.all([
+      settledBookingIds.length > 0
+        ? supabase
+            .from('payments')
+            .select('amount, payment_mode')
+            .in('booking_id', settledBookingIds)
+        : Promise.resolve({ data: null }),
+      voucherIdsInRange.length > 0
+        ? supabase
+            .from('voucher_payments')
+            .select('amount, payment_mode')
+            .in('voucher_id', voucherIdsInRange)
+        : Promise.resolve({ data: null }),
+    ]);
+
     if (settledBookingIds.length > 0) {
-      const { data: payments, error: paymentsError } = await supabase
-        .from('payments')
-        .select('amount, payment_mode')
-        .in('booking_id', settledBookingIds);
       if (paymentsError) throw paymentsError;
 
       for (const p of (payments || [])) {
@@ -3665,10 +5565,10 @@ export async function getTodayInsights(branchId, from, to) {
         // purchased or earned (same policy as getDailySummary/getDailyOperationalReport).
         // Skip entirely, don't fold into totalSales or any bucket — the "Redeemed" figures
         // shown elsewhere on the dashboard (membershipRedeemed etc.) are where this belongs.
-        if (p.payment_mode === 'SessionPackage' || WALLET_MODES.has(p.payment_mode)) continue;
+        if (canonicalMode(p.payment_mode) === 'SessionPackage' || WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
         const amount = Number(p.amount);
         totalSales += amount;
-        modeTotals[p.payment_mode] = (modeTotals[p.payment_mode] || 0) + amount;
+        modeTotals[canonicalMode(p.payment_mode)] = (modeTotals[canonicalMode(p.payment_mode)] || 0) + amount;
       }
     }
 
@@ -3679,39 +5579,19 @@ export async function getTodayInsights(branchId, from, to) {
     // Total Sales and the Cash/Card/Digital bars on this Dashboard panel, even
     // though getDailySummary/getDailyOperationalReport already fold the exact
     // same voucher_payments rows into their own totals. Mirrors that fold-in.
-    let vouchersInRangeQuery = supabase
-      .from('vouchers')
-      .select('id')
-      .gte('issued_date', rangeStart)
-      .lte('issued_date', rangeEnd);
-    vouchersInRangeQuery = withBranch(vouchersInRangeQuery, branchId, 'branch_id');
-    const { data: vouchersInRange, error: vouchersInRangeError } = await vouchersInRangeQuery;
-    if (vouchersInRangeError) throw vouchersInRangeError;
-
-    const voucherIdsInRange = (vouchersInRange || []).map(v => v.id);
     if (voucherIdsInRange.length > 0) {
-      const { data: voucherPayments, error: voucherPaymentsError } = await supabase
-        .from('voucher_payments')
-        .select('amount, payment_mode')
-        .in('voucher_id', voucherIdsInRange);
       if (voucherPaymentsError) throw voucherPaymentsError;
 
       for (const p of (voucherPayments || [])) {
-        if (WALLET_MODES.has(p.payment_mode)) continue;
+        if (WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
         const amount = Number(p.amount);
         totalSales += amount;
-        modeTotals[p.payment_mode] = (modeTotals[p.payment_mode] || 0) + amount;
+        modeTotals[canonicalMode(p.payment_mode)] = (modeTotals[canonicalMode(p.payment_mode)] || 0) + amount;
       }
     }
 
-    // 3. Gift vouchers claimed in range (redemption ledger)
-    let claimsQuery = supabase
-      .from('voucher_claims')
-      .select('amount_claimed')
-      .gte('redeemed_date', rangeStart)
-      .lte('redeemed_date', rangeEnd);
-    claimsQuery = withBranch(claimsQuery, branchId, 'branch_claimed_id');
-    const { data: claims, error: claimsError } = await claimsQuery;
+    // 3. Gift vouchers claimed in range (redemption ledger). is_legacy claims (migration-344's review closing an old voucher
+    // "used before the app tracked it") aren't a redemption in this range, so they're left out (see claimsResult above).
     if (claimsError) throw claimsError;
     const voucherClaimed = {
       count: (claims || []).length,
@@ -3719,32 +5599,15 @@ export async function getTodayInsights(branchId, from, to) {
     };
 
     // 4. Gift vouchers distributed (issued) in range
-    let issuedQuery = supabase
-      .from('vouchers')
-      .select('total_amount_issued')
-      .gte('issued_date', rangeStart)
-      .lte('issued_date', rangeEnd);
-    issuedQuery = withBranch(issuedQuery, branchId, 'branch_id');
-    const { data: issued, error: issuedError } = await issuedQuery;
     if (issuedError) throw issuedError;
     const voucherDistributed = {
       count: (issued || []).length,
+      // total_amount_issued is the voucher's value since migration-344.
       value: (issued || []).reduce((sum, v) => sum + Number(v.total_amount_issued), 0),
+      freeCount: (issued || []).filter((v) => v.issue_kind === 'free').length,
     };
 
     // 5. Memberships sold (deposits) in range, branch-scoped (migration-156).
-    // rangeEnd is a Nepal calendar date; the exclusive upper bound is the next
-    // day's Nepal midnight (+05:45).
-    const nextDayBoundary = new Date(`${rangeEnd}T00:00:00+05:45`);
-    nextDayBoundary.setUTCDate(nextDayBoundary.getUTCDate() + 1);
-    let depositsQuery = supabase
-      .from('membership_transactions')
-      .select('amount, created_at, payment_mode')
-      .eq('kind', 'deposit')
-      .gte('created_at', `${rangeStart}T00:00:00+05:45`)
-      .lt('created_at', nextDayBoundary.toISOString());
-    depositsQuery = withBranch(depositsQuery, branchId);
-    const { data: deposits, error: depositsError } = await depositsQuery;
     if (depositsError) throw depositsError;
     const membershipSold = {
       count: (deposits || []).length,
@@ -3764,14 +5627,6 @@ export async function getTodayInsights(branchId, from, to) {
 
     // 5b. Memberships redeemed (deductions) in range, branch-scoped — direct
     // ledger filter, consistent with Sold (migration-156).
-    let deductionsQuery = supabase
-      .from('membership_transactions')
-      .select('amount, created_at')
-      .eq('kind', 'deduction')
-      .gte('created_at', `${rangeStart}T00:00:00+05:45`)
-      .lt('created_at', nextDayBoundary.toISOString());
-    deductionsQuery = withBranch(deductionsQuery, branchId);
-    const { data: deductions, error: deductionsError } = await deductionsQuery;
     if (deductionsError) throw deductionsError;
     membershipRedeemed = {
       count: (deductions || []).length,
@@ -3779,37 +5634,23 @@ export async function getTodayInsights(branchId, from, to) {
     };
 
     // 6. Packages sold (issued) in range, branch-scoped.
-    let packagesIssuedQuery = supabase
-      .from('packages')
-      .select('paid_amount, payment_method')
-      .gte('issued_date', rangeStart)
-      .lte('issued_date', rangeEnd);
-    packagesIssuedQuery = withBranch(packagesIssuedQuery, branchId);
-    const { data: packagesIssued, error: packagesIssuedError } = await packagesIssuedQuery;
     if (packagesIssuedError) throw packagesIssuedError;
     const packageSold = {
       count: (packagesIssued || []).length,
       value: (packagesIssued || []).reduce((sum, p) => sum + Number(p.paid_amount), 0),
     };
     // Real tendered cash, same as memberships above — folds into totalSales/modeTotals.
-    for (const p of (packagesIssued || [])) {
-      const amount = Number(p.paid_amount);
+    if (packageTendersError) throw packageTendersError;
+    for (const p of (packageTenders || [])) {
+      const amount = Number(p.amount);
       totalSales += amount;
-      // payment_method is nullable (migration-185) with no "required when
-      // paid" check — default to Cash so the amount lands in a real bucket.
-      const mode = p.payment_method || 'Cash';
+      // package_tenders already defaults a legacy package's missing method to Cash.
+      const mode = p.payment_mode || 'Cash';
       modeTotals[mode] = (modeTotals[mode] || 0) + amount;
     }
 
     // 7. Packages redeemed (sessions used) in range, branch-scoped. No per-redemption
     // currency amount — sessions are counted, not priced individually.
-    let packageRedemptionsQuery = supabase
-      .from('package_redemptions')
-      .select('id')
-      .gte('redeemed_date', rangeStart)
-      .lte('redeemed_date', rangeEnd);
-    packageRedemptionsQuery = withBranch(packageRedemptionsQuery, branchId);
-    const { data: packagesRedeemed, error: packagesRedeemedError } = await packageRedemptionsQuery;
     if (packagesRedeemedError) throw packagesRedeemedError;
     const packageRedeemed = { count: (packagesRedeemed || []).length };
 
@@ -3818,27 +5659,24 @@ export async function getTodayInsights(branchId, from, to) {
     // into totalSales/modeTotals. Timestamp-based (created_at) like
     // memberships (5/5b) rather than a plain date column, same Nepal-
     // midnight boundary logic.
-    let productSalesQuery = supabase
-      .from('product_sales')
-      .select('total_amount, payment_mode, refunded_at')
-      .gte('created_at', `${rangeStart}T00:00:00+05:45`)
-      .lt('created_at', nextDayBoundary.toISOString());
-    productSalesQuery = withBranch(productSalesQuery, branchId);
-    const { data: productSalesRows, error: productSalesError } = await productSalesQuery;
+    // Per-method rows come from product_sale_payments (migration-346); the membership wallet is a deduction, not money in, so it is in
+    // `value` (what was sold) but not in totalSales / the method bars: same as daily close.
     if (productSalesError) throw productSalesError;
     const activeProductSales = (productSalesRows || []).filter(p => !p.refunded_at);
     const productsSold = {
       count: activeProductSales.length,
       value: activeProductSales.reduce((sum, p) => sum + Number(p.total_amount), 0),
     };
-    for (const p of activeProductSales) {
-      const amount = Number(p.total_amount);
-      totalSales += amount;
-      modeTotals[p.payment_mode] = (modeTotals[p.payment_mode] || 0) + amount;
+    for (const sale of activeProductSales) {
+      for (const p of (sale.product_sale_payments || [])) {
+        if (WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
+        const amount = Number(p.amount);
+        totalSales += amount;
+        modeTotals[canonicalMode(p.payment_mode)] = (modeTotals[canonicalMode(p.payment_mode)] || 0) + amount;
+      }
     }
 
     // 8. Staff utilization (reuse existing intelligence function)
-    const { data: utilization, error: utilizationError } = await getUtilizationIntelligence({ branchId, from: rangeStart, to: rangeEnd });
     if (utilizationError) throw utilizationError;
 
     return {
@@ -3861,6 +5699,18 @@ export async function getTodayInsights(branchId, from, to) {
     };
   } catch (error) {
     console.error('[API] getTodayInsights error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Bookings of [date] at a branch that are still Pending / Confirmed / In-Progress: they block Close Day (ZNLY-234, migration 392).
+export async function getDayUnfinishedBookings(branchId, date) {
+  try {
+    const { data, error } = await supabase.rpc('day_unfinished_bookings', { p_branch_id: resolveBranchId(branchId), p_date: date });
+    if (error) throw error;
+    return { data: (data || []).map((r) => ({ bookingId: r.booking_id, bookingNumber: r.booking_number, customerName: r.customer_name, status: r.status, startTime: r.start_time })), error: null };
+  } catch (error) {
+    console.error('[API] getDayUnfinishedBookings error:', error.message);
     return { data: null, error };
   }
 }
@@ -3899,6 +5749,11 @@ export async function closeDay(branchId, date) {
       return { data: null, error: { code: 'ALREADY_CLOSED', message: 'Day has already been closed.' } };
     }
 
+    // 2b. Refused while any booking of the day is unfinished (the database refuses it too, so this cannot be skipped).
+    const { data: unfinished } = await getDayUnfinishedBookings(resolvedBranchId, date);
+    const block = closeDayBlock(unfinished);
+    if (block.blocked) return { data: null, error: { code: 'DAY_HAS_UNFINISHED', message: block.message, bookings: block.rows } };
+
     // 3. Get the summary
     const { data: summary, error: summaryError } = await getDailySummary(resolvedBranchId, date);
     if (summaryError) throw summaryError;
@@ -3918,6 +5773,7 @@ export async function closeDay(branchId, date) {
         cash_total: summary.paymentBreakdown.cash,
         card_total: summary.paymentBreakdown.card,
         fonepay_total: summary.paymentBreakdown.fonepay,
+        product_revenue: summary.productSales?.total || 0,
         unpaid_count: summary.unpaidCount,
         closed_by: user.id,
       })
@@ -3951,7 +5807,7 @@ export async function closeDay(branchId, date) {
     };
   } catch (error) {
     console.error('[API] closeDay error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -3966,6 +5822,16 @@ export async function getDailyOperationalReport(branchId, date) {
     }
     if (!date) {
       return { data: null, error: { code: 'INVALID_DATE', message: 'Date is required.' } };
+    }
+
+    // Same reasoning as getDailySummary: this is the day's takings end to end
+    // (base/discount/final amounts, payment breakdown) — a price-restricted
+    // account doesn't get a stripped-down version of it, it doesn't get it.
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
+    if (!vis.canViewPrices) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'This account cannot view pricing reports.' } };
     }
 
     const overall = isOverallBranch(branchId);
@@ -4036,6 +5902,8 @@ export async function getDailyOperationalReport(branchId, date) {
     // this, the live branch would show lower cash/card/fonepay totals than the same
     // report shows once the day is closed, purely from a voucher sale.
     let voucherSalesTotal = 0;
+    const voucherByMode = {};
+    const byMode = {};   // real method name -> money in today (the one rule, src/lib/dayMoney.js)
     const voucherPaymentBreakdown = { cash: 0, card: 0, fonepay: 0 };
     let vouchersQuery = supabase
       .from('vouchers')
@@ -4056,12 +5924,25 @@ export async function getDailyOperationalReport(branchId, date) {
       for (const p of (voucherPayments || [])) {
         // Membership-tendered voucher sales are a wallet deduction, not new
         // cash collected today — same policy as the booking paymentRows loop below.
-        if (WALLET_MODES.has(p.payment_mode)) continue;
+        if (WALLET_MODES.has(canonicalMode(p.payment_mode))) continue;
         const amount = Number(p.amount);
         voucherSalesTotal += amount;
         voucherPaymentBreakdown[classifyPaymentMode(p.payment_mode)] += amount;
+        voucherByMode[canonicalMode(p.payment_mode)] = (voucherByMode[canonicalMode(p.payment_mode)] || 0) + amount;
       }
     }
+
+    // Products sold that day (V26): live count + per-method detail; the money total of a CLOSED day comes from the snapshot
+    // (daily_reports.product_revenue, already inside its net revenue and method totals), an open day's from the live sum.
+    const liveProductSales = await getProductSalesForDate(branchId, date);
+    // ZNLY-232: the day's money (by real method, refunds, taken) from ONE source shared with the dashboard Close card, live also on a closed day.
+    const dayMoney = await getDayMoneyForDate(branchId, date);
+    const refunds = dayMoney.refunds;
+    const productSales = {
+      count: liveProductSales.count,
+      total: isClosed ? Number(closedReport.product_revenue || 0) : liveProductSales.total,
+      byMode: liveProductSales.byMode,
+    };
 
     // Build bookings list — Phase 9A: use snapshot fields for display
     const bookingsList = all.map(b => {
@@ -4086,6 +5967,8 @@ export async function getDailyOperationalReport(branchId, date) {
       };
     });
 
+    Object.assign(byMode, dayMoney.byMode);
+
     // Step 3 — Compute totals
     // If closed, use stored snapshot for financial totals
     // If open, compute live from payments
@@ -4093,9 +5976,9 @@ export async function getDailyOperationalReport(branchId, date) {
 
     if (isClosed) {
       totals = {
-        totalBookings: closedReport.total_bookings,
-        completedBookings: closedReport.completed_bookings,
-        cancelledBookings: closedReport.cancelled_bookings,
+        totalBookings: all.length,   // status rows are counted live (a closed day's bookings are locked), so they always add up
+        completedBookings: all.filter(b => b.status === 'Completed').length,
+        cancelledBookings: all.filter(b => b.status === 'Cancelled' && !isNoShow(b)).length,
         noShowBookings: all.filter(isNoShow).length,
         grossRevenue: Number(closedReport.gross_revenue),
         totalDiscount: Number(closedReport.total_discounts),
@@ -4104,30 +5987,22 @@ export async function getDailyOperationalReport(branchId, date) {
     } else {
       // Live compute — revenue from payments only
       const paidBookings = all.filter(b => b.payment_status === 'paid');
-      const { membershipSoldTotal, packageSoldTotal } = await getWalletProductSalesForDate(branchId, date);
 
       totals = {
         totalBookings: all.length,
         completedBookings: all.filter(b => b.status === 'Completed').length,
-        cancelledBookings: all.filter(b => b.status === 'Cancelled').length,
+        cancelledBookings: all.filter(b => b.status === 'Cancelled' && !isNoShow(b)).length,
         noShowBookings: all.filter(isNoShow).length,
-        grossRevenue: paidBookings.reduce((sum, b) => sum + Number(b.base_amount), 0),
+        // Gross = services at list price + everything else sold today before discounts, so Gross >= Net (ZNLY-232).
+        grossRevenue: dayMoney.taken + refunds,   // MONEY IN (see getDailySummary)
         totalDiscount: paidBookings.reduce((sum, b) => sum + Number(b.discount_amount), 0),
-        // REVENUE LAW: netRevenue = SUM(payments.amount) — includes partial collections.
-        // Excludes SessionPackage rows (migration-141) and wallet-mode rows (WALLET_MODES:
-        // Membership/Referral/Voucher balances) — same policy as getDailySummary: that value
-        // was already recognized as revenue when the package/membership/voucher was
-        // originally purchased or earned, so it isn't cash collected today. Without this
-        // exclusion, getDailyOperationalReport would disagree with getDailySummary (whose
-        // netRevenue is what closeDay persists) on any day with such a redemption.
-        // Folds in voucherSalesTotal + membershipSoldTotal + packageSoldTotal so the live
-        // branch matches what the closed snapshot already includes (closeDay persists
-        // getDailySummary()'s sold-inclusive netRevenue).
-        netRevenue: paymentRows
-          .filter(p => p.payment_mode !== 'SessionPackage' && !WALLET_MODES.has(p.payment_mode))
-          .reduce((sum, p) => sum + Number(p.amount), 0) + voucherSalesTotal + membershipSoldTotal + packageSoldTotal,
+        // REVENUE LAW: net = everything TAKEN today (any booking date; real tenders only, no wallet / voucher-balance / package redemptions)
+        // minus refunds made today — get_day_money, the same figure as the dashboard Close card.
+        netRevenue: dayMoney.taken,
       };
     }
+
+    totals.notFinishedBookings = totals.totalBookings - totals.completedBookings - totals.cancelledBookings - totals.noShowBookings;
 
     // Step 4 — Payment breakdown
     let paymentBreakdown;
@@ -4140,16 +6015,10 @@ export async function getDailyOperationalReport(branchId, date) {
       };
     } else {
       paymentBreakdown = { cash: 0, card: 0, fonepay: 0 };
-      for (const p of paymentRows) {
-        // SessionPackage and wallet-mode rows are never money collected today — see
-        // netRevenue above.
-        if (p.payment_mode === 'SessionPackage' || WALLET_MODES.has(p.payment_mode)) continue;
-        const amount = Number(p.amount);
-        paymentBreakdown[classifyPaymentMode(p.payment_mode)] += amount;
-      }
-      paymentBreakdown.cash += voucherPaymentBreakdown.cash;
-      paymentBreakdown.card += voucherPaymentBreakdown.card;
-      paymentBreakdown.fonepay += voucherPaymentBreakdown.fonepay;
+      const cardNames = await getOrgCardNames();
+      for (const [m, v] of Object.entries(byMode)) paymentBreakdown[bucketForMode(m, cardNames)] += Number(v);
+      // Only refunds paid out in cash leave the cash bucket; the rest went back to card / online (ZNLY-258). The buckets still add up to taken.
+    applyRefundsToBuckets(paymentBreakdown, refunds, dayMoney.cashRefunds);
     }
 
     // Step 5 — Staff discount summary
@@ -4246,6 +6115,13 @@ export async function getDailyOperationalReport(branchId, date) {
         totals,
         paymentBreakdown,
         voucherSalesTotal,
+        productSales,
+        sources: dayMoney.sources,
+        afterClose: dayMoney.afterClose,
+        atClose: dayMoney.atClose,
+        refunds,
+        cashRefunds: dayMoney.cashRefunds,
+        byMode,
         tipsTotal,
         staffDiscountSummary,
         therapistRevenueSummary,
@@ -4298,9 +6174,29 @@ export function exportDailyReportCSV(reportData) {
   rows.push(`Completed,${totals.completedBookings}`);
   rows.push(`Cancelled,${totals.cancelledBookings}`);
   rows.push(`No Show,${totals.noShowBookings}`);
-  rows.push(`Gross Revenue,${totals.grossRevenue.toFixed(2)}`);
-  rows.push(`Total Discount,${totals.totalDiscount.toFixed(2)}`);
-  rows.push(`Net Revenue,${totals.netRevenue.toFixed(2)}`);
+  const dm = dayMoneyView(reportData);
+  if (dm.closed) {
+    // closed day: at close / after close / now (ZNLY-234), never mixed
+    rows.push(`Money In (at close),${dm.at.moneyIn.toFixed(2)}`);
+    rows.push(`Refunds (at close),${dm.at.refunds.toFixed(2)}`);
+    rows.push(`Taken at close,${dm.at.taken.toFixed(2)}`);
+    for (const r of dm.at.byMethod) rows.push(`"${r.label} (at close)",${r.amount.toFixed(2)}`);
+    rows.push(`Cash expected at close,${dm.at.cashExpected.toFixed(2)}`);
+    rows.push(`Collected after close (not in the closed report),${dm.after.amount.toFixed(2)}`);
+    rows.push(`of which cash collected after close,${dm.after.cash.toFixed(2)}`);
+    rows.push(`Taken now,${dm.now.taken.toFixed(2)}`);
+    rows.push(`Cash in the drawer now,${dm.now.cashExpected.toFixed(2)}`);
+  } else {
+    rows.push(`Money In,${dm.live.moneyIn.toFixed(2)}`);
+    rows.push(`Refunds,${dm.live.refunds.toFixed(2)}`);
+    rows.push(`Taken Today,${dm.live.taken.toFixed(2)}`);
+    for (const r of dm.live.byMethod) rows.push(`"${r.label}",${r.amount.toFixed(2)}`);
+    rows.push(`Cash expected in the drawer,${dm.live.cashExpected.toFixed(2)}`);
+  }
+  rows.push(`Discounts given (today's bookings),${totals.totalDiscount.toFixed(2)}`);
+  if (reportData.productSales) {
+    rows.push(`Products sold (${reportData.productSales.count}),${Number(reportData.productSales.total).toFixed(2)}`);
+  }
 
   // Section 3: Payment Breakdown
   rows.push('');
@@ -4346,16 +6242,17 @@ export function exportDailyReportCSV(reportData) {
 // Phase 10D-1: Revenue Intelligence
 // ============================================================
 
+// 'YYYY-MM-DD' of the Monday of the week containing `date` (a date string, or an instant: then its Nepal date). Pure calendar arithmetic.
 function getISOWeekMonday(date) {
-  const d = new Date(date);
-  const day = d.getDay(); // 0=Sun ... 6=Sat
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
-  return new Date(d.setDate(diff)).toISOString().split('T')[0];
+  const ds = typeof date === 'string' ? date.slice(0, 10) : nepalDateOf(date);
+  const [y, m, d] = ds.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun ... 6=Sat
+  return addDays(ds, day === 0 ? -6 : 1 - day);
 }
 
 function getMonthStart(date) {
-  const d = new Date(date);
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0];
+  const ds = typeof date === 'string' ? date.slice(0, 10) : nepalDateOf(date);
+  return `${ds.slice(0, 8)}01`;
 }
 
 async function computeRevenueForRange(branchId, startDate, endDate) {
@@ -4366,7 +6263,7 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
   if (!overall) {
     const { data, error: reportsError } = await supabase
       .from('daily_reports')
-      .select('report_date, gross_revenue, total_discounts, net_revenue')
+      .select('report_date, gross_revenue, total_discounts, net_revenue, product_revenue')
       .eq('branch_id', resolveBranchId(branchId))
       .gte('report_date', startDate)
       .lte('report_date', endDate);
@@ -4377,11 +6274,12 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
 
   const closedDates = new Set((reports || []).map(r => r.report_date));
 
-  let closedGross = 0, closedDiscount = 0, closedNet = 0;
+  let closedGross = 0, closedDiscount = 0, closedNet = 0, closedProducts = 0;
   for (const r of (reports || [])) {
     closedGross += Number(r.gross_revenue);
     closedDiscount += Number(r.total_discounts);
     closedNet += Number(r.net_revenue);
+    closedProducts += Number(r.product_revenue || 0);
   }
 
   // 2. Count of paid bookings in range (display only — revenue math for open
@@ -4414,7 +6312,7 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
     if (!closedDates.has(iso)) openDates.push(iso);
   }
 
-  let liveGross = 0, liveDiscount = 0, liveNet = 0;
+  let liveGross = 0, liveDiscount = 0, liveNet = 0, liveProducts = 0;
   if (openDates.length > 0) {
     const summaries = await Promise.all(openDates.map(d => getDailySummary(branchId, d)));
     for (const { data: summary, error: summaryError } of summaries) {
@@ -4423,6 +6321,7 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
       liveGross += summary.grossRevenue;
       liveDiscount += summary.totalDiscounts;
       liveNet += summary.netRevenue;
+      liveProducts += summary.productSales?.total || 0;
     }
   }
 
@@ -4430,6 +6329,8 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
     grossRevenue: closedGross + liveGross,
     totalDiscount: closedDiscount + liveDiscount,
     netRevenue: closedNet + liveNet,
+    // Product money is already inside netRevenue; this is the separate "Products" line (treatment = net minus this).
+    productRevenue: closedProducts + liveProducts,
     paidBookings,
   };
 }
@@ -4456,8 +6357,8 @@ export async function getRevenueIntelligence({ branchId, date }) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
     }
 
-    const targetDate = date || new Date().toISOString().split('T')[0];
-    const yesterday = new Date(new Date(targetDate).getTime() - 86400000).toISOString().split('T')[0];
+    const targetDate = date || nepalToday();
+    const yesterday = addDays(targetDate, -1);
     const weekStart = getISOWeekMonday(targetDate);
     const monthStart = getMonthStart(targetDate);
 
@@ -4501,7 +6402,7 @@ export async function getUtilizationIntelligence({ branchId, date, from, to }) {
     }
 
     const overall = isOverallBranch(branchId);
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || nepalToday();
     // Range mode (multi-day period filter): aggregate across [from, to] instead
     // of a single day. Attendance is tracked per-day, so a multi-day window
     // skips the absent/leave exclusion below rather than trying to prorate it —
@@ -4583,20 +6484,19 @@ export async function getUtilizationIntelligence({ branchId, date, from, to }) {
     // Available therapists = active minus absent/leave (single-day only; see isRange above)
     const availableTherapists = therapists.filter(t => !absentIds.has(t.id));
 
-    // 3. Fetch qualifying bookings: Confirmed, In-Progress, Completed only
-    let bookingsQuery = supabase
-      .from('bookings')
-      .select('id, room_id, therapist_id, start_time, end_time, service_duration_snapshot, status')
-      .in('status', ['Confirmed', 'In-Progress', 'Completed']);
-    bookingsQuery = isRange
-      ? bookingsQuery.gte('date', rangeStart).lte('date', rangeEnd)
-      : bookingsQuery.eq('date', targetDate);
-    bookingsQuery = withBranch(bookingsQuery, branchId);
-    const { data: bookings, error: bookingsError } = await bookingsQuery;
-
-    if (bookingsError) throw bookingsError;
-
-    const allBookings = bookings || [];
+    // 3. Fetch qualifying bookings: Confirmed, In-Progress, Completed only.
+    // Range mode can span a full year (Annually preset) — confirmed 9,204
+    // bookings/yr at Nuad Thai Spa, past the PostgREST 1000-row cap — paginate.
+    const allBookings = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('bookings')
+        .select('id, room_id, therapist_id, start_time, end_time, service_duration_snapshot, status', opts)
+        .in('status', ['Confirmed', 'In-Progress', 'Completed']);
+      query = isRange
+        ? query.gte('date', rangeStart).lte('date', rangeEnd)
+        : query.eq('date', targetDate);
+      return withBranch(query, branchId).order('id');
+    });
 
     // 4. Compute per-room utilization
     const roomMinutesMap = {};
@@ -4678,7 +6578,7 @@ export async function getUtilizationIntelligence({ branchId, date, from, to }) {
       data: {
         operatingMinutes: overall ? null : operatingMinutes,
         operatingHours: overall
-          ? 'Multiple branches'
+          ? `Multiple ${wordBranches()}`
           : (branch.open_time && branch.close_time
             ? `${branch.open_time.slice(0, 5)}–${branch.close_time.slice(0, 5)}`
             : 'Not set'),
@@ -4795,6 +6695,37 @@ export async function searchBookings(branchId, query) {
   }
 }
 
+// Bounded customer lookup for the ⌘K palette: at most `limit` active customers of the branch's org whose name or phone contains the
+// term. Read-only; same table, org scoping and RLS as fetchCustomersLightweight / the Customers panel. Empty term -> [].
+export async function searchCustomers(branchId, query, limit = 5) {
+  try {
+    const filter = customerSearchFilter(query);
+    if (!filter) return { data: [], error: null };
+    if (!branchId || isOverallBranch(branchId)) return { data: [], error: null };
+
+    const { data: branch, error: branchErr } = await supabase
+      .from('branches')
+      .select('org_id')
+      .eq('id', resolveBranchId(branchId))
+      .single();
+    if (branchErr) throw branchErr;
+
+    const { data, error } = await supabase
+      .from('customers')
+      .select('id, full_name, phone')
+      .eq('org_id', branch.org_id)
+      .eq('is_active', true)
+      .or(filter)
+      .order('full_name')
+      .limit(Math.max(1, Math.min(limit, 20)));
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] searchCustomers error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function getCustomerBookingHistory(customerAccountId) {
   try {
     if (!customerAccountId) {
@@ -4823,6 +6754,10 @@ export async function getCustomerBookingHistory(customerAccountId) {
 
 export async function fetchBookingById(bookingId) {
   try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
+
     const { data, error } = await supabase
       .from('bookings')
       .select(`
@@ -4844,7 +6779,33 @@ export async function fetchBookingById(bookingId) {
       }
       throw error;
     }
-    return { data, error: null };
+
+    // This select is shared with every role, so columns can't just be left
+    // out of it the way getCalendarBookings does — redact what was already
+    // fetched instead. "Own bookings only" additionally means a booking that
+    // isn't theirs doesn't exist as far as this caller is concerned.
+    if (vis.ownBookingsOnly) {
+      const isMine = vis.therapistId != null && (
+        data.therapist_id === vis.therapistId ||
+        (data.booking_therapists || []).some((bt) => bt.therapist_id === vis.therapistId)
+      );
+      if (!isMine) {
+        return { data: null, error: { code: 'BOOKING_NOT_FOUND', message: 'Booking not found.' } };
+      }
+    }
+
+    const [redacted] = redactRows([data], vis);
+    if (!vis.canViewPrices) {
+      redacted.payments = (redacted.payments || []).map(({ amount, ...rest }) => rest);
+      redacted.booking_tips = (redacted.booking_tips || []).map(({ amount, ...rest }) => rest);
+      redacted.payment_refunds = (redacted.payment_refunds || []).map(({ amount, ...rest }) => rest);
+      if (redacted.service) {
+        const { price_npr, ...serviceRest } = redacted.service;
+        redacted.service = serviceRest;
+      }
+    }
+
+    return { data: redacted, error: null };
   } catch (error) {
     console.error('[API] fetchBookingById error:', error.message);
     return { data: null, error };
@@ -4855,26 +6816,328 @@ export async function fetchBookingById(bookingId) {
 // Phase 8.1: Calendar Read-Only Query
 // ============================================================
 
-export async function getCalendarBookings(branchId, startDate, endDate) {
+// ============================================================
+// Staff (therapist) transfers (supabase/migration-038/041)
+// ============================================================
+
+// True when an error means "the transfer tables / RPCs don't exist on this database" (e.g. the
+// cloud DB before promotion). Callers fail open: no transfer data, nothing breaks.
+export function isTransferFeatureMissing(error) {
+  return ['PGRST205', 'PGRST202', '42P01', '42883'].includes(error?.code);
+}
+
+// 'YYYY-MM-DD' +/- N days, calendar math only (no timezone drift).
+function shiftDateStr(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().split('T')[0];
+}
+
+const kathmanduInstant = (date, time) => (date && time ? `${date}T${String(time).slice(0, 8)}+05:45` : null);
+
+// Per-day "unavailable" occurrences for transfer windows touching this branch in [startDate, endDate],
+// shaped like block occurrences so findBlockOverlap treats them the same (see utils/transferOccurrences.js).
+// Fail open: any error (including missing tables) -> { data: [], error }.
+export async function fetchTransferOccurrences(branchId, startDate, endDate) {
+  try {
+    const resolvedBranchId = resolveBranchId(branchId);
+    const { data, error } = await supabase
+      .from('staff_transfers')
+      .select('therapist_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, reverted, reverted_at, fromBranch:branches!staff_transfers_from_branch_id_fkey(name), toBranch:branches!staff_transfers_to_branch_id_fkey(name)')
+      .or(`from_branch_id.eq.${resolvedBranchId},to_branch_id.eq.${resolvedBranchId}`)
+      .eq('applied', true).eq('is_permanent', false).eq('is_return_leg', false)
+      .not('revert_at', 'is', null)
+      .lte('effective_date', endDate);
+    if (error) throw error;
+
+    const rows = (data || []).map(t => {
+      const out = t.from_branch_id === resolvedBranchId;
+      return {
+        therapistId: t.therapist_id,
+        kind: out ? 'out' : 'in',
+        startDate: t.effective_date,
+        startTime: t.start_time,
+        endAt: t.reverted && t.reverted_at ? t.reverted_at : t.revert_at,
+        otherBranch: out ? t.toBranch?.name : t.fromBranch?.name,
+      };
+    });
+
+    const occurrences = [];
+    for (let d = startDate; d <= endDate; d = shiftDateStr(d, 1)) {
+      occurrences.push(...transferOccurrencesForDate(rows, d));
+    }
+    return { data: occurrences, error: null };
+  } catch (error) {
+    if (!isTransferFeatureMissing(error)) console.warn('[API] fetchTransferOccurrences:', error.message);
+    return { data: [], error };
+  }
+}
+
+// Applies transfer data to a branch's calendar therapists for [startDate, endDate]:
+//  - tags therapists currently visiting this branch (transferredIn + window),
+//  - tags therapists with a scheduled (not yet applied) transfer out (scheduledTransfer),
+//  - tags home therapists lent out in the range (transferredOut + window; they never leave the list),
+//  - adds a "visiting" column for every visitor whose window touches the range.
+// Fails open: on any error (including missing tables) returns the therapists unchanged.
+// The three staff_transfers reads behind the calendar's transfer layer. Started separately so getCalendarBookings can run them
+// in the same round as therapists / rooms / bookings (they do not depend on the therapist list; only the merge below does).
+function fetchCalendarTransferRows(branchId, startDate, endDate) {
+  const cols = 'id, therapist_id, revert_at, effective_date, start_time, from_display_order, reverted, reverted_at';
+  const therapistCols = 'therapist:therapists!staff_transfers_therapist_id_fkey(id, name, gender, specialties, position, is_service_staff, display_order, branch_id)';
+  // Temporary, applied, non-return-leg windows; still-active ones plus ones that ended within the range.
+  const windowFilter = `reverted.eq.false,and(effective_date.gte.${startDate},effective_date.lte.${endDate})`;
+  return Promise.all([
+    supabase.from('staff_transfers')
+      .select(`${cols}, toBranch:branches!staff_transfers_to_branch_id_fkey(name), fromBranch:branches!staff_transfers_from_branch_id_fkey(name), ${therapistCols}`)
+      .eq('from_branch_id', branchId).eq('applied', true).eq('is_permanent', false).eq('is_return_leg', false)
+      .not('revert_at', 'is', null).or(windowFilter)
+      .order('effective_date').order('start_time'),
+    supabase.from('staff_transfers')
+      .select(`${cols}, toBranch:branches!staff_transfers_to_branch_id_fkey(name), fromBranch:branches!staff_transfers_from_branch_id_fkey(name), ${therapistCols}`)
+      .eq('to_branch_id', branchId).eq('applied', true).eq('is_permanent', false).eq('is_return_leg', false)
+      .not('revert_at', 'is', null).or(windowFilter)
+      .order('effective_date').order('start_time'),
+    supabase.from('staff_transfers')
+      .select('id, therapist_id, effective_date, start_time, revert_at, is_permanent, toBranch:branches!staff_transfers_to_branch_id_fkey(name), fromBranch:branches!staff_transfers_from_branch_id_fkey(name)')
+      .eq('from_branch_id', branchId).eq('applied', false)
+      .gte('effective_date', startDate).lte('effective_date', endDate)
+      .order('effective_date').order('start_time'),
+  ]);
+}
+
+// `prefetchedRows`: the promise from fetchCalendarTransferRows when the caller already started it.
+async function applyCalendarTransfers(branchId, startDate, endDate, therapists, prefetchedRows = null) {
+  try {
+    const [outRes, inRes, schedRes] = await (prefetchedRows || fetchCalendarTransferRows(branchId, startDate, endDate));
+    const err = outRes.error || inRes.error || schedRes.error;
+    if (err) {
+      if (!isTransferFeatureMissing(err)) console.warn('[API] applyCalendarTransfers:', err.message);
+      return therapists;
+    }
+
+    const activeIds = new Set(therapists.map(d => d.id));
+    // A transfer ended early ends at reverted_at, not the originally scheduled revert_at.
+    const windowOf = (t) => ({
+      returnsAt: t.reverted && t.reverted_at ? t.reverted_at : t.revert_at,
+      transferStartAt: kathmanduInstant(t.effective_date, t.start_time),
+      // raw facts for the transfer sentence (utils/transferText.js): the planned return and whether/when it ended early
+      plannedRevertAt: t.revert_at, transferReverted: !!t.reverted, transferRevertedAt: t.reverted_at || null,
+      transferFromBranch: t.fromBranch?.name || null, transferToBranch: t.toBranch?.name || null,
+    });
+
+    const scheduledByTherapist = {};
+    (schedRes.data || []).forEach(r => {
+      scheduledByTherapist[r.therapist_id] ??= { id: r.id, effectiveDate: r.effective_date, startTime: r.start_time, revertAt: r.revert_at, isPermanent: r.is_permanent, toBranch: r.toBranch?.name || null, fromBranch: r.fromBranch?.name || null };
+    });
+
+    const outRows = dedupeTransfersByKey(sortTransfersByTime(outRes.data || []), t => t.therapist?.id);
+    const inRows = dedupeTransfersByKey(sortTransfersByTime(inRes.data || []), t => t.therapist_id);
+    const inById = {};
+    inRows.forEach(t => { inById[t.therapist_id] = { fromBranch: t.fromBranch?.name || null, ...windowOf(t) }; });
+    // Every visit window of the range per person (two visits in a day): "not here" is the day minus their union (transferShade.js).
+    const visitWindowsById = {};
+    sortTransfersByTime(inRes.data || []).forEach(t => {
+      (visitWindowsById[t.therapist_id] ||= []).push({ startAt: kathmanduInstant(t.effective_date, t.start_time), endAt: windowOf(t).returnsAt });
+    });
+
+    const outById = {};
+    outRows.forEach(t => { if (t.therapist) outById[t.therapist.id] = t; });
+
+    // ZNLY-113: branch_id is the HOME branch for the whole window, so a lent-out therapist is still one of `therapists`: tag the column
+    // with the window instead of rebuilding a separate "away" column.
+    const tagged = therapists.map(d => {
+      const withIn = inById[d.id] ? { ...d, transferredIn: true, ...inById[d.id], visitWindows: visitWindowsById[d.id] } : d;
+      const withOut = outById[d.id] ? { ...withIn, transferredOut: true, transferId: outById[d.id].id, ...windowOf(outById[d.id]) } : withIn;
+      return scheduledByTherapist[d.id] ? { ...withOut, scheduledTransfer: scheduledByTherapist[d.id] } : withOut;
+    });
+
+    // Visitors: not in the home list, so each gets a column for the window (current, upcoming, or ended within the range).
+    const visitedColumns = inRows
+      .filter(t => t.therapist && !activeIds.has(t.therapist.id))
+      .map(t => ({ ...t.therapist, transferredIn: true, fromBranch: t.fromBranch?.name || null, ...windowOf(t), visitWindows: visitWindowsById[t.therapist.id] }));
+
+    return [...tagged, ...visitedColumns]
+      .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.name.localeCompare(b.name));
+  } catch (error) {
+    console.warn('[API] applyCalendarTransfers failed open:', error.message);
+    return therapists;
+  }
+}
+
+
+
+// ── Date-picker booking counts ───────────────────────────────────────────────────────────────────────────────────────
+// One number per day for the calendar's date picker. Read-only, `bookings.date` is the branch-local date (no UTC maths).
+// Counts = Pending/Confirmed/In-Progress/Completed; Cancelled + No Show are reported separately; a shared (multi-therapist)
+// booking is one row. Paged with .range() so PostgREST's 1,000-row cap can't undercount a busy branch.
+const DAY_COUNT_PAGE = PG_PAGE_SIZE;
+const DAY_COUNT_TTL_MS = 60000;
+const dayCountCache = new Map(); // `${branch}|${start}|${end}` -> { at, promise }
+
+export function invalidateBookingDayCounts() {
+  dayCountCache.clear();
+}
+
+export function getBookingDayCounts(branchId, startDate, endDate) {
+  const resolvedBranchId = resolveBranchId(branchId);
+  const key = `${resolvedBranchId}|${startDate}|${endDate}`;
+  const hit = dayCountCache.get(key);
+  if (hit && Date.now() - hit.at < DAY_COUNT_TTL_MS) return hit.promise;
+
+  const promise = (async () => {
+    try {
+      const counts = {};
+      for (let from = 0; ; from += DAY_COUNT_PAGE) {
+        const { data, error } = await supabase
+          .from('bookings')
+          .select('date, status')
+          .eq('branch_id', resolvedBranchId)
+          .gte('date', startDate)
+          .lte('date', endDate)
+          .order('date', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, from + DAY_COUNT_PAGE - 1);
+        if (error) throw error;
+        for (const row of data || []) {
+          const c = (counts[row.date] ||= { total: 0, pending: 0, cancelled: 0 });
+          if (row.status === 'Cancelled' || row.status === 'No Show') c.cancelled += 1;
+          else {
+            c.total += 1;
+            if (row.status === 'Pending') c.pending += 1;
+          }
+        }
+        if (!data || data.length < DAY_COUNT_PAGE) break;
+      }
+      return counts;
+    } catch (e) {
+      console.warn('[API] getBookingDayCounts failed:', e.message);
+      dayCountCache.delete(key); // don't cache a failure
+      return null;
+    }
+  })();
+  dayCountCache.set(key, { at: Date.now(), promise });
+  return promise;
+}
+
+
+// ZNLY-299: open bookings in [fromDate, toDate] that have no staff yet (no therapist_id, no booking_therapists rows) and whose
+// service needs staff. Feeds the calendar's Assign list (today + the next 7 days). Plain select under RLS; raw rows, same
+// shape the calendar uses, so the list helpers take both.
+export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
+    let query = supabase
+      .from('bookings')
+      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), booking_therapists(therapist_id)')
+      .gte('date', fromDate)
+      .lte('date', toDate)
+      .is('therapist_id', null)
+      .not('status', 'in', '("Cancelled","No Show","Completed")')
+      .order('date')
+      .order('start_time')
+      .limit(300);
+    query = withBranch(query, branchId);
+    const { data, error } = await query;
+    if (error) throw error;
+    let rows = (data || []).filter((b) => !(b.booking_therapists || []).length && b.service?.requires_therapist !== false);
+    if (!vis.canViewCustomerDetails) rows = rows.map((b) => ({ ...b, customer_name: maskCustomerName(b.customer_name), customer_phone: maskPhone(b.customer_phone) }));
+    return { data: rows, error: null };
+  } catch (error) {
+    console.error('[API] fetchUnassignedBookings error:', error.message);
+    return { data: null, error: { code: error.code || 'FETCH_FAILED', message: friendlyError(error, 'Could not load the unassigned bookings.') } };
+  }
+}
+
+// `opts.reuseStatic`: a refresh after a booking change. Re-reads only the bookings (and their extras) and reuses the branch hours,
+// therapists + transfer windows, rooms and check-outs from the last full load of this same branch / range / user / visibility.
+// No saved copy (or it expired, or the user's visibility differs) = the normal full load, so passing it can never return less.
+export async function getCalendarBookings(branchId, startDate, endDate, opts = {}) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
 
-    // 1. Fetch branch hours + timezone
-    const { data: branch, error: branchError } = await supabase
-      .from('branches')
-      .select('open_time, close_time, timezone')
-      .eq('id', resolvedBranchId)
-      .single();
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
 
-    if (branchError) throw branchError;
+    // "Own bookings only" is enforced by migration-322's RESTRICTIVE RLS
+    // policy on `bookings` itself now — every SELECT below already comes back
+    // pre-filtered to this therapist's own rows server-side. This used to
+    // also fetch an all-time ownBookingIds list from booking_therapists and
+    // .in('id', ownBookingIds) the main query, but that .in() grows with the
+    // therapist's entire history and PostgREST rejects a bare .in() above
+    // ~500-700 ids with an undetailed 400 (see the pagination note at
+    // fetchAllPages, :1345) — a therapist with a year of bookings got a blank
+    // calendar. RLS doesn't have that limit; removing the client-side filter
+    // removes the bug along with the now-redundant code.
+    //
+    // The fail-closed early return stays: RLS also fails closed for an
+    // unlinked restricted account, but this avoids a pointless round trip
+    // and keeps the intent legible here.
+    if (vis.ownBookingsOnly && !vis.therapistId) {
+      return {
+        data: { branchHours: { openTime: '09:00:00', closeTime: '21:00:00', timezone: NEPAL_TZ }, therapists: [], rooms: [], bookings: [], checkedOutByTherapistAndDate: {} },
+        error: null,
+      };
+    }
 
-    // 2. Fetch therapists, rooms, and any staffers currently transferred OUT of this
-    //    branch (they still show as a column here — booking creation is already
-    //    blocked for them since their branch_id now points elsewhere — see migration-145).
+    const staticKey = [resolvedBranchId, startDate, endDate, profile.id, vis.ownBookingsOnly, vis.canViewCustomerDetails, vis.canViewPrices, vis.therapistId].join('|');
+    const reused = opts.reuseStatic ? getCalendarStatic(staticKey) : null;
+
+    // ONE round trip for everything the grid needs. None of these reads depends on another: the bookings query needs only the branch id
+    // and the visibility flags resolved above (so staff-own / restricted visibility applies exactly as before), the transfer reads need only
+    // the branch and range (the merge with the therapist list happens in memory below). This used to be five hops in a row
+    // (branch hours, then therapists/rooms, then transfers, then bookings), each a full network round trip on prod.
+    const bookingsPromise = (async () => {
+      // Money and customer-contact columns are left out of the select entirely
+      // when withheld, rather than fetched and blanked after — once a column
+      // never leaves the database, there's nothing for devtools to recover.
+      const bookingFields = [
+        'id', 'booking_number', 'customer_id', 'customer_name', 'is_walk_in', 'walk_in_label', // ZNLY-327
+        'customer_phone',   // fetched always; masked below when withheld — see maskPhone
+        'status', 'payment_status',
+        'date', 'start_time', 'end_time', 'start_datetime', 'end_datetime', 'created_at', 'created_by',
+        'therapist_id', 'room_id', 'service_id', // service_id: ZNLY-435, so the panel's card can be drawn from these rows on first paint
+        // ZNLY-402: visit link (migration 427; bookings_safe carries it since migration 428). Only read when the org setting multi_service_bookings is ON.
+        'visit_id', 'booking_group_id', // booking_group_id: the earlier-balance chip drops the checkout's group siblings (ZNLY-403)
+        vis.canViewPrices && 'base_amount, discount_amount, final_amount',
+        'special_requests', 'referred_by',
+        'service:services(name, duration_minutes, requires_therapist, is_couple, category)',
+        'therapist:therapists(id, name)',
+        'room:rooms(id, name)',
+        'creator:users!created_by(full_name)',
+        'booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name))',
+        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category), therapist:therapists(id, name))',
+        vis.canViewPrices && 'payments(amount, payment_mode)',
+        vis.canViewPrices && 'payment_refunds(amount)', // ZNLY-435: the instant card's paid = payments - refunds, exactly as the fetched card
+      ].filter(Boolean).join(', ');
+
+      let bookingsQuery = supabase
+        .from('bookings')
+        .select(bookingFields)
+        .eq('branch_id', resolvedBranchId)
+        .gte('date', startDate)
+        .lte('date', endDate)
+        .not('status', 'in', '("Cancelled","No Show")')
+        .order('start_time');
+      // No client-side own-bookings filter needed — migration-322's
+      // RESTRICTIVE RLS policy already scopes this SELECT to the caller's
+      // own bookings when vis.ownBookingsOnly is true.
+
+      return bookingsQuery;
+    })();
+    const transferRowsPromise = reused ? null : fetchCalendarTransferRows(resolvedBranchId, startDate, endDate);
+
+    // Branch hours + timezone, therapists and rooms for this branch; transfer windows (staff away / visiting / scheduled)
+    // are layered on by applyCalendarTransfers below.
     const [
-      therapistsResult, roomsResult, transferredOutResult, transferredInResult,
-      revertedOutResult, revertedInResult, checkedOutResult, scheduledTransferResult,
-    ] = await Promise.all([
+      branchResult, therapistsResult, roomsResult, checkedOutResult, bookingsResult,
+    ] = reused ? [null, null, null, null, await bookingsPromise] : await Promise.all([
+      supabase
+        .from('branches')
+        .select('open_time, close_time, timezone')
+        .eq('id', resolvedBranchId)
+        .single(),
       supabase
         .from('therapists')
         .select('id, name, gender, specialties, position, is_service_staff, display_order')
@@ -4884,75 +7147,11 @@ export async function getCalendarBookings(branchId, startDate, endDate) {
         .order('name'),
       supabase
         .from('rooms')
-        .select('id, name, is_active, display_order, amenities, floor')
+        .select('id, name, is_active, display_order, amenities, floor, capacity')
         .eq('branch_id', resolvedBranchId)
         .eq('is_active', true)
         .order('display_order')
         .order('name'),
-      // is_permanent = false: a Permanent transfer (migration-150) is a plain reassignment
-      // with no revert — the staffer should just appear as a normal column at their new
-      // branch, not as a "transferred out/visiting" overlay. revert_at IS NOT NULL additionally
-      // excludes historical pre-migration-141 rows: `reverted`/`is_permanent` are both
-      // NOT NULL DEFAULT false columns added later, so every legacy row backfills to
-      // reverted=false/is_permanent=false and would otherwise match this filter forever,
-      // showing a permanent phantom "transferred out"/"visiting" column for any staffer who
-      // was ever moved under the old model — revert_at is the one column that's genuinely
-      // NULL on those old rows (they never had a duration), so it's the reliable "this is a
-      // real, still-active temporary window" signal.
-      supabase
-        .from('staff_transfers')
-        .select('id, revert_at, effective_date, start_time, from_display_order, therapist:therapists!staff_transfers_therapist_id_fkey(id, name, gender, specialties, position, is_service_staff, display_order)')
-        .eq('from_branch_id', resolvedBranchId)
-        .eq('applied', true)
-        .eq('reverted', false)
-        .eq('is_permanent', false)
-        .not('revert_at', 'is', null)
-        .order('effective_date', { ascending: true })
-        .order('start_time', { ascending: true }),
-      // Staffers currently visiting THIS branch on a temporary transfer — they already
-      // appear normally in therapistsResult above (branch_id points here); this tags them
-      // with where they're from + their actual visiting window, so the calendar can block
-      // everything OUTSIDE that window (they're only really here for that slice of time).
-      supabase
-        .from('staff_transfers')
-        .select('therapist_id, revert_at, effective_date, start_time, fromBranch:branches!staff_transfers_from_branch_id_fkey(name), therapist:therapists!staff_transfers_therapist_id_fkey(id, name, gender, specialties, position, is_service_staff, display_order)')
-        .eq('to_branch_id', resolvedBranchId)
-        .eq('applied', true)
-        .eq('reverted', false)
-        .eq('is_permanent', false)
-        .not('revert_at', 'is', null)
-        .order('effective_date', { ascending: true })
-        .order('start_time', { ascending: true }),
-      // Same two queries again, but for transfers that have ALREADY reverted within the
-      // viewed date range — without this, a transfer's shaded [start, revert_at] window
-      // vanishes from the calendar the instant it reverts, even on the same day it
-      // happened (getTransferBlockRange below is already date/time-range-aware and would
-      // render this correctly — it just never receives the flag once `reverted` flips).
-      // Bounded to [startDate, endDate] so this can't resurrect arbitrarily old transfers.
-      supabase
-        .from('staff_transfers')
-        .select('id, revert_at, effective_date, start_time, from_display_order, therapist:therapists!staff_transfers_therapist_id_fkey(id, name, gender, specialties, position, is_service_staff, display_order)')
-        .eq('from_branch_id', resolvedBranchId)
-        .eq('applied', true)
-        .eq('reverted', true)
-        .eq('is_permanent', false)
-        .not('revert_at', 'is', null)
-        .gte('effective_date', startDate)
-        .lte('effective_date', endDate)
-        .order('effective_date', { ascending: true })
-        .order('start_time', { ascending: true }),
-      supabase
-        .from('staff_transfers')
-        .select('therapist_id, revert_at, effective_date, start_time, fromBranch:branches!staff_transfers_from_branch_id_fkey(name), therapist:therapists!staff_transfers_therapist_id_fkey(id, name, gender, specialties, position, is_service_staff, display_order)')
-        .eq('to_branch_id', resolvedBranchId)
-        .eq('applied', true)
-        .eq('reverted', true)
-        .eq('is_permanent', false)
-        .not('revert_at', 'is', null)
-        .gte('effective_date', startDate)
-        .lte('effective_date', endDate)
-        .order('effective_date', { ascending: true })
-        .order('start_time', { ascending: true }),
       // Therapists who've already checked out (for real, not just marked absent/leave) on
       // some date in this range — the calendar blocks the rest of that day's column for
       // them, same as a transfer-out window, so a booking can't be dropped onto someone
@@ -4964,168 +7163,188 @@ export async function getCalendarBookings(branchId, startDate, endDate) {
         .gte('date', startDate)
         .lte('date', endDate)
         .not('check_out_time', 'is', null),
-      // Transfers scheduled for later within the viewed range but not yet due (cron hasn't
-      // flipped applied=true) — these move nothing yet, so they must NOT block the column
-      // like transferredOut/transferredIn above, but the calendar showing literally nothing
-      // for a transfer staff just created (until its start time arrives) reads as "did this
-      // even save?" — surface it as a non-blocking "Scheduled" badge instead. Only the
-      // FROM side needs this (a pending incoming transfer doesn't affect this branch's
-      // columns at all until it applies and the therapist's own row starts appearing here).
-      supabase
-        .from('staff_transfers')
-        .select('id, therapist_id, effective_date, start_time, toBranch:branches!staff_transfers_to_branch_id_fkey(name)')
-        .eq('from_branch_id', resolvedBranchId)
-        .eq('applied', false)
-        .gte('effective_date', startDate)
-        .lte('effective_date', endDate)
-        .order('effective_date', { ascending: true })
-        .order('start_time', { ascending: true }),
+      bookingsPromise,
     ]);
 
-    if (therapistsResult.error) throw therapistsResult.error;
-    if (roomsResult.error) throw roomsResult.error;
-    if (transferredOutResult.error) throw transferredOutResult.error;
-    if (transferredInResult.error) throw transferredInResult.error;
-    if (revertedOutResult.error) throw revertedOutResult.error;
-    if (revertedInResult.error) throw revertedInResult.error;
-    if (checkedOutResult.error) throw checkedOutResult.error;
-    if (scheduledTransferResult.error) throw scheduledTransferResult.error;
-
-    // Keyed by therapist id -> the SOONEST still-pending transfer touching this branch's
-    // view range (a therapist could theoretically have more than one scheduled; the list is
-    // already ordered by effective_date/start_time ascending, so `??=` keeps the first).
-    const scheduledTransferByTherapist = {};
-    (scheduledTransferResult.data || []).forEach(row => {
-      scheduledTransferByTherapist[row.therapist_id] ??= {
-        id: row.id,
-        effectiveDate: row.effective_date,
-        startTime: row.start_time,
-        toBranch: row.toBranch?.name || null,
-      };
-    });
+    if (!reused) {
+      if (branchResult.error) throw branchResult.error;
+      if (therapistsResult.error) throw therapistsResult.error;
+      if (roomsResult.error) throw roomsResult.error;
+      if (checkedOutResult.error) throw checkedOutResult.error;
+    }
+    if (bookingsResult.error) throw bookingsResult.error;
+    const branch = reused ? reused.branch : branchResult.data;
 
     // Keyed "<therapistId>_<date>" -> raw check_out_time (timestamptz), so the calendar
     // can block each affected day's column independently.
-    const checkedOutByTherapistAndDate = {};
-    (checkedOutResult.data || []).forEach(row => {
-      checkedOutByTherapistAndDate[`${row.therapist_id}_${row.date}`] = row.check_out_time;
-    });
+    let checkedOutByTherapistAndDate = {};
+    let mergedTherapists;
+    if (reused) {
+      ({ checkedOutByTherapistAndDate, mergedTherapists } = reused);
+    } else {
+      (checkedOutResult.data || []).forEach(row => {
+        checkedOutByTherapistAndDate[`${row.therapist_id}_${row.date}`] = row.check_out_time;
+      });
+      mergedTherapists = await applyCalendarTransfers(
+        resolvedBranchId, startDate, endDate,
+        (therapistsResult.data || [])
+          .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.name.localeCompare(b.name)),
+        transferRowsPromise,
+      );
+      setCalendarStatic(staticKey, { branch, mergedTherapists, rooms: roomsResult.data || [], checkedOutByTherapistAndDate });
+    }
 
-    const activeTherapistIds = new Set((therapistsResult.data || []).map(t => t.id));
-    // Each query is individually ordered ascending, but concatenating two separately-ordered
-    // result sets is NOT itself globally sorted (a still-live transfer can be chronologically
-    // AFTER an already-reverted-today one for the same therapist) — sort the combined array
-    // before deduping so "last row per therapist id" reliably means their most recent transfer,
-    // collapsing a round-tripped-more-than-once therapist down to a single calendar column.
-    const dedupedOutRows = dedupeTransfersByKey(
-      sortTransfersByTime([...(transferredOutResult.data || []), ...(revertedOutResult.data || [])]),
-      t => t.therapist?.id
-    );
-    const transferredOutTherapists = dedupedOutRows
-      .filter(t => t.therapist && !activeTherapistIds.has(t.therapist.id))
-      .map(t => ({
-        ...t.therapist,
-        // therapist.display_order now reflects their DESTINATION branch's ordering
-        // (overwritten the moment the transfer applied) — from_display_order is the
-        // position they held HERE, captured before that overwrite (migration-149).
-        // Falling back to the live value only if that capture is missing (legacy rows).
-        display_order: t.from_display_order ?? t.therapist.display_order,
-        transferredOut: true,
-        transferId: t.id,
-        returnsAt: t.revert_at,
-        // Kathmandu wall-clock instant the transfer actually took effect — lets the
-        // calendar shade only the real [start, revert_at] window, not the whole day.
-        transferStartAt: t.effective_date && t.start_time ? `${t.effective_date}T${t.start_time}+05:45` : null,
+    // Bookings in the date range, excluding Cancelled and No Show.
+    let bookings = bookingsResult.data || [];
+
+    // Name and phone are MASKED, not withheld: staff still need to tell two
+    // bookings apart and confirm the person in front of them.
+    //
+    // Be clear about what this is. This file runs in the browser, so masking
+    // here happens AFTER the row arrives — the real name and number are in the
+    // network response and recoverable with devtools. That is different from
+    // the money and email columns above, which are omitted from the select and
+    // genuinely never sent. Masking is a display guarantee; column omission is
+    // an access guarantee. Making names a real one needs a view or an RPC that
+    // masks in Postgres — tracked alongside the column-privilege gap in
+    // migration-320.
+    if (!vis.canViewCustomerDetails) {
+      bookings = (bookings || []).map((b) => ({
+        ...b,
+        customer_name: maskCustomerName(b.customer_name),
+        customer_phone: maskPhone(b.customer_phone),
       }));
+    }
 
-    // Same dedup + global sort as the out-side.
-    const inRows = dedupeTransfersByKey(
-      sortTransfersByTime([...(transferredInResult.data || []), ...(revertedInResult.data || [])]),
-      t => t.therapist_id
-    );
-
-    const transferredInById = {};
-    inRows.forEach(t => {
-      transferredInById[t.therapist_id] = {
-        fromBranch: t.fromBranch?.name || null,
-        returnsAt: t.revert_at,
-        transferStartAt: t.effective_date && t.start_time ? `${t.effective_date}T${t.start_time}+05:45` : null,
-      };
-    });
-
-    const normalTherapists = (therapistsResult.data || []).map(t => {
-      const withIncoming = transferredInById[t.id] ? { ...t, transferredIn: true, ...transferredInById[t.id] } : t;
-      const scheduled = scheduledTransferByTherapist[t.id];
-      return scheduled ? { ...withIncoming, scheduledTransfer: scheduled } : withIncoming;
-    });
-
-    // A visitor who has ALREADY reverted home is no longer in therapistsResult (their
-    // branch_id points home again), so transferredInById above can't tag an existing row —
-    // build a real column for them instead, the same way transferredOutTherapists already
-    // does for therapists who are away. Without this, a branch's calendar has no record at
-    // all that the visit happened once it's over, even on the same day.
-    const transferredInTherapists = inRows
-      .filter(t => t.therapist && !activeTherapistIds.has(t.therapist.id))
-      .map(t => ({
-        ...t.therapist,
-        transferredIn: true,
-        fromBranch: t.fromBranch?.name || null,
-        returnsAt: t.revert_at,
-        transferStartAt: t.effective_date && t.start_time ? `${t.effective_date}T${t.start_time}+05:45` : null,
-      }));
-
-    // Slot the transferred-out column back into its ORIGINAL position among the branch's
-    // normal columns (by the preserved origin display_order, then name) instead of always
-    // appending it at the end.
-    const mergedTherapists = [...normalTherapists, ...transferredOutTherapists, ...transferredInTherapists]
-      .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.name.localeCompare(b.name));
-
-    // 3. Fetch bookings in date range, excluding Cancelled and No Show
-    const { data: bookings, error: bookingsError } = await supabase
-      .from('bookings')
-      .select(`
-        id, booking_number, customer_id, customer_name, customer_phone, status, payment_status,
-        date, start_time, end_time, start_datetime, end_datetime, created_at, created_by,
-        therapist_id, room_id,
-        base_amount, discount_amount, final_amount, special_requests,
-        service:services(name, duration_minutes, requires_therapist),
-        therapist:therapists(id, name),
-        room:rooms(id, name),
-        creator:users!created_by(full_name),
-        booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name)),
-        payments(amount)
-      `)
-      .eq('branch_id', resolvedBranchId)
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .not('status', 'in', '("Cancelled","No Show")')
-      .order('start_time');
-
-    if (bookingsError) throw bookingsError;
+    // Tell the UI the amount was WITHHELD, rather than leaving it to infer
+    // that from an absent field. Without this a restricted booking renders the
+    // same "—" as a booking that genuinely has no amount recorded, which reads
+    // as missing data instead of a deliberate restriction.
+    if (!vis.canViewPrices) {
+      bookings = (bookings || []).map((b) => ({ ...b, pricesWithheld: true }));
+    }
 
     // "New" tag: same "does this customer have any earlier non-Cancelled booking?" definition
     // as getCustomerFirstBookingFlag, batched for every customer appearing in this range
     // instead of one query per booking. No customer_id (walk-in/guest) → always New.
     const bookingCustomerIds = [...new Set((bookings || []).map(b => b.customer_id).filter(Boolean))];
     const firstBookingIdByCustomer = {};
-    if (bookingCustomerIds.length > 0) {
-      const { data: historyRows, error: histErr } = await supabase
-        .from('bookings')
-        .select('id, customer_id, date, start_time')
-        .in('customer_id', bookingCustomerIds)
-        .neq('status', 'Cancelled')
-        .order('date', { ascending: true })
-        .order('start_time', { ascending: true });
-      if (histErr) throw histErr;
-      for (const h of (historyRows || [])) {
-        if (!(h.customer_id in firstBookingIdByCustomer)) {
-          firstBookingIdByCustomer[h.customer_id] = h.id;
+
+    // Hover-card extras — read-only, batched (no N+1) and FAIL-OPEN: any error leaves the field undefined and the
+    // calendar still loads. Started now so they run concurrently with the New-tag query below.
+    //  * customer notes: customers.notes for every customer in range (one query)
+    //  * previous due: the payment modal's "Previous due" figure, for every visible booking (two queries total)
+    const customerNotesPromise = failOpenAfter((async () => {
+      if (bookingCustomerIds.length === 0) return {};
+      try {
+        const rows = await inChunks(bookingCustomerIds, (ids) => supabase.from('customers').select('id, notes').in('id', ids));
+        const out = {};
+        for (const c of rows) { const t = (c.notes || '').trim(); if (t) out[c.id] = t; }
+        return out;
+      } catch (e) {
+        console.warn('[API] getCalendarBookings: customer notes lookup failed:', e.message);
+        return undefined;
+      }
+    })().catch(() => undefined), CALENDAR_LOOKUP_TIMEOUT_MS, undefined);
+    // Same definition as getCustomerOutstandingBalance (what the payment modal bundles as the earlier balance): the same owner's
+    // other rendered-and-unpaid bookings in this branch (any date), amount = final_amount − payments, excluding the booking itself
+    // and its siblings. Owner = ONE key rule (utils/earlierBalance.js): customer_id when the booking has one, else the phone.
+    // Siblings = the same visit_id in an org with "Several services in one booking" ON; otherwise (as BookingActionModal does) its
+    // same-name/same-date bookings with NOTHING paid.
+    const previousDuePromise = failOpenAfter((async () => {
+      const phoneOf = (b) => { const p = toE164(b.customer_phone); return p && p.length >= 11 ? p : null; };
+      const keyOf = (b) => earlierBalanceKey({ customerId: b.customer_id, phone: phoneOf(b) });
+      const keyed = (bookings || []).map((b) => [b, keyOf(b)]).filter(([, k]) => k);
+      if (keyed.length === 0) return {};
+      try {
+        const multi = await multiServiceCache.get(resolvedBranchId).catch(() => false);
+        // Only DUE counts (rendered visits owing money); future appointments never do. Candidates by status only (payment_status can be
+        // stale); paid = payments − refunds. Server-side filter on the owners on screen (chunked: PostgREST puts .in() lists in the
+        // URL), so the calendar no longer downloads the branch's whole history; ownsEarlierBalance() stays as the exact check.
+        const ids = [...new Set(keyed.map(([, k]) => k.customerId).filter(Boolean))];
+        const phones = [...new Set(keyed.map(([, k]) => k.phone).filter(Boolean))];
+        const openAll = new Map();
+        const fetchBy = async (column, list) => {
+          for (let i = 0; i < list.length; i += 40) {
+            const rows = await pageAllRows(() => supabase
+              .from('bookings')
+              .select('id, customer_id, visit_id, booking_group_id, customer_name, customer_phone, date, status, final_amount, payment_status, payments(amount), payment_refunds(amount)')
+              .eq('branch_id', resolvedBranchId)
+              .in(column, list.slice(i, i + 40))
+              .in('status', ['In-Progress', 'Completed'])
+              .order('id'));
+            rows.forEach((r) => openAll.set(r.id, r));
+          }
+        };
+        await fetchBy('customer_id', ids);
+        await fetchBy('customer_phone', phones);
+        const dueRows = summarizeMoney([...openAll.values()], { today: nepalNow().today }).dueBookings;
+        const out = {};
+        for (const [b, key] of keyed) {
+          const list = dueRows.filter((o) => o.id !== b.id && ownsEarlierBalance(key, { customer_id: o.customer_id, phone: phoneOf(o) })
+            && !(multi ? (b.visit_id && o.visit_id === b.visit_id) : isCheckoutSibling(b, o, o.money.paid)));
+          if (list.length === 0) continue;
+          out[b.id] = { count: list.length, amount: Math.round(list.reduce((sum, o) => sum + o.money.due, 0) * 100) / 100 };
         }
+        return out;
+      } catch (e) {
+        console.warn('[API] getCalendarBookings: previous-due lookup failed:', e.message);
+        return undefined;
+      }
+    })().catch(() => undefined), CALENDAR_LOOKUP_TIMEOUT_MS, undefined);
+
+    // "New" tag lookup. Cosmetic only: on error or timeout the calendar still renders and no customer-linked
+    // booking is tagged New (safer than mislabelling a returning customer as new).
+    let historyFailed = false;
+    if (bookingCustomerIds.length > 0) {
+      // Rows after endDate can't change whether a booking in this range is a customer's first. Paged because
+      // PostgREST caps a response at 1000 rows; id breaks date/time ties so pages are stable. Chunks hold disjoint
+      // customers and each is already in (date, start_time, id) order.
+      const fetchChunk = async (ids) => {
+        const rows = [];
+        for (let from = 0; ; from += PG_PAGE_SIZE) {
+          const { data, error } = await supabase
+            .from('bookings')
+            .select('id, customer_id, date, start_time')
+            .in('customer_id', ids)
+            .neq('status', 'Cancelled')
+            .lte('date', endDate)
+            .order('date', { ascending: true })
+            .order('start_time', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, from + PG_PAGE_SIZE - 1);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < PG_PAGE_SIZE) return rows;
+        }
+      };
+      const chunks = [];
+      for (let i = 0; i < bookingCustomerIds.length; i += IN_CHUNK) chunks.push(bookingCustomerIds.slice(i, i + IN_CHUNK));
+      // null = the lookup failed or timed out.
+      const historyRows = await failOpenAfter(
+        Promise.all(chunks.map(fetchChunk)).then(r => r.flat()).catch((e) => {
+          console.warn('[API] getCalendarBookings: New-customer lookup failed, skipping New tags:', e.message);
+          return null;
+        }),
+        CALENDAR_LOOKUP_TIMEOUT_MS,
+        null
+      );
+      if (historyRows) {
+        for (const h of historyRows) {
+          if (!(h.customer_id in firstBookingIdByCustomer)) firstBookingIdByCustomer[h.customer_id] = h.id;
+        }
+      } else {
+        historyFailed = true;
       }
     }
+    const [customerNotesByCustomer, previousDueByBooking] = await Promise.all([customerNotesPromise, previousDuePromise]);
     const bookingsWithNewFlag = (bookings || []).map(b => ({
       ...b,
-      isNewCustomer: !b.customer_id || firstBookingIdByCustomer[b.customer_id] === b.id,
+      // ZNLY-327: a walk-in is never "New" (no profile, or a client added later whose first visit stays a walk-in).
+      isNewCustomer: isNewCustomerBooking(b, firstBookingIdByCustomer, historyFailed),
+      // undefined (not null/0) when the lookup failed, so the UI shows nothing rather than a false "no alerts / no due".
+      customerNotes: customerNotesByCustomer ? (customerNotesByCustomer[b.customer_id] || null) : undefined,
+      previousDue: previousDueByBooking ? (previousDueByBooking[b.id] || null) : undefined,
     }));
 
     // A PERMANENTLY transferred-out therapist gets no proactive column above (by design —
@@ -5204,10 +7423,11 @@ export async function getCalendarBookings(branchId, startDate, endDate) {
         branchHours: {
           openTime: branch.open_time || '09:00:00',
           closeTime: branch.close_time || '21:00:00',
-          timezone: branch.timezone || 'Asia/Kathmandu',
+          timezone: branch.timezone || NEPAL_TZ,
         },
-        therapists: finalTherapists,
-        rooms: roomsResult.data || [],
+        // ZNLY-278: an own-only login gets only its own team member back: colleagues' columns would look free while they are busy.
+        therapists: calendarColumnsFor(vis.ownBookingsOnly, finalTherapists, vis.therapistId),
+        rooms: reused ? reused.rooms : (roomsResult.data || []),
         bookings: bookingsWithNewFlag,
         checkedOutByTherapistAndDate,
       },
@@ -5229,6 +7449,7 @@ export async function createBooking({
   customerPhone,
   customerGender,
   specialRequests,
+  genderPreference,
   therapistId,
   therapistIds,
   roomId,
@@ -5236,6 +7457,7 @@ export async function createBooking({
   companionName,
   companionPhone,
   bookingGroupId,
+  visitId,   // ZNLY-402: bookings.visit_id; callers pass it only for orgs with the setting ON (createBookingGroup, "+ Service")
   referringCustomerId,
   referringRewardType,
   referringRewardAmount,
@@ -5244,23 +7466,95 @@ export async function createBooking({
   referralSource,
   referralSourceDetail,
   customerAccountId,
+  overrideReason,
+  // Set only when the caller already knows the real customer record — e.g.
+  // converting a waitlist entry (see migration-327 / WaitlistPanel). Bypasses
+  // the phone/name lookup-and-rename below entirely: customerName/customerPhone
+  // might be masked (a restricted staff account's canViewCustomerDetails=false
+  // view of the entry), and masked text must never re-enter a write — see the
+  // incident this fixed. Never set this from a value the caller typed; only
+  // from a column that's already a real customers.id.
+  knownCustomerId,
+  // ZNLY-327: a walk-in who gives no details. No customer profile, no phone: customerName is "Walk-in" or "Walk-in · <label>",
+  // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
+  isWalkIn = false,
+  walkInLabel = null,
 }) {
   try {
-    if (!customerPhone || !customerPhone.trim()) {
-      return { data: null, error: { message: 'Phone number is required' } };
+    const availabilityOverride = overrideReasonOf(overrideReason);
+    if (isWalkIn) { knownCustomerId = undefined; customerPhone = null; customerEmail = null; }
+    if (!isWalkIn && (!customerPhone || !customerPhone.trim()) && !knownCustomerId && !(await customerPhoneOptional(resolveBranchId(branchId)))) {
+      return { data: null, error: { code: 'PHONE_REQUIRED', message: 'Phone number is required' } };
     }
 
-    customerName = toTitleCase(customerName);
+    // ZNLY-235: an own-only login only ever sees bookings it is on, so a booking it makes is assigned to itself when it did not pick
+    // someone (otherwise the new row would vanish from its own screens).
+    if (!orgSlug && isReadingViaSafeViews() && !therapistId && !(therapistIds && therapistIds.length)) {
+      const { user: me, profile: meProfile } = await getAuthenticatedUser();
+      if (me && meProfile && viewerAccess(meProfile).ownOnly) {
+        const { data: mine } = await supabase.from('therapists').select('id').eq('user_id', me.id).limit(1);
+        if (mine && mine[0]) therapistId = mine[0].id;
+      }
+    }
+
+    // knownCustomerId: overwrite whatever was passed as customerName/Phone/Email
+    // with the real customer record, before any of those values reach a write.
+    // The caller's own copies may be masked (canViewCustomerDetails=false), and
+    // masked text must never land in bookings.customer_name/_phone — that was
+    // exactly the Yukta Dhungana-style corruption this closes, made automatic
+    // instead of a one-off typo.
+    if (knownCustomerId && !isWalkIn) {
+      const { data: realCustomer, error: custLookupErr } = await supabase
+        .from('customers')
+        .select('full_name, phone, email')
+        .eq('id', knownCustomerId)
+        .single();
+      if (custLookupErr) {
+        return { data: null, error: { code: 'CUSTOMER_NOT_FOUND', message: 'Could not find the linked customer record.' } };
+      }
+      customerName = realCustomer.full_name;
+      customerPhone = realCustomer.phone;
+      customerEmail = realCustomer.email;
+      // Relaxing the phone-required gate above for this path is correct — a
+      // restricted account has no phone to retype — but downstream code
+      // (outstanding-balance lookups, reports) groups by phone, and a
+      // customer record can legitimately have neither on file. Fail closed
+      // here rather than silently writing a booking with no way to look the
+      // customer back up by contact info.
+      if (!customerPhone && !customerEmail && !(await customerPhoneOptional(resolveBranchId(branchId)))) {
+        return { data: null, error: { code: 'NO_CONTACT_INFO', message: 'This customer has no phone or email on file — add one to their profile before booking.' } };
+      }
+    } else if (!isWalkIn) {
+      customerName = toTitleCase(customerName);
+    }
     const resolvedBranchId = resolveBranchId(branchId);
 
-    // 1. Fetch service for duration + price
-    const { data: service, error: serviceError } = await supabase
-      .from('services_with_offer_pricing')
-      .select('id, name, duration_minutes, price_npr, effective_price_npr, is_couple, category')
-      .eq('id', serviceId)
-      .single();
+    // 1. Fetch service for duration + price, and the branch's industry config.
+    // These two don't depend on each other, so they go out together rather than
+    // back to back. The industry's enable_rooms used to be a third round trip
+    // keyed off branchData.organizations.industry_type; it's embedded here
+    // instead (same organizations → industries relationship AuthContext already
+    // selects through), which folds three sequential queries into one.
+    const [
+      { data: service, error: serviceError },
+      { data: branchData, error: branchError },
+    ] = await Promise.all([
+      supabase
+        .from('services_with_offer_pricing')
+        .select('id, name, duration_minutes, price_npr, effective_price_npr, is_couple, category, price_type')
+        .eq('id', serviceId)
+        .single(),
+      supabase
+        .from('branches')
+        .select('org_id, organizations(industry_type, industries(enable_rooms))')
+        .eq('id', resolvedBranchId)
+        .single(),
+    ]);
 
+    // Error precedence is checked in the original sequential order so callers
+    // see the same error they did before these were batched.
     if (serviceError) throw serviceError;
+    if (branchError) throw branchError;
 
     // Group-booking creates one independent bookings row per person, each carrying the
     // full service price -- a couple service (priced once for the pair) picked there
@@ -5272,7 +7566,7 @@ export async function createBooking({
         data: null,
         error: {
           code: 'COUPLE_SERVICE_NOT_ALLOWED_IN_GROUP',
-          message: `${service.name} is a couple service and can't be booked as a group booking — use a single booking with 2 therapists instead.`,
+          message: `${service.name} is a couple service and can't be booked as a group booking — use a single booking with 2 ${staffWordPlural()} instead.`,
         },
       };
     }
@@ -5280,25 +7574,14 @@ export async function createBooking({
     // 2. Compute end time for overlap check
     const endTime = addMinutesToTime(startTime, service.duration_minutes);
 
-    // 2b. Check if this industry requires rooms
-    const { data: branchData, error: branchError } = await supabase
-      .from('branches')
-      .select('org_id, organizations(industry_type)')
-      .eq('id', resolvedBranchId)
-      .single();
-
-    if (branchError) throw branchError;
-
+    // 2b. Check if this industry requires rooms. Resolved from the embedded
+    // industries row fetched above; same default as before (require rooms
+    // unless the industry explicitly opts out).
     const industryType = branchData?.organizations?.industry_type;
     let enableRooms = true; // default to requiring rooms
 
     if (industryType) {
-      const { data: industryData } = await supabase
-        .from('industries')
-        .select('enable_rooms')
-        .eq('id', industryType)
-        .single();
-      enableRooms = industryData?.enable_rooms !== false;
+      enableRooms = branchData?.organizations?.industries?.enable_rooms !== false;
     }
 
     // Room handling - only required for industries that use rooms
@@ -5318,7 +7601,7 @@ export async function createBooking({
           .maybeSingle();
         if (roomLookupError) throw roomLookupError;
         if (!selectedRoom) {
-          return { data: null, error: { code: 'INVALID_ROOM', message: 'Selected room is not available in this branch.' } };
+          return { data: null, error: { code: 'INVALID_ROOM', message: `Selected room is not available in this ${wordBranch()}.` } };
         }
         if (!selectedRoom.is_active) {
           return { data: null, error: { code: 'ROOM_INACTIVE', message: 'Selected room is not active.' } };
@@ -5330,20 +7613,24 @@ export async function createBooking({
         // which this JS pre-check must agree with or staff get told a room is free
         // right before the stricter DB trigger rejects it.
         const capacity = getRoomCapacity(selectedRoom);
-        const { data: roomOverlaps } = await supabase
-          .from('bookings')
-          .select('id')
-          .eq('room_id', roomId)
-          .eq('branch_id', resolvedBranchId)
-          .eq('date', date)
-          .not('status', 'in', '("Cancelled","No Show")')
-          .lt('start_time', endTime)
-          .gt('end_time', startTime);
-
-        const { data: companionOverlapRows } = await supabase
-          .from('booking_therapists')
-          .select('booking_id, start_time, end_time, bookings(branch_id, date, status, start_time, end_time)')
-          .eq('room_id', roomId);
+        // Both halves of the capacity check are independent reads — issue them
+        // together instead of waiting for the primary-room count before asking
+        // for the override-room rows.
+        const [{ data: roomOverlaps }, { data: companionOverlapRows }] = await Promise.all([
+          supabase
+            .from('bookings')
+            .select('id')
+            .eq('room_id', roomId)
+            .eq('branch_id', resolvedBranchId)
+            .eq('date', date)
+            .not('status', 'in', '("Cancelled","No Show")')
+            .lt('start_time', endTime)
+            .gt('end_time', startTime),
+          supabase
+            .from('booking_therapists')
+            .select('booking_id, start_time, end_time, bookings(branch_id, date, status, start_time, end_time)')
+            .eq('room_id', roomId),
+        ]);
         const companionOverlapCount = countOverlappingRoomRows(companionOverlapRows, {
           branchId: resolvedBranchId, date, startTime, endTime,
         });
@@ -5354,29 +7641,34 @@ export async function createBooking({
 
         availableRoom = selectedRoom;
       } else {
-        // 3. Fetch active rooms for branch (with capacity)
-        const { data: rooms, error: roomsError } = await supabase
-          .from('rooms')
-          .select('id, name, capacity')
-          .eq('branch_id', resolvedBranchId)
-          .eq('is_active', true)
-          .order('name');
+        // 3+4. Fetch active rooms for the branch and the overlapping bookings in
+        // the slot. Neither depends on the other — only the companion-override
+        // lookup below needs the room ids, so it stays sequential.
+        const [
+          { data: rooms, error: roomsError },
+          { data: overlapping, error: overlapError },
+        ] = await Promise.all([
+          supabase
+            .from('rooms')
+            .select('id, name, capacity')
+            .eq('branch_id', resolvedBranchId)
+            .eq('is_active', true)
+            .order('name'),
+          supabase
+            .from('bookings')
+            .select('room_id')
+            .eq('branch_id', resolvedBranchId)
+            .eq('date', date)
+            .not('status', 'in', '("Cancelled","No Show")')
+            .lt('start_time', endTime)
+            .gt('end_time', startTime),
+        ]);
 
+        // Same checks in the same order as before they were batched.
         if (roomsError) throw roomsError;
         if (!rooms || rooms.length === 0) {
-          return { data: null, error: { code: 'ROOMS_FULL', message: 'No rooms available at this branch.' } };
+          return { data: null, error: { code: 'ROOMS_FULL', message: `No rooms available at this ${wordBranch()}.` } };
         }
-
-        // 4. Count overlapping bookings per room
-        const { data: overlapping, error: overlapError } = await supabase
-          .from('bookings')
-          .select('room_id')
-          .eq('branch_id', resolvedBranchId)
-          .eq('date', date)
-          .not('status', 'in', '("Cancelled","No Show")')
-          .lt('start_time', endTime)
-          .gt('end_time', startTime);
-
         if (overlapError) throw overlapError;
 
         // 5. Count bookings per room and pick first with remaining capacity. Also count
@@ -5418,10 +7710,15 @@ export async function createBooking({
     // 6. Look up or create customer record for CRM linking.
     // Identity is org-wide (org_id + normalized phone), so a returning customer first
     // seen at another branch links to their single profile instead of duplicating.
-    let customerId = null;
+    let customerId = knownCustomerId || null;
     let isNewCustomer = false;
     const orgId = branchData?.org_id || null;
-    try {
+    // knownCustomerId means the caller already has the real customer row —
+    // never re-resolve by name/phone in that case (those fields may be masked
+    // for the acting account, and the lookup below unconditionally overwrites
+    // full_name/phone/email on a match, which is exactly how masked text would
+    // corrupt a real customer record).
+    if (!knownCustomerId && !isWalkIn) try {
       // Canonical E.164 ("+<countrycode><national>") so the same number always
       // resolves to the same customer regardless of how it was typed, and two
       // different countries' numbers never collide. See src/utils/phone.js.
@@ -5454,37 +7751,28 @@ export async function createBooking({
           })
           .eq('id', customerId);
       } else {
-        // Create new customer record (org-wide identity; branch_id kept as origin)
-        const { data: newCustomer, error: insertCustErr } = await supabase
-          .from('customers')
-          .insert({
-            org_id: orgId,
-            branch_id: resolvedBranchId,
-            full_name: customerName,
-            phone: phone || null,
-            email: email || null,
-            gender: customerGender || null,
-          })
-          .select('id')
-          .single();
-        if (newCustomer) {
-          customerId = newCustomer.id;
+        // Create the customer through the SECURITY DEFINER RPC (migration-402): anon can't read back a raw insert (no SELECT
+        // policy), so a direct .insert().select() left customer_id NULL for online bookings. One path for anon and staff;
+        // the RPC also de-dupes by phone/email and never overwrites an existing profile.
+        const { data: newCustomerId, error: createCustErr } = await supabase.rpc('create_customer_for_booking', {
+          p_org_id: orgId,
+          p_branch_id: resolvedBranchId,
+          p_full_name: customerName,
+          p_phone: phone || null,
+          p_email: email || null,
+          p_gender: customerGender || null,
+        });
+        if (newCustomerId) {
+          customerId = newCustomerId;
           isNewCustomer = true;
-        } else if (insertCustErr?.code === '23505' && orgId && phone) {
-          // Lost a race against customers_org_nphone_uniq — re-fetch the winner
-          const { data } = await supabase
-            .from('customers')
-            .select('id')
-            .eq('org_id', orgId)
-            .eq('phone', phone)
-            .limit(1)
-            .maybeSingle();
-          if (data) customerId = data.id;
+        } else if (createCustErr) {
+          // Still non-blocking (the booking must go through), but loud: a booking without a customer link is a real problem.
+          console.error('[API] create_customer_for_booking failed:', createCustErr.message);
         }
       }
     } catch (custErr) {
       // Non-blocking: booking still proceeds without customer link
-      console.warn('[API] Customer lookup/create failed:', custErr.message);
+      console.error('[API] Customer lookup/create failed:', custErr.message);
     }
 
     // 7a. Resolve therapist IDs (support both single and multi)
@@ -5495,56 +7783,77 @@ export async function createBooking({
 
     let therapistNameSnapshot = null;
     if (allTherapistIds.length > 0) {
-      const { data: therapistsData, error: therapistLookupError } = await supabase
-        .from('therapists')
-        .select('id, name, is_active, branch_id')
-        .in('id', allTherapistIds);
+      // All four therapist pre-flight reads depend only on values known before
+      // this block (the therapist ids, the date, the service and the branch),
+      // so they go out as one batch rather than four sequential round trips.
+      // The guard checks below still run in their original order, so the first
+      // failure a caller sees is unchanged.
+      const atDate = toKathmanduDate(date, startTime);
+      const [
+        { data: therapistsData, error: therapistLookupError },
+        { data: transferRows },
+        { data: attendanceRecords },
+        { data: eligibleIds },
+      ] = await Promise.all([
+        supabase
+          .from('therapists')
+          .select('id, name, is_active, branch_id')
+          .in('id', allTherapistIds),
+        // A therapist's static branch_id is only their home branch — visiting
+        // therapists on an active staff_transfers window must also be bookable at
+        // the destination branch. Reconstruct each therapist's effective branch at
+        // the booking's date/time instead of trusting branch_id directly (same
+        // approach as the reassignment path, see therapistBranchWindow.js).
+        supabase
+          .from('staff_transfers')
+          .select('therapist_id, from_branch_id, to_branch_id, is_permanent, effective_date, start_time, revert_at, transferred_at')
+          .in('therapist_id', allTherapistIds),
+        date
+          ? supabase
+              .from('therapist_attendance')
+              .select('therapist_id, status, check_out_time')
+              .in('therapist_id', allTherapistIds)
+              .eq('date', date)
+          : Promise.resolve({ data: null }),
+        // Service↔staff eligibility allow-list (migration-249), per-branch since
+        // migration-257/258 — no rows for this service AT THIS BRANCH means
+        // unrestricted here, otherwise every selected therapist must be on the
+        // list. This is a nicer pre-flight for staff sessions only (real
+        // enforcement — the part anon can't bypass — now lives in the
+        // enforce_booking_therapist_guards DB trigger, migration-252/258, which
+        // applies the same branch scoping).
+        fetchServiceTherapists(serviceId, resolvedBranchId),
+      ]);
       if (therapistLookupError) throw therapistLookupError;
 
       if (!therapistsData || therapistsData.length !== allTherapistIds.length) {
-        return { data: null, error: { code: 'INVALID_THERAPIST', message: 'One or more selected therapists are not available in this branch.' } };
+        return { data: null, error: { code: 'INVALID_THERAPIST', message: `One or more selected ${staffWordPlural()} are not available in this ${wordBranch()}.` } };
       }
       const inactive = therapistsData.find(t => !t.is_active);
       if (inactive) {
-        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Therapist ${inactive.name} is not active.` } };
+        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `${cap(staffWord())} ${inactive.name} is not active.` } };
       }
-
-      // A therapist's static branch_id is only their home branch — visiting therapists on
-      // an active staff_transfers window must also be bookable at the destination branch.
-      // Reconstruct each therapist's effective branch at the booking's date/time instead of
-      // trusting branch_id directly (same approach as the reassignment path, see
-      // therapistBranchWindow.js).
-      const atDate = toKathmanduDate(date, startTime);
-      const { data: transferRows } = await supabase
-        .from('staff_transfers')
-        .select('therapist_id, from_branch_id, to_branch_id, is_permanent, effective_date, start_time, revert_at, transferred_at')
-        .in('therapist_id', allTherapistIds);
 
       const transfersByTherapist = {};
       (transferRows || []).forEach(t => {
         (transfersByTherapist[t.therapist_id] ||= []).push(t);
       });
 
-      const wrongBranch = therapistsData.find(t =>
+      const guardOwnsAvailability = await staffAvailabilityEnforced(resolvedBranchId);
+      const wrongBranch = guardOwnsAvailability ? null : therapistsData.find(t =>
         computeTherapistBranchAt(transfersByTherapist[t.id] || [], t.branch_id, atDate) !== resolvedBranchId
       );
       if (wrongBranch) {
-        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this branch at this time (transferred elsewhere for this date).` } };
+        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date).` } };
       }
 
       if (date) {
-        const { data: attendanceRecords } = await supabase
-          .from('therapist_attendance')
-          .select('therapist_id, status, check_out_time')
-          .in('therapist_id', allTherapistIds)
-          .eq('date', date);
-
-        const absent = (attendanceRecords || []).find(a =>
+        const absent = guardOwnsAvailability ? null : (attendanceRecords || []).find(a =>
           a.status === 'Absent' || LEAVE_LIKE_ATTENDANCE_STATUSES.includes(a.status)
         );
         if (absent) {
           const absentTherapist = therapistsData.find(t => t.id === absent.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `${absentTherapist?.name || 'Therapist'} is marked as ${absent.status} on this date.` } };
+          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `${absentTherapist?.name || cap(staffWord())} is marked as ${absent.status} on this date.` } };
         }
 
         const checkedOut = (attendanceRecords || []).find(a =>
@@ -5552,25 +7861,22 @@ export async function createBooking({
         );
         if (checkedOut) {
           const checkedOutTherapist = therapistsData.find(t => t.id === checkedOut.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `${checkedOutTherapist?.name || 'Therapist'} already checked out for this date.` } };
+          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `${checkedOutTherapist?.name || cap(staffWord())} already checked out for this date.` } };
         }
       }
 
       const primary = therapistsData.find(t => t.id === primaryTherapistId);
       therapistNameSnapshot = primary?.name || null;
 
-      // Service↔staff eligibility allow-list (migration-249), per-branch since
-      // migration-257/258 — no rows for this service AT THIS BRANCH means unrestricted
-      // here, otherwise every selected therapist must be on the list. This is a nicer
-      // pre-flight for staff sessions only (real enforcement — the part anon can't
-      // bypass — now lives in the enforce_booking_therapist_guards DB trigger,
-      // migration-252/258, which applies the same branch scoping).
-      const { data: eligibleIds } = await fetchServiceTherapists(serviceId, resolvedBranchId);
-      if (eligibleIds && eligibleIds.length > 0) {
+      // ZNLY-418: not on the service's staff list. A manager/admin may book anyway with a reason (overridable: the caller's override guard asks
+      // for it and repeats with overrideReason; the DB re-checks the role and logs it). Visiting staff (home branch is not this one) are judged by
+      // the DB guard on their HOME list, so they are skipped here.
+      if (eligibleIds && eligibleIds.length > 0 && !availabilityOverride) {
         const eligibleSet = new Set(eligibleIds);
-        const ineligible = therapistsData.find(t => !eligibleSet.has(t.id));
+        const ineligible = therapistsData.find(t => t.branch_id === resolvedBranchId && !eligibleSet.has(t.id));
         if (ineligible) {
-          return { data: null, error: { code: 'THERAPIST_NOT_ELIGIBLE', message: `${ineligible.name} is not eligible for ${service.name}.` } };
+          const detail = { code: 'THERAPIST_NOT_ELIGIBLE', not_listed: true, therapist_id: ineligible.id, therapist_name: ineligible.name, service_name: service.name };
+          return { data: null, error: { code: 'THERAPIST_NOT_ELIGIBLE', message: formatAvailabilityMessage('THERAPIST_NOT_ELIGIBLE', detail), overridable: true, detail } };
         }
       }
     }
@@ -5612,7 +7918,21 @@ export async function createBooking({
     // leak there), so `.insert().select()` can't satisfy RETURNING under RLS and would
     // reject the whole insert. Instead skip .select() below and read the row back
     // through public_get_booking_by_request_id (migration-223), keyed on this id.
-    const clientRequestId = orgSlug ? crypto.randomUUID() : null;
+    const clientRequestId = (orgSlug || isReadingViaSafeViews()) ? crypto.randomUUID() : null;  // restricted logins re-read their new row by this id (ZNLY-235)
+
+    // Tiered pricing: the quote at booking time follows whoever is actually
+    // requested, same as every other price type — "Any available" (no
+    // primaryTherapistId yet) still charges the Unassigned rate
+    // (effective_price_npr, already services.price_npr for a tiered service).
+    // Reassignment later recomputes this at payment time per the standing
+    // quote-vs-final decision (migration-319) — this is only the quote.
+    let resolvedBaseAmount = Number(service.effective_price_npr);
+    if (service.price_type === 'tiered' && primaryTherapistId) {
+      const { data: tierPrice, error: tierPriceError } = await fetchServicePriceForTherapist(serviceId, primaryTherapistId);
+      if (tierPriceError) throw tierPriceError;
+      if (tierPrice != null) resolvedBaseAmount = tierPrice;
+    }
+
     const insertPayload = {
       branch_id: resolvedBranchId,
       room_id: availableRoom?.id || null,
@@ -5620,34 +7940,41 @@ export async function createBooking({
       therapist_id: primaryTherapistId,
       customer_id: customerId,
       customer_name: customerName,
+      ...(isWalkIn ? { is_walk_in: true, walk_in_label: walkInLabel?.trim() || null } : {}),
       customer_email: customerEmail || null,
       customer_phone: toE164(customerPhone),
       customer_gender: customerGender || null,
+      gender_preference: genderPreference || null,
       customer_account_id: customerAccountId || null,
       companion_name: companionName?.trim() || null,
       companion_phone: companionPhone ? toE164(companionPhone) : null,
       date: date,
       start_time: startTime,
-      base_amount: Number(service.effective_price_npr),
+      base_amount: resolvedBaseAmount,
       discount_amount: 0,
       special_requests: specialRequests || null,
       created_by: authUser?.id || null,
       booking_group_id: bookingGroupId || null,
+      ...(visitId ? { visit_id: visitId } : {}),
       referral_source: referralSource || null,
       referral_source_detail: referralSourceDetail || null,
       client_request_id: clientRequestId,
       // Phase 9A: Snapshot fields — preserve original values at booking time
       service_name_snapshot: service.name,
       service_duration_snapshot: service.duration_minutes,
-      service_price_snapshot: Number(service.effective_price_npr),
+      service_price_snapshot: resolvedBaseAmount,
       service_category_snapshot: service.category,
       room_name_snapshot: availableRoom?.name || null,
       therapist_name_snapshot: therapistNameSnapshot,
+      ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
     };
 
     let booking;
     let insertError;
-    if (orgSlug) {
+    // ZNLY-235: a restricted login cannot read the base row back (INSERT ... RETURNING needs SELECT visibility), so it inserts bare and
+    // re-reads the masked row through the safe view by request id (the fetch wrapper points bookings reads at bookings_safe).
+    const restrictedInsert = !orgSlug && isReadingViaSafeViews();
+    if (orgSlug || restrictedInsert) {
       ({ error: insertError } = await supabase.from('bookings').insert(insertPayload));
     } else {
       ({ data: booking, error: insertError } = await supabase
@@ -5658,14 +7985,19 @@ export async function createBooking({
     }
 
     if (insertError) {
+      const availabilityErr = availabilityFailure(insertError);
+      if (availabilityErr) return availabilityErr;
       if (insertError.code === '23P01') {
-        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: 'One or more selected therapists are already booked during this time slot.' } };
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `One or more selected ${staffWordPlural()} are already booked during this time slot.` } };
       }
       if (insertError.code === 'P0003') {
         return { data: null, error: { code: 'ROOMS_FULL', message: 'Scheduling conflict. Please try a different time or room.' } };
       }
+      if (insertError.message?.includes('BRANCH_CLOSED_ONLINE')) {
+        return { data: null, error: { code: 'BRANCH_CLOSED', message: 'We are closed on that date. Please choose another day.' } };
+      }
       if (insertError.code === 'P0005') {
-        return { data: null, error: { code: 'BRANCH_ONLINE_CAPACITY', message: 'This time is fully booked — no therapists available. Please choose another time.' } };
+        return { data: null, error: { code: 'BRANCH_ONLINE_CAPACITY', message: `This time is fully booked — no ${staffWordPlural()} available. Please choose another time.` } };
       }
       // compute_booking_datetimes trigger (migration-179): start time +
       // service duration would extend past midnight.
@@ -5679,11 +8011,18 @@ export async function createBooking({
       if (insertError.code === 'P0006') {
         for (const code of ['THERAPIST_NOT_ELIGIBLE', 'THERAPIST_ABSENT', 'THERAPIST_CHECKED_OUT']) {
           if (insertError.message?.includes(code)) {
-            return { data: null, error: { code, message: insertError.message.split(`${code}:`)[1]?.trim() || insertError.message } };
+            return { data: null, error: { code, message: insertError.message.split(`${code}:`)[1]?.trim() || friendlyError(insertError, "Couldn't save the booking. Please try again.") } };
           }
         }
       }
       throw insertError;
+    }
+
+    if (restrictedInsert) {
+      const { data: safeRow, error: safeErr } = await supabase.from('bookings').select('*').eq('client_request_id', clientRequestId).maybeSingle();
+      if (safeErr) throw safeErr;
+      if (!safeRow) return { data: null, error: { code: 'BOOKING_NOT_VISIBLE', message: 'The booking was saved, but it is not assigned to you, so it is not shown here. Ask your manager to check it.' } };
+      booking = safeRow;
     }
 
     if (orgSlug) {
@@ -5702,7 +8041,7 @@ export async function createBooking({
           data: null,
           error: {
             code: 'BOOKING_CONFIRMATION_UNAVAILABLE',
-            message: 'Your booking was placed, but we could not load the confirmation details. Please check your email/SMS, or contact the branch to confirm, before trying to book again.',
+            message: `Your booking was placed, but we could not load the confirmation details. Please check your email/SMS, or contact the ${wordBranch()} to confirm, before trying to book again.`,
           },
         };
       }
@@ -5754,6 +8093,8 @@ export async function createBooking({
           overridesMap: therapistRoomOverrides,
           existingRoomId: null, // brand-new booking, nothing to preserve
         }),
+        // companions carry their own reason (mirror row of the primary is skipped by the guard)
+        ...(availabilityOverride && tid !== primaryTherapistId ? { availability_override_reason: availabilityOverride } : {}),
       }));
       // upsert, not insert — sync_booking_therapists_from_booking (migration-252)
       // already inserted the primary therapist's row off the bookings AFTER INSERT
@@ -5772,9 +8113,11 @@ export async function createBooking({
         // committed, so this stays non-fatal, but must be visible to the caller now
         // that a real trigger can reject this insert.
         console.warn('[API] booking_therapists insert error:', btError.message);
-        booking._therapistAssignmentWarning = btError.message;
+        booking._therapistAssignmentWarning = parseAvailabilityError(btError)?.message || btError.message;
       }
     }
+
+    if (availabilityOverride) await clearAvailabilityOverride(booking.id);
 
     capture('staff_booking_created', {
       service_id: serviceId,
@@ -5784,7 +8127,7 @@ export async function createBooking({
     return { data: booking, error: null };
   } catch (error) {
     console.error('[API] createBooking error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -5803,7 +8146,11 @@ export async function createBooking({
 // mid-way failure cancels whatever was already created so the customer is never left
 // silently half-booked. The residual window is small but real, and cancelled rows do
 // remain visible to staff — that trade is deliberate.
-export async function createBookingGroup({ services, date, startTime, therapistId, ...common }) {
+// Staff multi-service booking ("Several services in one booking", ZNLY-402): every service may carry its own `startTime` and `therapistIds`
+// (default: back-to-back from `startTime` with `therapistId`, as for the online flow). `staffRollback: true` (the desk, a signed-in user): the rows made so far
+// are cancelled when a later one fails, because public_cancel_booking_group only releases anonymous online rows (created_by IS NULL). `visitId` may be passed
+// (e.g. "+ Service" joining an existing visit); otherwise an ON org gets a new one. A failure carries `failedRow` (index of the service that failed).
+export async function createBookingGroup({ services, date, startTime, therapistId, staffRollback = false, ...common }) {
   if (!services || services.length === 0) {
     return { data: null, error: { code: 'NO_SERVICES', message: 'Select at least one service.' } };
   }
@@ -5823,25 +8170,32 @@ export async function createBookingGroup({ services, date, startTime, therapistI
   const bookingGroupId = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
     : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  // ZNLY-402: one person, several services, one Save = one visit (ON orgs only; the booking_group_id above stays as before).
+  const visitId = common.visitId || ((await multiServiceCache.get(common.branchId)) ? newVisitId() : null);
 
-  // Lay the services out back-to-back so each row gets its own real slot.
+  // Lay the services out back-to-back so each row gets its own real slot (unless the caller gave a row its own start time).
   let cursor = startTime;
   const planned = services.map((service) => {
-    const slot = { service, startTime: cursor };
-    cursor = addMinutesToTime(cursor, service.duration_minutes);
+    const slot = { service, startTime: service.startTime || cursor };
+    cursor = addMinutesToTime(slot.startTime, service.duration_minutes);
     return slot;
   });
 
   const created = [];
-  for (const { service, startTime: slotStart } of planned) {
+  for (const [rowIndex, { service, startTime: slotStart }] of planned.entries()) {
     // eslint-disable-next-line no-await-in-loop
     const { data, error } = await createBooking({
       ...common,
       serviceId: service.id,
       date,
       startTime: slotStart,
-      therapistId,
-      bookingGroupId,
+      therapistId: service.therapistIds ? undefined : therapistId,
+      therapistIds: service.therapistIds || undefined,
+      overrideReason: service.overrideReason,   // only the rows that needed it (staff multi-service); the online flow passes none
+      // ZNLY-402 (A5): the desk's one-person visit on an ON org carries ONLY visit_id. booking_group_id means a party of several people.
+      // The online flow keeps it: its rollback RPC (public_cancel_booking_group) finds the rows by it.
+      bookingGroupId: staffRollback && visitId ? null : bookingGroupId,
+      visitId,
     });
 
     if (error) {
@@ -5852,8 +8206,10 @@ export async function createBookingGroup({ services, date, startTime, therapistI
       if (created.length > 0) {
         try {
           // eslint-disable-next-line no-await-in-loop
-          const { error: rollbackError } = await supabase
-            .rpc('public_cancel_booking_group', { p_booking_group_id: bookingGroupId });
+          const { error: rollbackError } = staffRollback
+            // The desk: a signed-in user made these rows (created_by is set), which the anonymous RPC deliberately ignores, so cancel them directly.
+            ? await supabase.from('bookings').update({ status: 'Cancelled', cancellation_reason: 'Not created: the booking could not be completed.' }).in('id', created.map((b) => b.id))
+            : await supabase.rpc('public_cancel_booking_group', { p_booking_group_id: bookingGroupId });
           if (rollbackError) throw rollbackError;
         } catch (cancelError) {
           // Surfaced loudly: the customer now holds bookings they weren't told about.
@@ -5862,7 +8218,9 @@ export async function createBookingGroup({ services, date, startTime, therapistI
             data: null,
             error: {
               code: 'BOOKING_GROUP_PARTIAL',
-              message: `${service.name} could not be booked, and we could not automatically release the services booked before it. Please contact the branch to confirm what is reserved.`,
+              failedRow: rowIndex,
+              partial: true,
+              message: `${service.name} could not be booked, and we could not automatically release the services booked before it. Please contact the ${wordBranch()} to confirm what is reserved.`,
             },
           };
         }
@@ -5871,7 +8229,8 @@ export async function createBookingGroup({ services, date, startTime, therapistI
         data: null,
         error: {
           ...error,
-          message: `${service.name}: ${error.message || 'could not be booked.'}${created.length > 0 ? ' Your other services were released — please pick another time.' : ''}`,
+          failedRow: rowIndex,
+          message: `${service.name}: ${error.message || 'could not be booked.'}${created.length > 0 && !staffRollback ? ' Your other services were released — please pick another time.' : ''}`,
         },
       };
     }
@@ -5881,6 +8240,178 @@ export async function createBookingGroup({ services, date, startTime, therapistI
   return { data: { bookings: created, bookingGroupId }, error: null };
 }
 
+// Group booking (multiple PEOPLE at one shared time, Fresha-style) — distinct from
+// createBookingGroup above, which sequences one person through several back-to-back
+// services. Here every row shares the same date/startTime; the rollback mechanics are
+// copied from createBookingGroup's since both serve the same anonymous-customer RLS
+// shape (no anon SELECT/UPDATE on bookings, so compensation goes through the same
+// narrow public_cancel_booking_group RPC).
+export async function submitGroupBooking({ branchId, orgSlug, date, startTime, genderPreference, specialRequests, leadContact, people, customerAccountId = null, createBookingFn = createBooking }) {
+  // Referral resolution mirrors BookingConfirmation.jsx's handleConfirmBooking exactly
+  // (lead-only — guests have no account of their own to credit a referral against).
+  let referringCustomerId = null;
+  let referralSourceDetail = null;
+  const referralSource = leadContact.referralSource || null;
+
+  if (referralSource === 'client') {
+    const namePart = leadContact.referralClientName?.trim() || '';
+    const dialCode = leadContact.referralCountryCode || '+977';
+    const referralE164 = toE164(leadContact.referralPhone, dialCode);
+    const phonePart = referralE164 ? `(${referralE164})` : '';
+    referralSourceDetail = [namePart, phonePart].filter(Boolean).join(' ') || null;
+
+    if (referralE164 && referralE164 !== leadContact.phone) {
+      const { data: referrer } = await lookupReferrerByPhone(orgSlug, leadContact.referralPhone, dialCode);
+      referringCustomerId = referrer?.id || null;
+    }
+  } else if (referralSource === 'social_media') {
+    referralSourceDetail = leadContact.referralSocialPlatform || null;
+  } else if (referralSource === 'staff') {
+    referralSourceDetail = leadContact.referralStaffName?.trim() || null;
+  }
+
+  // ZNLY-188: a guest who leaves firstName/lastName/email/phone/gender all blank
+  // inherits the lead's full contact info (name AND email/phone/gender — previously
+  // only name had this fallback, while email/phone were unconditionally the lead's
+  // regardless of what a guest typed). A guest who fills in ANY of their own info is
+  // validated by GroupConfirmStep's isGuestContactValid before this ever runs, so
+  // firstName/phone are guaranteed present here when guestFilled is true. Giving a
+  // guest their own phone/email lets createBooking's customer-matching create a
+  // separate customers row for them instead of repeatedly overwriting the lead's.
+  const rowArgs = (person) => {
+    const guestFilled = !person.isLead && Boolean(
+      person.firstName?.trim() || person.lastName?.trim() || person.email?.trim() ||
+      person.phone?.trim() || person.gender
+    );
+    const guestName = guestFilled ? `${person.firstName || ''} ${person.lastName || ''}`.trim() : null;
+    return {
+      branchId,
+      orgSlug,
+      date,
+      startTime,
+      genderPreference,
+      specialRequests,
+      serviceId: person.service.id,
+      therapistId: person.therapistId,
+      customerName: person.isLead ? leadContact.name : (guestName || leadContact.name),
+      customerEmail: person.isLead ? leadContact.email : (guestFilled ? (person.email || null) : leadContact.email),
+      customerPhone: person.isLead
+        ? leadContact.phone
+        : (guestFilled ? toE164(person.phone, person.phoneCountryCode || '+977') : leadContact.phone),
+      customerGender: person.isLead ? leadContact.gender : (guestFilled ? (person.gender || null) : leadContact.gender),
+      ...(person.isLead ? { customerAccountId, referringCustomerId, referralSource, referralSourceDetail } : {}),
+    };
+  };
+
+  // ZNLY-182: if this person picked a combo service, wire up its per-component
+  // booking_combo_items rows the same way the solo path (BookingConfirmation.jsx)
+  // does — non-blocking, since the person's booking itself already succeeded by
+  // the time this runs; a combo-items failure here must not trigger the group's
+  // own rollback-on-booking-failure compensation logic below, which exists for
+  // booking creation failing, not a secondary metadata write failing afterward.
+  const createGroupComboItems = async (person, data) => {
+    if (!person.service?.is_combo || !data?.id) return;
+    const { data: components } = await fetchServiceComboComponents(person.service.id);
+    if (!components?.length) return;
+    const comboComponents = components.map((c) => ({
+      serviceId: c.serviceId,
+      componentId: c.componentId,
+      defaultTiming: c.defaultTiming,
+      therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+    }));
+    const { error: comboError } = await createComboBookingItems({
+      bookingId: data.id,
+      branchId,
+      date,
+      startTime,
+      roomId: null,
+      components: comboComponents,
+      orgSlug,
+    });
+    if (comboError) {
+      console.error('[API] submitGroupBooking createComboBookingItems failed:', comboError.message);
+    }
+  };
+
+  // Single person: no group, no compensation path — behave exactly like a plain booking.
+  if (people.length === 1) {
+    const { data, error } = await createBookingFn(rowArgs(people[0]));
+    if (!error && data) await createGroupComboItems(people[0], data);
+    return { data: data ? { bookings: [data] } : null, error };
+  }
+
+  const bookingGroupId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+  const created = [];
+  for (const person of people) {
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId });
+
+    if (error) {
+      if (created.length > 0) {
+        // The rollback RPC is the only thing standing between "one person's
+        // booking failed" and "a partial group sits reserved with nobody
+        // told" -- retry a transient failure (network blip, momentary DB
+        // contention) a few times before giving up, rather than failing on
+        // the first hiccup.
+        let rollbackOk = false;
+        let lastCancelError = null;
+        for (let attempt = 0; attempt < 3 && !rollbackOk; attempt += 1) {
+          if (attempt > 0) {
+            // eslint-disable-next-line no-await-in-loop
+            await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+          }
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            const { error: rollbackError } = await supabase
+              .rpc('public_cancel_booking_group', { p_booking_group_id: bookingGroupId });
+            if (rollbackError) throw rollbackError;
+            rollbackOk = true;
+          } catch (cancelError) {
+            lastCancelError = cancelError;
+          }
+        }
+
+        if (!rollbackOk) {
+          console.error('[API] submitGroupBooking rollback FAILED for group', bookingGroupId, lastCancelError);
+          // Best-effort: let branch staff know a group is stuck instead of
+          // relying solely on the customer to call in. Never let this
+          // throw/block the error already being returned to the customer.
+          try {
+            await supabase.rpc('public_report_booking_group_failure', {
+              p_branch_id: resolveBranchId(branchId),
+              p_booking_group_id: bookingGroupId,
+              p_people_count: created.length,
+            });
+          } catch (reportError) {
+            console.error('[API] submitGroupBooking failed to report stuck group', bookingGroupId, reportError);
+          }
+          return {
+            data: null,
+            error: {
+              code: 'BOOKING_GROUP_PARTIAL',
+              message: `${person.label || person.name || 'A person in your group'} could not be booked, and we could not automatically release the others. Please contact the ${wordBranch()} to confirm what is reserved.`,
+            },
+          };
+        }
+      }
+      return {
+        data: null,
+        error: {
+          ...error,
+          message: `${error.message || 'could not be booked.'}${created.length > 0 ? ' The rest of your group was released — please pick another time.' : ''}`,
+        },
+      };
+    }
+    created.push(data);
+    // eslint-disable-next-line no-await-in-loop
+    await createGroupComboItems(person, data);
+  }
+
+  return { data: { bookings: created }, error: null };
+}
 
 // (booking-details-assignment-modal, calendar's Rebook-reuse-as-reschedule
 // branch), which intentionally creates a fresh booking row and cancels the
@@ -5891,9 +8422,10 @@ export async function createBookingGroup({ services, date, startTime, therapistI
 // discount/specialRequests/companion/referral fields because createBooking()
 // always recomputes a fresh booking from scratch. The RPC copies every
 // preservable field from the original row server-side instead.
-export async function rescheduleBookingAsNewBooking({ bookingId, date, startTime, therapistId, roomId, reason }) {
+export async function rescheduleBookingAsNewBooking({ bookingId, date, startTime, therapistId, roomId, reason, overrideReason }) {
   try {
     const { data, error } = await supabase.rpc('reschedule_booking', {
+      p_override_reason: overrideReasonOf(overrideReason),
       p_booking_id: bookingId,
       p_date: date,
       p_start_time: startTime,
@@ -5901,15 +8433,133 @@ export async function rescheduleBookingAsNewBooking({ bookingId, date, startTime
       p_room_id: roomId || null,
       p_reason: reason || null,
     });
-    if (error) throw error;
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      throw error;
+    }
 
     capture('staff_booking_rescheduled', { booking_id: bookingId, new_booking_id: data?.id });
 
     return { data: { id: data?.id, bookingNumber: data?.booking_number }, error: null };
   } catch (error) {
     console.error('[API] rescheduleBooking error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
+}
+
+// ── ZNLY-402 piece 5: booking-level, all-or-nothing calls (migration 430). One exported function per server function. ─────────────────────────────
+// Every call returns { data, error }. A refusal is error { code, message, rows, overridable } with a plain-language message (never SQL text);
+// `data` still carries the per-row verdicts ({ ok, dry_run, rows:[{booking_id, booking_number, service, start, staff, verdict, reason}], totals }).
+// dryRun: true changes nothing and returns exactly what WOULD happen. code NEEDS_OVERRIDE = a manager/admin may repeat the call with overrideReason.
+// visit_update / visit_set_staff answer COMBO_USE_SINGLE_EDIT / MULTI_STAFF_USE_SINGLE_EDIT for a booking they cannot cover yet; the wrappers then run
+// TODAY'S single-booking paths (updateBookingDetails / assignTherapist / updateBookingStatus) so editing is never worse than before.
+const VISIT_SINGLE_EDIT_CODES = ['COMBO_USE_SINGLE_EDIT', 'MULTI_STAFF_USE_SINGLE_EDIT'];
+async function visitCall(fn, args) {
+  try {
+    const { data, error } = await supabase.rpc(fn, args);
+    if (error) return { data: null, error: plainError(error) };
+    if (data && data.ok === false) {
+      const e = data.error || {};
+      return {
+        data,
+        error: {
+          code: e.code || data.code || 'REFUSED',
+          message: e.message || data.message || 'This could not be saved. Nothing was changed.',
+          rows: data.rows || [],
+          overridable: (e.code || data.code) === 'NEEDS_OVERRIDE',
+          plain: true,
+          refusal: true, // a plain-sentence refusal written by the server (not a crash): the guidance card shows its own message
+        },
+      };
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error(`[API] ${fn} error:`, error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+export function visitCreate({ branchId, customer, services, overrideReason = null, dryRun = false }) {
+  const c = { ...(customer || {}) };
+  if (c.phone) c.phone = toE164(c.phone);
+  const svcs = (services || []).map((s) => ({ ...s, override_reason: overrideReasonOf(s.override_reason) || undefined }));
+  return visitCall('visit_create', { p_branch_id: resolveBranchId(branchId), p_customer: c, p_services: svcs, p_override_reason: overrideReasonOf(overrideReason), p_dry_run: !!dryRun });
+}
+
+export async function visitUpdate({ visitKey, changes, overrideReason = null, dryRun = false }) {
+  const res = await visitCall('visit_update', { p_visit_key: visitKey, p_changes: changes, p_override_reason: overrideReasonOf(overrideReason), p_dry_run: !!dryRun });
+  if (res.error && VISIT_SINGLE_EDIT_CODES.includes(res.error.code)) {
+    if (dryRun) return { data: { ok: true, dry_run: true, routed: 'single', rows: [], totals: {} }, error: null };
+    return visitUpdateViaSingleEdits({ changes, overrideReason });
+  }
+  return res;
+}
+
+// Today's per-booking path for a combo / multi-staff booking: the same calls the old Edit form made, one booking at a time.
+async function visitUpdateViaSingleEdits({ changes, overrideReason }) {
+  for (const line of changes?.services || []) {
+    if (!line.booking_id) return { data: null, error: { code: 'ADD_NOT_ALLOWED', message: 'A service cannot be added to this kind of booking here.', plain: true } };
+    if (line.remove) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await updateBookingStatus({ bookingId: line.booking_id, newStatus: 'Cancelled', reason: line.remove_reason || line.reason });
+      if (r.error) return r;
+      continue;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const d = await updateBookingDetails({
+      bookingId: line.booking_id, serviceId: line.service_id || undefined, date: line.date || changes.date || undefined, startTime: line.start_time || undefined,
+      specialRequests: changes.special_requests, referredBy: changes.referred_by, overrideReason,
+    });
+    if (d.error) return d;
+    if (line.therapist_ids !== undefined || line.room_id !== undefined) {
+      // eslint-disable-next-line no-await-in-loop
+      const a = await assignTherapist({
+        bookingId: line.booking_id, therapistIds: line.therapist_ids || [],
+        roomId: line.room_id === undefined ? undefined : (line.room_id === 'none' ? null : line.room_id), overrideReason,
+      });
+      if (a.error) return a;
+    }
+  }
+  return { data: { ok: true, dry_run: false, routed: 'single', rows: [], totals: {} }, error: null };
+}
+
+export const visitSetStatus = ({ visitKey, status, reason = null, dryRun = false }) =>
+  visitCall('visit_set_status', { p_visit_key: visitKey, p_status: status, p_reason: reason, p_dry_run: !!dryRun });
+
+export const visitRemoveService = ({ bookingId, reason = null, dryRun = false }) =>
+  visitCall('visit_remove_service', { p_booking_id: bookingId, p_reason: reason, p_dry_run: !!dryRun });
+
+export const visitReschedule = ({ visitKey, date, startTime, overrideReason = null, reason = 'Rescheduled', dryRun = false }) =>
+  visitCall('visit_reschedule', { p_visit_key: visitKey, p_date: date, p_start_time: startTime, p_override_reason: overrideReasonOf(overrideReason), p_reason: reason, p_dry_run: !!dryRun });
+
+// lines: [{ booking_id, type: '%' | 'NPR', value }]; value 0 / blank clears that row. requestedTo = the approver when a line is over the role's limit.
+export const visitApplyDiscount = ({ visitKey, lines, reason, requestedTo = null, dryRun = false }) =>
+  visitCall('visit_apply_discount', { p_visit_key: visitKey, p_lines: lines, p_reason: reason ?? null, p_requested_to: requestedTo, p_dry_run: !!dryRun });
+
+// lines: [{ booking_id, therapist_id, room_id }]; notes (when not undefined) replaces the special requests of the whole booking.
+export async function visitSetStaff({ visitKey, lines, notes, overrideReason = null, dryRun = false }) {
+  const res = await visitCall('visit_set_staff', { p_visit_key: visitKey, p_lines: lines, p_notes: notes === undefined ? null : notes, p_override_reason: overrideReasonOf(overrideReason), p_dry_run: !!dryRun });
+  if (res.error && VISIT_SINGLE_EDIT_CODES.includes(res.error.code)) {
+    if (dryRun) return { data: { ok: true, dry_run: true, routed: 'single', rows: [], totals: {} }, error: null };
+    for (const line of lines || []) {
+      // eslint-disable-next-line no-await-in-loop
+      const a = await assignTherapist({
+        bookingId: line.booking_id, therapistIds: line.therapist_id ? [line.therapist_id] : [],
+        roomId: line.room_id === undefined ? undefined : (line.room_id === 'none' ? null : line.room_id), overrideReason,
+      });
+      if (a.error) return a;
+    }
+    if (notes !== undefined) {
+      for (const line of lines || []) {
+        // eslint-disable-next-line no-await-in-loop
+        const d = await updateBookingDetails({ bookingId: line.booking_id, specialRequests: notes });
+        if (d.error) return d;
+      }
+    }
+    return { data: { ok: true, dry_run: false, routed: 'single', rows: [], totals: {} }, error: null };
+  }
+  return res;
 }
 
 // Public/customer-facing referral lookup — exact phone match, scoped to the org by
@@ -6055,7 +8705,7 @@ export async function createRoom({ name, branchId, amenities = [], floor = null,
       .maybeSingle();
 
     if (existing) {
-      return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A room with this name already exists in this branch.' } };
+      return { data: null, error: { code: 'DUPLICATE_NAME', message: `A room with this name already exists in this ${wordBranch()}.` } };
     }
 
     const { data, error } = await supabase
@@ -6097,7 +8747,7 @@ export async function updateRoom({ roomId, name, amenities, floor, capacity }) {
 
     // Manager can only update own branch
     if (profile.role === 'manager' && room.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot manage rooms outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage rooms outside your ${wordBranch()}.` } };
     }
 
     // Check for duplicate name within branch (excluding this room)
@@ -6110,7 +8760,7 @@ export async function updateRoom({ roomId, name, amenities, floor, capacity }) {
       .maybeSingle();
 
     if (existing) {
-      return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A room with this name already exists in this branch.' } };
+      return { data: null, error: { code: 'DUPLICATE_NAME', message: `A room with this name already exists in this ${wordBranch()}.` } };
     }
 
     const updatePayload = { name: name.trim() };
@@ -6157,7 +8807,7 @@ export async function toggleRoomActive({ roomId, isActive }) {
     }
 
     if (profile.role === 'manager' && room.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot manage rooms outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage rooms outside your ${wordBranch()}.` } };
     }
 
     const { data, error } = await supabase
@@ -6198,7 +8848,7 @@ export async function deleteRoom({ roomId }) {
 
     // Manager can only delete rooms in their own branch
     if (profile.role === 'manager' && room.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot delete rooms outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot delete rooms outside your ${wordBranch()}.` } };
     }
 
     // Check if room has any bookings (past or future)
@@ -6280,10 +8930,47 @@ export async function setServiceTherapists(serviceId, therapistIds, branchId) {
       p_therapist_ids: ids,
       p_branch_id: branchId,
     });
+    serviceTherapistRows.invalidate();
     if (error) throw error;
     return { data: ids, error: null };
   } catch (error) {
     console.error('[API] setServiceTherapists error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ZNLY-185: which branches a service is restricted to (branch_service_links,
+// migration-312). Empty result = Overall (visible at every branch) — mirrors
+// fetchServiceTherapists' own "no rows = unrestricted" convention.
+export async function fetchServiceBranches(serviceId) {
+  try {
+    const { data, error } = await supabase
+      .from('branch_service_links')
+      .select('branch_id')
+      .eq('service_id', serviceId);
+
+    if (error) throw error;
+    return { data: (data || []).map((r) => r.branch_id), error: null };
+  } catch (error) {
+    console.error('[API] fetchServiceBranches error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Delegates the replace to set_service_branches (migration-312), same atomic
+// delete-then-insert pattern as setServiceTherapists. branchIds = [] clears the
+// service back to Overall.
+export async function setServiceBranches(serviceId, branchIds) {
+  try {
+    const ids = (branchIds || []).filter(Boolean);
+    const { data, error } = await supabase.rpc('set_service_branches', {
+      p_service_id: serviceId,
+      p_branch_ids: ids,
+    });
+    if (error) throw error;
+    return { data: ids, error: null };
+  } catch (error) {
+    console.error('[API] setServiceBranches error:', error.message);
     return { data: null, error };
   }
 }
@@ -6359,6 +9046,7 @@ export async function toggleTherapistServiceEligibility(serviceId, therapistId, 
       const { error } = await supabase
         .from('service_therapists')
         .upsert({ service_id: serviceId, therapist_id: therapistId }, { onConflict: 'service_id,therapist_id' });
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     } else {
       const { error } = await supabase
@@ -6366,6 +9054,7 @@ export async function toggleTherapistServiceEligibility(serviceId, therapistId, 
         .delete()
         .eq('service_id', serviceId)
         .eq('therapist_id', therapistId);
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     }
 
@@ -6411,6 +9100,7 @@ export async function excludeTherapistFromServices(serviceIds, branchId, therapi
       const { error } = await supabase
         .from('service_therapists')
         .upsert(rows, { onConflict: 'service_id,therapist_id' });
+      serviceTherapistRows.invalidate();
       if (error) throw error;
     }
 
@@ -6440,7 +9130,8 @@ export async function fetchTherapistsForManagement(branchId) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    if (!['manager', 'admin'].includes(profile.role)) {
+    // admin_viewer may read the list (RLS allows the SELECT; writes stay manager/admin-only).
+    if (!['manager', 'admin', 'admin_viewer'].includes(profile.role)) {
       return { data: null, error: { code: 'UNAUTHORIZED', message: 'Insufficient permissions.' } };
     }
 
@@ -6466,6 +9157,163 @@ export async function fetchTherapistsForManagement(branchId) {
   }
 }
 
+// Therapists list (V28): everything the list, its Today strip and the peek panel need, in a handful of batched reads (no per-therapist
+// queries): staff, weekly hours + breaks, this week's roster overrides, today's attendance, today's bookings (with shared / combo
+// slices), who may do which service, and (managers / admins only) pay rates. Shaping is in services/therapistsOverview.js.
+// `date` is the Nepal "today" (YYYY-MM-DD); the week is Monday..Sunday around it.
+export async function fetchTherapistsOverview(branchId, date) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin', 'admin_viewer'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Insufficient permissions.' } };
+    }
+    const scopeBranch = profile.role === 'manager' ? profile.branch_id : branchId;
+    if (!scopeBranch) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+    // Overall: the per-branch reads (shift RPC, closed dates, transfers) cannot take the sentinel, so they run once per branch of the org.
+    const overall = isOverallBranch(scopeBranch);
+    let branchIds = [scopeBranch];
+    if (overall) {
+      const { data: orgBranches, error: branchesError } = await fetchAllBranches();
+      if (branchesError) throw branchesError;
+      branchIds = (orgBranches || []).map((b) => b.id);
+    }
+    // Pay rates follow Payroll's rule: admin (and admin_viewer, read-only) only. Managers and staff never get them, and staff_compensation is not even read for them.
+    const canSeeRates = profile.role === 'admin' || profile.role === 'admin_viewer';
+    const week = weekDatesOf(date);
+    const rangeEnd = [week[6], addDaysStr(date, 8)].sort().pop(); // +8: "back Tue 09:00" looks a week ahead
+
+    // admin_viewer cannot read working hours (RLS); the shift RPC is SECURITY DEFINER, so it is simply not asked for them.
+    const rosterReadable = profile.role !== 'admin_viewer';
+    const [therapists, shifts, attendance, bookings, links, services, comp] = await Promise.all([
+      withBranch(supabase.from('therapists')
+        .select('id, name, gender, position, is_service_staff, is_active, branch_id, display_order, phone, photo_url, rating, experience_years')
+        .order('display_order').order('name'), scopeBranch),
+      rosterReadable
+        ? Promise.all(branchIds.map((id) => supabase.rpc('therapist_shifts_for_range', { p_branch_id: id, p_from_date: week[0], p_to_date: rangeEnd })))
+          .then((rs) => ({ data: rs.flatMap((r, i) => (r.data || []).map((row) => ({ ...row, _branchId: branchIds[i] }))), error: rs.find((r) => r.error)?.error || null }))
+        : Promise.resolve({ data: [], error: null }),
+      withBranch(supabase.from('therapist_attendance').select('therapist_id, status, check_in_time, check_out_time').eq('date', date), scopeBranch),
+      withBranch(supabase.from('bookings')
+        .select('id, therapist_id, status, start_time, end_time, customer_name, service_name_snapshot, booking_therapists(therapist_id, start_time, end_time), booking_combo_items(therapist_id, start_time, end_time, service:services(name))')
+        .eq('date', date).not('status', 'in', '("Cancelled","No Show")'), scopeBranch),
+      serviceTherapistRows(),
+      supabase.from('services').select('id, name, is_active, requires_therapist').order('name'),
+      canSeeRates
+        ? withBranch(supabase.from('staff_compensation').select('therapist_id, monthly_salary, commission_rate, product_commission_rate, therapists!inner(branch_id)'), scopeBranch, 'therapists.branch_id')
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    for (const r of [therapists, shifts, attendance, bookings, services, comp]) if (r.error) throw r.error;
+    // best effort: a failure just means "not closed"
+    const closedBranchIds = new Set();
+    await Promise.all(branchIds.map(async (id) => {
+      const res = await fetchClosedDateRanges(id);
+      if (isClosedDate(res.data, date)) closedBranchIds.add(id);
+    }));
+
+    // ZNLY-113: branch_id is the HOME branch and never flips for a temporary transfer, so the list is simply the home staff. Who is lent out
+    // today / visiting today comes from the transfer windows (therapists_at_branch, one call per branch in scope).
+    const dayStart = `${date}T00:00:00+05:45`;
+    const dayEnd = `${addDaysStr(date, 1)}T00:00:00+05:45`;
+    const nowMs = Date.now();
+    const winRows = [];
+    try {
+      const rs = await Promise.all(branchIds.map((id) => supabase.rpc('therapists_at_branch', { p_branch_id: id, p_from: dayStart, p_to: dayEnd })));
+      rs.forEach((r, i) => (r.data || []).forEach((w) => winRows.push({ ...w, branchId: branchIds[i] })));
+    } catch { /* fail open: no windows, everyone reads as at home */ }
+    // Windows that are open now or start later today; a window that already ended today is not shown.
+    const live = winRows.filter((w) => w.transfer_id && w.window_to && new Date(w.window_to).getTime() > nowMs);
+    const transferById = new Map();
+    try {
+      const ids = [...new Set(live.map((w) => w.transfer_id))];
+      if (ids.length > 0) {
+        const tr = await supabase.from('staff_transfers')
+          .select(`id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, applied, reverted, reverted_at, is_permanent,
+            fromBranch:branches!staff_transfers_from_branch_id_fkey(name), toBranch:branches!staff_transfers_to_branch_id_fkey(name)`)
+          .in('id', ids);
+        if (!tr.error) (tr.data || []).forEach((r) => transferById.set(r.id, r));
+      }
+    } catch { /* fail open */ }
+    const transferOf = (w) => {
+      const r = transferById.get(w.transfer_id);
+      if (!r) return null;
+      // The window decides "now": a scheduled row is not applied yet, but its window may already be open, and vice versa.
+      const input = toTransferInput({ ...r, applied: new Date(w.window_from).getTime() <= nowMs, reverted: false, fromBranch: r.fromBranch?.name || null, toBranch: r.toBranch?.name || null });
+      return { r, input };
+    };
+    const lentById = new Map();     // home therapist -> their lent-out window
+    const visitingIds = [];
+    for (const w of live) {
+      const tf = transferOf(w);
+      if (!tf) continue;
+      if (w.role_here === 'visiting') { if (!visitingIds.includes(w.therapist_id)) visitingIds.push(w.therapist_id); }
+      else if (!lentById.has(w.therapist_id)) lentById.set(w.therapist_id, { w, ...tf });
+    }
+    const startedMs = (w) => new Date(w.window_from).getTime();
+    const awayNow = (w) => startedMs(w) <= nowMs;
+    // Visitors (non-Overall): their rows are not in the home list. RLS lets managers read other branches' therapists.
+    let visitorRows = [];
+    if (!overall && visitingIds.length > 0) {
+      const vr = await supabase.from('therapists')
+        .select('id, name, gender, position, is_service_staff, is_active, branch_id, display_order, phone, photo_url, rating, experience_years')
+        .in('id', visitingIds);
+      if (!vr.error) visitorRows = vr.data || [];
+    }
+    const visitingW = new Map(live.filter((w) => w.role_here === 'visiting').map((w) => [w.therapist_id, w]));
+    // Shift rows: a visitor also comes back from the receiving branch's call. Overall must key HOME rows by therapist and never let a
+    // visitor row replace the home row (ZNLY-114), so each branch's call only contributes the people whose home it is.
+    const homeOf = new Map((therapists.data || []).map((t) => [t.id, t.branch_id]));
+    const shiftRows = overall
+      ? (shifts.data || []).filter((r) => homeOf.get(r.therapist_id) === r._branchId)
+      : (shifts.data || []);
+
+    const data = buildTherapistsOverview({
+      therapists: [...(therapists.data || []), ...visitorRows.map((v) => ({ ...v, _visiting: true, now_at_branch_id: scopeBranch }))],
+      shiftRows,
+      attendanceRows: attendance.data || [],
+      bookingRows: bookings.data || [],
+      links: links || [],
+      services: services.data || [],
+      compRows: comp.data || [],
+      branchClosedToday: closedBranchIds.has(scopeBranch),
+      closedBranchIds,
+    }, { date, nowTime: nepalNow().hm, canSeeRates });
+    // admin_viewer has no SELECT policy on therapist_working_hours / staff_roster_overrides, so for them "no hours" means "can't read them".
+    const shaped = data.therapists.map((t) => {
+      if (t.visiting) {
+        const tf = transferOf(visitingW.get(t.id));
+        return tf ? { ...t, transfer: { input: tf.input, viewpoint: 'receiving', away: false } } : t;
+      }
+      const lent = lentById.get(t.id);
+      if (!lent) return { ...t, nowAtBranchId: t.branchId };
+      const away = awayNow(lent.w);
+      return { ...t, nowAtBranchId: away ? lent.r.to_branch_id : t.branchId, transfer: { input: lent.input, viewpoint: 'home', away } };
+    });
+    data.therapists = shaped.filter((t) => !t.visiting);
+    data.visitors = shaped.filter((t) => t.visiting);
+    return { data: { ...data, canSeeRates, rosterReadable }, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistsOverview error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Delete pre-check (V28): how many bookings a therapist has, so the confirm can say "can't be deleted" BEFORE asking. Counts the same
+// rows deleteTherapist's HAS_BOOKINGS guard looks at (bookings.therapist_id); upcoming = today or later and not cancelled / no-show.
+export async function fetchTherapistBookingCounts({ therapistId, today }) {
+  try {
+    const total = await supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('therapist_id', therapistId);
+    const upcoming = await supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('therapist_id', therapistId)
+      .gte('date', today).not('status', 'in', '("Cancelled","No Show")');
+    if (total.error) throw total.error;
+    if (upcoming.error) throw upcoming.error;
+    return { data: { total: total.count || 0, upcoming: upcoming.count || 0, past: (total.count || 0) - (upcoming.count || 0) }, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistBookingCounts error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function createTherapist({ name, gender, specialties, position, isServiceStaff = true, branchId, photoUrl, bio, experienceYears, rating, phone, address, city, email, pronouns }) {
   try {
     name = toTitleCase(name);
@@ -6477,8 +9325,8 @@ export async function createTherapist({ name, gender, specialties, position, isS
     }
 
     const effectiveBranchId = profile.role === 'manager' ? profile.branch_id : branchId;
-    if (!effectiveBranchId) {
-      return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+    if (!effectiveBranchId || isOverallBranch(effectiveBranchId)) {
+      return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Pick a branch to add this therapist to.' } };
     }
 
     // Check for duplicate name within branch
@@ -6490,7 +9338,7 @@ export async function createTherapist({ name, gender, specialties, position, isS
       .maybeSingle();
 
     if (existing) {
-      return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A therapist with this name already exists in this branch.' } };
+      return { data: null, error: { code: 'DUPLICATE_NAME', message: `A therapist with this name already exists in this ${wordBranch()}.` } };
     }
 
     // Get max display_order for this branch to place new therapist at end
@@ -6533,7 +9381,7 @@ export async function createTherapist({ name, gender, specialties, position, isS
     return { data, error: null };
   } catch (error) {
     console.error('[API] createTherapist error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -6562,7 +9410,7 @@ export async function updateTherapist({ therapistId, name, gender, specialties, 
     }
 
     if (profile.role === 'manager' && therapist.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot manage therapists outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage therapists outside your ${wordBranch()}.` } };
     }
 
     // Check for duplicate name within branch (excluding this therapist)
@@ -6576,7 +9424,7 @@ export async function updateTherapist({ therapistId, name, gender, specialties, 
         .maybeSingle();
 
       if (existing) {
-        return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A therapist with this name already exists in this branch.' } };
+        return { data: null, error: { code: 'DUPLICATE_NAME', message: `A therapist with this name already exists in this ${wordBranch()}.` } };
       }
     }
 
@@ -6607,8 +9455,26 @@ export async function updateTherapist({ therapistId, name, gender, specialties, 
     return { data, error: null };
   } catch (error) {
     console.error('[API] updateTherapist error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
+}
+
+// The temporary window of `therapistId` into one of the manager's branches (home + user_branches) that touches today, or null.
+async function findVisitWindowForManager(profile, therapistId) {
+  try {
+    const ids = new Set([profile.branch_id].filter(Boolean));
+    const ub = await supabase.from('user_branches').select('branch_id').eq('user_id', profile.id);
+    (ub.data || []).forEach((r) => ids.add(r.branch_id));
+    const day = nepalNow().today;
+    const from = `${day}T00:00:00+05:45`;
+    const to = `${addDaysStr(day, 1)}T00:00:00+05:45`;
+    for (const branchId of ids) {
+      const { data } = await supabase.rpc('therapists_at_branch', { p_branch_id: branchId, p_from: from, p_to: to });
+      const w = (data || []).find((r) => r.therapist_id === therapistId && r.role_here === 'visiting');
+      if (w) return { branchId, window: { from: w.window_from, to: w.window_to }, transferId: w.transfer_id };
+    }
+  } catch { /* fail closed */ }
+  return null;
 }
 
 export async function fetchTherapistById(therapistId) {
@@ -6636,7 +9502,10 @@ export async function fetchTherapistById(therapistId) {
     }
 
     if (profile.role === 'manager' && data.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot view therapists outside your branch.' } };
+      // ZNLY-113: a manager may read (never edit) a therapist visiting one of their branches today. Anything else stays an error.
+      const visit = await findVisitWindowForManager(profile, data.id);
+      if (!visit) return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot view therapists outside your ${wordBranch()}.` } };
+      return { data: { ...data, visitingHere: visit }, error: null };
     }
 
     return { data, error: null };
@@ -6647,6 +9516,15 @@ export async function fetchTherapistById(therapistId) {
 }
 
 const WORKING_HOURS_DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+// therapist_working_hours_breaks rows -> UI shape. Module-scoped because both
+// fetchTherapistWorkingHours (one therapist, staff-edit screen) and
+// fetchBranchWorkingHours (whole branch, roster grid + calendar shading) return
+// the same break shape and must stay identical.
+const normalizeWorkingHourBreaks = (breaks) => (breaks || [])
+  .slice()
+  .sort((a, b) => a.sort_order - b.sort_order)
+  .map(b => ({ id: b.id, name: b.name || '', startTime: b.start_time, endTime: b.end_time }));
 
 export async function fetchTherapistWorkingHours(therapistId) {
   try {
@@ -6660,14 +9538,10 @@ export async function fetchTherapistWorkingHours(therapistId) {
     if (error) throw error;
 
     const byDay = new Map((data || []).map(row => [row.day_of_week, row]));
-    const normalizeBreaks = (breaks) => (breaks || [])
-      .slice()
-      .sort((a, b) => a.sort_order - b.sort_order)
-      .map(b => ({ id: b.id, name: b.name || '', startTime: b.start_time, endTime: b.end_time }));
     const normalized = WORKING_HOURS_DAY_LABELS.map((label, dayOfWeek) => {
       const row = byDay.get(dayOfWeek);
       return row
-        ? { dayOfWeek, dayLabel: label, startTime: row.start_time, endTime: row.end_time, isDayOff: row.is_day_off, breaks: normalizeBreaks(row.therapist_working_hours_breaks) }
+        ? { dayOfWeek, dayLabel: label, startTime: row.start_time, endTime: row.end_time, isDayOff: row.is_day_off, breaks: normalizeWorkingHourBreaks(row.therapist_working_hours_breaks) }
         : { dayOfWeek, dayLabel: label, startTime: null, endTime: null, isDayOff: true, breaks: [] };
     });
 
@@ -6679,9 +9553,10 @@ export async function fetchTherapistWorkingHours(therapistId) {
 }
 
 // rows: [{ dayOfWeek, startTime, endTime, isDayOff, breaks: [{ name, startTime, endTime }] }, ...]
-// — one per weekday. Deliberate scope boundary: storage/display only, not
-// read by any booking availability/conflict check (see migration-275's
-// header comment).
+// — one per weekday. Deliberate scope boundary: display only. Rendered as the
+// calendar's per-column roster shading (fetchBranchWorkingHours ->
+// services/rosterSchedule -> calendar/CalendarGrid), but still not read by any
+// booking availability/conflict check (see migration-275's header comment).
 export async function upsertTherapistWorkingHours(therapistId, rows) {
   try {
     if (!therapistId) return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
@@ -6707,8 +9582,17 @@ export async function upsertTherapistWorkingHours(therapistId, rows) {
     }
 
     if (profile.role === 'manager' && therapist.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot manage therapists outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage therapists outside your ${wordBranch()}.` } };
     }
+
+    // dayOfWeek -> that day's breaks in chronological order. The validation loop
+    // below already sorts each day's breaks to check them pairwise; the SAME sorted
+    // array is what gets written, keyed here so the insert further down can reuse it.
+    // Writing the caller's unsorted array with `sort_order: index` instead meant
+    // adding a 3pm break and then a 10am one persisted them in entry order, and
+    // fetchTherapistWorkingHours (which orders by sort_order) redisplayed them
+    // reversed.
+    const sortedBreaksByDay = new Map();
 
     for (const row of rows) {
       const breaks = row.breaks || [];
@@ -6722,6 +9606,7 @@ export async function upsertTherapistWorkingHours(therapistId, rows) {
       }
 
       const sortedBreaks = breaks.slice().sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
+      sortedBreaksByDay.set(row.dayOfWeek, sortedBreaks);
       for (let i = 0; i < sortedBreaks.length; i++) {
         const brk = sortedBreaks[i];
         if (!brk.startTime || !brk.endTime || brk.startTime >= brk.endTime) {
@@ -6753,37 +9638,221 @@ export async function upsertTherapistWorkingHours(therapistId, rows) {
 
     if (error) throw error;
 
+    // Breaks: diff against what is stored and write only what changed (insert / update / delete), so the audit log shows real
+    // changes instead of a delete-everything-and-reinsert on every save.
     const byDay = new Map((data || []).map(row => [row.day_of_week, row]));
+    const whIds = (data || []).map(r => r.id);
+    const { data: existingAll, error: existingError } = whIds.length
+      ? await supabase.from('therapist_working_hours_breaks').select('id, working_hours_id, name, start_time, end_time, sort_order').in('working_hours_id', whIds)
+      : { data: [], error: null };
+    if (existingError) throw existingError;
+    const hm = (t) => (t || '').slice(0, 5);
     for (const row of rows) {
       const whRow = byDay.get(row.dayOfWeek);
       if (!whRow) continue;
-
-      const { error: deleteError } = await supabase
-        .from('therapist_working_hours_breaks')
-        .delete()
-        .eq('working_hours_id', whRow.id);
-      if (deleteError) throw deleteError;
-
-      const breaks = row.breaks || [];
-      if (breaks.length > 0) {
-        const breakPayload = breaks.map((brk, index) => ({
-          working_hours_id: whRow.id,
-          name: brk.name || '',
-          start_time: brk.startTime,
-          end_time: brk.endTime,
-          sort_order: index,
-        }));
-        const { error: insertError } = await supabase
-          .from('therapist_working_hours_breaks')
-          .insert(breakPayload);
-        if (insertError) throw insertError;
+      const existing = (existingAll || []).filter(e => e.working_hours_id === whRow.id).sort((x, y) => (x.sort_order ?? 0) - (y.sort_order ?? 0));
+      const wanted = (row.breaks || []).map((brk, index) => ({ name: brk.name || '', start: hm(brk.startTime), end: hm(brk.endTime), index }));
+      // 1) untouched breaks stay exactly as they are
+      const left = [];
+      const keptIds = new Set();
+      for (const w of wanted) {
+        const hit = existing.find(e => !keptIds.has(e.id) && (e.name || '') === w.name && hm(e.start_time) === w.start && hm(e.end_time) === w.end);
+        if (hit) keptIds.add(hit.id); else left.push(w);
+      }
+      const spare = existing.filter(e => !keptIds.has(e.id));
+      // 2) changed breaks update in place (paired in order), extras insert, leftovers delete
+      for (const w of left) {
+        const old = spare.shift();
+        if (old) {
+          const { error: updError } = await supabase.from('therapist_working_hours_breaks')
+            .update({ name: w.name, start_time: w.start, end_time: w.end, sort_order: w.index }).eq('id', old.id);
+          if (updError) throw updError;
+        } else {
+          const { error: insError } = await supabase.from('therapist_working_hours_breaks')
+            .insert({ working_hours_id: whRow.id, name: w.name, start_time: w.start, end_time: w.end, sort_order: w.index });
+          if (insError) throw insError;
+        }
+      }
+      if (spare.length > 0) {
+        const { error: delError } = await supabase.from('therapist_working_hours_breaks').delete().in('id', spare.map(e => e.id));
+        if (delError) throw delError;
       }
     }
 
     return { data, error: null };
   } catch (error) {
     console.error('[API] upsertTherapistWorkingHours error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// All therapists' recurring weekly hours for a branch in one query (therapist_working_hours.
+// branch_id is denormalized — see migration-275), for the Roster grid's per-day defaults.
+// Returns { data: Map<therapistId, Array<{dayOfWeek, startTime, endTime, isDayOff}>>, error }
+export async function fetchBranchWorkingHours(branchId) {
+  try {
+    if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+
+    const { data, error } = await supabase
+      .from('therapist_working_hours')
+      .select('therapist_id, day_of_week, start_time, end_time, is_day_off, therapist_working_hours_breaks(name, start_time, end_time, sort_order)')
+      .eq('branch_id', branchId);
+
+    if (error) throw error;
+
+    const byTherapist = new Map();
+    (data || []).forEach(row => {
+      if (!byTherapist.has(row.therapist_id)) byTherapist.set(row.therapist_id, []);
+      byTherapist.get(row.therapist_id).push({
+        dayOfWeek: row.day_of_week,
+        startTime: row.start_time,
+        endTime: row.end_time,
+        isDayOff: row.is_day_off,
+        breaks: (row.therapist_working_hours_breaks || [])
+          .slice().sort((x, y) => (x.sort_order ?? 0) - (y.sort_order ?? 0))
+          .map((b) => ({ name: b.name || '', startTime: String(b.start_time).slice(0, 5), endTime: String(b.end_time).slice(0, 5) })),
+      });
+    });
+
+    return { data: byTherapist, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchWorkingHours error:', error.message);
     return { data: null, error };
+  }
+}
+
+// Per-date overrides (migration-287) for every therapist in a branch across [startDate, endDate]
+// (inclusive, "YYYY-MM-DD"), for the Roster grid. A date with no row here falls back to that
+// therapist's normal weekly hours for its day-of-week (see fetchBranchWorkingHours above).
+export async function fetchRosterOverrides({ branchId, startDate, endDate }) {
+  try {
+    if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+    if (!startDate || !endDate) return { data: null, error: { code: 'RANGE_REQUIRED', message: 'Date range is required.' } };
+
+    const { data, error } = await supabase
+      .from('staff_roster_overrides')
+      .select('therapist_id, override_date, start_time, end_time, is_day_off, staff_roster_override_breaks(name, start_time, end_time, sort_order)')
+      .eq('branch_id', branchId)
+      .gte('override_date', startDate)
+      .lte('override_date', endDate);
+
+    if (error) throw error;
+
+    const byKey = new Map();
+    (data || []).forEach(row => {
+      byKey.set(`${row.therapist_id}_${row.override_date}`, {
+        therapistId: row.therapist_id,
+        date: row.override_date,
+        startTime: row.start_time,
+        endTime: row.end_time,
+        isDayOff: row.is_day_off,
+        // breaks of that date change (migration-350); the calendar reads the same rows through the shift RPC
+        breaks: (row.staff_roster_override_breaks || [])
+          .slice().sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+          .map((b) => ({ name: b.name || '', startTime: String(b.start_time).slice(0, 5), endTime: String(b.end_time).slice(0, 5) })),
+      });
+    });
+
+    return { data: byKey, error: null };
+  } catch (error) {
+    console.error('[API] fetchRosterOverrides error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// overrides: [{ therapistId, date: 'YYYY-MM-DD', isDayOff, startTime, endTime, breaks?: [{ startTime, endTime, name? }] }, ...] — bulk
+// upsert for the Roster grid's "Save roster" button. Same manager/admin + branch-ownership
+// gating and start<end validation as upsertTherapistWorkingHours.
+export async function upsertRosterOverrides(overrides) {
+  try {
+    if (!overrides || overrides.length === 0) return { data: [], error: null };
+
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Insufficient permissions.' } };
+    }
+
+    const therapistIds = [...new Set(overrides.map(o => o.therapistId))];
+    const { data: therapistRows, error: fetchError } = await supabase
+      .from('therapists')
+      .select('id, branch_id')
+      .in('id', therapistIds);
+    if (fetchError) throw fetchError;
+
+    const branchById = new Map((therapistRows || []).map(t => [t.id, t.branch_id]));
+    for (const id of therapistIds) {
+      const branchId = branchById.get(id);
+      if (!branchId) return { data: null, error: { code: 'NOT_FOUND', message: 'Therapist not found.' } };
+      if (profile.role === 'manager' && branchId !== profile.branch_id) {
+        return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage therapists outside your ${wordBranch()}.` } };
+      }
+    }
+
+    for (const o of overrides) {
+      if (!o.isDayOff && (!o.startTime || !o.endTime || o.startTime >= o.endTime)) {
+        return { data: null, error: { code: 'INVALID_HOURS', message: `${o.date}: start time must be before end time.` } };
+      }
+      for (const b of (o.isDayOff ? [] : (o.breaks || []))) {
+        if (!b.startTime || !b.endTime || b.startTime >= b.endTime) {
+          return { data: null, error: { code: 'INVALID_BREAK', message: `${o.date}: a break's start must be before its end.` } };
+        }
+        if (b.startTime < o.startTime || b.endTime > o.endTime) {
+          return { data: null, error: { code: 'INVALID_BREAK', message: `${o.date}: breaks must sit inside the working hours.` } };
+        }
+      }
+    }
+
+    const payload = overrides.map(o => ({
+      therapist_id: o.therapistId,
+      branch_id: branchById.get(o.therapistId),
+      override_date: o.date,
+      start_time: o.isDayOff ? null : o.startTime,
+      end_time: o.isDayOff ? null : o.endTime,
+      is_day_off: !!o.isDayOff,
+    }));
+
+    const { data, error } = await supabase
+      .from('staff_roster_overrides')
+      .upsert(payload, { onConflict: 'therapist_id,override_date' })
+      .select('id, therapist_id, override_date, start_time, end_time, is_day_off');
+
+    if (error) throw error;
+
+    // Breaks: replace the saved set for every date whose caller sent a `breaks` array (a day off keeps none).
+    const idBy = new Map((data || []).map((r) => [`${r.therapist_id}_${r.override_date}`, r.id]));
+    const touched = overrides.filter((o) => Array.isArray(o.breaks) || o.isDayOff).map((o) => idBy.get(`${o.therapistId}_${o.date}`)).filter(Boolean);
+    if (touched.length > 0) {
+      const { error: delErr } = await supabase.from('staff_roster_override_breaks').delete().in('roster_override_id', touched);
+      if (delErr) throw delErr;
+      const rows = overrides.filter((o) => !o.isDayOff && Array.isArray(o.breaks)).flatMap((o) => o.breaks.map((b, i) => ({
+        roster_override_id: idBy.get(`${o.therapistId}_${o.date}`), name: b.name || null, start_time: b.startTime, end_time: b.endTime, sort_order: i,
+      })));
+      if (rows.length > 0) {
+        const { error: insErr } = await supabase.from('staff_roster_override_breaks').insert(rows);
+        if (insErr) throw insErr;
+      }
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] upsertRosterOverrides error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// "Back to usual hours": removes one date's override (its breaks go with it, ON DELETE CASCADE). Manager/admin only (RLS).
+export async function deleteRosterOverride({ therapistId, date }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) return { error: { code: 'UNAUTHORIZED', message: 'Insufficient permissions.' } };
+    const { error } = await supabase.from('staff_roster_overrides').delete().eq('therapist_id', therapistId).eq('override_date', date);
+    if (error) throw error;
+    return { error: null };
+  } catch (error) {
+    console.error('[API] deleteRosterOverride error:', error.message);
+    return { error };
   }
 }
 
@@ -6811,12 +9880,12 @@ export async function toggleTherapistActive({ therapistId, isActive }) {
     }
 
     if (profile.role === 'manager' && therapist.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot manage therapists outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot manage therapists outside your ${wordBranch()}.` } };
     }
 
     // If deactivating, check for future bookings
     if (!isActive) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = nepalToday();
       const { data: futureBookings, error: bookingsError } = await supabase
         .from('bookings')
         .select('id')
@@ -6843,7 +9912,7 @@ export async function toggleTherapistActive({ therapistId, isActive }) {
     return { data, error: null };
   } catch (error) {
     console.error('[API] toggleTherapistActive error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -6870,7 +9939,7 @@ export async function deleteTherapist({ therapistId }) {
 
     // Manager can only delete therapists in their own branch
     if (profile.role === 'manager' && therapist.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Cannot delete therapists outside your branch.' } };
+      return { data: null, error: { code: 'UNAUTHORIZED', message: `Cannot delete therapists outside your ${wordBranch()}.` } };
     }
 
     // Check if therapist has any bookings (past or future)
@@ -6967,7 +10036,7 @@ export async function transferTherapist({
     };
   } catch (error) {
     console.error('[API] transferTherapist error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -7114,6 +10183,112 @@ export async function fetchBlocksForRange(branchId, startDate, endDate) {
   }
 }
 
+// ============================================================
+// Closed Dates (Setup → "Closed dates" page) — a dedicated, Timely-style business-
+// closure list built on the existing manual_blocks primitive rather than a new table.
+// A "closed date" is recognized as a whole-location (no therapist/room), all-day
+// (start_time 00:00, duration 1440) block — the exact shape AddBlockModal's "Whole
+// location" + "Closed all day" options already produce. A multi-day range is just
+// that block set to repeat daily through recurrence_end_date, reusing manual_blocks'
+// existing recurrence machinery instead of inventing a start/end-date column.
+// ============================================================
+
+const CLOSED_DATE_START_TIME = '00:00:00';
+const CLOSED_DATE_DURATION_MINUTES = 1440;
+
+function daysBetweenInclusive(startDate, endDate) {
+  const start = new Date(startDate + 'T00:00:00');
+  const end = new Date(endDate + 'T00:00:00');
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+export async function fetchClosedDateRanges(branchId) {
+  try {
+    const resolvedBranchId = resolveBranchId(branchId);
+    const { data, error } = await supabase
+      .from('manual_blocks')
+      .select('id, block_date, recurrence_end_date, recurrence_freq, description')
+      .eq('branch_id', resolvedBranchId)
+      .eq('is_cancelled', false)
+      .is('therapist_id', null)
+      .is('room_id', null)
+      .eq('start_time', CLOSED_DATE_START_TIME)
+      .eq('duration_minutes', CLOSED_DATE_DURATION_MINUTES)
+      .order('block_date', { ascending: true });
+    if (error) throw error;
+
+    const ranges = (data || []).map(row => {
+      const endDate = row.recurrence_freq ? (row.recurrence_end_date || row.block_date) : row.block_date;
+      return {
+        blockId: row.id,
+        startDate: row.block_date,
+        endDate,
+        days: daysBetweenInclusive(row.block_date, endDate),
+        description: row.description,
+      };
+    });
+    return { data: ranges, error: null };
+  } catch (error) {
+    console.error('[API] fetchClosedDateRanges error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Customer-facing closed days (ZNLY-224). Anon can't read manual_blocks, so this goes through the public RPC
+// (mig 390), which returns bare dates already expanded for recurrence. Consecutive dates merge into one
+// { startDate, endDate } range, the same shape fetchClosedDateRanges returns for staff.
+export async function fetchPublicClosedDateRanges(branchId, { days = 400 } = {}) {
+  try {
+    const resolvedBranchId = resolveBranchId(branchId);
+    const start = nepalToday();
+    const end = addDays(start, days);
+    const { data, error } = await supabase.rpc('public_get_closed_dates', {
+      p_branch_id: resolvedBranchId, p_start: start, p_end: end,
+    });
+    if (error) throw error;
+    const dates = (data || []).map((r) => r.closed_date).sort();
+    const ranges = [];
+    for (const d of dates) {
+      const last = ranges[ranges.length - 1];
+      if (last && daysBetweenInclusive(last.endDate, d) === 2) { last.endDate = d; last.days += 1; }
+      else ranges.push({ blockId: null, startDate: d, endDate: d, days: 1, description: null });
+    }
+    return { data: ranges, error: null };
+  } catch (error) {
+    console.error('[API] fetchPublicClosedDateRanges error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function createClosedDateRange({ orgId, branchId, startDate, endDate, description }) {
+  if (!startDate) return { data: null, error: { code: 'INVALID_INPUT', message: 'Start date is required.' } };
+  const resolvedEnd = endDate || startDate;
+  if (resolvedEnd < startDate) {
+    return { data: null, error: { code: 'INVALID_INPUT', message: 'End date must be on or after the start date.' } };
+  }
+  const isRange = resolvedEnd !== startDate;
+
+  return createBlock({
+    orgId,
+    branchId,
+    blockDate: startDate,
+    startTime: CLOSED_DATE_START_TIME,
+    durationMinutes: CLOSED_DATE_DURATION_MINUTES,
+    description,
+    preventOnlineBooking: true,
+    recurrenceFreq: isRange ? 'daily' : null,
+    recurrenceInterval: 1,
+    recurrenceEndDate: isRange ? resolvedEnd : null,
+  });
+}
+
+// No edit-in-place — manual_blocks' recurrence_end_date isn't one of updateBlock's
+// patchable fields, so "editing" a range is delete-then-recreate (see
+// ClosedDatesPanel.jsx's handleSave).
+export async function deleteClosedDateRange(blockId) {
+  return deleteBlock({ blockId, scope: 'series' });
+}
+
 // scope: 'this' (cancel just this occurrence), 'following' (split the series — this row's
 // recurrence ends the day before occurrenceDate, future occurrences come from a new row),
 // or 'series' (cancel the whole thing, including past occurrences from view going forward).
@@ -7158,9 +10333,7 @@ export async function deleteBlock({ blockId, scope, occurrenceDate = null }) {
 
     if (scope === 'following') {
       if (!occurrenceDate) return { data: null, error: { code: 'INVALID_INPUT', message: 'occurrenceDate is required.' } };
-      const dayBefore = new Date(occurrenceDate);
-      dayBefore.setDate(dayBefore.getDate() - 1);
-      const endDateStr = dayBefore.toISOString().split('T')[0];
+      const endDateStr = addDays(occurrenceDate, -1);
 
       const { error } = await supabase
         .from('manual_blocks')
@@ -7244,9 +10417,7 @@ export async function updateBlock({ blockId, scope, occurrenceDate = null, ...fi
 
       // scope === 'following': cap the existing series the day before occurrenceDate, then
       // insert a new row starting at occurrenceDate carrying the edited fields forward.
-      const dayBefore = new Date(occurrenceDate);
-      dayBefore.setDate(dayBefore.getDate() - 1);
-      const endDateStr = dayBefore.toISOString().split('T')[0];
+      const endDateStr = addDays(occurrenceDate, -1);
 
       const { error: capError } = await supabase
         .from('manual_blocks')
@@ -7514,7 +10685,8 @@ export async function fetchTherapistTransferStatus(branchId) {
         start_time, duration_value, duration_unit, revert_at, applied, reverted, reverted_at, is_permanent, note,
         therapist:therapists!staff_transfers_therapist_id_fkey(name),
         fromBranch:branches!staff_transfers_from_branch_id_fkey(name),
-        toBranch:branches!staff_transfers_to_branch_id_fkey(name)
+        toBranch:branches!staff_transfers_to_branch_id_fkey(name),
+        transferredBy:users!staff_transfers_transferred_by_fkey(full_name)
       `)
       .or(`from_branch_id.eq.${branchId},to_branch_id.eq.${branchId}`)
       .order('transferred_at', { ascending: false });
@@ -7544,6 +10716,7 @@ export async function fetchTherapistTransferStatus(branchId) {
         reverted: t.reverted,
         revertedAt: t.reverted_at,
         note: t.note,
+        transferredByName: t.transferredBy?.full_name || null,
       };
     });
 
@@ -7642,7 +10815,7 @@ export async function fetchServicesForManagement() {
 
     const { data, error } = await supabase
       .from('services_with_offer_pricing')
-      .select('id, name, duration_minutes, price_npr, description, image_url, category, is_couple, is_active, created_at, offer_enabled, offer_type, offer_value, category_offer_enabled, category_offer_percent, effective_price_npr, is_on_offer, original_price_npr, active_campaign_name')
+      .select('id, name, duration_minutes, price_npr, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, category_offer_enabled, category_offer_percent, effective_price_npr, is_on_offer, original_price_npr, active_campaign_name, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist, price_type')
       .eq('org_id', profile.org_id)
       .order('name');
 
@@ -7681,7 +10854,9 @@ export async function uploadServiceImage(file) {
     // Generate unique filename
     const fileExt = file.name.split('.').pop();
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `services/${fileName}`;
+    // Org-prefixed so storage RLS (migration-338) only lets this org's admins/managers write it.
+    if (!profile.org_id) return { url: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = `${profile.org_id}/services/${fileName}`;
 
     // Upload to Supabase Storage
     const { error: uploadError } = await supabase.storage
@@ -7701,6 +10876,90 @@ export async function uploadServiceImage(file) {
     return { url: publicUrl, error: null };
   } catch (error) {
     console.error('[API] uploadServiceImage error:', error.message);
+    return { url: null, error };
+  }
+}
+
+// Admin-only org branding image upload (Provider Profile's Logo/Hero), same bucket +
+// validation as uploadStaffPhoto, path-prefixed per org since the bucket is shared
+// across tenants. kind: 'logo' | 'hero' — only used for the storage path, not stored
+// anywhere; callers persist the returned URL via updateOrgBranding.
+export async function uploadOrgBrandingImage(kind, file) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { url: null, error: authError };
+
+    if (profile.role !== 'admin') {
+      return { url: null, error: { code: 'UNAUTHORIZED', message: 'Only admins can upload branding images.' } };
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      return { url: null, error: { code: 'INVALID_FILE_TYPE', message: 'Only JPEG, PNG, WebP, and GIF images are allowed.' } };
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      return { url: null, error: { code: 'FILE_TOO_LARGE', message: 'Image must be less than 5MB.' } };
+    }
+
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${kind}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
+    const filePath = `branding/${profile.org_id}/${fileName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('service-images')
+      .upload(filePath, file, { cacheControl: '3600', upsert: false });
+    if (uploadError) throw uploadError;
+
+    const { data: { publicUrl } } = supabase.storage
+      .from('service-images')
+      .getPublicUrl(filePath);
+
+    return { url: publicUrl, error: null };
+  } catch (error) {
+    console.error('[API] uploadOrgBrandingImage error:', error.message);
+    return { url: null, error };
+  }
+}
+
+// Admin-only branch storefront photo upload (BranchGate's multi-branch picker tile,
+// Setup → "Branch Photo"). Same bucket + validation as uploadOrgBrandingImage, but
+// path-prefixed per branch within the org's branding folder since a branch's photo is
+// distinct from the org-level logo/hero. Persist the returned URL via updateBranchPhoto.
+export async function uploadBranchPhoto(branchId, file) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { url: null, error: authError };
+
+    if (profile.role !== 'admin') {
+      return { url: null, error: { code: 'UNAUTHORIZED', message: `Only admins can upload ${wordBranch()} photos.` } };
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      return { url: null, error: { code: 'INVALID_FILE_TYPE', message: 'Only JPEG, PNG, WebP, and GIF images are allowed.' } };
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      return { url: null, error: { code: 'FILE_TOO_LARGE', message: 'Image must be less than 5MB.' } };
+    }
+
+    const fileExt = file.name.split('.').pop();
+    const fileName = `branch-${resolveBranchId(branchId)}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
+    const filePath = `branding/${profile.org_id}/${fileName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('service-images')
+      .upload(filePath, file, { cacheControl: '3600', upsert: false });
+    if (uploadError) throw uploadError;
+
+    const { data: { publicUrl } } = supabase.storage
+      .from('service-images')
+      .getPublicUrl(filePath);
+
+    return { url: publicUrl, error: null };
+  } catch (error) {
+    console.error('[API] uploadBranchPhoto error:', error.message);
     return { url: null, error };
   }
 }
@@ -7729,7 +10988,9 @@ export async function uploadStaffPhoto(file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `staff/${fileName}`;
+    // Org-prefixed so storage RLS (migration-338) only lets this org's admins/managers write it.
+    if (!profile.org_id) return { url: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = `${profile.org_id}/staff/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -7751,13 +11012,48 @@ export async function uploadStaffPhoto(file) {
   }
 }
 
-// Customer photo gallery (migration-280) — manager/admin upload/delete,
-// staff can read within their branch (or admin). Same storage bucket and
-// validation as uploadStaffPhoto, path-prefixed per customer instead of a
-// single replaced avatar, since a customer can have multiple photos.
+// Customer photos/documents live in the PRIVATE `customer-files` bucket (migration-339) at
+// {org_id}/{branch_id}/customers/{customer_id}/{photos|documents}/{uuid}.{ext}. Rows store that storage_path, and the read
+// functions put a short-lived signed URL into the same photo_url / file_url field the UI reads. Legacy rows (migration-280,
+// public URL in photo_url/file_url, storage_path NULL) are returned unchanged.
+const CUSTOMER_FILES_BUCKET = 'customer-files';
+const CUSTOMER_FILE_URL_TTL = 3600;
+
+const customerFilePath = (orgId, branchId, customerId, kind, file) => {
+  const ext = (String(file.name || '').split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+  return `${orgId}/${branchId}/customers/${customerId}/${kind}/${crypto.randomUUID()}.${ext}`;
+};
+
+// Swap each row's storage_path for a signed URL in `urlField` (one batch call). A signing failure leaves the URL null
+// rather than failing the whole list. storage_path is dropped so callers see the same row shape as before.
+async function withSignedCustomerFileUrls(rows, urlField) {
+  const list = rows || [];
+  const paths = list.map((r) => r.storage_path).filter(Boolean);
+  let byPath = new Map();
+  if (paths.length) {
+    try {
+      const { data, error } = await supabase.storage.from(CUSTOMER_FILES_BUCKET).createSignedUrls(paths, CUSTOMER_FILE_URL_TTL);
+      if (error) throw error;
+      byPath = new Map((data || []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+    } catch (err) {
+      console.error('[API] customer file signing error:', err.message);
+    }
+  }
+  return list.map(({ storage_path: path, ...row }) => (path ? { ...row, [urlField]: byPath.get(path) || null } : row));
+}
+
+const removeCustomerFiles = async (paths) => {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  const { error } = await supabase.storage.from(CUSTOMER_FILES_BUCKET).remove(list);
+  if (error) console.error('[API] customer file removal error:', error.message);
+};
+
+// Customer photo gallery (migration-280, storage moved by migration-339) — manager/admin upload/delete, staff can read
+// within their branch, admin within their org. Path-prefixed per customer, since a customer can have multiple photos.
 export async function uploadCustomerPhoto(customerId, branchId, file) {
   try {
-    if (!customerId || !branchId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: 'Customer ID and branch ID are required.' } };
+    if (!customerId || !branchId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: `Customer ID and ${wordBranch()} ID are required.` } };
 
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -7773,25 +11069,26 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
       return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'Image must be less than 2.0MB.' } };
     }
 
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `customers/${customerId}/${fileName}`;
+    if (!profile.org_id) return { data: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'photos', file);
 
     const { error: uploadError } = await supabase.storage
-      .from('service-images')
-      .upload(filePath, file, { cacheControl: '3600', upsert: false });
+      .from(CUSTOMER_FILES_BUCKET)
+      .upload(filePath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
     if (uploadError) throw uploadError;
-
-    const { data: { publicUrl } } = supabase.storage.from('service-images').getPublicUrl(filePath);
 
     const { data, error } = await supabase
       .from('customer_photos')
-      .insert({ customer_id: customerId, branch_id: branchId, photo_url: publicUrl, uploaded_by: profile.id })
-      .select('id, customer_id, photo_url, uploaded_by, created_at')
+      .insert({ customer_id: customerId, branch_id: branchId, storage_path: filePath, uploaded_by: profile.id })
+      .select('id, customer_id, photo_url, storage_path, uploaded_by, created_at')
       .single();
-    if (error) throw error;
+    if (error) {
+      await removeCustomerFiles([filePath]);
+      throw error;
+    }
 
-    return { data, error: null };
+    const [row] = await withSignedCustomerFileUrls([data], 'photo_url');
+    return { data: row, error: null };
   } catch (error) {
     console.error('[API] uploadCustomerPhoto error:', error.message);
     return { data: null, error };
@@ -7803,11 +11100,11 @@ export async function fetchCustomerPhotos(customerId) {
     if (!customerId) return { data: [], error: null };
     const { data, error } = await supabase
       .from('customer_photos')
-      .select('id, customer_id, photo_url, uploaded_by, created_at')
+      .select('id, customer_id, photo_url, storage_path, uploaded_by, created_at')
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await withSignedCustomerFileUrls(data, 'photo_url'), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerPhotos error:', error.message);
     return { data: null, error };
@@ -7822,8 +11119,9 @@ export async function deleteCustomerPhoto(photoId) {
       return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can delete customer photos.' } };
     }
 
-    const { error } = await supabase.from('customer_photos').delete().eq('id', photoId);
+    const { data: deleted, error } = await supabase.from('customer_photos').delete().eq('id', photoId).select('storage_path');
     if (error) throw error;
+    await removeCustomerFiles((deleted || []).map((r) => r.storage_path));
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] deleteCustomerPhoto error:', error.message);
@@ -7835,7 +11133,7 @@ export async function deleteCustomerPhoto(photoId) {
 // photos, broader file-type allow-list.
 export async function uploadCustomerDocument(customerId, branchId, file) {
   try {
-    if (!customerId || !branchId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: 'Customer ID and branch ID are required.' } };
+    if (!customerId || !branchId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: `Customer ID and ${wordBranch()} ID are required.` } };
 
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -7851,25 +11149,26 @@ export async function uploadCustomerDocument(customerId, branchId, file) {
       return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'File must be less than 10MB.' } };
     }
 
-    const fileExt = file.name.split('.').pop();
-    const storedName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `customers/${customerId}/documents/${storedName}`;
+    if (!profile.org_id) return { data: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'documents', file);
 
     const { error: uploadError } = await supabase.storage
-      .from('service-images')
-      .upload(filePath, file, { cacheControl: '3600', upsert: false });
+      .from(CUSTOMER_FILES_BUCKET)
+      .upload(filePath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
     if (uploadError) throw uploadError;
-
-    const { data: { publicUrl } } = supabase.storage.from('service-images').getPublicUrl(filePath);
 
     const { data, error } = await supabase
       .from('customer_documents')
-      .insert({ customer_id: customerId, branch_id: branchId, file_url: publicUrl, file_name: file.name, uploaded_by: profile.id })
-      .select('id, customer_id, file_url, file_name, uploaded_by, created_at')
+      .insert({ customer_id: customerId, branch_id: branchId, storage_path: filePath, file_name: file.name, uploaded_by: profile.id })
+      .select('id, customer_id, file_url, storage_path, file_name, uploaded_by, created_at')
       .single();
-    if (error) throw error;
+    if (error) {
+      await removeCustomerFiles([filePath]);
+      throw error;
+    }
 
-    return { data, error: null };
+    const [row] = await withSignedCustomerFileUrls([data], 'file_url');
+    return { data: row, error: null };
   } catch (error) {
     console.error('[API] uploadCustomerDocument error:', error.message);
     return { data: null, error };
@@ -7881,11 +11180,11 @@ export async function fetchCustomerDocuments(customerId) {
     if (!customerId) return { data: [], error: null };
     const { data, error } = await supabase
       .from('customer_documents')
-      .select('id, customer_id, file_url, file_name, uploaded_by, created_at')
+      .select('id, customer_id, file_url, storage_path, file_name, uploaded_by, created_at')
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await withSignedCustomerFileUrls(data, 'file_url'), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerDocuments error:', error.message);
     return { data: null, error };
@@ -7900,8 +11199,9 @@ export async function deleteCustomerDocument(documentId) {
       return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can delete customer documents.' } };
     }
 
-    const { error } = await supabase.from('customer_documents').delete().eq('id', documentId);
+    const { data: deleted, error } = await supabase.from('customer_documents').delete().eq('id', documentId).select('storage_path');
     if (error) throw error;
+    await removeCustomerFiles((deleted || []).map((r) => r.storage_path));
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] deleteCustomerDocument error:', error.message);
@@ -7909,7 +11209,240 @@ export async function deleteCustomerDocument(documentId) {
   }
 }
 
-export async function createService({ name, priceNpr, durationMinutes, description, imageUrl, category, isCouple, offerEnabled, offerType, offerValue }) {
+// Combo bundle membership (migration-288/289) — which services make up a combo
+// service, plus the per-component defaults (default_timing: does this component
+// start alongside the previous one or only after it ends; default_same_staff:
+// prefill the booking's primary therapist for this component, or require picking
+// a separate one) the booking flow uses to prefill `booking_combo_items` rows.
+export async function fetchServiceComboComponents(serviceId) {
+  try {
+    if (!serviceId) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('combo_package_components')
+      .select('id, service_id, display_order, default_timing, default_same_staff, default_same_room, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
+      .eq('combo_service_id', serviceId)
+      .order('display_order', { ascending: true });
+    if (error) throw error;
+    return {
+      data: (data || []).map((r) => ({
+        componentId: r.id,
+        serviceId: r.service_id,
+        displayOrder: r.display_order,
+        defaultTiming: r.default_timing,
+        defaultSameStaff: r.default_same_staff,
+        defaultSameRoom: r.default_same_room,
+        service: r.service ? { id: r.service.id, name: r.service.name, durationMinutes: r.service.duration_minutes, priceNpr: Number(r.service.price_npr) } : null,
+      })),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchServiceComboComponents error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Creates the per-component booking_combo_items rows for a combo booking, once the
+// parent `bookings` row already exists (createBooking is used unmodified for that —
+// the combo service's own flat duration_minutes/price still covers the whole slot;
+// this just records which staff/time each bundled service actually gets, matching
+// migration-288's schema). Computes each component's start offset anchored at the
+// booking's own startTime, using the identical "concurrent starts alongside the
+// previous component, sequential starts once everything so far has finished" rule
+// the Service Detail page previews (see service-detail/index.jsx's schedule calc) —
+// keep both in sync if that algorithm ever changes.
+// components: [{ serviceId, componentId, defaultTiming, therapistId }] — therapistId
+// already resolved by the caller (same as the booking's primary therapist, or a
+// staff-picked override for a "different staff" component).
+//
+// orgSlug: pass this when calling from the anon/online booking flow (same convention
+// as createBooking's own orgSlug param) — an anonymous customer has no `users` row,
+// so getAuthenticatedUser() would always fail for them, and booking_combo_items has
+// no anon INSERT policy anyway (migration-288 only grants staff org-scoped access).
+// The orgSlug branch skips the staff-auth check and routes the actual insert through
+// public_create_combo_booking_items (migration-310), a narrow SECURITY DEFINER RPC
+// scoped to bookings created anonymously — everything else (offset/duration
+// computation) is identical between the two paths.
+export async function createComboBookingItems({ bookingId, branchId, date, startTime, roomId, components, overrideReason, orgSlug }) {
+  try {
+    const availabilityOverride = overrideReasonOf(overrideReason);
+    if (!orgSlug) {
+      const { error: authError } = await getAuthenticatedUser();
+      if (authError) return { data: null, error: authError };
+    }
+
+    if (!bookingId) return { data: null, error: { code: 'INVALID_INPUT', message: 'bookingId is required.' } };
+    if (!components || components.length === 0) return { data: [], error: null };
+
+    const resolvedBranchId = resolveBranchId(branchId);
+
+    // Need each component service's duration to compute offsets.
+    const serviceIds = components.map((c) => c.serviceId);
+    const { data: serviceRows, error: serviceError } = await supabase
+      .from('services')
+      .select('id, duration_minutes')
+      .in('id', serviceIds);
+    if (serviceError) throw serviceError;
+    const durationById = {};
+    (serviceRows || []).forEach((s) => { durationById[s.id] = s.duration_minutes; });
+
+    const [startH, startM] = startTime.split(':').map(Number);
+    let cursor = 0;
+    let previousStart = 0;
+    const rows = components.map((c, index) => {
+      const duration = durationById[c.serviceId] || 0;
+      const offset = c.defaultTiming === 'concurrent' ? previousStart : cursor;
+      const end = offset + duration;
+      cursor = Math.max(cursor, end);
+      previousStart = offset;
+
+      const totalMinutes = startH * 60 + startM + offset;
+      const compStartTime = `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}:00`;
+
+      return {
+        booking_id: bookingId,
+        component_id: c.componentId || null,
+        service_id: c.serviceId,
+        therapist_id: c.therapistId || null,
+        room_id: c.roomId || roomId || null,
+        display_order: index,
+        date,
+        start_time: compStartTime,
+        commission_weight: 1,
+        ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
+      };
+    });
+
+    if (orgSlug) {
+      // The anon RPC prices each line itself (service_price_for_therapist,
+      // migration-326) rather than trusting a client-supplied amount — an
+      // anonymous insert is not a session worth trusting with its own price.
+      const { data, error } = await supabase.rpc('public_create_combo_booking_items', {
+        p_booking_id: bookingId,
+        p_items: rows.map((r) => ({
+          component_id: r.component_id,
+          service_id: r.service_id,
+          therapist_id: r.therapist_id,
+          room_id: r.room_id,
+          display_order: r.display_order,
+          date: r.date,
+          start_time: r.start_time,
+        })),
+      });
+      if (error) throw error;
+      return { data, error: null };
+    }
+
+    // Each line prices as its own service — the component's own price_type,
+    // never the parent combo's (decided 2026-11-15: a combo line is a service
+    // delivered by a therapist, exactly like a standalone booking of that same
+    // service, so there is one pricing rule, not a parent rule and a child
+    // rule that could disagree). service_price_for_therapist already resolves
+    // tier price / Unassigned-rate fallback / plain fixed price / free's and
+    // no_default's own price_npr (forced to 0 at the DB level for those two
+    // types) in one COALESCE — no price_type branching needed here.
+    const linePrices = await Promise.all(rows.map(async (r) => {
+      const { data: price, error: priceErr } = await fetchServicePriceForTherapist(r.service_id, r.therapist_id);
+      if (priceErr) throw priceErr;
+      return price ?? 0;
+    }));
+    const pricedRows = rows.map((r, i) => ({ ...r, base_share_amount: linePrices[i] }));
+
+    const { data, error } = await supabase
+      .from('booking_combo_items')
+      .insert(pricedRows)
+      .select('id, service_id, therapist_id, room_id, start_time, end_time, base_share_amount');
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      throw error;
+    }
+    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
+
+    // The combo's base_amount is the sum of its lines, full stop — the parent
+    // combo service's own price_type no longer drives the total (same decision
+    // as above). final_amount recomputes itself via the existing
+    // compute_final_amount trigger once base_amount is written.
+    const comboTotal = linePrices.reduce((sum, p) => sum + p, 0);
+    const { error: totalErr } = await supabase
+      .from('bookings')
+      .update({ base_amount: comboTotal })
+      .eq('id', bookingId);
+    if (totalErr) throw totalErr;
+
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] createComboBookingItems error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Atomic replace of a combo service's component list. Delegates to
+// set_service_combo_components (migration-289), mirroring setServiceTherapists.
+// components: [{ serviceId, displayOrder, defaultTiming, defaultSameStaff, defaultSameRoom }]
+export async function setServiceComboComponents(comboServiceId, components) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const payload = (components || []).map((c, index) => ({
+      service_id: c.serviceId,
+      display_order: c.displayOrder != null ? c.displayOrder : index,
+      default_timing: c.defaultTiming || 'sequential',
+      default_same_staff: c.defaultSameStaff !== false,
+      default_same_room: c.defaultSameRoom !== false,
+    }));
+
+    const { data, error } = await supabase.rpc('set_service_combo_components', {
+      p_combo_service_id: comboServiceId,
+      p_components: payload,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setServiceComboComponents error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Which other services are offered as add-ons alongside this one (migration-291/292).
+// Only services flagged is_addon=true are valid candidates — enforced by the UI's
+// candidate list, not by this read.
+export async function fetchServiceAddons(serviceId) {
+  try {
+    if (!serviceId) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('service_addons')
+      .select('addon_service_id, display_order')
+      .eq('service_id', serviceId)
+      .order('display_order', { ascending: true });
+    if (error) throw error;
+    return { data: (data || []).map((r) => r.addon_service_id), error: null };
+  } catch (error) {
+    console.error('[API] fetchServiceAddons error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function setServiceAddons(serviceId, addonServiceIds) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const { data, error } = await supabase.rpc('set_service_addons', {
+      p_service_id: serviceId,
+      p_addon_service_ids: addonServiceIds || [],
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setServiceAddons error:', error.message);
+    return { data: null, error };
+  }
+}
+
+const SERVICE_PRICE_TYPES = ['fixed', 'free', 'calendar_only', 'no_default', 'tiered'];
+
+export async function createService({ name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -7920,6 +11453,20 @@ export async function createService({ name, priceNpr, durationMinutes, descripti
 
     if (!name || !name.trim()) {
       return { data: null, error: { code: 'VALIDATION', message: 'Service name is required.' } };
+    }
+
+    const resolvedPriceType = priceType || 'fixed';
+    if (!SERVICE_PRICE_TYPES.includes(resolvedPriceType)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Invalid price type.' } };
+    }
+    // free/no_default carry no meaningful amount — services.price_npr still
+    // needs SOME number (NOT NULL, no default-removal migration), so it's
+    // pinned to 0 rather than asking the form for one that means nothing.
+    // fixed/calendar_only/tiered all need a real amount — tiered's is the
+    // Unassigned rate (migration-323), not a tier price.
+    const resolvedPriceNpr = ['free', 'no_default'].includes(resolvedPriceType) ? 0 : priceNpr;
+    if (['fixed', 'calendar_only', 'tiered'].includes(resolvedPriceType) && (!resolvedPriceNpr || resolvedPriceNpr <= 0)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Price must be a positive number.' } };
     }
 
     // Check for duplicate name within the same organization
@@ -7939,19 +11486,27 @@ export async function createService({ name, priceNpr, durationMinutes, descripti
       .from('services')
       .insert({
         name: name.trim(),
-        price_npr: priceNpr,
+        price_npr: resolvedPriceNpr,
+        price_type: resolvedPriceType,
         duration_minutes: durationMinutes,
         description: description || null,
         image_url: imageUrl || null,
-        category: category || 'Spa',
+        category: category || 'General',
         is_couple: !!isCouple,
+        is_combo: !!isCombo,
         is_active: true,
         org_id: profile.org_id,
         offer_enabled: isOfferEnabled,
         offer_type: isOfferEnabled ? offerType : null,
         offer_value: isOfferEnabled ? offerValue : null,
+        bookable_online: bookableOnline !== undefined ? !!bookableOnline : true,
+        is_addon: !!isAddon,
+        padding_before_minutes: paddingBeforeMinutes || 0,
+        padding_after_minutes: paddingAfterMinutes || 0,
+        padding_after_type: paddingAfterType || 'padding',
+        requires_therapist: requiresTherapist !== undefined ? !!requiresTherapist : true,
       })
-      .select('id, name, duration_minutes, price_npr, description, image_url, category, is_couple, is_active, created_at, offer_enabled, offer_type, offer_value')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) throw error;
@@ -7962,7 +11517,7 @@ export async function createService({ name, priceNpr, durationMinutes, descripti
   }
 }
 
-export async function updateServicePricing({ serviceId, name, priceNpr, durationMinutes, description, imageUrl, category, isCouple, offerEnabled, offerType, offerValue }) {
+export async function updateServicePricing({ serviceId, name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -7976,20 +11531,39 @@ export async function updateServicePricing({ serviceId, name, priceNpr, duration
       return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
     }
 
+    if (priceType !== undefined && !SERVICE_PRICE_TYPES.includes(priceType)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Invalid price type.' } };
+    }
+    // Same rule as createService: free/no_default carry no meaningful amount,
+    // so price_npr is forced to 0 for them rather than trusting whatever the
+    // form last held (e.g. a value typed before switching price type).
+    const resolvedPriceNpr = priceType !== undefined && ['free', 'no_default'].includes(priceType) ? 0 : priceNpr;
+    if (priceType !== undefined && ['fixed', 'calendar_only', 'tiered'].includes(priceType) && (!resolvedPriceNpr || resolvedPriceNpr <= 0)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Price must be a positive number.' } };
+    }
+
     const updatePayload = {};
     if (name !== undefined) updatePayload.name = name;
-    if (priceNpr !== undefined) updatePayload.price_npr = priceNpr;
+    if (priceType !== undefined) updatePayload.price_type = priceType;
+    if (resolvedPriceNpr !== undefined) updatePayload.price_npr = resolvedPriceNpr;
     if (durationMinutes !== undefined) updatePayload.duration_minutes = durationMinutes;
     if (description !== undefined) updatePayload.description = description;
     if (imageUrl !== undefined) updatePayload.image_url = imageUrl;
     if (category !== undefined) updatePayload.category = category;
     if (isCouple !== undefined) updatePayload.is_couple = !!isCouple;
+    if (isCombo !== undefined) updatePayload.is_combo = !!isCombo;
     if (offerEnabled !== undefined) {
       const isOfferEnabled = !!offerEnabled;
       updatePayload.offer_enabled = isOfferEnabled;
       updatePayload.offer_type = isOfferEnabled ? offerType : null;
       updatePayload.offer_value = isOfferEnabled ? offerValue : null;
     }
+    if (bookableOnline !== undefined) updatePayload.bookable_online = !!bookableOnline;
+    if (isAddon !== undefined) updatePayload.is_addon = !!isAddon;
+    if (paddingBeforeMinutes !== undefined) updatePayload.padding_before_minutes = paddingBeforeMinutes || 0;
+    if (paddingAfterMinutes !== undefined) updatePayload.padding_after_minutes = paddingAfterMinutes || 0;
+    if (paddingAfterType !== undefined) updatePayload.padding_after_type = paddingAfterType || 'padding';
+    if (requiresTherapist !== undefined) updatePayload.requires_therapist = !!requiresTherapist;
 
     if (Object.keys(updatePayload).length === 0) {
       return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
@@ -8000,7 +11574,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, duration
       .update(updatePayload)
       .eq('id', serviceId)
       .eq('org_id', profile.org_id)  // Tenant isolation filter
-      .select('id, name, duration_minutes, price_npr, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) {
@@ -8044,7 +11618,7 @@ export async function toggleServiceActive({ serviceId, isActive }) {
 
     // If deactivating, check for future bookings (within this org's branches)
     if (!isActive) {
-      const today = new Date().toISOString().split('T')[0];
+      const today = nepalToday();
       const { data: futureBookings, error: bookingsError } = await supabase
         .from('bookings')
         .select('id, branches!inner(org_id)')
@@ -8546,6 +12120,31 @@ export async function dismissDuplicateCandidate(orgId, customerIdA, customerIdB)
   }
 }
 
+// ZNLY-327: the customers this branch booked most recently (latest booking date/time first, ties by name), for the customer picker's
+// "Recent customers". Returns { data: [customerId...] }; walk-ins have no customer. Reads recent bookings only, never the whole history.
+export async function fetchRecentCustomerIds(branchId, limit = 8) {
+  try {
+    if (!branchId || isOverallBranch(branchId)) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('customer_id, customer_name, date, start_time')
+      .eq('branch_id', resolveBranchId(branchId))
+      .not('customer_id', 'is', null)
+      .order('date', { ascending: false })
+      .order('start_time', { ascending: false })
+      .limit(300);
+    if (error) throw error;
+    const latest = new Map();
+    for (const b of data || []) if (!latest.has(b.customer_id)) latest.set(b.customer_id, b);
+    const ids = [...latest.values()]
+      .sort((x, y) => (y.date + y.start_time).localeCompare(x.date + x.start_time) || String(x.customer_name).localeCompare(String(y.customer_name)))
+      .slice(0, limit).map((b) => b.customer_id);
+    return { data: ids, error: null };
+  } catch (error) {
+    return { data: [], error };
+  }
+}
+
 export async function fetchCustomersLightweight(branchId) {
   try {
     if (!branchId) {
@@ -8574,23 +12173,15 @@ export async function fetchCustomersLightweight(branchId) {
       orgId = branch.org_id;
     }
 
-    const pageAllCustomers = async () => {
-      const PAGE_SIZE = 1000; // PostgREST caps unpaginated responses at 1000 rows
-      const customers = [];
-      for (let offset = 0; ; offset += PAGE_SIZE) {
-        const { data: page, error: pageErr } = await supabase
-          .from('customers')
-          .select('id, full_name, phone, email, gender')
-          .eq('org_id', orgId)
-          .eq('is_active', true)
-          .order('full_name')
-          .range(offset, offset + PAGE_SIZE - 1);
-        if (pageErr) throw pageErr;
-        customers.push(...(page || []));
-        if (!page || page.length < PAGE_SIZE) break;
-      }
-      return customers;
-    };
+    const pageAllCustomers = () => fetchAllPages((opts) =>
+      supabase
+        .from('customers')
+        .select('id, full_name, phone, email, gender', opts)
+        .eq('org_id', orgId)
+        .eq('is_active', true)
+        .order('full_name')
+        .order('id') // tiebreaker — duplicate names exist
+    );
 
     const [data, statusRes] = await Promise.all([
       pageAllCustomers(),
@@ -8627,6 +12218,39 @@ export async function fetchCustomersLightweight(branchId) {
   }
 }
 
+// Change-history for the customer-detail Log tab. Reads audit_logs rows written
+// by the trg_audit_customer_changes trigger (migration-297) — UPDATE/DELETE on
+// customers (profile edits, block/unblock via is_active, merge coalesce) plus
+// the explicit MERGE marker merge_customers() inserts. RLS already scopes this
+// to manager/admin/admin_viewer within their own org (audit_logs' existing
+// policies) — a staff viewer gets an empty result, not an error.
+export async function fetchCustomerLog(customerId) {
+  try {
+    if (!customerId) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('id, action_type, old_data, new_data, changed_at, changed_by, actor:users!changed_by(full_name)')
+      .eq('table_name', 'customers')
+      .eq('record_id', customerId)
+      .order('changed_at', { ascending: false });
+    if (error) throw error;
+    return {
+      data: (data || []).map((r) => ({
+        id: r.id,
+        actionType: r.action_type,
+        oldData: r.old_data,
+        newData: r.new_data,
+        changedAt: r.changed_at,
+        actorName: r.actor?.full_name || null,
+      })),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchCustomerLog error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function fetchCustomerProfile(customerId) {
   try {
     if (!customerId) {
@@ -8652,10 +12276,10 @@ export async function fetchCustomerProfile(customerId) {
     const { data: bookings, error: bookingsError } = await supabase
       .from('bookings')
       .select(`
-        id, booking_number, date, start_time, status, payment_status,
+        id, customer_id, booking_number, date, start_time, status, payment_status,
         final_amount, discount_amount,
-        service_name_snapshot, therapist_name_snapshot,
-        is_locked
+        service_name_snapshot, therapist_id, therapist_name_snapshot,
+        is_locked, payments(amount, payment_mode, created_at), payment_refunds(amount, created_at)
       `)
       .eq('customer_id', customerId)
       .order('date', { ascending: false });
@@ -8671,98 +12295,18 @@ export async function fetchCustomerProfile(customerId) {
       : { data: null };
     const membership = membershipResult.data || null;
 
-    // 3. Compute aggregates
-    let totalVisits = all.length;
-    let completedVisits = 0;
-    let totalRevenue = 0;
-    let totalDiscount = 0;
-    let unpaidCount = 0;
-    let lastVisitDate = null;
-    const serviceCount = {};
-
-    for (const b of all) {
-      if (b.status === 'Completed') {
-        completedVisits++;
-      }
-
-      if (b.payment_status === 'paid') {
-        totalRevenue += Number(b.final_amount);
-      }
-
-      totalDiscount += Number(b.discount_amount);
-
-      if (b.payment_status === 'unpaid' && ['Confirmed', 'Completed'].includes(b.status)) {
-        unpaidCount++;
-      }
-
-      if (!lastVisitDate || b.date > lastVisitDate) {
-        lastVisitDate = b.date;
-      }
-
-      // Most booked service
-      const svc = b.service_name_snapshot || 'Unknown';
-      serviceCount[svc] = (serviceCount[svc] || 0) + 1;
-    }
-
-    // avgSpend: safe divide
-    const avgSpend = completedVisits > 0
-      ? Math.round((totalRevenue / completedVisits) * 100) / 100
-      : 0;
-
-    // Most booked service
-    let mostBookedService = null;
-    let maxSvcCount = 0;
-    for (const [svc, count] of Object.entries(serviceCount)) {
-      if (count > maxSvcCount) {
-        maxSvcCount = count;
-        mostBookedService = svc;
-      }
-    }
-
-    // 4. Loyalty classification (computed dynamically, never persisted)
-    let loyaltyTier = 'Standard';
-
-    if (completedVisits === 0) {
-      loyaltyTier = 'New';
-    } else if (completedVisits >= 8 && totalRevenue >= 25000) {
-      loyaltyTier = 'VIP';
-    } else if (completedVisits >= 4 && totalRevenue >= 10000) {
-      loyaltyTier = 'Regular';
-    } else if (completedVisits >= 1 && completedVisits <= 3) {
-      loyaltyTier = 'Occasional';
-    }
-
-    // At Risk overrides Regular/Occasional (but not VIP or New)
-    if (completedVisits >= 2 && lastVisitDate && loyaltyTier !== 'VIP' && loyaltyTier !== 'New') {
-      const daysSinceLastVisit = Math.floor(
-        (new Date().setHours(0, 0, 0, 0) - new Date(lastVisitDate).getTime()) / 86400000
-      );
-      if (daysSinceLastVisit > 60) {
-        loyaltyTier = 'At Risk';
-      }
-    }
-
-    // 4b. Amount owing (unpaid bookings) + last/next appointment, for the
-    // Timely-style Summary tab — no extra query, `all` is already sorted by
-    // date descending.
-    const todayStr = new Date().toISOString().slice(0, 10);
-    let amountOwing = 0;
-    for (const b of all) {
-      if (b.payment_status !== 'paid') amountOwing += Number(b.final_amount);
-    }
-    const toAppointmentSummary = (b) => b ? {
-      bookingId: b.id,
-      bookingNumber: b.booking_number,
-      date: b.date,
-      startTime: b.start_time,
-      serviceName: b.service_name_snapshot || '—',
-      therapistName: b.therapist_name_snapshot || 'Unassigned',
-      status: b.status,
-    } : null;
-    const pastBookings = all.filter(b => b.date <= todayStr);
-    const futureBookings = all.filter(b => b.date > todayStr && !['Cancelled', 'No Show'].includes(b.status));
-    const lastAppointment = toAppointmentSummary(pastBookings[0]);
-    const nextAppointment = toAppointmentSummary(futureBookings[futureBookings.length - 1]);
+    // 3. Every figure comes from the same derivation the Customers list and panel use (one money model),
+    // so this page cannot disagree with them. "Today" is Nepal wall-clock, never toISOString().
+    const { today, hm: nowHM } = nepalNow();
+    const row = buildCustomerDirectory({
+      customers: [customer],
+      bookings: all,
+      today,
+      nowHM,
+    })[0];
+    const toAppointmentSummary = (v) => v ? { date: v.date, serviceName: v.service || '—', therapistName: v.therapist || '' } : null;
+    const lastAppointment = toAppointmentSummary(row.lastVisit);
+    const nextAppointment = toAppointmentSummary(row.nextBooking);
 
     // 5. Build history list
     const history = all.map(b => ({
@@ -8771,7 +12315,13 @@ export async function fetchCustomerProfile(customerId) {
       date: b.date,
       startTime: b.start_time,
       serviceName: b.service_name_snapshot || '—',
-      therapistName: b.therapist_name_snapshot || 'Unassigned',
+      therapistName: b.therapist_name_snapshot || '',
+      // Every payment and refund with the moment it happened, so the Payments tab dates by when the money moved (not the visit).
+      paymentEvents: (b.payments || []).map((x) => ({ amount: Number(x.amount || 0), mode: x.payment_mode || '', at: x.created_at })),
+      refundEvents: (b.payment_refunds || []).map((x) => ({ amount: Number(x.amount || 0), at: x.created_at })),
+      paidByMode: (b.payments || []).reduce((m, x) => { const k = x.payment_mode || 'Other'; m[k] = (m[k] || 0) + Number(x.amount || 0); return m; }, {}),
+      paidTotal: (b.payments || []).reduce((t, x) => t + Number(x.amount || 0), 0),
+      refundTotal: (b.payment_refunds || []).reduce((t, r) => t + Number(r.amount || 0), 0),
       finalAmount: Number(b.final_amount),
       discountAmount: Number(b.discount_amount),
       paymentStatus: b.payment_status,
@@ -8803,16 +12353,23 @@ export async function fetchCustomerProfile(customerId) {
           tags: customer.tags || [],
         },
         stats: {
-          totalVisits,
-          completedVisits,
-          totalRevenue,
-          totalDiscount,
-          avgSpend,
-          lastVisitDate,
-          unpaidCount,
-          mostBookedService,
-          loyaltyTier,
-          amountOwing,
+          completedVisits: row.completedVisits,
+          totalRevenue: row.spent, // paid to date (payments − refunds)
+          avgSpend: avgPaidPerVisit(all, { today }), // null when there are no rendered visits
+          lastVisitDate: row.lastVisit?.date || null,
+          amountOwing: row.balance, // owed now: rendered visits only
+          segment: row.segment,
+          vip: row.vip,
+          // Straight from the same directory row (no new maths): the customer page's tiles and About card read these.
+          upcoming: row.upcoming, // scheduled, not owed (price − paid)
+          deposit: row.deposit, // already paid toward scheduled bookings
+          lockedDue: row.lockedDue,
+          unpaidVisits: row.unpaidVisits,
+          lastVisit: row.lastVisit,
+          nextBooking: row.nextBooking,
+          usualTherapist: row.usualTherapist,
+          usualTherapistVisits: row.usualTherapistVisits,
+          favouriteService: row.favouriteService,
         },
         membership,
         history,
@@ -8898,17 +12455,36 @@ export async function deleteCustomer(customerId) {
 
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
-    if (!['manager', 'admin'].includes(profile.role)) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can delete customers.' } };
+    // Admin-only, own org (migration-340's DELETE policy).
+    if (profile.role !== 'admin') {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only an admin can delete customers.' } };
     }
 
-    const { error } = await supabase.from('customers').delete().eq('id', customerId);
+    // Their photo/document rows cascade with the customer, but the files don't: collect the paths first and remove them
+    // only after the delete succeeded. Best-effort — a failure here never fails the delete.
+    const filePaths = [];
+    try {
+      const [{ data: photos }, { data: docs }] = await Promise.all([
+        supabase.from('customer_photos').select('storage_path').eq('customer_id', customerId).not('storage_path', 'is', null),
+        supabase.from('customer_documents').select('storage_path').eq('customer_id', customerId).not('storage_path', 'is', null),
+      ]);
+      [...(photos || []), ...(docs || [])].forEach((r) => filePaths.push(r.storage_path));
+    } catch (err) {
+      console.error('[API] deleteCustomer file lookup error:', err.message);
+    }
+
+    const { data: deleted, error } = await supabase.from('customers').delete().eq('id', customerId).select('id');
     if (error) {
       if (error.code === '23503') {
-        return { data: null, error: { code: 'HAS_HISTORY', message: "This customer has bookings or other records and can't be deleted. Use Block instead." } };
+        return { data: null, error: { code: 'HAS_HISTORY', message: "This customer has bookings or other history, so they can't be deleted. Use Block instead." } };
       }
       throw error;
     }
+    // RLS hides rows the caller may not delete, so a refused delete comes back as 0 rows, not an error.
+    if (!deleted?.length) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only an admin can delete customers.' } };
+    }
+    if (filePaths.length) await removeCustomerFiles(filePaths).catch(() => {});
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] deleteCustomer error:', error.message);
@@ -8957,6 +12533,36 @@ export async function updateCustomerProfileDetails(customerId, {
   }
 }
 
+// Staff-side: one customer's stored date of birth ("YYYY-MM-DD" or null). Plain read under the existing row-level RLS.
+// The client record's own name (a walk-in booking that got a client linked keeps "Walk-in · Sahil" as its customer_name).
+export async function fetchCustomerName(customerId) {
+  try {
+    if (!customerId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: 'Customer ID is required.' } };
+    const { data, error } = await supabase.from('customers').select('full_name').eq('id', customerId).maybeSingle();
+    if (error) throw error;
+    return { data: data?.full_name || null, error: null };
+  } catch (error) {
+    console.error('[API] fetchCustomerName error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function fetchCustomerDateOfBirth(customerId) {
+  try {
+    if (!customerId) return { data: null, error: { code: 'CUSTOMER_REQUIRED', message: 'Customer ID is required.' } };
+    const { data, error } = await supabase
+      .from('customers')
+      .select('date_of_birth')
+      .eq('id', customerId)
+      .maybeSingle();
+    if (error) throw error;
+    return { data: data?.date_of_birth || null, error: null };
+  } catch (error) {
+    console.error('[API] fetchCustomerDateOfBirth error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function getCustomerIntelligence({ branchId }) {
   try {
     if (!branchId) {
@@ -9001,29 +12607,29 @@ export async function getCustomerIntelligence({ branchId }) {
     if (orgBranchesErr) throw orgBranchesErr;
     const orgBranchIds = (orgBranches || []).map((b) => b.id);
 
-    // 1. Parallel fetch: customers + bookings, both org-wide
-    const custQuery = supabase
-      .from('customers')
-      .select('id, full_name, phone, email, is_active, created_at')
-      .eq('org_id', orgId)
-      .order('full_name');
+    // 1. Parallel fetch: customers + bookings, both org-wide, both paginated —
+    // 2,798 customers and 8,562 bookings at Nuad Thai Spa alone, well past the
+    // PostgREST 1000-row cap (see fetchAllPages above).
     // bookings has no org_id column — scope via the org's branch_id list instead.
-    const bookQuery = supabase
-      .from('bookings')
-      .select('customer_id, status, payment_status, final_amount, discount_amount, date, service_name_snapshot')
-      .not('customer_id', 'is', null)
-      .in('branch_id', orgBranchIds);
-    const [custResult, bookResult, statusResult] = await Promise.all([
-      custQuery,
-      bookQuery,
+    const [customers, bookings, statusResult] = await Promise.all([
+      fetchAllPages((opts) =>
+        supabase
+          .from('customers')
+          .select('id, full_name, phone, email, is_active, created_at', opts)
+          .eq('org_id', orgId)
+          .order('full_name')
+          .order('id') // tiebreaker — 348 duplicate-name groups in prod
+      ),
+      fetchAllPages((opts) =>
+        supabase
+          .from('bookings')
+          .select('customer_id, status, payment_status, final_amount, discount_amount, date, service_name_snapshot', opts)
+          .not('customer_id', 'is', null)
+          .in('branch_id', orgBranchIds)
+          .order('id') // total order — see getOutstandingByStaff
+      ),
       MEMBERSHIP_ENABLED ? fetchMembershipStatus() : Promise.resolve({ data: [] }),
     ]);
-
-    if (custResult.error) throw custResult.error;
-    if (bookResult.error) throw bookResult.error;
-
-    const customers = custResult.data || [];
-    const bookings = bookResult.data || [];
     // Same staff-safe status RPC (migration-087) + shape used by fetchCustomersLightweight —
     // status/tier only, readable regardless of role.
     const membershipByCustomer = new Map((statusResult.data || []).map((r) => [r.customerId, r]));
@@ -9076,7 +12682,7 @@ export async function getCustomerIntelligence({ branchId }) {
     }
 
     // 3. Enrich each customer with stats + loyalty tier
-    const today = new Date().setHours(0, 0, 0, 0);
+    const today = Date.parse(nepalToday()); // UTC midnight of the Nepal day; lastVisitDate below is a date string parsed the same way
 
     const enriched = customers.map(c => {
       const s = statsMap[c.id] || {
@@ -9175,6 +12781,80 @@ export async function getCustomerIntelligence({ branchId }) {
   }
 }
 
+
+// The directory is computed in SQL (migration 419: customer_directory_page / customer_directory_summary), org-wide through the
+// caller's RLS. "Today"/"now" come from the server's Nepal clock, never the browser's. The old version downloaded every customer and
+// booking and derived all of this here; utils/customerDirectory.js stays the reference the parity test compares the SQL against.
+const directoryArgs = ({ search, tab, segment, noMember, therapist, service, last, sort, dir, limit = PAGE_SIZE_DEFAULT, offset = 0, onlyId }) => ({
+  p_search: search || null,
+  p_tab: tab || 'all',
+  p_segment: segment || null,
+  p_no_member: !!noMember,
+  p_therapist: therapist || null,
+  p_service: service || null,
+  p_last: last || null,
+  p_sort: sort || 'next',
+  p_dir: dir || null,
+  p_limit: limit,
+  p_offset: offset,
+  p_only_id: onlyId || null,
+  p_with_members: !!MEMBERSHIP_ENABLED,
+});
+const PAGE_SIZE_DEFAULT = 25;
+
+/** One page of the Customers list (filter + search + sort + paging done in SQL). → { rows, total, today } */
+export async function getCustomerDirectoryPage(opts = {}) {
+  try {
+    const { data, error } = await supabase.rpc('customer_directory_page', directoryArgs(opts));
+    if (error) throw error;
+    return { data: { rows: data?.rows || [], total: data?.total || 0, today: data?.today }, error: null };
+  } catch (error) {
+    console.error('[API] getCustomerDirectoryPage error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Org-wide numbers around the list: tab counts, lifecycle mix, Spotlight inputs, filter options. → { tabs, mix, spotlight, therapists, services, today } */
+export async function getCustomerDirectorySummary() {
+  try {
+    const { data, error } = await supabase.rpc('customer_directory_summary', { p_with_members: !!MEMBERSHIP_ENABLED });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] getCustomerDirectorySummary error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Side-panel detail for one customer (loaded lazily when the panel opens): their bookings (for now / upcoming / recent / owed /
+// preferences, derived in utils/customerDirectory.buildPanelDetail) and what they hold prepaid: membership, packages, vouchers.
+export async function getCustomerPanelDetail({ customerId, now = new Date() }) {
+  try {
+    const { today, hm } = nepalNow(now);
+    const [bookingsRes, membershipRes, packagesRes, vouchersRes] = await Promise.all([
+      supabase
+        .from('bookings')
+        .select('id, booking_number, branch_id, status, date, start_time, end_time, service_name_snapshot, therapist_name_snapshot, room_name_snapshot, special_requests, final_amount, payment_status, is_locked, payments(amount), payment_refunds(amount)')
+        .eq('customer_id', customerId)
+        .order('date', { ascending: false })
+        .limit(1000),
+      MEMBERSHIP_ENABLED ? fetchMembershipForCustomer(customerId) : Promise.resolve({ data: null }),
+      fetchPackages(customerId),
+      VOUCHER_ENABLED ? fetchVouchers(customerId) : Promise.resolve({ data: [] }),
+    ]);
+    if (bookingsRes.error) throw bookingsRes.error;
+    const detail = buildPanelDetail({ bookings: bookingsRes.data || [], today, nowHM: hm });
+    const membership = membershipRes.data && ['active', 'pending'].includes(membershipRes.data.status) ? membershipRes.data : null;
+    const packages = (packagesRes.data || []).filter((p) => p.sessionsRemaining > 0 && p.status !== 'expired' && (!p.expiryDate || p.expiryDate >= today));
+    const vouchers = (vouchersRes.data || []).filter((v) => v.remainingBalance > 0 && (!v.expiryDate || v.expiryDate >= today));
+    return { data: { ...detail, membership, packages, vouchers, today }, error: null };
+  } catch (error) {
+    console.error('[API] getCustomerPanelDetail error:', error.message);
+    return { data: null, error };
+  }
+}
+
+
 // ============================================================
 // Phase 10D-4: Risk Indicators (Read-Only)
 // ============================================================
@@ -9185,13 +12865,13 @@ export async function getRiskIndicators({ branchId, date }) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
     }
 
-    const today = date || new Date().toISOString().split('T')[0];
+    const today = date || nepalToday();
 
     // Date windows
-    const sevenDaysAgo = new Date(new Date(today).getTime() - 7 * 86400000).toISOString().split('T')[0];
-    const fourteenDaysAgo = new Date(new Date(today).getTime() - 14 * 86400000).toISOString().split('T')[0];
-    const thirtyDaysAgo = new Date(new Date(today).getTime() - 30 * 86400000).toISOString().split('T')[0];
-    const sixtyDaysAgo = new Date(new Date(today).getTime() - 60 * 86400000).toISOString().split('T')[0];
+    const sevenDaysAgo = addDays(today, -7);
+    const fourteenDaysAgo = addDays(today, -14);
+    const thirtyDaysAgo = addDays(today, -30);
+    const sixtyDaysAgo = addDays(today, -60);
 
     // 1. Unpaid risk: Confirmed/Completed + unpaid
     let unpaidQuery = supabase
@@ -9387,7 +13067,9 @@ export async function getRiskIndicators({ branchId, date }) {
 // Phase 10F-2: Therapist Attendance API (Read + Write)
 // ============================================================
 
-const VALID_ATTENDANCE_STATUSES = ['Present', 'Absent', 'Annual Leave', 'Sick Leave', 'Day Off'];
+const VALID_ATTENDANCE_STATUSES = ['Present', 'Absent', 'Annual Leave', 'Sick Leave', 'Day Off', '1st-Half Day', '2nd-Half Day'];
+
+const isHalfDayStatus = (status) => status === '1st-Half Day' || status === '2nd-Half Day';
 
 // Statuses that mean the staffer isn't working that day — not deducted from salary (see
 // migration-151) and block booking assignment for the date, same as the legacy 'Leave' value
@@ -9399,8 +13081,8 @@ export const LEAVE_LIKE_ATTENDANCE_STATUSES = ['Leave', 'Annual Leave', 'Sick Le
 // is deducted like Absent. Legacy 'Leave' rows and 'Day Off' are uncapped (always paid) — we
 // can't retroactively split old 'Leave' rows into sick/annual, and Day Off has no cap per the
 // 2026-09-03 spec. Bump these two numbers if the policy changes.
-const SICK_LEAVE_PAID_CAP_DAYS = 14;
-const ANNUAL_LEAVE_PAID_CAP_DAYS = 18;
+export const SICK_LEAVE_PAID_CAP_DAYS = 14;
+export const ANNUAL_LEAVE_PAID_CAP_DAYS = 18;
 
 // therapist_attendance.check_in_time/check_out_time are timestamptz columns, but the UI only
 // ever deals with a plain "HH:MM" clock time (a native <input type="time">, no date picker of
@@ -9416,7 +13098,7 @@ function combineDateTimeKathmandu(date, time) {
 function formatTimeKathmandu(isoTimestamp) {
   if (!isoTimestamp) return null;
   return new Date(isoTimestamp).toLocaleTimeString('en-GB', {
-    timeZone: 'Asia/Kathmandu', hour: '2-digit', minute: '2-digit', hour12: false,
+    timeZone: NEPAL_TZ, hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }
 
@@ -9430,7 +13112,7 @@ export async function fetchAttendance({ branchId, date }) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
     }
 
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || nepalToday();
 
     // Parallel: active therapists + attendance records. Attendance is one record per
     // (therapist_id, date) globally — not scoped by branch_id — so it's fetched unfiltered
@@ -9438,13 +13120,13 @@ export async function fetchAttendance({ branchId, date }) {
     // still shows up here) and joined in-memory against the branch-scoped therapist list below.
     let therapistsQuery = supabase
       .from('therapists')
-      .select('id, name, is_service_staff')
+      .select('id, name, is_service_staff, position')
       .eq('is_active', true)
       .order('name');
     therapistsQuery = withBranch(therapistsQuery, branchId);
     const attendanceQuery = supabase
       .from('therapist_attendance')
-      .select('therapist_id, status, check_in_time, check_out_time, notes')
+      .select('therapist_id, status, check_in_time, check_out_time, notes, off_start, off_end, worked_at_branch_id')
       .eq('date', targetDate);
     const [therapistsResult, attendanceResult] = await Promise.all([therapistsQuery, attendanceQuery]);
     if (therapistsResult.error) throw therapistsResult.error;
@@ -9466,16 +13148,290 @@ export async function fetchAttendance({ branchId, date }) {
         therapistId: t.id,
         therapistName: t.name,
         isServiceStaff: t.is_service_staff !== false,
+        position: t.position || null,
         status: att?.status || null,
         checkInTime: formatTimeKathmandu(att?.check_in_time),
         checkOutTime: formatTimeKathmandu(att?.check_out_time),
         notes: att?.notes || null,
+        workedAtBranchId: att?.worked_at_branch_id || null,
+        offStart: att?.off_start ? String(att.off_start).slice(0, 5) : null,   // half day: exact off times (migration-350)
+        offEnd: att?.off_end ? String(att.off_end).slice(0, 5) : null,
       };
     });
 
     return { data: merged, error: null };
   } catch (error) {
     console.error('[API] fetchAttendance error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Today's visitors at a branch with their check-in/out (mig 362). Times come back as 'HH:MM'.
+export async function fetchVisitingAttendanceToday({ branchId }) {
+  try {
+    const { data, error } = await supabase.rpc('visiting_attendance_today', { p_branch_id: branchId });
+    if (error) throw error;
+    const map = {};
+    (data || []).forEach((r) => {
+      map[r.therapist_id] = { therapistId: r.therapist_id, therapistName: r.therapist_name, checkInTime: formatTimeKathmandu(r.check_in_time), checkOutTime: formatTimeKathmandu(r.check_out_time), workedAtBranchId: r.worked_at_branch_id, windowFrom: r.window_from, windowTo: r.window_to, punchCount: r.punch_count || 0, openPunchId: r.open_punch_id || null };
+    });
+    return { data: map, error: null };
+  } catch (error) {
+    console.error('[API] fetchVisitingAttendanceToday error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The receiving manager's check-in / check-out for a visitor: today only, nothing else (the RPC enforces it).
+export async function markVisitorAttendance({ therapistId, branchId, checkInTime, checkOutTime, reason = null }) {
+  try {
+    const today = nepalNow().today;
+    const { error } = await supabase.rpc('mark_visitor_attendance', {
+      p_therapist_id: therapistId, p_branch_id: branchId,
+      p_check_in: combineDateTimeKathmandu(today, checkInTime), p_check_out: combineDateTimeKathmandu(today, checkOutTime),
+      p_reason: reason,
+    });
+    if (error) {
+      if (error.code === 'P0007' || (error.message || '').includes('ATTENDANCE_REASON_REQUIRED')) {
+        return { data: null, error: { code: 'ATTENDANCE_REASON_REQUIRED', message: 'A reason is required to change this record.' } };
+      }
+      if (error.code === 'P0004' || (error.message || '').includes('ATTENDANCE_DAY_LOCKED')) {
+        return { data: null, error: { code: 'ATTENDANCE_DAY_LOCKED', message: 'This day has been closed. Attendance cannot be modified.' } };
+      }
+      throw error;
+    }
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] markVisitorAttendance error:', error.message);
+    return { data: null, error: { code: 'UNKNOWN_ERROR', message: friendlyError(error, 'Could not save attendance. Please try again.') } };
+  }
+}
+
+// ── Attendance redesign (V34a/V34b, migration 364): every write goes through save_attendance / delete_attendance /
+// mark_visitor_attendance, so the reason rule and the change history can't be skipped. ──
+const attendanceRpcError = (error) => {
+  const msg = error?.message || '';
+  if (error?.code === 'P0007' || msg.includes('ATTENDANCE_REASON_REQUIRED')) return { code: 'ATTENDANCE_REASON_REQUIRED', message: 'A reason is required to change this record.' };
+  if (error?.code === 'P0004' || msg.includes('ATTENDANCE_DAY_LOCKED')) return { code: 'ATTENDANCE_DAY_LOCKED', message: 'This day has been closed. Attendance cannot be modified.' };
+  if (msg.includes('PUNCH_OPEN_EXISTS')) return { code: 'PUNCH_OPEN_EXISTS', message: 'This person is already checked in. Check them out first.' };
+  if (msg.includes('PUNCH_OVERLAP')) return { code: 'PUNCH_OVERLAP', message: 'That time overlaps another check-in for this person.' };
+  if (msg.includes('PUNCH_BAD_TIMES')) return { code: 'PUNCH_BAD_TIMES', message: 'Check-out must be after check-in.' };
+  if (msg.includes('not working at this branch')) return { code: 'NOT_AT_BRANCH', message: `This person is not working at this ${wordBranch()} that day.` };
+  if (msg.includes('cannot be in the future')) return { code: 'PUNCH_FUTURE', message: msg.includes('check-out') ? "A check-out can't be later than now." : "A check-in can't be later than now." };
+  if (msg.includes('must stay on the same day')) return { code: 'PUNCH_OTHER_DAY', message: 'A check-in has to stay on the same day.' };
+  if (msg.includes('no open check-in')) return { code: 'PUNCH_NONE_OPEN', message: 'There is no open check-in to close.' };
+  if (msg.includes('still has punches')) return { code: 'DAY_HAS_PUNCHES', message: 'This day still has check-ins. Delete them first.' };
+  if (error?.code === 'P0010' || msg.includes('ATTENDANCE_TIMES_DERIVED')) return { code: 'TIMES_DERIVED', message: 'Check-in and check-out times are set from the check-ins list.' };
+  if (error?.code === '42501' || msg.includes('not allowed')) return { code: 'NOT_ALLOWED', message: "You don't have access to change this." };
+  if (msg.includes('unknown person')) return { code: 'UNKNOWN_PERSON', message: "That person wasn't found." };
+  if (msg) console.error('[API] attendance rpc error:', msg);
+  return { code: 'UNKNOWN_ERROR', message: 'Could not save attendance. Please try again.' };
+};
+
+/**
+ * The DAY (status / half-day off times / notes): keys present are applied, null clears: { status, offStart, offEnd, notes } (off times 'HH:MM').
+ * Check-in / check-out are punches: punchIn / punchOut / savePunch / deletePunch below.
+ * source: 'button' | 'panel' | 'bulk'. Reason is needed to change a saved status/time, delete, or touch any day before today.
+ */
+export async function saveAttendanceRecord({ therapistId, date, patch, reason = null, source = 'panel' }) {
+  try {
+    const body = {};
+    if ('status' in patch) body.status = patch.status;
+    if ('offStart' in patch) body.off_start = patch.offStart || null;
+    if ('offEnd' in patch) body.off_end = patch.offEnd || null;
+    if ('notes' in patch) body.notes = patch.notes || null;
+    const { data, error } = await supabase.rpc('save_attendance', {
+      p_therapist_id: therapistId, p_date: date, p_patch: body, p_reason: reason, p_source: source,
+    });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { id: data }, error: null };
+  } catch (error) {
+    return { data: null, error: attendanceRpcError(error) };
+  }
+}
+
+// ── Punches (V34a2): any number of clock punches per person-day, each at the branch where it happened. ──
+const punchRow = (r) => ({
+  id: r.id, therapistId: r.therapist_id, branchId: r.branch_id, date: r.date, source: r.source,
+  checkIn: formatTimeKathmandu(r.check_in), checkInIso: r.check_in, checkOut: r.check_out ? formatTimeKathmandu(r.check_out) : null, checkOutIso: r.check_out || null,
+});
+
+export async function fetchAttendancePunches({ date, therapistId = null }) {
+  try {
+    let q = supabase.from('attendance_punches').select('id, therapist_id, branch_id, date, check_in, check_out, source').eq('date', date).order('check_in');
+    if (therapistId) q = q.eq('therapist_id', therapistId);
+    const { data, error } = await q;
+    if (error) throw error;
+    return { data: (data || []).map(punchRow), error: null };
+  } catch (error) {
+    console.error('[API] fetchAttendancePunches error:', error.message);
+    return { data: [], error };
+  }
+}
+
+const iso = (v) => (v instanceof Date ? v.toISOString() : v || null);
+
+/** A check-in at `branchId` (the person's home, or the branch they are visiting). `out` makes it a complete punch (adding a missed one). */
+export async function punchIn({ therapistId, branchId, at = new Date(), source = 'button', reason = null, out = null }) {
+  try {
+    const { data, error } = await supabase.rpc('punch_in', { p_therapist_id: therapistId, p_branch_id: branchId, p_at: iso(at), p_source: source, p_reason: reason, p_out: iso(out) });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { id: data }, error: null };
+  } catch (error) { return { data: null, error: attendanceRpcError(error) }; }
+}
+
+/** Close a punch: by id, or the open one of a person at a branch. */
+export async function punchOut({ punchId = null, therapistId = null, branchId = null, at = new Date(), source = 'button', reason = null }) {
+  try {
+    const { data, error } = await supabase.rpc('punch_out', { p_punch_id: punchId, p_therapist_id: therapistId, p_branch_id: branchId, p_at: iso(at), p_reason: reason, p_source: source });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { id: data }, error: null };
+  } catch (error) { return { data: null, error: attendanceRpcError(error) }; }
+}
+
+/** Edit a saved punch (reason required). checkOut null re-opens it. Times are ISO strings. */
+export async function savePunch({ punchId, checkIn, checkOut = null, reason, source = 'panel' }) {
+  try {
+    const { error } = await supabase.rpc('save_punch', { p_punch_id: punchId, p_in: iso(checkIn), p_out: iso(checkOut), p_reason: reason, p_source: source });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { success: true }, error: null };
+  } catch (error) { return { data: null, error: attendanceRpcError(error) }; }
+}
+
+export async function deletePunch({ punchId, reason }) {
+  try {
+    const { error } = await supabase.rpc('delete_punch', { p_punch_id: punchId, p_reason: reason });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { success: true }, error: null };
+  } catch (error) { return { data: null, error: attendanceRpcError(error) }; }
+}
+
+/** 'HH:MM' on a Kathmandu date -> ISO timestamp (for the panel's time fields). */
+export const punchTimeIso = (date, hm) => combineDateTimeKathmandu(date, hm);
+
+export async function deleteAttendanceRecord({ therapistId, date, reason }) {
+  try {
+    const { error } = await supabase.rpc('delete_attendance', { p_therapist_id: therapistId, p_date: date, p_reason: reason });
+    if (error) return { data: null, error: attendanceRpcError(error) };
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    return { data: null, error: attendanceRpcError(error) };
+  }
+}
+
+export async function fetchAttendanceDayStatus({ branchId, date }) {
+  try {
+    const { data, error } = await supabase.rpc('attendance_day_status', { p_branch_id: branchId, p_date: date });
+    if (error) throw error;
+    const row = (data || [])[0] || {};
+    return { data: { isClosed: !!row.is_closed, closedAt: row.closed_at || null }, error: null };
+  } catch (error) {
+    console.error('[API] fetchAttendanceDayStatus error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Unmarked days + open check-outs at a branch (kind 'unmarked' | 'open_checkout'); times come back as 'HH:MM'.
+export async function fetchAttendanceGaps({ branchId, from, to }) {
+  try {
+    const { data, error } = await supabase.rpc('attendance_gaps', { p_branch_id: branchId, p_from: from, p_to: to });
+    if (error) throw error;
+    return {
+      data: (data || []).map((r) => ({
+        kind: r.kind, date: r.date, therapistId: r.therapist_id, therapistName: r.therapist_name,
+        shiftStart: r.shift_start, shiftEnd: r.shift_end, checkInTime: formatTimeKathmandu(r.check_in_time), workedAtBranchId: r.worked_at_branch_id, punchId: r.punch_id || null,
+      })),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchAttendanceGaps error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Transfer rows for a few people (to work out where they were working on a past date).
+export async function fetchTransfersForTherapists(therapistIds) {
+  try {
+    if (!therapistIds?.length) return { data: [], error: null };
+    const { data, error } = await supabase.from('staff_transfers')
+      .select('therapist_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, reverted, reverted_at, is_return_leg, is_permanent')
+      .in('therapist_id', therapistIds).order('effective_date');
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchTransfersForTherapists error:', error.message);
+    return { data: [], error };
+  }
+}
+
+// One person's history for a date, newest first, with who changed it.
+export async function fetchAttendanceChanges({ therapistId, date }) {
+  try {
+    const { data, error } = await supabase
+      .from('attendance_changes')
+      .select('id, field, old_value, new_value, reason, changed_by, changed_at, source, punch_id')
+      .eq('therapist_id', therapistId).eq('date', date)
+      .order('changed_at', { ascending: false });
+    if (error) throw error;
+    const ids = [...new Set((data || []).map((r) => r.changed_by).filter(Boolean))];
+    let names = {};
+    if (ids.length) {
+      const { data: users } = await supabase.from('users').select('id, full_name, email').in('id', ids);
+      names = Object.fromEntries((users || []).map((u) => [u.id, u.full_name || u.email]));
+    }
+    return { data: (data || []).map((r) => ({ ...r, changedByName: names[r.changed_by] || null })), error: null };
+  } catch (error) {
+    console.error('[API] fetchAttendanceChanges error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function fetchAttendanceSettings(branchId) {
+  try {
+    const { data, error } = await supabase.from('branches').select('late_grace_minutes, open_checkout_hours, expect_check_in, open_time, close_time').eq('id', branchId).single();
+    if (error) throw error;
+    return { data: { lateGraceMinutes: data.late_grace_minutes ?? 10, openCheckoutHours: data.open_checkout_hours ?? 4, expectCheckIn: !!data.expect_check_in, openTime: data.open_time ? String(data.open_time).slice(0, 5) : null, closeTime: data.close_time ? String(data.close_time).slice(0, 5) : null }, error: null };
+  } catch (error) {
+    console.error('[API] fetchAttendanceSettings error:', error.message);
+    return { data: { lateGraceMinutes: 10, openCheckoutHours: 4, expectCheckIn: false }, error };
+  }
+}
+
+export async function setAttendanceSettings({ branchId, lateGraceMinutes, openCheckoutHours, expectCheckIn = null }) {
+  try {
+    const { error } = await supabase.rpc('set_attendance_settings', {
+      p_branch_id: branchId, p_late_grace_minutes: lateGraceMinutes, p_open_checkout_hours: openCheckoutHours, p_expect_check_in: expectCheckIn,
+    });
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    return { data: null, error: { code: error.code, message: friendlyError(error, 'Could not save the attendance settings. Please try again.') } };
+  }
+}
+
+// What the panel needs to show "pay effect": the person's salary (null when this login can't read it), days in the date's month,
+// and how many Sick / Annual days they already used in the calendar year before the date (same year rule and caps as Payroll).
+export async function fetchAttendancePayContext({ therapistId, date }) {
+  try {
+    const [y, m] = date.split('-').map(Number);
+    const [{ data: comp }, { data: leave }] = await Promise.all([
+      supabase.from('staff_compensation').select('monthly_salary').eq('therapist_id', therapistId).maybeSingle(),
+      supabase.from('therapist_attendance').select('status').eq('therapist_id', therapistId)
+        .in('status', ['Sick Leave', 'Annual Leave']).gte('date', `${y}-01-01`).lt('date', date),
+    ]);
+    const used = { 'Sick Leave': 0, 'Annual Leave': 0 };
+    (leave || []).forEach((r) => { used[r.status] += 1; });
+    return {
+      data: {
+        monthlySalary: comp?.monthly_salary != null ? Number(comp.monthly_salary) : null,
+        daysInMonth: new Date(y, m, 0).getDate(),
+        sickUsed: used['Sick Leave'], annualUsed: used['Annual Leave'],
+        sickCap: SICK_LEAVE_PAID_CAP_DAYS, annualCap: ANNUAL_LEAVE_PAID_CAP_DAYS,
+      },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchAttendancePayContext error:', error.message);
     return { data: null, error };
   }
 }
@@ -9490,7 +13446,7 @@ export async function fetchAttendanceByTherapistIds({ therapistIds, date }) {
   try {
     if (!therapistIds || therapistIds.length === 0) return { data: {}, error: null };
 
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || nepalToday();
 
     const { data, error } = await supabase
       .from('therapist_attendance')
@@ -9518,108 +13474,6 @@ export async function fetchAttendanceByTherapistIds({ therapistIds, date }) {
 }
 
 /**
- * Create or update attendance for a therapist on a date.
- * Uses INSERT-first, UPDATE on UNIQUE violation.
- * Lets DB trigger enforce closed-day lock (P0004).
- */
-export async function markAttendance({ therapistId, date, status, checkInTime, checkOutTime, notes }) {
-  try {
-    // 1. Validate status
-    if (!VALID_ATTENDANCE_STATUSES.includes(status)) {
-      return { data: null, error: { code: 'INVALID_STATUS', message: `Status must be one of: ${VALID_ATTENDANCE_STATUSES.join(', ')}` } };
-    }
-
-    // 2. Auth + role check
-    const { user, profile, error: authError } = await getAuthenticatedUser();
-    if (authError) return { data: null, error: authError };
-
-    if (profile.role === 'staff') {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Staff cannot mark attendance.' } };
-    }
-
-    // 3. Resolve therapist's branch for branch isolation
-    const { data: therapist, error: therapistError } = await supabase
-      .from('therapists')
-      .select('id, branch_id')
-      .eq('id', therapistId)
-      .single();
-
-    if (therapistError) {
-      if (therapistError.code === 'PGRST116') {
-        return { data: null, error: { code: 'THERAPIST_NOT_FOUND', message: 'Therapist not found.' } };
-      }
-      throw therapistError;
-    }
-
-    // 4. Branch isolation: manager can only mark in own branch
-    if (profile.role === 'manager' && therapist.branch_id !== profile.branch_id) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'You can only mark attendance for therapists in your branch.' } };
-    }
-
-    const targetDate = date || new Date().toISOString().split('T')[0];
-
-    const row = {
-      branch_id: therapist.branch_id,
-      therapist_id: therapistId,
-      date: targetDate,
-      status,
-      check_in_time: combineDateTimeKathmandu(targetDate, checkInTime),
-      check_out_time: combineDateTimeKathmandu(targetDate, checkOutTime),
-      notes: notes || null,
-      marked_by: user.id,
-    };
-
-    // 5. Try INSERT first
-    const { data: inserted, error: insertError } = await supabase
-      .from('therapist_attendance')
-      .insert(row)
-      .select('id')
-      .single();
-
-    if (!insertError) {
-      return { data: { success: true, id: inserted.id }, error: null };
-    }
-
-    // 6. UNIQUE violation → UPDATE existing row
-    if (insertError.code === '23505') {
-      const { data: updated, error: updateError } = await supabase
-        .from('therapist_attendance')
-        .update({
-          status,
-          check_in_time: combineDateTimeKathmandu(targetDate, checkInTime),
-          check_out_time: combineDateTimeKathmandu(targetDate, checkOutTime),
-          notes: notes || null,
-          marked_by: user.id,
-        })
-        .eq('therapist_id', therapistId)
-        .eq('date', targetDate)
-        .select('id')
-        .single();
-
-      if (updateError) {
-        // Check for day-locked trigger
-        if (updateError.code === 'P0004' || (updateError.message && updateError.message.includes('ATTENDANCE_DAY_LOCKED'))) {
-          return { data: null, error: { code: 'ATTENDANCE_DAY_LOCKED', message: 'This day has been closed. Attendance cannot be modified.' } };
-        }
-        throw updateError;
-      }
-
-      return { data: { success: true, id: updated.id }, error: null };
-    }
-
-    // 7. Check for day-locked trigger on INSERT
-    if (insertError.code === 'P0004' || (insertError.message && insertError.message.includes('ATTENDANCE_DAY_LOCKED'))) {
-      return { data: null, error: { code: 'ATTENDANCE_DAY_LOCKED', message: 'This day has been closed. Attendance cannot be modified.' } };
-    }
-
-    throw insertError;
-  } catch (error) {
-    console.error('[API] markAttendance error:', error.message);
-    return { data: null, error: { code: 'UNKNOWN_ERROR', message: error.message || 'An unexpected error occurred.' } };
-  }
-}
-
-/**
  * Return attendance summary for dashboard display.
  */
 export async function fetchAttendanceSummary({ branchId, date }) {
@@ -9628,7 +13482,7 @@ export async function fetchAttendanceSummary({ branchId, date }) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
     }
 
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || nepalToday();
 
     // Attendance is keyed by (therapist_id, date) globally, not branch_id, so it's fetched
     // unfiltered by branch (in parallel with the therapist list) and joined in-memory against
@@ -9705,12 +13559,17 @@ export async function fetchAttendanceReport({ branchId, startDate, endDate }) {
       .eq('is_active', true)
       .order('name');
     therapistsQuery = withBranch(therapistsQuery, branchId);
-    const attendanceQuery = supabase
-      .from('therapist_attendance')
-      .select('therapist_id, date, status')
-      .gte('date', startDate)
-      .lte('date', endDate);
-    const [therapistsResult, attendanceResult] = await Promise.all([therapistsQuery, attendanceQuery]);
+    // Org-wide attendance over a date range can exceed the PostgREST 1000-row
+    // cap (confirmed 3,117 rows at Nuad Thai Spa) — paginate.
+    const attendanceResultPromise = pagedResult((opts) =>
+      supabase
+        .from('therapist_attendance')
+        .select('therapist_id, date, status', opts)
+        .gte('date', startDate)
+        .lte('date', endDate)
+        .order('id')
+    );
+    const [therapistsResult, attendanceResult] = await Promise.all([therapistsQuery, attendanceResultPromise]);
     if (therapistsResult.error) throw therapistsResult.error;
     if (attendanceResult.error) throw attendanceResult.error;
 
@@ -9784,10 +13643,7 @@ export async function fetchAttendanceReport({ branchId, startDate, endDate }) {
 // Phase 10D-5: Therapist Performance Index (Read-Only)
 // ============================================================
 
-// Grace window before a check-in/check-out counts as "late"/"early" against the branch's
-// open_time/close_time — attendance is marked to the minute but a few minutes of slack avoids
-// flagging normal clock variance as a lateness event.
-const ATTENDANCE_GRACE_MINUTES = 10;
+// (The late / left-early grace window now lives with attendanceDays in therapistInnerView.js.)
 
 // Stable identity for de-duplicating a booking's customer even when customer_id is null
 // (walk-in/guest bookings — bookings.customer_id is nullable, migration-412-ish ALTER).
@@ -9855,18 +13711,18 @@ export function computeTherapistMetrics(bookings, attendanceRows, dayWindowMinut
   let workedMinutes = 0;
   let attendedDaysTotal = 0;
   let presentOrHalfDays = 0;
+  const clockedDays = []; // { date, hours, assumed }: one per Present / half-day row (ZNLY-170's "Clocked in" note)
+  const clockedDates = new Set();
   for (const a of attendanceRows) {
     attendedDaysTotal += 1;
     const isHalf = a.status === '1st-Half Day' || a.status === '2nd-Half Day';
     if (a.status !== 'Present' && !isHalf) continue;
     presentOrHalfDays += 1;
     const dayWindow = isHalf ? dayWindowMinutes / 2 : dayWindowMinutes;
-    if (a.check_in_time && a.check_out_time) {
-      const span = (new Date(a.check_out_time) - new Date(a.check_in_time)) / 60000;
-      workedMinutes += Math.max(0, span);
-    } else {
-      workedMinutes += dayWindow;
-    }
+    const timed = !!(a.check_in_time && a.check_out_time);
+    const dayMin = timed ? Math.max(0, (new Date(a.check_out_time) - new Date(a.check_in_time)) / 60000) : dayWindow;
+    workedMinutes += dayMin;
+    if (a.date) { clockedDates.add(a.date); clockedDays.push({ date: a.date, hours: Math.round((dayMin / 60) * 10) / 10, assumed: !timed }); }
   }
   // No attendance marked at all for the period — assume the full period was worked rather
   // than reporting 0h/0% (matches the pre-refactor behavior this replaced).
@@ -9878,7 +13734,12 @@ export function computeTherapistMetrics(bookings, attendanceRows, dayWindowMinut
   const workedHours = Math.round((workedMinutes / 60) * 10) / 10;
   const occupiedHours = Math.round((occupiedMinutes / 60) * 10) / 10;
   // Utilization = Occupied Time ÷ Actual Worked Time × 100 (capped at 100 for display safety).
-  const utilizationRate = workedMinutes > 0 ? Math.round(Math.min(occupiedMinutes / workedMinutes, 1) * 100) : 0;
+  // ZNLY-171: "busy while clocked in" counts only Completed bookings dated on a day the therapist was Present / half-day. Dividing the whole
+  // period's services by a couple of marked days (Govinda L., 1-30 Oct: 7.8 h / 13.5 h = 57%, really 1.3 h = 9%) overstated it. With no
+  // attendance rows at all the worked time is the assumed period x branch hours, so every Completed booking stays in.
+  const busyMinutes = attendedDaysTotal === 0 ? occupiedMinutes
+    : completed.filter(b => clockedDates.has(b.date)).reduce((sum, b) => sum + (b.service_duration_snapshot || 0), 0);
+  const utilizationRate = workedMinutes > 0 ? Math.round(Math.min(busyMinutes / workedMinutes, 1) * 100) : 0;
 
   return {
     servicesCompleted,
@@ -9894,6 +13755,9 @@ export function computeTherapistMetrics(bookings, attendanceRows, dayWindowMinut
     workedHours,
     occupiedHours,
     utilizationRate,
+    busyHours: Math.round((busyMinutes / 60) * 10) / 10,
+    busyMinutes: Math.round(busyMinutes),
+    clockedDays,
     avgServiceDurationMinutes,
   };
 }
@@ -9905,9 +13769,9 @@ export async function getTherapistPerformance({ branchId, fromDate, toDate }) {
     }
 
     const overall = isOverallBranch(branchId);
-    const today = new Date().toISOString().split('T')[0];
+    const today = nepalToday();
     const endDate = toDate || today;
-    const startDate = fromDate || new Date(new Date(endDate).getTime() - 30 * 86400000).toISOString().split('T')[0];
+    const startDate = fromDate || addDays(endDate, -30);
 
     // 1. Fetch active therapists + branch hours.
     // Overall: build a branch_id → operating-window map across the org instead of one branch row.
@@ -9953,7 +13817,7 @@ export async function getTherapistPerformance({ branchId, fromDate, toDate }) {
     // 2. Fetch bookings + attendance in parallel
     let bookingsQuery = supabase
       .from('bookings')
-      .select('therapist_id, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime')
+      .select('therapist_id, date, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime')
       .gte('date', startDate)
       .lte('date', endDate)
       .in('therapist_id', therapistIds)
@@ -9964,7 +13828,7 @@ export async function getTherapistPerformance({ branchId, fromDate, toDate }) {
     // extra branch_id filter here would drop rows marked before a same-day transfer.
     const attendanceQuery = supabase
       .from('therapist_attendance')
-      .select('therapist_id, status, check_in_time, check_out_time')
+      .select('therapist_id, date, status, check_in_time, check_out_time')
       .gte('date', startDate)
       .lte('date', endDate)
       .in('therapist_id', therapistIds);
@@ -10070,9 +13934,9 @@ export async function getTherapistOverview({ branchId, therapistId, fromDate, to
       return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = nepalToday();
     const endDate = toDate || today;
-    const startDate = fromDate || new Date(new Date(endDate).getTime() - 30 * 86400000).toISOString().split('T')[0];
+    const startDate = fromDate || addDays(endDate, -30);
 
     // Branch hours come from the branchId PARAM (resolveBranchId, same as getTherapistPerformance's
     // non-overall path) — not from the therapist's live branch_id. The bookings/attendance
@@ -10082,126 +13946,78 @@ export async function getTherapistOverview({ branchId, therapistId, fromDate, to
     const { data: branch, error: bErr } = await supabase
       .from('branches')
       .select('open_time, close_time')
-      .eq('id', resolveBranchId(branchId))
+      .eq('id', await hoursBranchOf(branchId, therapistId))
       .single();
     if (bErr) throw bErr;
     const dayWindowMinutes = timeToMinutes(branch.close_time) - timeToMinutes(branch.open_time);
 
-    let bookingsQuery = supabase
-      .from('bookings')
-      .select('status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime')
-      .eq('therapist_id', therapistId)
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .in('status', ['Confirmed', 'In-Progress', 'Completed']);
-    bookingsQuery = withBranch(bookingsQuery, branchId);
     let attendanceQuery = supabase
       .from('therapist_attendance')
-      .select('status, check_in_time, check_out_time')
+      .select('date, status, check_in_time, check_out_time')
       .eq('therapist_id', therapistId)
       .gte('date', startDate)
       .lte('date', endDate);
     attendanceQuery = withBranch(attendanceQuery, branchId);
 
-    const [bookingsResult, attendanceResult] = await Promise.all([bookingsQuery, attendanceQuery]);
-    if (bookingsResult.error) throw bookingsResult.error;
-    const bookings = bookingsResult.data || [];
+    const [bookingRows, attendanceResult, attDetail] = await Promise.all([
+      fetchTherapistBookings({ branchId, therapistId, startDate, endDate, columns: 'id, date, start_time, service_name_snapshot, payments(amount), status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime, end_datetime, cancellation_reason' }),
+      attendanceQuery,
+      getTherapistAttendanceDetail({ branchId, therapistId, fromDate: startDate, toDate: endDate }),
+    ]);
+    if (attDetail.error) throw attDetail.error;
+    const attendance = attDetail.data;
+    const allBookings = bookingRows.map((b) => ({ ...b, full_amount: Number(b.final_amount) || 0, final_amount: (Number(b.final_amount) || 0) * b.share })); // a combo's price is split equally
+    const bookings = allBookings.filter(b => ['Confirmed', 'In-Progress', 'Completed'].includes(b.status));
     const attendanceRows = (!attendanceResult.error && attendanceResult.data) || [];
 
     const metrics = computeTherapistMetrics(bookings, attendanceRows, dayWindowMinutes, daysInPeriodInclusive(startDate, endDate));
 
-    return { data: { ...metrics, periodStart: startDate, periodEnd: endDate }, error: null };
+    // The same bookings, split by how they ended. "Not closed yet" = Pending / Confirmed / In-Progress whose end time has passed (nobody
+    // marked them Completed or No Show); future ones are not counted. Service sales = Completed at final price (the report row's rule).
+    const nowMs = Date.now();
+    const statusSplit = { completed: 0, noShow: 0, cancelled: 0, notClosed: 0 };
+    for (const b of allBookings) {
+      if (b.status === 'Completed') statusSplit.completed += 1;
+      else if (b.status === 'No Show' || isNoShow(b)) statusSplit.noShow += 1;
+      else if (b.status === 'Cancelled') statusSplit.cancelled += 1;
+      else if (b.end_datetime && new Date(b.end_datetime).getTime() <= nowMs) statusSplit.notClosed += 1;
+    }
+    const serviceSales = bookings.filter(b => b.status === 'Completed').reduce((sum, b) => sum + (Number(b.final_amount) || 0), 0);
+
+    // Clocked in = measured time only (days with BOTH clock times, from the shared attendanceDays helper). computeTherapistMetrics assumes a branch
+    // day when times are missing — right for the bulk table's old score, wrong here — so its worked / busy figures are replaced by the helper's.
+    // Busy on clocked-in days: only Completed minutes that fall inside the clock-in span (numerator) over the clocked-in minutes (denominator).
+    const clock = attendance.totals;
+    const busyMin = busyMinutesInSpans(bookings, clock.clockDates); // only the minutes of Completed services inside the clock-in span
+    const hasClock = clock.clockDays > 0;
+    const clockFigures = { workedHours: hasClock ? clock.clockedMin / 60 : null, clockedMin: hasClock ? clock.clockedMin : null, busyMinutes: hasClock ? busyMin : null, busyHours: hasClock ? busyMin / 60 : null,
+      utilizationRate: hasClock ? Math.round((busyMin / clock.clockedMin) * 100) : null };
+    // One line per booking in the period (the inner page's open list, services table and CSV). paid = final price when fully paid, as paidRevenue.
+    const todayNp = nepalNow().today;
+    // A combo's other therapists (for "with Wangmo Q." on the Services tab): one name lookup for all of them.
+    const otherIdsOf = (b) => (b.booking_therapists || []).map((t) => t.therapist_id).filter((id) => id && id !== therapistId);
+    const otherIds = [...new Set(allBookings.flatMap(otherIdsOf))];
+    const nameOf = {};
+    if (otherIds.length) {
+      const { data: others } = await supabase.from('therapists').select('id, name').in('id', otherIds);
+      for (const t of others || []) nameOf[t.id] = t.name;
+    }
+    const bookingList = allBookings
+      .map((b) => ({ ...(() => { const m = classifyBooking({ id: b.id, date: b.date, status: b.status, final_amount: b.full_amount, payments: b.payments }, { today: todayNp }); return { atStake: m.atStake, paidAmt: m.paid }; })(), date: b.date, start: String(b.start_time || '').slice(0, 5), customer: b.customer_name || '', service: b.service_name_snapshot || '', status: b.status !== 'Completed' && (b.status === 'No Show' || isNoShow(b)) ? 'No Show' : b.status, final: Number(b.final_amount) || 0, full: b.full_amount, paid: b.payment_status === 'paid' ? Number(b.final_amount) || 0 : 0, endMs: b.end_datetime ? new Date(b.end_datetime).getTime() : null, minutes: b.service_duration_snapshot || 0, others: otherIdsOf(b).map((id) => nameOf[id]).filter(Boolean) }))
+      .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+    return { data: { ...metrics, ...clockFigures, attendance, bookingList, dayWindowMinutes, serviceSales, owed: Math.max(0, serviceSales - metrics.paidRevenue), statusSplit, periodStart: startDate, periodEnd: endDate }, error: null };
   } catch (error) {
     console.error('[API] getTherapistOverview error:', error.message);
     return { data: null, error };
   }
 }
 
-// Customers tab: one row per attended (Completed) visit, classified New/Repeat using the same
-// "first-ever completed booking org-wide" definition getCustomerIntelligence uses for CRM
-// loyalty tiers. Pass includeMissedCancelled to also list Cancelled/No Show appointments.
-export async function getTherapistCustomerHistory({ branchId, therapistId, fromDate, toDate, includeMissedCancelled = false }) {
-  try {
-    if (!branchId) {
-      return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
-    }
-    if (!therapistId) {
-      return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
-    }
-
-    const today = new Date().toISOString().split('T')[0];
-    const endDate = toDate || today;
-    const startDate = fromDate || new Date(new Date(endDate).getTime() - 30 * 86400000).toISOString().split('T')[0];
-
-    const statuses = includeMissedCancelled ? ['Completed', 'Cancelled', 'No Show'] : ['Completed'];
-
-    let query = supabase
-      .from('bookings')
-      .select('id, customer_id, customer_name, customer_phone, service_name_snapshot, date, start_time, service_duration_snapshot, status, cancellation_reason')
-      .eq('therapist_id', therapistId)
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .in('status', statuses)
-      .order('date', { ascending: false })
-      .order('start_time', { ascending: false });
-    query = withBranch(query, branchId);
-
-    const { data: bookings, error } = await query;
-    if (error) throw error;
-    const rows = bookings || [];
-
-    // For every distinct customer_id present, find their earliest org-wide Completed booking
-    // date. A booking whose date equals that earliest date is that customer's "New" visit;
-    // everything else is "Repeat". No customer_id (walk-in/guest) → always "New".
-    const customerIds = [...new Set(rows.map(r => r.customer_id).filter(Boolean))];
-    const firstVisitByCustomer = {};
-    if (customerIds.length > 0) {
-      const { data: history, error: histErr } = await supabase
-        .from('bookings')
-        .select('customer_id, date')
-        .in('customer_id', customerIds)
-        .eq('status', 'Completed')
-        .order('date', { ascending: true });
-      if (histErr) throw histErr;
-      for (const h of (history || [])) {
-        if (!(h.customer_id in firstVisitByCustomer)) {
-          firstVisitByCustomer[h.customer_id] = h.date;
-        }
-      }
-    }
-
-    const customers = rows.map(r => ({
-      bookingId: r.id,
-      customerId: r.customer_id,
-      customerName: r.customer_name,
-      customerPhone: r.customer_phone,
-      serviceName: r.service_name_snapshot,
-      date: r.date,
-      startTime: r.start_time,
-      durationMinutes: r.service_duration_snapshot,
-      // No-Show status buttons were removed — a No-Show appointment now carries
-      // status='Cancelled' + cancellation_reason='No Show'. The `statuses` IN-list
-      // above already includes it under 'Cancelled', but it must still be labeled
-      // "No Show" here rather than losing that distinction.
-      status: isNoShow(r) ? 'No Show' : r.status,
-      customerType: r.status !== 'Completed'
-        ? null
-        : (!r.customer_id || firstVisitByCustomer[r.customer_id] === r.date) ? 'New' : 'Repeat',
-    }));
-
-    return { data: { customers, periodStart: startDate, periodEnd: endDate }, error: null };
-  } catch (error) {
-    console.error('[API] getTherapistCustomerHistory error:', error.message);
-    return { data: null, error };
-  }
-}
-
 // Booking details dialog "New" badge: does this customer have any earlier non-Cancelled
 // booking than the one being viewed? No customer_id (walk-in/guest) → always first.
-export async function getCustomerFirstBookingFlag(customerId, bookingId, bookingDate, bookingStartTime = null) {
+export async function getCustomerFirstBookingFlag(customerId, bookingId, bookingDate, bookingStartTime = null, isWalkIn = false) {
   try {
     if (!customerId) {
-      return { data: { isFirstBooking: true }, error: null };
+      return { data: { isFirstBooking: !isWalkIn }, error: null }; // ZNLY-327: a walk-in with no client is never New
     }
 
     let query = supabase
@@ -10228,74 +14044,9 @@ export async function getCustomerFirstBookingFlag(customerId, bookingId, booking
   }
 }
 
-// Services tab: per-service Completed/Cancelled/Missed(No Show) counts, avg duration, revenue.
-export async function getTherapistServiceBreakdown({ branchId, therapistId, fromDate, toDate }) {
-  try {
-    if (!branchId) {
-      return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
-    }
-    if (!therapistId) {
-      return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
-    }
-
-    const today = new Date().toISOString().split('T')[0];
-    const endDate = toDate || today;
-    const startDate = fromDate || new Date(new Date(endDate).getTime() - 30 * 86400000).toISOString().split('T')[0];
-
-    let query = supabase
-      .from('bookings')
-      .select('service_name_snapshot, status, payment_status, final_amount, service_duration_snapshot, cancellation_reason')
-      .eq('therapist_id', therapistId)
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .in('status', ['Completed', 'Cancelled', 'No Show']);
-    query = withBranch(query, branchId);
-
-    const { data: bookings, error } = await query;
-    if (error) throw error;
-
-    const byService = {};
-    for (const b of (bookings || [])) {
-      const name = b.service_name_snapshot || 'Unknown Service';
-      if (!byService[name]) {
-        byService[name] = { serviceName: name, completed: 0, cancelled: 0, missed: 0, revenue: 0, _durations: [] };
-      }
-      const s = byService[name];
-      if (b.status === 'Completed') {
-        s.completed += 1;
-        if (b.payment_status === 'paid') s.revenue += Number(b.final_amount) || 0;
-        if (b.service_duration_snapshot) s._durations.push(b.service_duration_snapshot);
-      } else if (isNoShow(b)) {
-        // Must be checked before the plain-Cancelled branch below — a No-Show
-        // booking now carries status='Cancelled' + cancellation_reason='No Show'.
-        s.missed += 1;
-      } else if (b.status === 'Cancelled') {
-        s.cancelled += 1;
-      }
-    }
-
-    const services = Object.values(byService).map(s => ({
-      serviceName: s.serviceName,
-      completed: s.completed,
-      cancelled: s.cancelled,
-      missed: s.missed,
-      avgDurationMinutes: s._durations.length > 0
-        ? Math.round(s._durations.reduce((a, b) => a + b, 0) / s._durations.length)
-        : 0,
-      revenue: s.revenue,
-    })).sort((a, b) => b.completed - a.completed);
-
-    return { data: { services, periodStart: startDate, periodEnd: endDate }, error: null };
-  } catch (error) {
-    console.error('[API] getTherapistServiceBreakdown error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Attendance tab: scheduled vs actual worked hours, late/early/extra/partial counts, and a
-// per-day shift history. "Scheduled" = branch open→close window on Present/Half-day days (no
-// shift/roster table exists in this app — see migration/plan notes). Late/early are only
-// computed for full-day Present rows with recorded check-in/out, using a ±10min grace window.
+// The therapist's day-by-day attendance for a period (ZNLY-172 V37g): the roster (therapist_shifts_for_range, filtered to this therapist) + the
+// attendance rows, turned into days and totals by the ONE pure helper attendanceDays. The Overview calls this too, so its Clocked in / Busy lines
+// and the Attendance tab can never disagree. Each day is judged against the therapist's own shift; only days with no shift fall back to branch hours.
 export async function getTherapistAttendanceDetail({ branchId, therapistId, fromDate, toDate }) {
   try {
     if (!branchId) {
@@ -10305,113 +14056,41 @@ export async function getTherapistAttendanceDetail({ branchId, therapistId, from
       return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = nepalToday();
     const endDate = toDate || today;
-    const startDate = fromDate || new Date(new Date(endDate).getTime() - 30 * 86400000).toISOString().split('T')[0];
+    const startDate = fromDate || addDays(endDate, -30);
 
-    // Branch hours come from the branchId PARAM (resolveBranchId), matching what the attendance
-    // query below is scoped to via withBranch() — not the therapist's live branch_id, which
-    // could point elsewhere if they've since been transferred (see getTherapistOverview).
-    const { data: branch, error: bErr } = await supabase
-      .from('branches')
-      .select('open_time, close_time')
-      .eq('id', resolveBranchId(branchId))
-      .single();
+    // Branch id from the branchId PARAM (resolveBranchId), matching the attendance query's withBranch() scope (see getTherapistOverview).
+    const hoursBranch = await hoursBranchOf(branchId, therapistId);
+    const { data: branch, error: bErr } = await supabase.from('branches').select('name, open_time, close_time, expect_check_in, late_grace_minutes').eq('id', hoursBranch).single();
     if (bErr) throw bErr;
-
-    const openMin = timeToMinutes(branch.open_time);
-    const closeMin = timeToMinutes(branch.close_time);
-    const dayWindowMinutes = closeMin - openMin;
 
     let query = supabase
       .from('therapist_attendance')
-      .select('date, status, check_in_time, check_out_time')
+      .select('date, status, check_in_time, check_out_time, branch_id, worked_at_branch_id, worked_at:branches!worked_at_branch_id(name)')
       .eq('therapist_id', therapistId)
       .gte('date', startDate)
       .lte('date', endDate)
       .order('date', { ascending: true });
     query = withBranch(query, branchId);
 
-    const { data: rows, error } = await query;
-    if (error) throw error;
-    const attendance = rows || [];
+    // The roster RPC allows 92 days per call; longer periods go in chunks.
+    const chunks = [];
+    for (let from = startDate; from <= endDate; from = addDaysISO(from, 93)) {
+      const to = addDaysISO(from, 92);
+      chunks.push([from, to < endDate ? to : endDate]);
+    }
+    const [attResult, ...shiftResults] = await Promise.all([
+      query,
+      ...chunks.map(([f, t]) => supabase.rpc('therapist_shifts_for_range', { p_branch_id: hoursBranch, p_from_date: f, p_to_date: t }).eq('therapist_id', therapistId)), // filtered server-side: the whole branch would hit the 1,000-row API cap
+    ]);
+    if (attResult.error) throw attResult.error;
+    const shiftErr = shiftResults.find((r) => r.error);
+    if (shiftErr) throw shiftErr.error;
+    const shifts = shiftResults.flatMap((r) => r.data || []).filter((x) => x.therapist_id === therapistId);
 
-    let scheduledMinutes = 0;
-    let workedMinutes = 0;
-    let lateArrivals = 0;
-    let earlyDepartures = 0;
-    let extraMinutes = 0;
-    let partialShifts = 0;
-
-    const shiftHistory = attendance.map(a => {
-      const isHalf = a.status === '1st-Half Day' || a.status === '2nd-Half Day';
-      const isWorkDay = a.status === 'Present' || isHalf;
-      const dayWindow = isHalf ? dayWindowMinutes / 2 : dayWindowMinutes;
-
-      const checkInTime = formatTimeKathmandu(a.check_in_time);
-      const checkOutTime = formatTimeKathmandu(a.check_out_time);
-      let workedMin = null;
-      let dayStatus = a.status;
-
-      if (isWorkDay) {
-        if (isHalf) partialShifts += 1;
-        scheduledMinutes += dayWindow;
-
-        if (a.check_in_time && a.check_out_time) {
-          workedMin = Math.max(0, (new Date(a.check_out_time) - new Date(a.check_in_time)) / 60000);
-        } else {
-          workedMin = dayWindow;
-        }
-        workedMinutes += workedMin;
-
-        if (workedMin > dayWindow) extraMinutes += workedMin - dayWindow;
-
-        // Late/early are only derivable against the branch clock for full-day rows with BOTH a
-        // real check-in AND check-out — a half-day slot isn't pinned to a fixed half of
-        // open_time/close_time, and judging only one side of a partial pair (e.g. checkout
-        // recorded but check-in missing) would contradict workedMin above, which itself only
-        // uses the real span when both timestamps are present (falling back to the full
-        // scheduled window otherwise) — flagging "Early departure" against that fallback would
-        // show a self-contradicting "Worked: <full day> · Early departure" row.
-        let flagged = false;
-        const hasFullPair = !isHalf && a.check_in_time && a.check_out_time;
-        if (hasFullPair && timeToMinutes(checkInTime) > openMin + ATTENDANCE_GRACE_MINUTES) {
-          lateArrivals += 1;
-          dayStatus = 'Late';
-          flagged = true;
-        }
-        if (hasFullPair && timeToMinutes(checkOutTime) < closeMin - ATTENDANCE_GRACE_MINUTES) {
-          earlyDepartures += 1;
-          dayStatus = flagged && dayStatus === 'Late' ? 'Late' : 'Early departure';
-          flagged = true;
-        }
-        if (!flagged) dayStatus = isHalf ? a.status : (hasFullPair ? 'On time' : a.status);
-      }
-
-      return {
-        date: a.date,
-        scheduledHours: Math.round((dayWindow / 60) * 10) / 10,
-        checkIn: checkInTime,
-        checkOut: checkOutTime,
-        workedHours: workedMin !== null ? Math.round((workedMin / 60) * 10) / 10 : null,
-        status: dayStatus,
-      };
-    });
-
-    return {
-      data: {
-        scheduledHours: Math.round((scheduledMinutes / 60) * 10) / 10,
-        actualWorkedHours: Math.round((workedMinutes / 60) * 10) / 10,
-        lateArrivals,
-        earlyDepartures,
-        extraHours: Math.round((extraMinutes / 60) * 10) / 10,
-        partialShifts,
-        shiftHistory,
-        periodStart: startDate,
-        periodEnd: endDate,
-      },
-      error: null,
-    };
+    const att = attendanceDays({ shifts, rows: attResult.data || [], from: startDate, to: endDate, now: Date.now(), branchHours: { open: branch.open_time, close: branch.close_time }, settings: { expectCheckIn: branch.expect_check_in, lateGraceMinutes: branch.late_grace_minutes } });
+    return { data: { ...att, branchName: branch.name, periodStart: startDate, periodEnd: endDate }, error: null };
   } catch (error) {
     console.error('[API] getTherapistAttendanceDetail error:', error.message);
     return { data: null, error };
@@ -10469,7 +14148,7 @@ export async function fetchAllBranches() {
 
     const { data, error } = await supabase
       .from('branches')
-      .select('id, name, address, phone, is_active')
+      .select('id, name, address, phone, is_active, open_time, close_time')
       .eq('org_id', profile.org_id)
       .order('name');
 
@@ -10506,6 +14185,7 @@ export async function fetchOrganizationBySlug(slug) {
         settings,
         logo_url,
         hero_image_url,
+        require_customer_phone,
         industries (
           id,
           name,
@@ -10537,7 +14217,9 @@ export async function fetchBranchesByOrgId(orgId) {
   try {
     const { data, error } = await supabase
       .from('branches')
-      .select('id, name, address, phone, is_active, open_time, close_time, maps_url, photo_url')
+      // online_booking_capacity feeds DateTimeSelection's slot graying (migration-301) —
+      // it's the same cap check_branch_online_capacity() enforces at insert time.
+      .select('id, name, address, phone, is_active, open_time, close_time, maps_url, photo_url, online_booking_capacity, advance_booking_days')
       .eq('org_id', orgId)
       .eq('is_active', true)
       .order('name');
@@ -10546,6 +14228,280 @@ export async function fetchBranchesByOrgId(orgId) {
     return { data, error: null };
   } catch (error) {
     console.error('[API] fetchBranchesByOrgId error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Per-branch cap on concurrent anonymous online bookings
+ * (branches.online_booking_capacity, migration-138; enforced by the
+ * check_branch_online_capacity() trigger). null = no cap.
+ */
+export async function fetchBranchOnlineCapacity(branchId) {
+  try {
+    const { data, error } = await supabase
+      .from('branches')
+      .select('id, name, online_booking_capacity')
+      .eq('id', resolveBranchId(branchId))
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchOnlineCapacity error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Admin-only write path for the cap. Goes through an RPC, not a plain .update():
+ * `branches` has RLS enabled with SELECT-only policies, so a direct update would
+ * silently affect zero rows and report success. Pass null to clear the cap (uncapped).
+ */
+export async function updateBranchOnlineCapacity(branchId, capacity) {
+  try {
+    const { error } = await supabase.rpc('update_branch_online_capacity', {
+      p_branch_id: resolveBranchId(branchId),
+      p_capacity: capacity === null || capacity === '' ? null : Number(capacity),
+    });
+    if (error) throw error;
+    return { data: { capacity }, error: null };
+  } catch (error) {
+    console.error('[API] updateBranchOnlineCapacity error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * How many days ahead customers can book online for this branch
+ * (branches.advance_booking_days, migration-303). null = unset, defers to the
+ * 30-day default enforced by check_branch_advance_booking_window().
+ */
+export async function fetchBranchAdvanceBookingWindow(branchId) {
+  try {
+    const { data, error } = await supabase
+      .from('branches')
+      .select('id, name, advance_booking_days')
+      .eq('id', resolveBranchId(branchId))
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchAdvanceBookingWindow error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Admin-only write path for the window. Goes through an RPC, not a plain .update():
+ * `branches` has RLS enabled with SELECT-only policies, so a direct update would
+ * silently affect zero rows. Pass null to clear back to the 30-day default.
+ */
+export async function updateBranchAdvanceBookingWindow(branchId, days) {
+  try {
+    const { error } = await supabase.rpc('update_branch_advance_booking_window', {
+      p_branch_id: resolveBranchId(branchId),
+      p_days: days === null || days === '' ? null : Number(days),
+    });
+    if (error) throw error;
+    return { data: { days }, error: null };
+  } catch (error) {
+    console.error('[API] updateBranchAdvanceBookingWindow error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+/**
+ * Branch storefront photo (branches.photo_url) — shown on BranchGate's multi-branch
+ * picker tile for the customer booking flow. Falls back to a generic icon tile when empty.
+ */
+export async function fetchBranchPhoto(branchId) {
+  try {
+    const { data, error } = await supabase
+      .from('branches')
+      .select('id, name, photo_url')
+      .eq('id', resolveBranchId(branchId))
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchPhoto error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Admin-only write path for the branch photo. Goes through an RPC, not a plain
+ * .update(): `branches` has RLS enabled with SELECT-only policies (see
+ * update_branch_online_capacity's comment, migration-301), so a direct update would
+ * silently affect zero rows and report success. Pass null/'' to clear the photo.
+ */
+export async function updateBranchPhoto(branchId, photoUrl) {
+  try {
+    const { error } = await supabase.rpc('update_branch_photo', {
+      p_branch_id: resolveBranchId(branchId),
+      p_photo_url: photoUrl || null,
+    });
+    if (error) throw error;
+    return { data: { photoUrl: photoUrl || null }, error: null };
+  } catch (error) {
+    console.error('[API] updateBranchPhoto error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * All branches for an org (admin Locations management — includes inactive branches,
+ * unlike fetchBranchesByOrgId which is the customer-facing active-only list).
+ */
+export async function fetchBranchesForManagement(orgId) {
+  try {
+    if (!orgId) return { data: null, error: { code: 'ORG_REQUIRED', message: 'Organization ID is required.' } };
+
+    const { data, error } = await supabase
+      .from('branches')
+      .select('id, name, address, phone, maps_url, is_active, open_time, close_time, online_booking_capacity, advance_booking_days')
+      .eq('org_id', orgId)
+      .order('name');
+
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchesForManagement error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Admin-only creation of a new branch. Goes through an RPC, not a plain .insert():
+ * `branches` has RLS enabled with SELECT-only policies, so a direct insert would be
+ * rejected outright (migration-308).
+ */
+export async function createBranch({ name, address, phone, mapsUrl }) {
+  try {
+    const { data, error } = await supabase.rpc('create_branch', {
+      p_name: name,
+      p_address: address || null,
+      p_phone: phone || null,
+      p_maps_url: mapsUrl || null,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] createBranch error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Admin-only write path for name/address/phone/maps_url. Does NOT touch
+ * online_booking_capacity/advance_booking_days/photo_url — those keep their own
+ * dedicated RPCs (updateBranchOnlineCapacity/updateBranchAdvanceBookingWindow/
+ * updateBranchPhoto). Goes through an RPC for the same RLS reason as createBranch.
+ */
+export async function updateBranchDetails({ branchId, name, address, phone, mapsUrl }) {
+  try {
+    const { data, error } = await supabase.rpc('update_branch_details', {
+      p_branch_id: resolveBranchId(branchId),
+      p_name: name,
+      p_address: address || null,
+      p_phone: phone || null,
+      p_maps_url: mapsUrl || null,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] updateBranchDetails error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * A branch's recurring weekly opening hours (branch_working_hours, migration-308).
+ * Mirrors fetchTherapistWorkingHours' shape (one row per weekday, defaulting to a day
+ * off when unset) but for the branch itself rather than a therapist, and with no breaks
+ * concept — branch_working_hours has no sibling breaks table.
+ */
+// Raw hours for the customer slot grid (ZNLY-222): the weekly rows exactly as stored (a weekday with no row is NOT a day off here;
+// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair. Both are anon-readable (RLS "Public can read ...").
+export async function fetchBranchSlotHours(branchId) {
+  try {
+    const id = resolveBranchId(branchId);
+    const [weekly, branch] = await Promise.all([
+      supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id),
+      supabase.from('branches').select('open_time, close_time').eq('id', id).maybeSingle(),
+    ]);
+    if (weekly.error) throw weekly.error;
+    if (branch.error) throw branch.error;
+    return { data: { weekly: weekly.data || [], openTime: branch.data?.open_time || null, closeTime: branch.data?.close_time || null }, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchSlotHours error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function fetchBranchOpeningHours(branchId) {
+  try {
+    if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+
+    const { data, error } = await supabase
+      .from('branch_working_hours')
+      .select('day_of_week, start_time, end_time, is_day_off')
+      .eq('branch_id', resolveBranchId(branchId))
+      .order('day_of_week');
+
+    if (error) throw error;
+
+    const byDay = new Map((data || []).map(row => [row.day_of_week, row]));
+    const normalized = WORKING_HOURS_DAY_LABELS.map((label, dayOfWeek) => {
+      const row = byDay.get(dayOfWeek);
+      return row
+        ? { dayOfWeek, dayLabel: label, startTime: row.start_time, endTime: row.end_time, isDayOff: row.is_day_off }
+        : { dayOfWeek, dayLabel: label, startTime: null, endTime: null, isDayOff: true };
+    });
+
+    return { data: normalized, error: null };
+  } catch (error) {
+    console.error('[API] fetchBranchOpeningHours error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * rows: [{ dayOfWeek, startTime, endTime, isDayOff }, ...] — one per weekday.
+ * Direct .upsert() against branch_working_hours (normal RLS, admin-gated — no RPC
+ * needed, matching upsertTherapistWorkingHours' precedent of writing straight to its
+ * child table rather than routing through a scalar-field RPC).
+ */
+export async function upsertBranchOpeningHours(branchId, rows) {
+  try {
+    if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
+
+    const resolvedBranchId = resolveBranchId(branchId);
+
+    for (const row of rows) {
+      const label = WORKING_HOURS_DAY_LABELS[row.dayOfWeek];
+      if (!row.isDayOff && (!row.startTime || !row.endTime || row.startTime >= row.endTime)) {
+        return { data: null, error: { code: 'INVALID_HOURS', message: `${label}: start time must be before end time.` } };
+      }
+    }
+
+    const payload = rows.map(row => ({
+      branch_id: resolvedBranchId,
+      day_of_week: row.dayOfWeek,
+      start_time: row.isDayOff ? null : row.startTime,
+      end_time: row.isDayOff ? null : row.endTime,
+      is_day_off: !!row.isDayOff,
+    }));
+
+    const { data, error } = await supabase
+      .from('branch_working_hours')
+      .upsert(payload, { onConflict: 'branch_id,day_of_week' })
+      .select('day_of_week, start_time, end_time, is_day_off');
+
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] upsertBranchOpeningHours error:', error.message);
     return { data: null, error };
   }
 }
@@ -10600,7 +14556,7 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
 
     if (error) throw error;
 
-    const services = (data || []).map((s) => ({
+    let filtered = (data || []).map((s) => ({
       id: s.id,
       name: s.name,
       duration_minutes: s.duration_minutes,
@@ -10614,6 +14570,10 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
       is_on_offer: s.is_on_offer,
       original_price_npr: s.original_price_npr,
       active_campaign_name: s.active_campaign_name,
+      is_combo: s.is_combo,
+      price_type: s.price_type,
+      min_price: s.min_price,
+      max_price: s.max_price,
     }));
 
     if (branchId) {
@@ -10624,11 +14584,12 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
         .single();
       const excluded = branch?.excluded_service_categories;
       if (excluded?.length > 0) {
-        return { data: services.filter((s) => !excluded.includes(s.category)), error: null };
+        filtered = filtered.filter((s) => !excluded.includes(s.category));
       }
+      filtered = await filterServicesByBranchScope(filtered, branchId);
     }
 
-    return { data: services, error: null };
+    return { data: filtered, error: null };
   } catch (error) {
     console.error('[API] fetchBookableServicesByOrgSlug error:', error.message);
     return { data: null, error };
@@ -10639,8 +14600,14 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
  * Fetch bookable staff for the provider-profile "Select professional" step
  * (public_get_bookable_therapists, migration-252) — org-scoped (the raw anon RLS
  * policy on `therapists` is not) and allow-list-aware when p_service_id is passed.
+ *
+ * forGroupBooking (migration-305) bypasses the tenant's show_staff_selection=true
+ * requirement server-side: that flag only governs whether a SOLO customer is offered
+ * a staff-picker on the profile page, unrelated to group booking's need for the same
+ * roster to compute per-person availability. Defaults to false so every existing
+ * (solo-flow) caller is unaffected.
  */
-export async function fetchBookableTherapists(orgSlug, branchId, serviceIds) {
+export async function fetchBookableTherapists(orgSlug, branchId, serviceIds, forGroupBooking = false) {
   try {
     // Accepts one id or an array — a multi-service visit is covered by a single
     // professional, so the roster must be narrowed to staff eligible for every
@@ -10653,6 +14620,7 @@ export async function fetchBookableTherapists(orgSlug, branchId, serviceIds) {
       p_org_slug: orgSlug,
       p_branch_id: branchId,
       p_service_ids: ids.length > 0 ? ids : null,
+      p_for_group_booking: forGroupBooking,
     });
 
     if (error) throw error;
@@ -10719,7 +14687,7 @@ export async function fetchCategoriesForManagement() {
     // Get categories with service count - filtered by org
     const { data: categories, error } = await supabase
       .from('service_categories')
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .eq('org_id', profile.org_id)
       .order('display_order', { ascending: true });
 
@@ -10764,7 +14732,7 @@ export async function fetchActiveCategories() {
 
     const { data, error } = await supabase
       .from('service_categories')
-      .select('id, name, offer_enabled, offer_percent')
+      .select('id, name, offer_enabled, offer_percent, color')
       .eq('org_id', profile.org_id)
       .eq('is_active', true)
       .order('display_order', { ascending: true });
@@ -10780,7 +14748,7 @@ export async function fetchActiveCategories() {
 /**
  * Create a new category
  */
-export async function createCategory({ name, description, offerEnabled, offerPercent }) {
+export async function createCategory({ name, description, offerEnabled, offerPercent, color }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -10814,8 +14782,9 @@ export async function createCategory({ name, description, offerEnabled, offerPer
         org_id: profile.org_id,
         offer_enabled: isOfferEnabled,
         offer_percent: isOfferEnabled ? offerPercent : null,
+        color: color || null,
       })
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .single();
 
     if (error) {
@@ -10834,7 +14803,7 @@ export async function createCategory({ name, description, offerEnabled, offerPer
 /**
  * Update an existing category
  */
-export async function updateCategory({ categoryId, name, description, offerEnabled, offerPercent }) {
+export async function updateCategory({ categoryId, name, description, offerEnabled, offerPercent, color }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -10871,12 +14840,14 @@ export async function updateCategory({ categoryId, name, description, offerEnabl
       updateData.offer_percent = isOfferEnabled ? offerPercent : null;
     }
 
+    if (color !== undefined) updateData.color = color || null;
+
     const { data, error } = await supabase
       .from('service_categories')
       .update(updateData)
       .eq('id', categoryId)
       .eq('org_id', profile.org_id)  // Tenant isolation filter
-      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent')
+      .select('id, name, description, is_active, display_order, created_at, offer_enabled, offer_percent, color')
       .single();
 
     if (error) {
@@ -11005,7 +14976,7 @@ export async function fetchStaffCompensation(branchId) {
   try {
     let query = supabase
       .from('therapists')
-      .select('id, name, position, is_service_staff, staff_compensation(monthly_salary, commission_rate)')
+      .select('id, name, position, is_service_staff, staff_compensation(monthly_salary, commission_rate, product_commission_rate)')
       .eq('is_active', true)
       .order('name');
     query = withBranch(query, branchId);
@@ -11023,6 +14994,9 @@ export async function fetchStaffCompensation(branchId) {
         commissionRate: t.staff_compensation?.commission_rate != null
           ? Number(t.staff_compensation.commission_rate)
           : 0,
+        productCommissionRate: t.staff_compensation?.product_commission_rate != null
+          ? Number(t.staff_compensation.product_commission_rate)
+          : 0,
       })),
       error: null,
     };
@@ -11033,10 +15007,14 @@ export async function fetchStaffCompensation(branchId) {
 }
 
 // Upsert a staff member's compensation. Admin-only (enforced by RLS).
-export async function setStaffCompensation({ therapistId, monthlySalary, commissionRate }) {
+export async function setStaffCompensation({ therapistId, monthlySalary, commissionRate, productCommissionRate }) {
   try {
     const salary = Number(monthlySalary);
     const rate = Number(commissionRate);
+    const productRate = productCommissionRate === undefined ? undefined : Number(productCommissionRate);
+    if (productRate !== undefined && (!(productRate >= 0) || productRate > 100)) {
+      return { data: null, error: { code: 'INVALID_VALUE', message: 'Product commission must be between 0 and 100.' } };
+    }
     if (!(salary >= 0)) {
       return { data: null, error: { code: 'INVALID_VALUE', message: 'Monthly salary must be zero or more.' } };
     }
@@ -11052,6 +15030,7 @@ export async function setStaffCompensation({ therapistId, monthlySalary, commiss
           therapist_id: therapistId,
           monthly_salary: salary,
           commission_rate: rate,
+          ...(productRate === undefined ? {} : { product_commission_rate: productRate }),
           updated_by: user?.id ?? null,
           updated_at: new Date().toISOString(),
         },
@@ -11113,6 +15092,10 @@ export async function getPayrollRun({ branchId, periodMonth }) {
           serviceRevenue: Number(i.service_revenue),
           serviceCommission: Number(i.service_commission),
           referralCommission: Number(i.referral_commission),
+          productRevenue: Number(i.product_revenue || 0),
+          productCommissionRate: Number(i.product_commission_rate || 0),
+          productCommission: Number(i.product_commission || 0),
+          productCommissionDeduction: Number(i.product_commission_deduction || 0),
           netPay: Number(i.net_pay),
         })),
       },
@@ -11124,17 +15107,173 @@ export async function getPayrollRun({ branchId, periodMonth }) {
   }
 }
 
+const nepalMonthStart = (periodMonth) => `${periodMonth}-01T00:00:00+05:45`;
+const nextPeriodMonth = (periodMonth) => {
+  const [y, m] = periodMonth.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+const prevPeriodMonth = (periodMonth) => {
+  const [y, m] = periodMonth.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+const nepalMonthOf = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: NEPAL_TZ }).slice(0, 7);
+
+// What product commission is worked out from, per therapist, for one pay run:
+//   earned   = unrefunded product_sales.total_amount of sales made in [month] (Nepal) at the branch, credited to that therapist, for
+//              products that earn commission;
+//   refunded = the same kind of sale from an EARLIER, already-finalized run's month that was refunded AFTER that run was finalized
+//              (never an edit to a finalized run: it lands as a deduction in the first run after the refund, i.e. in month
+//              max(month of the refund, month of the sale + 1)). A refund made before the run was finalized is simply not in `earned`.
+// Returns { earned: { [therapistId]: NPR }, refunded: { [therapistId]: NPR } } (amounts, before the rate).
+// Home-on-the-date payroll (ZNLY-118 / ZNLY-125): the branch that was a person's HOME on the booking's date pays, wherever the booking
+// happened. RLS hides other branches' rows from that manager, so they come through payroll_home_* (mig 362).
+// Returns every paid booking this branch pays for in the month (at home and at other branches). Overall reads everything directly.
+export async function fetchHomePayrollBookings({ branchId, firstDay, lastDay }) {
+  if (isOverallBranch(branchId)) {
+    const { data, error } = await supabase.from('bookings')
+      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value, branch_id')
+      .eq('status', 'Completed').eq('payment_status', 'paid').gte('date', firstDay).lte('date', lastDay);
+    if (error) throw error;
+    return data || [];
+  }
+  const { data, error } = await supabase.rpc('payroll_home_bookings', { p_branch_id: resolveBranchId(branchId), p_from: firstDay, p_to: lastDay });
+  if (error) throw error;
+  return data || [];
+}
+
+// People this branch pays for in the month who have since moved away for good: commission-only lines, no salary here.
+export async function fetchDepartedPayrollStaff({ branchId, firstDay, lastDay }) {
+  const { data, error } = await supabase.rpc('payroll_departed_staff', { p_branch_id: resolveBranchId(branchId), p_from: firstDay, p_to: lastDay });
+  if (error) throw error;
+  return data || [];
+}
+
+// The Payroll screen's extra lines (ZNLY-118): per person "at home / at <other> (lent)" and the receiving branch's visitor help line.
+export async function fetchPayrollBranchSplit({ branchId, periodMonth }) {
+  try {
+    if (isOverallBranch(branchId)) return { data: { byTherapist: {}, visitorLine: null }, error: null };
+    const { firstDay, lastDay } = payrollMonthBounds(periodMonth);
+    const home = resolveBranchId(branchId);
+    const [staffRes, bookings, departed, visitRes] = await Promise.all([
+      supabase.from('therapists').select('id').eq('is_active', true).eq('branch_id', home),
+      fetchHomePayrollBookings({ branchId, firstDay, lastDay }),
+      fetchDepartedPayrollStaff({ branchId, firstDay, lastDay }),
+      supabase.rpc('payroll_visitor_revenue', { p_branch_id: home, p_from: firstDay, p_to: lastDay }),
+    ]);
+    for (const r of [staffRes, visitRes]) if (r.error) throw r.error;
+    const byTherapist = splitServiceRevenueByBranch({
+      bookings, homeBranchId: home, therapistIds: [...(staffRes.data || []), ...departed].map((t) => t.id),
+    });
+    return { data: { byTherapist, visitorLine: visitorPayrollHelpLine(visitRes.data?.[0] || {}) }, error: null };
+  } catch (error) {
+    console.error('[API] fetchPayrollBranchSplit error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function computeProductCommissionBase({ branchId, periodMonth, therapistIds }) {
+  const out = { earned: {}, refunded: {} };
+  therapistIds.forEach((id) => { out.earned[id] = 0; out.refunded[id] = 0; });
+  const from = nepalMonthStart(periodMonth);
+  const to = nepalMonthStart(nextPeriodMonth(periodMonth));
+
+  // Sales this branch pays for: made by a person whose home on the sale's date was this branch, wherever the sale happened
+  // (payroll_home_product_sales, mig 362). Overall (all branches) reads product_sales directly.
+  let earnedRows0 = [];
+  let homeSales = [];
+  if (isOverallBranch(branchId)) {
+    const { data, error: earnedErr } = await withBranch(supabase
+      .from('product_sales')
+      .select('sold_by_therapist_id, total_amount, products(earns_commission)')
+      .in('sold_by_therapist_id', therapistIds)
+      .is('refunded_at', null)
+      .gte('created_at', from)
+      .lt('created_at', to), branchId);
+    if (earnedErr) throw earnedErr;
+    earnedRows0 = data || [];
+  } else {
+    const { data: rows, error: homeErr } = await supabase.rpc('payroll_home_product_sales', {
+      p_branch_id: resolveBranchId(branchId), p_from: from, p_to: to, p_refund_from: nepalMonthStart(prevPeriodMonth(periodMonth)),
+    });
+    if (homeErr) throw homeErr;
+    homeSales = (rows || []).filter((r) => therapistIds.includes(r.sold_by_therapist_id));
+  }
+  const asProductRow = (r) => ({ sold_by_therapist_id: r.sold_by_therapist_id, total_amount: r.total_amount, created_at: r.created_at, refunded_at: r.refunded_at, products: { earns_commission: r.earns_commission } });
+  const earnedRows = [...earnedRows0, ...homeSales.filter((r) => !r.refunded_at && r.created_at >= from && r.created_at < to).map(asProductRow)];
+  for (const r of earnedRows) {
+    if (r.products?.earns_commission === false) continue;
+    out.earned[r.sold_by_therapist_id] = Math.round((out.earned[r.sold_by_therapist_id] + Number(r.total_amount)) * 100) / 100;
+  }
+
+  // Refunds that land in this run: refunded in this month of an older sale, or in the previous month for a sale of that same month.
+  const lowerBound = nepalMonthStart(prevPeriodMonth(periodMonth));
+  let refundRows0 = [];
+  if (isOverallBranch(branchId)) {
+    const { data, error: refundErr } = await withBranch(supabase
+      .from('product_sales')
+      .select('sold_by_therapist_id, total_amount, created_at, refunded_at, products(earns_commission)')
+      .in('sold_by_therapist_id', therapistIds)
+      .not('refunded_at', 'is', null)
+      .gte('refunded_at', lowerBound)
+      .lt('refunded_at', to), branchId);
+    if (refundErr) throw refundErr;
+    refundRows0 = data || [];
+  }
+  const refundRows = [...refundRows0, ...homeSales.filter((r) => r.refunded_at).map(asProductRow)];
+  const candidates = (refundRows || []).filter((r) => {
+    const created = nepalMonthOf(r.created_at);
+    const refunded = nepalMonthOf(r.refunded_at);
+    const dueMonth = refunded > created ? refunded : nextPeriodMonth(created);
+    return dueMonth === periodMonth && r.products?.earns_commission !== false;
+  });
+  if (candidates.length > 0) {
+    const saleMonths = [...new Set(candidates.map((r) => `${nepalMonthOf(r.created_at)}-01`))];
+    let runsQ = supabase.from('payroll_runs').select('period_month, finalized_at').eq('status', 'finalized').in('period_month', saleMonths);
+    runsQ = withBranch(runsQ, branchId);
+    const { data: runs, error: runsErr } = await runsQ;
+    if (runsErr) throw runsErr;
+    const finalizedAt = Object.fromEntries((runs || []).map((r) => [String(r.period_month).slice(0, 7), r.finalized_at]));
+    for (const r of candidates) {
+      const fin = finalizedAt[nepalMonthOf(r.created_at)];
+      // No finalized run for the sale's month = nothing was paid on it; refunded before the run was finalized = already left out.
+      if (!fin || new Date(r.refunded_at) <= new Date(fin)) continue;
+      out.refunded[r.sold_by_therapist_id] = Math.round((out.refunded[r.sold_by_therapist_id] + Number(r.total_amount)) * 100) / 100;
+    }
+  }
+  return out;
+}
+
+// The product sales behind one person's product commission in a pay run (the drill-down): the month's credited sales (with refunds shown)
+// plus any deduction lines from earlier months.
+export async function fetchTherapistProductSales({ branchId, therapistId, periodMonth }) {
+  try {
+    const from = nepalMonthStart(periodMonth);
+    const to = nepalMonthStart(nextPeriodMonth(periodMonth));
+    const cols = 'id, product_name, variant_name, quantity, total_amount, created_at, refunded_at, booking_id, products(earns_commission)';
+    let monthQ = supabase.from('product_sales').select(cols).eq('sold_by_therapist_id', therapistId).gte('created_at', from).lt('created_at', to).order('created_at');
+    monthQ = withBranch(monthQ, branchId);
+    let refundQ = supabase.from('product_sales').select(cols).eq('sold_by_therapist_id', therapistId).not('refunded_at', 'is', null)
+      .gte('refunded_at', nepalMonthStart(prevPeriodMonth(periodMonth))).lt('refunded_at', to).lt('created_at', from);
+    refundQ = withBranch(refundQ, branchId);
+    const [monthRes, refundRes] = await Promise.all([monthQ, refundQ]);
+    if (monthRes.error) throw monthRes.error;
+    if (refundRes.error) throw refundRes.error;
+    const map = (r) => ({ id: r.id, name: [r.product_name, r.variant_name].filter(Boolean).join(' · '), quantity: r.quantity, amount: Number(r.total_amount), createdAt: r.created_at, refundedAt: r.refunded_at, earns: r.products?.earns_commission !== false });
+    return { data: { credited: (monthRes.data || []).map(map), earlierRefunds: (refundRes.data || []).map(map) }, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistProductSales error:', error.message);
+    return { data: null, error };
+  }
+}
+
 // Compute and persist a draft payroll run for a branch + month.
 // If a draft run already exists it is deleted and regenerated.
 // Blocks if a finalized run already exists for the same branch+month.
 // periodMonth: 'YYYY-MM' string.
 export async function generatePayroll({ branchId, periodMonth }) {
   try {
-    const firstDay = `${periodMonth}-01`;
-    // Parse year/month for date math
-    const [year, month] = periodMonth.split('-').map(Number);
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const lastDay = `${periodMonth}-${String(daysInMonth).padStart(2, '0')}`;
+    // Month bounds (calendar dates), shared with the therapist profile via payrollCalc.
+    const { firstDay, lastDay, daysInMonth, year } = payrollMonthBounds(periodMonth);
 
     // Check for a finalized run — if found, block.
     const { data: existing, error: checkErr } = await supabase
@@ -11166,30 +15305,36 @@ export async function generatePayroll({ branchId, periodMonth }) {
     // Fetch active therapists with compensation.
     let therapistQuery = supabase
       .from('therapists')
-      .select('id, name, staff_compensation(monthly_salary, commission_rate)')
+      .select('id, name, staff_compensation(monthly_salary, commission_rate, product_commission_rate)')
       .eq('is_active', true)
       .order('name');
     therapistQuery = withBranch(therapistQuery, branchId);
-    const { data: therapists, error: tErr } = await therapistQuery;
+    const { data: therapists0, error: tErr } = await therapistQuery;
     if (tErr) throw tErr;
-    if (!therapists || therapists.length === 0) {
-      return { data: null, error: { code: 'NO_STAFF', message: 'No active staff found for this branch.' } };
+    // People this branch paid in the month who have since moved away for good: commission only, no salary here (ZNLY-125).
+    const departed = isOverallBranch(branchId) ? [] : await fetchDepartedPayrollStaff({ branchId, firstDay, lastDay });
+    const therapists = [
+      ...(therapists0 || []),
+      ...departed.map((d) => ({ id: d.id, name: d.name, staff_compensation: { monthly_salary: 0, commission_rate: d.commission_rate, product_commission_rate: d.product_commission_rate } })),
+    ];
+    if (therapists.length === 0) {
+      return { data: null, error: { code: 'NO_STAFF', message: `No active staff found for this ${wordBranch()}.` } };
     }
 
     const therapistIds = therapists.map((t) => t.id);
-    const therapistByName = {};
-    for (const t of therapists) {
-      therapistByName[t.name.trim().toLowerCase()] = t.id;
-    }
 
-    // Fetch attendance in the period.
-    const { data: attendance, error: attErr } = await supabase
-      .from('therapist_attendance')
-      .select('therapist_id, status')
-      .in('therapist_id', therapistIds)
-      .gte('date', firstDay)
-      .lte('date', lastDay);
-    if (attErr) throw attErr;
+    // Fetch attendance in the period. Measured 608 rows at the busiest branch's
+    // busiest month (Lazimpat, Oct) — under the PostgREST 1000-row cap today, so
+    // not truncating yet, but growing. Paginate now rather than wait for it to break.
+    const attendance = await fetchAllPages((opts) =>
+      supabase
+        .from('therapist_attendance')
+        .select('therapist_id, status', opts)
+        .in('therapist_id', therapistIds)
+        .gte('date', firstDay)
+        .lte('date', lastDay)
+        .order('id')
+    );
 
     // Tally attendance per therapist.
     const attMap = {};
@@ -11212,14 +15357,18 @@ export async function generatePayroll({ branchId, periodMonth }) {
     // past the cap WITHIN this period are deducted (days already over the cap before this
     // period were — or will be — deducted in the period they actually landed in).
     const yearStart = `${year}-01-01`;
-    const { data: ytdLeaveRows, error: ytdErr } = await supabase
-      .from('therapist_attendance')
-      .select('therapist_id, status, date')
-      .in('therapist_id', therapistIds)
-      .in('status', ['Sick Leave', 'Annual Leave'])
-      .gte('date', yearStart)
-      .lte('date', lastDay);
-    if (ytdErr) throw ytdErr;
+    // A full year of leave rows across a branch's therapists can exceed the
+    // PostgREST 1000-row cap (confirmed 3,117 at Nuad Thai Spa) — paginate.
+    const ytdLeaveRows = await fetchAllPages((opts) =>
+      supabase
+        .from('therapist_attendance')
+        .select('therapist_id, status, date', opts)
+        .in('therapist_id', therapistIds)
+        .in('status', ['Sick Leave', 'Annual Leave'])
+        .gte('date', yearStart)
+        .lte('date', lastDay)
+        .order('id') // total order — see getOutstandingByStaff
+    );
 
     const ytdMap = {};
     for (const therapistId of therapistIds) {
@@ -11241,47 +15390,16 @@ export async function generatePayroll({ branchId, periodMonth }) {
         + overCap(t.annualBefore, t.annualIn, ANNUAL_LEAVE_PAID_CAP_DAYS);
     };
 
-    // Fetch completed+paid bookings in the period to compute service revenue.
-    let bookingQuery = supabase
-      .from('bookings')
-      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value')
-      .eq('status', 'Completed')
-      .eq('payment_status', 'paid')
-      .gte('date', firstDay)
-      .lte('date', lastDay);
-    bookingQuery = withBranch(bookingQuery, branchId);
-    const { data: bookings, error: bErr } = await bookingQuery;
-    if (bErr) throw bErr;
+    // Completed+paid bookings this branch pays for in the period: those whose therapist's home ON THE BOOKING'S DATE was this branch,
+    // wherever they happened (ZNLY-125).
+    const bookings = await fetchHomePayrollBookings({ branchId, firstDay, lastDay });
 
-    // Sum service revenue per therapist, and referral commission per therapist name.
-    const serviceRevenueMap = {};
-    const referralCommissionMap = {};
-    for (const therapistId of therapistIds) {
-      serviceRevenueMap[therapistId] = 0;
-      referralCommissionMap[therapistId] = 0;
-    }
-    for (const b of (bookings || [])) {
-      if (b.therapist_id && serviceRevenueMap[b.therapist_id] !== undefined) {
-        serviceRevenueMap[b.therapist_id] = Math.round(
-          (serviceRevenueMap[b.therapist_id] + Number(b.final_amount)) * 100
-        ) / 100;
-      }
-      // Attribute referral commission by name match.
-      if (b.referred_by) {
-        const refKey = b.referred_by.trim().toLowerCase();
-        const matchedId = therapistByName[refKey];
-        if (matchedId !== undefined) {
-          const earned = computeReferralCommission(
-            b.final_amount,
-            b.referral_commission_type,
-            b.referral_commission_value
-          );
-          referralCommissionMap[matchedId] = Math.round(
-            (referralCommissionMap[matchedId] + earned) * 100
-          ) / 100;
-        }
-      }
-    }
+    // Sum service revenue per therapist, and referral commission per therapist name (shared maths: payrollCalc.js).
+    const { serviceRevenueMap, referralCommissionMap } = tallyBookingEarnings({ bookings, therapists });
+
+    // Product commission (V26): the unrefunded product sales credited to each person this month, at this branch, for products that
+    // earn commission, and the deduction for refunds of earlier months' sales that were already paid out.
+    const productPay = await computeProductCommissionBase({ branchId, periodMonth, therapistIds });
 
     // Build payroll items.
     const { data: { user } } = await supabase.auth.getUser();
@@ -11290,18 +15408,19 @@ export async function generatePayroll({ branchId, periodMonth }) {
 
     for (const t of therapists) {
       const comp = t.staff_compensation;
-      const salary = comp?.monthly_salary != null ? Number(comp.monthly_salary) : 0;
-      const rate = comp?.commission_rate != null ? Number(comp.commission_rate) : 0;
       const att = attMap[t.id];
       const unpaidLeaveDays = unpaidLeaveDaysFor(t.id);
+      const parts = computeCommissionParts({
+        comp,
+        serviceRev: serviceRevenueMap[t.id] || 0,
+        refCommission: referralCommissionMap[t.id] || 0,
+        productRev: productPay.earned[t.id] || 0,
+        productRefunded: productPay.refunded[t.id] || 0,
+      });
+      const { salary, rate, productRate, serviceRev, svcCommission, refCommission, productRev, productEarned, productDeduction } = parts;
       const perDay = daysInMonth > 0 ? salary / daysInMonth : 0;
       const deduction = Math.round(perDay * (att.absent + 0.5 * att.halfDay + unpaidLeaveDays) * 100) / 100;
-      const serviceRev = serviceRevenueMap[t.id] || 0;
-      const svcCommission = Math.round(serviceRev * (rate / 100) * 100) / 100;
-      const refCommission = referralCommissionMap[t.id] || 0;
-      const netPay = Math.round(
-        (salary - deduction + svcCommission + refCommission) * 100
-      ) / 100;
+      const netPay = computeNetPay({ salary, deduction, svcCommission, refCommission, productEarned, productDeduction });
       totalNet = Math.round((totalNet + netPay) * 100) / 100;
 
       itemsPayload.push({
@@ -11319,6 +15438,10 @@ export async function generatePayroll({ branchId, periodMonth }) {
         service_revenue: serviceRev,
         service_commission: svcCommission,
         referral_commission: refCommission,
+        product_revenue: productRev,
+        product_commission_rate: productRate,
+        product_commission: productEarned,
+        product_commission_deduction: productDeduction,
         net_pay: netPay,
       });
     }
@@ -11396,9 +15519,7 @@ export async function finalizePayroll({ runId }) {
 // Reads use direct selects; RLS scopes rows to caller's org. Public marketing page
 // reads membership_tiers anonymously.
 
-// Deposit/top-up payment modes (exclude 'Membership' — you can't pay a deposit with
-// your own balance). Mirrors PAYMENT_MODES above, minus 'Membership'.
-export const MEMBERSHIP_DEPOSIT_MODES = ['Cash', 'Card', 'MobileBanking', 'Cheque', 'Esewa', 'Khalti'];
+// Deposit/top-up/renew payment methods come from the org's own list (SplitTenderEditor); wallet modes are never offered.
 
 // Org-wide lookup-or-create for a customer. Mirrors the identity logic embedded in
 // createBooking() (look up by org+phone first, then org+email; fall back to INSERT;
@@ -11407,7 +15528,7 @@ export const MEMBERSHIP_DEPOSIT_MODES = ['Cash', 'Card', 'MobileBanking', 'Chequ
 export async function findOrCreateCustomer({ orgId, branchId, fullName, phone, email, gender, dateOfBirth }) {
   try {
     if (!orgId || !branchId || !fullName) {
-      return { data: null, error: { code: 'INVALID_INPUT', message: 'Org, branch, and name are required.' } };
+      return { data: null, error: { code: 'INVALID_INPUT', message: `Org, ${wordBranch()}, and name are required.` } };
     }
     fullName = toTitleCase(fullName);
     // Canonical E.164 so the same number always resolves to the same customer
@@ -11430,14 +15551,17 @@ export async function findOrCreateCustomer({ orgId, branchId, fullName, phone, e
       existing = data;
     }
     if (!existing && normalizedEmail) {
-      const { data } = await supabase
+      // Duplicate emails exist (no DB constraint). One match = that customer; MORE than one is ambiguous, so link and update nobody.
+      const { data: byEmail } = await supabase
         .from('customers')
         .select('id, full_name, phone, email, gender, date_of_birth')
         .eq('org_id', orgId)
         .eq('email', normalizedEmail)
-        .limit(1)
-        .maybeSingle();
-      existing = data;
+        .limit(2);
+      if ((byEmail || []).length > 1) {
+        return { data: null, error: { code: 'AMBIGUOUS_EMAIL', message: 'This email is on more than one customer. Pick the right one from the list.' } };
+      }
+      existing = (byEmail || [])[0] || null;
     }
 
     if (existing) {
@@ -11455,14 +15579,17 @@ export async function findOrCreateCustomer({ orgId, branchId, fullName, phone, e
       return { data: { customerId: existing.id, isNew: false }, error: null };
     }
 
-    // 2. Create a fresh customer.
+    // 2. Create a fresh customer. A customer profile needs a phone number (customers.phone is required).
+    if (!normalizedPhone && !(await customerPhoneOptional(branchId))) {
+      return { data: null, error: { code: 'PHONE_REQUIRED', message: 'A phone number is required to add a customer.' } };
+    }
     const { data: created, error: insertErr } = await supabase
       .from('customers')
       .insert({
         org_id: orgId,
         branch_id: branchId,
         full_name: fullName,
-        phone: normalizedPhone,
+        phone: normalizedPhone || null,   // NULL, never a placeholder (org setting require_customer_phone = false)
         email: normalizedEmail,
         gender: normalizedGender,
         date_of_birth: normalizedDob,
@@ -11624,13 +15751,24 @@ export async function fetchMemberships({ search, statusFilter } = {}) {
 
     const membershipIds = rows.map((m) => m.id);
     if (membershipIds.length > 0) {
-      const { data: depositTxns, error: txnError } = await supabase
-        .from('membership_transactions')
-        .select('membership_id, amount, notes, created_at')
-        .in('membership_id', membershipIds)
-        .eq('kind', 'deposit')
-        .order('created_at', { ascending: true });
-      const cycleDeposited = txnError ? new Map() : computeCycleDeposited(depositTxns || []);
+      // Deposit transactions across all memberships can exceed the PostgREST
+      // 1000-row cap — paginate. Preserves the original swallow-on-error
+      // behavior: a failure here degrades cycleDeposited, it doesn't fail the page.
+      let depositTxns = null;
+      try {
+        depositTxns = await fetchAllPages((opts) =>
+          supabase
+            .from('membership_transactions')
+            .select('membership_id, amount, notes, created_at', opts)
+            .in('membership_id', membershipIds)
+            .eq('kind', 'deposit')
+            .order('created_at', { ascending: true })
+            .order('id') // tiebreaker — created_at is not unique
+        );
+      } catch (txnError) {
+        depositTxns = null;
+      }
+      const cycleDeposited = depositTxns === null ? new Map() : computeCycleDeposited(depositTxns);
       rows.forEach((m) => { m.cycleDeposited = cycleDeposited.get(m.id) ?? m.totalDeposited; });
     }
 
@@ -11693,7 +15831,9 @@ export async function fetchMembershipTransactions(membershipId) {
       .select(`
         id, kind, amount, payment_mode, booking_id, payment_id,
         performed_by, notes, created_at,
-        performer:users!performed_by ( id, full_name )
+        performer:users!performed_by ( id, full_name ),
+        branch:branches ( id, name ),
+        booking:bookings ( id, booking_number, service_name_snapshot, therapist:therapists ( id, name ) )
       `)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false });
@@ -11731,20 +15871,25 @@ export async function fetchMembershipLedgerReport() {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const { data, error } = await supabase
-      .from('membership_transactions')
-      .select(`
-        id, membership_id, kind, amount, notes, created_at, booking_id, voucher_payment_id,
-        membership:memberships (
-          membership_number,
-          customer:customers ( full_name ),
-          tier:membership_tiers ( name )
-        ),
-        booking:bookings ( service_name_snapshot )
-      `)
-      .order('membership_id', { ascending: true })
-      .order('created_at', { ascending: true });
-    if (error) throw error;
+    // Org-wide membership_transactions can exceed the PostgREST 1000-row cap
+    // (confirmed 1,311 at Nuad Thai Spa) — paginate.
+    const data = await fetchAllPages((opts) =>
+      supabase
+        .from('membership_transactions')
+        .select(`
+          id, membership_id, kind, amount, notes, created_at, booking_id, voucher_payment_id,
+          membership:memberships (
+            membership_number,
+            customer:customers ( full_name ),
+            tier:membership_tiers ( name )
+          ),
+          booking:bookings ( service_name_snapshot )
+        `, opts)
+        .order('membership_id', { ascending: true })
+        .order('created_at', { ascending: true })
+        .order('id') // tiebreaker — 245 tied (membership_id, created_at) groups in prod;
+                     // running balances corrupt if a row repeats or vanishes
+    );
 
     const runningByMembership = new Map();
     const cycleDeposited = new Map();
@@ -11785,6 +15930,139 @@ export async function fetchMembershipLedgerReport() {
     return { data: null, error };
   }
 }
+
+// Org-wide wallet activity feed (Memberships > Wallet activity, V21): every ledger row between two Nepal dates (inclusive), newest
+// first, with the member, tier, booking (number, service, therapist), who recorded it and the payment mode. RLS decides what the
+// caller can see; the date bounds keep the read small.
+export async function fetchMembershipActivity({ from, to }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!from || !to) return { data: null, error: { code: 'INVALID_INPUT', message: 'from and to are required.' } };
+    const nextDay = (d) => { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, dd + 1)); return t.toISOString().slice(0, 10); };
+    const { data, error } = await supabase
+      .from('membership_transactions')
+      .select(`
+        id, membership_id, kind, amount, payment_mode, notes, created_at, booking_id, voucher_payment_id,
+        performer:users!performed_by ( id, full_name ),
+        branch:branches ( id, name ),
+        booking:bookings ( id, booking_number, service_name_snapshot, therapist:therapists ( id, name ) ),
+        membership:memberships ( id, membership_number, tier_id, customer:customers ( id, full_name ), tier:membership_tiers ( id, name ) )
+      `)
+      .gte('created_at', `${from}T00:00:00+05:45`)
+      .lt('created_at', `${nextDay(to)}T00:00:00+05:45`)
+      .order('created_at', { ascending: false })
+      .limit(2000);
+    if (error) throw error;
+    const rows = (data || []).map((r) => ({
+      id: r.id,
+      membershipId: r.membership_id,
+      kind: r.kind,
+      amount: Number(r.amount || 0),
+      paymentMode: r.payment_mode || null,
+      notes: r.notes || null,
+      createdAt: r.created_at,
+      bookingNumber: r.booking?.booking_number || null,
+      service: r.voucher_payment_id ? 'Voucher purchase' : (r.booking?.service_name_snapshot || null),
+      therapistName: r.booking?.therapist?.name || null,
+      performerId: r.performer?.id || null,
+      performerName: r.performer?.full_name || null,
+      branchName: r.branch?.name || null,
+      memberName: r.membership?.customer?.full_name || '—',
+      cardNo: r.membership?.membership_number || null,
+      tierId: r.membership?.tier_id || null,
+      tierName: r.membership?.tier?.name || null,
+    }));
+    return { data: rows, error: null };
+  } catch (error) {
+    console.error('[API] fetchMembershipActivity error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Member discount at checkout (V22): for each booking in a checkout, what the member-discount rule needs, read fresh from the
+// DB (callers pass booking objects in many shapes): amounts, discount, paid so far, status, the service's category, and the
+// customer's latest membership with its tier rules. Returns { [bookingId]: { booking, membership } }.
+export async function fetchMemberDiscountContext(bookingIds) {
+  try {
+    const ids = [...new Set((bookingIds || []).filter(Boolean))];
+    if (!ids.length) return { data: {}, error: null };
+    const [bRes, pRes] = await Promise.all([
+      supabase.from('bookings')
+        .select('id, customer_id, status, is_locked, payment_status, base_amount, discount_amount, discount_status, discount_reason, discount_approved_by, updated_at, member_discount, final_amount, approver:users!discount_approved_by ( id, full_name ), service:services ( id, name, category, duration_minutes )')
+        .in('id', ids),
+      supabase.from('payments').select('booking_id, amount').in('booking_id', ids),
+    ]);
+    if (bRes.error) throw bRes.error;
+    if (pRes.error) throw pRes.error;
+    const paid = new Map();
+    (pRes.data || []).forEach((p) => paid.set(p.booking_id, Math.round(((paid.get(p.booking_id) || 0) + Number(p.amount || 0)) * 100) / 100));
+    const customerIds = [...new Set((bRes.data || []).map((b) => b.customer_id).filter(Boolean))];
+    const latest = new Map();
+    if (customerIds.length) {
+      const { data: mRows, error: mErr } = await supabase
+        .from('memberships')
+        .select(`
+          id, org_id, customer_id, tier_id, membership_number, total_deposited, balance,
+          activation_date, expiry_date, birthday_perk_used_at, notes, created_by, created_at,
+          tier:membership_tiers ( id, name, code_prefix, advance_amount, validity_days, discount_rules )
+        `)
+        .in('customer_id', customerIds)
+        .order('created_at', { ascending: false });
+      if (mErr) throw mErr;
+      (mRows || []).forEach((m) => { if (!latest.has(m.customer_id)) latest.set(m.customer_id, transformMembership(m)); });
+    }
+    const out = {};
+    (bRes.data || []).forEach((b) => {
+      out[b.id] = {
+        booking: {
+          id: b.id,
+          status: b.status,
+          isLocked: !!b.is_locked,
+          paymentStatus: b.payment_status,
+          baseAmount: Number(b.base_amount || 0),
+          discountAmount: Number(b.discount_amount || 0),
+          discountStatus: b.discount_status,
+          discountReason: b.discount_reason,
+          memberDiscount: b.member_discount || null,
+          approvedByName: b.approver?.full_name || null,
+          updatedAt: b.updated_at || null,
+          finalAmount: Number(b.final_amount || 0),
+          amountPaid: paid.get(b.id) || 0,
+          serviceCategory: b.service?.category || null,
+          serviceName: b.service?.name || null,
+          serviceMinutes: b.service?.duration_minutes || null,
+        },
+        membership: b.customer_id ? latest.get(b.customer_id) || null : null,
+      };
+    });
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchMemberDiscountContext error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Save (or remove) the member discount on one booking — apply_member_discount() (migration-343) checks membership, tier rate,
+// branch access and the paid cap server-side; the rate never comes from the client.
+export async function applyMemberDiscount({ bookingId, remove = false }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('apply_member_discount', { p_booking_id: bookingId, p_remove: !!remove });
+    if (error) throw error;
+    capture(remove ? 'member_discount_removed' : 'member_discount_applied', { booking_id: bookingId, pct: data?.pct ?? null });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] applyMemberDiscount error:', error.message);
+    return { data: null, error: { ...error, message: friendlyMemberDiscountError(error.message) } };
+  }
+}
+const friendlyMemberDiscountError = (msg) => {
+  const m = String(msg || '');
+  const text = m.replace(/^[A-Z_]+:\s*/, '');
+  return text || 'Could not apply the member discount.';
+};
 
 // Fetch the most-recent membership for the customer attached to a booking.
 // Returns null in `data` if the booking has no customer (walk-in) or no
@@ -11939,22 +16217,32 @@ export async function getCustomerMembershipTransactions(membershipId) {
   }
 }
 
-export async function enrollMember({ customerId, tierId, initialDeposit, paymentMode, notes = null, branchId = null, activationDate = null }) {
+// Split-payment RPC params. `tenders` (`{amount, paymentMode}[]`) must cover `total`; one tender (or none) sends only the legacy
+// single-mode parameter, 2+ also send `p_tenders`. The server re-validates the sum, wallet modes and mode length.
+function splitPayParams(modeKey, tenders, fallbackMode, total) {
+  assertTendersCover(tenders, total);
+  const { mode, rpc } = toRpcTenders(tenders);
+  return { [modeKey]: mode ?? fallbackMode, ...(rpc ? { p_tenders: rpc } : {}) };
+}
+
+// `tenders` splits the deposit across payment methods; omit it (or pass one) for the single `paymentMode`.
+export async function enrollMember({ customerId, tierId, initialDeposit, paymentMode, notes = null, branchId = null, activationDate = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, initialDeposit);
     const { data, error } = await supabase.rpc('enroll_member', {
       p_customer_id: customerId,
       p_tier_id: tierId,
       p_initial_deposit: initialDeposit,
-      p_payment_mode: paymentMode,
       p_notes: notes,
       p_branch_id: isOverallBranch(branchId) ? null : branchId,
       p_activation_date: activationDate,
+      ...payParams,
     });
     if (error) throw error;
-    capture('staff_membership_enrolled', { tier_id: tierId, initial_deposit: initialDeposit, payment_mode: paymentMode });
+    capture('staff_membership_enrolled', { tier_id: tierId, initial_deposit: initialDeposit, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1 });
     return { data: { membershipId: data }, error: null };
   } catch (error) {
     console.error('[API] enrollMember error:', error.message);
@@ -11962,11 +16250,12 @@ export async function enrollMember({ customerId, tierId, initialDeposit, payment
   }
 }
 
-export async function topUpMembership({ membershipId, amount, paymentMode, notes = null, branchId = null, backdatedAt = null }) {
+export async function topUpMembership({ membershipId, amount, paymentMode, notes = null, branchId = null, backdatedAt = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, amount);
     // backdatedAt routes through migration-236's admin-only RPC instead — see
     // adjustMembership below for the same pattern.
     const { data, error } = backdatedAt
@@ -11974,23 +16263,23 @@ export async function topUpMembership({ membershipId, amount, paymentMode, notes
           p_membership_id: membershipId,
           p_kind: 'deposit',
           p_amount: amount,
-          p_payment_mode: paymentMode,
           p_notes: notes,
           p_branch_id: isOverallBranch(branchId) ? null : branchId,
           p_backdated_at: backdatedAt,
+          ...payParams,
         })
       : await supabase.rpc('record_membership_transaction', {
           p_membership_id: membershipId,
           p_kind: 'deposit',
           p_amount: amount,
-          p_payment_mode: paymentMode,
           p_booking_id: null,
           p_payment_id: null,
           p_notes: notes,
           p_branch_id: isOverallBranch(branchId) ? null : branchId,
+          ...payParams,
         });
     if (error) throw error;
-    capture('staff_membership_topup', { membership_id: membershipId, amount, payment_mode: paymentMode, backdated: !!backdatedAt });
+    capture('staff_membership_topup', { membership_id: membershipId, amount, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1, backdated: !!backdatedAt });
     return { data: { transactionId: data }, error: null };
   } catch (error) {
     console.error('[API] topUpMembership error:', error.message);
@@ -12001,21 +16290,22 @@ export async function topUpMembership({ membershipId, amount, paymentMode, notes
 // Renews a depleted/lapsed membership: records the deposit AND starts a fresh
 // validity cycle from today (optionally on a different tier) -- unlike
 // topUpMembership, which just adds to the balance without touching dates.
-export async function renewMembership({ membershipId, amount, paymentMode, tierId = null, notes = null, branchId = null }) {
+export async function renewMembership({ membershipId, amount, paymentMode, tierId = null, notes = null, branchId = null, tenders = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
+    const payParams = splitPayParams('p_payment_mode', tenders, paymentMode, amount);
     const { data, error } = await supabase.rpc('renew_membership', {
       p_membership_id: membershipId,
       p_amount: amount,
-      p_payment_mode: paymentMode,
       p_tier_id: tierId,
       p_notes: notes,
       p_branch_id: isOverallBranch(branchId) ? null : branchId,
+      ...payParams,
     });
     if (error) throw error;
-    capture('staff_membership_renewed', { membership_id: membershipId, amount, payment_mode: paymentMode, tier_id: tierId });
+    capture('staff_membership_renewed', { membership_id: membershipId, amount, payment_mode: payParams.p_payment_mode, split_count: tenders?.length || 1, tier_id: tierId });
     return { data: { transactionId: data }, error: null };
   } catch (error) {
     console.error('[API] renewMembership error:', error.message);
@@ -12140,13 +16430,95 @@ export async function adjustMembership({ membershipId, amount, notes, branchId =
 // VOUCHERS (migration-071) — manager/admin only, RLS-enforced.
 // ============================================================
 
-export async function fetchVoucherTypes() {
+// One voucher as the Vouchers page uses it (V23). Since migration-344 total_amount_issued is the VALUE and amount_paid what
+// was collected. vouchers has two FKs to customers (For and Bought by), so each embed names its FK.
+const VOUCHER_ROW_SELECT = `
+  id, voucher_code, issued_date, expiry_date, guest_name, guest_info, customer_id,
+  actual_price, discount_percent, total_amount_issued, amount_paid, issue_kind, free_reason, free_note,
+  buyer_name, buyer_phone, buyer_customer_id, percent_off, needs_check, last_reminded_at, remarks, created_at, issued_by,
+  branch:branches ( id, name ),
+  voucher_type:voucher_types ( id, name, is_wallet ),
+  issuer:users!issued_by ( id, full_name ),
+  customer:customers!vouchers_customer_id_fkey ( id, full_name, phone ),
+  buyer:customers!vouchers_buyer_customer_id_fkey ( id, full_name, phone )
+`;
+const toVoucherRow = (v, balance = {}, couponUsed = false) => ({
+  id: v.id,
+  voucherCode: v.voucher_code,
+  issuedDate: v.issued_date,
+  expiryDate: v.expiry_date,
+  createdAt: v.created_at,
+  guestName: v.guest_name,
+  guestInfo: v.guest_info,
+  customerId: v.customer?.id || v.customer_id || null,
+  customerName: v.customer?.full_name || null,
+  customerPhone: v.customer?.phone || null,
+  buyerName: v.buyer_name || v.buyer?.full_name || null,
+  buyerPhone: v.buyer_phone || null,
+  buyerCustomerId: v.buyer?.id || v.buyer_customer_id || null,
+  buyerCustomerPhone: v.buyer?.phone || null,
+  branchId: v.branch?.id || null,
+  branchName: v.branch?.name || '—',
+  voucherTypeId: v.voucher_type?.id || null,
+  voucherTypeName: v.voucher_type?.name || '—',
+  isWallet: !!v.voucher_type?.is_wallet,
+  actualPrice: Number(v.actual_price || 0),
+  discountPercent: Number(v.discount_percent || 0),
+  totalAmountIssued: Number(v.total_amount_issued || 0),
+  amountPaid: Number(v.amount_paid || 0),
+  issueKind: v.issue_kind || 'sold',
+  freeReason: v.free_reason || null,
+  freeNote: v.free_note || null,
+  percentOff: v.percent_off != null ? Number(v.percent_off) : null,
+  couponUsed,
+  needsCheck: !!v.needs_check,
+  lastRemindedAt: v.last_reminded_at || null,
+  remarks: v.remarks,
+  issuedById: v.issuer?.id || v.issued_by || null,
+  issuedByName: v.issuer?.full_name || '—',
+  totalClaimed: Number(balance?.total_claimed || 0),
+  remainingBalance: balance?.remaining_balance != null ? Number(balance.remaining_balance) : Number(v.total_amount_issued || 0),
+  status: balance?.status || 'unused',
+  lastClaimDate: balance?.last_claim_date || null,
+});
+
+const voucherTypeInputError = ({ name, codePrefix, standardPrice, category, percentOff, defaultIssueKind }) => {
+  if (!name?.trim()) return { code: 'INVALID_INPUT', message: 'Voucher type name is required.' };
+  if (!codePrefix?.trim()) return { code: 'INVALID_INPUT', message: 'Code prefix is required.' };
+  if (percentOff != null && percentOff !== '' && !(Number(percentOff) >= 1 && Number(percentOff) <= 100)) {
+    return { code: 'INVALID_INPUT', message: 'The % off must be between 1 and 100.' };
+  }
+  if (!percentOff && !(Number(standardPrice) >= 0)) return { code: 'INVALID_INPUT', message: 'Standard price must be zero or greater.' };
+  if (!['spa', 'salon', 'body_scrub', 'package'].includes(category)) {
+    return { code: 'INVALID_INPUT', message: 'Category must be one of spa, salon, body_scrub, package.' };
+  }
+  if (!['sold', 'free'].includes(defaultIssueKind)) return { code: 'INVALID_INPUT', message: 'Usually must be sold or free.' };
+  return null;
+};
+
+const voucherRpc = async (fn, params, event) => {
   try {
-    const { data, error } = await supabase
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc(fn, params);
+    if (error) throw error;
+    capture(event, { voucher_id: params.p_voucher_id });
+    return { data, error: null };
+  } catch (error) {
+    console.error(`[API] ${fn} error:`, error.message);
+    return { data: null, error };
+  }
+};
+
+export async function fetchVoucherTypes({ includeInactive = false } = {}) {
+  try {
+    let query = supabase
       .from('voucher_types')
-      .select('id, name, code_prefix, standard_price, is_wallet, is_active, display_order, category')
-      .eq('is_active', true)
-      .order('display_order', { ascending: true });
+      .select('id, name, code_prefix, standard_price, is_wallet, is_active, display_order, category, default_issue_kind, percent_off')
+      .order('display_order', { ascending: true })
+      .order('name', { ascending: true });
+    if (!includeInactive) query = query.eq('is_active', true);
+    const { data, error } = await query;
     if (error) throw error;
     return { data: data || [], error: null };
   } catch (error) {
@@ -12158,58 +16530,31 @@ export async function fetchVoucherTypes() {
 // Vouchers joined with their live balance (from the voucher_balances view, computed
 // from voucher_claims — not stored, so it can't drift the way the old Excel sheet's
 // hand-maintained Balance Tracking sheet did). Sorted alphabetically by guest name.
-export async function fetchVouchers() {
+export async function fetchVouchers(customerId) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const [vouchersRes, balancesRes] = await Promise.all([
-      supabase
-        .from('vouchers')
-        .select(`
-          id, voucher_code, issued_date, expiry_date, guest_name, guest_info,
-          actual_price, discount_percent, total_amount_issued, remarks, created_at,
-          branch:branches ( id, name ),
-          voucher_type:voucher_types ( id, name, is_wallet ),
-          issuer:users!issued_by ( id, full_name )
-        `)
-        .order('guest_name', { ascending: true }),
+    let vouchersQuery = supabase
+      .from('vouchers')
+      .select(VOUCHER_ROW_SELECT)
+      .order('guest_name', { ascending: true });
+    if (customerId) vouchersQuery = vouchersQuery.eq('customer_id', customerId); // optional: one customer's vouchers (Customers side panel)
+
+    const [vouchersRes, balancesRes, couponsRes] = await Promise.all([
+      vouchersQuery,
       supabase
         .from('voucher_balances')
         .select('voucher_id, total_claimed, remaining_balance, status, last_claim_date'),
+      supabase.from('voucher_events').select('voucher_id').eq('kind', 'coupon_used'),
     ]);
     if (vouchersRes.error) throw vouchersRes.error;
     if (balancesRes.error) throw balancesRes.error;
+    if (couponsRes.error) throw couponsRes.error;
 
     const balanceByVoucher = new Map((balancesRes.data || []).map((b) => [b.voucher_id, b]));
-
-    const rows = (vouchersRes.data || []).map((v) => {
-      const balance = balanceByVoucher.get(v.id) || {};
-      return {
-        id: v.id,
-        voucherCode: v.voucher_code,
-        issuedDate: v.issued_date,
-        expiryDate: v.expiry_date,
-        guestName: v.guest_name,
-        guestInfo: v.guest_info,
-        branchId: v.branch?.id || null,
-        branchName: v.branch?.name || '—',
-        voucherTypeId: v.voucher_type?.id || null,
-        voucherTypeName: v.voucher_type?.name || '—',
-        isWallet: !!v.voucher_type?.is_wallet,
-        actualPrice: Number(v.actual_price || 0),
-        discountPercent: Number(v.discount_percent || 0),
-        totalAmountIssued: Number(v.total_amount_issued || 0),
-        remarks: v.remarks,
-        issuedByName: v.issuer?.full_name || '—',
-        totalClaimed: Number(balance.total_claimed || 0),
-        remainingBalance: balance.remaining_balance != null
-          ? Number(balance.remaining_balance)
-          : Number(v.total_amount_issued || 0),
-        status: balance.status || 'unused',
-        lastClaimDate: balance.last_claim_date || null,
-      };
-    });
+    const couponUsed = new Set((couponsRes.data || []).map((e) => e.voucher_id));
+    const rows = (vouchersRes.data || []).map((v) => toVoucherRow(v, balanceByVoucher.get(v.id), couponUsed.has(v.id)));
 
     return { data: rows, error: null };
   } catch (error) {
@@ -12222,16 +16567,17 @@ export async function issueVoucher({
   branchId, voucherTypeId, guestName, guestInfo = null, discountPercent = 0,
   actualPrice = null, issuedDate = null, expiryDate = null, remarks = null,
   customerId = null, tenders = [], voucherCode = null,
+  issueKind = 'sold', freeReason = null, freeNote = null, buyerName = null, buyerPhone = null, buyerCustomerId = null,
 }) {
   try {
     guestName = toTitleCase(guestName);
+    buyerName = buyerName ? toTitleCase(buyerName) : null;
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    // Whether an empty tenders array is valid depends on the voucher's actual
-    // total (actualPrice minus discount) — a 100%-discounted voucher has
-    // nothing to collect, so [] is correct there. That's the RPC's call to
-    // make (issue_voucher, migration-170): it knows the resolved total,
+    // Whether an empty tenders array is valid depends on what is paid (value
+    // minus discount; nothing for a free voucher). That's the RPC's call to
+    // make (issue_voucher, migration-344): it knows the resolved price,
     // this wrapper doesn't (actualPrice can be null here, falling back to
     // the voucher type's standard_price server-side). Don't duplicate/guess
     // that check here — let the RPC be the single source of truth.
@@ -12244,21 +16590,27 @@ export async function issueVoucher({
       p_voucher_type_id: voucherTypeId,
       p_guest_name: guestName,
       p_guest_info: guestInfo,
-      p_discount_percent: discountPercent,
+      p_discount_percent: issueKind === 'free' ? 0 : discountPercent,
       p_actual_price: actualPrice,
       p_issued_date: issuedDate,
       p_expiry_date: expiryDate,
       p_remarks: remarks,
       p_customer_id: customerId,
-      p_tenders: cleanedTenders,
+      p_tenders: issueKind === 'free' ? [] : cleanedTenders,
       // Temporary — manual entry to match pre-printed voucher booklets.
       // See migration-139-voucher-manual-code.sql.
       p_voucher_code: voucherCode,
+      p_issue_kind: issueKind,
+      p_free_reason: issueKind === 'free' ? freeReason : null,
+      p_free_note: issueKind === 'free' ? freeNote : null,
+      p_buyer_name: buyerName,
+      p_buyer_phone: buyerPhone,
+      p_buyer_customer_id: buyerCustomerId,
     });
     if (error) {
-      // Cosmetic only — the RPC (issue_voucher, migration-170) is still the
+      // Cosmetic only — the RPC (issue_voucher, migration-344) is still the
       // sole authority on whether tenders are actually required (depends on
-      // the resolved total); this just swaps its raw "issue_voucher: ..."
+      // the resolved price); this just swaps its raw "issue_voucher: ..."
       // exception text for the friendlier client-facing wording that used to
       // come from this wrapper's own (now-removed) redundant check.
       if (error.message?.includes('at least one payment tender is required')) {
@@ -12266,7 +16618,7 @@ export async function issueVoucher({
       }
       throw error;
     }
-    capture('voucher_issued', { voucher_type_id: voucherTypeId, branch_id: branchId, linked_to_customer: !!customerId });
+    capture('voucher_issued', { voucher_type_id: voucherTypeId, branch_id: branchId, linked_to_customer: !!customerId, issue_kind: issueKind, gift: !!buyerName });
     return { data, error: null };
   } catch (error) {
     console.error('[API] issueVoucher error:', error.message);
@@ -12277,19 +16629,14 @@ export async function issueVoucher({
 // Admin-only quick-add for voucher types, used inline from the voucher issuance
 // flow (NewVoucherModal) — no RPC needed, voucher_types RLS ("Admin can manage
 // voucher types") already restricts writes to admin.
-export async function createVoucherType({ orgId, name, codePrefix, standardPrice, category }) {
+export async function createVoucherType({ orgId, name, codePrefix, standardPrice, category, percentOff = null, defaultIssueKind = 'sold', displayOrder = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
     if (!orgId)              return { data: null, error: { code: 'INVALID_INPUT', message: 'orgId is required.' } };
-    if (!name?.trim())       return { data: null, error: { code: 'INVALID_INPUT', message: 'Voucher type name is required.' } };
-    if (!codePrefix?.trim()) return { data: null, error: { code: 'INVALID_INPUT', message: 'Code prefix is required.' } };
-    const price = Number(standardPrice);
-    if (!(price >= 0)) return { data: null, error: { code: 'INVALID_INPUT', message: 'Standard price must be zero or greater.' } };
-    if (!['spa', 'salon', 'body_scrub', 'package'].includes(category)) {
-      return { data: null, error: { code: 'INVALID_INPUT', message: 'Category must be one of spa, salon, body_scrub, package.' } };
-    }
+    const invalid = voucherTypeInputError({ name, codePrefix, standardPrice, category, percentOff, defaultIssueKind });
+    if (invalid) return { data: null, error: invalid };
 
     const { data, error } = await supabase
       .from('voucher_types')
@@ -12297,11 +16644,14 @@ export async function createVoucherType({ orgId, name, codePrefix, standardPrice
         org_id: orgId,
         name: name.trim(),
         code_prefix: codePrefix.trim().toUpperCase(),
-        standard_price: price,
+        standard_price: percentOff ? 0 : Number(standardPrice),
         category,
+        percent_off: percentOff ? Number(percentOff) : null,
+        default_issue_kind: defaultIssueKind,
         is_active: true,
+        ...(displayOrder != null ? { display_order: displayOrder } : {}),
       })
-      .select('id, name, code_prefix, standard_price, is_wallet, is_active, display_order, category')
+      .select('id, name, code_prefix, standard_price, is_wallet, is_active, display_order, category, default_issue_kind, percent_off')
       .single();
     if (error) throw error;
     return { data, error: null };
@@ -12549,17 +16899,10 @@ export async function fetchVoucher(voucherId) {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const [voucherRes, balanceRes] = await Promise.all([
+    const [voucherRes, balanceRes, couponRes] = await Promise.all([
       supabase
         .from('vouchers')
-        .select(`
-          id, voucher_code, issued_date, expiry_date, guest_name, guest_info,
-          actual_price, discount_percent, total_amount_issued, remarks, created_at,
-          branch:branches ( id, name ),
-          voucher_type:voucher_types ( id, name, is_wallet ),
-          issuer:users!issued_by ( id, full_name ),
-          customer:customers ( id, full_name, phone, email )
-        `)
+        .select(`${VOUCHER_ROW_SELECT}, customer_email:customers!vouchers_customer_id_fkey ( email )`)
         .eq('id', voucherId)
         .single(),
       supabase
@@ -12567,39 +16910,13 @@ export async function fetchVoucher(voucherId) {
         .select('total_claimed, remaining_balance, status, last_claim_date')
         .eq('voucher_id', voucherId)
         .maybeSingle(),
+      supabase.from('voucher_events').select('id').eq('voucher_id', voucherId).eq('kind', 'coupon_used').limit(1),
     ]);
     if (voucherRes.error) throw voucherRes.error;
 
     const v = voucherRes.data;
-    const balance = balanceRes.data || {};
     return {
-      data: {
-        id: v.id,
-        voucherCode: v.voucher_code,
-        issuedDate: v.issued_date,
-        expiryDate: v.expiry_date,
-        guestName: v.guest_name,
-        guestInfo: v.guest_info,
-        branchId: v.branch?.id || null,
-        branchName: v.branch?.name || '—',
-        voucherTypeId: v.voucher_type?.id || null,
-        voucherTypeName: v.voucher_type?.name || '—',
-        isWallet: !!v.voucher_type?.is_wallet,
-        customerId: v.customer?.id || null,
-        customerPhone: v.customer?.phone || null,
-        customerEmail: v.customer?.email || null,
-        actualPrice: Number(v.actual_price || 0),
-        discountPercent: Number(v.discount_percent || 0),
-        totalAmountIssued: Number(v.total_amount_issued || 0),
-        remarks: v.remarks,
-        issuedByName: v.issuer?.full_name || '—',
-        totalClaimed: Number(balance.total_claimed || 0),
-        remainingBalance: balance.remaining_balance != null
-          ? Number(balance.remaining_balance)
-          : Number(v.total_amount_issued || 0),
-        status: balance.status || 'unused',
-        lastClaimDate: balance.last_claim_date || null,
-      },
+      data: { ...toVoucherRow(v, balanceRes.data, (couponRes.data || []).length > 0), customerEmail: v.customer_email?.email || null },
       error: null,
     };
   } catch (error) {
@@ -12613,12 +16930,14 @@ export async function fetchVoucherClaims(voucherId) {
     const { data, error } = await supabase
       .from('voucher_claims')
       .select(`
-        id, redeemed_date, guest_name_used_by, service_claimed, amount_claimed, notes, created_at,
+        id, redeemed_date, guest_name_used_by, service_claimed, amount_claimed, notes, created_at, is_legacy, payment_id,
         branch:branches ( id, name ),
+        booking:bookings ( id, booking_number ),
         performer:users!performed_by ( id, full_name )
       `)
       .eq('voucher_id', voucherId)
-      .order('redeemed_date', { ascending: false });
+      .order('redeemed_date', { ascending: false })
+      .order('created_at', { ascending: false });
     if (error) throw error;
     return { data: data || [], error: null };
   } catch (error) {
@@ -12627,103 +16946,238 @@ export async function fetchVoucherClaims(voucherId) {
   }
 }
 
-// "All Voucher" dashboard: org-wide totals, status breakdown, wallet summary,
-// and a per-branch table (vouchers given to each branch, and that branch's
-// outstanding liability — the value still unredeemed out of what IT issued).
-// Unlike the old Excel Dashboard, "amount claimed" here is never silently
-// dropped by a blank branch cell — voucher_claims.branch_claimed_id is
-// NOT NULL at the DB level (see migration-071), and outstanding is read
-// straight off voucher_balances (computed from ALL claims against a voucher,
-// regardless of which branch claimed it).
-export async function fetchVoucherOverview() {
+// The rest of one voucher's story for its panel: what was paid (voucher_payments), its events (extended, reminded, linked,
+// coupon used, review checks) and admin balance corrections (audit_logs, written by admin_correct_voucher_balance).
+export async function fetchVoucherHistory(voucherId) {
+  try {
+    const [paymentsRes, eventsRes, auditRes] = await Promise.all([
+      supabase.from('voucher_payments').select('id, amount, payment_mode, created_at').eq('voucher_id', voucherId).order('created_at'),
+      supabase
+        .from('voucher_events')
+        .select('id, kind, old_expiry, new_expiry, note, created_at, booking:bookings ( id, booking_number ), performer:users!performed_by ( id, full_name )')
+        .eq('voucher_id', voucherId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('audit_logs')
+        .select('id, old_data, new_data, reason, changed_at, changer:users!changed_by ( id, full_name )')
+        .eq('table_name', 'vouchers')
+        .eq('action_type', 'ADMIN_CORRECTION')
+        .eq('record_id', voucherId)
+        .order('changed_at', { ascending: false }),
+    ]);
+    if (paymentsRes.error) throw paymentsRes.error;
+    if (eventsRes.error) throw eventsRes.error;
+    return {
+      data: {
+        payments: paymentsRes.data || [],
+        events: eventsRes.data || [],
+        // A manager can't read every branch's audit rows; corrections are a nice-to-have in the panel, so don't fail on them.
+        corrections: auditRes.error ? [] : (auditRes.data || []),
+      },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchVoucherHistory error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Activity tab (V23): everything that happened to vouchers in a Nepal date range, as four raw lists for
+// vouchersView.buildActivity(): vouchers handed out (with what was paid and how), claims (legacy ones flagged), events, and
+// admin balance corrections. Amounts are voucher value; money taken is only on a sale's `paid`.
+export async function fetchVoucherActivity({ from, to }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
+    const fromTs = `${from}T00:00:00+05:45`;
+    const toNext = new Date(Date.UTC(...to.split('-').map((n, i) => (i === 1 ? Number(n) - 1 : Number(n)))) + 86400000).toISOString().slice(0, 10);
+    const toTs = `${toNext}T00:00:00+05:45`;
+    const VOUCHER_BITS = 'id, voucher_code, guest_name, branch_id, percent_off, branch:branches ( id, name )';
 
-    const [vouchersRes, balancesRes, claimsRes, branchesRes] = await Promise.all([
-      supabase.from('vouchers').select(`
-        id, branch_id, total_amount_issued,
-        voucher_type:voucher_types ( is_wallet )
-      `),
-      supabase.from('voucher_balances').select('voucher_id, total_claimed, remaining_balance, status'),
-      supabase.from('voucher_claims').select('branch_claimed_id, amount_claimed'),
-      supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
+    const [vouchersRes, claimsRes, eventsRes, auditRes] = await Promise.all([
+      supabase
+        .from('vouchers')
+        .select(`id, voucher_code, guest_name, issued_date, created_at, total_amount_issued, amount_paid, issue_kind, free_reason, free_note, percent_off,
+          discount_percent, issued_by, branch:branches ( id, name ), issuer:users!issued_by ( id, full_name ), payments:voucher_payments ( payment_mode )`)
+        .gte('issued_date', from)
+        .lte('issued_date', to),
+      supabase
+        .from('voucher_claims')
+        .select(`id, voucher_id, redeemed_date, created_at, amount_claimed, service_claimed, is_legacy, booking_id, payment_id,
+          branch:branches ( id, name ), booking:bookings ( booking_number ), performer:users!performed_by ( id, full_name ),
+          voucher:vouchers ( voucher_code, guest_name )`)
+        .gte('redeemed_date', from)
+        .lte('redeemed_date', to),
+      supabase
+        .from('voucher_events')
+        .select(`id, voucher_id, kind, old_expiry, new_expiry, note, created_at, booking:bookings ( booking_number ),
+          performer:users!performed_by ( id, full_name ), voucher:vouchers ( ${VOUCHER_BITS} )`)
+        .in('kind', ['extended', 'coupon_used', 'legacy_checked_used', 'legacy_checked_valid', 'legacy_check_undone'])
+        .gte('created_at', fromTs)
+        .lt('created_at', toTs),
+      supabase
+        .from('audit_logs')
+        .select('id, record_id, old_data, new_data, reason, changed_at, changer:users!changed_by ( id, full_name )')
+        .eq('table_name', 'vouchers')
+        .eq('action_type', 'ADMIN_CORRECTION')
+        .gte('changed_at', fromTs)
+        .lt('changed_at', toTs),
     ]);
     if (vouchersRes.error) throw vouchersRes.error;
-    if (balancesRes.error) throw balancesRes.error;
     if (claimsRes.error) throw claimsRes.error;
-    if (branchesRes.error) throw branchesRes.error;
+    if (eventsRes.error) throw eventsRes.error;
 
-    const balanceByVoucher = new Map((balancesRes.data || []).map((b) => [b.voucher_id, b]));
-    const vouchers = (vouchersRes.data || []).map((v) => {
-      const balance = balanceByVoucher.get(v.id) || {};
-      return {
-        id: v.id,
-        branchId: v.branch_id,
-        isWallet: !!v.voucher_type?.is_wallet,
-        totalAmountIssued: Number(v.total_amount_issued || 0),
-        totalClaimed: Number(balance.total_claimed || 0),
-        remainingBalance: balance.remaining_balance != null
-          ? Number(balance.remaining_balance)
-          : Number(v.total_amount_issued || 0),
-        status: balance.status || 'unused',
-      };
-    });
+    // audit_logs has no FK to vouchers, so a correction outlives a deleted voucher: keep only those whose voucher still exists.
+    const audits = auditRes.error ? [] : (auditRes.data || []);
+    const auditIds = [...new Set(audits.map((a) => a.record_id).filter(Boolean))];
+    let liveIds = new Set();
+    if (auditIds.length) {
+      const { data: live, error: liveError } = await supabase.from('vouchers').select('id').in('id', auditIds);
+      if (!liveError) liveIds = new Set((live || []).map((v) => v.id));
+    }
 
-    const totals = vouchers.reduce((acc, v) => ({
-      totalVouchers: acc.totalVouchers + 1,
-      totalIssuedAmount: acc.totalIssuedAmount + v.totalAmountIssued,
-      totalClaimedAmount: acc.totalClaimedAmount + v.totalClaimed,
-      totalRemaining: acc.totalRemaining + v.remainingBalance,
-    }), { totalVouchers: 0, totalIssuedAmount: 0, totalClaimedAmount: 0, totalRemaining: 0 });
+    // Corrections carry the voucher as JSON (old_data/new_data); its branch name comes from the branches we already know.
+    const branchNames = new Map();
+    (vouchersRes.data || []).forEach((v) => v.branch && branchNames.set(v.branch.id, v.branch.name));
+    (claimsRes.data || []).forEach((c) => c.branch && branchNames.set(c.branch.id, c.branch.name));
+    (eventsRes.data || []).forEach((e) => e.voucher?.branch && branchNames.set(e.voucher.branch.id, e.voucher.branch.name));
 
-    const statusCounts = vouchers.reduce((acc, v) => {
-      acc[v.status] = (acc[v.status] || 0) + 1;
-      return acc;
-    }, { unused: 0, partially_used: 0, fully_redeemed: 0 });
-
-    const walletVouchers = vouchers.filter((v) => v.isWallet);
-    const walletSummary = walletVouchers.reduce((acc, v) => ({
-      count: acc.count + 1,
-      issuedAmount: acc.issuedAmount + v.totalAmountIssued,
-      claimedAmount: acc.claimedAmount + v.totalClaimed,
-      remainingAmount: acc.remainingAmount + v.remainingBalance,
-    }), { count: 0, issuedAmount: 0, claimedAmount: 0, remainingAmount: 0 });
-
-    const claimsByBranch = new Map();
-    (claimsRes.data || []).forEach((c) => {
-      const row = claimsByBranch.get(c.branch_claimed_id) || { count: 0, amount: 0 };
-      row.count += 1;
-      row.amount += Number(c.amount_claimed || 0);
-      claimsByBranch.set(c.branch_claimed_id, row);
-    });
-
-    const issuedByBranch = new Map();
-    vouchers.forEach((v) => {
-      const row = issuedByBranch.get(v.branchId) || { count: 0, amount: 0, outstanding: 0 };
-      row.count += 1;
-      row.amount += v.totalAmountIssued;
-      row.outstanding += v.remainingBalance;
-      issuedByBranch.set(v.branchId, row);
-    });
-
-    const branches = (branchesRes.data || []).map((b) => {
-      const issued = issuedByBranch.get(b.id) || { count: 0, amount: 0, outstanding: 0 };
-      const claimed = claimsByBranch.get(b.id) || { count: 0, amount: 0 };
-      return {
-        branchId: b.id,
-        branchName: b.name,
-        issuedCount: issued.count,
-        issuedAmount: issued.amount,
-        claimedCount: claimed.count,
-        claimedAmount: claimed.amount,
-        outstanding: issued.outstanding,
-      };
-    });
-
-    return { data: { totals, statusCounts, walletSummary, branches }, error: null };
+    return {
+      data: {
+        vouchers: (vouchersRes.data || []).map((v) => ({
+          id: v.id, voucherCode: v.voucher_code, guestName: v.guest_name, issuedDate: v.issued_date, createdAt: v.created_at,
+          totalAmountIssued: Number(v.total_amount_issued || 0), amountPaid: Number(v.amount_paid || 0), issueKind: v.issue_kind,
+          freeReason: v.free_reason, freeNote: v.free_note, percentOff: v.percent_off != null ? Number(v.percent_off) : null,
+          discountPercent: Number(v.discount_percent || 0), branchId: v.branch?.id || null, branchName: v.branch?.name || '—',
+          issuedById: v.issuer?.id || v.issued_by || null, issuedByName: v.issuer?.full_name || '—',
+          paymentModes: (v.payments || []).map((p) => p.payment_mode),
+        })),
+        claims: (claimsRes.data || []).map((c) => ({
+          id: c.id, voucherId: c.voucher_id, guestName: c.voucher?.guest_name || '—', code: c.voucher?.voucher_code || '',
+          redeemedDate: c.redeemed_date, createdAt: c.created_at, amountClaimed: Number(c.amount_claimed || 0), service: c.service_claimed,
+          bookingNumber: c.booking?.booking_number || null, atCheckout: !!(c.payment_id || c.booking_id), isLegacy: !!c.is_legacy,
+          branchId: c.branch?.id || null, branchName: c.branch?.name || '—', performerId: c.performer?.id || null, performerName: c.performer?.full_name || '',
+        })),
+        events: (eventsRes.data || []).map((e) => ({
+          id: e.id, voucherId: e.voucher_id, kind: e.kind, oldExpiry: e.old_expiry, newExpiry: e.new_expiry, note: e.note, createdAt: e.created_at,
+          bookingNumber: e.booking?.booking_number || null, guestName: e.voucher?.guest_name || '—', code: e.voucher?.voucher_code || '',
+          percentOff: e.voucher?.percent_off != null ? Number(e.voucher.percent_off) : null,
+          branchId: e.voucher?.branch?.id || null, branchName: e.voucher?.branch?.name || '—',
+          performerId: e.performer?.id || null, performerName: e.performer?.full_name || '',
+        })),
+        // A manager only reads their own branches' audit rows; the feed still loads without the rest.
+        corrections: audits.filter((a) => liveIds.has(a.record_id)).map((a) => ({
+          id: a.id, voucherId: a.record_id, changedAt: a.changed_at, reason: a.reason,
+          oldTotal: Number(a.old_data?.total_amount_issued || 0), newTotal: Number(a.new_data?.total_amount_issued || 0),
+          guestName: a.new_data?.guest_name || '—', code: a.new_data?.voucher_code || '',
+          branchId: a.new_data?.branch_id || null, branchName: branchNames.get(a.new_data?.branch_id) || '—',
+          performerId: a.changer?.id || null, performerName: a.changer?.full_name || '',
+        })),
+      },
+      error: null,
+    };
   } catch (error) {
-    console.error('[API] fetchVoucherOverview error:', error.message);
+    console.error('[API] fetchVoucherActivity error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Admin edit of a voucher type (V23 Voucher types tab). Direct update: voucher_types RLS ("Admin can manage voucher types")
+// already limits writes to admins of the org. Changes only affect vouchers handed out from now on.
+export async function updateVoucherType({ id, name, codePrefix, standardPrice, category, percentOff = null, defaultIssueKind = 'sold', isActive }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!id) return { data: null, error: { code: 'INVALID_INPUT', message: 'id is required.' } };
+    const invalid = voucherTypeInputError({ name, codePrefix, standardPrice, category, percentOff, defaultIssueKind });
+    if (invalid) return { data: null, error: invalid };
+
+    const { data, error } = await supabase
+      .from('voucher_types')
+      .update({
+        name: name.trim(),
+        code_prefix: codePrefix.trim().toUpperCase(),
+        standard_price: percentOff ? 0 : Number(standardPrice),
+        category,
+        percent_off: percentOff ? Number(percentOff) : null,
+        default_issue_kind: defaultIssueKind,
+        ...(isActive != null ? { is_active: !!isActive } : {}),
+      })
+      .eq('id', id)
+      .select('id, name, code_prefix, standard_price, is_wallet, is_active, display_order, category, default_issue_kind, percent_off')
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] updateVoucherType error:', error.message);
+    if (error.code === '23505') return { data: null, error: { code: 'DUPLICATE_NAME', message: `A voucher type named "${name.trim()}" already exists.` } };
+    return { data: null, error };
+  }
+}
+
+export async function setVoucherTypeActive({ id, isActive }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.from('voucher_types').update({ is_active: !!isActive }).eq('id', id).select('id, is_active').single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setVoucherTypeActive error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// migration-344 RPCs. Each checks the role and org itself; these wrappers only map arguments.
+export async function extendVoucher({ voucherId, newExpiry, reason }) {
+  return voucherRpc('extend_voucher', { p_voucher_id: voucherId, p_new_expiry: newExpiry, p_reason: reason }, 'voucher_extended');
+}
+
+export async function updateVoucherContact({ voucherId, guestName, guestInfo = null, customerId = null, buyerName = null, buyerPhone = null, buyerCustomerId = null }) {
+  return voucherRpc('update_voucher_contact', {
+    p_voucher_id: voucherId, p_guest_name: toTitleCase(guestName), p_guest_info: guestInfo, p_customer_id: customerId,
+    p_buyer_name: buyerName ? toTitleCase(buyerName) : null, p_buyer_phone: buyerPhone, p_buyer_customer_id: buyerCustomerId,
+  }, 'voucher_contact_updated');
+}
+
+export async function logVoucherReminder({ voucherId, note = null }) {
+  return voucherRpc('log_voucher_reminder', { p_voucher_id: voucherId, p_note: note }, 'voucher_reminded');
+}
+
+export async function markCouponUsed({ voucherId, bookingId = null, note = null }) {
+  return voucherRpc('mark_coupon_used', { p_voucher_id: voucherId, p_booking_id: bookingId, p_note: note }, 'voucher_coupon_used');
+}
+
+export async function checkLegacyVoucher({ voucherId, used }) {
+  return voucherRpc('check_legacy_voucher', { p_voucher_id: voucherId, p_used: !!used }, 'voucher_legacy_checked');
+}
+
+export async function undoLegacyCheck({ voucherId }) {
+  return voucherRpc('undo_legacy_check', { p_voucher_id: voucherId }, 'voucher_legacy_check_undone');
+}
+
+// Unlinked vouchers whose phone equals exactly one customer's (migration-344): Map voucherId → { customerId, customerName }.
+export async function fetchVoucherCustomerMatches() {
+  try {
+    const { data, error } = await supabase.rpc('voucher_customer_matches');
+    if (error) throw error;
+    return { data: new Map((data || []).map((r) => [r.voucher_id, { customerId: r.customer_id, customerName: r.customer_name }])), error: null };
+  } catch (error) {
+    console.error('[API] fetchVoucherCustomerMatches error:', error.message);
+    return { data: new Map(), error };
+  }
+}
+
+// Booking id for a booking number (the coupon "Mark used" field), within what the caller can read.
+export async function findBookingIdByNumber(bookingNumber) {
+  try {
+    const n = String(bookingNumber || '').trim().toUpperCase();
+    if (!n) return { data: null, error: null };
+    const { data, error } = await supabase.from('bookings').select('id, booking_number').eq('booking_number', n).maybeSingle();
+    if (error) throw error;
+    return { data: data || null, error: null };
+  } catch (error) {
+    console.error('[API] findBookingIdByNumber error:', error.message);
     return { data: null, error };
   }
 }
@@ -12877,19 +17331,40 @@ export async function fetchVouchersForCustomer(customerId) {
 // exactly one service_id and tracks *sessions*, not a monetary balance.
 // ============================================================
 
-export async function fetchPackageTypes() {
+// Active types only by default (the Sell package dropdown); the Package types tab passes includeInactive to list hidden ones too.
+const PACKAGE_TYPE_SELECT = 'id, name, service_id, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes, price_npr )';
+
+export async function fetchPackageTypes({ includeInactive = false } = {}) {
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('package_types')
-      .select('id, name, service_id, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes )')
-      .eq('is_active', true)
-      .order('display_order', { ascending: true });
+      .select(PACKAGE_TYPE_SELECT)
+      .order('display_order', { ascending: true })
+      .order('name', { ascending: true });
+    if (!includeInactive) query = query.eq('is_active', true);
+    const { data, error } = await query;
     if (error) throw error;
     return { data: data || [], error: null };
   } catch (error) {
     console.error('[API] fetchPackageTypes error:', error.message);
     return { data: null, error };
   }
+}
+
+// Empty sessions = open (set when selling); empty price = set at sale. Validity defaults to a year.
+const blank = (v) => v == null || String(v).trim() === '';
+function checkPackageTypeNumbers({ defaultSessions, standardPrice, validityDays }) {
+  const sessions = blank(defaultSessions) ? null : Number(defaultSessions);
+  if (sessions != null && (!Number.isInteger(sessions) || sessions <= 0)) {
+    return { error: { code: 'INVALID_INPUT', message: 'Sessions must be a whole number greater than zero, or left empty.' } };
+  }
+  const price = blank(standardPrice) ? null : Number(standardPrice);
+  if (price != null && !(price >= 0)) return { error: { code: 'INVALID_INPUT', message: 'Price must be zero or greater, or left empty.' } };
+  const validity = blank(validityDays) ? 365 : Number(validityDays);
+  if (!Number.isInteger(validity) || validity <= 0) {
+    return { error: { code: 'INVALID_INPUT', message: 'Valid for must be a whole number of days greater than zero.' } };
+  }
+  return { sessions, price, validity };
 }
 
 // Admin-only quick-add for package types, used inline from the package
@@ -12904,16 +17379,9 @@ export async function createPackageType({ orgId, name, serviceId, defaultSession
     if (!orgId)      return { data: null, error: { code: 'INVALID_INPUT', message: 'orgId is required.' } };
     if (!name?.trim()) return { data: null, error: { code: 'INVALID_INPUT', message: 'Package type name is required.' } };
     if (!serviceId)  return { data: null, error: { code: 'INVALID_INPUT', message: 'A service is required.' } };
-    const sessions = Number(defaultSessions);
-    if (!Number.isFinite(sessions) || sessions <= 0) {
-      return { data: null, error: { code: 'INVALID_INPUT', message: 'Default sessions must be greater than zero.' } };
-    }
-    const price = Number(standardPrice);
-    if (!(price >= 0)) return { data: null, error: { code: 'INVALID_INPUT', message: 'Standard price must be zero or greater.' } };
-    const validity = validityDays != null && validityDays !== '' ? Number(validityDays) : 365;
-    if (!Number.isFinite(validity) || validity <= 0) {
-      return { data: null, error: { code: 'INVALID_INPUT', message: 'Validity days must be greater than zero.' } };
-    }
+    const checked = checkPackageTypeNumbers({ defaultSessions, standardPrice, validityDays });
+    if (checked.error) return { data: null, error: checked.error };
+    const { sessions, price, validity } = checked;
 
     const { data, error } = await supabase
       .from('package_types')
@@ -12926,7 +17394,7 @@ export async function createPackageType({ orgId, name, serviceId, defaultSession
         validity_days: validity,
         is_active: true,
       })
-      .select('id, name, service_id, default_sessions, standard_price, validity_days, is_active, display_order, service:services ( id, name, duration_minutes )')
+      .select(PACKAGE_TYPE_SELECT)
       .single();
     if (error) throw error;
     return { data, error: null };
@@ -12936,11 +17404,54 @@ export async function createPackageType({ orgId, name, serviceId, defaultSession
   }
 }
 
+// Admin-only edit of a package type (the Package types tab). Only the fields passed are changed, so the On sale switch can send
+// just { id, isActive }. Packages already sold keep their own sessions / price / expiry (they are copied at sale).
+export async function updatePackageType({ id, name, serviceId, defaultSessions, standardPrice, validityDays, isActive }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!id) return { data: null, error: { code: 'INVALID_INPUT', message: 'id is required.' } };
+
+    const patch = {};
+    if (name !== undefined) {
+      if (!name?.trim()) return { data: null, error: { code: 'INVALID_INPUT', message: 'Package type name is required.' } };
+      patch.name = name.trim();
+    }
+    if (serviceId !== undefined) {
+      if (!serviceId) return { data: null, error: { code: 'INVALID_INPUT', message: 'A service is required.' } };
+      patch.service_id = serviceId;
+    }
+    if (defaultSessions !== undefined || standardPrice !== undefined || validityDays !== undefined) {
+      const checked = checkPackageTypeNumbers({ defaultSessions, standardPrice, validityDays });
+      if (checked.error) return { data: null, error: checked.error };
+      if (defaultSessions !== undefined) patch.default_sessions = checked.sessions;
+      if (standardPrice !== undefined) patch.standard_price = checked.price;
+      if (validityDays !== undefined) patch.validity_days = checked.validity;
+    }
+    if (isActive !== undefined) patch.is_active = !!isActive;
+    if (!Object.keys(patch).length) return { data: null, error: { code: 'INVALID_INPUT', message: 'Nothing to update.' } };
+
+    const { data, error } = await supabase
+      .from('package_types')
+      .update(patch)
+      .eq('id', id)
+      .select(PACKAGE_TYPE_SELECT)
+      .maybeSingle();
+    if (error) throw error;
+    // RLS hides the row from non-admins, so an update that matched nothing comes back empty rather than as an error.
+    if (!data) return { data: null, error: { code: 'NOT_ALLOWED', message: 'Only an admin can change package types.' } };
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] updatePackageType error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function issuePackage({
   orgId, branchId, packageTypeId, customerId = null, guestName = null,
   guestInfo = null, issuedDate = null, expiryDate = null, paidAmount = null,
   sessionsTotal = null, remarks = null, discountType = null, discountValue = null,
-  dueHolderName = null, paymentMethod = null,
+  dueHolderName = null, paymentMethod = null, tenders = null,
 }) {
   try {
     guestName = toTitleCase(guestName);
@@ -13008,7 +17519,7 @@ export async function issuePackage({
       p_discount_type: discountType,
       p_discount_value: discountValue,
       p_due_holder_name: dueHolderName,
-      p_payment_method: paymentMethod,
+      ...splitPayParams('p_payment_method', tenders, paymentMethod, paidAmount),
     });
     if (error) throw error;
     capture('package_issued', { package_type_id: packageTypeId, branch_id: branchId, linked_to_customer: !!customerId });
@@ -13037,7 +17548,7 @@ export async function fetchPackages(customerId) {
         package_type:package_types ( id, name ),
         service:services ( id, name, duration_minutes ),
         issuer:users!issued_by ( id, full_name ),
-        customer:customers ( id, full_name, phone )
+        customer:customers ( id, full_name, phone, email, gender )
       `)
       .order('guest_name', { ascending: true });
     if (customerId) packagesQuery = packagesQuery.eq('customer_id', customerId);
@@ -13066,11 +17577,18 @@ export async function fetchPackages(customerId) {
         branchName: p.branch?.name || '—',
         packageTypeId: p.package_type?.id || null,
         packageTypeName: p.package_type?.name || '—',
+        customerId: p.customer?.id || null,
+        customerPhone: p.customer?.phone || null,
+        customerEmail: p.customer?.email || null,
+        customerGender: p.customer?.gender || null,
+        serviceId: p.service?.id || null,
         serviceName: p.service?.name || '—',
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
         sessionsTotal: p.sessions_total,
         remarks: p.remarks,
+        createdAt: p.created_at,
+        issuedById: p.issuer?.id || null,
         issuedByName: p.issuer?.full_name || '—',
         baseAmount: p.base_amount != null ? Number(p.base_amount) : null,
         discountType: p.discount_type,
@@ -13109,7 +17627,7 @@ export async function fetchPackage(packageId) {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const [packageRes, balanceRes] = await Promise.all([
+    const [packageRes, balanceRes, tendersRes] = await Promise.all([
       supabase
         .from('packages')
         .select(`
@@ -13120,7 +17638,7 @@ export async function fetchPackage(packageId) {
           package_type:package_types ( id, name ),
           service:services ( id, name, duration_minutes ),
           issuer:users!issued_by ( id, full_name ),
-          customer:customers ( id, full_name, phone, email )
+          customer:customers ( id, full_name, phone, email, gender )
         `)
         .eq('id', packageId)
         .single(),
@@ -13129,6 +17647,8 @@ export async function fetchPackage(packageId) {
         .select('sessions_used, sessions_remaining, status, last_redeemed_date')
         .eq('package_id', packageId)
         .maybeSingle(),
+      // One row per method (migration-444 package_tenders; a legacy package is one row). A failed read only hides the split line.
+      supabase.from('package_tenders').select('amount, payment_mode, created_at').eq('package_id', packageId).order('created_at', { ascending: true }),
     ]);
     if (packageRes.error) throw packageRes.error;
 
@@ -13149,6 +17669,8 @@ export async function fetchPackage(packageId) {
         customerId: p.customer?.id || null,
         customerPhone: p.customer?.phone || null,
         customerEmail: p.customer?.email || null,
+        customerGender: p.customer?.gender || null,
+        serviceId: p.service?.id || null,
         serviceName: p.service?.name || '—',
         serviceDurationMinutes: p.service?.duration_minutes || null,
         paidAmount: Number(p.paid_amount || 0),
@@ -13162,6 +17684,7 @@ export async function fetchPackage(packageId) {
         finalAmount: p.final_amount != null ? Number(p.final_amount) : null,
         dueHolderName: p.due_holder_name || null,
         paymentMethod: p.payment_method || null,
+        tenders: (tendersRes.data || []).map((t) => ({ paymentMode: t.payment_mode, amount: Number(t.amount) })),
         dueAmount: p.final_amount != null
           ? Math.max(0, Math.round((Number(p.final_amount) - Number(p.paid_amount || 0)) * 100) / 100)
           : 0,
@@ -13185,7 +17708,8 @@ export async function fetchPackageRedemptions(packageId) {
       .select(`
         id, redeemed_date, guest_name_used_by, notes, created_at, booking_id,
         branch:branches ( id, name ),
-        performer:users!performed_by ( id, full_name )
+        performer:users!performed_by ( id, full_name ),
+        booking:bookings ( id, booking_number, therapist:therapists ( id, name ) )
       `)
       .eq('package_id', packageId)
       .order('redeemed_date', { ascending: false });
@@ -13199,7 +17723,7 @@ export async function fetchPackageRedemptions(packageId) {
 
 // "All Packages" dashboard: org-wide totals (packages issued, sessions
 // issued/used/remaining, amount collected) and a per-branch breakdown —
-// same shape as fetchVoucherOverview but tracking sessions instead of a
+// the same idea as the old voucher overview (removed in V23), tracking sessions instead of a
 // monetary balance.
 export async function fetchPackageOverview() {
   try {
@@ -13532,6 +18056,54 @@ export async function upsertOutreachTemplate(payload) {
     console.error('[API] upsertOutreachTemplate error:', error.message);
     return { data: null, error };
   }
+}
+
+// ---- Bill message (ZNLY-410 step 2): wording for Send to ▾, set in Outreach → Rules ----
+
+// Both channels' wording, falling back to the default text when the org has no row (e.g. created after migration 437).
+export async function fetchBillMessages() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase
+      .from('outreach_templates')
+      .select('id, key, channel, subject, body, is_active')
+      .eq('org_id', profile.org_id)
+      .is('branch_id', null)
+      .in('key', Object.values(BILL_TEMPLATE_KEYS));
+    if (error) throw error;
+    const out = {};
+    for (const ch of ['email', 'whatsapp']) {
+      const row = (data || []).find((r) => r.key === BILL_TEMPLATE_KEYS[ch] && r.is_active);
+      out[ch] = row
+        ? { id: row.id, subject: ch === 'email' ? row.subject || DEFAULT_BILL_MESSAGE.email.subject : null, body: row.body }
+        : { id: null, ...DEFAULT_BILL_MESSAGE[ch] };
+    }
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchBillMessages error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// channel 'email' | 'whatsapp' → { data: { subject, body }, error }
+export async function fetchBillMessage(channel) {
+  if (!BILL_TEMPLATE_KEYS[channel]) return { data: null, error: { code: 'VALIDATION', message: 'Unknown channel.' } };
+  const { data, error } = await fetchBillMessages();
+  if (error) return { data: null, error };
+  return { data: { subject: data[channel].subject, body: data[channel].body }, error: null };
+}
+
+// Admin saves one channel's wording. Only {first_name}, {business}, {bill_number} are allowed.
+export async function saveBillMessage(channel, { subject, body }) {
+  if (!BILL_TEMPLATE_KEYS[channel]) return { data: null, error: { code: 'VALIDATION', message: 'Unknown channel.' } };
+  const bad = [...badBillPlaceholders(body), ...(channel === 'email' ? badBillPlaceholders(subject) : [])];
+  if (bad.length) {
+    return { data: null, error: { code: 'VALIDATION', message: `Only first name, business and bill number can be used in this message. Remove {${bad[0]}}.` } };
+  }
+  if (!String(body || '').trim()) return { data: null, error: { code: 'VALIDATION', message: 'Write the message first.' } };
+  if (channel === 'email' && !String(subject || '').trim()) return { data: null, error: { code: 'VALIDATION', message: 'Write the email subject first.' } };
+  return upsertOutreachTemplate({ key: BILL_TEMPLATE_KEYS[channel], channel, subject: channel === 'email' ? subject : null, body });
 }
 
 export async function deleteOutreachTemplate(id) {
@@ -13923,7 +18495,7 @@ export async function updateOutreachAiConfig(payload) {
 // Inserts one outreach_messages row via the outreach_send_manual SECURITY
 // DEFINER RPC (migration-110) — outreach_messages has no client INSERT
 // policy by design (migration-104), so this cannot be a raw .insert().
-export async function sendCustomerMessage({ customerId, bookingId = null, channel, toAddress, subject = null, body }) {
+export async function sendCustomerMessage({ customerId, bookingId = null, channel, toAddress, subject = null, body, dedupePrefix = 'manual' }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -13933,8 +18505,8 @@ export async function sendCustomerMessage({ customerId, bookingId = null, channe
     }
 
     const dedupeKey = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? `manual:${crypto.randomUUID()}`
-      : `manual:${customerId}:${Date.now()}`;
+      ? `${dedupePrefix}:${crypto.randomUUID()}`
+      : `${dedupePrefix}:${customerId}:${Date.now()}`;
 
     const { data: messageId, error } = await supabase.rpc('outreach_send_manual', {
       p_customer_id: customerId,
@@ -13955,63 +18527,35 @@ export async function sendCustomerMessage({ customerId, bookingId = null, channe
   }
 }
 
-// ============================================================
-// Products — sellable retail catalog (migrations 188-190)
-// ============================================================
+// ZNLY-445: send one just-queued bill email now (migration 440) instead of waiting for the cron drain. The outbox row stays the
+// record and the retry path: if this returns false or throws, the drain still sends it.
+export async function sendBillEmailNow(messageId) {
+  const { data, error } = await supabase.rpc('outreach_send_now', { p_message_id: messageId });
+  return { dispatched: !error && data === true, error };
+}
 
-/**
- * Fetch the org's product catalog. Stock is branch-relative: pass
- * branchId (the currently selected branch, or null/undefined for
- * "Overall") to control what stock_quantity means on each returned row —
- * that specific branch's count, or the all-branches total
- * (products_with_stock's total_stock, migration-217) when no branch is
- * selected. total_stock is always included too, so the UI can show both
- * when useful.
- */
-export async function fetchProductsForManagement(branchId) {
+// ---- ZNLY-410 Part B: sending a bill by email ---------------------------------
+// Who the bill goes to, whether email can go out, and what happened to the last send of this bill (migration 438, every role).
+export async function fetchBillSendInfo(bookingId, { multi = false, single = false, extraIds = [] } = {}) {
   try {
-    const { profile, error: authError } = await getAuthenticatedUser();
+    const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
-
-    if (!profile.org_id) {
-      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
-    }
-
-    const { data: products, error } = await supabase
-      .from('products_with_stock')
-      .select('id, name, description, category, price_npr, image_url, is_active, track_stock, total_stock, created_at')
-      .eq('org_id', profile.org_id)
-      .order('name');
-
+    const { data: b, error } = await supabase.from('bookings').select('customer_id, customers(full_name, email)').eq('id', bookingId).maybeSingle();
     if (error) throw error;
-
-    if (!branchId) {
-      return {
-        data: (products || []).map((p) => ({ ...p, stock_quantity: p.total_stock })),
-        error: null,
-      };
-    }
-
-    const { data: branchStock, error: branchStockError } = await supabase
-      .from('product_branch_stock')
-      .select('product_id, quantity')
-      .eq('branch_id', branchId);
-    if (branchStockError) throw branchStockError;
-
-    const stockByProduct = Object.fromEntries((branchStock || []).map((r) => [r.product_id, r.quantity]));
-
-    return {
-      data: (products || []).map((p) => ({
-        ...p,
-        stock_quantity: p.track_stock ? (stockByProduct[p.id] ?? 0) : null,
-      })),
-      error: null,
-    };
+    if (!b?.customer_id) return { data: null, error: { message: 'No customer on this booking.' } };
+    const { data: unit } = await fetchBillUnit({ bookingId, multi, single, extraIds });
+    const { data: st, error: stErr } = await supabase.rpc('bill_send_state', { p_bill_number: unit?.billNumber || null });
+    if (stErr) throw stErr;
+    return { data: { customerId: b.customer_id, name: b.customers?.full_name || '', email: b.customers?.email || '', emailReady: st?.email_ready === true, last: st?.last ? { status: st.last.status, at: st.last.created_at } : null, branch: unit?.branch || {} }, error: null };
   } catch (error) {
-    console.error('[API] fetchProductsForManagement error:', error.message);
+    console.error('[API] fetchBillSendInfo error:', error.message);
     return { data: null, error };
   }
 }
+
+// ============================================================
+// Products — sellable retail catalog (migrations 188-190)
+// ============================================================
 
 /**
  * Upload a product image to Supabase Storage.
@@ -14037,7 +18581,9 @@ export async function uploadProductImage(file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `products/${fileName}`;
+    // Org-prefixed so storage RLS (migration-338) only lets this org's admins/managers write it.
+    if (!profile.org_id) return { url: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = `${profile.org_id}/products/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -14059,91 +18605,497 @@ export async function uploadProductImage(file) {
   }
 }
 
-export async function createProduct({ name, description, category, priceNpr, imageUrl, trackStock }) {
+// ── Products + inventory (V25, migration-345) ───────────────────────────────────────────────────
+// Stock is per size (variant) per branch. Every stock change goes through an RPC that also writes one append-only
+// product_stock_movements row; nothing here writes quantities directly. Cost lives in product_variant_costs, which only
+// managers / admins / viewers can read, so `includeCosts` is only sent for them.
+
+// PostgREST caps a response (1000 rows by default): read big tables page by page.
+async function pagedSelect(build, pageSize = 1000) {
+  const out = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await build().range(from, from + pageSize - 1);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return out;
+}
+
+const rpcError = (code, message) => ({ data: null, error: { code, message } });
+const CAN_MANAGE = ['manager', 'admin'];
+const CAN_SEE_COST = ['manager', 'admin', 'admin_viewer'];
+
+/**
+ * Everything the Products page needs in one go: products, sizes, stock for every branch, suppliers and branches, plus the costs for
+ * the roles that may see them (`costs` is null otherwise). The page turns it into rows with productsView.buildRows().
+ */
+export async function fetchProductCatalog() {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
+    if (!profile.org_id) return rpcError('NO_ORG', 'User is not associated with an organization.');
+    const seesCost = CAN_SEE_COST.includes(profile.role);
 
-    if (!['manager', 'admin'].includes(profile.role)) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can create products.' } };
-    }
-
-    if (!name || !name.trim()) {
-      return { data: null, error: { code: 'VALIDATION', message: 'Product name is required.' } };
-    }
-    if (!priceNpr || priceNpr <= 0) {
-      return { data: null, error: { code: 'VALIDATION', message: 'Price must be a positive number.' } };
-    }
-
-    // Initial stock (if trackStock is on) is set per branch afterward via
-    // transferProductStock ("receive stock") — a new product has no
-    // meaningful org-wide starting quantity, only a per-branch one, and
-    // that needs a branch to exist as a target, which this create step
-    // doesn't ask for.
-    const { data, error } = await supabase
-      .from('products')
-      .insert({
-        name: name.trim(),
-        description: description || null,
-        category: category?.trim() || null,
-        price_npr: priceNpr,
-        image_url: imageUrl || null,
-        is_active: true,
-        org_id: profile.org_id,
-        track_stock: !!trackStock,
-      })
-      .select('id, name, description, category, price_npr, image_url, is_active, track_stock, created_at')
-      .single();
-
-    if (error) throw error;
-    return { data, error: null };
+    const [products, variants, stock, costs, suppliersRes, branchesRes] = await Promise.all([
+      pagedSelect(() => supabase.from('products')
+        .select('id, name, description, category, brand, supplier_id, image_url, option_label, pro_use, sell_at_checkout, notify_low, is_active, track_stock, earns_commission, created_at')
+        .eq('org_id', profile.org_id).order('name')),
+      pagedSelect(() => supabase.from('product_variants')
+        .select('id, product_id, name, sku, barcode, retail_price, low_stock_level, reorder_qty, sort_order, is_active, created_at')
+        .eq('org_id', profile.org_id).order('id')),
+      pagedSelect(() => supabase.from('product_branch_stock').select('variant_id, branch_id, quantity').order('variant_id').order('branch_id')),
+      seesCost
+        ? pagedSelect(() => supabase.from('product_variant_costs').select('variant_id, cost_price, avg_cost').eq('org_id', profile.org_id).order('variant_id'))
+        : Promise.resolve(null),
+      seesCost ? supabase.from('suppliers').select('id, name, contact_name, phone, email, notes, is_active, created_at').eq('org_id', profile.org_id).order('name') : Promise.resolve({ data: [], error: null }),
+      supabase.from('branches').select('id, name').eq('org_id', profile.org_id).order('name'),
+    ]);
+    if (suppliersRes.error) throw suppliersRes.error;
+    if (branchesRes.error) throw branchesRes.error;
+    return { data: { products, variants, stock, costs, suppliers: suppliersRes.data || [], branches: branchesRes.data || [] }, error: null };
   } catch (error) {
-    console.error('[API] createProduct error:', error.message);
+    console.error('[API] fetchProductCatalog error:', error.message);
     return { data: null, error };
   }
 }
 
-export async function updateProduct({ productId, name, description, category, priceNpr, imageUrl, trackStock }) {
+/** This Nepal month at a branch: units sold + amount (not refunded) and, for managers/admins, units used in sessions. */
+export async function fetchProductMonthSummary({ branchId, monthStart, nextMonthStart, includeUsed = false }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
-
-    if (!['manager', 'admin'].includes(profile.role)) {
-      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can update products.' } };
+    const from = `${monthStart}T00:00:00+05:45`;
+    const to = `${nextMonthStart}T00:00:00+05:45`;
+    const sales = await pagedSelect(() => {
+      let q = supabase.from('product_sales').select('quantity, total_amount').eq('org_id', profile.org_id).is('refunded_at', null)
+        .gte('created_at', from).lt('created_at', to).order('created_at');
+      if (branchId) q = q.eq('branch_id', branchId);
+      return q;
+    });
+    let used = 0;
+    if (includeUsed) {
+      const moves = await pagedSelect(() => {
+        let q = supabase.from('product_stock_movements').select('delta').eq('org_id', profile.org_id).eq('reason', 'used_in_session')
+          .gte('created_at', from).lt('created_at', to).order('created_at');
+        if (branchId) q = q.eq('branch_id', branchId);
+        return q;
+      });
+      used = moves.reduce((n, m) => n - m.delta, 0);
     }
-    if (!profile.org_id) {
-      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
-    }
+    return {
+      data: { sold: sales.reduce((n, r) => n + r.quantity, 0), soldAmount: sales.reduce((n, r) => n + Number(r.total_amount), 0), used },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchProductMonthSummary error:', error.message);
+    return { data: null, error };
+  }
+}
 
-    const updatePayload = {};
-    if (name !== undefined) updatePayload.name = name.trim();
-    if (description !== undefined) updatePayload.description = description || null;
-    if (category !== undefined) updatePayload.category = category?.trim() || null;
-    if (priceNpr !== undefined) updatePayload.price_npr = priceNpr;
-    if (imageUrl !== undefined) updatePayload.image_url = imageUrl;
-    if (trackStock !== undefined) updatePayload.track_stock = !!trackStock;
+const transformMovement = (m) => ({
+  id: m.id, branchId: m.branch_id, branchName: m.branches?.name || '', productId: m.product_id, productName: m.products?.name || '',
+  variantId: m.variant_id, variantName: m.product_variants?.name || '', sku: m.product_variants?.sku || '', delta: m.delta, qtyAfter: m.qty_after,
+  reason: m.reason, unitCost: m.unit_cost != null ? Number(m.unit_cost) : null, supplierId: m.supplier_id, supplierName: m.suppliers?.name || '',
+  saleId: m.sale_id, transferId: m.transfer_id, bookingId: m.booking_id, note: m.note || '', performedBy: m.performed_by,
+  byName: m.users?.full_name || '', createdAt: m.created_at,
+  customerName: m.product_sales?.customers?.full_name || '', paymentMode: m.product_sales?.payment_mode || '',
+  fromBranchId: m.product_stock_transfers?.from_branch_id || null, toBranchId: m.product_stock_transfers?.to_branch_id || null,
+});
 
-    if (Object.keys(updatePayload).length === 0) {
-      return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
-    }
-
-    const { data, error } = await supabase
-      .from('products')
-      .update(updatePayload)
-      .eq('id', productId)
+/**
+ * The stock ledger, newest first. `from` / `to` are Nepal dates (inclusive); `branchId` null = every branch. Managers / admins /
+ * viewers only (RLS returns nothing for staff).
+ */
+export async function fetchStockMovements({ branchId, from, to, productId, variantId, reason, limit = 1000 } = {}) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) return rpcError('NO_ORG', 'User is not associated with an organization.');
+    let q = supabase
+      .from('product_stock_movements')
+      .select(`id, branch_id, product_id, variant_id, delta, qty_after, reason, unit_cost, supplier_id, sale_id, transfer_id, booking_id, note, performed_by, created_at,
+        products(name), product_variants(name, sku), branches(name), suppliers(name),
+        users!product_stock_movements_performed_by_fkey(full_name),
+        product_sales(payment_mode, customers(full_name)),
+        product_stock_transfers(from_branch_id, to_branch_id)`)
       .eq('org_id', profile.org_id)
-      .select('id, name, description, category, price_npr, image_url, is_active, track_stock')
-      .single();
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limit);
+    if (branchId) q = q.eq('branch_id', branchId);
+    if (productId) q = q.eq('product_id', productId);
+    if (variantId) q = q.eq('variant_id', variantId);
+    if (reason) q = q.eq('reason', reason);
+    if (from) q = q.gte('created_at', `${from}T00:00:00+05:45`);
+    if (to) q = q.lte('created_at', `${to}T23:59:59.999+05:45`);
+    const { data, error } = await q;
+    if (error) throw error;
+    return { data: (data || []).map(transformMovement), error: null };
+  } catch (error) {
+    console.error('[API] fetchStockMovements error:', error.message);
+    return { data: null, error };
+  }
+}
 
-    if (error) {
-      if (error.code === 'PGRST116') {
-        return { data: null, error: { code: 'NOT_FOUND', message: 'Product not found.' } };
-      }
-      throw error;
-    }
+/** Create (no productId) or edit a product with its sizes in one transaction; `opening` = [{ idx, branchId, qty }] (create only). */
+export async function saveProduct({ productId = null, product, variants, opening = [] }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!CAN_MANAGE.includes(profile.role)) return rpcError('UNAUTHORIZED', 'Only managers and admins can save products.');
+    const { data, error } = await supabase.rpc('save_product', {
+      p_product_id: productId,
+      p_product: {
+        name: product.name, description: product.description ?? null, brand: product.brand ?? null, category: product.category ?? null,
+        supplier_id: product.supplierId || null, image_url: product.imageUrl ?? null, option_label: product.optionLabel || null,
+        pro_use: !!product.proUse, sell_at_checkout: !!product.sellAtCheckout, track_stock: !!product.trackStock, notify_low: !!product.notifyLow,
+        ...(product.earnsCommission === undefined ? {} : { earns_commission: !!product.earnsCommission }),
+        ...(product.isActive === undefined ? {} : { is_active: !!product.isActive }),
+      },
+      p_variants: variants.map((v) => ({
+        id: v.id || null, name: v.name || null, sku: v.sku || null, barcode: v.barcode || null, retail_price: v.price === '' ? 0 : Number(v.price),
+        ...(v.cost === undefined ? {} : { cost_price: v.cost === '' || v.cost == null ? null : Number(v.cost) }), low_stock_level: v.low === '' || v.low == null ? null : Number(v.low),
+        reorder_qty: v.reorder === '' || v.reorder == null ? null : Number(v.reorder), is_active: v.active !== false,
+      })),
+      p_opening: opening.map((o) => ({ idx: o.idx, branch_id: o.branchId, qty: Number(o.qty) })),
+    });
+    if (error) throw error;
     return { data, error: null };
   } catch (error) {
-    console.error('[API] updateProduct error:', error.message);
+    console.error('[API] saveProduct error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Receive, remove or set the real count of one size at one branch (mode: 'receive' | 'remove' | 'set_count'). Returns the movement, or null when a count was already right. */
+export async function adjustProductStock({ variantId, branchId, mode, qty, reason, unitCost, supplierId, note }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!variantId || !branchId) return rpcError('VALIDATION', 'A size and a branch are required.');
+    const { data, error } = await supabase.rpc('adjust_product_stock', {
+      p_variant_id: variantId, p_branch_id: branchId, p_mode: mode, p_qty: Number(qty), p_reason: reason || null,
+      p_unit_cost: unitCost === '' || unitCost == null ? null : Number(unitCost), p_supplier_id: supplierId || null, p_note: note || null,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] adjustProductStock error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Move stock of one size between two branches (immediate, recorded on both sides). For stock from outside use adjustProductStock('receive'). */
+export async function transferProductStock({ variantId, toBranchId, fromBranchId, quantity, note }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!variantId || !toBranchId || !fromBranchId) return rpcError('VALIDATION', 'A size, a source and a destination branch are required.');
+    if (!quantity || quantity <= 0) return rpcError('VALIDATION', 'Quantity must be a positive number.');
+    const { data, error } = await supabase.rpc('transfer_product_stock', {
+      p_variant_id: variantId, p_to_branch_id: toBranchId, p_quantity: Number(quantity), p_from_branch_id: fromBranchId, p_note: note || null,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] transferProductStock error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * Sell one size (staff, manager, admin). The stock check is server-side. `soldByTherapistId` (null = no one, no commission) and
+ * `bookingId` (attach the sale to that visit) are optional; `payments` = [{ paymentMode, amount }] splits the sale across methods.
+ */
+export async function sellProduct({ variantId, quantity, paymentMode, branchId, customerId, notes, soldByTherapistId = null, bookingId = null, payments = null }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!variantId || !quantity || quantity <= 0) return rpcError('VALIDATION', 'A product and a positive quantity are required.');
+    if (!paymentMode && !payments) return rpcError('VALIDATION', 'Payment method is required.');
+    if (!branchId) return rpcError('VALIDATION', 'Branch is required.');
+    const { data, error } = await supabase.rpc('sell_product', {
+      p_variant_id: variantId, p_quantity: quantity, p_payment_mode: paymentMode || (payments?.[0]?.paymentMode ?? null), p_branch_id: branchId,
+      p_customer_id: customerId || null, p_notes: notes || null, p_sold_by_therapist_id: soldByTherapistId || null, p_booking_id: bookingId || null,
+      p_payments: payments ? payments.map((p) => ({ payment_mode: p.paymentMode, amount: Number(p.amount) })) : null,
+    });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] sellProduct error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ── Products at checkout (V26, migration-346) ───────────────────────────────────────────────────
+
+/**
+ * What the checkout product picker needs for one branch: items that are for sale (active, sell_at_checkout) with their sizes, price and
+ * stock here, and the stock at other branches (for the "3 at Sanepa" hint). Never cost. Rows come from productsView.buildRows.
+ */
+export async function fetchCheckoutProducts({ branchId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) return rpcError('NO_ORG', 'User is not associated with an organization.');
+    const [products, variants, stock, branchesRes] = await Promise.all([
+      pagedSelect(() => supabase.from('products')
+        .select('id, name, description, category, brand, supplier_id, image_url, option_label, pro_use, sell_at_checkout, notify_low, is_active, track_stock, created_at')
+        .eq('org_id', profile.org_id).eq('is_active', true).eq('sell_at_checkout', true).order('name')),
+      pagedSelect(() => supabase.from('product_variants')
+        .select('id, product_id, name, sku, barcode, retail_price, low_stock_level, reorder_qty, sort_order, is_active, created_at')
+        .eq('org_id', profile.org_id).eq('is_active', true).gt('retail_price', 0).order('id')),
+      pagedSelect(() => supabase.from('product_branch_stock').select('variant_id, branch_id, quantity').order('variant_id').order('branch_id')),
+      supabase.from('branches').select('id, name').eq('org_id', profile.org_id).order('name'),
+    ]);
+    if (branchesRes.error) throw branchesRes.error;
+    return { data: { products, variants, stock, costs: null, suppliers: [], branches: branchesRes.data || [] }, error: null };
+  } catch (error) {
+    console.error('[API] fetchCheckoutProducts error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** The products this guest bought before (latest first, distinct sizes): [{ variantId, lastBoughtAt }]. */
+export async function fetchGuestProductHistory({ customerId, limit = 5 }) {
+  try {
+    if (!customerId) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('product_sales').select('variant_id, created_at').eq('customer_id', customerId).is('refunded_at', null).not('variant_id', 'is', null)
+      .order('created_at', { ascending: false }).limit(40);
+    if (error) throw error;
+    const seen = new Set();
+    const out = [];
+    for (const r of (data || [])) {
+      if (seen.has(r.variant_id)) continue;
+      seen.add(r.variant_id);
+      out.push({ variantId: r.variant_id, lastBoughtAt: r.created_at });
+      if (out.length >= limit) break;
+    }
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchGuestProductHistory error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Team members who can be credited for a product sale at a branch (active therapists / service staff): [{ id, name }]. */
+export async function fetchProductSellers({ branchId }) {
+  try {
+    let q = supabase.from('therapists').select('id, name').eq('is_active', true).order('display_order').order('name');
+    q = withBranch(q, branchId);
+    const { data, error } = await q;
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchProductSellers error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** The product sales added to one booking (the visit), with who sold them and how they were paid: for the booking panel. */
+export async function fetchBookingProductSales({ bookingId }) {
+  try {
+    const { data, error } = await supabase
+      .from('product_sales')
+      .select('id, product_name, variant_name, quantity, unit_price_npr, total_amount, payment_mode, created_at, refunded_at, sold_by_therapist_id, therapists:sold_by_therapist_id(name), product_sale_payments(payment_mode, amount)')
+      .eq('booking_id', bookingId)
+      .order('created_at');
+    if (error) throw error;
+    return {
+      data: (data || []).map((r) => ({
+        id: r.id, name: [r.product_name, r.variant_name].filter(Boolean).join(' · '), quantity: r.quantity, unitPrice: Number(r.unit_price_npr), total: Number(r.total_amount),
+        paymentMode: r.payment_mode, createdAt: r.created_at, refundedAt: r.refunded_at, soldBy: r.therapists?.name || null,
+        payments: (r.product_sale_payments || []).map((p) => ({ paymentMode: p.payment_mode, amount: Number(p.amount) })),
+      })),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchBookingProductSales error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Visits this guest has today at this branch (not cancelled / no-show), for "Add this sale to that visit": [{ id, serviceName, startTime, paid }]. */
+export async function fetchGuestVisitsToday({ customerId, branchId, date }) {
+  try {
+    if (!customerId || !branchId) return { data: [], error: null };
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('id, booking_number, start_time, payment_status, status, service_name_snapshot, therapist_id')
+      .eq('customer_id', customerId).eq('branch_id', branchId).eq('date', date)
+      .not('status', 'in', '("Cancelled","No Show")')
+      .order('start_time');
+    if (error) throw error;
+    return { data: (data || []).map((b) => ({ id: b.id, number: b.booking_number, serviceName: b.service_name_snapshot || 'Visit', startTime: b.start_time, paid: b.payment_status === 'paid', status: b.status, therapistId: b.therapist_id || null })), error: null };
+  } catch (error) {
+    console.error('[API] fetchGuestVisitsToday error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
+ * The atomic checkout: product sales + the treatment payment in ONE transaction (checkout_booking_with_products). `tenders` are what
+ * the guest pays with, in order, for the main booking (money for the products first); `products` = [{ variantId, qty, soldByTherapistId }].
+ * Prices and stock are checked by the server. On a stock problem the error has `hint` "STOCK:<variantId>:<left>" (see checkoutAllocation.parseStockError).
+ */
+export async function checkoutWithProducts({ bookingId, tenders, products, dueHolderName, notes, additional = [] }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const mapTender = (t) => ({
+      amount: Number(t.amount),
+      payment_mode: t.paymentMode,
+      ...(t.paymentMode === 'ReferralVoucher' ? { referral_id: t.referralId } : {}),
+      ...(t.paymentMode === 'VoucherWallet' ? { voucher_id: t.voucherId || null } : {}),
+      ...(t.paymentMode === 'SessionPackage' ? { package_id: t.packageId } : {}),
+    });
+    const { data, error } = await supabase.rpc('checkout_booking_with_products', {
+      p_booking_id: bookingId,
+      p_tenders: (tenders || []).map(mapTender),
+      p_products: (products || []).map((l) => ({ variant_id: l.variantId, qty: l.qty, sold_by_therapist_id: l.soldByTherapistId || null })),
+      p_notes: notes || null,
+      p_due_holder_name: dueHolderName || null,
+      p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null })),
+    });
+    if (error) throw error;
+    capture('staff_checkout_with_products', { products: (products || []).length, total: Number(data?.products_total || 0) });
+    return {
+      data: {
+        payments: (data?.payments || []).map((r) => ({ bookingId: r.booking_id, amountPaid: Number(r.amount_paid || 0), amountDue: Number(r.amount_due || 0), fullyPaid: !!r.fully_paid })),
+        sales: (data?.sales || []).map((x) => ({
+          id: x.id, variantId: x.variant_id, productName: x.product_name, variantName: x.variant_name, quantity: x.quantity, unitPrice: Number(x.unit_price),
+          total: Number(x.total_amount), stockBefore: x.stock_before, stockAfter: x.stock_after, soldByTherapistId: x.sold_by_therapist_id,
+        })),
+        productsTotal: Number(data?.products_total || 0),
+        productPayments: (data?.product_payments || []).map((p) => ({ paymentMode: p.payment_mode, amount: Number(p.amount) })),
+      },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] checkoutWithProducts error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+/** Cost-aware numbers per size at a branch (manager / admin): average cost, stock value, margin. */
+export async function fetchProductMoney({ productId, branchId }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('product_money', { p_product_id: productId, p_branch_id: branchId });
+    if (error) throw error;
+    return {
+      data: (data || []).map((r) => ({
+        variantId: r.variant_id, retailPrice: Number(r.retail_price), costPrice: r.cost_price != null ? Number(r.cost_price) : null,
+        avgCost: Number(r.avg_cost), stockHere: r.stock_here, stockValue: r.stock_value != null ? Number(r.stock_value) : null, marginPct: r.margin_pct != null ? Number(r.margin_pct) : null,
+      })),
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchProductMoney error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Last 30 Nepal days for one product: { qty, amount, topSeller: { name, qty } | null, repeatBuyers, buyers }. branchId null = every branch. */
+export async function fetchProductSalesSummary({ productId, branchId = null }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('product_sales_summary', { p_product_id: productId, p_branch_id: branchId });
+    if (error) throw error;
+    return {
+      data: { qty: data.qty_30d, amount: Number(data.amount_30d), topSeller: data.top_seller ? { name: data.top_seller.name, qty: data.top_seller.qty } : null, repeatBuyers: data.repeat_buyers, buyers: data.buyers },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchProductSalesSummary error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Dry-run (default) or run a product import. rows = productsView.parseImportSheet().rows. Returns { dry_run, imported, new, updated, errors: [{ row, message, create? }], … }. */
+export async function importProducts({ rows, branchId = null, dryRun = true }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!CAN_MANAGE.includes(profile.role)) return rpcError('UNAUTHORIZED', 'Only managers and admins can import products.');
+    const { data, error } = await supabase.rpc('import_products', { p_rows: rows, p_branch_id: branchId, p_dry_run: dryRun });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] importProducts error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ── Suppliers ──
+const transformSupplier = (s) => ({ id: s.id, name: s.name, contactName: s.contact_name || '', phone: s.phone || '', email: s.email || '', notes: s.notes || '', isActive: s.is_active !== false, createdAt: s.created_at });
+const supplierPayload = ({ name, contactName, phone, email, notes, isActive }) => ({
+  name: (name || '').trim(), contact_name: (contactName || '').trim() || null, phone: (phone || '').trim() || null, email: (email || '').trim() || null,
+  notes: (notes || '').trim() || null, ...(isActive === undefined ? {} : { is_active: !!isActive }),
+});
+
+/** Latest receive per supplier: { [supplierId]: ISO timestamp }. */
+export async function fetchSupplierLastReceived() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const rows = await pagedSelect(() => supabase.from('product_stock_movements').select('supplier_id, created_at').eq('org_id', profile.org_id)
+      .not('supplier_id', 'is', null).in('reason', ['received', 'import_opening']).order('created_at', { ascending: false }).order('id'));
+    const out = {};
+    rows.forEach((r) => { if (!out[r.supplier_id]) out[r.supplier_id] = r.created_at; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.error('[API] fetchSupplierLastReceived error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function createSupplier(fields) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!CAN_MANAGE.includes(profile.role)) return rpcError('UNAUTHORIZED', 'Only managers and admins can add suppliers.');
+    const payload = supplierPayload(fields);
+    if (!payload.name) return rpcError('VALIDATION', 'Supplier name is required.');
+    const { data, error } = await supabase.from('suppliers').insert({ ...payload, org_id: profile.org_id }).select('*').single();
+    if (error) throw error;
+    return { data: transformSupplier(data), error: null };
+  } catch (error) {
+    console.error('[API] createSupplier error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function updateSupplier({ id, ...fields }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!CAN_MANAGE.includes(profile.role)) return rpcError('UNAUTHORIZED', 'Only managers and admins can edit suppliers.');
+    const payload = supplierPayload(fields);
+    if (!payload.name) return rpcError('VALIDATION', 'Supplier name is required.');
+    const { data, error } = await supabase.from('suppliers').update(payload).eq('id', id).eq('org_id', profile.org_id).select('*').single();
+    if (error) throw error;
+    return { data: transformSupplier(data), error: null };
+  } catch (error) {
+    console.error('[API] updateSupplier error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function deleteSupplier({ id }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!CAN_MANAGE.includes(profile.role)) return rpcError('UNAUTHORIZED', 'Only managers and admins can delete suppliers.');
+    const { error } = await supabase.from('suppliers').delete().eq('id', id).eq('org_id', profile.org_id);
+    if (error) throw error;
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] deleteSupplier error:', error.message);
     return { data: null, error };
   }
 }
@@ -14207,147 +19159,7 @@ export async function deleteProduct({ productId }) {
   }
 }
 
-export async function sellProduct({ productId, quantity, paymentMode, branchId, customerId, notes }) {
-  try {
-    const { error: authError } = await getAuthenticatedUser();
-    if (authError) return { data: null, error: authError };
-
-    if (!productId || !quantity || quantity <= 0) {
-      return { data: null, error: { code: 'VALIDATION', message: 'A product and a positive quantity are required.' } };
-    }
-    if (!paymentMode) {
-      return { data: null, error: { code: 'VALIDATION', message: 'Payment method is required.' } };
-    }
-    if (!branchId) {
-      return { data: null, error: { code: 'VALIDATION', message: 'Branch is required.' } };
-    }
-
-    const { data, error } = await supabase.rpc('sell_product', {
-      p_product_id: productId,
-      p_quantity: quantity,
-      p_payment_mode: paymentMode,
-      p_branch_id: branchId,
-      p_customer_id: customerId || null,
-      p_notes: notes || null,
-    });
-
-    if (error) throw error;
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] sellProduct error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
- * Per-branch stock breakdown for one product — every branch the org has,
- * each with its own quantity (0 for a branch that's never received it).
- */
-export async function fetchProductBranchStock(productId) {
-  try {
-    const { profile, error: authError } = await getAuthenticatedUser();
-    if (authError) return { data: null, error: authError };
-    if (!profile.org_id) {
-      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
-    }
-
-    const [{ data: branches, error: branchesError }, { data: stockRows, error: stockError }] = await Promise.all([
-      supabase.from('branches').select('id, name').eq('org_id', profile.org_id).order('name'),
-      supabase.from('product_branch_stock').select('branch_id, quantity, updated_at').eq('product_id', productId),
-    ]);
-    if (branchesError) throw branchesError;
-    if (stockError) throw stockError;
-
-    const stockByBranch = Object.fromEntries((stockRows || []).map((r) => [r.branch_id, r]));
-    const data = (branches || []).map((b) => ({
-      branchId: b.id,
-      branchName: b.name,
-      quantity: stockByBranch[b.id]?.quantity ?? 0,
-      updatedAt: stockByBranch[b.id]?.updated_at ?? null,
-    }));
-
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] fetchProductBranchStock error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
- * Transfer/receive history for a product's stock (product_stock_transfers,
- * migration-213). branchId narrows to transfers where that branch was
- * either side (source or destination); omit for the full org history.
- */
-export async function fetchProductStockTransfers({ productId, branchId, from, to, limit = 50 } = {}) {
-  try {
-    const { profile, error: authError } = await getAuthenticatedUser();
-    if (authError) return { data: null, error: authError };
-    if (!profile.org_id) {
-      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
-    }
-
-    let query = supabase
-      .from('product_stock_transfers')
-      .select(`
-        id, product_id, from_branch_id, to_branch_id, quantity, note, transferred_by, created_at,
-        products(name),
-        from_branch:branches!product_stock_transfers_from_branch_id_fkey(name),
-        to_branch:branches!product_stock_transfers_to_branch_id_fkey(name),
-        users!product_stock_transfers_transferred_by_fkey(full_name)
-      `)
-      .eq('org_id', profile.org_id)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (productId) query = query.eq('product_id', productId);
-    if (branchId) query = query.or(`from_branch_id.eq.${branchId},to_branch_id.eq.${branchId}`);
-    if (from) query = query.gte('created_at', `${from}T00:00:00`);
-    if (to) query = query.lte('created_at', `${to}T23:59:59`);
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] fetchProductStockTransfers error:', error.message);
-    return { data: null, error };
-  }
-}
-
-/**
- * Move stock between two branches, or receive new stock into one branch
- * (omit fromBranchId — e.g. a supplier delivery). Always fully recorded
- * on both sides via transfer_product_stock (migration-214); no approval
- * step, the move is immediate.
- */
-export async function transferProductStock({ productId, toBranchId, quantity, fromBranchId, note }) {
-  try {
-    const { error: authError } = await getAuthenticatedUser();
-    if (authError) return { data: null, error: authError };
-
-    if (!productId || !toBranchId) {
-      return { data: null, error: { code: 'VALIDATION', message: 'A product and destination branch are required.' } };
-    }
-    if (!quantity || quantity <= 0) {
-      return { data: null, error: { code: 'VALIDATION', message: 'Quantity must be a positive number.' } };
-    }
-
-    const { data, error } = await supabase.rpc('transfer_product_stock', {
-      p_product_id: productId,
-      p_to_branch_id: toBranchId,
-      p_quantity: quantity,
-      p_from_branch_id: fromBranchId || null,
-      p_note: note || null,
-    });
-
-    if (error) throw error;
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] transferProductStock error:', error.message);
-    return { data: null, error };
-  }
-}
-
-export async function fetchProductSales({ limit = 50, productId, from, to } = {}) {
+export async function fetchProductSales({ limit = 50, productId, branchId, from, to } = {}) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -14358,12 +19170,13 @@ export async function fetchProductSales({ limit = 50, productId, from, to } = {}
 
     let query = supabase
       .from('product_sales')
-      .select('id, product_id, product_name, quantity, unit_price_npr, total_amount, payment_mode, customer_id, sold_by, created_at, refunded_at, refunded_by, refund_reason, customers(full_name), users!product_sales_sold_by_fkey(full_name)')
+      .select('id, product_id, variant_id, variant_name, branch_id, product_name, quantity, unit_price_npr, total_amount, payment_mode, customer_id, sold_by, created_at, refunded_at, refunded_by, refund_reason, customers(full_name), users!product_sales_sold_by_fkey(full_name)')
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
       .limit(limit);
 
     if (productId) query = query.eq('product_id', productId);
+    if (branchId) query = query.eq('branch_id', branchId);
     if (from) query = query.gte('created_at', `${from}T00:00:00`);
     if (to) query = query.lte('created_at', `${to}T23:59:59`);
 
@@ -14649,7 +19462,7 @@ export async function refundProductSale({ saleId, reason }) {
     return { data, error: null };
   } catch (error) {
     console.error('[API] refundProductSale error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -14735,7 +19548,9 @@ export async function uploadCampaignBanner(file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `campaigns/${fileName}`;
+    // Org-prefixed so storage RLS (migration-338) only lets this org's admins/managers write it.
+    if (!profile.org_id) return { url: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
+    const filePath = `${profile.org_id}/campaigns/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -14990,7 +19805,7 @@ export async function adminCorrectBooking({ bookingId, changes, reason }) {
     return { data: { bookingId: data }, error: null };
   } catch (error) {
     console.error('[API] adminCorrectBooking error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -15024,8 +19839,48 @@ export async function correctPaymentMode({ paymentId, newMode, reason }) {
     return { data: { auditLogId: data }, error: null };
   } catch (error) {
     console.error('[API] correctPaymentMode error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
+}
+
+// Admin-only correction of a recorded payment's amount (migration-283). Same
+// shape/guards as correctPaymentMode above — payments has no UPDATE RLS
+// policy at all, so this is the only path past that immutability.
+export async function correctPaymentAmount({ paymentId, newAmount, reason }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    if (profile?.role !== 'admin') {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only an admin can correct a payment amount.' } };
+    }
+    if (!reason || reason.trim().length < CORRECTION_REASON_MIN) {
+      return { data: null, error: { code: 'REASON_REQUIRED', message: `A reason of at least ${CORRECTION_REASON_MIN} characters is required.` } };
+    }
+    const parsed = Number(newAmount);
+    if (newAmount === '' || newAmount === null || Number.isNaN(parsed) || parsed < 0) {
+      return { data: null, error: { code: 'AMOUNT_REQUIRED', message: 'A valid new amount is required.' } };
+    }
+
+    const { data, error } = await supabase.rpc('admin_correct_payment_amount', {
+      p_payment_id: paymentId,
+      p_new_amount: parsed,
+      p_reason: reason.trim(),
+    });
+    if (error) throw error;
+
+    capture('admin_payment_amount_corrected', { payment_id: paymentId, new_amount: parsed });
+    return { data: { auditLogId: data }, error: null };
+  } catch (error) {
+    console.error('[API] correctPaymentAmount error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// How many package sessions were redeemed on this booking (one of the things that stops it being deleted). 0 on any read error: the server still refuses.
+export async function fetchBookingPackageUseCount(bookingId) {
+  const { count } = await supabase.from('package_redemptions').select('id', { count: 'exact', head: true }).eq('booking_id', bookingId);
+  return count || 0;
 }
 
 /**
@@ -15033,9 +19888,8 @@ export async function correctPaymentMode({ paymentId, newMode, reason }) {
  *
  * Refuses when payments, refunds, referrals or package redemptions reference
  * the booking — those FKs are RESTRICT/NO ACTION so the database would refuse
- * regardless. The RPC raises BOOKING_HAS_FINANCIAL_RECORDS naming what blocked
- * it; surface that message rather than a generic failure, because the caller's
- * next step (cancel with a reason instead) depends on knowing why.
+ * regardless. The panel builds the same list up front (utils/deleteBlockers.js); if the RPC still
+ * raises BOOKING_HAS_FINANCIAL_RECORDS, friendlyError words it.
  */
 export async function adminDeleteBooking({ bookingId, reason }) {
   try {
@@ -15054,15 +19908,6 @@ export async function adminDeleteBooking({ bookingId, reason }) {
       p_reason: reason.trim(),
     });
     if (error) {
-      if (typeof error.message === 'string' && error.message.includes('BOOKING_HAS_FINANCIAL_RECORDS')) {
-        return {
-          data: null,
-          error: {
-            code: 'BOOKING_HAS_FINANCIAL_RECORDS',
-            message: error.message.replace(/^.*BOOKING_HAS_FINANCIAL_RECORDS:\s*/, ''),
-          },
-        };
-      }
       throw error;
     }
 
@@ -15070,7 +19915,7 @@ export async function adminDeleteBooking({ bookingId, reason }) {
     return { data: { bookingId: data }, error: null };
   } catch (error) {
     console.error('[API] adminDeleteBooking error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -15162,4 +20007,1582 @@ export async function adminVoidPackageRedemption({ redemptionId, reason }) {
   return callAdminCorrection('admin_void_package_redemption',
     { p_redemption_id: redemptionId },
     { reason, event: 'admin_package_redemption_voided', meta: { redemption_id: redemptionId } });
+}
+
+// ============================================================
+// Staff access (migration-318): link a therapist to a login account.
+// therapists.user_id <-> users.id, both nullable, partial-unique on the
+// therapist side. See migration-318-staff-access.sql for the full rationale.
+// ============================================================
+
+// Who may grant which role. A manager can hand out staff/manager; only an
+// admin can hand out admin or admin_viewer — same ceiling as every other
+// privilege-escalation check in this file (DISCOUNT_LIMITS, setStaffCompensation).
+// ── Staff data visibility (migration-320) ───────────────────────────────────
+// Three admin-set restrictions, resolved once per request and applied by the
+// read functions below:
+//   calendar_visibility 'own'   — only this person's own bookings
+//   can_view_customer_details   — customer phone/email/notes withheld
+//   can_view_prices             — every money field withheld
+//
+// Deliberately NOT applied to manager/admin. A manager who cannot see prices
+// cannot do their job, and the Staff access UI only offers these restrictions
+// for staff. Checking role here as well means a mis-set flag on a manager
+// account degrades to "no restriction" rather than locking them out of the
+// product.
+const MONEY_FIELDS = [
+  'base_amount', 'discount_amount', 'final_amount', 'amount',
+  'tip_amount', 'paid_amount', 'due_amount', 'price_npr',
+];
+const CUSTOMER_DETAIL_FIELDS = ['customer_email', 'notes', 'customer_notes'];
+
+// What this caller may see. Returns the linked therapist id too, since
+// "own bookings only" is meaningless without knowing which therapist the
+// account belongs to — that link is therapists.user_id from migration-318.
+async function resolveVisibility(profile) {
+  const privileged = profile.role === 'manager' || profile.role === 'admin';
+  const vis = {
+    ownBookingsOnly: !privileged && isOwnCalendar(profile.calendar_visibility),
+    canViewCustomerDetails: privileged || profile.can_view_customer_details !== false,
+    canViewPrices: privileged || profile.can_view_prices !== false,
+    therapistId: null,
+  };
+  if (vis.ownBookingsOnly) {
+    const { data: linked } = await supabase
+      .from('therapists')
+      .select('id')
+      .eq('user_id', profile.id)
+      .maybeSingle();
+    // No linked therapist row means we cannot tell which bookings are
+    // "theirs". Fail closed: show nothing rather than everything.
+    vis.therapistId = linked?.id ?? null;
+  }
+  return vis;
+}
+
+// Strip withheld fields from rows already fetched. Used where a query's
+// column list is shared with callers who ARE allowed the data; where the
+// select is ours alone, prefer omitting the columns so they never leave the
+// database (see getCalendarBookings).
+// "Anisha Thakuri" → "A***** T*******". Keeps the initials and the shape of
+// the name so staff can still tell two bookings apart, match a customer to the
+// person in front of them, and read a list — without learning who anyone is.
+//
+// Masked server-side rather than in the component: a restricted account never
+// receives the real name, so devtools cannot recover it. Deliberately NOT
+// dropping the field entirely, which was the first design — a booking with no
+// customer at all is unusable for the staff member actually delivering it.
+export { maskCustomerName, maskPhone };
+
+const CUSTOMER_NAME_FIELDS = ['customer_name'];
+// Phone is masked rather than dropped — see maskPhone. Email and notes are
+// still removed outright: there is no partial form of those that is both
+// useful to staff and safe to show.
+const CUSTOMER_MASKED_PHONE_FIELDS = ['customer_phone'];
+
+function redactRows(rows, vis) {
+  if (vis.canViewPrices && vis.canViewCustomerDetails) return rows;
+  const drop = [
+    ...(vis.canViewPrices ? [] : MONEY_FIELDS),
+    ...(vis.canViewCustomerDetails ? [] : CUSTOMER_DETAIL_FIELDS),
+  ];
+  return (rows || []).map((row) => {
+    const copy = { ...row };
+    drop.forEach((f) => { if (f in copy) delete copy[f]; });
+    if (!vis.canViewCustomerDetails) {
+      CUSTOMER_NAME_FIELDS.forEach((f) => {
+        if (f in copy) copy[f] = maskCustomerName(copy[f]);
+      });
+      CUSTOMER_MASKED_PHONE_FIELDS.forEach((f) => {
+        if (f in copy) copy[f] = maskPhone(copy[f]);
+      });
+      // Nested customer relation, where a join pulled one in.
+      if (copy.customer && typeof copy.customer === 'object') {
+        copy.customer = {
+          ...copy.customer,
+          full_name: maskCustomerName(copy.customer.full_name),
+          phone: maskPhone(copy.customer.phone),
+        };
+      }
+    }
+    return copy;
+  });
+}
+
+// ZNLY-215 (owner decision): a manager grants the Staff role only; Manager / Admin / Admin viewer are admin only. The database enforces it
+// too (migration-386), including "home branch is one the manager manages".
+const ROLES_MANAGER_CAN_GRANT = ['staff'];
+const ALL_GRANTABLE_ROLES = ['staff', 'manager', 'admin', 'admin_viewer'];
+
+// Which roles `actorRole` is allowed to hand out. Exported so the UI can show
+// only grantable options instead of offering one that assertCanGrantRole will
+// reject on save — same list, one definition, so the two cannot drift.
+export function grantableRolesFor(actorRole) {
+  if (actorRole === 'admin') return [...ALL_GRANTABLE_ROLES];
+  if (actorRole === 'manager') return [...ROLES_MANAGER_CAN_GRANT];
+  return [];
+}
+
+function assertCanGrantRole(granterRole, targetRole) {
+  if (!ALL_GRANTABLE_ROLES.includes(targetRole)) {
+    return { code: 'VALIDATION', message: 'Invalid role.' };
+  }
+  if (granterRole === 'admin') return null;
+  if (granterRole === 'manager' && ROLES_MANAGER_CAN_GRANT.includes(targetRole)) return null;
+  return { code: 'UNAUTHORIZED', message: 'Only an admin can give the Manager, Admin or Admin viewer role.' };
+}
+
+async function resolveOrgIdForBranch(branchId) {
+  if (isOverallBranch(branchId)) {
+    const { profile, error } = await getAuthenticatedUser();
+    if (error) return { orgId: null, error };
+    return { orgId: profile.org_id, error: null };
+  }
+  const resolvedBranchId = resolveBranchId(branchId);
+  const { data: branch, error } = await supabase
+    .from('branches')
+    .select('org_id')
+    .eq('id', resolvedBranchId)
+    .single();
+  if (error) return { orgId: null, error };
+  return { orgId: branch.org_id, error: null };
+}
+
+// The list screen's one read: every active therapist in the org (linked or
+// not) plus every org user with no therapist (account-only). Org-scoped, not
+// branch-scoped — branchId only resolves the org, same reasoning as
+// getCustomerIntelligence. Paginated: 63 therapists today, but this is
+// exactly the function that lists all of them, and migration-316/postgrest
+// truncation already burned two PRs on an unpaginated "list everyone" read.
+export async function fetchStaffAccess(branchId) {
+  try {
+    const { orgId, error: orgErr } = await resolveOrgIdForBranch(branchId);
+    if (orgErr) return { data: null, error: orgErr };
+
+    const [therapists, users] = await Promise.all([
+      fetchAllPages((opts) =>
+        supabase
+          .from('therapists')
+          .select('id, name, branch_id, position, gender, is_active, is_service_staff, user_id', opts)
+          .eq('org_id', orgId)
+          .eq('is_active', true)
+          .order('name')
+          .order('id')
+      ),
+      fetchAllPages((opts) =>
+        supabase
+          .from('users')
+          .select('id, email, full_name, role, branch_id, is_active, login_access, calendar_visibility, can_view_customer_details, can_view_prices', opts)
+          .eq('org_id', orgId)
+          .order('full_name')
+          .order('id')
+      ),
+    ]);
+
+    // Manually-ticked extra branches, per user — folded onto each user object
+    // so the detail screen's Locations card doesn't need a second round trip
+    // (and a second loading state) just to pre-check its boxes.
+    const userIds = users.map((u) => u.id);
+    // Paginated like every other list read in this file: one row per
+    // (user, branch), so a tenant with ~200+ accounts crosses PostgREST's
+    // 1000-row cap and would silently lose branch grants — the same silent
+    // truncation fixed in #457/#459.
+    const grants = userIds.length > 0
+      ? await fetchAllPages((opts) =>
+          supabase
+            .from('user_branches')
+            .select('user_id, branch_id', opts)
+            .in('user_id', userIds)
+            .order('user_id')
+            .order('branch_id')
+        )
+      : [];
+    const branchIdsByUser = new Map();
+    (grants || []).forEach((g) => {
+      if (!branchIdsByUser.has(g.user_id)) branchIdsByUser.set(g.user_id, []);
+      branchIdsByUser.get(g.user_id).push(g.branch_id);
+    });
+
+    const usersById = new Map(users.map((u) => [u.id, { ...u, branchIds: branchIdsByUser.get(u.id) || [] }]));
+    const linkedUserIds = new Set(therapists.filter((t) => t.user_id).map((t) => t.user_id));
+
+    const linked = therapists
+      .filter((t) => t.user_id && usersById.has(t.user_id))
+      .map((t) => ({ therapist: t, user: usersById.get(t.user_id) }));
+    const noLogin = therapists.filter((t) => !t.user_id);
+    const accountOnly = Array.from(usersById.values()).filter((u) => !linkedUserIds.has(u.id));
+
+    return { data: { linked, noLogin, accountOnly }, error: null };
+  } catch (error) {
+    console.error('[API] fetchStaffAccess error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// 4-digit plaintext PIN, same format as the column already holds for every
+// existing account (migration-018). Shared by provisionStaffLogin (new
+// account), grantStaffAccess (existing account) and updateStaffAccess (edit).
+function validatePin(pin) {
+  if (pin === undefined || pin === null || pin === '') return null;
+  if (!/^\d{4}$/.test(pin)) {
+    return { code: 'VALIDATION', message: 'PIN must be exactly 4 digits.' };
+  }
+  return null;
+}
+
+// Create a brand-new staff login and its public.users row.
+//
+// public.users.id is a hard FK into auth.users, and an auth.users row can only
+// be created by the service-role key (which must never reach the browser) or
+// by signUp. We use signUp on `supabaseProvision`, an isolated client — signUp
+// returns a session for the account it creates, and on the shared client that
+// would silently swap the admin's session for the staff member's mid-task.
+//
+// The admin types the password themselves and hands it to the staff member in
+// person — a spa admin does this face to face, so there's no email round trip
+// and no reset link nobody can get to. Left blank, a password nobody needs is
+// generated instead; that account then relies on its PIN (or a future reset
+// flow) to ever sign in. Never surfaced in a return value or a log line — the
+// admin typed it, they already know it.
+//
+// Requires public signup to be enabled on the Supabase project (it is, with
+// mailer_autoconfirm on, so the account works immediately). If signup is ever
+// disabled for hardening, this is the one place that breaks and the work moves
+// to a service-role Edge Function mirroring pin-login.
+async function provisionStaffLogin({ email, fullName, orgId, branchId, role, loginAccess, calendarVisibility, password, pin }) {
+  const pinError = validatePin(pin);
+  if (pinError) return { data: null, error: pinError };
+
+  if (password && password.length > 0 && password.length < 6) {
+    return { data: null, error: { code: 'VALIDATION', message: 'Password must be at least 6 characters.' } };
+  }
+  // crypto.randomUUID is available in every browser this app supports and is
+  // CSPRNG-backed — good enough for a password nobody is meant to use.
+  const finalPassword = (password && password.length >= 6) ? password : `${crypto.randomUUID()}${crypto.randomUUID()}`;
+
+  const { data: signUpData, error: signUpError } = await supabaseProvision.auth.signUp({
+    email,
+    password: finalPassword,
+  });
+
+  if (signUpError) {
+    // An auth account can exist without a public.users row — a half-finished
+    // earlier attempt, or an account from another org. Either way the admin
+    // cannot fix it from here, so say what happened rather than retrying.
+    if (/already registered|already exists/i.test(signUpError.message || '')) {
+      return {
+        data: null,
+        error: {
+          code: 'AUTH_ACCOUNT_EXISTS',
+          message: `An account for ${email} already exists but isn't set up for this organization. Ask an admin to check it in Supabase, or use a different email.`,
+        },
+      };
+    }
+    return { data: null, error: signUpError };
+  }
+
+  const authUserId = signUpData?.user?.id;
+  if (!authUserId) {
+    return { data: null, error: { code: 'PROVISION_FAILED', message: 'The login was not created. Try again.' } };
+  }
+
+  // Drop the session signUp just handed us. persistSession:false keeps it out
+  // of storage, but it still lives on this client in memory and would be sent
+  // on that client's next request.
+  await supabaseProvision.auth.signOut().catch(() => {});
+
+  const { data: created, error: insertError } = await supabase
+    .from('users')
+    .insert({
+      id: authUserId,
+      email,
+      full_name: fullName,
+      role,
+      org_id: orgId,
+      branch_id: branchId,
+      is_active: true,
+      login_access: loginAccess,
+      calendar_visibility: calendarVisibility || 'all',
+      // No pin here: a PIN is only ever stored hashed, through set_user_pin() (migration-416). grantStaffAccess sets it right after.
+    })
+    .select('id, org_id')
+    .single();
+
+  if (insertError) {
+    // The auth.users row now exists with no public.users row behind it. We
+    // cannot delete it without the service-role key, so it is an orphan.
+    // Surfacing that plainly beats a generic failure: retrying with the same
+    // email will hit AUTH_ACCOUNT_EXISTS above and look inexplicable.
+    console.error('[API] provisionStaffLogin: auth user created but users insert failed', insertError.message);
+    return {
+      data: null,
+      error: {
+        code: 'PROVISION_INCOMPLETE',
+        message: `The login for ${email} was created but could not be set up. An admin needs to remove it in Supabase before trying this email again.`,
+      },
+    };
+  }
+
+  return { data: created, error: null };
+}
+
+async function grantStaffAccessImpl({ therapistId, email, loginAccess, role, branchIds, calendarVisibility, canViewCustomerDetails, canViewPrices, password, pin }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can grant staff access.' } };
+    }
+
+    const roleError = assertCanGrantRole(profile.role, role);
+    if (roleError) return { data: null, error: roleError };
+
+    if (!['email', 'none'].includes(loginAccess)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Invalid login access value.' } };
+    }
+    if (!email || !email.trim()) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Email is required to find the account to link.' } };
+    }
+    const pinError = validatePin(pin);
+    if (pinError) return { data: null, error: pinError };
+
+    const { data: therapist, error: therapistErr } = await supabase
+      .from('therapists')
+      .select('id, org_id, user_id, name, branch_id')
+      .eq('id', therapistId)
+      .eq('org_id', profile.org_id)
+      .single();
+    if (therapistErr) {
+      if (therapistErr.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Therapist not found in your organization.' } };
+      }
+      throw therapistErr;
+    }
+    if (therapist.user_id) {
+      return { data: null, error: { code: 'ALREADY_LINKED', message: `${therapist.name} already has a linked login.` } };
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+
+    let { data: account, error: accountErr } = await supabase
+      .from('users')
+      .select('id, org_id')
+      .eq('org_id', profile.org_id)
+      .ilike('email', cleanEmail)
+      .maybeSingle();
+    if (accountErr) throw accountErr;
+
+    if (!account) {
+      // No login exists for this email yet — provision one.
+      const provisioned = await provisionStaffLogin({
+        email: cleanEmail,
+        fullName: therapist.name,
+        orgId: profile.org_id,
+        branchId: therapist.branch_id,
+        role,
+        loginAccess,
+        calendarVisibility,
+        password,
+        pin,
+      });
+      if (provisioned.error) return { data: null, error: provisioned.error };
+      account = provisioned.data;
+    }
+    // `password` only ever applies to the branch above — changing an EXISTING
+    // account's password from here would mean changing someone else's auth
+    // credential from the admin's own session, which Supabase's client API
+    // doesn't allow without the service-role key. Silently dropped rather than
+    // pretended to work; the UI doesn't even collect it once an email matches
+    // an existing account, so this is a belt-and-suspenders no-op, not a gap
+    // the caller can hit by surprise.
+
+    // therapists_user_id_uniq (partial unique on user_id) rejects a second
+    // therapist pointing at the same account — catch and return a clean error
+    // instead of a raw Postgres constraint message.
+    const { data: linkedTherapist, error: linkErr } = await supabase
+      .from('therapists')
+      .update({ user_id: account.id })
+      .eq('id', therapistId)
+      .select('id, name, user_id')
+      .single();
+    if (linkErr) {
+      if (linkErr.code === '23505') {
+        return { data: null, error: { code: 'ACCOUNT_ALREADY_LINKED', message: 'This account is already linked to another therapist.' } };
+      }
+      throw linkErr;
+    }
+
+    // These two restrictions only make sense for staff — a manager or admin
+    // who can't see prices or customer details can't do their job, and the
+    // UI only offers the toggles for the staff role. Ignore any attempt to
+    // set them on a higher role rather than trust the caller.
+    const restrictable = role === 'staff';
+    const settingsUpdate = {
+      role,
+      login_access: loginAccess,
+      calendar_visibility: calendarVisibility || 'all',
+      can_view_customer_details: restrictable ? canViewCustomerDetails !== false : true,
+      can_view_prices: restrictable ? canViewPrices !== false : true,
+    };
+    // Only touch the PIN when one was actually given — an empty value here
+    // must mean "leave it alone", never "clear it", especially on the
+    // existing-account path where provisionStaffLogin never ran.
+    // (the PIN itself is saved below through set_user_pin(), which hashes it: migration-416)
+    const { error: settingsErr } = await supabase
+      .from('users')
+      .update(settingsUpdate)
+      .eq('id', account.id);
+    if (settingsErr) {
+      // Roll back the link rather than leave a therapist pointing at an
+      // account whose settings never landed.
+      await supabase.from('therapists').update({ user_id: null }).eq('id', therapistId);
+      throw settingsErr;
+    }
+    if (pin) {
+      const { error: pinErr } = await supabase.rpc('set_user_pin', { p_user_id: account.id, p_pin: pin });
+      if (pinErr) {
+        await supabase.from('therapists').update({ user_id: null }).eq('id', therapistId);
+        throw pinErr;
+      }
+    }
+
+    // Branch access is ticked manually — write exactly what was given, no
+    // defaulting to the therapist's home branch and no "all branches" fallback.
+    const ids = [...new Set((branchIds || []).filter(Boolean))];
+    if (ids.length > 0) {
+      const { error: branchErr } = await supabase
+        .from('user_branches')
+        .upsert(ids.map((branch_id) => ({ user_id: account.id, branch_id })), { onConflict: 'user_id,branch_id', ignoreDuplicates: true });
+      if (branchErr) throw branchErr;
+    }
+
+    capture('staff_access_granted', { therapist_id: therapistId, role, login_access: loginAccess });
+    return { data: linkedTherapist, error: null };
+  } catch (error) {
+    console.error('[API] grantStaffAccess error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Editing staff access can change the signed-in user's own role/visibility, so drop the cached profile (see getAuthenticatedUser).
+export async function grantStaffAccess(...args) {
+  try { return await grantStaffAccessImpl(...args); } finally { invalidateAuthenticatedUser(); }
+}
+
+// The inverse of grantStaffAccess: attach an existing login to an existing
+// therapist without changing the account's settings. Rejects if either side
+// is already linked.
+async function linkStaffToAccountImpl({ therapistId, userId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can link staff accounts.' } };
+    }
+
+    const { data: therapist, error: therapistErr } = await supabase
+      .from('therapists')
+      .select('id, org_id, user_id, name')
+      .eq('id', therapistId)
+      .eq('org_id', profile.org_id)
+      .single();
+    if (therapistErr) throw therapistErr;
+    if (therapist.user_id) {
+      return { data: null, error: { code: 'ALREADY_LINKED', message: `${therapist.name} already has a linked login.` } };
+    }
+
+    const { data: account, error: accountErr } = await supabase
+      .from('users')
+      .select('id, org_id')
+      .eq('id', userId)
+      .eq('org_id', profile.org_id)
+      .single();
+    if (accountErr) throw accountErr;
+
+    const { data, error } = await supabase
+      .from('therapists')
+      .update({ user_id: account.id })
+      .eq('id', therapistId)
+      .select('id, name, user_id')
+      .single();
+    if (error) {
+      if (error.code === '23505') {
+        return { data: null, error: { code: 'ACCOUNT_ALREADY_LINKED', message: 'This account is already linked to another therapist.' } };
+      }
+      throw error;
+    }
+
+    capture('staff_account_linked', { therapist_id: therapistId });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] linkStaffToAccount error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Editing staff access can change the signed-in user's own role/visibility, so drop the cached profile (see getAuthenticatedUser).
+export async function linkStaffToAccount(...args) {
+  try { return await linkStaffToAccountImpl(...args); } finally { invalidateAuthenticatedUser(); }
+}
+
+// Unlinking is not deletion: the users row survives, it just stops being
+// anyone's "who am I" link. The therapist goes back to no-login.
+async function unlinkStaffAccessImpl({ therapistId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can unlink staff access.' } };
+    }
+
+    const { data, error } = await supabase
+      .from('therapists')
+      .update({ user_id: null })
+      .eq('id', therapistId)
+      .eq('org_id', profile.org_id)
+      .select('id, name, user_id')
+      .single();
+    if (error) throw error;
+
+    capture('staff_access_unlinked', { therapist_id: therapistId });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] unlinkStaffAccess error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Editing staff access can change the signed-in user's own role/visibility, so drop the cached profile (see getAuthenticatedUser).
+export async function unlinkStaffAccess(...args) {
+  try { return await unlinkStaffAccessImpl(...args); } finally { invalidateAuthenticatedUser(); }
+}
+
+// Detail screen's Save: role / login_access / calendar_visibility / branch
+// grants for an already-linked (or account-only) user. Branch grants, when
+// provided, REPLACE the full set — same manual-ticking rule as grantStaffAccess.
+async function updateStaffAccessImpl({ userId, role, loginAccess, calendarVisibility, branchIds, canViewCustomerDetails, canViewPrices, pin }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can update staff access.' } };
+    }
+    const pinError = validatePin(pin);
+    if (pinError) return { data: null, error: pinError };
+
+    const { data: target, error: targetErr } = await supabase
+      .from('users')
+      .select('id, org_id, role')
+      .eq('id', userId)
+      .eq('org_id', profile.org_id)
+      .single();
+    if (targetErr) throw targetErr;
+
+    const updatePayload = {};
+    if (role !== undefined && role !== target.role) {
+      const roleError = assertCanGrantRole(profile.role, role);
+      if (roleError) return { data: null, error: roleError };
+      updatePayload.role = role;
+    }
+    if (loginAccess !== undefined) {
+      if (!['email', 'none'].includes(loginAccess)) {
+        return { data: null, error: { code: 'VALIDATION', message: 'Invalid login access value.' } };
+      }
+      updatePayload.login_access = loginAccess;
+    }
+    if (calendarVisibility !== undefined) {
+      if (!['own', 'own_view', 'all', 'all_view'].includes(calendarVisibility)) {
+        return { data: null, error: { code: 'VALIDATION', message: 'Invalid calendar visibility value.' } };
+      }
+      updatePayload.calendar_visibility = calendarVisibility;
+    }
+
+    // Same rule as grantStaffAccess: these only mean something for staff.
+    // Resolve against the role this account will actually end up with (the
+    // incoming one if it's changing, otherwise the one it already has).
+    if (canViewCustomerDetails !== undefined || canViewPrices !== undefined) {
+      const effectiveRole = role !== undefined ? role : target.role;
+      const restrictable = effectiveRole === 'staff';
+      if (canViewCustomerDetails !== undefined) {
+        updatePayload.can_view_customer_details = restrictable ? canViewCustomerDetails !== false : true;
+      }
+      if (canViewPrices !== undefined) {
+        updatePayload.can_view_prices = restrictable ? canViewPrices !== false : true;
+      }
+    }
+
+    // A blank PIN here means "leave it alone", never "clear it" — same as
+    // grantStaffAccess.
+    // The PIN itself is saved below through set_user_pin(), which hashes it (migration-416).
+
+    if (Object.keys(updatePayload).length > 0) {
+      const { error: updateErr } = await supabase
+        .from('users')
+        .update(updatePayload)
+        .eq('id', userId);
+      if (updateErr) throw updateErr;
+    }
+
+    if (pin) {
+      const { error: pinErr } = await supabase.rpc('set_user_pin', { p_user_id: userId, p_pin: pin });
+      if (pinErr) throw pinErr;
+    }
+
+    if (branchIds !== undefined) {
+      const ids = [...new Set((branchIds || []).filter(Boolean))];
+      const { error: deleteErr } = await supabase
+        .from('user_branches')
+        .delete()
+        .eq('user_id', userId);
+      if (deleteErr) throw deleteErr;
+      if (ids.length > 0) {
+        const { error: insertErr } = await supabase
+          .from('user_branches')
+          .insert(ids.map((branch_id) => ({ user_id: userId, branch_id })));
+        if (insertErr) throw insertErr;
+      }
+    }
+
+    const { data, error } = await supabase
+      .from('users')
+      .select('id, email, full_name, role, login_access, calendar_visibility, can_view_customer_details, can_view_prices')
+      .eq('id', userId)
+      .single();
+    if (error) throw error;
+
+    capture('staff_access_updated', { user_id: userId });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] updateStaffAccess error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Editing staff access can change the signed-in user's own role/visibility, so drop the cached profile (see getAuthenticatedUser).
+export async function updateStaffAccess(...args) {
+  try { return await updateStaffAccessImpl(...args); } finally { invalidateAuthenticatedUser(); }
+}
+
+// ============================================================
+// Tiered pricing (migration-319/323/324): named staff tiers, per-service
+// per-tier prices, and the two DB functions that resolve what a service
+// actually costs. service_price_range/service_price_for_therapist are called
+// via rpc() rather than reimplemented here — see their own comments in
+// migration-323 for why (so the booking screen, payment screen and reports
+// can't drift apart). Neither is gated behind canViewPrices: both are used
+// either by the anonymous customer booking flow (no profile to gate on) or
+// internally by a write path that must compute the real charge regardless of
+// the acting staff member's own visibility — exactly like recordPayment's
+// `remaining` is computed unconditionally and only the DISPLAYED message is
+// withheld.
+// ============================================================
+
+export async function fetchPriceTiers() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) {
+      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
+    }
+
+    const tiers = await fetchAllPages((opts) =>
+      supabase
+        .from('price_tiers')
+        .select('id, name, sort_order', opts)
+        .eq('org_id', profile.org_id)
+        .order('sort_order')
+        .order('id')
+    );
+    return { data: tiers, error: null };
+  } catch (error) {
+    console.error('[API] fetchPriceTiers error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function createPriceTier({ name }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can create price tiers.' } };
+    }
+    if (!name || !name.trim()) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Tier name is required.' } };
+    }
+
+    const { data: existing } = await supabase
+      .from('price_tiers')
+      .select('id')
+      .eq('org_id', profile.org_id)
+      .ilike('name', name.trim())
+      .maybeSingle();
+    if (existing) {
+      return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A tier with this name already exists.' } };
+    }
+
+    const { data: maxRow } = await supabase
+      .from('price_tiers')
+      .select('sort_order')
+      .eq('org_id', profile.org_id)
+      .order('sort_order', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const nextSortOrder = (maxRow?.sort_order ?? -1) + 1;
+
+    const { data, error } = await supabase
+      .from('price_tiers')
+      .insert({ org_id: profile.org_id, name: name.trim(), sort_order: nextSortOrder })
+      .select('id, name, sort_order')
+      .single();
+    if (error) {
+      if (error.code === '23505') {
+        return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A tier with this name already exists.' } };
+      }
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] createPriceTier error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function renamePriceTier({ tierId, name }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can rename price tiers.' } };
+    }
+    if (!name || !name.trim()) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Tier name is required.' } };
+    }
+
+    const { data, error } = await supabase
+      .from('price_tiers')
+      .update({ name: name.trim() })
+      .eq('id', tierId)
+      .eq('org_id', profile.org_id)
+      .select('id, name, sort_order')
+      .single();
+    if (error) {
+      if (error.code === '23505') {
+        return { data: null, error: { code: 'DUPLICATE_NAME', message: 'A tier with this name already exists.' } };
+      }
+      if (error.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Tier not found.' } };
+      }
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] renamePriceTier error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Reassigns sort_order to match the given order exactly — the drag-to-reorder
+// write. Caller passes every tier's id in its new order, not a partial list.
+export async function reorderPriceTiers({ orderedIds }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can reorder price tiers.' } };
+    }
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return { data: null, error: { code: 'VALIDATION', message: 'No tiers to reorder.' } };
+    }
+
+    const results = await Promise.all(
+      orderedIds.map((id, index) =>
+        supabase
+          .from('price_tiers')
+          .update({ sort_order: index })
+          .eq('id', id)
+          .eq('org_id', profile.org_id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed) throw failed.error;
+
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] reorderPriceTiers error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Deleting a tier SET NULLs therapists.price_tier_id (untiers its staff, see
+// migration-319) and CASCADEs service_tier_prices (loses its per-service
+// prices). The caller surfaces both counts in a confirmation before calling
+// this — fetched here so the warning can't drift from what the delete
+// actually does.
+export async function fetchPriceTierImpact({ tierId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const [{ count: staffCount, error: staffErr }, { count: priceCount, error: priceErr }] = await Promise.all([
+      supabase.from('therapists').select('id', { count: 'exact', head: true }).eq('price_tier_id', tierId).eq('org_id', profile.org_id),
+      supabase.from('service_tier_prices').select('id', { count: 'exact', head: true }).eq('price_tier_id', tierId),
+    ]);
+    if (staffErr) throw staffErr;
+    if (priceErr) throw priceErr;
+
+    return { data: { staffCount: staffCount || 0, servicePriceCount: priceCount || 0 }, error: null };
+  } catch (error) {
+    console.error('[API] fetchPriceTierImpact error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function deletePriceTier({ tierId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can delete price tiers.' } };
+    }
+
+    const { error } = await supabase
+      .from('price_tiers')
+      .delete()
+      .eq('id', tierId)
+      .eq('org_id', profile.org_id);
+    if (error) throw error;
+
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] deletePriceTier error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Every active therapist in the org plus their tier (or none), for the tier
+// manager's staff-count pill and assignment popover. Paginated — same reason
+// as fetchStaffAccess: this is exactly the function that lists all of them.
+export async function fetchTherapistsForTierAssignment() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!profile.org_id) {
+      return { data: null, error: { code: 'NO_ORG', message: 'User is not associated with an organization.' } };
+    }
+
+    const therapists = await fetchAllPages((opts) =>
+      supabase
+        .from('therapists')
+        .select('id, name, position, price_tier_id', opts)
+        .eq('org_id', profile.org_id)
+        .eq('is_active', true)
+        .order('name')
+        .order('id')
+    );
+    return { data: therapists, error: null };
+  } catch (error) {
+    console.error('[API] fetchTherapistsForTierAssignment error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// tierId: null un-tiers the therapist (back to charging the Unassigned rate).
+export async function assignTherapistTier({ therapistId, tierId }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can assign price tiers.' } };
+    }
+
+    const { data, error } = await supabase
+      .from('therapists')
+      .update({ price_tier_id: tierId || null })
+      .eq('id', therapistId)
+      .eq('org_id', profile.org_id)
+      .select('id, name, price_tier_id')
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Therapist not found.' } };
+      }
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] assignTherapistTier error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+/** ZNLY-320: last-90-day booking counts per service for one branch (feeds "MOST BOOKED"). Never throws; a failure just means no group. */
+export async function fetchServiceBookingCounts(branchId) {
+  try {
+    if (!branchId) return { data: [], error: null };
+    const { data, error } = await supabase.rpc('service_booking_counts', { p_branch_id: branchId });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.warn('[API] fetchServiceBookingCounts:', error?.message);
+    return { data: [], error };
+  }
+}
+
+/** ZNLY-320: { [serviceId]: [lowest tier price] } for every tiered service in the org; readable by any login that may see prices. */
+export async function fetchServiceMinTierPrices() {
+  try {
+    const { data, error } = await supabase.rpc('service_min_tier_prices');
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { out[r.service_id] = [Number(r.min_tier_price)]; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServiceMinTierPrices:', error?.message);
+    return { data: {}, error };
+  }
+}
+
+/** ZNLY-320: category name -> display_order for the service picker's headers. */
+export async function fetchServiceCategoryOrder() {
+  try {
+    const { data, error } = await supabase.from('service_categories').select('name, display_order').eq('is_active', true).not('display_order', 'is', null);
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { if (r.display_order != null) out[r.name] = Number(r.display_order); });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServiceCategoryOrder:', error?.message);
+    return { data: {}, error };
+  }
+}
+
+/** Tier prices of every tiered service at once, for the Services list: { [serviceId]: [price_npr, ...] }. Manager/admin only (RLS scopes it to the org). */
+export async function fetchTierPricesByService() {
+  try {
+    const rows = await fetchAllPages((opts) =>
+      supabase.from('service_tier_prices').select('service_id, price_npr', opts).order('id')
+    );
+    const byService = {};
+    rows.forEach((r) => { (byService[r.service_id] ||= []).push(Number(r.price_npr)); });
+    return { data: byService, error: null };
+  } catch (error) {
+    console.error('[API] fetchTierPricesByService error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Every tier price set for one service (sparse — a tier with no row charges
+// the Unassigned rate, services.price_npr, never zero). Manager/admin only,
+// same gate as the Service Detail page these feed — a price-restricted
+// account can never reach this screen (createService/updateServicePricing
+// already require manager/admin, and that restriction only ever applies to
+// the staff role), so no separate canViewPrices check is needed here.
+export async function fetchServiceTierPrices(serviceId) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can view tier prices.' } };
+    }
+
+    const rows = await fetchAllPages((opts) =>
+      supabase
+        .from('service_tier_prices')
+        .select('id, price_tier_id, price_npr', opts)
+        .eq('service_id', serviceId)
+        .order('id')
+    );
+    return { data: rows, error: null };
+  } catch (error) {
+    console.error('[API] fetchServiceTierPrices error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Replaces the full set of tier prices for a service. `prices` is
+// [{ priceTierId, priceNpr }] — a tier left out of the array (not just given
+// a falsy price) is the one true way to mean "same as Unassigned"; passing
+// price_npr: 0 would make that tier free, which is a different thing.
+export async function setServiceTierPrices(serviceId, prices) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['manager', 'admin'].includes(profile.role)) {
+      return { data: null, error: { code: 'UNAUTHORIZED', message: 'Only managers and admins can set tier prices.' } };
+    }
+
+    const { error: serviceErr } = await supabase
+      .from('services')
+      .select('id, org_id')
+      .eq('id', serviceId)
+      .eq('org_id', profile.org_id)
+      .single();
+    if (serviceErr) {
+      if (serviceErr.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Service not found.' } };
+      }
+      throw serviceErr;
+    }
+
+    const entries = (prices || []).filter((p) => p.priceNpr !== null && p.priceNpr !== undefined && p.priceNpr !== '');
+    const invalid = entries.find((p) => Number(p.priceNpr) < 0);
+    if (invalid) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Tier prices cannot be negative.' } };
+    }
+
+    const { error: deleteErr } = await supabase
+      .from('service_tier_prices')
+      .delete()
+      .eq('service_id', serviceId);
+    if (deleteErr) throw deleteErr;
+
+    if (entries.length > 0) {
+      const { error: insertErr } = await supabase
+        .from('service_tier_prices')
+        .insert(entries.map((p) => ({ service_id: serviceId, price_tier_id: p.priceTierId, price_npr: Number(p.priceNpr) })));
+      if (insertErr) throw insertErr;
+    }
+
+    return { data: { success: true }, error: null };
+  } catch (error) {
+    console.error('[API] setServiceTierPrices error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// { min_price, max_price } across the Unassigned rate and every tier price
+// (migration-323). Drives the "Rs 160 - 380" range shown to customers online.
+export async function fetchServicePriceRange(serviceId) {
+  try {
+    const { data, error } = await supabase.rpc('service_price_range', { p_service_id: serviceId });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    return { data: row ? { minPrice: Number(row.min_price), maxPrice: Number(row.max_price) } : null, error: null };
+  } catch (error) {
+    console.error('[API] fetchServicePriceRange error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// What this specific therapist charges for this service — their tier price,
+// or the Unassigned rate if they have none (migration-323's own COALESCE,
+// never reimplemented here).
+export async function fetchServicePriceForTherapist(serviceId, therapistId) {
+  try {
+    const { data, error } = await supabase.rpc('service_price_for_therapist', {
+      p_service_id: serviceId,
+      p_therapist_id: therapistId,
+    });
+    if (error) throw error;
+    return { data: data != null ? Number(data) : null, error: null };
+  } catch (error) {
+    console.error('[API] fetchServicePriceForTherapist error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ============================================================
+// Waitlist (migration-327): customers waiting for a slot, modelled on
+// Timely's. Deliberately not a booking with a special status — see the
+// migration's own comment. Booking someone in reuses the normal booking
+// flow entirely (createBooking/createComboBookingItems); this module only
+// tracks the queue itself and flips an entry to 'booked' once that other
+// flow actually succeeds.
+// ============================================================
+
+// Every waiting entry for a branch, oldest-first by default — the point of a
+// queue is that waiting longer gets you served sooner. Holds a customer name
+// and phone, so it goes through the same canViewCustomerDetails masking as
+// bookings (redactRows) rather than inventing a second masking path.
+export async function fetchWaitlist(branchId, { sort = 'oldest' } = {}) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const vis = await resolveVisibility(profile);
+
+    // Overall sentinel must not route through resolveBranchId — it would
+    // silently coerce to a hardcoded default branch (same trap withBranch's
+    // own comment warns about). The write path (addToWaitlist) requires a
+    // concrete branch since a waitlist entry outlives the request; a read
+    // can safely go org-wide for Overall the same way withBranch already
+    // does everywhere else, since RLS is org-scoped regardless.
+    const rows = await fetchAllPages((opts) =>
+      withBranch(
+        supabase
+          .from('waitlist_entries')
+          .select(`
+            id, customer_id, customer_name, customer_phone, service_id,
+            preferred_date, preferred_time, preferred_therapist_id, notes,
+            status, booking_id, created_at,
+            service:services(id, name),
+            therapist:therapists(id, name)
+          `, opts)
+          .eq('status', 'waiting'),
+        branchId
+      )
+        .order('created_at', { ascending: sort !== 'newest' })
+        .order('id')
+    );
+
+    return { data: redactRows(rows, vis), error: null };
+  } catch (error) {
+    console.error('[API] fetchWaitlist error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Everything but who/where is optional — "any time this week" is a real
+// request, and forcing a date or service would make staff invent one.
+export async function addToWaitlist({ branchId, customerId, customerName, customerPhone, serviceId, preferredDate, preferredTime, preferredTherapistId, notes }) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!customerName || !customerName.trim()) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Customer name is required.' } };
+    }
+    // The Overall sentinel has no real branch — resolveBranchId would silently
+    // coerce it to a hardcoded default (see its own warning comment), filing
+    // a durable row under a branch nobody chose. A read inheriting that
+    // (getCalendarBookings does the same) is defensible; a write is not —
+    // require an explicit branch for an entry that will outlive this request.
+    if (isOverallBranch(branchId)) {
+      return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Select a specific branch before adding to the waitlist.' } };
+    }
+
+    const resolvedBranchId = resolveBranchId(branchId);
+    const { data, error } = await supabase
+      .from('waitlist_entries')
+      .insert({
+        org_id: profile.org_id,
+        branch_id: resolvedBranchId,
+        customer_id: customerId || null,
+        customer_name: customerName.trim(),
+        customer_phone: customerPhone || null,
+        service_id: serviceId || null,
+        preferred_date: preferredDate || null,
+        preferred_time: preferredTime || null,
+        preferred_therapist_id: preferredTherapistId || null,
+        notes: notes || null,
+        created_by: profile.id,
+      })
+      .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] addToWaitlist error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Covers both "Edit" (any field) and the convert-to-booking flip
+// (status: 'booked', bookingId) — same narrow update, different fields.
+export async function updateWaitlistEntry({ id, customerId, customerName, customerPhone, serviceId, preferredDate, preferredTime, preferredTherapistId, notes, status, bookingId }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!id) return { data: null, error: { code: 'VALIDATION', message: 'Entry id is required.' } };
+    // 'removed' only ever goes through removeFromWaitlist, which also sets
+    // removed_at/removed_by — allowing it here would let a caller flip the
+    // status and silently skip those audit fields.
+    if (status === 'removed') {
+      return { data: null, error: { code: 'VALIDATION', message: 'Use removeFromWaitlist to remove an entry.' } };
+    }
+
+    const updatePayload = {};
+    if (customerId !== undefined) updatePayload.customer_id = customerId || null;
+    if (customerName !== undefined) {
+      if (!customerName.trim()) {
+        return { data: null, error: { code: 'VALIDATION', message: 'Customer name is required.' } };
+      }
+      updatePayload.customer_name = customerName.trim();
+    }
+    if (customerPhone !== undefined) updatePayload.customer_phone = customerPhone || null;
+    if (serviceId !== undefined) updatePayload.service_id = serviceId || null;
+    if (preferredDate !== undefined) updatePayload.preferred_date = preferredDate || null;
+    if (preferredTime !== undefined) updatePayload.preferred_time = preferredTime || null;
+    if (preferredTherapistId !== undefined) updatePayload.preferred_therapist_id = preferredTherapistId || null;
+    if (notes !== undefined) updatePayload.notes = notes || null;
+    if (status !== undefined) updatePayload.status = status;
+    if (bookingId !== undefined) updatePayload.booking_id = bookingId || null;
+
+    if (Object.keys(updatePayload).length === 0) {
+      return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
+    }
+
+    const { data, error } = await supabase
+      .from('waitlist_entries')
+      .update(updatePayload)
+      .eq('id', id)
+      .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
+      }
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] updateWaitlistEntry error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// Never a hard delete — there is deliberately no DELETE policy on this table
+// (migration-327). Removing sets status='removed' so the queue keeps its
+// history of who was waiting and why they left.
+export async function removeFromWaitlist(id) {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const { data, error } = await supabase
+      .from('waitlist_entries')
+      .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
+      .eq('id', id)
+      .select('id, status')
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') {
+        return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
+      }
+      throw error;
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] removeFromWaitlist error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ============================================================
+// Billing / tax invoices (migration-328/329).
+// ============================================================
+
+const BILLING_SETTING_KEYS = [
+  'billing_legal_name', 'billing_pan', 'billing_address', 'billing_phone',
+  'billing_email', 'billing_tax_mode', 'billing_vat_rate',
+  'billing_invoice_prefix', 'billing_footer_text', 'billing_enabled',
+];
+
+// Every billing_* key read off organizations.settings in one call — the
+// Billing settings panel and the "can I issue?" gate both need the full set.
+export async function fetchBillingSettings() {
+  try {
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const { data: org, error } = await supabase
+      .from('organizations')
+      .select('name, settings')
+      .eq('id', profile.org_id)
+      .single();
+    if (error) throw error;
+
+    const settings = org.settings || {};
+    return {
+      data: {
+        orgName: org.name,
+        billingEnabled: settings.billing_enabled === true,
+        legalName: settings.billing_legal_name || '',
+        pan: settings.billing_pan || '',
+        address: settings.billing_address || '',
+        phone: settings.billing_phone || '',
+        email: settings.billing_email || '',
+        taxMode: settings.billing_tax_mode || '',
+        vatRate: settings.billing_vat_rate != null ? Number(settings.billing_vat_rate) : 13,
+        invoicePrefix: settings.billing_invoice_prefix || '',
+        footerText: settings.billing_footer_text || '',
+      },
+      error: null,
+    };
+  } catch (error) {
+    console.error('[API] fetchBillingSettings error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Thin wrapper over update_org_profile_settings (migration-329 widened its
+// allow-list) — same RPC every other org setting in this app already uses.
+// Admin-only is enforced server-side inside that function.
+export async function updateBillingSetting(key, value) {
+  if (!BILLING_SETTING_KEYS.includes(key)) {
+    return { data: null, error: { code: 'VALIDATION', message: `Unknown billing setting: ${key}` } };
+  }
+  const { data, error } = await supabase.rpc('update_org_profile_settings', { p_key: key, p_value: value });
+  if (error) {
+    return { data: null, error: { code: error.code || 'UPDATE_FAILED', message: error.message || 'Failed to update billing setting.' } };
+  }
+  return { data, error: null };
+}
+
+// Issue (or re-fetch, if already issued) the tax invoice for a paid booking.
+// All validation, numbering, and the VAT math live in issue_invoice()
+// (SECURITY DEFINER, migration-328) — this is a thin wrapper so the same
+// error messages the DB function raises reach the UI unmodified.
+export async function issueInvoice(bookingId) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!bookingId) return { data: null, error: { code: 'VALIDATION', message: 'Booking id is required.' } };
+
+    const { data, error } = await supabase.rpc('issue_invoice', { p_booking_id: bookingId });
+    if (error) {
+      return { data: null, error: { code: error.code || 'ISSUE_FAILED', message: error.message || 'Could not issue the invoice.' } };
+    }
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] issueInvoice error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function fetchInvoiceByBookingId(bookingId) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+
+    const { data, error } = await supabase
+      .from('invoices')
+      .select('*')
+      .eq('booking_id', bookingId)
+      .maybeSingle();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchInvoiceByBookingId error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Everything the Print invoice dialog shows before anything is issued: the booking's customer, the invoice if one already exists, and how
+// many times it has been printed (0 means the next print is the Original). Read-only; issuing and printing stay in the RPCs below.
+export async function fetchInvoiceDialogInfo(bookingId) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const [{ data: booking, error: bErr }, { data: invoice, error: iErr }] = await Promise.all([
+      supabase.from('bookings').select('booking_number, customer_name, customer_phone').eq('id', bookingId).maybeSingle(),
+      supabase.from('invoices').select('id, invoice_number, buyer_name, buyer_phone, buyer_pan').eq('booking_id', bookingId).maybeSingle(),
+    ]);
+    if (bErr) throw bErr;
+    if (iErr) throw iErr;
+    let printCount = 0;
+    if (invoice) {
+      const { count, error: pErr } = await supabase.from('invoice_prints').select('id', { count: 'exact', head: true }).eq('invoice_id', invoice.id);
+      if (pErr) throw pErr;
+      printCount = count || 0;
+    }
+    return { data: { booking, invoice, printCount }, error: null };
+  } catch (error) {
+    console.error('[API] fetchInvoiceDialogInfo error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// Logs that an invoice was actually printed, and tells the caller whether to
+// render it as ORIGINAL or COPY. The ordinal is allocated atomically inside
+// record_invoice_print() (migration-331) — a count-then-insert from the
+// client raced: two concurrent prints (e.g. a double-click) could both read
+// count=0 and both print ORIGINAL.
+export async function recordInvoicePrint({ invoiceId, printType }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    if (!['a4', 'thermal'].includes(printType)) {
+      return { data: null, error: { code: 'VALIDATION', message: 'Invalid print type.' } };
+    }
+
+    const { data, error } = await supabase.rpc('record_invoice_print', {
+      p_invoice_id: invoiceId,
+      p_print_type: printType,
+    });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    return { data: { copyLabel: row.copy_label }, error: null };
+  } catch (error) {
+    console.error('[API] recordInvoicePrint error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ───────────────────────── ZNLY-410: bills (one bill = a visit, or one booking) ─────────────────────────
+// A bill is built live from booking rows + payments (nothing stored but its number, migration 435). These return raw rows in the shape
+// utils/buildBill.js wants; the drawing never touches the database.
+const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
+const shortStaff = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || ''); };
+const toBillRow = (b) => ({
+  id: b.id, visitId: b.visit_id, bookingNumber: b.booking_number, date: b.date, startTime: b.start_time, endTime: b.end_time, status: b.status,
+  customerName: b.customer_name, customerPhone: b.customer_phone, branchId: b.branch_id,
+  service: b.service?.name || b.service_name_snapshot || 'Service', staff: shortStaff(b.therapist?.name || b.therapist_name_snapshot),
+  base: Number(b.base_amount || 0), discount: Number(b.discount_amount || 0), final: Number(b.final_amount || 0),
+  payments: (b.payments || []).map((p) => ({ amount: Number(p.amount || 0), mode: p.payment_mode, at: p.created_at })),
+  refunds: (b.payment_refunds || []).map((x) => ({ amount: Number(x.amount || 0), at: x.created_at })),
+  tip: (b.booking_tips || []).reduce((s, t) => s + Number(t.amount || 0), 0),
+});
+// Product lines bought on these bookings (V26), refunded sales left off.
+async function loadBillProducts(bookingIds) {
+  if (!bookingIds.length) return [];
+  const { data, error } = await supabase.from('product_sales')
+    .select('booking_id, product_name, variant_name, quantity, total_amount, product_sale_payments(amount, payment_mode, created_at)')
+    .in('booking_id', bookingIds).is('refunded_at', null);
+  if (error) throw error;
+  return (data || []).map((x) => ({ bookingId: x.booking_id, name: `${x.product_name}${x.variant_name ? ` · ${x.variant_name}` : ''}`, qty: x.quantity, amount: Number(x.total_amount || 0), payments: (x.product_sale_payments || []).map((p) => ({ amount: Number(p.amount || 0), mode: p.payment_mode, at: p.created_at })) }));
+}
+async function loadBillBranches(branchIds) {
+  const ids = [...new Set(branchIds.filter(Boolean))];
+  if (!ids.length) return {};
+  const { data, error } = await supabase.from('branches').select('id, name, address, phone').in('id', ids);
+  if (error) throw error;
+  return Object.fromEntries((data || []).map((b) => [b.id, { name: b.name, address: b.address, phone: b.phone }]));
+}
+
+/** Everything one bill needs. `extraIds` = the other bookings paid in the same checkout (orgs without "Several services in one booking"): the bill is exactly that set. `single` = this booking only (tax-invoice orgs: one invoice per booking row). `multi` = the org's "Several services in one booking". */
+export async function fetchBillUnit({ bookingId, multi = false, single = false, extraIds = [] }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data: me, error: meErr } = await supabase.from('bookings').select('id, visit_id').eq('id', bookingId).maybeSingle();
+    if (meErr) throw meErr;
+    if (!me) return { data: null, error: { message: 'Could not find this booking.' } };
+    // An invoiced booking is its own bill (one tax invoice per booking row), whatever the setting now says.
+    const { data: inv, error: invErr } = await supabase.from('invoices').select('id, invoice_number, issued_at, tax_mode, vat_rate, subtotal, discount_amount, taxable_amount, vat_amount, total_amount, seller_name, seller_pan, seller_address, seller_phone, branch_name, branch_address, buyer_name, buyer_phone, buyer_pan, footer_text').eq('booking_id', bookingId).maybeSingle();
+    if (invErr) throw invErr;
+    const bundle = (extraIds || []).filter((x) => x && x !== bookingId);
+    const byVisit = multi && !single && me.visit_id && !inv && !bundle.length;
+    const q = supabase.from('bookings').select(BILL_SELECT);
+    const { data, error } = await (byVisit ? q.eq('visit_id', me.visit_id) : bundle.length ? q.in('id', [bookingId, ...bundle]) : q.eq('id', bookingId)).order('start_time');
+    if (error) throw error;
+    const rows = (data || []).map(toBillRow).sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)) || String(a.bookingNumber).localeCompare(String(b.bookingNumber)));
+    const ids = rows.map((r) => r.id);
+    const [products, branches, num] = await Promise.all([
+      loadBillProducts(ids),
+      loadBillBranches(rows.map((r) => r.branchId)),
+      supabase.from('bill_numbers').select('bill_number').in('anchor_booking_id', ids).limit(1).maybeSingle(),
+    ]);
+    return { data: { rows, products, branch: branches[rows[0]?.branchId] || {}, invoice: inv || null, billNumber: num.data?.bill_number || null }, error: null };
+  } catch (error) {
+    console.error('[API] fetchBillUnit error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** The profile's Bills list: every booking of this customer, split into bill units (a visit when `multi`), with money / invoice numbers. */
+export async function fetchCustomerBillUnits({ customerId, multi = false }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: [], error: authError };
+    const { data, error } = await supabase.from('bookings').select(BILL_SELECT).eq('customer_id', customerId).order('date', { ascending: false }).limit(500);
+    if (error) throw error;
+    const rows = (data || []).map(toBillRow);
+    const ids = rows.map((r) => r.id);
+    const [products, inv] = await Promise.all([
+      loadBillProducts(ids),
+      supabase.from('invoices').select('booking_id, invoice_number').in('booking_id', ids),
+    ]);
+    const invoiceOf = Object.fromEntries((inv.data || []).map((i) => [i.booking_id, i.invoice_number]));
+    const units = groupBillUnits(rows, multi).filter(billExists).map((g) => ({
+      rows: g, products: products.filter((p) => g.some((r) => r.id === p.bookingId)),
+      invoiceNumber: g.map((r) => invoiceOf[r.id]).find(Boolean) || null,
+    }));
+    return { data: units, error: null };
+  } catch (error) {
+    console.error('[API] fetchCustomerBillUnits error:', error.message);
+    return { data: [], error };
+  }
+}
+
+/** The bill's number, fixed on the first print (migration 435): the visit's first booking number. Always the same afterwards. */
+export async function fixBillNumber(bookingId, single = false) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('fix_bill_number', { p_booking_id: bookingId, p_single: single });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fixBillNumber error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ZNLY-410 step 2 (part A): the customer's bill link. share_bill fixes the bill number and returns the bill's active link token (made on first use).
+// extraIds = the other bookings paid in the same checkout (orgs without "Several services in one booking"), exactly as for fetchBillUnit.
+export async function shareBill(bookingId, extraIds = []) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('share_bill', { p_booking_id: bookingId, p_extra_ids: extraIds || [] });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    return { data: { billNumber: row.bill_number, token: row.token }, error: null };
+  } catch (error) {
+    console.error('[API] shareBill error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** The active link of the bill made of these rows (fetchBillUnit's rows), or null. Staff read; the link is made by shareBill. */
+export async function fetchBillLink(rows) {
+  try {
+    const ids = (rows || []).map((r) => r.id).filter(Boolean);
+    const visits = [...new Set((rows || []).map((r) => r.visitId).filter(Boolean))];
+    if (!ids.length) return { data: null, error: null };
+    const cond = [`booking_ids.ov.{${ids.join(',')}}`, ...visits.map((v) => `visit_id.eq.${v}`)].join(',');
+    const { data, error } = await supabase.from('bill_links').select('token, created_at').eq('active', true).or(cond).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (error) throw error;
+    return { data: data ? { token: data.token } : null, error: null };
+  } catch (error) {
+    console.error('[API] fetchBillLink error:', error.message);
+    return { data: null, error };
+  }
+}
+
+export async function turnOffBillLink(token) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('turn_off_bill_link', { p_token: token });
+    if (error) throw error;
+    return { data: data === true, error: null };
+  } catch (error) {
+    console.error('[API] turnOffBillLink error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** The public bill page: anon, one bill by its token. Returns { active:false[, businessName] } or the bill. */
+export async function fetchPublicBill(token) {
+  try {
+    const { data, error } = await supabase.rpc('get_public_bill', { p_token: token });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchPublicBill error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ── ZNLY-411: Reports PIN (migration-442). The hash never leaves the database; the browser only asks these functions. ──
+// → { required, has_pin } for the signed-in person's organisation.
+export async function fetchReportsPinStatus() {
+  const { data, error } = await supabase.rpc('reports_pin_status');
+  if (error) return { data: null, error };
+  return { data, error: null };
+}
+
+// Admin only (checked in the function). Exactly 4 digits.
+export async function setReportsPin(pin) {
+  const { error } = await supabase.rpc('set_reports_pin', { p_pin: pin });
+  if (error) return { error: { code: error.code || 'SET_FAILED', message: friendlyError(error, "Couldn't save the PIN. Check your connection and try again.") } };
+  return { error: null };
+}
+
+// → { ok, tries_left, locked_minutes }. `error` set means we could not ask (offline / server), which is NOT a wrong PIN.
+export async function checkReportsPin(pin) {
+  const { data, error } = await supabase.rpc('check_reports_pin', { p_pin: pin });
+  if (error) return { data: null, error };
+  return { data, error: null };
 }
