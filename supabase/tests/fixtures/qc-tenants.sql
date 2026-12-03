@@ -10,6 +10,9 @@ INSERT INTO organizations (id, name, code, slug, industry_type, timezone, curren
    '{"enable_group_booking": true, "show_staff_selection": true, "calendar_show_full_day": false}', false, false),
   ('ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', 'QC Beauty (test)', 'QCBEAUTY', 'samis-import-qc', 'beauty', 'Asia/Kathmandu', 'NPR',
    '{"reports_pin_required": true}', true, true);
+-- the other switches as on the local QC database the tests were written against
+UPDATE organizations SET marketplace_booking_enabled = true WHERE slug = 'nuad-thai-spa';
+UPDATE organizations SET multi_service_bookings = true, require_customer_phone = false WHERE slug = 'samis-import-qc';
 INSERT INTO branches (id, name, org_id, open_time, close_time) VALUES
   ('b0000000-0000-0000-0000-000000000001', 'QC Spa Main', '00000000-0000-0000-0000-000000000001', '09:00', '21:00'),
   ('f495ef5b-b8a7-470c-b81a-e022c7b27ead', 'QC Spa Second', '00000000-0000-0000-0000-000000000001', '09:00', '21:00'),
@@ -51,4 +54,7 @@ INSERT INTO therapists (id, branch_id, name, gender, org_id, user_id, is_service
   ('8f9534ea-406d-5c38-9bf4-4e766dbe3830', 'c9300f29-4e99-481e-8a67-897e4a463858', 'QC Beauty T1', 'Female', 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', NULL, true, true),
   ('27d7c9fd-8296-5563-a0bc-3bbb925b5525', 'c9300f29-4e99-481e-8a67-897e4a463858', 'QC Beauty T2', 'Female', 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', NULL, true, true),
   ('bac7c69d-d761-51d4-ad47-e81306c1aad9', 'c9300f29-4e99-481e-8a67-897e4a463858', 'QC Beauty T3', 'Female', 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a', NULL, true, true);
+-- service staff lists: every QC Beauty team member is on every QC Beauty service (as locally); QC Spa services have no lists
+INSERT INTO service_therapists (service_id, therapist_id)
+SELECT s.id, t.id FROM services s JOIN therapists t ON t.org_id = s.org_id WHERE s.org_id = 'ef1cecbb-ccf3-4029-b2c6-f6e716eecc6a';
 COMMIT;

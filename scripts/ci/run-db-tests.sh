@@ -21,9 +21,11 @@ done
 pass=0; fail=0
 for f in supabase/tests/*.sql; do
   su -c "drop database if exists zt_run" -c "create database zt_run template zt_base" >/dev/null || { echo "could not make a fresh copy for $f"; exit 1; }
-  out=$(psql -q -v ON_ERROR_STOP=1 -d zt_run -f "$f" 2>&1)
-  if [ $? -eq 0 ]; then pass=$((pass+1)); echo "PASS $(basename "$f")"
-  else fail=$((fail+1)); echo "FAIL $(basename "$f"): $(printf '%s\n' "$out" | grep -m1 -E 'ERROR|FATAL')"; fi
+  out=$(psql -q -v ON_ERROR_STOP=1 -d zt_run -f "$f" 2>&1); rc=$?
+  # some tests print one PASS/FAIL line per case instead of stopping: a FAIL line fails the test even when psql exits 0
+  bad=$(printf '%s\n' "$out" | grep -m1 -E 'ERROR|FATAL|(^|[^A-Za-z])FAIL([^A-Za-z]|$)')
+  if [ $rc -eq 0 ] && [ -z "$bad" ]; then pass=$((pass+1)); echo "PASS $(basename "$f")"
+  else fail=$((fail+1)); echo "FAIL $(basename "$f"): ${bad:-psql exit $rc}"; fi
 done
 su -c "drop database if exists zt_run" -c "drop database if exists zt_base" >/dev/null
 echo "database tests: $pass passed, $fail failed"
