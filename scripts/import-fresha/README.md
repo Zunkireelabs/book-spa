@@ -25,3 +25,6 @@ and listed with its reason when a user other than the import admin touched it (a
 or Fresha says Cancelled/No Show while money is attached (no refund handling). The payments of a skipped booking are not added (listed as held). Reconciliation
 expects Fresha's values for applied rows and the stored ones for skipped rows; any mismatch aborts the whole run. A boundary day exported in two CSVs counts once.
 `stage-export.sh <flat-dir> <older-export> <out>` builds the 7-subfolder layout from a flat folder; files missing there fall back to the older export (flagged).
+
+`--reset-sql supabase/data-fixes/samis-reset-core.sql --reset-t <ts> --reset-del <BK-..> --reset-edit <BK-..>` runs the test-work cleanup (supabase/data-fixes) INSIDE the importer's transaction before the delta,
+so `--dry-run` rolls both back and the delta sees the cleaned state (guard-after defaults to the transaction time). The psql wrapper `samis-reset-to-import-state.sql` does the same standalone (`-v dry=on` default = rollback, `-v dry=off` = commit).

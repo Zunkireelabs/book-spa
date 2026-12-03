@@ -2,7 +2,7 @@
 // Fresha -> Zennly importer (ZNLY-391). Reads the Fresha CSV export from --export, never writes client data anywhere but the DB
 // and the reports in --out (default temp_ss/client-data, gitignored). Refuses a non-local DB unless --allow-remote.
 //   node scripts/import-fresha/import.mjs --export <dir> --org samis --admin-email a@b.c --staff-gender Female \
-//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes] [--keep '#REF,BK-...'] [--guard-after <timestamp>]   (delta/history: apply Fresha changes to existing bookings, guarded)
+//        --db postgresql://... --phase setup|history|all [--dry-run] [--apply-changes] [--keep '#REF,BK-...'] [--guard-after <timestamp>] [--reset-sql supabase/data-fixes/samis-reset-core.sql --reset-t <ts> --reset-del BK-..,BK-.. --reset-edit BK-..,..]   (delta/history: apply Fresha changes to existing bookings, guarded)
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -40,6 +40,17 @@ const result = { phase, dry, today };
 try {
   await c.query('begin');
   const t = await getTarget(c, a.org, a['admin-email']);
+  // optional cleanup of test work BEFORE the delta, in THIS transaction (so --dry-run rolls both back and the delta sees the cleaned state)
+  if (a['reset-sql']) {
+    c.on('notice', (m) => console.log('NOTICE:', m.message));
+    const need = (k) => { if (!a[k] || a[k] === true) { console.error(`--reset-sql needs --${k}`); process.exit(2); } return a[k]; };
+    const keepNos = (a.keep && a.keep !== true ? a.keep.split(',') : []).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const sets = { 'fix.org': a.org, 'fix.t': need('reset-t'), 'fix.del': need('reset-del'), 'fix.edit': need('reset-edit'), 'fix.keep': keepNos.join(','), 'fix.ack': a['ack-triggers'] && a['ack-triggers'] !== true ? a['ack-triggers'] : '' };
+    for (const [k, v] of Object.entries(sets)) await c.query('select set_config($1,$2,true)', [k, v]);
+    await c.query(fs.readFileSync(a['reset-sql'], 'utf8'));
+    result.reset = 'done in this transaction';
+    if (!a['guard-after']) a['guard-after'] = (await c.query('select now()::text n')).rows[0].n; // test audit rows predate this transaction; the cleanup's own restore rows equal it (the guard is strictly after)
+  }
   t.ackTriggers = a['ack-triggers'] && a['ack-triggers'] !== true ? a['ack-triggers'].split(',') : [];
   t.modeMap = modeMap;
   if (phase === 'setup' || phase === 'all') result.setup = await setupImport(c, t, x, { staffGender: a['staff-gender'] });
