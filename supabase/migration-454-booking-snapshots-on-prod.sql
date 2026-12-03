@@ -11,7 +11,11 @@
 --   UPDATE: service copies when service_id changes; the team-member name when therapist_id changes; the room name when room_id changes.
 -- Closed bookings cannot change service/staff/room anyway (trg_enforce_booking_immutability).
 -- Repair: UNFINISHED bookings get their copies set to the current names (migration 449's rule: unfinished bookings follow their source).
--- Finished bookings are left as they are: a different name there can also be an honest later rename (copies are history by design).
+-- Repair of FINISHED bookings (owner, 4 Dec: "yes, zero guessing"): only where the edit history PROVES the bug, never by comparing to today's names
+-- (a different name can be an honest later rename). Proof = a bookings audit row (full old/new row) where therapist_id / service_id / room_id changed
+-- but its name copy did not, and the copy is still that stale value today. The right name = what that team member / service / room was called at
+-- the time of the edit (its own audit: the old name of the first rename after the edit, else today's name). Only the three name copies change, via
+-- migration 449's app.copy_sync hatch (money, status, staff stay blocked). public._repair_booking_copies_482() does it and returns the counts.
 -- Reversible: DROP TRIGGER trg_booking_snapshots ON public.bookings (prod's state before); local gets 002's function back from migration 002.
 
 BEGIN;
@@ -61,6 +65,75 @@ UPDATE public.bookings b SET room_name_snapshot = r.name
   FROM public.rooms r WHERE r.id = b.room_id AND b.status IN ('Pending', 'Confirmed', 'In-Progress') AND b.room_name_snapshot IS DISTINCT FROM r.name;
 
 SELECT set_config('app.copy_sync', 'off', true);
+
+-- ── finished bookings: repair only what the history proves (see header) ──
+CREATE OR REPLACE FUNCTION public._repair_booking_copies_482() RETURNS jsonb
+LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE v_t int; v_s int; v_r int;
+BEGIN
+  PERFORM set_config('app.copy_sync', 'on', true);
+  WITH ed AS (   -- per booking: the latest edit that changed the team member
+    SELECT DISTINCT ON (a.record_id) a.record_id AS bid, a.changed_at, a.old_data o, a.new_data n
+      FROM audit_logs a
+     WHERE a.table_name = 'bookings' AND a.action_type = 'UPDATE' AND a.old_data ? 'therapist_id'
+       AND (a.old_data->>'therapist_id') IS DISTINCT FROM (a.new_data->>'therapist_id')
+     ORDER BY a.record_id, a.changed_at DESC),
+  fix AS (
+    SELECT bk.id, COALESCE(
+             (SELECT x.old_data->>'name' FROM audit_logs x WHERE x.table_name = 'therapists' AND x.record_id = bk.therapist_id
+                 AND x.changed_at > ed.changed_at AND x.old_data ? 'name' ORDER BY x.changed_at LIMIT 1),
+             (SELECT e.name FROM therapists e WHERE e.id = bk.therapist_id)) AS nm, bk.therapist_name_snapshot AS cur
+      FROM ed JOIN bookings bk ON bk.id = ed.bid
+     WHERE bk.status NOT IN ('Pending', 'Confirmed', 'In-Progress') AND bk.therapist_id IS NOT NULL
+       AND bk.therapist_id::text = ed.n->>'therapist_id'                                                  -- still that therapist
+       AND (ed.n->>'therapist_name_snapshot') IS NOT DISTINCT FROM (ed.o->>'therapist_name_snapshot')   -- the edit kept the old name (the bug)
+       AND bk.therapist_name_snapshot IS NOT DISTINCT FROM (ed.n->>'therapist_name_snapshot'))         -- and nothing changed it since
+  UPDATE bookings b SET therapist_name_snapshot = fix.nm FROM fix WHERE b.id = fix.id AND fix.nm IS NOT NULL AND fix.cur IS DISTINCT FROM fix.nm;
+  GET DIAGNOSTICS v_t = ROW_COUNT;
+
+  WITH ed AS (
+    SELECT DISTINCT ON (a.record_id) a.record_id AS bid, a.changed_at, a.old_data o, a.new_data n
+      FROM audit_logs a
+     WHERE a.table_name = 'bookings' AND a.action_type = 'UPDATE' AND a.old_data ? 'service_id'
+       AND (a.old_data->>'service_id') IS DISTINCT FROM (a.new_data->>'service_id')
+     ORDER BY a.record_id, a.changed_at DESC),
+  fix AS (
+    SELECT bk.id, COALESCE(
+             (SELECT x.old_data->>'name' FROM audit_logs x WHERE x.table_name = 'services' AND x.record_id = bk.service_id
+                 AND x.changed_at > ed.changed_at AND (x.old_data->>'name') IS DISTINCT FROM (x.new_data->>'name') ORDER BY x.changed_at LIMIT 1),
+             (SELECT e.name FROM services e WHERE e.id = bk.service_id)) AS nm, bk.service_name_snapshot AS cur
+      FROM ed JOIN bookings bk ON bk.id = ed.bid
+     WHERE bk.status NOT IN ('Pending', 'Confirmed', 'In-Progress')
+       AND bk.service_id::text = ed.n->>'service_id'                                                  -- still that service
+       AND (ed.n->>'service_name_snapshot') IS NOT DISTINCT FROM (ed.o->>'service_name_snapshot')   -- the edit kept the old name (the bug)
+       AND bk.service_name_snapshot IS NOT DISTINCT FROM (ed.n->>'service_name_snapshot'))         -- and nothing changed it since
+  UPDATE bookings b SET service_name_snapshot = fix.nm FROM fix WHERE b.id = fix.id AND fix.nm IS NOT NULL AND fix.cur IS DISTINCT FROM fix.nm;
+  GET DIAGNOSTICS v_s = ROW_COUNT;
+
+  WITH ed AS (
+    SELECT DISTINCT ON (a.record_id) a.record_id AS bid, a.changed_at, a.old_data o, a.new_data n
+      FROM audit_logs a
+     WHERE a.table_name = 'bookings' AND a.action_type = 'UPDATE' AND a.old_data ? 'room_id'
+       AND (a.old_data->>'room_id') IS DISTINCT FROM (a.new_data->>'room_id')
+     ORDER BY a.record_id, a.changed_at DESC),
+  fix AS (
+    SELECT bk.id, COALESCE(
+             (SELECT x.old_data->>'name' FROM audit_logs x WHERE x.table_name = 'rooms' AND x.record_id = bk.room_id
+                 AND x.changed_at > ed.changed_at AND (x.old_data->>'name') IS DISTINCT FROM (x.new_data->>'name') ORDER BY x.changed_at LIMIT 1),
+             (SELECT e.name FROM rooms e WHERE e.id = bk.room_id)) AS nm, bk.room_name_snapshot AS cur
+      FROM ed JOIN bookings bk ON bk.id = ed.bid
+     WHERE bk.status NOT IN ('Pending', 'Confirmed', 'In-Progress') AND bk.room_id IS NOT NULL
+       AND bk.room_id::text = ed.n->>'room_id'                                                  -- still that room
+       AND (ed.n->>'room_name_snapshot') IS NOT DISTINCT FROM (ed.o->>'room_name_snapshot')   -- the edit kept the old name (the bug)
+       AND bk.room_name_snapshot IS NOT DISTINCT FROM (ed.n->>'room_name_snapshot'))         -- and nothing changed it since
+  UPDATE bookings b SET room_name_snapshot = fix.nm FROM fix WHERE b.id = fix.id AND fix.nm IS NOT NULL AND fix.cur IS DISTINCT FROM fix.nm;
+  GET DIAGNOSTICS v_r = ROW_COUNT;
+
+  PERFORM set_config('app.copy_sync', 'off', true);
+  RETURN jsonb_build_object('staff_names', v_t, 'service_names', v_s, 'room_names', v_r);
+END $$;
+REVOKE ALL ON FUNCTION public._repair_booking_copies_482() FROM PUBLIC, anon, authenticated;
+DO $r$ BEGIN RAISE NOTICE 'migration 454 finished-booking repair: %', public._repair_booking_copies_482(); END $r$;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('454', 'booking-snapshots-on-prod') ON CONFLICT (version) DO NOTHING;
 NOTIFY pgrst, 'reload schema';

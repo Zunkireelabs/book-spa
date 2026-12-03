@@ -37,3 +37,35 @@ BEGIN
   RAISE NOTICE '480 booking copies PASSED';
 END $$;
 ROLLBACK;
+
+-- Part 2: the finished-booking repair touches only what the history proves (zero guessing).
+BEGIN;
+ALTER TABLE bookings DISABLE TRIGGER trg_booking_snapshots;   -- replay prod's history (no copy trigger)
+INSERT INTO bookings (id, branch_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id, therapist_name_snapshot,
+                      customer_name, customer_phone, date, start_time, base_amount)
+SELECT ('48200000-0000-0000-0000-00000000000' || n)::uuid, 'c9300f29-4e99-481e-8a67-897e4a463858', '30545e06-6002-45d8-9e1f-a2feb1d7dfdc', 'QC Manicure', 45, 1500,
+       '8f9534ea-406d-5c38-9bf4-4e766dbe3830', 'QC Beauty T1', 'Test 482 ' || n, '+977980004820' || n, (now() AT TIME ZONE 'Asia/Kathmandu')::date, make_time(8 + n, 0, 0), 1500
+FROM generate_series(1, 3) n;
+-- 1 = the bug: staff + service changed, names kept.  2 = a correct edit (names refreshed).  3 = no edit at all (its old name is honest history).
+UPDATE bookings SET therapist_id = '27d7c9fd-8296-5563-a0bc-3bbb925b5525', service_id = '9a5495fb-d730-491e-9949-e4babe483eb8' WHERE id = '48200000-0000-0000-0000-000000000001';
+UPDATE bookings SET therapist_id = '27d7c9fd-8296-5563-a0bc-3bbb925b5525', therapist_name_snapshot = 'QC Beauty T2' WHERE id = '48200000-0000-0000-0000-000000000002';
+UPDATE bookings SET status = 'Completed' WHERE id::text LIKE '48200000-%';
+ALTER TABLE bookings ENABLE TRIGGER trg_booking_snapshots;
+-- later: T2 and T1 are renamed (finished bookings keep their names by design)
+UPDATE therapists SET name = 'QC Beauty T2 renamed' WHERE id = '27d7c9fd-8296-5563-a0bc-3bbb925b5525';
+UPDATE therapists SET name = 'QC Beauty T1 renamed' WHERE id = '8f9534ea-406d-5c38-9bf4-4e766dbe3830';
+UPDATE audit_logs SET changed_at = changed_at + interval '1 minute' WHERE table_name = 'therapists';   -- one transaction: put the renames after the edits
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := public._repair_booking_copies_482();
+  ASSERT (r->>'staff_names')::int = 1 AND (r->>'service_names')::int = 1, 'R1 exactly the proven booking is repaired, got ' || r::text;
+  ASSERT (SELECT therapist_name_snapshot FROM bookings WHERE id = '48200000-0000-0000-0000-000000000001') = 'QC Beauty T2', 'R2 the name the new team member had AT THE EDIT, not today''s';
+  ASSERT (SELECT service_name_snapshot FROM bookings WHERE id = '48200000-0000-0000-0000-000000000001') = 'QC Pedicure', 'R3 the service it was changed to';
+  ASSERT (SELECT therapist_name_snapshot FROM bookings WHERE id = '48200000-0000-0000-0000-000000000002') = 'QC Beauty T2', 'R4 a correct edit is untouched';
+  ASSERT (SELECT therapist_name_snapshot FROM bookings WHERE id = '48200000-0000-0000-0000-000000000003') = 'QC Beauty T1', 'R5 no proof, no change (honest rename history)';
+  ASSERT (SELECT bool_and(status = 'Completed' AND final_amount = 1500 OR id = '48200000-0000-0000-0000-000000000001') FROM bookings WHERE id::text LIKE '48200000-%'), 'R6 status and money untouched';
+  ASSERT (public._repair_booking_copies_482()->>'staff_names')::int = 0, 'R7 a second run changes nothing';
+  RAISE NOTICE '482 finished-booking repair PASSED';
+END $$;
+ROLLBACK;
