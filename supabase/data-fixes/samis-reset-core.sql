@@ -57,7 +57,7 @@ begin
   -- everything else that points at those bookings/payments needs a human decision
   for x in select c.conrelid::regclass::text tbl, a.attname col, c.confrelid::regclass::text tgt from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
            where c.contype = 'f' and c.confrelid in ('public.bookings'::regclass, 'public.payments'::regclass)
-             and c.conrelid::regclass::text not in ('payments', 'booking_tips', 'booking_therapists', 'booking_combo_items', 'notifications', 'outreach_messages') loop
+             and c.conrelid::regclass::text not in ('payments', 'booking_tips', 'booking_therapists', 'booking_combo_items', 'notifications', 'outreach_messages', 'bill_numbers') loop
     execute format('select count(*) from %s where %I in (select id from %s)', x.tbl, x.col, case when x.tgt = 'bookings' then '_del union select id from _edit' else '_pay' end) into v_n;
     if v_n > 0 and x.tgt = 'bookings' then execute format('select count(*) from %s where %I in (select id from _del)', x.tbl, x.col) into v_n; end if;
     if v_n > 0 then raise exception '% row(s) in % (%) point at the test bookings/payments: needs a decision, not a blind delete', v_n, x.tbl, x.col; end if;
@@ -83,6 +83,7 @@ begin
   delete from payments p using _pay px where px.id = p.id; get diagnostics v_n = row_count; raise notice 'payments deleted: %', v_n;
   select count(*) into v_n from outreach_messages m where m.org_id = v_org and m.created_at > v_t; raise notice 'outreach_messages created after import_t: % (deleted only if tied to a test booking/customer)', v_n;
   delete from outreach_messages m where m.booking_id in (select id from _del) or m.customer_id in (select id from _cust); get diagnostics v_n = row_count; raise notice 'outreach_messages deleted: %', v_n;
+  delete from bill_numbers bn where bn.org_id = v_org and bn.anchor_booking_id in (select id from _del); get diagnostics v_n = row_count; raise notice 'bill_numbers deleted (anchored on a deleted booking): %', v_n;
   delete from bill_links l where l.org_id = v_org and cardinality(l.booking_ids) > 0 and l.booking_ids <@ array(select id from _del); get diagnostics v_n = row_count; raise notice 'bill_links deleted: %', v_n;
   select count(*) into v_n from bill_links l where l.org_id = v_org and l.created_at > v_t; raise notice 'bill_links created after import_t that remain (not tied to the delete list): %', v_n;
   delete from notifications n using _del d where n.booking_id = d.id; get diagnostics v_n = row_count; raise notice 'notifications deleted: %', v_n;
