@@ -26,10 +26,12 @@ async function toggle(c, list, on) {
 }
 
 // opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
+export const GONE_NOTE = 'Removed in Fresha (not in the 3 Dec export)';
 export async function historyImport(c, t, plan, opts = {}) {
+  const goneRefs = opts.goneRefs || [];
   const apply = !!opts.apply; // guard: any audit row with a session user (the importer never has one, so its own writes have changed_by null) after opts.guardAfter
   const keepRaw = opts.keep || []; const keepRefs = new Set(keepRaw.filter((k) => k.startsWith('#')).map((k) => normRef(k))); const keepNos = keepRaw.filter((k) => !k.startsWith('#'));
-  const r = { applied: [], skipped: [], heldInvoices: [], kept: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
+  const r = { applied: [], skipped: [], heldInvoices: [], kept: [], gone: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
   if (t.flags.phone) throw new Error('organizations.require_customer_phone must be false before phase C');
   if (!t.flags.overlap) throw new Error('organizations.allow_staff_overlap must be true before phase C');
 
@@ -194,6 +196,27 @@ export async function historyImport(c, t, plan, opts = {}) {
     }
   }
 
+  // ---- G1: appointments that exist in Zennly but are GONE from Fresha (deleted there). The owner's list (--gone-refs) is validated, then each booking is
+  // CANCELLED (never deleted) with a reason, only if it is still Confirmed with no money and no Zennly-side edit, and only inside the date range the new files cover.
+  if (apply && goneRefs.length) {
+    const dates = plan.lines.map((l) => l.date).sort(); const lo = dates[0], hi = dates.at(-1);
+    const inNew = new Set(plan.lines.map((l) => l.refKey));
+    const gone = goneRefs.map((ref) => ({ ref, refKey: normRef(ref), requestId: uuid5(`${t.orgId}|appt:${normRef(ref)}`) }));
+    for (const g of gone) if (inNew.has(g.refKey)) throw new Error(`--gone-refs: ${g.ref} IS in the new export, so it is not gone`);
+    const rows = (await c.query(`select b.id, b.client_request_id, b.status::text status, b.date::text date, left(b.start_time::text,5) time, b.booking_number from bookings b join branches r on r.id=b.branch_id where r.org_id=$1 and b.client_request_id = any($2)`, [t.orgId, gone.map((g) => g.requestId)])).rows;
+    const bad = gone.filter((g) => !rows.some((x) => x.client_request_id === g.requestId)); if (bad.length) throw new Error(`--gone-refs: not an existing booking in this org: ${bad.map((g) => g.ref).join(', ')}`);
+    const ids = rows.map((x) => x.id);
+    const edited = new Set((await c.query(`select distinct record_id::text id from audit_logs where table_name='bookings' and record_id::text = any($1::text[]) and changed_by is not null and changed_at > $2::timestamptz`, [ids, opts.guardAfter || '-infinity'])).rows.map((x) => x.id));
+    const money = new Set((await c.query(`select distinct booking_id::text id from payments where booking_id::text = any($1::text[]) union select distinct booking_id::text from booking_tips where booking_id::text = any($1::text[])`, [ids])).rows.map((x) => x.id));
+    for (const g of gone) {
+      const x = rows.find((y) => y.client_request_id === g.requestId); const item = { ref: g.ref, bookingId: x.id, booking: x.booking_number, date: x.date, was: x.status };
+      const why = keepIds.has(x.id) ? 'kept by owner' : x.status === 'Cancelled' ? 'already Cancelled' : x.status !== 'Confirmed' ? `status in Zennly is ${x.status}` : edited.has(x.id) ? 'edited in Zennly after the import (audit log)' : money.has(x.id) ? 'money is attached (payment or tip)'
+        : (x.date < lo || x.date > hi) ? `date ${x.date} is outside the range the new files cover (${lo} to ${hi})` : null;
+      if (why) { r.gone.push({ ...item, action: x.status === 'Cancelled' ? 'already done' : 'skipped', reason: why }); continue; }
+      await c.query(`update bookings set status='Cancelled', cancellation_reason=$2 where id=$1`, [x.id, GONE_NOTE]);
+      r.gone.push({ ...item, action: 'cancelled', reason: GONE_NOTE });
+    }
+  }
   // status last; a refusal here is unexpected (fields already changed), so it aborts the whole run instead of leaving a half-applied booking
   for (const x of toClose) {
     try { await c.query('update bookings set status=$2::booking_status where id=$1', [x.id, x.status]); } catch (err) { throw new Error(`Status ${x.status} refused for booking ${x.id}: ${err.message.split('\n')[0]}. Nothing written.`); }

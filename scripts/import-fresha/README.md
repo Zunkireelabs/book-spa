@@ -28,3 +28,5 @@ expects Fresha's values for applied rows and the stored ones for skipped rows; a
 
 `--reset-sql supabase/data-fixes/samis-reset-core.sql --reset-t <ts> --reset-del <BK-..> --reset-edit <BK-..>` runs the test-work cleanup (supabase/data-fixes) INSIDE the importer's transaction before the delta,
 so `--dry-run` rolls both back and the delta sees the cleaned state (guard-after defaults to the transaction time). The psql wrapper `samis-reset-to-import-state.sql` does the same standalone (`-v dry=on` default = rollback, `-v dry=off` = commit).
+
+`--gone-refs '#REF,...'` (with `--apply-changes`): appointments that are in Zennly but were deleted in Fresha are CANCELLED (never deleted) with `cancellation_reason` "Removed in Fresha (not in the 3 Dec export)", only when the booking is still Confirmed, has no payment/tip, was not edited in Zennly (audit, after `--guard-after`), is not on the keep-list and its date is inside the range the new files cover. A ref that IS in the new export, or is not a booking of this org, aborts the run. Listed in the report (`history.gone`) and the owner sheet; a second run reports them as already done.
