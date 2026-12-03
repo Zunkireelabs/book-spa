@@ -13,8 +13,8 @@ INSERT INTO services (id, name, duration_minutes, price_npr, org_id) VALUES ('21
 INSERT INTO auth.users (id, email) VALUES ('21800000-0000-0000-0000-000000000101', 'zz218-admin@example.test');
 INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access)
   VALUES ('21800000-0000-0000-0000-000000000101', 'zz218-admin@example.test', 'ZZ218 Admin', 'admin', '21800000-0000-0000-0000-0000000000a1', '21800000-0000-0000-0000-00000000000a', 'email');
-INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
-VALUES ('21800000-0000-0000-0000-0000000b0001', '21800000-0000-0000-0000-0000000000a1', '21800000-0000-0000-0000-0000000e0001', '21800000-0000-0000-0000-0000000f0001', 'ZZ218 Massage',
+INSERT INTO bookings (id, branch_id, room_id, service_id, service_duration_snapshot, service_price_snapshot, service_name_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+VALUES ('21800000-0000-0000-0000-0000000b0001', '21800000-0000-0000-0000-0000000000a1', '21800000-0000-0000-0000-0000000e0001', '21800000-0000-0000-0000-0000000f0001', (SELECT zsv.duration_minutes FROM services zsv WHERE zsv.id = ('21800000-0000-0000-0000-0000000f0001')::uuid), (SELECT zsv.price_npr FROM services zsv WHERE zsv.id = ('21800000-0000-0000-0000-0000000f0001')::uuid), 'ZZ218 Massage',
         'ZZ218 b1', '9800000218', current_date + 70, '11:00', '12:00', ((current_date + 70) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 70) + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
         1000, 1000, '21800000-0000-0000-0000-000000000101', 'Confirmed');
 COMMIT;

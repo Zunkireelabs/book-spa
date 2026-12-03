@@ -13,6 +13,20 @@ CREATE FUNCTION pg_temp.share(p_id uuid, p_extra uuid[] DEFAULT '{}') RETURNS te
 $$ DECLARE r record; BEGIN SELECT * INTO r FROM public.share_bill(p_id, p_extra); RETURN r.bill_number || '|' || r.token; EXCEPTION WHEN OTHERS THEN RETURN 'ERR ' || SQLERRM || ' | ' || SQLSTATE; END $$;
 
 -- a 3-row visit (ON org samis-import-qc), one booking of another customer in the same org, and a Nuad booking
+-- made here through visit_create (the app's save), so the test does not depend on what a database holds
+CREATE FUNCTION pg_temp.mkv(p_email text, p_branch uuid, p_cust jsonb, p_svcs jsonb) RETURNS void LANGUAGE plpgsql AS
+$$ DECLARE r jsonb; BEGIN PERFORM pg_temp.as_user(p_email); r := public.visit_create(p_branch, p_cust, p_svcs, NULL, false);
+   IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'fixture visit failed: %', r; END IF; END $$;
+SELECT pg_temp.mkv('admin@samis-import-qc.test', 'c9300f29-4e99-481e-8a67-897e4a463858', '{"name":"Test 410 A","phone":"+9779800041001","gender":"female"}',
+  jsonb_build_array(jsonb_build_object('service_id', '30545e06-6002-45d8-9e1f-a2feb1d7dfdc', 'date', '2027-04-10', 'start_time', '10:00', 'therapist_id', '8f9534ea-406d-5c38-9bf4-4e766dbe3830'),
+                    jsonb_build_object('service_id', '9a5495fb-d730-491e-9949-e4babe483eb8', 'date', '2027-04-10', 'start_time', '10:45', 'therapist_id', '8f9534ea-406d-5c38-9bf4-4e766dbe3830'),
+                    jsonb_build_object('service_id', '4ef5f879-b61e-42bf-bd2c-8534f8520e13', 'date', '2027-04-10', 'start_time', '11:45', 'therapist_id', '8f9534ea-406d-5c38-9bf4-4e766dbe3830')));
+SELECT pg_temp.mkv('admin@samis-import-qc.test', 'c9300f29-4e99-481e-8a67-897e4a463858', ('{"name":"Test 410 ' || n || '","phone":"+97798000410' || n || '2","gender":"female"}')::jsonb,
+  jsonb_build_array(jsonb_build_object('service_id', '30545e06-6002-45d8-9e1f-a2feb1d7dfdc', 'date', '2027-04-11', 'start_time', (9 + n) || ':00', 'therapist_id', '27d7c9fd-8296-5563-a0bc-3bbb925b5525')))
+FROM generate_series(1, 2) n;
+UPDATE bookings SET visit_id = NULL WHERE customer_name LIKE 'Test 410 _' AND customer_name <> 'Test 410 A';   -- two single bookings (no visit)
+SELECT pg_temp.mkv('admin@smoke.test', 'b0000000-0000-0000-0000-000000000001', '{"name":"Test 410 N","phone":"+9779800041009","gender":"female"}',
+  jsonb_build_array(jsonb_build_object('service_id', 'f0000000-0000-0000-0000-000000000001', 'date', '2027-04-10', 'start_time', '10:00', 'therapist_id', 'd0000000-0000-0000-0000-000000000001', 'room_id', 'c0000000-0000-0000-0000-000000000001')));
 CREATE TEMP TABLE fx AS
   SELECT v.visit_id, (SELECT array_agg(b2.id ORDER BY b2.booking_number) FROM bookings b2 WHERE b2.visit_id = v.visit_id) AS ids
   FROM (SELECT b.visit_id FROM bookings b JOIN branches br ON br.id = b.branch_id
@@ -81,5 +95,5 @@ INSERT INTO res SELECT 'T-A16', 'an invoiced booking is its own bill: link store
 INSERT INTO res SELECT 'T-A15', 'migration 436 recorded', EXISTS (SELECT 1 FROM schema_migrations WHERE version = '436'), '';
 
 SELECT n || ' ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' — ' || what || ' [' || COALESCE(evidence, '') || ']' FROM res ORDER BY length(n), n;
-SELECT 'FAILS: ' || count(*) FROM res WHERE NOT ok;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;

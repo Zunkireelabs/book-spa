@@ -34,20 +34,20 @@ BEGIN
   FOREACH d0 IN ARRAY ARRAY[d0, w0, w0 + 7] LOOP
     refused := false;
     BEGIN
-      INSERT INTO bookings (branch_id, room_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-      VALUES (b, NULL, s, 'ZZ224 x', '9800000224', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
+      INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+      VALUES (b, NULL, s, (SELECT zsv.name FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.duration_minutes FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.price_npr FROM services zsv WHERE zsv.id = (s)::uuid), 'ZZ224 x', '9800000224', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
     EXCEPTION WHEN OTHERS THEN refused := SQLERRM LIKE 'BRANCH_CLOSED_ONLINE%'; IF NOT refused THEN RAISE NOTICE 'unexpected: %', SQLERRM; END IF; END;
     ASSERT refused, 'anon insert on closed day ' || d0 || ' must be refused with BRANCH_CLOSED_ONLINE';
   END LOOP;
   FOREACH d0 IN ARRAY ARRAY[open_d, w0 + 14, current_date + 17, current_date + 18] LOOP
-    INSERT INTO bookings (branch_id, room_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
-    VALUES (b, NULL, s, 'ZZ224 ok', '9800000225', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
+    INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+    VALUES (b, NULL, s, (SELECT zsv.name FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.duration_minutes FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.price_npr FROM services zsv WHERE zsv.id = (s)::uuid), 'ZZ224 ok', '9800000225', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
   END LOOP;
   RESET ROLE;
   -- desk/staff insert (created_by set) on the closed day is unchanged
   d0 := current_date + 10;
-  INSERT INTO bookings (branch_id, room_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, created_by)
-  VALUES (b, NULL, s, 'ZZ224 desk', '9800000226', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000, u);
+  INSERT INTO bookings (branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, created_by)
+  VALUES (b, NULL, s, (SELECT zsv.name FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.duration_minutes FROM services zsv WHERE zsv.id = (s)::uuid), (SELECT zsv.price_npr FROM services zsv WHERE zsv.id = (s)::uuid), 'ZZ224 desk', '9800000226', d0, '10:00', '11:00', (d0 + time '10:00') at time zone 'Asia/Kathmandu', (d0 + time '11:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000, u);
   RAISE NOTICE 'closed days: anon refused (one-off, recurring), open/exception/part-day/non-blocking OK, desk unchanged: passed';
 END $$;
 ROLLBACK;
