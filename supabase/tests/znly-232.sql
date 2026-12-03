@@ -26,7 +26,8 @@ INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES
   ('23200000-0000-0000-0000-0000000b0001', 40, 'Cash', '23200000-0000-0000-0000-000000000101'),
   ('23200000-0000-0000-0000-0000000b0001', 300, 'Khalti', '23200000-0000-0000-0000-000000000101'),
   ('23200000-0000-0000-0000-0000000b0001', 200, 'Membership', '23200000-0000-0000-0000-000000000101');
-INSERT INTO payment_refunds (booking_id, org_id, amount) VALUES ('23200000-0000-0000-0000-0000000b0001', '23200000-0000-0000-0000-00000000000a', 40);
+-- paid back in cash (migration 398: only the cash part of a refund leaves the drawer)
+INSERT INTO payment_refunds (booking_id, org_id, amount, cash_amount) VALUES ('23200000-0000-0000-0000-0000000b0001', '23200000-0000-0000-0000-00000000000a', 40, 40);
 INSERT INTO products (id, org_id, name, price_npr) VALUES ('23200000-0000-0000-0000-0000000d0001', '23200000-0000-0000-0000-00000000000a', 'ZZ232 Oil', 100);
 INSERT INTO product_sales (id, org_id, branch_id, product_id, product_name, quantity, unit_price_npr, total_amount, payment_mode, sold_by, created_at, refunded_at) VALUES
   ('23200000-0000-0000-0000-0000000a0001', '23200000-0000-0000-0000-00000000000a', '23200000-0000-0000-0000-0000000000a1', '23200000-0000-0000-0000-0000000d0001', 'ZZ232 Oil', 1, 950, 950, 'Cash', '23200000-0000-0000-0000-000000000101', now(), NULL),
@@ -62,5 +63,21 @@ BEGIN
   d := public.get_day_money('23200000-0000-0000-0000-0000000000a1'::uuid, (now() AT TIME ZONE 'Asia/Kathmandu')::date);
   ASSERT d->'by_method' = m->'by_method' AND d->'refunds' = m->'refunds' AND d->'taken' = m->'taken' AND d->'cash_expected' = m->'cash_expected', 'get_day_money = dashboard money';
   RAISE NOTICE '232 PASSED';
+END $$;
+-- a CARD refund (cash_amount 0) comes off the takings but never out of the drawer, on BOTH screens (migration 405 had reverted 398 on the
+-- dashboard: it subtracted every refund from cash expected; migration 453 restores it)
+RESET ROLE;
+INSERT INTO payment_refunds (booking_id, org_id, amount, cash_amount) VALUES ('23200000-0000-0000-0000-0000000b0001', '23200000-0000-0000-0000-00000000000a', 25, 0);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE m jsonb; d jsonb;
+BEGIN
+  m := public.get_dashboard(ARRAY['23200000-0000-0000-0000-0000000000a1'::uuid])->'money';
+  d := public.get_day_money('23200000-0000-0000-0000-0000000000a1'::uuid, (now() AT TIME ZONE 'Asia/Kathmandu')::date);
+  ASSERT (m->>'refunds')::numeric = 215 AND (m->>'taken')::numeric = 1155, 'card refund comes off the takings, got ' || (m->>'refunds') || ' / ' || (m->>'taken');
+  ASSERT (m->>'cash_expected')::numeric = 780, 'card refund does not leave the drawer (dashboard), got ' || (m->>'cash_expected');
+  ASSERT (d->>'cash_expected')::numeric = 780, 'card refund does not leave the drawer (day money), got ' || (d->>'cash_expected');
+  ASSERT d->'refunds' = m->'refunds' AND d->'taken' = m->'taken' AND d->'cash_expected' = m->'cash_expected', 'get_day_money = dashboard money with a card refund';
+  RAISE NOTICE '232 card refund PASSED';
 END $$;
 ROLLBACK;
