@@ -3,6 +3,7 @@ import { createRetryingFetch } from './supabaseRetry';
 import { captureApiError } from './analytics';
 import { withRestrictedReads, isReadingViaSafeViews } from './restrictedReads';
 import { dedupeFetch } from './dedupeFetch';
+import { emitWrite } from './writeBus';
 import { rum } from './rum';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -40,7 +41,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { detectSessionInUrl: false },
   // ZNLY-235: restricted logins read the masked *_safe views. ZNLY-454: identical concurrent GETs share one request (lib/dedupeFetch).
   // ZNLY-457: rum counts and times the REAL network requests (inside the sharing, so a shared GET counts once) for screen_ready / slow_request.
-  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(retryingFetch)), { extraKey: () => String(isReadingViaSafeViews()) }) },
+  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(retryingFetch)), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
 });
 
 // Separate client for customer-facing auth (own storage key) so a customer

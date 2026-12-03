@@ -68,4 +68,14 @@ describe('dedupeFetch', () => {
     f('https://x/t', {}); k = 'b'; f('https://x/t', {});
     expect(base).toHaveBeenCalledTimes(2);
   });
+  it('tells onWrite (url + method) when a write finishes, never for a read (ZNLY-474)', async () => {
+    const { base, flush } = make();
+    const seen = [];
+    const f = dedupeFetch(base, { onWrite: (u, m) => seen.push([u, m]) });
+    const r = f('https://x/rest/v1/customers?id=eq.1', { method: 'PATCH' });
+    const g = f('https://x/rest/v1/customers?select=a', { headers: H({}) });
+    expect(seen).toEqual([]); // not before it finishes
+    flush(); await Promise.all([r, g]);
+    expect(seen).toEqual([['https://x/rest/v1/customers?id=eq.1', 'PATCH']]);
+  });
 });

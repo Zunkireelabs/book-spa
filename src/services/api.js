@@ -197,11 +197,13 @@ const PAGE_SIZE = 1000;
 // exact count, later pages don't. PostgREST runs a full filtered COUNT under
 // RLS for every request carrying count=exact, so passing it on all N pages
 // would pay for the count N times and discard N-1 of them.
-export async function fetchAllPages(buildQuery) {
+export async function fetchAllPages(buildQuery, { onFirstPage } = {}) {
   const first = await buildQuery({ count: 'exact' }).range(0, PAGE_SIZE - 1);
   if (first.error) throw first.error;
   const firstPage = first.data || [];
   const total = typeof first.count === 'number' ? first.count : null;
+  // ZNLY-474: a long list can paint page 1 while the rest streams in (only when more pages follow).
+  if (onFirstPage && (total === null || firstPage.length < total)) onFirstPage(firstPage);
 
   // The count came back, so the total is already known and there's no need to
   // probe page-by-page to find the end.
@@ -464,17 +466,21 @@ function validateStatusTransition(currentStatus, newStatus) {
 // branchId is kept.
 // fetchServiceBranches/setServiceBranches live further down, next to
 // fetchServiceTherapists/setServiceTherapists — not redeclared here.
+const branchLinksQuery = () => fetchAllPages((opts) => supabase.from('branch_service_links').select('service_id, branch_id', opts).order('service_id').order('branch_id'));
+// links = every branch_service_links row, read in parallel with the services so the scope filter costs no extra round trip (ZNLY-474).
+function scopeServicesByLinks(services, links, branchId) {
+  if (!services?.length || !branchId || !links?.length) return services;
+  const ids = new Set(services.map((s) => s.id));
+  const mine = links.filter((l) => ids.has(l.service_id));
+  const restrictedServiceIds = new Set(mine.map((l) => l.service_id));
+  const allowedHere = new Set(mine.filter((l) => l.branch_id === branchId).map((l) => l.service_id));
+  return services.filter((s) => !restrictedServiceIds.has(s.id) || allowedHere.has(s.id));
+}
 async function filterServicesByBranchScope(services, branchId) {
   if (!services?.length || !branchId) return services;
-  const serviceIds = services.map((s) => s.id);
-  const { data: links, error } = await supabase
-    .from('branch_service_links')
-    .select('service_id, branch_id')
-    .in('service_id', serviceIds);
-  if (error || !links?.length) return services;
-  const restrictedServiceIds = new Set(links.map((l) => l.service_id));
-  const allowedHere = new Set(links.filter((l) => l.branch_id === branchId).map((l) => l.service_id));
-  return services.filter((s) => !restrictedServiceIds.has(s.id) || allowedHere.has(s.id));
+  let links = null;
+  try { links = await branchLinksQuery(); } catch { return services; }
+  return scopeServicesByLinks(services, links, branchId);
 }
 
 export async function fetchServices(branchId) {
@@ -495,28 +501,28 @@ export async function fetchServices(branchId) {
       ? ', price_npr, effective_price_npr, is_on_offer, original_price_npr'
       : '';
 
-    const { data, error } = await supabase
-      .from('services_with_offer_pricing')
-      .select(`id, name, duration_minutes, description, image_url, category, is_couple, is_combo, requires_therapist, price_type${priceCols}`)
-      .eq('org_id', profile.org_id)
-      .eq('is_active', true)
-      .order('name');
-
+    // ZNLY-474: the services, the branch's excluded categories and the branch links are independent reads: one round trip, not three in a row.
+    const resolvedBranchId = resolveBranchId(branchId || profile.branch_id);
+    const [svcRes, branchRes, links] = await Promise.all([
+      supabase
+        .from('services_with_offer_pricing')
+        .select(`id, name, duration_minutes, description, image_url, category, is_couple, is_combo, requires_therapist, price_type${priceCols}`)
+        .eq('org_id', profile.org_id)
+        .eq('is_active', true)
+        .order('name'),
+      resolvedBranchId ? supabase.from('branches').select('excluded_service_categories').eq('id', resolvedBranchId).single() : null,
+      resolvedBranchId ? branchLinksQuery().catch(() => null) : null,
+    ]);
+    const { data, error } = svcRes;
     if (error) throw error;
 
     let filtered = data;
-    const resolvedBranchId = resolveBranchId(branchId || profile.branch_id);
     if (resolvedBranchId && filtered) {
-      const { data: branch } = await supabase
-        .from('branches')
-        .select('excluded_service_categories')
-        .eq('id', resolvedBranchId)
-        .single();
-      const excluded = branch?.excluded_service_categories;
+      const excluded = branchRes?.data?.excluded_service_categories;
       if (excluded?.length > 0) {
         filtered = filtered.filter(s => !excluded.includes(s.category));
       }
-      filtered = await filterServicesByBranchScope(filtered, resolvedBranchId);
+      filtered = scopeServicesByLinks(filtered, links, resolvedBranchId);
     }
 
     return { data: filtered, error: null };
@@ -6703,17 +6709,23 @@ export async function searchCustomers(branchId, query, limit = 5) {
     if (!filter) return { data: [], error: null };
     if (!branchId || isOverallBranch(branchId)) return { data: [], error: null };
 
-    const { data: branch, error: branchErr } = await supabase
-      .from('branches')
-      .select('org_id')
-      .eq('id', resolveBranchId(branchId))
-      .single();
-    if (branchErr) throw branchErr;
+    // ZNLY-474: the user's own profile names the org (as in fetchCustomersLightweight): one request, not a `branches` read first.
+    const { profile } = await getAuthenticatedUser();
+    let orgId = profile?.org_id;
+    if (!orgId) {
+      const { data: branch, error: branchErr } = await supabase
+        .from('branches')
+        .select('org_id')
+        .eq('id', resolveBranchId(branchId))
+        .single();
+      if (branchErr) throw branchErr;
+      orgId = branch.org_id;
+    }
 
     const { data, error } = await supabase
       .from('customers')
       .select('id, full_name, phone')
-      .eq('org_id', branch.org_id)
+      .eq('org_id', orgId)
       .eq('is_active', true)
       .or(filter)
       .order('full_name')
@@ -12145,7 +12157,24 @@ export async function fetchRecentCustomerIds(branchId, limit = 8) {
   }
 }
 
-export async function fetchCustomersLightweight(branchId) {
+function enrichCustomers(rows, statusRes) {
+  const statusByCustomer = new Map((statusRes?.data || []).map((r) => [r.customerId, r]));
+  return (rows || []).map((c) => {
+    const s = statusByCustomer.get(c.id);
+    return {
+      id: c.id,
+      full_name: c.full_name,
+      phone: c.phone,
+      email: c.email,
+      gender: c.gender,
+      primaryMembership: s
+        ? { id: s.membershipId, status: s.status, tierName: s.tierName, membershipNumber: s.membershipNumber }
+        : null,
+    };
+  });
+}
+
+export async function fetchCustomersLightweight(branchId, { onPartial } = {}) {
   try {
     if (!branchId) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
@@ -12157,22 +12186,23 @@ export async function fetchCustomersLightweight(branchId) {
     // logged-in user's own profile instead of routing it through resolveBranchId,
     // which would silently coerce it to a hardcoded default branch (see
     // getCustomerIntelligence's identical guard).
+    // ZNLY-474: a user's own profile already names the org every branch they can reach belongs to, so this no longer waits for a `branches` read first.
     let orgId;
-    if (isOverallBranch(branchId)) {
-      const { profile, error: authError } = await getAuthenticatedUser();
-      if (authError) return { data: null, error: authError };
-      orgId = profile.org_id;
-    } else {
-      const resolvedBranchId = resolveBranchId(branchId);
+    const { profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    orgId = profile?.org_id;
+    if (!orgId && !isOverallBranch(branchId)) {
       const { data: branch, error: branchErr } = await supabase
         .from('branches')
         .select('org_id')
-        .eq('id', resolvedBranchId)
+        .eq('id', resolveBranchId(branchId))
         .single();
       if (branchErr) throw branchErr;
       orgId = branch.org_id;
     }
 
+    // Page 1 can paint while the rest streams in (onPartial): it waits only for the membership status, which runs in parallel.
+    const statusP = MEMBERSHIP_ENABLED ? fetchMembershipStatus() : Promise.resolve({ data: [] });
     const pageAllCustomers = () => fetchAllPages((opts) =>
       supabase
         .from('customers')
@@ -12180,13 +12210,10 @@ export async function fetchCustomersLightweight(branchId) {
         .eq('org_id', orgId)
         .eq('is_active', true)
         .order('full_name')
-        .order('id') // tiebreaker — duplicate names exist
-    );
+        .order('id'), // tiebreaker — duplicate names exist
+      { onFirstPage: onPartial ? (rows) => { statusP.then((st) => onPartial(enrichCustomers(rows, st))); } : undefined });
 
-    const [data, statusRes] = await Promise.all([
-      pageAllCustomers(),
-      MEMBERSHIP_ENABLED ? fetchMembershipStatus() : Promise.resolve({ data: [] }),
-    ]);
+    const [data, statusRes] = await Promise.all([pageAllCustomers(), statusP]);
 
     // Attach a `primaryMembership` to each customer via the staff-safe status
     // RPC (migration-087) — status/tier only, no balance, and readable
@@ -12196,20 +12223,7 @@ export async function fetchCustomersLightweight(branchId) {
     // "renew instead" hint in the Enroll Member modal -- depleted/lapsed
     // cards are surfaced too (not filtered out) so staff sees a returning
     // member's ended card instead of it looking like they've never had one.
-    const statusByCustomer = new Map((statusRes.data || []).map((r) => [r.customerId, r]));
-    const enriched = (data || []).map((c) => {
-      const s = statusByCustomer.get(c.id);
-      return {
-        id: c.id,
-        full_name: c.full_name,
-        phone: c.phone,
-        email: c.email,
-        gender: c.gender,
-        primaryMembership: s
-          ? { id: s.membershipId, status: s.status, tierName: s.tierName, membershipNumber: s.membershipNumber }
-          : null,
-      };
-    });
+    const enriched = enrichCustomers(data, statusRes);
 
     return { data: enriched, error: null };
   } catch (error) {

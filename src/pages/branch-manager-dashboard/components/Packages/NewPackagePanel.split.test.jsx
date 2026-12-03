@@ -19,9 +19,10 @@ vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: 
 const methods = [{ name: 'Cash' }, { name: 'Esewa' }];
 vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => ({ orgId: 'o1', paymentMethods: methods }) }));
 import NewPackagePanel from './NewPackagePanel';
+import { clearPickerData } from '../../../../lib/pickerData';
 import { pickNewCustomer } from '../../../../components/ui/customerPickTestkit';
 
-beforeEach(() => { window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }); vi.clearAllMocks(); });
+beforeEach(() => { clearPickerData(); window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }); vi.clearAllMocks(); });
 afterEach(cleanup);
 // The first row is REST (as in checkout) until staff click into it; they type the amount of the rows they add.
 const setSecond = (v) => fireEvent.change(screen.getByLabelText('Amount 2'), { target: { value: v } });

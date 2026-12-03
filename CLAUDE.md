@@ -211,6 +211,7 @@ UI Component ← transformBooking() ← raw DB response ←┘
 - **Mutations**: API functions in `services/api.js` validate via state machine before writing
 - **Reads**: Query results pass through `transformBooking()` to normalize field names (snake_case DB → camelCase UI)
 - **Refresh**: After any mutation, call `loadData()` to re-fetch from Supabase
+- **Picker lists** (services, customers, recent customers, staff eligibility, service-picker extras) come from the shared store `src/lib/pickerData.js` (`usePickerList(kind, branchId)`): preloaded in idle time after login / branch switch (`PickerPreload`), memory only, refreshed after a write seen by `dedupeFetch` (`writeBus`). A picker never fetches its own list on open (ZNLY-474). An rpc / edge-function write only marks the lists stale (they refresh on the next picker mount); exact table writes refresh at once. `READ_RPC` there is an optimisation only. A customer search that misses the list also asks the server once (other devices' new customers).
 
 ---
 

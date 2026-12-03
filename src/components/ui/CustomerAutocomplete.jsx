@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useLayoutEffect } from 'react';
 import Icon from '../AppIcon';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
-import { fetchCustomersLightweight } from 'services/api';
+import { usePickerList, useServerCustomerSearch } from '../../lib/pickerData';
 import Tooltip from 'components/ui/Tooltip';
 
 // Color tokens for the inline membership pill (mirrors MembershipsPanel).
@@ -12,6 +12,7 @@ const MEMBERSHIP_PILL_STYLES = {
   depleted: 'bg-gray-100 text-gray-600',
 };
 
+const NO_CUSTOMERS = [];
 const CustomerAutocomplete = ({
   value,
   onChange,
@@ -32,8 +33,10 @@ const CustomerAutocomplete = ({
   ariaDescribedBy,
   customers: preloaded, // optional: a customer list the caller already loaded (skips this component's own fetch)
 }) => {
-  const [fetched, setFetched] = useState([]);
-  const customers = preloaded || fetched;
+  // ZNLY-474: the branch's customers come from the shared picker store (ready before this field is touched), not a fetch of its own.
+  const store = usePickerList('customers', branchId, !preloaded);
+  const customers = preloaded || store.data || NO_CUSTOMERS;
+  const listReady = !!preloaded || store.ready;
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const containerRef = useRef(null);
@@ -54,23 +57,8 @@ const CustomerAutocomplete = ({
   }, [value]);
   const ref = externalRef || internalRef;
 
-  // Fetch customers once on mount / when branchId changes
-  useEffect(() => {
-    if (!branchId || preloaded) return undefined;
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await fetchCustomersLightweight(branchId);
-      if (error) {
-        console.error('[CustomerAutocomplete] Failed to load customers:', error.message || error);
-        return;
-      }
-      if (!cancelled && data) setFetched(data);
-    })();
-    return () => { cancelled = true; };
-  }, [branchId, preloaded]);
-
   // Filter suggestions client-side
-  const suggestions = useMemo(() => {
+  const localSuggestions = useMemo(() => {
     if (!value || value.trim().length < 2) return [];
     const term = value.toLowerCase();
     return customers
@@ -97,6 +85,13 @@ const CustomerAutocomplete = ({
     // searchBy belongs in the deps: without it, switching mode kept the old
     // filter's results until the query changed.
   }, [value, customers, searchBy]);
+  // The list is still loading, OR it has no match (a customer added on another device may not be in it yet): also ask the server (name / phone), one bounded request.
+  const server = useServerCustomerSearch(branchId, value, (!listReady || localSuggestions.length === 0) && searchBy !== 'email' && typedRef.current);
+  const suggestions = useMemo(() => {
+    if (!server.rows.length) return localSuggestions;
+    const seen = new Set(localSuggestions.map((c) => c.id));
+    return [...localSuggestions, ...server.rows.filter((c) => !seen.has(c.id))].slice(0, 8);
+  }, [localSuggestions, server.rows]);
 
   // Show/hide suggestions based on matches
   useEffect(() => {

@@ -13,7 +13,7 @@ const keyOf = (url, init, extra) => {
   return `${extra}|${url}|${pairs.map(([k, v]) => `${k}:${v}`).join('\n')}`;
 };
 
-export function dedupeFetch(baseFetch, { extraKey = () => '' } = {}) {
+export function dedupeFetch(baseFetch, { extraKey = () => '', onWrite = null } = {}) {
   const inflight = new Map();
   return (input, init) => {
     const isUrl = typeof input === 'string' || input instanceof URL;
@@ -21,7 +21,7 @@ export function dedupeFetch(baseFetch, { extraKey = () => '' } = {}) {
     if (method !== 'GET' || !isUrl || init?.signal) {
       if (method !== 'GET') {
         inflight.clear();
-        return Promise.resolve(baseFetch(input, init)).finally(() => inflight.clear());
+        return Promise.resolve(baseFetch(input, init)).finally(() => { inflight.clear(); onWrite?.(isUrl ? String(input) : input.url, method); });
       }
       return baseFetch(input, init);
     }
