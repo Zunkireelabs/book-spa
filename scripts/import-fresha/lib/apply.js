@@ -21,10 +21,15 @@ export function kindsOf(e, l) {
 
 // Why a changed booking must NOT be overwritten (null = safe to apply). The import only ever writes Confirmed for a Booked appointment,
 // so any other stored status means a person changed it in Zennly. edited = an audit_logs row with a session user (changed_by not null) after the cutoff; the importer itself has no session user.
-export function skipReason({ e, l, edited, foreignPay, hasPay, invPaid, kept }) {
+// A closed booking (same status in Fresha) whose only difference is price/discount is a money CORRECTION of the import's own value (ZNLY-478), allowed
+// unless its day is closed in Zennly (locked) or a person touched it. Any other change to a closed booking stays refused.
+export const MONEY_ONLY = (kinds = []) => kinds.length > 0 && kinds.every((k) => k === 'price' || k === 'discount');
+export function skipReason({ e, l, edited, foreignPay, hasPay, invPaid, kept, locked, kinds }) {
   if (kept) return 'kept by owner (left exactly as it is in Zennly)';
+  if (locked) return 'its day is closed in Zennly (day close locks the booking)';
   if (edited) return 'edited in Zennly after the import (audit log shows a user change)';
   if (foreignPay) return 'a payment was recorded in Zennly (not from Fresha)';
+  if (CLOSED.includes(e.status) && e.status === l.status && MONEY_ONLY(kinds)) return null;
   if (CLOSED.includes(e.status)) return `already ${e.status} in Zennly (closed bookings are immutable)`;
   if (e.status !== 'Confirmed') return `status in Zennly is ${e.status} (the import never writes that: someone changed it)`;
   if ((l.status === 'Cancelled' || l.status === 'No Show') && (hasPay || invPaid)) return `${l.status} in Fresha but money is attached (refund handling is not part of this step)`;
@@ -39,4 +44,26 @@ export function fieldPatch(l, { sv, thId, thName, adminId }) {
     discount_status: l.discount > 0 ? 'approved' : 'none', discount_approved_by: l.discount > 0 ? adminId : null, discount_reason: l.discount > 0 ? 'Discount from Fresha import' : null,
     service_name_snapshot: sv.name, service_duration_snapshot: l.duration, service_price_snapshot: l.price / 100, therapist_name_snapshot: thName, service_category_snapshot: sv.category,
   };
+}
+
+// Pure (ZNLY-478): how one Fresha bill's payments split, in paisa, nothing rounded and nothing lost. Slots in order: each appointment line up to its
+// final price (price - discount), then the bill's extra (sold besides the appointments), then the tip (only what was paid above gross). What is left is orphan.
+// parts: { slot: line index or 'extra', pay, amount }.
+export function splitInvoice(inv) {
+  const pays = inv.payments.filter((p) => p.type === 'Sale');
+  const caps = [...inv.lines.map((l) => l.price - l.discount), ...(inv.extra > 0 ? [inv.extra] : [])];
+  const total = pays.reduce((a, p) => a + p.amount, 0);
+  let tip = inv.tips;
+  if (inv.tips > 0 && total < inv.gross + inv.tips) tip = Math.max(0, total - Math.min(total, inv.gross)); // a tip is only what was paid above gross
+  const parts = [], orphan = []; let li = 0, used = 0;
+  pays.forEach((p, i) => {
+    let amt = p.amount - (i === pays.length - 1 ? tip : 0);
+    while (amt > 0 && li < caps.length) {
+      const take = Math.min(amt, caps[li] - used);
+      if (take > 0) { parts.push({ slot: li < inv.lines.length ? li : 'extra', pay: p, amount: take }); used += take; amt -= take; }
+      if (used >= caps[li]) { li++; used = 0; } else if (take <= 0) break;
+    }
+    if (amt > 0) orphan.push({ pay: p, amount: amt });
+  });
+  return { parts, tip, orphan };
 }
