@@ -57,7 +57,7 @@ import DiscountsPanel from './components/DiscountsPanel';
 import AttendanceReportPanel from './components/AttendanceReportPanel';
 import BranchPending from './components/Area/BranchPending';
 import AreaTabs from './components/Area/AreaTabs';
-import { getAreaForView } from './components/Area/areaTabsRegistry';
+import { getAreaForView, resolveAreaView, AREA_VIEW_ALIASES } from './components/Area/areaTabsRegistry';
 import SettingsLayout from './components/Settings/SettingsLayout';
 import { isSettingsView } from './components/Settings/settingsRegistry';
 import ReportsLayout from './components/Reports/ReportsLayout';
@@ -281,6 +281,9 @@ const BranchManagerDashboard = () => {
     // ZNLY-476: the old Day close report and the "Payments & tips" placeholder are now Sales > Daily summary and Finance > Payments.
     if (viewMode === 'reports') navigate('?view=sales-daily', { replace: true });
     if (viewMode === 'payments-tips') navigate('?view=payments-all', { replace: true });
+    // An area id (?view=payments, ?view=sales) lands on that area's first tab.
+    const first = AREA_VIEW_ALIASES[viewMode] ? viewMode : resolveAreaView(viewMode);
+    if (first !== viewMode) navigate(`?view=${first}`, { replace: true });
   }, [viewMode, navigate]);
 
   // ZNLY-411: a page the owner took away from this role (or never gave it): back to the dashboard with a plain message.

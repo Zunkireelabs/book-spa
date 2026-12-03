@@ -76,11 +76,11 @@ const DateNavigator = ({ range, today, onChange, dayOnly = false, max = null, pa
       <button type="button" disabled={!!max && range.to >= max} onClick={() => onChange(stepRange(range, 1))} aria-label={`Next ${unit}`} className="w-[30px] h-[30px] border border-border rounded-md grid place-items-center text-[#515152] hover:bg-[#FAFAF9] disabled:opacity-40 disabled:hover:bg-transparent"><Icon name="ChevronRight" size={15} /></button>
       {open && (
         <div role="dialog" aria-label="Choose dates" className="absolute left-0 top-9 z-dropdown bg-white border border-border rounded-lg shadow-[0_8px_24px_rgba(14,13,12,.1)] p-3 flex flex-col sm:flex-row gap-3">
-          <div className="flex sm:flex-col gap-1 sm:w-[128px] flex-wrap">
+          <div className={`flex sm:flex-col gap-1 flex-wrap ${dayOnly ? 'sm:w-[64px]' : 'sm:w-[128px]'}`}>
             {(dayOnly ? [] : past ? PAST_PRESETS : PRESETS).map((p) => (
               <button key={p.id || p.mode} type="button" onClick={() => preset(p.mode, p.id)} className={`h-8 px-2.5 rounded-md text-[13px] text-left whitespace-nowrap hover:bg-[#FAFAF9] ${presetOn(p) ? 'bg-[#F2F6F0] font-medium text-text-primary' : 'text-[#515152]'}`}>{p.label}</button>
             ))}
-            <button type="button" onClick={() => { onChange(makeRange(past ? 'day' : 'day', today)); setOpen(false); }} className="h-8 px-2.5 rounded-md text-[13px] text-left text-primary font-medium hover:bg-[#FAFAF9] sm:mt-2 sm:border-t sm:border-border sm:rounded-none sm:pt-2">Today</button>
+            <button type="button" onClick={() => { onChange(makeRange(past ? 'day' : 'day', today)); setOpen(false); }} className={`h-8 px-2.5 rounded-md text-[13px] text-left text-primary font-medium hover:bg-[#FAFAF9] ${dayOnly ? '' : 'sm:mt-2 sm:border-t sm:border-border sm:rounded-none sm:pt-2'}`}>Today</button>
           </div>
           <div className="w-[238px]">
             <div className="flex items-center justify-between mb-1.5">
