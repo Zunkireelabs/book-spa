@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { kindsOf, skipReason, fieldPatch, addMin } from './apply.js';
+import { kindsOf, skipReason, fieldPatch, addMin, splitInvoice } from './apply.js';
 
 // stored booking as the 22 Nov import left it, and the Fresha line for the same appointment (made-up rows)
 const stored = (o = {}) => ({ status: 'Confirmed', base_amount: '1500.00', discount_amount: '0.00', date: '2026-11-25', start_time: '10:00:00', dur: 60, th: 'Rupa L.', sv: 'Brow Lamination', ...o });
@@ -49,5 +49,35 @@ describe('apply changes', () => {
     const l = line({ status: 'Completed', price: 140000, discount: 10000, date: '2026-11-27', time: '14:30:00', duration: 75, staff: 'Maya G.', service: 'Lash Lift' });
     expect(kindsOf(stored(), l).length).toBe(8);
     expect(kindsOf(after(l), l)).toEqual([]);
+  });
+  it('ZNLY-478: a Completed booking may get a price/discount correction only; locked or any other change stays refused', () => {
+    const e = stored({ status: 'Completed', discount_amount: '174.50' }); const l = line({ status: 'Completed', discount: 0 });
+    expect(skipReason(ctx({ e, l, kinds: kindsOf(e, l) }))).toBeNull();
+    expect(skipReason(ctx({ e, l, kinds: kindsOf(e, l), locked: true }))).toMatch(/day is closed/);
+    expect(skipReason(ctx({ e, l, kinds: kindsOf(e, l), edited: true }))).toMatch(/edited in Zennly/);
+    const l2 = line({ status: 'Completed', discount: 0, time: '11:00:00' });
+    expect(skipReason(ctx({ e, l: l2, kinds: kindsOf(e, l2) }))).toMatch(/already Completed/);
+  });
+});
+
+describe('splitInvoice (ZNLY-478, paisa, nothing rounded or lost)', () => {
+  const P = (no, amount) => ({ no, amount, type: 'Sale', mode: 'Cash', stamp: { date: '2026-11-13', time: '10:00:00' } });
+  const L = (price, discount = 0) => ({ price, discount });
+  it('fills appointments, then the extra, exact', () => {
+    const s = splitInvoice({ lines: [L(34900), L(50000)], extra: 459000, gross: 543900, tips: 0, payments: [P('p1', 543900)] });
+    expect(s.parts.map((x) => [x.slot, x.amount])).toEqual([[0, 34900], [1, 50000], ['extra', 459000]]); expect(s.orphan).toEqual([]);
+  });
+  it('part paid: appointment first, the rest of the money on the extra, the unpaid part stays unpaid', () => {
+    const s = splitInvoice({ lines: [L(34900)], extra: 140000, gross: 174900, tips: 0, payments: [P('p1', 170000)] });
+    expect(s.parts.map((x) => [x.slot, x.amount])).toEqual([[0, 34900], ['extra', 135100]]);
+  });
+  it('discounted lines take exactly their final price; a tip is only what was paid above gross; no paisa lost across payments', () => {
+    const s = splitInvoice({ lines: [L(59900, 5990), L(34900, 3490)], extra: 0, gross: 85320, tips: 1000, payments: [P('p1', 50001), P('p2', 36319)] });
+    expect(s.parts.reduce((a, x) => a + x.amount, 0) + s.tip).toBe(86320); expect(s.tip).toBe(1000);
+    expect(s.parts.filter((x) => x.slot === 0).reduce((a, x) => a + x.amount, 0)).toBe(53910);
+  });
+  it('money above the bill total is orphan, never pushed onto a booking', () => {
+    const s = splitInvoice({ lines: [L(34900)], extra: 0, gross: 34900, tips: 0, payments: [P('p1', 40000)] });
+    expect(s.orphan.map((o) => o.amount)).toEqual([5100]);
   });
 });

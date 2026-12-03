@@ -155,7 +155,7 @@ export function buildPlan({ clients, team, menu, appts, sales, payments, today, 
   const order = new Map(lines.map((l, i) => [l.refKey, i])); // export order, as before, so the discount split of an unchanged bill stays to the paisa
   for (const b of bills) {
     const ls = (b.ls || []).sort((x, y) => order.get(x.refKey) - order.get(y.refKey)); const sum = ls.reduce((a, l) => a + l.price, 0);
-    const rec = { no: b.no, status: b.status, gross: b.gross, tips: b.tips, day: b.day, name: b.name, lines: ls, sum, payments: b.payments, paid: b.paid, attached: ls.length > 0, byRef: !!b.anchor, extra: 0 };
+    const rec = { no: b.no, status: b.status, gross: b.gross, tips: b.tips, day: b.day, name: b.name, lines: ls, sum, payments: b.payments, paid: b.paid, attached: ls.length > 0, byRef: !!b.anchor, anchorRef: b.anchor?.refKey ?? null, extra: 0 };
     if (rec.attached) {
       rec.discount = deriveDiscount(sum, b.gross);
       // the bill sold something besides its appointments (no item names in the files): ONE unspecified line at the exact amount, never a guessed product
