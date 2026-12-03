@@ -235,17 +235,19 @@ RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path TO 'public'
 AS $f$
-DECLARE v_ids uuid[]; v_q text; v_lim int := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 500); v_off int := GREATEST(COALESCE(p_offset, 0), 0); v_rows jsonb; v_tot jsonb;
+DECLARE v_ids uuid[]; v_q text; v_lim int := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 500); v_off int := GREATEST(COALESCE(p_offset, 0), 0); v_rows jsonb; v_tot jsonb; v_people jsonb;
 BEGIN
   v_ids := public._sales_scope(p_branch_ids);
   IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 400 THEN RAISE EXCEPTION 'Invalid date range' USING ERRCODE = '22023'; END IF;
   IF cardinality(v_ids) = 0 THEN
-    RETURN jsonb_build_object('rows', '[]'::jsonb, 'totals', jsonb_build_object('sales', 0, 'prepaid_sold', 0, 'due', 0, 'tips', 0, 'count', 0, 'bills', 0, 'prepaid_count', 0));
+    RETURN jsonb_build_object('rows', '[]'::jsonb, 'people', '[]'::jsonb, 'totals', jsonb_build_object('sales', 0, 'prepaid_sold', 0, 'due', 0, 'tips', 0, 'count', 0, 'bills', 0, 'prepaid_count', 0));
   END IF;
   v_q := NULLIF(btrim(p_q), '');
-  WITH f AS (
-    SELECT r.*, br.name AS branch_name, u.full_name AS sold_by_name
-      FROM public._sales_rows(v_ids, p_from, p_to) r JOIN public.branches br ON br.id = r.branch_id LEFT JOIN public.users u ON u.id = r.sold_by
+  WITH r AS MATERIALIZED (
+    SELECT sr.*, br.name AS branch_name, u.full_name AS sold_by_name
+      FROM public._sales_rows(v_ids, p_from, p_to) sr JOIN public.branches br ON br.id = sr.branch_id LEFT JOIN public.users u ON u.id = sr.sold_by
+  ), f AS (
+    SELECT r.* FROM r
      WHERE (p_types IS NULL OR cardinality(p_types) = 0 OR r.kind = ANY (p_types))
        AND (p_statuses IS NULL OR cardinality(p_statuses) = 0 OR r.status = ANY (p_statuses))
        AND (p_sold_by IS NULL OR r.sold_by = p_sold_by)
@@ -262,9 +264,10 @@ BEGIN
   SELECT (SELECT COALESCE(jsonb_agg(to_jsonb(s) - 'rn' ORDER BY s.rn), '[]'::jsonb) FROM (SELECT * FROM pg WHERE pg.rn > v_off AND pg.rn <= v_off + v_lim) s),
          (SELECT jsonb_build_object('sales', COALESCE(sum(amount) FILTER (WHERE status <> 'Prepaid'), 0), 'prepaid_sold', COALESCE(sum(amount) FILTER (WHERE status = 'Prepaid'), 0),
                  'due', COALESCE(sum(due), 0), 'tips', COALESCE(sum(tips), 0), 'count', count(*), 'bills', count(*) FILTER (WHERE status <> 'Prepaid'),
-                 'prepaid_count', count(*) FILTER (WHERE status = 'Prepaid')) FROM f)
-    INTO v_rows, v_tot;
-  RETURN jsonb_build_object('rows', v_rows, 'totals', v_tot, 'from', p_from, 'to', p_to);
+                 'prepaid_count', count(*) FILTER (WHERE status = 'Prepaid')) FROM f),
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.nm) ORDER BY p.nm), '[]'::jsonb) FROM (SELECT DISTINCT sold_by AS id, sold_by_name AS nm FROM r WHERE sold_by IS NOT NULL AND sold_by_name IS NOT NULL) p)
+    INTO v_rows, v_tot, v_people;
+  RETURN jsonb_build_object('rows', v_rows, 'totals', v_tot, 'people', v_people, 'from', p_from, 'to', p_to);
 END;
 $f$;
 
@@ -377,7 +380,7 @@ RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path TO 'public'
 AS $f$
-DECLARE v_ids uuid[]; v_q text; v_lim int := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 500); v_off int := GREATEST(COALESCE(p_offset, 0), 0); v_rows jsonb; v_tot jsonb; v_n int;
+DECLARE v_ids uuid[]; v_q text; v_lim int := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 500); v_off int := GREATEST(COALESCE(p_offset, 0), 0); v_rows jsonb; v_tot jsonb; v_n int; v_people jsonb;
 BEGIN
   v_ids := public._sales_scope(p_branch_ids);
   IF p_from IS NULL OR p_to IS NULL OR p_to < p_from OR p_to - p_from > 400 THEN RAISE EXCEPTION 'Invalid date range' USING ERRCODE = '22023'; END IF;
@@ -385,9 +388,11 @@ BEGIN
     RETURN jsonb_build_object('rows', '[]'::jsonb, 'n', 0, 'totals', jsonb_build_object('money_in', 0, 'by_method', '{}'::jsonb, 'paid_from_prepaid', 0, 'tips', 0, 'refunds', 0, 'count', 0));
   END IF;
   v_q := NULLIF(btrim(p_q), '');
-  WITH b AS (  -- kind filter = payment / refund / tip (or the source: booking, product, voucher, membership, package)
-    SELECT r.*, br.name AS branch_name, u.full_name AS by_name
-      FROM public._pay_rows(v_ids, p_from, p_to) r JOIN public.branches br ON br.id = r.branch_id LEFT JOIN public.users u ON u.id = r.by_id
+  WITH r AS MATERIALIZED (
+    SELECT pr.*, br.name AS branch_name, u.full_name AS by_name
+      FROM public._pay_rows(v_ids, p_from, p_to) pr JOIN public.branches br ON br.id = pr.branch_id LEFT JOIN public.users u ON u.id = pr.by_id
+  ), b AS (  -- kind filter = payment / refund / tip (or the source: booking, product, voucher, membership, package)
+    SELECT r.* FROM r
      WHERE (p_kinds IS NULL OR cardinality(p_kinds) = 0 OR r.kind = ANY (p_kinds) OR r.src = ANY (p_kinds))
        AND (p_taken_by IS NULL OR r.by_id = p_taken_by)
        AND (v_q IS NULL OR r.customer_name ILIKE '%' || v_q || '%' OR r.ref ILIKE '%' || v_q || '%' OR r.mode ILIKE '%' || v_q || '%' OR r.notes ILIKE '%' || v_q || '%')
@@ -413,9 +418,10 @@ BEGIN
             'paid_from_prepaid', COALESCE(sum(amount) FILTER (WHERE kind = 'payment' AND prepaid), 0),
             'by_prepaid', COALESCE((SELECT jsonb_object_agg(m.mode, m.t) FROM (SELECT mode, sum(amount) AS t FROM b WHERE kind = 'payment' AND prepaid GROUP BY mode) m), '{}'::jsonb),
             'tips', COALESCE(sum(amount) FILTER (WHERE kind = 'tip'), 0),
-            'count', count(*)) FROM b)
-    INTO v_rows, v_n, v_tot;
-  RETURN jsonb_build_object('rows', v_rows, 'n', v_n, 'totals', v_tot, 'from', p_from, 'to', p_to);
+            'count', count(*)) FROM b),
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.nm) ORDER BY p.nm), '[]'::jsonb) FROM (SELECT DISTINCT by_id AS id, by_name AS nm FROM r WHERE by_id IS NOT NULL AND by_name IS NOT NULL) p)
+    INTO v_rows, v_n, v_tot, v_people;
+  RETURN jsonb_build_object('rows', v_rows, 'n', v_n, 'totals', v_tot, 'people', v_people, 'from', p_from, 'to', p_to);
 END;
 $f$;
 

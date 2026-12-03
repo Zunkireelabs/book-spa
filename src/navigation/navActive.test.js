@@ -47,6 +47,7 @@ describe('resolveActiveNav: view to tab', () => {
     ['therapists', 'therapists'], ['therapists-inactive', 'therapists'], ['therapists-transfers', 'therapists'], ['roster', 'therapists'],
     ['attendance', 'attendance'],
     ['packages', 'packages'], ['package-overview', 'packages'],
+    ['sales-daily', 'sales-overview'], ['sales-all', 'sales-overview'], ['payments-all', 'payments'],
   ])('view %s lights More, marking %s inside it', (view, item) => {
     expect(at(m, D, view)).toMatchObject({ itemId: item, tabId: 'more', claimed: true });
   });

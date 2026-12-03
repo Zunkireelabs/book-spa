@@ -135,8 +135,8 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
 };
 
 // Lifecycle strip (Customers pattern): one button per segment with a count, a sub-line and a hint. `onPick(id, on)`.
-export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel }) => (
-  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 border border-border rounded-[10px] mt-4 overflow-hidden" role="group" aria-label={ariaLabel}>
+export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' }) => (
+  <div className={`grid ${gridClass} border border-border rounded-[10px] mt-4 overflow-hidden`} role="group" aria-label={ariaLabel}>
     {segments.map((s) => {
       const st = stats[s.id] || {};
       const on = selected === s.id;

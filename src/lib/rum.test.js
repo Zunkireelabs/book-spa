@@ -113,6 +113,9 @@ describe('screenForView', () => {
     expect(screenForView('bookings')).toBe('bookings');
     expect(screenForView('therapists-transfers')).toBe('staff');
     expect(screenForView('reports')).toBe('day_close');
+    expect(screenForView('sales-daily')).toBe('sales_daily');
+    expect(screenForView('sales-all')).toBe('sales_all');
+    expect(screenForView('payments-all')).toBe('payments_all');
     expect(screenForView('business-health', { isReports: true })).toBe('reports/business-health');
     expect(screenForView('services', { isSettings: true })).toBe('settings');
     expect(screenForView('vouchers')).toBe('view/vouchers');

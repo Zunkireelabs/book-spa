@@ -51,6 +51,25 @@ export const AREAS = [
     selfHeader: true, // the panel draws its own header + the Pay rates / Pay runs tabs (V26)
     tabs: [{ view: 'payroll', label: 'Payroll', roles: ['admin', 'admin_viewer'] }],
   },
+  // ZNLY-476 Sales & Finance: read-only money pages (rows + totals come from get_sales_* RPCs). Every tab is a money tab (a no-prices login never sees it);
+  // access = the Reports area gate (ACCESS_AREA_OF below). Both draw their own header through ListPageShell.
+  {
+    id: 'sales',
+    title: 'Sales',
+    description: () => 'What you sold, and how it was paid.',
+    selfHeader: true,
+    tabs: [
+      { view: 'sales-daily', label: 'Daily summary', roles: MGR_ADMIN_VIEWER, money: true },
+      { view: 'sales-all', label: 'All sales', roles: MGR_ADMIN_VIEWER, money: true },
+    ],
+  },
+  {
+    id: 'payments',
+    title: 'Payments',
+    description: () => 'Every payment, refund and tip, on the day it happened.',
+    selfHeader: true,
+    tabs: [{ view: 'payments-all', label: 'All payments', roles: MGR_ADMIN_VIEWER, money: true }],
+  },
   // Packages (V20) draws its own header (lead sentence + counted tabs), so `selfHeader` skips the shared one.
   {
     id: 'packages',
@@ -120,7 +139,7 @@ export const getAreaForView = (view) => { const v = resolveAreaView(view); retur
 
 // Tabs this role / branch can see, in order (labels resolved).
 // ZNLY-411: the Staff and Payroll areas can be taken away from a role (the other areas are not access areas).
-const ACCESS_AREA_OF = { therapists: 'staff', payroll: 'payroll' };
+const ACCESS_AREA_OF = { therapists: 'staff', payroll: 'payroll', sales: 'reports', payments: 'reports' };
 export const getVisibleTabs = (area, { role, isOverall, hidePrices, roleAccess, ...labels }) =>
   (ACCESS_AREA_OF[area.id] && !canOpenArea(role, ACCESS_AREA_OF[area.id], roleAccess) ? [] : area.tabs)
     .filter((t) => t.roles.includes(role) && !(isOverall && t.overallHidden) && !(hidePrices && t.money)) // money tabs: a no-prices login never sees them (ZNLY-235)

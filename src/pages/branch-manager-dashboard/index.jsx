@@ -1,7 +1,7 @@
 import { announceBooking } from '../../utils/visitAnnounce';
 import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet';
 import Icon from '../../components/AppIcon';
@@ -21,7 +21,6 @@ import TherapistUtilizationChart from './components/TherapistUtilizationChart';
 import BookingPipelineChart from './components/BookingPipelineChart';
 import RealtimeBookingFeed from './components/RealtimeBookingFeed';
 import RevenueAnalyticsChart from './components/RevenueAnalyticsChart';
-import DailyOperationalReportPanel from './components/DailyOperationalReportPanel';
 import OperationalCalendar from './components/calendar';
 import RoomManagementPanel from './components/MasterData/RoomManagementPanel';
 import TherapistsPage from './components/MasterData/TherapistsPage';
@@ -81,6 +80,7 @@ import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, OUTREA
 import ProductsPage from './components/Products/ProductsPage';
 import CampaignsPanel from './components/Campaigns/CampaignsPanel';
 import VouchersPage from './components/Vouchers/VouchersPage';
+const SalesPage = lazy(() => import('./components/Sales/SalesPage')); // ZNLY-476: Sales & Finance, its own chunk
 import PackagesPage from './components/Packages/PackagesPage';
 import RulesEditorPanel from './components/Outreach/RulesEditorPanel';
 import TemplateEditorPanel from './components/Outreach/TemplateEditorPanel';
@@ -278,6 +278,9 @@ const BranchManagerDashboard = () => {
     if (viewMode === 'outreach') navigate('?view=outreach-rules', { replace: true });
     // V23: the old "All vouchers" overview is now the Vouchers tab.
     if (viewMode === 'voucher-overview') navigate('?view=vouchers', { replace: true });
+    // ZNLY-476: the old Day close report and the "Payments & tips" placeholder are now Sales > Daily summary and Finance > Payments.
+    if (viewMode === 'reports') navigate('?view=sales-daily', { replace: true });
+    if (viewMode === 'payments-tips') navigate('?view=payments-all', { replace: true });
   }, [viewMode, navigate]);
 
   // ZNLY-411: a page the owner took away from this role (or never gave it): back to the dashboard with a plain message.
@@ -353,16 +356,12 @@ const BranchManagerDashboard = () => {
     <OperationalCalendar branchId={branchId} />
   );
 
-  const renderReportsView = () => (
-    <DailyOperationalReportPanel branchId={branchId} />
-  );
-
   // The Reports area: the layout frames each report; the panels themselves are unchanged and keep their own guards.
   const isReportsView = isReportView(viewMode);
   const renderReportView = (view) => {
     if (branchLoading) return <BranchPending />; // panels need the resolved branch
     switch (view) {
-      case 'reports': return renderReportsView();
+      case 'reports': return null; // redirected to Sales > Daily summary (ZNLY-476)
       case 'service-revenue': return <ServiceRevenueReportPanel branchId={branchId} />;
       case 'category-revenue': return <CategoryRevenueReportPanel branchId={branchId} />;
       case 'discounts': return <DiscountsPanel branchId={branchId} />;
@@ -432,6 +431,9 @@ const BranchManagerDashboard = () => {
       case 'outreach-review': return outreachAdmin ? <ReviewQueuePanel /> : null;
       case 'outreach-log': return outreachAdmin ? <MessageLogPanel /> : null;
       case 'outreach-settings': return outreachAdmin ? <ProviderSettingsPanel /> : null;
+      case 'sales-daily':
+      case 'sales-all':
+      case 'payments-all': return salesViewer ? <Suspense fallback={null}><SalesPage view={view} branchId={branchId} readOnly={salesReadOnly} /></Suspense> : null;
       case 'vouchers':
       case 'voucher-types':
       case 'voucher-activity': return VOUCHER_ENABLED && salesViewer ? <VouchersPage view={view} branchId={branchId} readOnly={salesReadOnly} /> : null;

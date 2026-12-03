@@ -35,6 +35,8 @@ export const NAV_SECTIONS = [
     { id: 'customers', label: 'Customers', icon: 'Users', view: 'customers', keywords: 'clients guests', roles: STAFF_UP },
   ] },
   { id: 'sales', label: 'Sales', items: [
+    // ZNLY-476: one Sales item over Daily summary + All sales (tabs). Money pages = report-level access (the Reports area gate), money tabs hide from no-prices logins.
+    { id: 'sales-overview', label: 'Sales', icon: 'Receipt', view: 'sales-daily', keywords: 'sales revenue takings daily summary day close end of day all sales', roles: MGR_ADMIN_VIEWER, area: 'reports', activeViews: ['sales-daily', 'sales-all'] },
     { id: 'packages', label: 'Packages', icon: 'Layers', view: 'packages', keywords: 'sessions bundles', roles: MGR_ADMIN_VIEWER, activeViews: ['package-overview', 'packages'] },
     ...flagged(MEMBERSHIP_ENABLED, [
       { id: 'memberships', label: 'Memberships', icon: 'CreditCard', view: 'memberships', keywords: 'wallet tiers', roles: MGR_ADMIN_VIEWER, activeViews: ['memberships', 'membership-collection', 'wallet-usage'] },
@@ -46,6 +48,9 @@ export const NAV_SECTIONS = [
       { id: 'products', label: ({ productLabel }) => productLabel || 'Products', icon: 'ShoppingBag', view: 'products', keywords: 'retail stock inventory supplies suppliers', roles: ['staff', 'manager', 'admin', 'admin_viewer'],
         activeViews: ['products', 'stock-history', 'suppliers', 'product-categories'] },
     ]),
+  ] },
+  { id: 'finance', label: 'Finance', items: [
+    { id: 'payments', label: 'Payments', icon: 'Banknote', view: 'payments-all', keywords: 'money payments refunds tips cash takings', roles: MGR_ADMIN_VIEWER, area: 'reports' },
   ] },
   { id: 'people', label: 'People', items: [ // the future HRMS module
     { id: 'therapists', label: ({ staffLabelPlural }) => staffLabelPlural || 'Staff', icon: 'UserCog', view: 'therapists', keywords: 'team staff', roles: STAFF_UP, area: 'staff' },
