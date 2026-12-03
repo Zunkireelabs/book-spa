@@ -85,8 +85,8 @@ const CustomerAutocomplete = ({
     // searchBy belongs in the deps: without it, switching mode kept the old
     // filter's results until the query changed.
   }, [value, customers, searchBy]);
-  // Still loading the full list: also ask the server (name / phone), so typing finds people before the list is complete.
-  const server = useServerCustomerSearch(branchId, value, !listReady && searchBy !== 'email' && typedRef.current);
+  // The list is still loading, OR it has no match (a customer added on another device may not be in it yet): also ask the server (name / phone), one bounded request.
+  const server = useServerCustomerSearch(branchId, value, (!listReady || localSuggestions.length === 0) && searchBy !== 'email' && typedRef.current);
   const suggestions = useMemo(() => {
     if (!server.rows.length) return localSuggestions;
     const seen = new Set(localSuggestions.map((c) => c.id));

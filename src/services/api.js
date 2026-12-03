@@ -6709,17 +6709,23 @@ export async function searchCustomers(branchId, query, limit = 5) {
     if (!filter) return { data: [], error: null };
     if (!branchId || isOverallBranch(branchId)) return { data: [], error: null };
 
-    const { data: branch, error: branchErr } = await supabase
-      .from('branches')
-      .select('org_id')
-      .eq('id', resolveBranchId(branchId))
-      .single();
-    if (branchErr) throw branchErr;
+    // ZNLY-474: the user's own profile names the org (as in fetchCustomersLightweight): one request, not a `branches` read first.
+    const { profile } = await getAuthenticatedUser();
+    let orgId = profile?.org_id;
+    if (!orgId) {
+      const { data: branch, error: branchErr } = await supabase
+        .from('branches')
+        .select('org_id')
+        .eq('id', resolveBranchId(branchId))
+        .single();
+      if (branchErr) throw branchErr;
+      orgId = branch.org_id;
+    }
 
     const { data, error } = await supabase
       .from('customers')
       .select('id, full_name, phone')
-      .eq('org_id', branch.org_id)
+      .eq('org_id', orgId)
       .eq('is_active', true)
       .or(filter)
       .order('full_name')

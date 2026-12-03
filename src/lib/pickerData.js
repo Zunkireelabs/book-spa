@@ -84,9 +84,6 @@ export function clearPickerData() {
 onInvalidateAll(clearPickerData);
 
 // ---- write invalidation -------------------------------------------------------------------------------------------
-const CUSTOMER_RPC = /customer|member|merge|booking|package|voucher|referral|import|walk/i; // an rpc that may add/change a customer
-// An rpc is a POST even when it only reads (the loaders below call some), so a read rpc must NOT count as a write or a list would refresh itself forever.
-// Conservative: anything not named here counts as a write (an extra refresh is harmless; a missed one shows a stale list).
 const READ_RPC = /^(get_|list_|search_|check_|has_|is_|public_(get|check|find|lookup|search)_|service_(price|booking|min)_|therapist_shifts_for_range|therapists_at_branch|visiting_attendance_today|reports_pin_status|voucher_customer_matches|day_unfinished_bookings|attendance_(gaps|day_status)|customer_(directory|duplicate)_|product_(sales_summary|money)|payroll_|bill_send_state|availability_(rollout|affected)_)/;
 const KIND_BY_TABLE = [
   [/^customers?(_|$)|^memberships?$|^membership_/, ['customers']],
@@ -98,7 +95,7 @@ function kindsForWrite(url) {
   const m = url.match(/\/(?:rest|functions)\/v1\/(rpc\/)?([a-z0-9_-]+)/i);
   if (!m) return null; // not a data write (auth, storage...)
   if (m[1] && READ_RPC.test(m[2])) return null;
-  if (m[1] || url.includes('/functions/v1/')) return { all: true, customersToo: CUSTOMER_RPC.test(m[2]) || url.includes('/functions/v1/') };
+  if (m[1] || url.includes('/functions/v1/')) return { all: true };
   const hit = KIND_BY_TABLE.find(([re]) => re.test(m[2]));
   return hit ? { kinds: hit[1] } : null;
 }
@@ -116,8 +113,10 @@ export function invalidateForWrite(url) {
     const hit = w.all ? true : w.kinds.includes(e.kind);
     if (!hit) return;
     e.gen += 1; e.stale = true; // anything read before this write is stale; an in-flight read will re-read
-    // Refresh now (debounced) so the next open already has the new row. A bare rpc leaves the big customer list to its next read (still shown at once).
-    if (!w.all || e.kind !== 'customers' || w.customersToo) pending.add(e);
+    // An exact table write refreshes now (debounced) so the next open already has the new row. An rpc / function write (which may in fact be a read, so it
+    // could repeat forever) only marks stale: the list refreshes lazily on the next picker mount, still shown at once. A missing READ_RPC entry costs at most
+    // one background refresh per open, never a loop or a storm.
+    if (!w.all) pending.add(e);
   });
   if (pending.size && !timer) timer = setTimeout(flush, 60);
 }

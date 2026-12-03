@@ -88,14 +88,14 @@ const CustomerList = ({ kind, customers, ready = true, branchId = null, recent, 
   useEffect(() => { if (!isPhone) inputRef.current?.focus(); }, [isPhone]); // never auto-focus on a phone: the keyboard would cover the list
   const searching = q.trim().length > 0;
   const local = useMemo(() => (searching ? searchCustomers(customers, q, SHOWN) : recent), [searching, recent, customers, q]);
-  // Still loading the full list: also ask the server, so a search never reports "no match" too early.
-  const server = useServerCustomerSearch(branchId, q, searching && !ready);
+  // The list is still loading, OR it has no match (a customer added on another device may not be in it yet): also ask the server, one bounded request.
+  const server = useServerCustomerSearch(branchId, q, searching && (!ready || local.length === 0));
   const hits = useMemo(() => {
     if (!server.rows.length) return local;
     const seen = new Set(local.map((c) => c.id));
     return [...local, ...server.rows.filter((c) => !seen.has(c.id))].slice(0, SHOWN);
   }, [local, server.rows]);
-  const waiting = searching && !ready && server.pending && hits.length === 0;
+  const waiting = searching && server.pending && hits.length === 0;
   return (
     <div>
       <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">

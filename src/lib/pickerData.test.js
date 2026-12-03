@@ -82,16 +82,25 @@ describe('pickerData store', () => {
     expect(api.fetchServiceStaffIndex).toHaveBeenCalledTimes(3);
   });
 
-  it('an rpc write marks everything stale; customers refresh at once only for a customer-ish rpc', async () => {
+  it('an rpc write only marks lists stale: they refresh on the next read, never on their own', async () => {
     preloadPickers('u1', 'b1'); await settle();
     emitWrite('http://x/rest/v1/rpc/set_booking_status', 'POST'); await settle();
-    expect(api.fetchServices).toHaveBeenCalledTimes(2);
-    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(2); // 'booking' may create a customer
-    emitWrite('http://x/rest/v1/rpc/adjust_stuff', 'POST'); await settle();
-    expect(api.fetchServices).toHaveBeenCalledTimes(3);
-    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(2); // big list left to its next read (still shown at once)
-    preloadPicker('customers', 'u1', 'b1'); await settle();
-    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(3); // stale -> the next read refreshes it
+    expect(api.fetchServices).toHaveBeenCalledTimes(1);
+    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(1);
+    expect(peekPicker('customers', 'u1', 'b1').data).toEqual([{ id: 'c1' }]); // old list still answers at once
+    preloadPicker('customers', 'u1', 'b1'); await settle(); // a picker mounts
+    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(2);
+  });
+
+  it('20 unlisted rpc POSTs in a row cause 0 loader calls until a picker reads', async () => {
+    preloadPickers('u1', 'b1'); await settle();
+    const before = Object.values(api).reduce((n, f) => n + (f.mock?.calls.length || 0), 0);
+    for (let i = 0; i < 20; i++) emitWrite(`http://x/rest/v1/rpc/some_new_read_${i}`, 'POST');
+    emitWrite('http://x/functions/v1/some-fn', 'POST'); await settle();
+    expect(Object.values(api).reduce((n, f) => n + (f.mock?.calls.length || 0), 0)).toBe(before);
+    preloadPickers('u1', 'b1'); await settle(); // the next reads: one refresh each, then quiet
+    emitWrite('http://x/rest/v1/rpc/some_new_read_x', 'POST'); await settle();
+    expect(api.fetchCustomersLightweight).toHaveBeenCalledTimes(2);
   });
 
   it('a read rpc (a POST that only reads) never refreshes a list: no refresh loop', async () => {

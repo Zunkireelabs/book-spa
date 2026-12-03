@@ -3,7 +3,8 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
-vi.mock('../../services/api', () => ({ fetchCustomersLightweight: vi.fn(async () => ({ data: [] })), fetchRecentCustomerIds: vi.fn(async () => ({ data: ['c2', 'c1'] })) }));
+vi.mock('../../services/api', () => ({ fetchCustomersLightweight: vi.fn(async () => ({ data: [] })), fetchRecentCustomerIds: vi.fn(async () => ({ data: ['c2', 'c1'] })), searchCustomers: vi.fn(async () => ({ data: [{ id: 'z9', full_name: 'Zed New', phone: '9841000000' }] })) }));
+import { searchCustomers as serverSearch } from '../../services/api';
 import CustomerPickRow from './CustomerPickRow';
 
 beforeEach(() => { window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }); });
@@ -59,5 +60,21 @@ describe('CustomerPickRow list', () => {
     await screen.findByLabelText('Ram Thapa');
     fireEvent.click(screen.getByLabelText('Ram Thapa'));
     expect(onPick).toHaveBeenCalledWith({ kind: 'existing', customer: customers[1] });
+  });
+});
+
+describe('CustomerPickRow miss -> server (ZNLY-474)', () => {
+  it('a term with no match in the list also asks the server once, so a customer added on another device is found (no duplicate)', async () => {
+    const onPick = vi.fn();
+    render(<CustomerPickRow branchId="b" customers={customers} onPick={onPick} />);
+    fireEvent.click(screen.getByRole('button'));
+    await screen.findByLabelText('Sita Rai');
+    fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'Sita' } });
+    await new Promise((r) => setTimeout(r, 250));
+    expect(serverSearch).not.toHaveBeenCalled(); // a hit in the list costs no request
+    fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'Zed' } });
+    fireEvent.click(await screen.findByLabelText('Zed New'));
+    expect(serverSearch).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith({ kind: 'existing', customer: expect.objectContaining({ id: 'z9' }) });
   });
 });
