@@ -362,7 +362,11 @@ BEGIN
   RETURN jsonb_build_object(
     'day', p_day, 'lines', v_lines, 'sales', v_sales, 'prepaid', v_prepaid, 'prepaid_sold', v_sold,
     'money_in', v_in, 'refunds_paid', v_ref, 'taken', v_in - v_ref, 'cash_expected', v_cash - v_ref,
-    'by_method', v_method, 'by_source', v_src, 'paid_from_prepaid', v_use, 'tips', v_tips, 'bridge', v_bridge);
+    'by_method', v_method, 'by_source', v_src, 'paid_from_prepaid', v_use, 'tips', v_tips, 'bridge', v_bridge,
+    -- ZNLY-234 close figures, same helpers as get_day_money: what a CLOSED day held at close, what came after (NULL when the day is open / several branches)
+    'after_close', (SELECT jsonb_build_object('amount', ac.amount, 'cash', ac.cash) FROM public._dashboard_after_close(v_ids, p_day) ac),
+    'at_close', public._dashboard_at_close(v_ids, p_day),
+    'closed_by', (SELECT u.full_name FROM public.daily_reports dr JOIN public.users u ON u.id = dr.closed_by WHERE cardinality(v_ids) = 1 AND dr.branch_id = v_ids[1] AND dr.report_date = p_day));
 END;
 $f$;
 
