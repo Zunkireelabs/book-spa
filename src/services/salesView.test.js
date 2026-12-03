@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { amt, money, soldTable, methodTable, bridgeTerms, closedInfo, dailyStats, salesSelected, salesStats, paymentCards, payTag, payMethod, rowTarget, dailyCsv } from './salesView';
-import { rangeFor } from './membershipsView';
 
 const DAY = {
   sales: 4070, prepaid_sold: 2000, money_in: 15520, refunds_paid: 350, taken: 15170, cash_expected: 9000,
@@ -82,7 +81,9 @@ describe('cards', () => {
   it('the Total sales card is lit for a bill-status filter, Prepaid for Prepaid only', () => {
     expect(salesSelected([])).toBeNull();
     expect(salesSelected(['Prepaid'])).toBe('prepaid');
-    expect(salesSelected(['Completed', 'Refunded'])).toBe('sales');
+    expect(salesSelected(['Completed', 'No-show fee', 'Late-cancel fee', 'Part refunded', 'Refunded'])).toBe('sales');
+    expect(salesSelected(['Completed'])).toBeNull();
+    expect(salesSelected(['Completed', 'Refunded'])).toBeNull();
     expect(salesSelected(['Completed', 'Prepaid'])).toBeNull();
     expect(salesStats({ sales: 1, count: 3, bills: 2, prepaid_count: 1 }).count.hint).toBe('2 bills + 1 prepaid');
   });
@@ -113,9 +114,12 @@ describe('rows', () => {
   });
 });
 
-describe('Today / Yesterday ranges', () => {
-  it('are one day', () => {
-    expect(rangeFor('today', '2026-12-04')).toEqual({ from: '2026-12-04', to: '2026-12-04' });
-    expect(rangeFor('yesterday', '2026-12-01')).toEqual({ from: '2026-11-30', to: '2026-11-30' });
+import { stripCols } from './salesView';
+describe('stripCols', () => {
+  it('is as wide as the number of cards, never an empty boxed gap (max 6)', () => {
+    expect(stripCols(3)).toBe('lg:grid-cols-3');
+    expect(stripCols(6)).toBe('lg:grid-cols-6');
+    expect(stripCols(9)).toBe('lg:grid-cols-6');
+    expect(stripCols(0)).toBe('lg:grid-cols-1');
   });
 });

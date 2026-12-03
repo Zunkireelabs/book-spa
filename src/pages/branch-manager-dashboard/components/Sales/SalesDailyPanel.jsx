@@ -8,7 +8,7 @@ import { useUse24h } from '../../../../hooks/useUse24h';
 import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
 import { fetchSalesDay } from '../../../../services/api';
 import { isDenied, amt, money, signedAmt, soldTable, methodTable, prepaidSplit, bridgeTerms, closedInfo, dailyStats, dailyCsv, DAILY_SEGMENTS } from '../../../../services/salesView';
-import { LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, longDate } from '../Area/listKit';
+import { LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, longDate, useMinWidth } from '../Area/listKit';
 import DateNavigator from '../Bookings/DateNavigator';
 import DailyClosingPanel from '../DailyClosingPanel';
 import { useRpcList } from './useRangeList';
@@ -31,7 +31,18 @@ const DEFS = [
   ['Tips', "The staff's money. Never in sales or money in."],
 ];
 
-const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExport, setExtra }) => {
+// Phone: two-column rows (label | amount), no 4-column table.
+const PLine = ({ label, value, strong = false, tone = '', sub = '', head = false }) => (head
+  ? <p className="pt-3 pb-1 text-[12px] font-medium text-[#8A8A90]">{label}</p>
+  : (
+    <div className={`flex items-baseline justify-between gap-3 min-h-[40px] py-2 border-b border-[#F1F1EF] last:border-b-0 text-[13px] ${strong ? 'font-semibold bg-[#FAFAF9] -mx-4 px-4' : ''}`}>
+      <span className="min-w-0">{label}{sub && <span className="block text-[11.5px] font-normal text-[#8A8A90]">{sub}</span>}</span>
+      <span className={`tabular-nums whitespace-nowrap ${tone}`}>{value}</span>
+    </div>
+  ));
+
+const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, registerExport, setExtra }) => {
+  const isSm = useMinWidth(640);
   const [use24h] = useUse24h();
   const today = nepalToday();
   const [sp, setSp] = useSearchParams();
@@ -68,8 +79,8 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExpor
   // Header: lead sentence, Print / Export / Close the day.
   useEffect(() => {
     if (!data) { onLead(' '); return; }
-    onLead(<>{longDate(day)}{closed ? ` · Closed at ${formatClockIso(closed.closedAt, use24h)}${closed.by ? ` by ${closed.by}` : ''}` : ''}</>);
-  }, [data, day, closed, use24h, onLead]);
+    onLead(longDate(day));
+  }, [data, day, onLead]);
   useEffect(() => () => onLead(' '), [onLead]);
   useEffect(() => {
     setExtra({ print: () => window.print(), closeDay: !isOverall && data && !closed ? () => setClosing((c) => !c) : null });
@@ -82,7 +93,11 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExpor
 
   return (
     <div id="sales-daily-print" className="pt-[18px]">
-      <style>{'@media print { body * { visibility: hidden !important; } #sales-daily-print, #sales-daily-print * { visibility: visible !important; } #sales-daily-print { position: absolute; left: 0; top: 0; width: 100%; } .no-print { display: none !important; } }'}</style>
+      <style>{'@media print { body * { visibility: hidden !important; } #sales-daily-print, #sales-daily-print * { visibility: visible !important; } #sales-daily-print { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding-top: 0 !important; } .no-print { display: none !important; } }'}</style>
+      <div className="hidden print:block mb-4" data-print-title>
+        <h1 className="text-[18px] font-semibold">Daily summary · {longDate(day)}</h1>
+        <p className="text-[12px] text-[#515152]">{isOverall ? 'All branches' : (branches || []).find((b) => b.id === branchId)?.name || ''}{closed ? ` · Closed at ${formatClockIso(closed.closedAt, use24h)}${closed.by ? ` by ${closed.by}` : ''}` : ''}</p>
+      </div>
       <div className="no-print flex items-center gap-3 flex-wrap">
         <DateNavigator range={makeRange('day', day)} today={today} onChange={(r) => setDay(r.from)} dayOnly max={today} />
         {closed && <span className="text-[12.5px] text-[#8A8A90]">Closed at {formatClockIso(closed.closedAt, use24h)}{closed.by ? ` by ${closed.by}` : ''}</span>}
@@ -92,7 +107,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExpor
 
       {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : (
         <div className={fetching && data ? 'opacity-60 transition-opacity' : ''}>
-          <LifecycleStrip segments={DAILY_SEGMENTS} stats={stats} loading={loading} onPick={() => {}} ariaLabel="Totals for the day" gridClass="grid-cols-1 sm:grid-cols-3" />
+          <LifecycleStrip segments={DAILY_SEGMENTS} stats={stats} loading={loading} onPick={() => {}} ariaLabel="Totals for the day" gridClass="grid-cols-2 sm:grid-cols-3" />
           {!loading && !nothing && (
             <>
               <p className="mt-3 rounded-lg bg-[#F7F7F5] px-3 py-2.5 text-[12.5px] text-[#515152] leading-relaxed" data-bridge>
@@ -113,7 +128,16 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExpor
           {!nothing && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
               <Box title="What you sold" aside={sold.hidden > 0 || showEmpty ? <button type="button" onClick={() => setShowEmpty((v) => !v)} className="no-print text-[12px] font-normal text-[#8A8A90] hover:text-text-primary">{showEmpty ? 'Hide empty lines' : `Show empty lines (${sold.hidden})`}</button> : null}>
-                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : (
+                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
+                  <div className="px-4 pb-1" data-phone-sold>
+                    {sold.rows.map((l) => <PLine key={l.key} label={`${l.label} · ${l.qty}`} value={amt(l.gross)} tone={l.empty ? 'text-[#B4B4BA]' : ''} />)}
+                    {sold.refund > 0 && <PLine label={`Refunds on these sales${sold.refundQty ? ` · ${sold.refundQty}` : ''}`} value={`− ${amt(sold.refund)}`} tone="text-error" />}
+                    <PLine strong label={`Total sales · ${sold.qty}`} value={amt(sold.total)} />
+                    <PLine head label="Prepaid sold · not sales until used" />
+                    {sold.prepaidRows.map((l) => <PLine key={l.key} label={`${l.label} · ${l.qty}${l.free_qty > 0 ? ` (${l.free_qty} free)` : ''}`} value={amt(l.amount)} tone={l.empty ? 'text-[#B4B4BA]' : ''} />)}
+                    <PLine strong label={`Prepaid sold · ${sold.prepaidQty}`} value={amt(sold.prepaidTotal)} />
+                  </div>
+                ) : (
                   <table className="w-full border-collapse">
                     <thead><tr><th className={`${TH} text-left pl-4`}>Item</th><th className={`${TH} text-right`}>Items</th><th className={`${TH} text-right`}>Refunded</th><th className={`${TH} text-right pr-4`}>Amount</th></tr></thead>
                     <tbody>
@@ -137,7 +161,17 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, onLead, registerExpor
               </Box>
 
               <Box title="How it was paid" aside={<span className="text-[12px] font-normal text-[#8A8A90]">by method</span>}>
-                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : (
+                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
+                  <div className="px-4 pb-1" data-phone-paid>
+                    {methods.rows.length === 0 && <PLine label="No money taken." value="" />}
+                    {methods.rows.map((r) => <PLine key={r.mode} label={r.label} sub={r.refunds ? `after − ${amt(r.refunds)} refunds` : ''} value={amt(r.net)} />)}
+                    <PLine strong label="Money in" value={amt(methods.taken)} />
+                    <PLine label="Paid from prepaid" sub={split || 'not money in'} value={amt(data?.paid_from_prepaid?.total)} tone="text-[#8A8A90]" />
+                    <PLine label="Tips recorded" sub="staff's money, not in totals" value={amt(data?.tips?.amount)} tone="text-[#8A8A90]" />
+                    <p className="py-3 text-[12px] text-[#8A8A90]" data-cash-expected>Cash to have in the till: <b className="text-text-primary tabular-nums">{money(data?.cash_expected)}</b></p>
+                    {closed?.changed ? <p className="pb-3 text-[12px] text-[#8A8A90]">Changed after close: {signedAmt(closed.changed)}</p> : null}
+                  </div>
+                ) : (
                   <>
                     <table className="w-full border-collapse">
                       <thead><tr><th className={`${TH} text-left pl-4`}>Method</th><th className={`${TH} text-right`}>Collected</th><th className={`${TH} text-right`}>Refunds paid</th><th className={`${TH} text-right pr-4`}>Net</th></tr></thead>

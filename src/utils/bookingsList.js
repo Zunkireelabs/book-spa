@@ -31,11 +31,12 @@ const utcDay = (iso) => { const p = parts(iso); return Date.UTC(p.y, p.m - 1, p.
 export const dayDiff = (a, b) => Math.round((utcDay(b) - utcDay(a)) / 86400000);
 
 // ── Date ranges ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export const RANGE_MODES = ['day', 'week', 'month', 'custom'];
+export const RANGE_MODES = ['day', 'week', 'month', 'custom', 'last7'];
 
 /** @returns {{mode, from, to}}  day = one date, week = "Next 7 days" from the anchor, month = the anchor's calendar month, custom = from..to. */
 export function makeRange(mode, anchor, custom = {}) {
   if (mode === 'week') return { mode, from: anchor, to: addDays(anchor, 6) };
+  if (mode === 'last7') return { mode, from: addDays(anchor, -6), to: anchor }; // report pages: the 7 days ENDING on the anchor
   if (mode === 'month') {
     const { y, m } = parts(anchor);
     return { mode, from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(daysInMonth(y, m))}` };
@@ -51,6 +52,7 @@ export function makeRange(mode, anchor, custom = {}) {
 /** ‹ › : step by the active range unit (a day, 7 days, a month, or the custom span's length). */
 export function stepRange(range, dir) {
   if (range.mode === 'week') return makeRange('week', addDays(range.from, 7 * dir));
+  if (range.mode === 'last7') return makeRange('last7', addDays(range.to, 7 * dir));
   if (range.mode === 'month') return makeRange('month', addMonths(range.from, dir));
   if (range.mode === 'custom') {
     const span = dayDiff(range.from, range.to) + 1;
@@ -69,6 +71,7 @@ export function rangeLabel(range, today) {
     return `${rel}${shortDay(range.from)}`;
   }
   if (range.mode === 'week') return `Next 7 days · ${dayMon(range.from)} – ${dayMon(range.to)}`;
+  if (range.mode === 'last7') return `Last 7 days · ${dayMon(range.from)} – ${dayMon(range.to)}`;
   if (range.mode === 'month') { const p = parts(range.from); return `${MON_LONG[p.m - 1]} ${p.y}`; }
   return `${dayMon(range.from)} – ${dayMon(range.to)}`;
 }

@@ -2,14 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import { fetchSalesRows } from '../../../../services/api';
-import { rangeLead, whenLabel } from '../../../../services/membershipsView';
+import { whenLabel } from '../../../../services/membershipsView';
+import { rangeLabel } from '../../../../utils/bookingsList';
+import DateNavigator from '../Bookings/DateNavigator';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { isDenied, amt, SALE_STATUS, SALE_STATUS_OPTIONS, SALE_TYPES, SALE_SORTS, BILL_STATUSES, SALES_SEGMENTS, salesStats, salesSelected, saleWhat, rowTarget, salesCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, RangeMenu, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
+import SummaryRow from './SummaryRow';
 
 // Sales > All sales: one row per sale (a bill, or a stand-alone product / voucher / package / membership top-up), the server filters, sorts, pages and totals
 // (get_sales_rows). The cards are the whole range's totals AND the status filter. Row click opens the booking panel or the voucher / package / member page.
@@ -19,7 +22,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
-  const { sp, patch, rangeId, from, to, query, page, onPickRange } = useListUrl(today, 'today');
+  const { sp, patch, range, from, to, query, page, onRange } = useListUrl(today);
   const [searchText, setSearchText] = useDebouncedSearch(query, patch);
   const searchRef = useRef(null);
   useSlashFocus(searchRef);
@@ -40,8 +43,8 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
 
   useEffect(() => {
     if (!totals) { onLead(' '); return; }
-    onLead(<>{rangeLead(rangeId, from, to)}: {leadNodes([{ strong: `NPR ${amt(totals.sales)}` }, { text: ' sales · ' }, { strong: `NPR ${amt(totals.prepaid_sold)}` }, { text: ' prepaid sold' }])}</>);
-  }, [totals, rangeId, from, to, onLead]);
+    onLead(<>{rangeLabel(range, today)}: {leadNodes([{ strong: `NPR ${amt(totals.sales)}` }, { text: ' sales · ' }, { strong: `NPR ${amt(totals.prepaid_sold)}` }, { text: ' prepaid sold' }])}</>);
+  }, [totals, range, today, onLead]);
   useEffect(() => () => onLead(' '), [onLead]);
 
   useEffect(() => {
@@ -109,28 +112,47 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
     });
   }
 
+  // Phone: each sale is a card (customer + gross on top; sale # · time + status below).
+  const phoneList = (
+    <div className={fetching && !loading ? 'opacity-60 transition-opacity' : ''} data-phone-list>
+      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
+        const w = whenLabel(r.sold_at, today);
+        const target = rowTarget(r.kind, r.ref_id);
+        return (
+          <div key={r.sale_key} data-sale-id={r.sale_key} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
+            className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
+            <div className="flex items-baseline justify-between gap-3"><span className="text-[14px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span><b className="text-[14px] tabular-nums whitespace-nowrap">{amt(r.gross)}</b></div>
+            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-[#8A8A90]"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
-          <RangeMenu id={rangeId} from={from} to={to} today={today} onPick={onPickRange} />
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[260px]" />
-          {isSm && chips}
-          <span className="ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>
+        <div className="flex items-center gap-2 pt-3.5 pb-3 flex-wrap">
+          <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
+          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />
+          {isMd && chips}
+          {isMd && <span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>}
         </div>
       </div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}</ScrollRow>}
-      <LifecycleStrip segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />
+      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
+      {isSm
+        ? <LifecycleStrip segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />
+        : <SummaryRow segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
 
-      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : (
+      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : !isSm ? phoneList : (
         <table className={`w-full border-collapse table-fixed mt-2 ${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`}>
           <colgroup>
             <col style={{ width: isSm ? '19%' : undefined }} />
             {showWhen && <col style={{ width: 104 }} />}
             {showWhat && <col />}
             {showWhat && <col style={{ width: 128 }} />}
-            {showBranch && <col style={{ width: 104 }} />}
+            {showBranch && <col style={{ width: 128 }} />}
             <col style={{ width: 112 }} />
             {showMoney && <col style={{ width: 104 }} />}
             {showMoney && <col style={{ width: 88 }} />}
@@ -154,7 +176,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
       )}
 
       {!loading && !error && rows.length === 0 && (anyFilter
-        ? <EmptyBlock icon="Receipt" title="No sales match these filters" hint="Try another date range or status." action={{ label: 'Clear filters', run: clear }} />
+        ? <EmptyBlock icon="Receipt" title="No sales match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clear }} />
         : <EmptyBlock icon="Receipt" title="Nothing sold in this period" hint="Completed bills, fees kept, products and prepaid sold show up here." />)}
       {!loading && !error && <Pager page={page} total={totals?.count || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="sales" />}
       <p className="text-[12.5px] text-[#8A8A90] leading-relaxed">

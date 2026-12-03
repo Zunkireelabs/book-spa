@@ -67,10 +67,10 @@ export const useExportSlot = () => {
   return { registerExport, runExport, exportReady };
 };
 
-export const ExportButton = ({ onClick, disabled }) => (
+export const ExportButton = ({ onClick, disabled, icon = 'Download', children = 'Export' }) => (
   <button type="button" onClick={onClick} disabled={disabled}
     className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] disabled:opacity-50 disabled:cursor-not-allowed">
-    <Icon name="Download" size={14} />Export
+    <Icon name={icon} size={14} />{children}
   </button>
 );
 export const PrimaryButton = ({ icon = 'Plus', children, ...props }) => (
@@ -143,7 +143,7 @@ export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ari
       const hint = st.hint !== undefined ? st.hint : s.hint;
       return (
         <button key={s.id} type="button" aria-pressed={on} data-seg={s.id} onClick={() => onPick(s.id, on)}
-          className={`text-left px-4 pt-[11px] pb-3 relative shadow-[1px_0_0_0_#E7E8E6,0_1px_0_0_#E7E8E6] ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'}`}>
+          className={`text-left px-4 pt-[11px] pb-3 relative shadow-[1px_0_0_0_#E7E8E6,0_1px_0_0_#E7E8E6] ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'} ${s.className || ''}`}>
           <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-[#8A8A90]'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
           <span className="flex items-baseline gap-2 mt-1">
             <b className="text-[20px] font-semibold tracking-[-0.4px] tabular-nums" data-seg-count>{loading ? '—' : st.count}</b>

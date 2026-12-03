@@ -2,14 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import { fetchPaymentsRows } from '../../../../services/api';
-import { rangeLead, whenLabel } from '../../../../services/membershipsView';
+import { whenLabel } from '../../../../services/membershipsView';
+import { rangeLabel } from '../../../../utils/bookingsList';
+import DateNavigator from '../Bookings/DateNavigator';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
-import { isDenied, amt, PAY_KINDS, PAY_SORTS, payMethod, payTag, paymentCards, rowTarget, paymentsCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, RangeMenu, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
+import { isDenied, stripCols, amt, PAY_KINDS, PAY_SORTS, payMethod, payTag, paymentCards, rowTarget, paymentsCsv } from '../../../../services/salesView';
+import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
+import SummaryRow from './SummaryRow';
 
 // Finance > All payments: every payment, refund and tip as its own row, on the day it happened (get_payments_rows). The cards are the totals of the whole
 // range AND the method filter (tap Cash = only cash rows); Paid from prepaid and Tips are never in Money in.
@@ -18,7 +21,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
-  const { sp, patch, rangeId, from, to, query, page, onPickRange } = useListUrl(today, 'today');
+  const { sp, patch, range, from, to, query, page, onRange } = useListUrl(today);
   const [searchText, setSearchText] = useDebouncedSearch(query, patch);
   const searchRef = useRef(null);
   useSlashFocus(searchRef);
@@ -55,8 +58,8 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
 
   useEffect(() => {
     if (!totals) { onLead(' '); return; }
-    onLead(<>{rangeLead(rangeId, from, to)}: {leadNodes([{ strong: `NPR ${amt(totals.money_in)}` }, { text: ' money in · ' }, { strong: `NPR ${amt(totals.paid_from_prepaid)}` }, { text: ' paid from prepaid' }])}</>);
-  }, [totals, rangeId, from, to, onLead]);
+    onLead(<>{rangeLabel(range, today)}: {leadNodes([{ strong: `NPR ${amt(totals.money_in)}` }, { text: ' money in · ' }, { strong: `NPR ${amt(totals.paid_from_prepaid)}` }, { text: ' paid from prepaid' }])}</>);
+  }, [totals, range, today, onLead]);
   useEffect(() => () => onLead(' '), [onLead]);
   useEffect(() => {
     registerExport({
@@ -121,22 +124,44 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
     });
   }
 
+  // Phone: each payment is a card (customer + amount on top; ref · time + method / tag below).
+  const phoneList = (
+    <div className={fetching && !loading ? 'opacity-60 transition-opacity' : ''} data-phone-list>
+      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
+        const w = whenLabel(r.at, today);
+        const target = r.kind === 'tip' ? rowTarget('booking', r.ref_id) : rowTarget(r.ref_kind, r.ref_id);
+        const tag = payTag(r);
+        return (
+          <div key={`${r.kind}-${r.id}`} data-pay-id={r.id} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
+            className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
+            <div className="flex items-baseline justify-between gap-3"><span className="text-[14px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span>
+              <b className={`text-[14px] tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : r.kind === 'tip' || r.prepaid ? 'text-[#8A8A90]' : ''}`}>{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</b></div>
+            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-[#8A8A90]"><span className="truncate"><span className="font-data">{r.ref}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span>
+              <span className="whitespace-nowrap">{payMethod(r)}{tag ? ` · ${tag}` : ''}</span></div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
-          <RangeMenu id={rangeId} from={from} to={to} today={today} onPick={onPickRange} />
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[260px]" />
-          {isSm && chips}
-          <span className="ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>
+        <div className="flex items-center gap-2 pt-3.5 pb-3 flex-wrap">
+          <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
+          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />
+          {isMd && chips}
+          {isMd && <span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>}
         </div>
       </div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}</ScrollRow>}
-      <LifecycleStrip segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" gridClass="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" />
+      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
+      {isSm
+        ? <LifecycleStrip segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" gridClass={`grid-cols-2 sm:grid-cols-3 ${stripCols(cards.segments.length)}`} />
+        : <SummaryRow segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
       <p className="text-[12px] text-[#8A8A90] mt-2">Tap a card to filter the list to it. Same numbers as Daily summary for the same day.</p>
 
-      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load payments")} onRetry={retry} /> : (
+      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load payments")} onRetry={retry} /> : !isSm ? phoneList : (
         <table className={`w-full border-collapse table-fixed mt-1 ${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`}>
           <colgroup>
             <col style={{ width: isSm ? 150 : undefined }} />
@@ -163,7 +188,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
       )}
 
       {!loading && !error && rows.length === 0 && (anyFilter
-        ? <EmptyBlock icon="Banknote" title="No payments match these filters" hint="Try another date range or method." action={{ label: 'Clear filters', run: clear }} />
+        ? <EmptyBlock icon="Banknote" title="No payments match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clear }} />
         : <EmptyBlock icon="Banknote" title="No payments in this period" hint="Payments, refunds and tips show up here on the day they happened." />)}
       {!loading && !error && <Pager page={page} total={data?.n || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="payments" />}
       <p className="text-[12.5px] text-[#8A8A90] leading-relaxed">

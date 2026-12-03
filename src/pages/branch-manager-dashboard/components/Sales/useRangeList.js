@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { RANGES, rangeFor } from '../../../../services/membershipsView';
+import { makeRange } from '../../../../utils/bookingsList';
 import { isDate } from '../Area/listKit';
 
 /** Page size of All sales / Payments: the server pages, the browser never holds more than one page. */
 export const PAGE_SIZE = 50;
 
-/** URL state shared by All sales and Payments: range (`r`, or `from`+`to`), search `q`, page `p`, plus the list's own keys. */
-export function useListUrl(today, defaultRange = 'month') {
+/** URL state shared by All sales and Payments: the date range (`m` = day | last7 | month | custom, plus `from` and `to`; none = today), search `q`, page `p`, plus the list's own keys. */
+export function useListUrl(today) {
   const [sp, setSp] = useSearchParams();
   const spRef = useRef(sp);
   spRef.current = sp;
@@ -17,13 +17,15 @@ export function useListUrl(today, defaultRange = 'month') {
     spRef.current = next;
     setSp(next, { replace: true });
   }, [setSp]);
-  const rParam = sp.get('r');
-  const custom = rParam === 'custom' && isDate(sp.get('from')) && isDate(sp.get('to'));
-  const rangeId = custom ? 'custom' : (RANGES.some((r) => r.id === rParam) ? rParam : defaultRange);
-  const { from, to } = custom ? { from: sp.get('from'), to: sp.get('to') } : rangeFor(rangeId, today);
+  const f = sp.get('from');
+  const t = sp.get('to');
+  const m = sp.get('m');
+  const valid = isDate(f) && isDate(t) && f <= t;
+  const range = valid ? { mode: ['day', 'last7', 'month', 'custom'].includes(m) ? m : 'custom', from: f, to: t } : makeRange('day', today);
+  const to = range.to > today ? today : range.to; // never ask for the future
   const page = Math.max(1, Number(sp.get('p')) || 1);
-  const onPickRange = (id, f, t) => patch(id === 'custom' ? { r: 'custom', from: f, to: t } : { r: id === defaultRange ? '' : id, from: '', to: '' });
-  return { sp, patch, rangeId, from, to, query: sp.get('q') || '', page, onPickRange };
+  const onRange = (r) => patch(r.mode === 'day' && r.from === today ? { m: '', from: '', to: '' } : { m: r.mode, from: r.from, to: r.to });
+  return { sp, patch, range, from: range.from, to, query: sp.get('q') || '', page, onRange };
 }
 
 /** Search box state: types freely, the URL (and so the query) follows 250 ms after the last key. */

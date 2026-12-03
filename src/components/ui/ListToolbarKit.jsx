@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import Icon from '../AppIcon';
 import BottomSheet, { useMediaQuery } from './BottomSheet';
 
@@ -68,8 +68,21 @@ export const Menu = ({ trigger, children, title }) => {
   if (!title && import.meta.env?.DEV) console.error('ListToolbarKit Menu: `title` is required (it heads the phone sheet).');
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const panelRef = useRef(null);
+  const [side, setSide] = useState('right'); // the panel hangs from the trigger's right edge; it flips to the left edge when that would put it outside the scroller / window
   const phone = usePhone();
   useDismiss(open && !phone, setOpen, ref);
+  useLayoutEffect(() => {
+    if (!open) { setSide('right'); return; }
+    const el = panelRef.current;
+    if (!el || phone) return;
+    const r = el.getBoundingClientRect();
+    const sc = el.closest('.content-scroll')?.getBoundingClientRect();
+    const minX = Math.max(0, sc ? sc.left : 0);
+    const maxX = Math.min(window.innerWidth, sc ? sc.right : window.innerWidth);
+    if (side === 'right' && r.left < minX + 4) setSide('left');
+    else if (side === 'left' && r.right > maxX - 4 && r.left - (r.right - maxX) >= minX) setSide('right');
+  }, [open, phone, side]);
   return (
     <div className="relative" ref={ref}>
       {trigger(open, () => setOpen((o) => !o))}
@@ -78,7 +91,7 @@ export const Menu = ({ trigger, children, title }) => {
           <div className={`pb-2 ${SHEET_ROWS} [&_button]:w-full [&_button]:text-left [&_label]:flex`}>{children(() => setOpen(false))}</div>
         </BottomSheet>
       )}
-      {open && !phone && <div className="absolute right-0 top-9 z-dropdown min-w-[190px] max-md:fixed max-md:inset-x-3 max-md:top-auto max-md:bottom-3 max-md:right-3 max-md:left-3 max-md:min-w-0 bg-white border border-border rounded-lg shadow-[0_8px_24px_rgba(14,13,12,.1)] py-1">{children(() => setOpen(false))}</div>}
+      {open && !phone && <div ref={panelRef} className={`absolute ${side === 'left' ? 'left-0' : 'right-0'} top-9 z-dropdown min-w-[190px] max-md:fixed max-md:inset-x-3 max-md:top-auto max-md:bottom-3 max-md:right-3 max-md:left-3 max-md:min-w-0 bg-white border border-border rounded-lg shadow-[0_8px_24px_rgba(14,13,12,.1)] py-1`}>{children(() => setOpen(false))}</div>}
     </div>
   );
 };

@@ -3,20 +3,13 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { viewerAccess } from '../../../../services/dataMasking';
-import Icon from '../../../../components/AppIcon';
 import InboxBookingPanel from '../../../inbox/InboxBookingPanel';
-import { ListPageShell, useExportSlot, ExportButton, EmptyBlock } from '../Area/listKit';
+import { ListPageShell, useExportSlot, ExportButton, PrimaryButton, EmptyBlock } from '../Area/listKit';
 
 // Sales & Finance (ZNLY-476): one header + area tabs over three lazy pages. Daily summary and All sales are the "sales" area; All payments is the "payments" area.
 const SalesDailyPanel = lazy(() => import('./SalesDailyPanel'));
 const SalesListPanel = lazy(() => import('./SalesListPanel'));
 const PaymentsListPanel = lazy(() => import('./PaymentsListPanel'));
-
-const PrintButton = ({ onClick }) => (
-  <button type="button" onClick={onClick} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9]">
-    <Icon name="Printer" size={14} />Print
-  </button>
-);
 
 const TITLES = { 'sales-daily': 'Sales', 'sales-all': 'Sales', 'payments-all': 'Payments' };
 
@@ -40,10 +33,10 @@ const SalesPage = ({ view, branchId, readOnly = false }) => {
 
   const actions = (
     <>
-      {view === 'sales-daily' && extra?.print && <PrintButton onClick={extra.print} />}
+      {view === 'sales-daily' && extra?.print && <ExportButton onClick={extra.print} icon="Printer">Print</ExportButton>}
       <ExportButton onClick={runExport} disabled={!exportReady} />
       {view === 'sales-daily' && extra?.closeDay && !readOnly && ['manager', 'admin'].includes(role) && (
-        <button type="button" onClick={extra.closeDay} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-primary/95">Close the day</button>
+        <PrimaryButton icon="Check" onClick={extra.closeDay}>Close the day</PrimaryButton>
       )}
     </>
   );

@@ -66,7 +66,7 @@ export const salesStats = (t) => ({
 export const salesSelected = (statuses) => {
   if (!statuses.length) return null;
   if (statuses.length === 1 && statuses[0] === 'Prepaid') return 'prepaid';
-  return statuses.every((s) => BILL_STATUSES.includes(s)) ? 'sales' : null;
+  return statuses.length === BILL_STATUSES.length && statuses.every((s) => BILL_STATUSES.includes(s)) ? 'sales' : null; // exactly the card's set: a single status lights no card, so card and chip never disagree
 };
 
 // ---------- Payments ----------
@@ -97,6 +97,9 @@ export const paymentCards = (t) => {
   by.forEach((b) => { stats[b.id] = { count: amt(b.value), hint: '' }; });
   return { segments, stats, byId: Object.fromEntries(by.map((b) => [b.id, b.mode])) };
 };
+
+/** Tailwind needs whole class names: the desktop strip is as wide as it has cards (never an empty boxed gap). */
+export const stripCols = (n) => ({ 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-6' }[Math.min(Math.max(n, 1), 6)]);
 
 // ---------- Daily summary ----------
 export const LINE_LABEL = { service: 'Services', addon: 'Add-ons', product: 'Products', noshow: 'No-show fees', latecancel: 'Late-cancel fees' };
@@ -172,7 +175,7 @@ export function closedInfo(d) {
 }
 
 export const DAILY_SEGMENTS = [
-  { id: 'sales', label: 'Total sales (earned)', color: '#2D5A27' },
+  { id: 'sales', label: 'Total sales (earned)', color: '#2D5A27', className: 'max-sm:col-span-2' }, // phone: one full-width card, then the other two side by side
   { id: 'in', label: 'Money in', color: '#DAA520' },
   { id: 'prepaid', label: 'Prepaid sold', color: '#1D4ED8' },
 ];
