@@ -8,8 +8,7 @@ psql -q -v ON_ERROR_STOP=1 -U "$SU" >/dev/null <<'SQL'
 SET client_min_messages = warning;
 DROP SCHEMA public CASCADE; DROP SCHEMA IF EXISTS private CASCADE; DELETE FROM auth.users;
 CREATE SCHEMA public AUTHORIZATION pg_database_owner;
-GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
-GRANT ALL ON SCHEMA public TO postgres;
+GRANT USAGE ON SCHEMA public TO PUBLIC, postgres, anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO postgres, anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO postgres, anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO postgres, anon, authenticated, service_role;
