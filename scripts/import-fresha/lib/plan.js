@@ -23,6 +23,19 @@ export function deriveDiscount(sumPaisa, grossPaisa) {
   return { discountPaisa: diff, pct: Math.round(pct * 100) / 100, clean: Math.abs(pct - Math.round(pct)) < 0.05 };
 }
 
+// Every way to give each pool item to one bill so that bill i receives exactly need[i]. Returns the assignments (item -> bill index); stops at 2
+// (the caller only needs "exactly one"). Pools are a handful of appointments, so plain search is enough.
+export function exactSplits(items, need) {
+  const out = []; const left = [...need]; const pick = [];
+  const go = (i) => {
+    if (out.length > 1) return;
+    if (i === items.length) { if (left.every((x) => x === 0)) out.push([...pick]); return; }
+    for (let b = 0; b < left.length; b++) if (left[b] >= items[i]) { left[b] -= items[i]; pick.push(b); go(i + 1); pick.pop(); left[b] += items[i]; }
+  };
+  if (items.length <= 12) go(0);
+  return out;
+}
+
 export function buildPlan({ clients, team, menu, appts, sales, payments, today, ns = '' }) {
   const report = { channels: {}, createdUnparsed: 0, ambiguous: [], noPhone: [], unknownStaff: [], money: [], overlaps: [], durationDiffers: 0, durationRows: [], pastBooked: [] };
 
@@ -93,50 +106,63 @@ export function buildPlan({ clients, team, menu, appts, sales, payments, today, 
     });
   }
 
-  // ---- invoices: (name, day) -> completed lines
+  // ---- invoices -> the appointments each one pays (ZNLY-478). A Fresha payment row names ONE appointment (its "Appointment ref"): the bill's anchor.
+  // The bill pays its anchor plus that client's other Completed appointments on the ANCHOR's day that no other bill anchors (a bill paid a day early
+  // or late still finds them). Several bills on one client-day share that pool only when exactly one split makes every bill's appointments equal its
+  // gross; otherwise each keeps its anchor and the pool is listed (never guessed). A bill with no ref falls back to (client, invoice day).
   const invoices = [];
-  const salesByNameDay = new Map();
-  for (const s of sales) {
-    const day = parseStamp(s['Invoice Date']).date;
-    const k = `${normName(s.Client)}|${day}`;
-    if (!salesByNameDay.has(k)) salesByNameDay.set(k, []);
-    salesByNameDay.get(k).push({ no: s['Invoice #'], status: s.Status, gross: toPaisa(s['Gross total']), tips: toPaisa(s.Tips), day });
-  }
-  const completedByNameDay = new Map();
-  for (const l of lines) if (l.status === 'Completed') {
-    const k = `${normName(l.name)}|${l.date}`;
-    if (!completedByNameDay.has(k)) completedByNameDay.set(k, []);
-    completedByNameDay.get(k).push(l);
-  }
   const payByInvoice = new Map();
   for (const p of payments) {
     const no = p['Invoice number'];
     if (!payByInvoice.has(no)) payByInvoice.set(no, []);
-    payByInvoice.get(no).push({ no: p['Payment number'], invoice: no, mode: p['Payment method'], amount: toPaisa(p.Amount), stamp: parseStamp(p['Payment date']), type: p['Transaction type'] });
+    payByInvoice.get(no).push({ no: p['Payment number'], invoice: no, mode: p['Payment method'], amount: toPaisa(p.Amount), stamp: parseStamp(p['Payment date']), type: p['Transaction type'], ref: normRef(p['Appointment ref']) });
   }
-
-  for (const [k, invs] of salesByNameDay) {
-    const ls = completedByNameDay.get(k) || [];
-    const sum = ls.reduce((a, l) => a + l.price, 0);
-    const [name, day] = k.split('|');
-    if (invs.length > 1) report.money.push({ kind: 'two-invoices-one-day', name, day, invoices: invs.map((i) => `${i.no}:${i.gross / 100}`), apptSum: sum / 100 });
-    // the invoice that belongs to the appointments = the one whose gross is closest to the sum (others reported)
-    const main = invs.length === 1 ? invs[0] : [...invs].sort((a, b) => Math.abs(a.gross - sum) - Math.abs(b.gross - sum))[0];
-    for (const inv of invs) {
-      const pays = payByInvoice.get(inv.no) || [];
-      const paid = pays.reduce((a, p) => a + p.amount, 0);
-      const isMain = inv === main && ls.length > 0;
-      const rec = { ...inv, name, day, lines: isMain ? ls : [], sum: isMain ? sum : 0, payments: pays, paid, attached: isMain };
-      if (isMain) {
-        const d = deriveDiscount(sum, inv.gross);
-        rec.discount = d;
-        if (inv.gross > sum) report.money.push({ kind: 'gross-above-appointments', inv: inv.no, status: inv.status, gross: inv.gross / 100, apptSum: sum / 100, diff: (inv.gross - sum) / 100 });
-      } else if (inv.status !== 'Voided' || ls.length === 0) {
-        report.money.push({ kind: ls.length ? 'extra-invoice-not-attached' : 'no-completed-appointment', inv: inv.no, status: inv.status, gross: inv.gross / 100, paid: paid / 100, day });
+  const lineByRef = new Map(lines.map((l) => [l.refKey, l]));
+  const dayKey = (l) => `${normName(l.name)}|${l.date}`;
+  const bills = sales.map((s) => {
+    const pays = payByInvoice.get(s['Invoice #']) || [];
+    const a = pays.map((p) => lineByRef.get(p.ref)).find((l) => l && l.status === 'Completed') || null;
+    return { no: s['Invoice #'], status: s.Status, gross: toPaisa(s['Gross total']), tips: toPaisa(s.Tips), day: parseStamp(s['Invoice Date']).date, name: normName(s.Client), payments: pays, paid: pays.reduce((x, p) => x + p.amount, 0), anchor: a };
+  });
+  const anchored = new Set(bills.filter((b) => b.anchor).map((b) => b.anchor.refKey));
+  const taken = new Set(anchored);
+  const pool = (k) => lines.filter((l) => l.status === 'Completed' && !taken.has(l.refKey) && dayKey(l) === k);
+  const byAnchorDay = new Map();
+  for (const b of bills) if (b.anchor) { const k = dayKey(b.anchor); if (!byAnchorDay.has(k)) byAnchorDay.set(k, []); byAnchorDay.get(k).push(b); }
+  for (const [k, bs] of byAnchorDay) {
+    const U = pool(k);
+    bs.forEach((b) => { b.ls = [b.anchor]; });
+    if (bs.length === 1) bs[0].ls.push(...U);
+    else {
+      if (U.length) {
+        const sols = exactSplits(U.map((l) => l.price), bs.map((b) => b.gross - b.anchor.price));
+        if (sols.length === 1) sols[0].forEach((bi, ui) => bs[bi].ls.push(U[ui]));
+        else report.money.push({ kind: 'pool-not-split', day: k.split('|')[1], invoices: bs.map((b) => `${b.no}:${b.gross / 100}`), refs: U.map((l) => l.ref), splits: sols.length });
       }
-      if (inv.status !== 'Paid') report.money.push({ kind: 'not-fully-paid', inv: inv.no, status: inv.status, gross: inv.gross / 100, paid: paid / 100 });
-      invoices.push(rec);
+      report.money.push({ kind: 'two-invoices-one-day', name: k.split('|')[0], day: k.split('|')[1], invoices: bs.map((b) => `${b.no}:${b.gross / 100}`), apptSum: [...bs.flatMap((b) => b.ls), ...U].reduce((a, l) => a + l.price, 0) / 100 });
     }
+    bs.forEach((b) => b.ls.forEach((l) => taken.add(l.refKey)));
+  }
+  // fallback: no usable ref -> (client, invoice day), lines not already on a bill; with several such bills the one closest to the sum takes them
+  const fb = new Map();
+  for (const b of bills) if (!b.anchor) { const k = `${b.name}|${b.day}`; if (!fb.has(k)) fb.set(k, []); fb.get(k).push(b); }
+  for (const [k, bs] of fb) {
+    const ls = pool(k); const sum = ls.reduce((a, l) => a + l.price, 0);
+    const main = bs.length === 1 ? bs[0] : [...bs].sort((a, b) => Math.abs(a.gross - sum) - Math.abs(b.gross - sum))[0];
+    for (const b of bs) b.ls = b === main ? ls : [];
+    ls.forEach((l) => taken.add(l.refKey));
+  }
+  const order = new Map(lines.map((l, i) => [l.refKey, i])); // export order, as before, so the discount split of an unchanged bill stays to the paisa
+  for (const b of bills) {
+    const ls = (b.ls || []).sort((x, y) => order.get(x.refKey) - order.get(y.refKey)); const sum = ls.reduce((a, l) => a + l.price, 0);
+    const rec = { no: b.no, status: b.status, gross: b.gross, tips: b.tips, day: b.day, name: b.name, lines: ls, sum, payments: b.payments, paid: b.paid, attached: ls.length > 0, byRef: !!b.anchor, extra: 0 };
+    if (rec.attached) {
+      rec.discount = deriveDiscount(sum, b.gross);
+      // the bill sold something besides its appointments (no item names in the files): ONE unspecified line at the exact amount, never a guessed product
+      if (b.gross > sum) { rec.extra = b.gross - sum; report.money.push({ kind: 'gross-above-appointments', inv: b.no, status: b.status, gross: b.gross / 100, apptSum: sum / 100, diff: rec.extra / 100 }); }
+    } else if (b.status !== 'Voided') report.money.push({ kind: 'no-completed-appointment', inv: b.no, status: b.status, gross: b.gross / 100, paid: b.paid / 100, day: b.day });
+    if (b.status !== 'Paid') report.money.push({ kind: 'not-fully-paid', inv: b.no, status: b.status, gross: b.gross / 100, paid: b.paid / 100 });
+    invoices.push(rec);
   }
 
   // ---- booking rows: group + discount allocation

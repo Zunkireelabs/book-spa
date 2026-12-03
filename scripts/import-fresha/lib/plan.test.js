@@ -74,3 +74,38 @@ describe('buildPlan (made-up rows)', () => {
     expect(buildPlan({ ...base, appts: [ap('#Y', 'Asha Rai', 'Brow', '2026-11-10', '10:00 am', '30', '1', 'Completed', 'Ghost G.')] }).report.unknownStaff).toEqual(['Ghost G.']);
   });
 });
+
+describe('ZNLY-478: each bill pays its own appointments (by Appointment ref)', () => {
+  const pay = (no, inv, ref, day, amt, client = 'Asha Rai') => ({ 'Payment date': `${day} 12:00 PM`, 'Payment number': no, 'Invoice date': `${day} 12:00 PM`, 'Invoice number': inv, 'Appointment ref': ref, 'Client name': client, 'Client ID': 'c1', 'Payment method': 'Cash', Amount: amt, 'Transaction type': 'Sale' });
+  const sale = (inv, day, gross, client = 'Asha Rai', status = 'Paid') => ({ 'Invoice #': inv, Client: client, Status: status, 'Invoice Date': `${day} 12:00 PM`, Tips: '0', 'Gross total': gross });
+  const run = (appts, sales, payments) => buildPlan({ clients, team, menu, today: '2026-12-01', appts, sales, payments });
+  it('a bill paid on another day than its appointment still pays it (and its same-day siblings)', () => {
+    const p = run([ap('#A1', 'Asha Rai', 'Facial', '2026-11-12', '3:00 pm', '60', '1000.00', 'Completed'), ap('#A2', 'Asha Rai', 'Brow', '2026-11-12', '5:00 pm', '30', '500.00', 'Completed')],
+      [sale('10', '2026-11-13', '1500.00')], [pay('p1', '10', 'a1', '2026-11-13', '1500.00')]);
+    const inv = p.invoices[0];
+    expect(inv.attached).toBe(true); expect(inv.lines.map((l) => l.refKey)).toEqual(['a1', 'a2']); expect(inv.extra).toBe(0);
+  });
+  it('two bills on one client-day: each pays its own appointment at its own discount', () => {
+    const p = run([ap('#B1', 'Asha Rai', 'Brow', '2026-11-07', '12:00 pm', '30', '349.00', 'Completed'), ap('#B2', 'Asha Rai', 'Brow', '2026-11-07', '12:30 pm', '30', '349.00', 'Completed')],
+      [sale('20', '2026-11-07', '349.00'), sale('21', '2026-11-07', '279.20')], [pay('p1', '20', 'b1', '2026-11-07', '349.00'), pay('p2', '21', 'b2', '2026-11-07', '279.20')]);
+    const L = (r) => p.lines.find((l) => l.refKey === r);
+    expect(p.invoices.map((i) => i.lines.map((l) => l.refKey))).toEqual([['b1'], ['b2']]);
+    expect(L('b1').discount).toBe(0); expect(L('b2').discount).toBe(6980);
+  });
+  it('an unanchored appointment goes to the bill it fits exactly; no exact split = not guessed', () => {
+    const appts = [ap('#C1', 'Asha Rai', 'Brow', '2026-11-25', '11:00 am', '30', '349.00', 'Completed'), ap('#C2', 'Asha Rai', 'Brow', '2026-11-25', '11:30 am', '30', '349.00', 'Completed'),
+      ap('#C3', 'Asha Rai', 'Brow', '2026-11-25', '12:00 pm', '30', '99.00', 'Completed'), ap('#C4', 'Asha Rai', 'Brow', '2026-11-25', '12:30 pm', '30', '99.00', 'Completed')];
+    const p = run(appts, [sale('30', '2026-11-25', '698.00'), sale('31', '2026-11-25', '198.00')], [pay('p1', '30', 'c1', '2026-11-25', '698.00'), pay('p2', '31', 'c3', '2026-11-25', '198.00')]);
+    expect(p.invoices.map((i) => i.lines.map((l) => l.refKey))).toEqual([['c1', 'c2'], ['c3', 'c4']]);
+    const q = run(appts, [sale('30', '2026-11-25', '600.00'), sale('31', '2026-11-25', '198.00')], [pay('p1', '30', 'c1', '2026-11-25', '600.00'), pay('p2', '31', 'c3', '2026-11-25', '198.00')]);
+    expect(q.invoices.map((i) => i.lines.map((l) => l.refKey))).toEqual([['c1'], ['c3']]); expect(q.report.money.some((m) => m.kind === 'pool-not-split')).toBe(true);
+  });
+  it('a bill above its appointments carries ONE extra amount, exact, no product guessed', () => {
+    const p = run([ap('#D1', 'Asha Rai', 'Brow', '2026-11-05', '10:00 am', '30', '349.00', 'Completed')], [sale('40', '2026-11-05', '1849.00')], [pay('p1', '40', 'd1', '2026-11-05', '1849.00')]);
+    expect(p.invoices[0]).toMatchObject({ attached: true, extra: 150000, discount: null });
+  });
+  it('a bill with no ref falls back to (client, invoice day)', () => {
+    const p = run([ap('#E1', 'Asha Rai', 'Brow', '2026-11-05', '10:00 am', '30', '500.00', 'Completed')], [sale('50', '2026-11-05', '500.00', 'Asha Rai', 'Unpaid')], []);
+    expect(p.invoices[0].lines.map((l) => l.refKey)).toEqual(['e1']);
+  });
+});
