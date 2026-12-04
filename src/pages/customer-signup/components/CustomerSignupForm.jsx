@@ -24,11 +24,12 @@ const CustomerSignupForm = () => {
   // Single source of truth for the post-signup redirect. handleSubmit does
   // NOT navigate itself, to avoid a second, racing navigation.
   useEffect(() => {
-    if (customer && customerProfile && !hasRedirected.current) {
+    // The profile must belong to this org: a login from another business has to stay on this page.
+    if (customer && customerProfile && orgId && String(customerProfile.org_id) === String(orgId) && !hasRedirected.current) {
       hasRedirected.current = true;
       navigate(`/${orgSlug}/account`, { replace: true });
     }
-  }, [customer, customerProfile, orgSlug, navigate]);
+  }, [customer, customerProfile, orgId, orgSlug, navigate]);
 
   const validateForm = () => {
     const newErrors = {};
