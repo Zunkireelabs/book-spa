@@ -1282,11 +1282,17 @@ export async function fetchServiceEligibility() {
  * ZNLY-418: everything the client needs to apply the "staff list" rule exactly like the database guard (see staffFit.eligibleFor):
  * { lists: { [serviceId]: [therapistId…] }, home: { [therapistId]: homeBranchId }, names: { [serviceId]: 'service name, lower-cased' }, labels: { [serviceId]: 'Service name' } }.
  * A service's list is judged per BRANCH (rows whose staff belong to that branch), so one branch's list never restricts another.
+ * With a `branchId` only that branch's list rows are read (the picker preload); a visiting person's HOME-branch list is then unknown here, so they count as listed
+ * (eligibleFor never locks on missing data; the database guard still decides at save). No branchId = the whole org (service management).
  */
-export async function fetchServiceStaffIndex() {
+// ZNLY-490: only the staff of ONE branch (an inner join on therapists keeps other branches' rows out), small waves: one branch is a couple of thousand rows, not the org's 7.8k.
+const serviceTherapistRowsAt = (branchId) => pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id, therapists!inner(branch_id)').eq('therapists.branch_id', branchId).order('service_id').order('therapist_id'), [1, 1, 2])
+  .then((rows) => rows.map((r) => ({ service_id: r.service_id, therapist_id: r.therapist_id })));
+
+export async function fetchServiceStaffIndex(branchId = null) {
   try {
     const [rows, staff, svcs] = await Promise.all([
-      serviceTherapistRows(),
+      branchId ? serviceTherapistRowsAt(branchId) : serviceTherapistRows(),
       pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
       pageAllRows(() => supabase.from('services').select('id, name').order('id')),
     ]);

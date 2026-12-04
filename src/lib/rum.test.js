@@ -106,6 +106,52 @@ describe('rum tracker', () => {
     expect(events.find((x) => x[0] === 'slow_request')[1].ok).toBe(false);
     expect(rum._state().inflight).toBe(0);
   });
+
+  // ZNLY-490: the picker preload starts only after the screen has settled
+  it('whenSettled does not start before screen_ready, then waits for 500 ms without a request', async () => {
+    const f = rum.trackFetch(() => slow(300));
+    const cb = vi.fn();
+    rum.watchScreen('payroll'); rum.whenSettled(cb);
+    f('https://x/rest/v1/a');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(cb).not.toHaveBeenCalled();                    // screen not ready yet
+    await vi.advanceTimersByTimeAsync(QUIET_MS + 10);
+    expect(events[0][0]).toBe('screen_ready'); expect(cb).not.toHaveBeenCalled(); // ready, but the 500 ms quiet is not over
+    await vi.advanceTimersByTimeAsync(500);
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+  it('whenSettled waits while a request is in flight, and a request inside the quiet window restarts it', async () => {
+    const f = rum.trackFetch(() => slow(100));
+    const cb = vi.fn();
+    rum.watchScreen('payroll'); await vi.advanceTimersByTimeAsync(QUIET_MS + 10); // ready (no requests)
+    rum.whenSettled(cb);
+    await vi.advanceTimersByTimeAsync(400); f('https://x/rest/v1/late');
+    await vi.advanceTimersByTimeAsync(550); expect(cb).not.toHaveBeenCalled(); // the request ended at 500: its quiet window ends at 1000
+    await vi.advanceTimersByTimeAsync(100); expect(cb).toHaveBeenCalledTimes(1);
+  });
+  it('whenSettled on a screen with no probe starts after maxWaitMs, and cancel() stops it', async () => {
+    const cb = vi.fn(); const cb2 = vi.fn();
+    rum.whenSettled(cb, { maxWaitMs: 2000 }); const stop = rum.whenSettled(cb2, { maxWaitMs: 2000 }); stop();
+    await vi.advanceTimersByTimeAsync(1900); expect(cb).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(700); expect(cb).toHaveBeenCalledTimes(1); expect(cb2).not.toHaveBeenCalled();
+  });
+  it('a new screen (view switch) holds it back again until that screen is ready', async () => {
+    const f = rum.trackFetch(() => slow(300));
+    const cb = vi.fn();
+    rum.watchScreen('dashboard'); await vi.advanceTimersByTimeAsync(QUIET_MS + 10);
+    rum.watchScreen('payroll'); f('https://x/rest/v1/p'); rum.whenSettled(cb);
+    await vi.advanceTimersByTimeAsync(900); expect(cb).not.toHaveBeenCalled(); // payroll fired at ~420 ms, its own quiet ends ~920 ms
+    await vi.advanceTimersByTimeAsync(200); expect(cb).toHaveBeenCalledTimes(1);
+  });
+  it('background (preload) requests are not counted and never hold screen_ready', async () => {
+    const f = rum.trackFetch(() => slow(1000));
+    rum.setBackground(true); f('https://x/rest/v1/preload');
+    rum.watchScreen('customers');                          // a new screen switches background off
+    await vi.advanceTimersByTimeAsync(QUIET_MS + 10);
+    expect(events[0][1].request_count).toBe(0);
+    rum.setBackground(true); f('https://x/rest/v1/more'); rum.setBackground(false);
+    expect(rum._state().inflight).toBe(0);
+  });
 });
 
 describe('screenForView', () => {

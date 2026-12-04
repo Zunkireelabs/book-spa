@@ -4,7 +4,7 @@ import { arrangeAssignees, STICKY_SEARCH_MIN } from '../../utils/assignList';
 import { arrangeByTime, eligibleFor, offDayLabel, offReasonFor, staffDayRanges, rangeClock, clockAmPm, clockShort, pillRange } from '../../utils/staffFit';
 import { avatarColor } from '../../pages/branch-manager-dashboard/components/calendar/phoneCalendarLayout';
 import { usePickerList } from '../../lib/pickerData';
-import { useActiveBranchId } from '../../contexts/BranchContext';
+import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';
 import { nepalNow } from '../../utils/customerDirectory';
 import { dayTag } from '../../utils/unassignedList';
@@ -21,7 +21,8 @@ import { dayTag } from '../../utils/unassignedList';
 // ZNLY-474: the staff lists are small; they come from the shared picker store (ready before open, refreshed after an edit), not a per-session promise.
 // ZNLY-418: the branch-aware index, see staffFit.eligibleFor.
 export function useServiceEligibility(enabled) {
-  return usePickerList('eligibility', null, enabled).data;
+  const branchId = useActiveBranchId();
+  return usePickerList('eligibility', branchId && branchId !== OVERALL_BRANCH_ID ? branchId : null, enabled).data; // ZNLY-490: the active branch's list rows only (Overall: the org's)
 }
 
 const toMin = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
