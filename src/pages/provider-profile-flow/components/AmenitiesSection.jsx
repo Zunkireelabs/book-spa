@@ -3,7 +3,7 @@ import Icon from '../../../components/AppIcon';
 
 const AmenitiesList = ({ title, items, icon }) => (
   <div>
-    <h3 className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] mb-3">{title}</h3>
+    <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] mb-3">{title}</h3>
     {items.length === 0 ? (
       <p className="text-sm text-[var(--zn-muted-foreground)]">None listed.</p>
     ) : (

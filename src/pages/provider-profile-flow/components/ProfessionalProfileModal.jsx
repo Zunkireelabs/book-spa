@@ -72,7 +72,7 @@ const ProfessionalProfileModal = ({ therapist, enableStaffRatings, onClose }) =>
 
         {therapist.bio && (
           <div className="mt-6 pt-5 border-t border-[var(--zn-border)]">
-            <h3 className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] mb-2">
+            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] mb-2">
               About
             </h3>
             <p className="text-sm leading-relaxed text-[var(--zn-muted-foreground)] whitespace-pre-wrap">
