@@ -13,6 +13,11 @@ export const useCustomerAuth = () => {
 
 export default CustomerAuthContext;
 
+// A login (auth_user_id is UNIQUE) holds one customer_accounts row, in one org. The provider sits above
+// every org route, so a profile must only count for the org in the URL: org B must never see org A's.
+export const profileForOrg = (profile, orgId) =>
+  profile && orgId && String(profile.org_id) === String(orgId) ? profile : null;
+
 async function fetchCustomerProfile(authUserId) {
   try {
     const { data, error } = await supabaseCustomer
@@ -73,6 +78,14 @@ export const CustomerAuthProvider = ({ children }) => {
 
       if (rpcError.code === '23505') {
         const existing = await fetchCustomerProfile(user.id);
+        // This login already belongs to another business: never hand back its profile here.
+        if (existing && String(existing.org_id) !== String(orgId)) {
+          await supabaseCustomer.auth.signOut();
+          setCustomer(null);
+          setCustomerProfile(null);
+          setLoading(false);
+          throw new Error('This email is already registered with another business.');
+        }
         if (existing) {
           setCustomer(user);
           setCustomerProfile(existing);

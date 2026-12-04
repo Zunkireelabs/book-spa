@@ -4,7 +4,7 @@ import CustomerHeader from '../../components/ui/CustomerHeader';
 import Button from '../../components/ui/Button';
 import Icon from '../../components/AppIcon';
 import { useTenant } from '../../contexts/TenantContext';
-import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
+import { useCustomerAuth, profileForOrg } from '../../contexts/CustomerAuthContext';
 import { fetchBranchesByOrgId, fetchBookableServicesByOrgSlug, fetchBookableTherapists } from '../../services/api';
 import { useResolvedServicePricing } from '../../hooks/useCustomerServicePricing';
 import { splitE164 } from '../../utils/phone';
@@ -40,7 +40,7 @@ const ProviderProfileFlow = () => {
     enableStaffRatings,
     enableGroupBooking,
   } = useTenant();
-  const { customerProfile } = useCustomerAuth();
+  const customerProfile = profileForOrg(useCustomerAuth().customerProfile, orgId);
 
   // Single source of truth for whether group booking is offered: the build-time kill
   // switch AND the per-org admin toggle must both be on. Combined once here rather than

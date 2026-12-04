@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import { useTenant } from 'contexts/TenantContext';
-import { useCustomerAuth } from 'contexts/CustomerAuthContext';
+import { useCustomerAuth, profileForOrg } from 'contexts/CustomerAuthContext';
 import {
   getCustomerBookingHistory, getCustomerMembership, getCustomerMembershipTransactions,
   getCustomerMembershipHistory, getCustomerVouchers, getCustomerVoucherClaims,
@@ -154,9 +154,10 @@ const DetailRow = ({ label, value }) => (
 
 const CustomerAccount = () => {
   const { orgSlug } = useParams();
-  const { orgName } = useTenant();
+  const { orgName, orgId } = useTenant();
   const navigate = useNavigate();
-  const { customer, customerProfile, loading: authLoading, signOut } = useCustomerAuth();
+  const { customer, customerProfile: anyProfile, loading: authLoading, signOut } = useCustomerAuth();
+  const customerProfile = profileForOrg(anyProfile, orgId); // never another org's profile
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [membership, setMembership] = useState(null);
@@ -170,11 +171,12 @@ const CustomerAccount = () => {
   const hasRedirected = useRef(false);
 
   useEffect(() => {
-    if (!authLoading && !customer && !hasRedirected.current) {
+    // No session, or a login that has no account in this org.
+    if (!authLoading && orgId && (!customer || !customerProfile) && !hasRedirected.current) {
       hasRedirected.current = true;
       navigate(`/${orgSlug}/customer-login`, { replace: true });
     }
-  }, [authLoading, customer, orgSlug, navigate]);
+  }, [authLoading, orgId, customer, customerProfile, orgSlug, navigate]);
 
   // Only the very first load shows the "Loading bookings..." skeleton —
   // background auto-refresh ticks (see reloadCustomerAccount/useAutoRefresh
