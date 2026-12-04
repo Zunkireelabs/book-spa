@@ -292,7 +292,6 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Secondary copies of a shared booking stay readable: a lighter fill and a softer bar, not ghosted.
         // The open booking: one step deeper than its own status fill (ZNLY-285), so it stands out from same-client outlines.
         backgroundColor: isPanelSelected ? `color-mix(in srgb, ${colors.fill} 80%, ${colors.bar})` : booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
-        borderLeft: '3px solid transparent', // ZNLY-487: the 3 px status bar is drawn by the clip layer below (a straight bar inside the rounded corner)
         opacity: isDragging ? 0.3 : 1,
         // Booked before the therapist's hours / break / leave changed: left where it is, flagged (ZNLY-100).
         ...(outsideHours && !isDragging ? { boxShadow: `inset 0 0 0 1.5px ${OUTSIDE_HOURS_OUTLINE}` } : {}),
@@ -331,7 +330,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       {laneBadge}
       {/* Drag handle area — middle section of card, not edges */}
       <div
-        className={`${tier === 'tiny' ? 'py-0 justify-center' : tier === 'short' ? 'py-[2px]' : 'py-[3px]'} pl-[6px] pr-2 relative h-full flex flex-col overflow-hidden`}
+        className={`${tier === 'tiny' ? 'py-0 justify-center' : tier === 'short' ? 'py-[2px]' : 'py-[3px]'} pl-[9px] pr-2 relative h-full flex flex-col overflow-hidden`}
         {...(isDraggable && !isResizing ? { ...listeners, ...attributes, tabIndex: -1, role: undefined, 'aria-describedby': undefined } : {})}
       >
         {lane ? (
@@ -376,7 +375,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
                 )}
                 {fullPlan.showRoom && <div className="font-body text-[11px] text-text-tertiary leading-tight truncate flex-shrink-0">{roomLine}</div>}
                 {/* invisible measurer: natural wrapped height of status words + service */}
-                <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-2 right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] break-words">{serviceBits}</div>
+                <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-[11px] right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] break-words">{serviceBits}</div>
               </>
             )}
           </>
