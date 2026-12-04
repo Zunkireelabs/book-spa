@@ -9,20 +9,16 @@ import { useBookingHover, HOVER_CARD_ID } from './BookingHoverCard';
 import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
 import { isNoShow } from '../../../../services/bookingTransformers';
 import { OUTSIDE_HOURS_OUTLINE } from '../../../../services/availabilityShading';
-import { cardTier, iconsForBooking, splitForShortCard, statusTag, shouldMoveNameDown, lockReason, fitTinyItems, planFullCard, LINE_PX } from '../../../../services/calendarCardLayout';
-import Tooltip from '../../../../components/ui/Tooltip';
-import CardIcon, { LockMark } from './CardIcon';
+import { cardTier, iconsForBooking, statusTag, lockReason, planFullCard, planLine1, planTiny, tinyIconLimits, nameForms, pickFit, iconWord, alsoText, NARROW_BELOW, LANE_BELOW, LINE_GAP, LINE_PX } from '../../../../services/calendarCardLayout';
+import CardIcon, { MoreChip } from './CardIcon';
 import { useCardIconPrefs } from './cardIconPrefs';
 import { snapLength, lengthLabel } from '../../../../utils/calendarStep';
-import { phoneCardPlan, startNoMeridiem, coupleName, shortName, oneLineShowsIcon } from './phoneCalendarLayout';
+import { phoneCardPlan, startNoMeridiem, coupleName } from './phoneCalendarLayout';
 
-// Row of 13px icons; `wrap` lets them flow onto a second row before they clip. `more` = "+N" for icons a short card has no room for.
-const IconRow = ({ icons, more = 0, uid, wrap = false, className = '', rowRef }) => (
-  <span ref={rowRef} className={`flex items-center gap-[5px] text-[rgba(45,90,39,0.75)] ${wrap ? 'flex-wrap gap-y-[3px]' : ''} ${className}`}>
-    {icons.map(i => <CardIcon key={i.key} icon={i} uid={uid} />)}
-    {more > 0 && <Tooltip label={`${more} more: open the booking`}><span className="font-data text-[10px] text-text-tertiary leading-none">+{more}</span></Tooltip>}
-  </span>
-);
+// Fixed icon widths for the fit rules (13 px glyphs; the lock is 12; a group icon carries its count; "+N" is one digit).
+const iconWidth = (i) => (i.key === 'lock' ? 12 : i.key === 'group' ? 14 + 6 * String(i.count).length : 13);
+const CHIP_WIDTH = 14;
+const BADGE_ROOM = 14; // a phone lane card keeps this much free for its corner badge
 
 // Statuses that cannot be dragged (terminal states)
 const NON_DRAGGABLE_STATUSES = ['Completed', 'Cancelled', 'No Show'];
@@ -154,29 +150,47 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
 
   const rangeLabel = formatClockRange(booking.startTime, booking.endTime, use24h);
   const cardHeight = typeof style?.height === 'number' ? style.height : parseFloat(style?.height) || 0;
-  const tier = cardTier(cardHeight);
+  // Phone day view (ZNLY-299): its own tiers (phoneCalendarLayout.js); `narrow` = one of two lanes side by side in a column.
+  const phonePlan = phone ? phoneCardPlan(cardHeight) : null;
+  const tier = phone ? (phonePlan.mode === 'one' ? 'tiny' : 'full') : cardTier(cardHeight);
+  // ZNLY-487: one width rule for desktop and phone: a card narrower than LANE_BELOW (80 px) uses the lane form (time + initials, top icon as a
+  // corner badge listing every flag). The plan can also force it when the "+N" chip would not fit whole (noFit = that card width + content).
+  const [cardW, setCardW] = useState(0);
+  const [noFit, setNoFit] = useState(null);
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!card) return undefined;
+    const read = () => setCardW(Math.round(card.offsetWidth));
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(read);
+    ro.observe(card);
+    return () => ro.disconnect();
+  }, [cardRef]);
+  const fitKey = `${cardW}|${booking.customerName}|${booking.startTime}|${booking.endTime}|${booking.status}`;
+  const lane = (phone && narrow) || (cardW > 0 && cardW < LANE_BELOW) || noFit === fitKey;
   const uid = useId().replace(/:/g, '');
   const prefs = useCardIconPrefs();
-  const icons = iconsForBooking(booking, prefs);
-  const shortIcons = splitForShortCard(icons);
   const tag = statusTag(booking);
   const lockWhy = prefs.lock !== false ? lockReason(booking, getNepalNow()) : null;
+  const icons = iconsForBooking(booking, prefs, lockWhy); // ZNLY-487: the lock is the last, normal icon
   const tagColor = tag === 'No-show' ? '#374151' : '#991B1B';
   const displayName = hideSensitive ? '•••••' : nameForList(booking.customerName, booking.customerPhone);
-  // Phone day view (ZNLY-299): its own simple card, rules in phoneCalendarLayout.js. Desktop never takes this branch.
-  const phonePlan = phone ? phoneCardPlan(cardHeight) : null;
-  const phoneName = hideSensitive ? displayName : coupleName(displayName, booking.companionName);
+  const cardName = phone && !hideSensitive ? coupleName(displayName, booking.companionName) : displayName;
+  const nameOpts = phone && booking.companionName ? [cardName, cardName, cardName, cardName] : nameForms(cardName); // a couple stays whole
+  const startOnly = formatClockTime(booking.startTime, use24h);
+  const timeOpts = [rangeLabel, startOnly, startNoMeridiem(startOnly)]; // the time never loses a digit: range → start + am/pm → start
   const WORDS = { wordBreak: 'keep-all', overflowWrap: 'normal' }; // whole words only; overflow ends in an ellipsis
   const CLAMP2 = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', ...WORDS };
+  const nameCls = `font-body font-semibold ${phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
+  const timeCls = 'font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0';
 
-  // Name drops to its own line only when time + name don't fit line 1 AND the card has a row to spare (height never grows).
+  // ONE measuring pass per card (same cost class as before): widths of the 3 time forms, 4 name forms and the status word go to the
+  // pure rules in calendarCardLayout.js, which return how much of each fits. Icon widths are fixed numbers (13 px glyphs).
   const lineRef = useRef(null);
-  const timeRef = useRef(null);
-  const nameRef = useRef(null);
-  const iconsRef = useRef(null);
-  const [nameDown, setNameDown] = useState(false);
-  const tagRef = useRef(null);
+  const measureRef = useRef(null);
   const svcMeasureRef = useRef(null);
+  const [plan, setPlan] = useState(null); // { timeIdx, nameIdx, k (icons shown, the rest is "+N"), inline (name on line 1) }
   const [svcNeeded, setSvcNeeded] = useState(1); // natural (wrapped) line count of the status words + service
   useLayoutEffect(() => {
     if (tier !== 'full') return undefined;
@@ -189,54 +203,77 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     ro.observe(m);
     return () => ro.disconnect();
   }, [tier, booking.serviceName, tag, outsideHours]);
-  const serviceBits = (
+  // ZNLY-487 option 1: a short (30-min) card that is not narrow reads "start time · name · icons" on line 1 and the service on line 2 (phone: also a full-tier card too short for the service).
+  const short1Want = !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
+  const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}`).join(',')}`;
+  useLayoutEffect(() => {
+    const line = lineRef.current;
+    const m = measureRef.current;
+    const card = cardRef.current;
+    if (!line || !m || !card) return undefined;
+    const run = () => {
+      const w = [...m.children].map((c) => c.getBoundingClientRect().width); // [3 times, 4 names, status word?]
+      const [t0, t1, t2, n0, n1, n2, n3, tagW = 0] = w; // 3 time forms, 4 name forms
+      const iconWidths = icons.map(iconWidth);
+      const lineWidth = line.clientWidth;
+      // option 1: the same one ladder as a one-line card, with the start time only; when it does not fit, the two-line layout below
+      const short1 = short1Want && !lane ? planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...tinyIconLimits(icons, !!tag) }) : null;
+      let next;
+      if (lane) { // corner badge instead of a right-hand icon group; initials only
+        next = { timeIdx: 2, nameIdx: pickFit([n0, n1, n2, n3], tier === 'tiny' ? lineWidth - t2 - LINE_GAP - BADGE_ROOM : lineWidth - BADGE_ROOM), k: icons.length, inline: tier === 'tiny' };
+      } else if (short1?.fits) {
+        next = { timeIdx: 1, nameIdx: short1.nameIdx, k: short1.k, inline: true, short1: true };
+      } else if (tier === 'tiny') {
+        const lim = tinyIconLimits(icons, !!tag);
+        const p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
+        next = { ...p, timeIdx: phone ? 2 : p.timeIdx + 1, inline: true };
+      } else {
+        const p = planLine1({ lineWidth, timeWidths: [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && card.offsetWidth >= NARROW_BELOW });
+        next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2, n3], lineWidth) };
+        if (!p.fits) setNoFit(fitKey); // the chip cannot fit whole: use the lane form
+      }
+      setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline && prev.short1 === next.short1 ? prev : next));
+    };
+    run();
+    // Re-measure once the webfont has loaded: the first pass may have used the fallback font's widths.
+    const fonts = typeof document !== 'undefined' ? document.fonts : null;
+    if (fonts?.addEventListener) fonts.addEventListener('loadingdone', run);
+    if (typeof ResizeObserver === 'undefined') return () => fonts?.removeEventListener?.('loadingdone', run);
+    const ro = new ResizeObserver(run);
+    ro.observe(line);
+    return () => { ro.disconnect(); fonts?.removeEventListener?.('loadingdone', run); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey, cardHeight]);
+  const P = plan || { timeIdx: tier === 'tiny' ? (phone ? 2 : 1) : 0, nameIdx: 0, k: icons.length, inline: true };
+  const shownIcons = icons.slice(0, P.k);
+  const hiddenIcons = icons.slice(P.k);
+  // Icons are always on line 1, top right (ZNLY-487). A lane card (phone, two side by side) shows the top icon as a corner badge instead.
+  const iconGroup = icons.length > 0 && !lane ? (
+    <span className="ml-auto flex items-center gap-[5px] flex-shrink-0 text-[rgba(45,90,39,0.75)]">
+      {shownIcons.map((i) => <CardIcon key={i.key} icon={i} uid={uid} />)}
+      {hiddenIcons.length > 0 && <MoreChip hidden={hiddenIcons} />}
+    </span>
+  ) : null;
+  const laneBadge = lane && icons.length > 0 ? (
+    <span className="absolute top-[3px] right-[3px] z-[1] inline-flex text-[rgba(45,90,39,0.75)]">
+      <CardIcon icon={icons[0]} uid={uid} size={11} label={icons.length > 1 ? `${iconWord(icons[0])} · ${alsoText(icons.slice(1))}` : undefined} wrap />
+    </span>
+  ) : null;
+  const serviceBitsOf = (withTag) => (
     <>
       {booking.isWalkIn && <span className="font-bold text-[10px] uppercase tracking-wide text-warning">Walk-in · </span>}
-      {tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
+      {withTag && tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
       {outsideHours && <span className="font-medium text-[11px]" style={{ color: OUTSIDE_HOURS_OUTLINE }}>· {outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
       {booking.serviceName}
     </>
   );
+  const serviceBits = serviceBitsOf(true);
   const roomLine = columnMode === 'room' ? booking.therapistName : columnMode === 'therapist' ? booking.roomName : null;
   const hasLead = !!(tag || outsideHours || booking.serviceName);
-  const plan = tier === 'full'
-    ? planFullCard({ height: cardHeight, nameDown, hasLead, serviceLines: svcNeeded, hasRoom: !!roomLine, hasIcons: icons.length > 0 || !!lockWhy })
+  const fullPlan = tier === 'full'
+    ? (phone ? { serviceLines: phonePlan.showService && !lane ? 2 : 0, showRoom: false }
+      : planFullCard({ height: cardHeight, nameDown: !P.inline, hasLead, serviceLines: svcNeeded, hasRoom: !!roomLine }))
     : null;
-  const measureRef = useRef(null);
-  const [tinyVisible, setTinyVisible] = useState(null); // null = not measured yet (show all)
-  const tinyItems = tier === 'tiny' ? [
-    ...shortIcons.shown.map(i => ({ key: i.key, node: <CardIcon key={i.key} icon={i} uid={uid} /> })),
-    ...(shortIcons.more > 0 ? [{ key: 'more', node: <Tooltip key="more" label={`${shortIcons.more} more: open the booking`}><span className="font-data text-[10px] text-text-tertiary leading-none">+{shortIcons.more}</span></Tooltip> }] : []),
-    ...(lockWhy ? [{ key: 'lock', node: <LockMark key="lock" reason={lockWhy} /> }] : []),
-  ] : [];
-  const tinyKeys = tinyItems.map(i => i.key).join(',');
-  useLayoutEffect(() => {
-    if (tier !== 'tiny') return undefined;
-    const fit = () => {
-      const line = lineRef.current, time = timeRef.current, name = nameRef.current, m = measureRef.current;
-      if (!line || !time || !name || !m) return;
-      const items = [...m.children].map(c => ({ key: c.dataset.k, width: c.offsetWidth }));
-      setTinyVisible(fitTinyItems({ lineWidth: line.clientWidth, fixedWidth: time.offsetWidth + 4 + (tagRef.current ? tagRef.current.offsetWidth + 4 : 0), nameWidth: name.scrollWidth, items }));
-    };
-    fit();
-    if (typeof ResizeObserver === 'undefined' || !lineRef.current) return undefined;
-    const ro = new ResizeObserver(fit);
-    ro.observe(lineRef.current);
-    return () => ro.disconnect();
-  }, [tier, tinyKeys, displayName, tag]);
-  useLayoutEffect(() => {
-    if (tier === 'tiny') { setNameDown(false); return undefined; }
-    const measure = () => {
-      const line = lineRef.current, time = timeRef.current, name = nameRef.current;
-      if (!line || !time || !name) return;
-      setNameDown(shouldMoveNameDown({ height: cardHeight, timeWidth: time.scrollWidth, nameWidth: name.scrollWidth, lineWidth: line.clientWidth - (iconsRef.current ? iconsRef.current.offsetWidth + 4 : 0) }));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined' || !lineRef.current) return undefined;
-    const ro = new ResizeObserver(measure);
-    ro.observe(lineRef.current);
-    return () => ro.disconnect();
-  }, [tier, cardHeight, displayName, rangeLabel]);
 
   return (
     <div
@@ -244,7 +281,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         cardRef.current = node;
         setNodeRef(node);
       }}
-      className={`group/card absolute left-1 right-1 rounded-spa overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
+      className={`group/card absolute left-0.5 right-0.5 rounded-spa overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]' : ''}`}
       data-booking-card="true"
@@ -262,7 +299,6 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Secondary copies of a shared booking stay readable: a lighter fill and a softer bar, not ghosted.
         // The open booking: one step deeper than its own status fill (ZNLY-285), so it stands out from same-client outlines.
         backgroundColor: isPanelSelected ? `color-mix(in srgb, ${colors.fill} 80%, ${colors.bar})` : booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
-        borderLeft: `${byCategory ? 5 : 3}px solid ${booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar}`,
         opacity: isDragging ? 0.3 : 1,
         // Booked before the therapist's hours / break / leave changed: left where it is, flagged (ZNLY-100).
         ...(outsideHours && !isDragging ? { boxShadow: `inset 0 0 0 1.5px ${OUTSIDE_HOURS_OUTLINE}` } : {}),
@@ -294,102 +330,79 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       onFocus={(e) => { hoverHandlers.onFocus?.(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
       onBlur={(e) => { hoverHandlers.onBlur?.(e); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
     >
+      {/* 3 px status bar: a straight bar clipped by the rounded corner (a CSS border would taper) */}
+      <span aria-hidden="true" className="absolute inset-0 rounded-spa overflow-hidden pointer-events-none">
+        <span className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar }} />
+      </span>
+      {laneBadge}
       {/* Drag handle area — middle section of card, not edges */}
       <div
-        className={`${tier === 'tiny' ? 'px-2 py-0 justify-center' : tier === 'short' ? 'px-2 py-[2px]' : 'px-2 py-[3px]'} h-full flex flex-col overflow-hidden`}
+        className={`${tier === 'tiny' ? 'py-0 justify-center' : tier === 'short' ? 'py-[2px]' : 'py-[3px]'} pl-[9px] pr-2 relative h-full flex flex-col overflow-hidden`}
         {...(isDraggable && !isResizing ? { ...listeners, ...attributes, tabIndex: -1, role: undefined, 'aria-describedby': undefined } : {})}
       >
-        {phonePlan ? (
-          phonePlan.mode === 'one' ? (
-            <div className="flex items-center gap-1 min-w-0 h-full leading-tight">
-              <span className="font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0">{narrow ? formatClockTime(booking.startTime, use24h) : startNoMeridiem(formatClockTime(booking.startTime, use24h))}</span>
-              <span className="font-body font-semibold text-[12.5px] text-text-primary truncate min-w-0 flex-1" style={WORDS}>{hideSensitive ? phoneName : shortName(booking.companionName ? phoneName : displayName)}</span>
-              {!narrow && oneLineShowsIcon(chipWidth) && icons.length > 0 && <IconRow icons={icons.slice(0, 1)} uid={uid} className="flex-shrink-0" />}
+        {lane ? (
+          tier === 'tiny' ? (
+            <div ref={lineRef} className="flex items-center gap-1 min-w-0 h-full leading-tight pr-3">
+              <span className={timeCls}>{timeOpts[2]}</span>
+              <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[P.nameIdx]}</span>
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
-                <span className="font-data text-[11px] text-text-secondary whitespace-nowrap truncate min-w-0">{narrow ? formatClockTime(booking.startTime, use24h) : rangeLabel}</span>
-                {!narrow && (icons.length > 0 || lockWhy) && (
-                  <span className="ml-auto flex items-center gap-[5px] flex-shrink-0">
-                    <IconRow icons={shortIcons.shown} more={shortIcons.more} uid={uid} />
-                    {lockWhy && <LockMark reason={lockWhy} />}
-                  </span>
-                )}
-              </div>
-              <div className="font-body font-semibold text-[12.5px] text-text-primary leading-[1.25]" style={narrow ? { ...WORDS, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : CLAMP2}>
-                {narrow ? (hideSensitive ? phoneName : shortName(displayName)) : phoneName}
-              </div>
-              {phonePlan.showService && !narrow && (
-                <div className="font-body text-[12px] text-text-secondary leading-[1.25] mt-px" style={CLAMP2}>
-                  {tag && <span className="font-medium" style={{ color: tagColor }}>· {tag} · </span>}
-                  {booking.serviceName}
-                </div>
-              )}
+              <div ref={lineRef} className="flex items-center min-w-0 flex-shrink-0 leading-[1.3] pr-3"><span className={timeCls}>{timeOpts[2]}</span></div>
+              <div className={`${nameCls} leading-[1.25] truncate`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
             </>
           )
-        ) : tier === 'tiny' ? (
-          <div ref={lineRef} className="relative flex items-center gap-1 min-w-0 leading-tight">
-            <span ref={timeRef} className="font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0">{formatClockTime(booking.startTime, use24h)}</span>
-            <span ref={nameRef} className="font-body font-semibold text-[13px] text-text-primary truncate min-w-0">{displayName}</span>
-            {tag && <span ref={tagRef} className="text-[11px] font-medium flex-shrink-0 whitespace-nowrap" style={{ color: tagColor }}>· {tag}</span>}
-            {tinyItems.some(it => !tinyVisible || tinyVisible.has(it.key)) && (
-              <span className="ml-auto flex items-center gap-[5px] flex-shrink-0 text-[rgba(45,90,39,0.75)]">
-                {tinyItems.filter(it => !tinyVisible || tinyVisible.has(it.key)).map(it => it.node)}
-              </span>
-            )}
-            {/* invisible measurer: natural width of each right-hand item */}
-            <span ref={measureRef} aria-hidden="true" className="absolute left-0 top-0 invisible pointer-events-none flex items-center gap-[5px] whitespace-nowrap">
-              {tinyItems.map(it => <span key={it.key} data-k={it.key} className="inline-flex">{it.node}</span>)}
-            </span>
-          </div>
-        ) : tier === 'short' ? (
+        ) : P.short1 ? (
           <>
             <div ref={lineRef} className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
-              <span ref={timeRef} className="font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0">{rangeLabel}</span>
-              {!nameDown && <span ref={nameRef} className="font-body font-semibold text-[13px] text-text-primary truncate min-w-0">{displayName}</span>}
-              {(shortIcons.shown.length > 0 || shortIcons.more > 0 || lockWhy) && (
-                <span ref={iconsRef} className="ml-auto flex items-center gap-[5px] flex-shrink-0">
-                  <IconRow icons={shortIcons.shown} more={shortIcons.more} uid={uid} />
-                  {lockWhy && <LockMark reason={lockWhy} />}
-                </span>
-              )}
+              <span className={timeCls}>{timeOpts[1]}</span>
+              {tag && <span className="text-[11px] font-medium whitespace-nowrap truncate" style={{ color: tagColor, flex: '0 1 auto', minWidth: 14 }}>· {tag}</span>}
+              <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[P.nameIdx]}</span>
+              {iconGroup}
             </div>
-            {nameDown ? (
-              <div ref={nameRef} className="font-body font-semibold text-[13px] text-text-primary leading-[1.3] truncate flex-shrink-0">{displayName}</div>
-            ) : (
-              <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">
-                {tag && <span className="font-medium" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
-                {outsideHours && <span className="font-medium" style={{ color: OUTSIDE_HOURS_OUTLINE }}>· {outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
-                {booking.serviceName}
-              </div>
-            )}
+            <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">{serviceBitsOf(false)}</div>
           </>
+        ) : tier === 'tiny' ? (
+          <div ref={lineRef} className="flex items-center gap-1 min-w-0 leading-tight">
+            <span className={timeCls}>{timeOpts[P.timeIdx]}</span>
+            <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[P.nameIdx]}</span>
+            {tag && <span className="text-[11px] font-medium whitespace-nowrap truncate" style={{ color: tagColor, flex: '0 1 auto', minWidth: 14 }}>· {tag}</span>}
+            {iconGroup}
+          </div>
         ) : (
           <>
             <div ref={lineRef} className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
-              <span ref={timeRef} className="font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0">{rangeLabel}</span>
-              {!nameDown && <span ref={nameRef} className="font-body font-semibold text-[13px] text-text-primary truncate min-w-0">{displayName}</span>}
+              <span className={timeCls}>{timeOpts[P.timeIdx]}</span>
+              {P.inline && <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[0]}</span>}
+              {iconGroup}
             </div>
-            {nameDown && <div ref={nameRef} className="font-body font-semibold text-[13px] text-text-primary leading-[1.3] truncate flex-shrink-0">{displayName}</div>}
-            {plan.serviceLines > 0 && (
-              <div className="font-body text-[12px] text-text-secondary leading-[1.3] overflow-hidden break-words flex-shrink-0 mt-px" style={{ maxHeight: `${plan.serviceLines * LINE_PX.service}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: plan.serviceLines }}>
-                {serviceBits}
-              </div>
+            {tier === 'short' ? (
+              P.inline ? (
+                <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">{serviceBits}</div>
+              ) : (
+                <div className={`${nameCls} leading-[1.3] truncate flex-shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
+              )
+            ) : (
+              <>
+                {!P.inline && <div className={`${nameCls} leading-[1.3] truncate flex-shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>}
+                {fullPlan.serviceLines > 0 && (
+                  <div className="font-body text-[12px] text-text-secondary leading-[1.3] overflow-hidden break-words flex-shrink-0 mt-px" style={{ maxHeight: `${fullPlan.serviceLines * LINE_PX.service}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: fullPlan.serviceLines, ...WORDS }}>
+                    {serviceBits}
+                  </div>
+                )}
+                {fullPlan.showRoom && <div className="font-body text-[11px] text-text-tertiary leading-tight truncate flex-shrink-0">{roomLine}</div>}
+                {/* invisible measurer: natural wrapped height of status words + service */}
+                <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-[11px] right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] break-words">{serviceBits}</div>
+              </>
             )}
-            {plan.showRoom && (
-              <div className="font-body text-[11px] text-text-tertiary leading-tight truncate flex-shrink-0">{roomLine}</div>
-            )}
-            {plan.showIcons && (
-              <div className="flex items-end gap-1 flex-shrink-0 mt-auto">
-                <IconRow icons={icons} uid={uid} wrap className="flex-1 min-w-0" />
-                {lockWhy && <LockMark reason={lockWhy} />}
-              </div>
-            )}
-            {/* invisible measurer: natural wrapped height of status words + service */}
-            <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-2 right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] break-words">{serviceBits}</div>
           </>
         )}
+        {/* invisible measurer: the 3 time forms, 4 name forms and the status word (one layout read per card) */}
+        <div ref={measureRef} aria-hidden="true" className="absolute left-0 top-0 invisible pointer-events-none flex flex-col items-start whitespace-nowrap">
+          {timeOpts.map((t, i) => <span key={`t${i}`} className="font-data text-[11px]">{t}</span>)}
+          {nameOpts.map((n, i) => <span key={`n${i}`} className={nameCls}>{n}</span>)}
+          {(tier === 'tiny' || short1Want) && tag && <span className="text-[11px] font-medium">· {tag}</span>}
+        </div>
       </div>
 
       {canExtendThis && (

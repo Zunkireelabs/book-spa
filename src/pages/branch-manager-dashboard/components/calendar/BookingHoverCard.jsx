@@ -12,6 +12,9 @@ import { paymentStatusLabel } from '../../../../utils/paymentStatusLabel';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
+import { Glyph } from './CardIcon';
+import { iconsForBooking, iconWord, lockReason } from '../../../../services/calendarCardLayout';
+import { NEPAL_TZ } from '../../../../utils/nepalTime';
 
 // ── Hover-card controller (module singleton) ──────────────────────────────────────────────────────────────────────────
 // One popover for the whole calendar. Cards report enter/leave/focus; this decides when to show it:
@@ -175,6 +178,8 @@ export function BookingHoverContent({ booking, draggable }) {
   const payState = paymentStatusLabel(booking);
   const pill = { label: payState.label, ...PILL_COLORS[payState.tone] };
   const prev = booking.previousDue;
+  // ZNLY-487: every flag as icon + word (the card itself may fold some into "+N"); the on/off prefs only shape the card.
+  const flags = iconsForBooking(booking, {}, lockReason(booking, new Date(new Date().toLocaleString('en-US', { timeZone: NEPAL_TZ }))));
   const touch = typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches;
   return (
     <div className="p-4 space-y-2 text-[13px] text-text-primary">
@@ -197,6 +202,16 @@ export function BookingHoverContent({ booking, draggable }) {
       <AvailabilityNoteLine note={booking.availabilityNote} />
       <ClientDayLine info={booking._clientDay} range={booking._clientDay ? compactRange(booking._clientDay.first, booking._clientDay.last, use24h) : ''} className="!mt-2" />
       <AlertsBlock customerNotes={booking.customerNotes} specialRequests={booking.specialRequests} className="!mt-3" />
+      {flags.length > 0 && (
+        <div role="list" aria-label="Flags" className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[12px] text-text-primary !mt-3">
+          {flags.map((i) => (
+            <span key={i.key} role="listitem" className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="inline-flex text-[rgba(45,90,39,0.85)]"><Glyph icon={i} uid={`hv-${booking.bookingId || booking.id}-${i.key}`} size={14} /></span>
+              {iconWord(i)}
+            </span>
+          ))}
+        </div>
+      )}
       {booking.referredBy && <div className="text-xs text-text-secondary">Referred by {booking.referredBy}</div>}
 
       <div className="border-t border-border pt-2 !mt-3 space-y-2">

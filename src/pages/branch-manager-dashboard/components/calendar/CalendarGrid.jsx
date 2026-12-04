@@ -810,6 +810,7 @@ const CalendarGrid = ({
     return ((h - openHour) * 60 + m) / 60 * eHH + TOP_PAD;
   };
 
+  const CARD_GAP = 2; // px a booking card is drawn shorter than its time span (start stays exact)
   const timeToHeight = (startStr, endStr) => {
     if (!startStr || !endStr) return eSlot;
     const [sh, sm] = startStr.split(':').map(Number);
@@ -1753,17 +1754,21 @@ const CalendarGrid = ({
       const phoneLanes = phoneDay ? assignPhoneLanes(cluster, (24 / eHH) * 60) : null;
       const layout = phoneLanes ? { cards: [], badge: null } : getOverlapLayout(cluster.length);
       const clusterTop = timeToTop(cluster[0].startTime);
+      // Phone "+N" tile (ZNLY-487): sits just under the last drawn card, never on one; the cluster grows by its height.
+      const tileTop = phoneLanes && phoneLanes.hidden.length
+        ? Math.max(...phoneLanes.placed.map(({ booking }) => timeToTop(booking.startTime) - timeToTop(cluster[0].startTime) + timeToHeight(booking.startTime, booking.endTime))) + 2
+        : 0;
       const clusterHeight = Math.max(
         timeToHeight(cluster[0].startTime, clusterEndTime(cluster)),
         layout.badge ? BADGE_MIN_HEIGHT : 0,
-        phoneLanes && phoneLanes.hidden.length ? 28 : 0
+        tileTop ? tileTop + 28 : 0
       );
       const cardsToDraw = phoneLanes ? phoneLanes.placed : cluster.slice(0, MAX_VISIBLE_OVERLAP).map((booking, idx) => ({ booking, idx }));
       const laneW = `calc((100% - ${OVERLAP_PADDING * 2 + 2}px) / ${PHONE_MAX_LANES})`;
       return (
         <div
           key={`cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`}
-          className="group absolute inset-x-0"
+          className="group absolute inset-x-0 isolate"
           style={{ top: clusterTop, height: clusterHeight }}
         >
           {cardsToDraw.map(({ booking, idx, lane }) => {
@@ -1795,7 +1800,7 @@ const CalendarGrid = ({
                 outsideHours={outsideOf(col, day, booking)?.text || null}
                 style={{
                   top: timeToTop(booking.startTime) - clusterTop,
-                  height: timeToHeight(booking.startTime, booking.endTime),
+                  height: timeToHeight(booking.startTime, booking.endTime) - CARD_GAP, // ZNLY-487: back-to-back cards stay visibly apart; the card's tier is chosen from this drawn height
                   ...(pos ? { left: pos.left, width: pos.width, right: 'auto' } : {}),
                 }}
                 onClick={onBookingClick}
@@ -1811,14 +1816,13 @@ const CalendarGrid = ({
             );
           })}
           {phoneLanes && phoneLanes.hidden.length > 0 && (() => {
-            const hiddenTop = Math.max(0, Math.min(timeToTop(earliestStartTime(phoneLanes.hidden)) - clusterTop, clusterHeight - 28));
             return (
               <button
                 type="button"
                 data-overflow-tile="true"
                 aria-label={`${phoneLanes.hidden.length} more booking${phoneLanes.hidden.length === 1 ? '' : 's'}, open the list`}
                 className="absolute z-[4] h-7 min-w-[30px] px-1.5 rounded-spa bg-surface border border-border text-[12px] font-semibold text-text-secondary flex items-center justify-center shadow-spa-resting"
-                style={{ top: hiddenTop, right: 6 }}
+                style={{ top: tileTop, right: 6 }}
                 onClick={(e) => { e.stopPropagation(); if (!activeDragId) setOverflowSheet(phoneLanes.hidden); }}
               >
                 +{phoneLanes.hidden.length}
@@ -1873,7 +1877,7 @@ const CalendarGrid = ({
           {!layout.badge && !phoneDay && !!onEmptySlotClick && (
             <Tooltip label="Add booking at this time" className="contents"><button aria-label="Add booking at this time"
               type="button"
-              className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-primary text-white shadow-spa-resting flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast z-dropdown hover:bg-primary/90"
+              className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-primary text-white shadow-spa-resting flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast -z-10 hover:bg-primary/90"
               onClick={(e) => {
                 e.stopPropagation();
                 if (activeDragId) return;

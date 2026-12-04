@@ -3,7 +3,7 @@
 // ── Overlap layout constants & helpers ─────────────────
 export const MAX_VISIBLE_OVERLAP = 3;
 const OVERLAP_GAP = 2;       // px between side-by-side cards
-export const OVERLAP_PADDING = 4;   // px from column edges
+export const OVERLAP_PADDING = 2;   // px from column edges (ZNLY-487: ~2 px, as Fresha; the single card in CalendarBookingCard uses the same inset)
 
 /**
  * Group overlapping bookings into clusters.
