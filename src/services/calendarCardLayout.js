@@ -84,14 +84,14 @@ export function iconWord(icon, terms = {}) {
 // "+N" tooltip: names exactly what the card could not fit.
 export const alsoText = (hidden, terms) => `Also: ${hidden.map((i) => iconWord(i, terms)).join(' · ')}`;
 
-// The name gives way before anything else: full → "First L." → "F.L." (never below two initials). One word stays as it is.
+// The name gives way before anything else: full → "First L." → "First" → "F.L." (never below two initials). One word stays as it is.
 export function nameForms(name) {
   const p = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (p.length < 2) return [p[0] || '', p[0] || '', p[0] || ''];
+  if (p.length < 2) return [p[0] || '', p[0] || '', p[0] || '', p[0] || ''];
   const f = p[0];
   const l = p[p.length - 1];
-  if (!/^\p{L}/u.test(l)) return [p.join(' '), p.join(' '), p.join(' ')]; // "Room 2" has no surname to shorten
-  return [p.join(' '), `${f} ${l[0].toUpperCase()}.`, `${f[0].toUpperCase()}.${l[0].toUpperCase()}.`];
+  if (!/^\p{L}/u.test(l)) return Array(4).fill(p.join(' ')); // "Room 2" has no surname to shorten
+  return [p.join(' '), `${f} ${l[0].toUpperCase()}.`, f, `${f[0].toUpperCase()}.${l[0].toUpperCase()}.`];
 }
 
 // Index of the first (widest) candidate that fits `avail`; the last (narrowest) when none does.
@@ -137,7 +137,7 @@ export function tinyIconLimits(icons, hasStatusWord) {
 }
 
 // Line 1 of a one-line card, and of a short (30-min) card: time, status word, name, icons. ONE rule: icons give way before the name does.
-// Ladder: full name + all icons → full name + top icon + "+N" → "First L." + all icons → "First L." + top icon + "+N" → initials + top icon + "+N".
+// Ladder: full name + all icons → full name + top icon + "+N" → "First L." + all icons → "First L." + top icon + "+N" → "First" + all → "First" + top icon + "+N" → initials + top icon + "+N".
 // Each rung shows as many icons as fit (never fewer than kMin). Squeezed past that: the time drops "pm". timeWidths = candidate time widths (widest first);
 // nameWidths = nameForms() widths. Returns { timeIdx, nameIdx, k, fits } — fits=false when even initials + top icon + the last time form do not fit
 // (a one-line card then takes the squeezed result anyway; a short card falls back to its two-line layout).

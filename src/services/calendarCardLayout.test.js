@@ -62,12 +62,12 @@ describe('icon words and the "+N" tooltip', () => {
   });
 });
 
-describe('name ladder: full → first name + initial → initials (floor: two initials)', () => {
-  it('shortens', () => { expect(nameForms('Akarsha Shrestha')).toEqual(['Akarsha Shrestha', 'Akarsha S.', 'A.S.']); });
-  it('uses the last word as the surname', () => { expect(nameForms('Maya Devi Tamang')).toEqual(['Maya Devi Tamang', 'Maya T.', 'M.T.']); });
-  it('one word stays whole (no single-letter name)', () => { expect(nameForms('Vidisha')).toEqual(['Vidisha', 'Vidisha', 'Vidisha']); });
-  it('a name with no surname to shorten ("Room 2") stays whole', () => { expect(nameForms('Room 2')).toEqual(['Room 2', 'Room 2', 'Room 2']); });
-  it('masked names stay whole', () => { expect(nameForms('•••••')).toEqual(['•••••', '•••••', '•••••']); });
+describe('name ladder: full → First L. → First → initials (floor: two initials)', () => {
+  it('shortens', () => { expect(nameForms('Akarsha Shrestha')).toEqual(['Akarsha Shrestha', 'Akarsha S.', 'Akarsha', 'A.S.']); });
+  it('uses the last word as the surname', () => { expect(nameForms('Maya Devi Tamang')).toEqual(['Maya Devi Tamang', 'Maya T.', 'Maya', 'M.T.']); });
+  it('one word stays whole (no single-letter name)', () => { expect(nameForms('Vidisha')).toEqual(['Vidisha', 'Vidisha', 'Vidisha', 'Vidisha']); });
+  it('a name with no surname to shorten ("Room 2") stays whole', () => { expect(nameForms('Room 2')).toEqual(['Room 2', 'Room 2', 'Room 2', 'Room 2']); });
+  it('masked names stay whole', () => { expect(nameForms('•••••')).toEqual(['•••••', '•••••', '•••••', '•••••']); });
   it('pickFit takes the widest candidate that fits, else the narrowest', () => {
     expect(pickFit([100, 64, 28], 120)).toBe(0);
     expect(pickFit([100, 64, 28], 70)).toBe(1);
@@ -125,7 +125,7 @@ describe('tinyIconLimits (cancelled / no-show one-line card)', () => {
 });
 
 describe('planTiny (one-line card)', () => {
-  const base = { lineWidth: 170, timeWidths: [46, 30], tagWidth: 0, nameWidths: [96, 64, 28], iconWidths: [13, 13, 13], chipWidth: 14, kMin: 1, kCap: 3 };
+  const base = { lineWidth: 170, timeWidths: [46, 30], tagWidth: 0, nameWidths: [96, 64, 48, 28], iconWidths: [13, 13, 13], chipWidth: 14, kMin: 1, kCap: 3 };
   it('roomy: full name and every icon', () => {
     expect(planTiny({ ...base, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 3, fits: true });
   });
@@ -135,21 +135,21 @@ describe('planTiny (one-line card)', () => {
   it('the name gives way first: "First L." with the top icon + "+N" rather than dropping the top icon', () => {
     expect(planTiny({ ...base, lineWidth: 150 })).toEqual({ timeIdx: 0, nameIdx: 1, k: 1, fits: true });
   });
-  it('"First L." takes every icon that fits, before initials are used', () => {
+  it('"First L." takes every icon that fits, then "First" with the top icon, before initials', () => {
     expect(planTiny({ ...base, lineWidth: 170 })).toEqual({ timeIdx: 0, nameIdx: 1, k: 3, fits: true });
-    expect(planTiny({ ...base, lineWidth: 140 })).toEqual({ timeIdx: 0, nameIdx: 2, k: 3, fits: true });
+    expect(planTiny({ ...base, lineWidth: 140 })).toEqual({ timeIdx: 0, nameIdx: 2, k: 1, fits: true }); // then "First", still with the top icon
   });
   it('then initials (floor), keeping the top icon', () => {
     const r = planTiny({ ...base, lineWidth: 100, kCap: 3 });
-    expect(r.nameIdx).toBe(2);
+    expect(r.nameIdx).toBe(3);
     expect(r.k).toBeGreaterThanOrEqual(1);
   });
   it('then the time drops its am/pm, never a partial time', () => {
     const r = planTiny({ ...base, lineWidth: 78 });
-    expect(r).toEqual({ timeIdx: 1, nameIdx: 2, k: 1, fits: false });
+    expect(r).toEqual({ timeIdx: 1, nameIdx: 3, k: 1, fits: false });
   });
   it('a 15-min overlap card 2-up keeps "time + First L. + top icon (or +N)"', () => {
-    const r = planTiny({ ...base, lineWidth: 169, timeWidths: [46, 30], nameWidths: [96, 64, 28], iconWidths: [13, 13], kCap: 2 });
+    const r = planTiny({ ...base, lineWidth: 169, timeWidths: [46, 30], nameWidths: [96, 64, 48, 28], iconWidths: [13, 13], kCap: 2 });
     expect(r.nameIdx).toBeLessThanOrEqual(1);
     expect(r.k).toBeGreaterThanOrEqual(1);
   });
@@ -160,19 +160,24 @@ describe('planTiny (one-line card)', () => {
     const alertOnly = planTiny({ ...base, lineWidth: 190, tagWidth: 56, kMin: 1, kCap: 1 });
     expect(alertOnly.k).toBe(1);
   });
+  it('"Bishwambhar" + 2:00pm + top icon + "+3" beats initials (first-name-only rung, 178 px line)', () => {
+    // widths: 2:00pm 44, [Bishwambhar Pradhananga, Bishwambhar P., Bishwambhar, B.P.] = [150, 100, 72, 32], 4 icons
+    const r = planTiny({ lineWidth: 170, timeWidths: [44], nameWidths: [150, 100, 72, 32], iconWidths: [13, 13, 13, 13], chipWidth: 14, kMin: 1, kCap: 4 });
+    expect(r).toEqual({ timeIdx: 0, nameIdx: 2, k: 1, fits: true });
+  });
   it('nothing to show but time and name', () => {
     expect(planTiny({ ...base, iconWidths: [], kMin: 0, kCap: 0, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 0, fits: true });
   });
   it('a short (30-min) card reads fits=false when initials + top icon do not fit: it falls back to the two-line layout', () => {
     expect(planTiny({ ...base, lineWidth: 60, timeWidths: [46] }).fits).toBe(false);
-    expect(planTiny({ ...base, lineWidth: 120, timeWidths: [46] })).toMatchObject({ nameIdx: 2, fits: true });
+    expect(planTiny({ ...base, lineWidth: 120, timeWidths: [46] })).toMatchObject({ nameIdx: 3, fits: true });
   });
   it('cancelled / no-show: status word after the time, the alert alone stays and the name goes "First L." before it goes shorter', () => {
     expect(planTiny({ ...base, lineWidth: 220, timeWidths: [46], tagWidth: 56, kMin: 1, kCap: 1 })).toMatchObject({ nameIdx: 1, k: 1, fits: true });
   });
   it('never returns a ladder index out of range, even in a tiny column', () => {
     const r = planTiny({ ...base, lineWidth: 20 });
-    expect(r.timeIdx).toBe(1); expect(r.nameIdx).toBe(2); expect(r.k).toBe(1);
+    expect(r.timeIdx).toBe(1); expect(r.nameIdx).toBe(3); expect(r.k).toBe(1);
   });
 });
 

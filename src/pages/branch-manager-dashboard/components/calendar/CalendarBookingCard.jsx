@@ -177,7 +177,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const tagColor = tag === 'No-show' ? '#374151' : '#991B1B';
   const displayName = hideSensitive ? '•••••' : nameForList(booking.customerName, booking.customerPhone);
   const cardName = phone && !hideSensitive ? coupleName(displayName, booking.companionName) : displayName;
-  const nameOpts = phone && booking.companionName ? [cardName, cardName, cardName] : nameForms(cardName); // a couple stays whole
+  const nameOpts = phone && booking.companionName ? [cardName, cardName, cardName, cardName] : nameForms(cardName); // a couple stays whole
   const startOnly = formatClockTime(booking.startTime, use24h);
   const timeOpts = [rangeLabel, startOnly, startNoMeridiem(startOnly)]; // the time never loses a digit: range → start + am/pm → start
   const WORDS = { wordBreak: 'keep-all', overflowWrap: 'normal' }; // whole words only; overflow ends in an ellipsis
@@ -185,7 +185,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const nameCls = `font-body font-semibold ${phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
   const timeCls = 'font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0';
 
-  // ONE measuring pass per card (same cost class as before): widths of the 3 time forms, 3 name forms and the status word go to the
+  // ONE measuring pass per card (same cost class as before): widths of the 3 time forms, 4 name forms and the status word go to the
   // pure rules in calendarCardLayout.js, which return how much of each fits. Icon widths are fixed numbers (13 px glyphs).
   const lineRef = useRef(null);
   const measureRef = useRef(null);
@@ -212,24 +212,24 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     const card = cardRef.current;
     if (!line || !m || !card) return undefined;
     const run = () => {
-      const w = [...m.children].map((c) => c.getBoundingClientRect().width); // [3 times, 3 names, status word?]
-      const [t0, t1, t2, n0, n1, n2, tagW = 0] = w;
+      const w = [...m.children].map((c) => c.getBoundingClientRect().width); // [3 times, 4 names, status word?]
+      const [t0, t1, t2, n0, n1, n2, n3, tagW = 0] = w; // 3 time forms, 4 name forms
       const iconWidths = icons.map(iconWidth);
       const lineWidth = line.clientWidth;
       // option 1: the same one ladder as a one-line card, with the start time only; when it does not fit, the two-line layout below
-      const short1 = short1Want && !lane ? planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2], iconWidths, chipWidth: CHIP_WIDTH, ...tinyIconLimits(icons, !!tag) }) : null;
+      const short1 = short1Want && !lane ? planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...tinyIconLimits(icons, !!tag) }) : null;
       let next;
       if (lane) { // corner badge instead of a right-hand icon group; initials only
-        next = { timeIdx: 2, nameIdx: pickFit([n0, n1, n2], tier === 'tiny' ? lineWidth - t2 - LINE_GAP - BADGE_ROOM : lineWidth - BADGE_ROOM), k: icons.length, inline: tier === 'tiny' };
+        next = { timeIdx: 2, nameIdx: pickFit([n0, n1, n2, n3], tier === 'tiny' ? lineWidth - t2 - LINE_GAP - BADGE_ROOM : lineWidth - BADGE_ROOM), k: icons.length, inline: tier === 'tiny' };
       } else if (short1?.fits) {
         next = { timeIdx: 1, nameIdx: short1.nameIdx, k: short1.k, inline: true, short1: true };
       } else if (tier === 'tiny') {
         const lim = tinyIconLimits(icons, !!tag);
-        const p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
+        const p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
         next = { ...p, timeIdx: phone ? 2 : p.timeIdx + 1, inline: true };
       } else {
         const p = planLine1({ lineWidth, timeWidths: [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && card.offsetWidth >= NARROW_BELOW });
-        next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2], lineWidth) };
+        next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2, n3], lineWidth) };
         if (!p.fits) setNoFit(fitKey); // the chip cannot fit whole: use the lane form
       }
       setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline && prev.short1 === next.short1 ? prev : next));
@@ -397,7 +397,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
             )}
           </>
         )}
-        {/* invisible measurer: the 3 time forms, 3 name forms and the status word (one layout read per card) */}
+        {/* invisible measurer: the 3 time forms, 4 name forms and the status word (one layout read per card) */}
         <div ref={measureRef} aria-hidden="true" className="absolute left-0 top-0 invisible pointer-events-none flex flex-col items-start whitespace-nowrap">
           {timeOpts.map((t, i) => <span key={`t${i}`} className="font-data text-[11px]">{t}</span>)}
           {nameOpts.map((n, i) => <span key={`n${i}`} className={nameCls}>{n}</span>)}
