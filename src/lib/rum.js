@@ -66,7 +66,9 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
     /** Wrap fetch: counts requests, reports the slow ones. */
     trackFetch(baseFetch) {
       return (input, init) => {
-        if (background) return baseFetch(input, init); // preload read: invisible to screen_ready and the request count
+        // preload reads (GET) are invisible to screen_ready and the request count; a write (a save) during the preload still counts
+        // shortcut: a user GET during the preload is skipped too (the preload only reads); upgrade to a per-request header if that gap matters
+        if (background && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') return baseFetch(input, init);
         const url = typeof input === 'string' ? input : input?.url ?? String(input);
         const startedAt = now();
         inflight++; requestsSinceNav++; lastActivity = startedAt;

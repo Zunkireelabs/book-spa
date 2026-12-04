@@ -143,6 +143,16 @@ describe('rum tracker', () => {
     await vi.advanceTimersByTimeAsync(900); expect(cb).not.toHaveBeenCalled(); // payroll fired at ~420 ms, its own quiet ends ~920 ms
     await vi.advanceTimersByTimeAsync(200); expect(cb).toHaveBeenCalledTimes(1);
   });
+  it('a save during the preload is still tracked and reported slow; the preload read is not', async () => {
+    const f = rum.trackFetch(() => slow(SLOW_MS + 100));
+    rum.setBackground(true);
+    f('https://x/rest/v1/preload');                      // GET: skipped
+    expect(rum._state().inflight).toBe(0);
+    f('https://x/rest/v1/bookings', { method: 'PATCH' }); // user save: counted
+    expect(rum._state().inflight).toBe(1);
+    await vi.advanceTimersByTimeAsync(SLOW_MS + 1200);
+    expect(events.some(([n, p]) => n === 'slow_request' && p.path.includes('bookings'))).toBe(true);
+  });
   it('background (preload) requests are not counted and never hold screen_ready', async () => {
     const f = rum.trackFetch(() => slow(1000));
     rum.setBackground(true); f('https://x/rest/v1/preload');
