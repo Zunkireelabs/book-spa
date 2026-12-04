@@ -1300,7 +1300,8 @@ export async function fetchServiceStaffIndex(branchId = null) {
     const [staff, svcs, visitors] = await Promise.all([
       pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
       pageAllRows(() => supabase.from('services').select('id, name').order('id')),
-      branchId ? supabase.from('staff_transfers').select('therapist_id').eq('to_branch_id', branchId) : Promise.resolve({ data: [] }),
+      // only transfers that still matter: not reverted, and not already ended (revert_at empty or today/later, Nepal date)
+      branchId ? supabase.from('staff_transfers').select('therapist_id').eq('to_branch_id', branchId).eq('reverted', false).or(`revert_at.is.null,revert_at.gte.${nepalToday()}`) : Promise.resolve({ data: [] }),
     ]);
     if (visitors.error) throw visitors.error;
     const home = {}; for (const t of staff) home[t.id] = t.branch_id;
