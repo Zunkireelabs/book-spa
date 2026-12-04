@@ -220,3 +220,15 @@ describe('lockReason', () => {
   });
   it('a Pending booking stays movable even if overdue', () => { expect(lockReason({ ...base, status: 'Pending', startTime: '10:00:00' }, now)).toBe(null); });
 });
+
+describe('cardTier at the drawn height (ZNLY-487: a card is drawn 2 px shorter than its time span)', () => {
+  const drawn = (min, pxPerHour) => Math.max(min / 60 * pxPerHour, 24) - 2;
+  it('15 min stays one line, 30 min stays two lines at 72 px/hour', () => {
+    expect(cardTier(drawn(15, 72))).toBe('tiny');   // 22
+    expect(cardTier(drawn(30, 72))).toBe('short');  // 34: the limit is "< 34", so 34 is still two lines
+  });
+  it('30 min is a full card at 120 px/hour; 45 min is full at 72 px/hour', () => {
+    expect(cardTier(drawn(30, 120))).toBe('full');
+    expect(cardTier(drawn(45, 72))).toBe('full');   // 52
+  });
+});

@@ -810,6 +810,7 @@ const CalendarGrid = ({
     return ((h - openHour) * 60 + m) / 60 * eHH + TOP_PAD;
   };
 
+  const CARD_GAP = 2; // px a booking card is drawn shorter than its time span (start stays exact)
   const timeToHeight = (startStr, endStr) => {
     if (!startStr || !endStr) return eSlot;
     const [sh, sm] = startStr.split(':').map(Number);
@@ -1799,7 +1800,7 @@ const CalendarGrid = ({
                 outsideHours={outsideOf(col, day, booking)?.text || null}
                 style={{
                   top: timeToTop(booking.startTime) - clusterTop,
-                  height: timeToHeight(booking.startTime, booking.endTime),
+                  height: timeToHeight(booking.startTime, booking.endTime) - CARD_GAP, // ZNLY-487: back-to-back cards stay visibly apart; the card's tier is chosen from this drawn height
                   ...(pos ? { left: pos.left, width: pos.width, right: 'auto' } : {}),
                 }}
                 onClick={onBookingClick}
