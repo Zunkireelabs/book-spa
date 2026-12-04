@@ -203,7 +203,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     ro.observe(m);
     return () => ro.disconnect();
   }, [tier, booking.serviceName, tag, outsideHours]);
-  const planKey = `${tier}|${lane}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}`).join(',')}`;
+  // ZNLY-487 option 1: a short (30-min) card that is not narrow reads "start time · name · icons" on line 1 and the service on line 2 (phone: also a full-tier card too short for the service).
+  const short1Want = !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
+  const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}`).join(',')}`;
   useLayoutEffect(() => {
     const line = lineRef.current;
     const m = measureRef.current;
@@ -214,19 +216,23 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       const [t0, t1, t2, n0, n1, n2, tagW = 0] = w;
       const iconWidths = icons.map(iconWidth);
       const lineWidth = line.clientWidth;
+      // option 1: the same one ladder as a one-line card, with the start time only; when it does not fit, the two-line layout below
+      const short1 = short1Want && !lane ? planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2], iconWidths, chipWidth: CHIP_WIDTH, ...tinyIconLimits(icons, !!tag) }) : null;
       let next;
       if (lane) { // corner badge instead of a right-hand icon group; initials only
         next = { timeIdx: 2, nameIdx: pickFit([n0, n1, n2], tier === 'tiny' ? lineWidth - t2 - LINE_GAP - BADGE_ROOM : lineWidth - BADGE_ROOM), k: icons.length, inline: tier === 'tiny' };
+      } else if (short1?.fits) {
+        next = { timeIdx: 1, nameIdx: short1.nameIdx, k: short1.k, inline: true, short1: true };
       } else if (tier === 'tiny') {
         const lim = tinyIconLimits(icons, !!tag);
         const p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
         next = { ...p, timeIdx: phone ? 2 : p.timeIdx + 1, inline: true };
       } else {
-        const p = planLine1({ lineWidth, timeWidths: [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && card.offsetWidth >= NARROW_BELOW });
+        const p = planLine1({ lineWidth, timeWidths: [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && card.offsetWidth >= NARROW_BELOW });
         next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2], lineWidth) };
         if (!p.fits) setNoFit(fitKey); // the chip cannot fit whole: use the lane form
       }
-      setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline ? prev : next));
+      setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline && prev.short1 === next.short1 ? prev : next));
     };
     run();
     // Re-measure once the webfont has loaded: the first pass may have used the fallback font's widths.
@@ -253,14 +259,15 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       <CardIcon icon={icons[0]} uid={uid} size={11} label={icons.length > 1 ? `${iconWord(icons[0])} · ${alsoText(icons.slice(1))}` : undefined} wrap />
     </span>
   ) : null;
-  const serviceBits = (
+  const serviceBitsOf = (withTag) => (
     <>
       {booking.isWalkIn && <span className="font-bold text-[10px] uppercase tracking-wide text-warning">Walk-in · </span>}
-      {tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
+      {withTag && tag && <span className="font-medium text-[11px]" style={{ color: tagColor }}>· {tag}{booking.serviceName ? ' · ' : ''}</span>}
       {outsideHours && <span className="font-medium text-[11px]" style={{ color: OUTSIDE_HOURS_OUTLINE }}>· {outsideHours}{booking.serviceName ? ' · ' : ''}</span>}
       {booking.serviceName}
     </>
   );
+  const serviceBits = serviceBitsOf(true);
   const roomLine = columnMode === 'room' ? booking.therapistName : columnMode === 'therapist' ? booking.roomName : null;
   const hasLead = !!(tag || outsideHours || booking.serviceName);
   const fullPlan = tier === 'full'
@@ -345,6 +352,16 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
               <div className={`${nameCls} leading-[1.25] truncate`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
             </>
           )
+        ) : P.short1 ? (
+          <>
+            <div ref={lineRef} className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
+              <span className={timeCls}>{timeOpts[1]}</span>
+              {tag && <span className="text-[11px] font-medium whitespace-nowrap truncate" style={{ color: tagColor, flex: '0 1 auto', minWidth: 14 }}>· {tag}</span>}
+              <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[P.nameIdx]}</span>
+              {iconGroup}
+            </div>
+            <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">{serviceBitsOf(false)}</div>
+          </>
         ) : tier === 'tiny' ? (
           <div ref={lineRef} className="flex items-center gap-1 min-w-0 leading-tight">
             <span className={timeCls}>{timeOpts[P.timeIdx]}</span>
@@ -384,7 +401,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         <div ref={measureRef} aria-hidden="true" className="absolute left-0 top-0 invisible pointer-events-none flex flex-col items-start whitespace-nowrap">
           {timeOpts.map((t, i) => <span key={`t${i}`} className="font-data text-[11px]">{t}</span>)}
           {nameOpts.map((n, i) => <span key={`n${i}`} className={nameCls}>{n}</span>)}
-          {tier === 'tiny' && tag && <span className="text-[11px] font-medium">· {tag}</span>}
+          {(tier === 'tiny' || short1Want) && tag && <span className="text-[11px] font-medium">· {tag}</span>}
         </div>
       </div>
 

@@ -127,13 +127,17 @@ describe('tinyIconLimits (cancelled / no-show one-line card)', () => {
 describe('planTiny (one-line card)', () => {
   const base = { lineWidth: 170, timeWidths: [46, 30], tagWidth: 0, nameWidths: [96, 64, 28], iconWidths: [13, 13, 13], chipWidth: 14, kMin: 1, kCap: 3 };
   it('roomy: full name and every icon', () => {
-    expect(planTiny({ ...base, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 3 });
+    expect(planTiny({ ...base, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 3, fits: true });
+  });
+  it('icons give way before the name: full name + top icon + "+N" beats "First L." + every icon', () => {
+    expect(planTiny({ ...base, lineWidth: 185 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 1, fits: true });
   });
   it('the name gives way first: "First L." with the top icon + "+N" rather than dropping the top icon', () => {
-    expect(planTiny({ ...base, lineWidth: 150 })).toEqual({ timeIdx: 0, nameIdx: 1, k: 1 });
+    expect(planTiny({ ...base, lineWidth: 150 })).toEqual({ timeIdx: 0, nameIdx: 1, k: 1, fits: true });
   });
-  it('when only initials fit, every icon that fits shows instead of a "+N"', () => {
-    expect(planTiny({ ...base, lineWidth: 140 })).toEqual({ timeIdx: 0, nameIdx: 2, k: 3 });
+  it('"First L." takes every icon that fits, before initials are used', () => {
+    expect(planTiny({ ...base, lineWidth: 170 })).toEqual({ timeIdx: 0, nameIdx: 1, k: 3, fits: true });
+    expect(planTiny({ ...base, lineWidth: 140 })).toEqual({ timeIdx: 0, nameIdx: 2, k: 3, fits: true });
   });
   it('then initials (floor), keeping the top icon', () => {
     const r = planTiny({ ...base, lineWidth: 100, kCap: 3 });
@@ -142,7 +146,7 @@ describe('planTiny (one-line card)', () => {
   });
   it('then the time drops its am/pm, never a partial time', () => {
     const r = planTiny({ ...base, lineWidth: 78 });
-    expect(r).toEqual({ timeIdx: 1, nameIdx: 2, k: 1 });
+    expect(r).toEqual({ timeIdx: 1, nameIdx: 2, k: 1, fits: false });
   });
   it('a 15-min overlap card 2-up keeps "time + First L. + top icon (or +N)"', () => {
     const r = planTiny({ ...base, lineWidth: 169, timeWidths: [46, 30], nameWidths: [96, 64, 28], iconWidths: [13, 13], kCap: 2 });
@@ -157,7 +161,14 @@ describe('planTiny (one-line card)', () => {
     expect(alertOnly.k).toBe(1);
   });
   it('nothing to show but time and name', () => {
-    expect(planTiny({ ...base, iconWidths: [], kMin: 0, kCap: 0, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 0 });
+    expect(planTiny({ ...base, iconWidths: [], kMin: 0, kCap: 0, lineWidth: 300 })).toEqual({ timeIdx: 0, nameIdx: 0, k: 0, fits: true });
+  });
+  it('a short (30-min) card reads fits=false when initials + top icon do not fit: it falls back to the two-line layout', () => {
+    expect(planTiny({ ...base, lineWidth: 60, timeWidths: [46] }).fits).toBe(false);
+    expect(planTiny({ ...base, lineWidth: 120, timeWidths: [46] })).toMatchObject({ nameIdx: 2, fits: true });
+  });
+  it('cancelled / no-show: status word after the time, the alert alone stays and the name goes "First L." before it goes shorter', () => {
+    expect(planTiny({ ...base, lineWidth: 220, timeWidths: [46], tagWidth: 56, kMin: 1, kCap: 1 })).toMatchObject({ nameIdx: 1, k: 1, fits: true });
   });
   it('never returns a ladder index out of range, even in a tiny column', () => {
     const r = planTiny({ ...base, lineWidth: 20 });

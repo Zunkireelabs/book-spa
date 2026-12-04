@@ -136,28 +136,24 @@ export function tinyIconLimits(icons, hasStatusWord) {
   return { kMin: k, kCap: k };
 }
 
-// One-line card. Claims, in order: time, status word, top icon (+N), name as "First L.", more icons, the rest of the name.
-// Squeezed: name → initials, then the time drops "pm". timeWidths = [start+am/pm, start only]; nameWidths = nameForms() widths.
-// Returns { timeIdx, nameIdx, k }.
+// Line 1 of a one-line card, and of a short (30-min) card: time, status word, name, icons. ONE rule: icons give way before the name does.
+// Ladder: full name + all icons → full name + top icon + "+N" → "First L." + all icons → "First L." + top icon + "+N" → initials + top icon + "+N".
+// Each rung shows as many icons as fit (never fewer than kMin). Squeezed past that: the time drops "pm". timeWidths = candidate time widths (widest first);
+// nameWidths = nameForms() widths. Returns { timeIdx, nameIdx, k, fits } — fits=false when even initials + top icon + the last time form do not fit
+// (a one-line card then takes the squeezed result anyway; a short card falls back to its two-line layout).
 export function planTiny({ lineWidth, timeWidths, tagWidth = 0, nameWidths, iconWidths, chipWidth, kMin, kCap }) {
   const n = iconWidths.length;
   const gw = (k) => iconGroupWidth(iconWidths, chipWidth, k);
   const lastNf = nameWidths.length - 1;
-  let pick = null;
-  for (let ti = 0; ti < timeWidths.length && !pick; ti += 1) {
+  for (let ti = 0; ti < timeWidths.length; ti += 1) {
     const fixed = timeWidths[ti] + LINE_GAP + (tagWidth ? tagWidth + LINE_GAP : 0);
-    for (let nf = Math.min(1, lastNf); nf <= lastNf; nf += 1) {
+    for (let nf = 0; nf <= lastNf; nf += 1) {
       const room = lineWidth - fixed - nameWidths[nf] - (n ? LINE_GAP : 0);
-      const fits = n === 0 ? room >= 0 : gw(kMin) <= room;
-      if (fits || (ti === timeWidths.length - 1 && nf === lastNf)) { pick = { ti, nf, room }; break; }
+      if (n === 0) { if (room >= 0) return { timeIdx: ti, nameIdx: nf, k: 0, fits: true }; continue; }
+      if (gw(kMin) <= room) return { timeIdx: ti, nameIdx: nf, k: fitIcons({ widths: iconWidths, chipWidth, avail: room, kMin, kCap }), fits: true };
     }
   }
-  let k = kMin;
-  while (k < kCap && gw(k + 1) <= pick.room) k += 1;
-  let left = pick.room - (n ? gw(k) : 0);
-  let nf = pick.nf;
-  while (nf > 0 && nameWidths[nf - 1] - nameWidths[nf] <= left) { left -= nameWidths[nf - 1] - nameWidths[nf]; nf -= 1; }
-  return { timeIdx: pick.ti, nameIdx: nf, k };
+  return { timeIdx: timeWidths.length - 1, nameIdx: lastNf, k: kMin, fits: false };
 }
 
 // "· No-show" / "· Cancelled" tag that follows the time, or null.
