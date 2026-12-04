@@ -154,7 +154,7 @@ const DetailRow = ({ label, value }) => (
 
 const CustomerAccount = () => {
   const { orgSlug } = useParams();
-  const { orgName, orgId } = useTenant();
+  const { orgName, orgId, loading: tenantLoading } = useTenant();
   const navigate = useNavigate();
   const { customer, customerProfile: anyProfile, loading: authLoading, signOut } = useCustomerAuth();
   const customerProfile = profileForOrg(anyProfile, orgId); // never another org's profile
@@ -172,11 +172,11 @@ const CustomerAccount = () => {
 
   useEffect(() => {
     // No session, or a login that has no account in this org.
-    if (!authLoading && orgId && (!customer || !customerProfile) && !hasRedirected.current) {
+    if (!authLoading && !tenantLoading && (!customer || !customerProfile) && !hasRedirected.current) {
       hasRedirected.current = true;
       navigate(`/${orgSlug}/customer-login`, { replace: true });
     }
-  }, [authLoading, orgId, customer, customerProfile, orgSlug, navigate]);
+  }, [authLoading, tenantLoading, customer, customerProfile, orgSlug, navigate]);
 
   // Only the very first load shows the "Loading bookings..." skeleton —
   // background auto-refresh ticks (see reloadCustomerAccount/useAutoRefresh
