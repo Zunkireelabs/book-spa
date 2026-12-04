@@ -1,9 +1,10 @@
 import React from 'react';
+import { BOOKING_STATUS_COLORS } from '../../utils/bookingStatusColors';
 
 const STATUS_ITEMS = [
   { key: 'pending', label: 'Pending', color: '#f59e0b' },
   { key: 'confirmed', label: 'Confirmed', color: '#3b82f6' },
-  { key: 'in-progress', label: 'In Progress', color: '#6366f1' },
+  { key: 'in-progress', label: 'In Progress', color: BOOKING_STATUS_COLORS['In-Progress'].bar },
   { key: 'completed', label: 'Completed', color: '#22c55e' },
   { key: 'cancelled', label: 'Cancelled', color: '#991b1b' },
   { key: 'no show', label: 'No Show', color: '#6b7280' },

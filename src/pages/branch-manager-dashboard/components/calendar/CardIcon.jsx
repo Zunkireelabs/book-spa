@@ -1,5 +1,6 @@
 import React from 'react';
 import Tooltip from '../../../../components/ui/Tooltip';
+import { alsoText } from '../../../../services/calendarCardLayout';
 
 // ZNLY-271: 13px calendar-card icons (inline SVG, same paths as the approved mockup).
 const P = {
@@ -15,19 +16,20 @@ const TAG = 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .5
 
 const svgProps = { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', style: { display: 'block', flexShrink: 0 }, 'aria-hidden': true };
 
-function PayTag({ state, uid }) {
+function PayTag({ state, uid, size = 13 }) {
+  const sp = { ...svgProps, width: size, height: size };
   const hole = (f) => <circle cx="7.5" cy="7.5" r="1.3" fill={f} stroke="none" />;
-  if (state === 'paid') return <svg {...svgProps}><path d={TAG} fill="currentColor" />{hole('#fff')}</svg>;
+  if (state === 'paid') return <svg {...sp}><path d={TAG} fill="currentColor" />{hole('#fff')}</svg>;
   if (state === 'partial') {
     const id = `ph-${uid}`;
     return (
-      <svg {...svgProps}>
+      <svg {...sp}>
         <defs><clipPath id={id}><rect x="0" y="0" width="12" height="24" /></clipPath></defs>
         <path d={TAG} fill="currentColor" clipPath={`url(#${id})`} /><path d={TAG} />{hole('currentColor')}
       </svg>
     );
   }
-  return <svg {...svgProps}><path d={TAG} />{hole('currentColor')}</svg>;
+  return <svg {...sp}><path d={TAG} />{hole('currentColor')}</svg>;
 }
 
 // icon = { key, state?, count? }. `terms` carries the industry-aware words for tooltips.
@@ -40,31 +42,38 @@ export function iconTitle(icon, terms = {}) {
     case 'online': return 'Booked online';
     case 'pkg': return 'Paid from a package, membership or voucher';
     case 'group': return `Group of ${icon.count}`;
-    case 'lock': return 'Locked';
+    case 'lock': return icon.reason || 'Locked';
     default: return '';
   }
 }
 
-export default function CardIcon({ icon, uid, terms }) {
-  const title = iconTitle(icon, terms);
+// The bare glyph (no tooltip): the hover card's Flags row writes the word next to it.
+export function Glyph({ icon, uid, size = 13, title }) {
+  const lock = icon.key === 'lock';
   const color = icon.key === 'alert' || (icon.key === 'pay' && icon.state === 'unpaid') ? '#D97706' : undefined;
   return (
-    <Tooltip label={title}>
-      <span aria-label={title} className="inline-flex items-center gap-px" style={{ color }}>
-        {icon.key === 'pay' ? <PayTag state={icon.state} uid={uid} /> : <svg {...svgProps}>{P[icon.key]}</svg>}
-        {icon.key === 'group' && <small className="font-data text-[10px] leading-none">{icon.count}</small>}
-      </span>
+    <span aria-label={title} className={`inline-flex items-center gap-px ${lock ? 'text-text-tertiary' : ''}`} style={{ color }}>
+      {icon.key === 'pay' ? <PayTag state={icon.state} uid={uid} size={size} /> : <svg {...svgProps} width={lock ? 12 : size} height={lock ? 12 : size}>{P[icon.key]}</svg>}
+      {icon.key === 'group' && <small className="font-data text-[10px] leading-none">{icon.count}</small>}
+    </span>
+  );
+}
+
+export default function CardIcon({ icon, uid, terms, size = 13, label, wrap = false }) {
+  const title = label || iconTitle(icon, terms);
+  return (
+    <Tooltip label={title} wrap={wrap}>
+      <Glyph icon={icon} uid={uid} size={size} title={title} />
     </Tooltip>
   );
 }
 
-// Muted 12px lock for the card's bottom-right corner; `reason` is the tooltip ("Locked: paid" ...).
-export function LockMark({ reason }) {
+// "+N" for the icons a card had no room for; the tooltip names them ("Also: Booked online · First visit").
+export function MoreChip({ hidden, terms }) {
+  const label = alsoText(hidden, terms);
   return (
-    <Tooltip label={reason} className="inline-flex flex-shrink-0">
-      <span aria-label={reason} className="inline-flex text-text-tertiary">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block' }} aria-hidden="true">{P.lock}</svg>
-      </span>
+    <Tooltip label={label} wrap>
+      <span aria-label={label} className="font-data text-[10px] text-text-tertiary leading-none whitespace-nowrap">+{hidden.length}</span>
     </Tooltip>
   );
 }
