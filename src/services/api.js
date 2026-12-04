@@ -22,6 +22,7 @@ import { toE164, samePhone } from '../utils/phone';
 import { isNewCustomerBooking, walkInName } from '../utils/customerPick';
 import { expandBlockOccurrences } from '../utils/blockRecurrence';
 import { leafMethods, qrMethodDiff, validateQrFile } from '../utils/paymentQr';
+import { buildAvailabilityDay } from './availabilityDay';
 import { parseAvailabilityError, formatAvailabilityMessage, createEnforcementCache } from './availability';
 import { computeTherapistBranchAt, toKathmanduDate, isAfterCheckout, resolveOrphanTransferWindow } from './therapistBranchWindow';
 
@@ -1037,38 +1038,31 @@ export async function setRequireCustomerPhone({ enabled }) {
 // -> { data: { therapists: [{ id, name, shiftDay, bookings: [{ id, startMin, endMin, number }] }] }, error }
 export async function fetchAvailabilityDay({ branchId, date }) {
   try {
-    const toMin = (t) => { const [h, m] = String(t || '0:0').split(':'); return Number(h) * 60 + Number(m || 0); };
-    const [shifts, therapists, mine, companions] = await Promise.all([
+    // The day's bookings first (one indexed read), then the companion rows by plain booking_id IN (...):
+    // the old bookings!inner embed made PostgREST join + RLS-check bookings per row (ZNLY-492).
+    const [shifts, therapists, dayBookings] = await Promise.all([
       supabase.rpc('therapist_shifts_for_range', { p_branch_id: branchId, p_from_date: date, p_to_date: date }),
       supabase.from('therapists').select('id, name').eq('branch_id', branchId).eq('is_active', true).eq('is_service_staff', true).order('display_order').order('name'),
       supabase.from('bookings').select('id, booking_number, therapist_id, start_time, end_time')
-        .eq('branch_id', branchId).eq('date', date).not('status', 'in', '("Cancelled","No Show")').not('therapist_id', 'is', null),
-      supabase.from('booking_therapists')
-        .select('booking_id, therapist_id, start_time, end_time, booking:bookings!inner(id, booking_number, date, branch_id, status, start_time, end_time)')
-        .eq('booking.branch_id', branchId).eq('booking.date', date).not('booking.status', 'in', '("Cancelled","No Show")'),
+        .eq('branch_id', branchId).eq('date', date).not('status', 'in', '("Cancelled","No Show")'),
     ]);
-    const firstError = shifts.error || therapists.error || mine.error || companions.error;
+    const firstError = shifts.error || therapists.error || dayBookings.error;
     if (firstError) throw firstError;
 
-    const shiftBy = new Map((shifts.data || []).map((r) => [r.therapist_id, r]));
-    const seen = new Set();
-    const bookingsBy = new Map();
-    const add = (therapistId, id, number, start, end) => {
-      const key = `${id}:${therapistId}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      if (!bookingsBy.has(therapistId)) bookingsBy.set(therapistId, []);
-      bookingsBy.get(therapistId).push({ id, number, startMin: toMin(start), endMin: toMin(end) });
-    };
-    (mine.data || []).forEach((b) => add(b.therapist_id, b.id, b.booking_number, b.start_time, b.end_time));
-    (companions.data || []).forEach((r) => add(r.therapist_id, r.booking_id, r.booking?.booking_number, r.start_time || r.booking?.start_time, r.end_time || r.booking?.end_time));
+    // Chunked so a very busy day can't push the URL past a proxy's length limit.
+    const ids = (dayBookings.data || []).map((b) => b.id);
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const companionResults = await Promise.all(chunks.map((c) =>
+      supabase.from('booking_therapists').select('booking_id, therapist_id, start_time, end_time').in('booking_id', c)));
+    const companionError = companionResults.find((r) => r.error)?.error;
+    if (companionError) throw companionError;
 
     return {
-      data: {
-        therapists: (therapists.data || []).map((t) => ({
-          id: t.id, name: t.name, shiftDay: shiftBy.get(t.id) || null, bookings: bookingsBy.get(t.id) || [],
-        })),
-      },
+      data: buildAvailabilityDay({
+        shifts: shifts.data, therapists: therapists.data, dayBookings: dayBookings.data,
+        companions: companionResults.flatMap((r) => r.data || []),
+      }),
       error: null,
     };
   } catch (error) {
