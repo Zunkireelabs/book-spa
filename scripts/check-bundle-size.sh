@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-LIMIT="${LIMIT:-560000}"   # the one place the limit lives
+LIMIT="${LIMIT:-63000}"   # the one place the limit lives
 # Other lazy chunks are also named index-*.js, so take the entry from the <script> tag in build/index.html.
 entries=$(grep -oE 'assets/index-[^"]+\.js' build/index.html | sort -u)
 if [ "$(echo "$entries" | grep -c .)" -ne 1 ]; then

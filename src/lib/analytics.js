@@ -1,12 +1,23 @@
-import posthog from 'posthog-js';
-
-let _initialized = false;
+// posthog-js (~500 KB) is loaded with a dynamic import() so it stays out of the entry bundle (ZNLY-508).
+// Calls made before it has loaded are queued and replayed in order once init finishes, so no event is lost.
+let posthog = null;
+let _started = false;
+const _queue = [];
+const run = (fn) => { if (posthog) fn(posthog); else if (_started) _queue.push(fn); };
 
 export function init() {
   const key = import.meta.env.VITE_POSTHOG_KEY;
-  if (!key || _initialized) return;
+  if (!key || _started) return;
+  _started = true;
 
-  posthog.init(key, {
+  // Wait for the page to finish loading and the browser to go idle, so the 128 KB gz library never competes with the screen (LCP). Events queue meanwhile.
+  const idle = () => new Promise((res) => {
+    const go = () => (window.requestIdleCallback ? window.requestIdleCallback(() => res(), { timeout: 4000 }) : setTimeout(res, 1000));
+    if (typeof document === 'undefined') res(); // tests / non-browser
+    else if (document.readyState === 'complete') go(); else window.addEventListener('load', go, { once: true });
+  });
+  return idle().then(() => import('posthog-js')).then(({ default: ph }) => {
+  ph.init(key, {
     api_host: import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com',
     // Explicit capture only — no auto-click/DOM scraping (safer for PII)
     autocapture: false,
@@ -25,22 +36,21 @@ export function init() {
     capture_performance: { web_vitals: true, web_vitals_allowed_metrics: ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'] },
   });
 
-  _initialized = true;
+  posthog = ph;
+  _queue.splice(0).forEach((fn) => { try { fn(ph); } catch { /* analytics must never break the app */ } });
+  }).catch(() => { _started = false; _queue.length = 0; });
 }
 
 export function identify(userId, properties = {}) {
-  if (!_initialized) return;
-  posthog.identify(userId, properties);
+  run((ph) => ph.identify(userId, properties));
 }
 
 export function reset() {
-  if (!_initialized) return;
-  posthog.reset();
+  run((ph) => ph.reset());
 }
 
 export function capture(event, properties = {}) {
-  if (!_initialized) return;
-  posthog.capture(event, properties);
+  run((ph) => ph.capture(event, properties));
 }
 
 // Emitted from the Supabase fetch wrapper (see lib/supabaseRetry.js), which is the
@@ -54,17 +64,14 @@ export function capture(event, properties = {}) {
 // early-warning signal: it says the problem is happening while it is still
 // invisible. `recovered: false` means the user saw an error.
 export function captureApiError(payload = {}) {
-  if (!_initialized) return;
   const { code, status, table, method, attempts, recovered } = payload;
-  posthog.capture('api_error', { code, status, table, method, attempts, recovered });
+  run((ph) => ph.capture('api_error', { code, status, table, method, attempts, recovered }));
 }
 
 export function setGroup(groupType, groupKey, groupProperties = {}) {
-  if (!_initialized) return;
-  posthog.group(groupType, groupKey, groupProperties);
+  run((ph) => ph.group(groupType, groupKey, groupProperties));
 }
 
 export function isFeatureEnabled(flag) {
-  if (!_initialized) return false;
-  return posthog.isFeatureEnabled(flag);
+  return posthog ? posthog.isFeatureEnabled(flag) : false;
 }

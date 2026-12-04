@@ -9,6 +9,7 @@ import { toTransferInput } from '../utils/transferText';
 import { workedAtNote } from './visitorAttendance';
 import { computeReferralCommission, payrollMonthBounds, tallyBookingEarnings, computeCommissionParts, computeNetPay, splitServiceRevenueByBranch, visitorPayrollHelpLine } from './payrollCalc';
 import { supabase, supabaseCustomer, supabaseProvision } from '../lib/supabase';
+import { OVERALL_BRANCH_ID, isOverallBranch } from '../lib/branchIds';
 import { groupBillUnits, billExists } from '../utils/buildBill';
 import { BILL_TEMPLATE_KEYS, DEFAULT_BILL_MESSAGE, badBillPlaceholders } from '../utils/billMessage';
 import { isReadingViaSafeViews } from '../lib/restrictedReads';
@@ -138,8 +139,7 @@ const CALENDAR_LOOKUP_TIMEOUT_MS = 4000;
 // Sentinel "branch" meaning "all branches in the admin's org" (the Overall view).
 // Admin RLS is already org-scoped, so dropping the per-branch filter for this value
 // returns exactly the org's rows across every branch (never other orgs).
-export const OVERALL_BRANCH_ID = '__overall__';
-export const isOverallBranch = (branchId) => branchId === OVERALL_BRANCH_ID;
+export { OVERALL_BRANCH_ID, isOverallBranch };
 
 // MVP: single branch — resolve mock branch IDs to real DB UUID
 function resolveBranchId(branchId) {
@@ -14217,47 +14217,7 @@ export async function fetchAllBranches() {
  * Fetch organization by slug (for customer-facing booking)
  * Includes industry configuration for terminology
  */
-export async function fetchOrganizationBySlug(slug) {
-  try {
-    const { data, error } = await supabase
-      .from('organizations')
-      .select(`
-        id,
-        name,
-        code,
-        slug,
-        owner_email,
-        timezone,
-        currency,
-        industry_type,
-        is_active,
-        settings,
-        logo_url,
-        hero_image_url,
-        require_customer_phone,
-        industries (
-          id,
-          name,
-          staff_label,
-          staff_label_plural,
-          location_label,
-          location_label_plural,
-          enable_rooms,
-          enable_staff_gender,
-          default_categories
-        )
-      `)
-      .eq('slug', slug)
-      .eq('is_active', true)
-      .single();
-
-    if (error) throw error;
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] fetchOrganizationBySlug error:', error.message);
-    return { data: null, error };
-  }
-}
+export { fetchOrganizationBySlug } from './orgLookup';
 
 /**
  * Fetch branches for a specific organization (customer-facing)

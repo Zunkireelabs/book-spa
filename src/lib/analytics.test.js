@@ -46,7 +46,7 @@ describe('captureApiError, once initialized', () => {
 
     const posthog = (await import('posthog-js')).default;
     const mod = await import('./analytics');
-    mod.init();
+    await mod.init();
 
     const payload = {
       code: '25P02',
@@ -70,7 +70,7 @@ describe('captureApiError, once initialized', () => {
 
     const posthog = (await import('posthog-js')).default;
     const mod = await import('./analytics');
-    mod.init();
+    await mod.init();
 
     const payload = {
       code: null,
