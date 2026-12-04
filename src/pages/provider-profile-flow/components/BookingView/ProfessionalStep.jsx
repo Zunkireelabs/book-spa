@@ -10,14 +10,14 @@ const RadioCard = ({ selected, onClick, children }) => (
     role="radio"
     aria-checked={selected}
     onClick={onClick}
-    className={`w-full flex items-center gap-3 p-3 border rounded-[var(--zn-radius-lg)] text-left transition-colors ${
-      selected ? 'border-[var(--zn-primary)] bg-[var(--zn-primary-tint)]' : 'border-[var(--zn-border)] hover:border-[var(--zn-primary-soft)]'
+    className={`w-full flex items-center gap-3 p-3 border rounded-(--zn-radius-lg) text-left transition-colors ${
+      selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
     }`}
   >
     {children}
     <span
-      className={`ml-auto shrink-0 px-2.5 py-1 rounded-[var(--zn-radius-full)] text-xs font-medium ${
-        selected ? 'bg-[var(--zn-primary)] text-white' : 'border border-[var(--zn-border)] text-[var(--zn-muted-foreground)]'
+      className={`ml-auto shrink-0 px-2.5 py-1 rounded-(--zn-radius-full) text-xs font-medium ${
+        selected ? 'bg-(--zn-primary) text-white' : 'border border-(--zn-border) text-(--zn-muted-foreground)'
       }`}
     >
       {selected ? 'Selected' : 'Select'}
@@ -26,11 +26,11 @@ const RadioCard = ({ selected, onClick, children }) => (
 );
 
 const SkeletonCard = () => (
-  <div className="flex items-center gap-3 p-3 border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] animate-pulse">
-    <div className="w-12 h-12 rounded-full bg-[var(--zn-muted)] shrink-0" />
+  <div className="flex items-center gap-3 p-3 border border-(--zn-border) rounded-(--zn-radius-lg) animate-pulse">
+    <div className="w-12 h-12 rounded-full bg-(--zn-muted) shrink-0" />
     <div className="flex-1 space-y-2">
-      <div className="h-3.5 w-28 bg-[var(--zn-muted)] rounded" />
-      <div className="h-3 w-20 bg-[var(--zn-muted)] rounded" />
+      <div className="h-3.5 w-28 bg-(--zn-muted) rounded-sm" />
+      <div className="h-3 w-20 bg-(--zn-muted) rounded-sm" />
     </div>
   </div>
 );
@@ -70,7 +70,7 @@ const ProfessionalStep = ({
   if (error) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-2 text-sm text-[var(--zn-muted-foreground)]">
+        <div className="flex items-center gap-2 text-sm text-(--zn-muted-foreground)">
           <Icon name="AlertCircle" size={16} className="text-error" />
           Couldn't load our professionals — you can still continue with "Any professional".
         </div>
@@ -90,17 +90,17 @@ const ProfessionalStep = ({
         selected={selectedProfessional?.mode === 'any'}
         onClick={() => onSelect({ mode: 'any' })}
       >
-        <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-[var(--zn-primary-tint-strong)] text-[var(--zn-primary)]">
+        <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
           <Icon name="Users" size={20} />
         </div>
         <div className="min-w-0">
-          <p className="font-medium text-sm text-[var(--zn-foreground)]">Any professional</p>
-          <p className="text-xs text-[var(--zn-muted-foreground)]">Maximum availability</p>
+          <p className="font-medium text-sm text-(--zn-foreground)">Any professional</p>
+          <p className="text-xs text-(--zn-muted-foreground)">Maximum availability</p>
         </div>
       </RadioCard>
 
       {therapists.length === 0 ? (
-        <p className="text-sm text-[var(--zn-muted-foreground)] px-1">No professionals to choose from yet — "Any professional" still works.</p>
+        <p className="text-sm text-(--zn-muted-foreground) px-1">No professionals to choose from yet — "Any professional" still works.</p>
       ) : (
         therapists.map((t) => {
           const selected = selectedProfessional?.mode === 'specific' && selectedProfessional.therapist?.id === t.id;
@@ -111,8 +111,8 @@ const ProfessionalStep = ({
           return (
             <div
               key={t.id}
-              className={`p-3 border rounded-[var(--zn-radius-lg)] transition-colors ${
-                selected ? 'border-[var(--zn-primary)] bg-[var(--zn-primary-tint)]' : 'border-[var(--zn-border)] hover:border-[var(--zn-primary-soft)]'
+              className={`p-3 border rounded-(--zn-radius-lg) transition-colors ${
+                selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
               }`}
             >
               <button
@@ -124,13 +124,13 @@ const ProfessionalStep = ({
               >
                 <RatedAvatar therapist={t} enableStaffRatings={enableStaffRatings} />
                 <div className="min-w-0">
-                  <p className="font-medium text-sm text-[var(--zn-foreground)] truncate">{t.name}</p>
-                  <p className="text-xs text-[var(--zn-muted-foreground)] truncate">{t.position || 'Staff'}</p>
+                  <p className="font-medium text-sm text-(--zn-foreground) truncate">{t.name}</p>
+                  <p className="text-xs text-(--zn-muted-foreground) truncate">{t.position || 'Staff'}</p>
                 </div>
 
                 <span
-                  className={`ml-auto shrink-0 px-2.5 py-1 rounded-[var(--zn-radius-full)] text-xs font-medium ${
-                    selected ? 'bg-[var(--zn-primary)] text-white' : 'border border-[var(--zn-border)] text-[var(--zn-muted-foreground)]'
+                  className={`ml-auto shrink-0 px-2.5 py-1 rounded-(--zn-radius-full) text-xs font-medium ${
+                    selected ? 'bg-(--zn-primary) text-white' : 'border border-(--zn-border) text-(--zn-muted-foreground)'
                   }`}
                 >
                   {selected ? 'Selected' : 'Select'}
@@ -140,7 +140,7 @@ const ProfessionalStep = ({
               <button
                 type="button"
                 onClick={() => setProfileTherapist(t)}
-                className="ml-[60px] mt-1 text-xs underline text-[var(--zn-primary)] hover:text-[var(--zn-primary-hover)]"
+                className="ml-[60px] mt-1 text-xs underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
               >
                 View profile
               </button>

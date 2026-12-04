@@ -32,20 +32,20 @@ const GroupSummaryCard = ({
   return (
     <div
       style={{ top: stickyTop, '--zn-summary-top': stickyTop }}
-      className="lg:sticky bg-[var(--zn-card)] border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] shadow-[0_1px_3px_rgba(35,33,29,0.08)] p-5 h-fit lg:max-h-[calc(100vh-var(--zn-summary-top,1.5rem)-1.5rem)] lg:overflow-y-auto"
+      className="lg:sticky bg-(--zn-card) border border-(--zn-border) rounded-(--zn-radius-lg) shadow-[0_1px_3px_rgba(35,33,29,0.08)] p-5 h-fit lg:max-h-[calc(100vh-var(--zn-summary-top,1.5rem)-1.5rem)] lg:overflow-y-auto"
     >
       <div className="flex items-start gap-3">
         <VenueThumb orgName={orgName} logoUrl={logoUrl} heroImageUrl={heroImageUrl} />
         {!logoUrl && (
           <div className="min-w-0">
-            <p className="font-medium text-base text-[var(--zn-foreground)] truncate">{orgName}</p>
+            <p className="font-medium text-base text-(--zn-foreground) truncate">{orgName}</p>
           </div>
         )}
       </div>
 
-      <div className="mt-5 pt-5 border-t border-[var(--zn-border)] space-y-4">
+      <div className="mt-5 pt-5 border-t border-(--zn-border) space-y-4">
         {peopleWithServices.length === 0 ? (
-          <p className="text-sm text-[var(--zn-muted-foreground)]">No services selected yet.</p>
+          <p className="text-sm text-(--zn-muted-foreground)">No services selected yet.</p>
         ) : (
           peopleWithServices.map((person) => {
             const withWhom = person.professional?.mode === 'specific'
@@ -55,18 +55,18 @@ const GroupSummaryCard = ({
                 : null;
             return (
               <div key={person.id}>
-                <p className="text-xs font-medium uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] mb-1">
+                <p className="text-xs font-medium uppercase tracking-[0.08em] text-(--zn-muted-foreground) mb-1">
                   {person.label}
                 </p>
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="font-medium text-sm text-[var(--zn-foreground)]">{person.service.name}</p>
+                  <p className="font-medium text-sm text-(--zn-foreground)">{person.service.name}</p>
                   {labelFor(person.id) != null && (
-                    <p className="font-['Space_Mono'] tabular-nums text-sm text-[var(--zn-foreground)] shrink-0">
+                    <p className="font-['Space_Mono'] tabular-nums text-sm text-(--zn-foreground) shrink-0">
                       {labelFor(person.id)}
                     </p>
                   )}
                 </div>
-                <p className="text-sm text-[var(--zn-muted-foreground)] mt-0.5">
+                <p className="text-sm text-(--zn-muted-foreground) mt-0.5">
                   {person.service.duration_minutes} min{withWhom ? ` with ${withWhom}` : ''}
                 </p>
               </div>
@@ -75,16 +75,16 @@ const GroupSummaryCard = ({
         )}
       </div>
 
-      <div className="mt-5 pt-5 border-t border-[var(--zn-border)] flex items-baseline justify-between gap-3">
+      <div className="mt-5 pt-5 border-t border-(--zn-border) flex items-baseline justify-between gap-3">
         <div>
-          <p className="font-medium text-base text-[var(--zn-foreground)]">Total</p>
+          <p className="font-medium text-base text-(--zn-foreground)">Total</p>
           {peopleWithServices.length > 1 && (
-            <p className="text-xs text-[var(--zn-muted-foreground)] mt-0.5">
+            <p className="text-xs text-(--zn-muted-foreground) mt-0.5">
               {peopleWithServices.length} people
             </p>
           )}
         </div>
-        <p className="font-['Space_Mono'] tabular-nums text-lg font-semibold text-[var(--zn-foreground)]">
+        <p className="font-['Space_Mono'] tabular-nums text-lg font-semibold text-(--zn-foreground)">
           {totalLabel}
         </p>
       </div>
@@ -93,10 +93,10 @@ const GroupSummaryCard = ({
         variant="primary"
         onClick={onContinue}
         disabled={disabled}
-        className={`hidden lg:flex w-full justify-center mt-6 rounded-[var(--zn-radius-md)] border-0 ${
+        className={`hidden lg:flex w-full justify-center mt-6 rounded-(--zn-radius-md) border-0 ${
           disabled
-            ? 'bg-[var(--zn-muted)] text-[var(--zn-muted-foreground)]'
-            : 'bg-[var(--zn-primary)] hover:bg-[var(--zn-primary-hover)] text-[var(--zn-primary-foreground)]'
+            ? 'bg-(--zn-muted) text-(--zn-muted-foreground)'
+            : 'bg-(--zn-primary) hover:bg-(--zn-primary-hover) text-(--zn-primary-foreground)'
         }`}
       >
         {continueLabel}

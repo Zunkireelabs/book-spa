@@ -95,10 +95,10 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
                 rel="noreferrer"
                 className="flex items-center gap-2 min-w-0 hover:underline"
               >
-                <Icon name="FileText" size={16} className="text-text-tertiary flex-shrink-0" />
+                <Icon name="FileText" size={16} className="text-text-tertiary shrink-0" />
                 <span className="font-body text-sm text-text-primary truncate">{d.file_name}</span>
               </a>
-              <div className="flex items-center gap-3 flex-shrink-0">
+              <div className="flex items-center gap-3 shrink-0">
                 <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
                 <Tooltip label="Remove document" className="contents"><button aria-label="Remove document"
                   type="button"

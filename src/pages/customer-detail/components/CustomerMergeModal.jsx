@@ -66,7 +66,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
                   <p className="font-body font-body-medium text-sm text-text-primary truncate">{duplicate.full_name}</p>
                   <p className="font-caption text-xs text-text-secondary mt-0.5">{duplicate.phone || '—'}</p>
                 </div>
-                <button type="button" onClick={() => setDuplicate(null)} className="flex-shrink-0 text-text-tertiary hover:text-error spa-transition-fast">
+                <button type="button" onClick={() => setDuplicate(null)} className="shrink-0 text-text-tertiary hover:text-error spa-transition-fast">
                   <Icon name="X" size={16} />
                 </button>
               </div>

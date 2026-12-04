@@ -70,7 +70,7 @@ const MethodCard = ({ by, refunds }) => {
             {slices.map((s) => <i key={s.key} style={{ width: `${s.share * 100}%`, background: s.color }} />)}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-3 text-[11.5px] text-text-secondary">
-            {slices.map((s) => <span key={s.key} className="inline-flex items-center gap-1.5"><i className="w-2 h-2 rounded-sm inline-block" style={{ background: s.color }} />{s.label} {num(s.amount)}</span>)}
+            {slices.map((s) => <span key={s.key} className="inline-flex items-center gap-1.5"><i className="w-2 h-2 rounded-xs inline-block" style={{ background: s.color }} />{s.label} {num(s.amount)}</span>)}
           </div>
           {Number(refunds) > 0 && <p className="px-4 pb-3 text-[11.5px] text-text-tertiary">Refunds of {num(refunds)} come off these.</p>}
         </>
@@ -87,7 +87,7 @@ const FunnelCard = ({ c }) => {
         {f.rows.map((r) => (
           <div key={r.label} className="grid grid-cols-[90px_1fr_50px] gap-2.5 items-center text-[12.5px]">
             <span>{r.label}</span>
-            <div className="h-2 rounded-full bg-black/[0.05] overflow-hidden"><i className="block h-full" style={{ width: `${r.share * 100}%`, background: r.color }} /></div>
+            <div className="h-2 rounded-full bg-black/5 overflow-hidden"><i className="block h-full" style={{ width: `${r.share * 100}%`, background: r.color }} /></div>
             <b className={`font-data tabular-nums font-medium text-right`}>{num(r.n)}</b>
           </div>
         ))}
@@ -105,14 +105,14 @@ const BranchesTable = ({ data, onPickBranch }) => {
     const d = hasPrev ? computeDelta(cur.sales, prev.sales) : null;
     const share = cur.busy?.share;
     return (
-      <tr key={key} onClick={onClick} className={onClick ? 'cursor-pointer hover:bg-black/[0.02]' : ''}>
-        <td className={`${cell} !text-left !font-body ${bold ? 'font-semibold' : ''}`}>{name}</td>
+      <tr key={key} onClick={onClick} className={onClick ? 'cursor-pointer hover:bg-black/2' : ''}>
+        <td className={`${cell} text-left! font-body! ${bold ? 'font-semibold' : ''}`}>{name}</td>
         <td className={`${cell} ${bold ? 'font-semibold' : ''}`}>{num(cur.sales)}</td>
         <td className={cell}>{d ? <DeltaChip delta={d} /> : ''}</td>
         <td className={cell}>{num(cur.bookings)}</td>
         <td className={cell}>{num(cur.avg_ticket)}</td>
         <td className={cell}>{share == null ? 'No hours set' : (
-          <><span className="inline-block w-14 h-[5px] rounded-full bg-black/[0.06] overflow-hidden align-middle mr-1.5"><i className="block h-full bg-primary" style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{pctText(share)}</>
+          <><span className="inline-block w-14 h-[5px] rounded-full bg-black/6 overflow-hidden align-middle mr-1.5"><i className="block h-full bg-primary" style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{pctText(share)}</>
         )}</td>
         <td className={cell}>{pctText(cur.return_rate?.rate) ?? '—'}</td>
         <td className={cell}>{num(cur.owed?.amount ?? 0)}</td>

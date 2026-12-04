@@ -40,7 +40,7 @@ const CustomerOrgFinder = () => {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <header className="flex-shrink-0 px-6 md:px-8 py-5 flex items-center">
+      <header className="shrink-0 px-6 md:px-8 py-5 flex items-center">
         <div className="flex items-center gap-2.5">
           <BrandMark className="h-7 w-auto" />
           <span className="text-lg font-semibold text-text-primary tracking-tight">Zennly</span>
@@ -76,7 +76,7 @@ const CustomerOrgFinder = () => {
                   }}
                   placeholder="e.g., your-business"
                   disabled={isLoading}
-                  className="w-full px-3.5 py-3 text-sm bg-surface border border-border rounded-[10px] text-text-primary placeholder:text-text-secondary outline-none transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed"
+                  className="w-full px-3.5 py-3 text-sm bg-surface border border-border rounded-[10px] text-text-primary placeholder:text-text-secondary outline-hidden transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed"
                 />
               </div>
 
@@ -92,7 +92,7 @@ const CustomerOrgFinder = () => {
         </div>
       </main>
 
-      <footer className="flex-shrink-0 py-5 flex flex-col items-center gap-3">
+      <footer className="shrink-0 py-5 flex flex-col items-center gap-3">
         <div className="flex items-center gap-1.5 text-[13px]">
           <span className="text-text-secondary">from</span>
           <img src="/zunkireelabs-icon.png" alt="Zunkireelabs" className="w-[18px] h-[18px]" />

@@ -107,7 +107,7 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
               {clash.customers.map((c) => (
                 <button key={c.id} type="button" onClick={() => pickCustomer(c)}
                   className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[54px] border-t border-[#EEF0F1] text-left hover:bg-background">
-                  <span aria-hidden="true" className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm font-semibold bg-primary/10 text-primary">{(String(c.full_name || '?').trim()[0] || '?').toUpperCase()}</span>
+                  <span aria-hidden="true" className="w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-sm font-semibold bg-primary/10 text-primary">{(String(c.full_name || '?').trim()[0] || '?').toUpperCase()}</span>
                   <span className="flex-1 min-w-0 truncate text-sm text-text-primary">{c.full_name}{c.phone ? ` · ${formatPhoneGrouped(c.phone)}` : ''}</span>
                 </button>
               ))}

@@ -112,7 +112,7 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
     <Menu title="Month" trigger={(open, toggle) => (
       <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-month
         className="h-[34px] px-3 rounded-[7px] border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] whitespace-nowrap">
-        <Icon name="Calendar" size={14} className="text-[#8A8A90]" />{monthLabel(month)}<Icon name="ChevronDown" size={13} className="text-[#8A8A90]" />
+        <Icon name="Calendar" size={14} className="text-text-tertiary" />{monthLabel(month)}<Icon name="ChevronDown" size={13} className="text-text-tertiary" />
       </button>)}>
       {(close) => (
         <div className="min-w-[190px] max-h-72 overflow-y-auto">
@@ -162,16 +162,16 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
             </tr>
           </thead>
           <tbody>
-            {loading ? Array.from({ length: 6 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>)
+            {loading ? Array.from({ length: 6 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>)
               : filtered.map((m) => (
                 <tr key={m.id} data-movement={m.reason}>
                   <td className="h-[58px] border-b border-[#F1F1EF] pl-2 align-middle">
                     <div className="text-[13px] font-medium text-text-primary tabular-nums">{whenLabel(m.createdAt, today)}</div>
-                    <div className="text-[12.5px] text-[#8A8A90] tabular-nums">{nepalTime(m.createdAt)}</div>
+                    <div className="text-[12.5px] text-text-tertiary tabular-nums">{nepalTime(m.createdAt)}</div>
                   </td>
                   <td className="h-[58px] border-b border-[#F1F1EF] pr-3 align-middle min-w-0">
                     <div className="text-[13.5px] font-medium text-text-primary truncate">{m.productName}</div>
-                    <div className="text-[12.5px] text-[#8A8A90] truncate">{[m.variantName, isOverall ? m.branchName : ''].filter(Boolean).join(' · ') || '—'}{!isSm ? ` · ${reasonText(m)}` : ''}</div>
+                    <div className="text-[12.5px] text-text-tertiary truncate">{[m.variantName, isOverall ? m.branchName : ''].filter(Boolean).join(' · ') || '—'}{!isSm ? ` · ${reasonText(m)}` : ''}</div>
                   </td>
                   <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[14px] font-semibold tabular-nums ${m.delta > 0 ? 'text-[#15803D]' : 'text-text-primary'}`}>{m.delta > 0 ? '+' : '−'}{Math.abs(m.delta)}</td>
                   {isSm && (
@@ -193,7 +193,7 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
           action={anyFilter ? { label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', reason: '', product: '', who: '' }, { push: true }); } } : null} />
       )}
       {!loading && !error && filtered.length > 0 && (
-        <p className="text-[12.5px] text-[#8A8A90] py-4">Every change to stock is listed here, with who made it and why. Nothing can be edited or deleted; a mistake is fixed with a new “Count corrected” line.</p>
+        <p className="text-[12.5px] text-text-tertiary py-4">Every change to stock is listed here, with who made it and why. Nothing can be edited or deleted; a mistake is fixed with a new “Count corrected” line.</p>
       )}
     </div>
   );

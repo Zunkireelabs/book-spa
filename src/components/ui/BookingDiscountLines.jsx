@@ -35,7 +35,7 @@ const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, value
                   <p className="text-[13px] font-medium text-text-primary">{r.name}</p>
                   <p className="text-[12px] text-text-secondary">{[r.start ? formatClockTime(r.start, use24h) : '', r.minutes ? `${r.minutes} min` : ''].filter(Boolean).join(' · ')}</p>
                 </div>
-                <span className="text-[13px] tabular-nums text-text-primary flex-shrink-0">{npr(r.base)}</span>
+                <span className="text-[13px] tabular-nums text-text-primary shrink-0">{npr(r.base)}</span>
               </div>
               {perService && editable && (
                 <div className="mt-2 flex items-center gap-2">

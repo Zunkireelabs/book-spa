@@ -288,7 +288,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
       <PanelShell variant="panel" title={title} onClose={() => onIssued(issued)}
         footerOverride={(
           <div className="flex items-center justify-end gap-3">
-            <button type="button" onClick={issueAnother} className="h-9 max-md:h-11 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/[0.04] rounded-spa spa-transition-fast whitespace-nowrap">{wasFree ? 'Give another' : 'Sell another'}</button>
+            <button type="button" onClick={issueAnother} className="h-9 max-md:h-11 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">{wasFree ? 'Give another' : 'Sell another'}</button>
             <button type="button" onClick={() => onIssued(issued)} className="h-9 max-md:h-11 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast whitespace-nowrap">Done</button>
           </div>
         )}>
@@ -367,8 +367,8 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
           {!free && (
             <div className="space-y-3">
               <button type="button" role="switch" aria-checked={gift} onClick={() => { setGift((g) => !g); setDiscountTouched(false); }} className="flex items-start gap-3 text-left w-full" data-gift-toggle>
-                <span className={`relative inline-flex w-[34px] h-5 rounded-full transition-colors flex-shrink-0 mt-0.5 ${gift ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
-                  <span className={`absolute top-[2px] w-4 h-4 rounded-full bg-white shadow-sm transition-all ${gift ? 'left-4' : 'left-[2px]'}`} />
+                <span className={`relative inline-flex w-[34px] h-5 rounded-full transition-colors shrink-0 mt-0.5 ${gift ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
+                  <span className={`absolute top-[2px] w-4 h-4 rounded-full bg-white shadow-xs transition-all ${gift ? 'left-4' : 'left-[2px]'}`} />
                 </span>
                 <span>
                   <span className="block text-[13px] font-medium text-text-primary">It&apos;s a gift</span>
@@ -381,7 +381,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
               )}
               {memberLine && (
                 <p className="flex items-start gap-2 text-[12.5px] text-[#515152]" data-member-line>
-                  <Icon name="CreditCard" size={14} className="text-[#9A6B0B] mt-0.5 flex-shrink-0" /><span>{memberLine}</span>
+                  <Icon name="CreditCard" size={14} className="text-[#9A6B0B] mt-0.5 shrink-0" /><span>{memberLine}</span>
                 </p>
               )}
             </div>

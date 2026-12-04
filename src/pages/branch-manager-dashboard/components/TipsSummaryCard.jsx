@@ -52,8 +52,8 @@ const TipsSummaryCard = ({ branchId, userRole = 'staff' }) => {
   if (loading) {
     return (
       <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4 lg:p-5 animate-pulse">
-        <div className="h-4 bg-gray-100 rounded w-24 mb-3" />
-        <div className="h-6 bg-gray-100 rounded w-32" />
+        <div className="h-4 bg-gray-100 rounded-sm w-24 mb-3" />
+        <div className="h-6 bg-gray-100 rounded-sm w-32" />
       </div>
     );
   }
@@ -66,7 +66,7 @@ const TipsSummaryCard = ({ branchId, userRole = 'staff' }) => {
     <div className="bg-white rounded-lg border border-gray-200 border-dashed p-3 sm:p-4 lg:p-5">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center flex-shrink-0">
+          <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center shrink-0">
             <Icon name="Banknote" size={16} className="text-gray-500" />
           </div>
           <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">
@@ -77,7 +77,7 @@ const TipsSummaryCard = ({ branchId, userRole = 'staff' }) => {
           <button
             onClick={handleDistribute}
             disabled={distributing}
-            className="text-xs font-medium text-primary hover:underline disabled:opacity-50 flex-shrink-0"
+            className="text-xs font-medium text-primary hover:underline disabled:opacity-50 shrink-0"
           >
             {distributing ? 'Marking...' : `Mark ${formatNPR(allTimePending)} distributed`}
           </button>

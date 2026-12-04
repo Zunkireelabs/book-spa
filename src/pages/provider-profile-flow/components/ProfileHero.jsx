@@ -15,7 +15,7 @@ const ProfileHero = ({ orgName, heroImageUrl, logoUrl }) => {
   const heroSrc = (heroImageUrl && !heroFailed) ? heroImageUrl : (isSpa ? DEFAULT_HERO : null);
 
   return (
-  <div className="relative h-56 sm:h-80 w-full overflow-hidden bg-[var(--zn-muted)]">
+  <div className="relative h-56 sm:h-80 w-full overflow-hidden bg-(--zn-muted)">
     {heroSrc ? (
       <img
         src={heroSrc}
@@ -24,15 +24,15 @@ const ProfileHero = ({ orgName, heroImageUrl, logoUrl }) => {
         className="w-full h-full object-cover"
       />
     ) : (
-      <div className="w-full h-full bg-gradient-to-br from-[var(--zn-primary)] via-[var(--zn-primary)]/70 to-[var(--zn-muted)]" data-testid="hero-gradient" />
+      <div className="w-full h-full bg-linear-to-br from-(--zn-primary) via-(--zn-primary)/70 to-(--zn-muted)" data-testid="hero-gradient" />
     )}
-    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+    <div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/15 to-transparent" />
     <div className="absolute bottom-0 left-0 px-4 sm:px-6 pb-5 sm:pb-6 flex items-center gap-4 max-w-7xl mx-auto right-0">
-      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-white bg-[var(--zn-card)] overflow-hidden flex items-center justify-center shrink-0 shadow-[0_1px_3px_rgba(35,33,29,0.15)]">
+      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-white bg-(--zn-card) overflow-hidden flex items-center justify-center shrink-0 shadow-[0_1px_3px_rgba(35,33,29,0.15)]">
         {logoUrl && !logoFailed ? (
           <img src={logoUrl} alt={orgName} onError={() => setLogoFailed(true)} className="w-full h-full object-contain p-1.5" />
         ) : (
-          <Icon name="Sparkles" size={28} className="text-[var(--zn-primary)]" />
+          <Icon name="Sparkles" size={28} className="text-(--zn-primary)" />
         )}
       </div>
       {(!logoUrl || logoFailed) && (

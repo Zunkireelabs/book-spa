@@ -14,7 +14,7 @@ const SettingsHome = ({ cats, branchName, wasView, onOpen }) => (
       {cats.map((c) => (
         <section key={c.id} className="mt-3.5" aria-label={c.label}>
           <p className="mx-1 mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-tertiary">{c.label}</p>
-          <div className="bg-surface border border-border rounded-[12px] overflow-hidden">
+          <div className="bg-surface border border-border spa-border-radius-lg overflow-hidden">
             {c.items.map((r) => {
               const was = wasView === r.view;
               return (
@@ -26,12 +26,12 @@ const SettingsHome = ({ cats, branchName, wasView, onOpen }) => (
                   onClick={() => onOpen(r.view)}
                   className={`w-full min-h-[56px] flex items-center gap-3 px-3.5 text-left border-b border-[#EEF0F1] last:border-b-0 ${was ? 'bg-[#F3F7F2] shadow-[inset_3px_0_0_0_#2D5A27]' : 'hover:bg-background'}`}
                 >
-                  <span className="w-[30px] h-[30px] rounded-lg bg-[#EEF3ED] text-primary grid place-items-center flex-shrink-0"><Icon name={r.icon} size={15} /></span>
+                  <span className="w-[30px] h-[30px] rounded-lg bg-[#EEF3ED] text-primary grid place-items-center shrink-0"><Icon name={r.icon} size={15} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-text-primary">{r.title}</span>
                     <span className="block text-xs text-text-secondary truncate">{r.description}</span>
                   </span>
-                  <Icon name="ChevronRight" size={16} className="text-text-tertiary flex-shrink-0" />
+                  <Icon name="ChevronRight" size={16} className="text-text-tertiary shrink-0" />
                 </button>
               );
             })}

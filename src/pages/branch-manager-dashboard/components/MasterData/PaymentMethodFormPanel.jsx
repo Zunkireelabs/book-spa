@@ -132,7 +132,7 @@ const PaymentMethodFormPanel = ({ methods, index, onClose, onSaved }) => {
                       onChange={(e) => { const v = e.target.value; setSubs((p) => p.map((x, j) => (j === i ? v : x))); clearSub(i); }}
                       className={`${CONTROL} h-9 ${subErrors[i] ? CONTROL_ERROR : ''}`}
                     />
-                    <button type="button" aria-label={`Remove ${s || 'sub-option'}`} onClick={() => { setSubs((p) => p.filter((_, j) => j !== i)); setSubOrigins((p) => p.filter((_, j) => j !== i)); setSubErrors({}); }} className="w-8 h-8 flex items-center justify-center rounded-spa text-text-secondary hover:bg-error/10 hover:text-error flex-shrink-0">
+                    <button type="button" aria-label={`Remove ${s || 'sub-option'}`} onClick={() => { setSubs((p) => p.filter((_, j) => j !== i)); setSubOrigins((p) => p.filter((_, j) => j !== i)); setSubErrors({}); }} className="w-8 h-8 flex items-center justify-center rounded-spa text-text-secondary hover:bg-error/10 hover:text-error shrink-0">
                       <Icon name="X" size={14} />
                     </button>
                   </div>

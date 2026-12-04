@@ -52,7 +52,7 @@ const GapBlock = ({ g, onClick, style }) => {
   const dur = fmtDuration(g.to_min - g.from_min);
   return (
     <Tooltip label={`Free ${dur}, ${fmtClock(g.from_min)}–${fmtClock(g.to_min)}: book it`} className="contents"><button ref={box} type="button" onClick={onClick}
-      className="absolute top-0 bottom-0 rounded px-1 text-[11px] flex items-center gap-0.5 whitespace-nowrap overflow-hidden bg-accent/20 text-secondary border border-accent/60 hover:bg-accent/30" style={style}>
+      className="absolute top-0 bottom-0 rounded-sm px-1 text-[11px] flex items-center gap-0.5 whitespace-nowrap overflow-hidden bg-accent/20 text-secondary border border-accent/60 hover:bg-accent/30" style={style}>
       <span ref={full} aria-hidden="true" className="absolute invisible whitespace-nowrap pointer-events-none flex items-center gap-0.5"><Icon name="Plus" size={11} /> Free {dur}</span>
       {short ? 'Free' : <><Icon name="Plus" size={11} /> Free {dur}</>}
     </button></Tooltip>
@@ -98,16 +98,16 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
           </div>
           <div className="relative">
             {nowMin != null && nowMin >= start && nowMin <= end && (
-              <div className="absolute top-0 bottom-0 pointer-events-none md:right-0 max-md:w-[var(--tl)]" style={{ left: 'var(--nc)' }}>
+              <div className="absolute top-0 bottom-0 pointer-events-none md:right-0 max-md:w-(--tl)" style={{ left: 'var(--nc)' }}>
                 <div className="absolute top-0 bottom-0 w-px bg-error z-sticky-filter" style={{ left: pos(nowMin) }} />
               </div>
             )}
             {shown.map((t) => (
               <div key={t.therapist_id} className="grid grid-cols-[var(--nc)_minmax(0,1fr)] max-md:grid-cols-[var(--nc)_var(--tl)] items-stretch border-t border-gray-100 max-md:min-h-11">
                 <div className="flex items-center gap-2 pr-2 py-1.5 min-w-0 max-md:sticky max-md:left-0 max-md:z-header max-md:bg-surface max-md:pl-4 max-md:border-r max-md:border-gray-100">
-                  <span className="w-7 h-7 rounded-full bg-primary/10 text-primary text-[11px] font-medium flex items-center justify-center flex-shrink-0">{initials(t.name)}</span>
+                  <span className="w-7 h-7 rounded-full bg-primary/10 text-primary text-[11px] font-medium flex items-center justify-center shrink-0">{initials(t.name)}</span>
                   <div className="min-w-0">
-                    <Tooltip label={t.name} className="contents"><div className="text-sm text-gray-900 leading-tight line-clamp-2 break-words">{t.name}</div></Tooltip>
+                    <Tooltip label={t.name} className="contents"><div className="text-sm text-gray-900 leading-tight line-clamp-2 wrap-break-word">{t.name}</div></Tooltip>
                     <Tooltip label={subline(t, nowMin)} className="contents"><div className="text-[11px] text-gray-500 leading-tight truncate">{subline(t, nowMin)}</div></Tooltip>
                   </div>
                 </div>
@@ -118,7 +118,7 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
                     return (
                       <Tooltip key={`${b.from}-${i}`} label={`${b.label || b.kind} · ${b.from}–${b.to}`} className="contents"><Tag
                         {...(clickable ? { type: 'button', onClick: () => onOpenBooking?.(b.booking_id) } : {})}
-                        className={`absolute top-0 bottom-0 rounded px-1.5 text-[11px] leading-tight flex items-center overflow-hidden whitespace-nowrap ${KIND_STYLE[b.kind] || KIND_STYLE.booked} ${clickable ? 'hover:brightness-95' : ''}`}
+                        className={`absolute top-0 bottom-0 rounded-sm px-1.5 text-[11px] leading-tight flex items-center overflow-hidden whitespace-nowrap ${KIND_STYLE[b.kind] || KIND_STYLE.booked} ${clickable ? 'hover:brightness-95' : ''}`}
                         style={{ left: pos(b.from_min), width: `calc(${(((b.to_min - b.from_min) / span) * 100).toFixed(2)}% - 3px)` }}
                       >
                         <span className="truncate">{b.label || (b.kind === 'break' ? 'Break' : 'Off')}</span>
@@ -145,7 +145,7 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-[11px] text-gray-500">
         {LEGEND.map(([label, cls]) => (
-          <span key={label} className="inline-flex items-center gap-1.5"><i className={`inline-block w-3 h-3 rounded-sm ${cls}`} />{label}</span>
+          <span key={label} className="inline-flex items-center gap-1.5"><i className={`inline-block w-3 h-3 rounded-xs ${cls}`} />{label}</span>
         ))}
       </div>
     </div>

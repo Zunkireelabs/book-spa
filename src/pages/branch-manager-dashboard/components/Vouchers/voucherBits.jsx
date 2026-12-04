@@ -10,7 +10,7 @@ export const KindTag = ({ kind, className = '' }) => {
   const label = { free: 'FREE', coupon: '% OFF', usuallyFree: 'USUALLY FREE', givenFree: 'GIVEN FREE' }[kind];
   if (!label) return null;
   const tone = kind === 'coupon' ? 'bg-[#EEF2FF] text-[#4338CA]' : 'bg-[#FDF2F8] text-[#BE185D]';
-  return <span className={`h-[18px] rounded-[5px] px-1.5 text-[10.5px] font-semibold tracking-[.02em] inline-flex items-center whitespace-nowrap flex-shrink-0 ${tone} ${className}`} data-kind-tag={kind}>{label}</span>;
+  return <span className={`h-[18px] rounded-[5px] px-1.5 text-[10.5px] font-semibold tracking-[.02em] inline-flex items-center whitespace-nowrap shrink-0 ${tone} ${className}`} data-kind-tag={kind}>{label}</span>;
 };
 export const voucherTag = (v) => (isCoupon(v) ? 'coupon' : v.issueKind === 'free' ? 'free' : null);
 
@@ -52,11 +52,11 @@ export const TicketCard = ({ v, sub, left, right, rightTone = '' }) => {
   return (
     <div className="relative rounded-[14px] pt-[18px] pb-4 px-5 border border-[#EBDDB6] overflow-hidden tabular-nums" style={{ background: 'linear-gradient(135deg,#FFFDF7 0%,#FBF3DF 100%)' }} data-ticket>
       {v.issueKind === 'free' && (
-        <span className="absolute top-[14px] -right-[34px] rotate-45 bg-[#BE185D] text-white text-[10px] font-semibold tracking-[.12em] w-[120px] text-center py-[3px] shadow-sm" data-free-ribbon>FREE</span>
+        <span className="absolute top-[14px] right-[-34px] rotate-45 bg-[#BE185D] text-white text-[10px] font-semibold tracking-[.12em] w-[120px] text-center py-[3px] shadow-xs" data-free-ribbon>FREE</span>
       )}
       <div className={`flex justify-between items-center gap-3 text-[11px] tracking-[.08em] uppercase text-[#9A6B0B] font-semibold ${v.issueKind === 'free' ? 'pr-10' : ''}`}>
         <span className="truncate">{v.voucherTypeName}</span>
-        <Tooltip label={copied ? 'Copied' : 'Copy code'} className="contents"><button type="button" onClick={() => copy(v.voucherCode)} className="inline-flex items-center gap-1.5 font-data tracking-[.06em] normal-case text-[#6B5413] hover:text-text-primary flex-shrink-0" aria-label="Copy voucher code">
+        <Tooltip label={copied ? 'Copied' : 'Copy code'} className="contents"><button type="button" onClick={() => copy(v.voucherCode)} className="inline-flex items-center gap-1.5 font-data tracking-[.06em] normal-case text-[#6B5413] hover:text-text-primary shrink-0" aria-label="Copy voucher code">
           {v.voucherCode}<Icon name={copied ? 'Check' : 'Copy'} size={12} />
         </button></Tooltip>
       </div>
@@ -66,8 +66,8 @@ export const TicketCard = ({ v, sub, left, right, rightTone = '' }) => {
         <div className="h-[5px] rounded-full bg-[#EFE3C2] mt-3 overflow-hidden"><div className="h-full rounded-full bg-[#C9971C]" style={{ width: `${share * 100}%` }} /></div>
       )}
       <div className="relative border-t border-dashed border-[#E2CF9C] mt-3.5 -mx-5">
-        <span className="absolute -left-[9px] -top-[9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
-        <span className="absolute -right-[9px] -top-[9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
+        <span className="absolute left-[-9px] top-[-9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
+        <span className="absolute right-[-9px] top-[-9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
       </div>
       <div className="flex justify-between gap-3 mt-3 text-[12px] text-[#7A6A45]">
         <span className="truncate">{left}</span>

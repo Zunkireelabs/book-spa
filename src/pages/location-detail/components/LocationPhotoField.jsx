@@ -26,7 +26,7 @@ const LocationPhotoField = ({ preview, onFileSelected, onRemove, uploading }) =>
     <div>
       {preview ? (
         <div className="flex items-start gap-3">
-          <div className="relative w-32 h-20 rounded-spa overflow-hidden border border-border flex-shrink-0 bg-background">
+          <div className="relative w-32 h-20 rounded-spa overflow-hidden border border-border shrink-0 bg-background">
             <img src={preview} alt={`${wordBranchCap()} photo preview`} className="w-full h-full object-cover" />
           </div>
           <div className="flex flex-col gap-2">

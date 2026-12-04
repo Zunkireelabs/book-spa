@@ -159,7 +159,7 @@ const LoginForm = () => {
   };
 
   const isDisabled = isLoading;
-  const inputBase = 'block h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-[#111] outline-none placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]';
+  const inputBase = 'block h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-[#111] outline-hidden placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]';
   const isPinMode = mode === 'pin';
 
   return (
@@ -291,7 +291,7 @@ const LoginForm = () => {
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="h-4 w-4 rounded border-[#dcdcdc] text-[#111] focus:ring-[#111]/20"
+              className="h-4 w-4 rounded-sm border-[#dcdcdc] text-[#111] focus:ring-[#111]/20"
             />
             Remember me
           </label>
@@ -327,7 +327,7 @@ const LoginForm = () => {
             role="button"
             aria-disabled="true"
             aria-label={`${name} sign-in — coming soon`}
-            className="group relative flex h-12 cursor-not-allowed select-none items-center justify-center gap-2 rounded-[10px] bg-[#F1F1F1] text-sm font-medium opacity-55 outline-none"
+            className="group relative flex h-12 cursor-not-allowed select-none items-center justify-center gap-2 rounded-[10px] bg-[#F1F1F1] text-sm font-medium opacity-55 outline-hidden"
           >
             {icon} {name}
             <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-dropdown hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-[#111] px-2 py-1 text-xs text-white group-hover:block group-focus:block">

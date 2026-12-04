@@ -20,8 +20,8 @@ const DayMoneyRows = ({ data, fmt, lab, val }) => {
   // One row rhythm for every money line. Totals differ by weight (strong), the cash total by the green band (band), never by height.
   const row = (k, label, amount, { strong = false, band = false, tone = '', attrs = {} } = {}) => (
     <div key={k} className={`flex items-center justify-between gap-3 py-2.5 max-md:min-h-11 ${band ? 'rounded-spa bg-primary/5 px-3 max-[380px]:px-2.5 mt-1' : ''}`} data-method-row={k} {...attrs}>
-      <span className={`${lab} ${strong || band ? '!font-semibold !text-text-primary' : ''} ${band ? 'whitespace-nowrap max-[380px]:!text-[13px]' : ''}`}>{label}</span>
-      <span className={`${val} ${strong || band ? '!font-semibold' : ''} ${band ? '!text-primary whitespace-nowrap tabular-nums' : ''} ${tone}`}>{amount}</span>
+      <span className={`${lab} ${strong || band ? 'font-semibold! text-text-primary!' : ''} ${band ? 'whitespace-nowrap max-[380px]:text-[13px]!' : ''}`}>{label}</span>
+      <span className={`${val} ${strong || band ? 'font-semibold!' : ''} ${band ? 'text-primary! whitespace-nowrap tabular-nums' : ''} ${tone}`}>{amount}</span>
     </div>
   );
   const section = (key, children) => (

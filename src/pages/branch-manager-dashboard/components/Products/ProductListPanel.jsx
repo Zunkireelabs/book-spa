@@ -165,7 +165,7 @@ const ProductListPanel = ({
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = filtered.map((p) => {
@@ -185,7 +185,7 @@ const ProductListPanel = ({
         <tr key={p.id} data-product-id={p.id} data-status={p.status} tabIndex={0} aria-selected={selected || undefined}
           onClick={() => onOpen(p.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(p.id); }}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-none ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
+          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
           <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
             <div className={`pl-2 flex items-center gap-3 min-w-0 ${!p.isActive ? 'opacity-[.55]' : ''}`}>
               <ProductThumb product={p} size={36} />
@@ -196,29 +196,29 @@ const ProductListPanel = ({
                   {n > 0 && <Tag>{n} SIZES</Tag>}
                   {!p.isActive && <Tag>OFF</Tag>}
                 </div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{sub || '—'}{!showCategory && p.category ? ` · ${p.category}` : ''}</div>
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{sub || '—'}{!showCategory && p.category ? ` · ${p.category}` : ''}</div>
               </div>
             </div>
           </td>
           {showCategory && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{p.category || '—'}</td>}
           {showSupplier && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{p.supplierName || '—'}</td>}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
-            {!p.trackStock ? <span className="text-[13px] text-[#8A8A90]">Not counted</span> : (
+            {!p.trackStock ? <span className="text-[13px] text-text-tertiary">Not counted</span> : (
               <div className="flex flex-col gap-1">
                 <div className="text-[13px] text-text-primary tabular-nums whitespace-nowrap truncate" data-stock>
                   <b className={`font-semibold ${p.status === 'out' ? 'text-[#991B1B]' : p.status === 'low' ? 'text-[#B45309]' : ''}`}>{p.stockHere}</b>{' '}
-                  <span className="text-[#8A8A90]">
+                  <span className="text-text-tertiary">
                     {single ? `left${meterLow != null ? ` · low at ${meterLow}` : ''}${isOverall ? ' in total' : ''}` : `left in ${p.variants.filter((v) => v.active).length} sizes`}
                   </span>
                 </div>
                 <StockMeter qty={meterQty} low={meterLow} status={p.status} width={isSm ? 150 : 100} />
-                <div className="text-[12px] text-[#8A8A90] tabular-nums truncate">{stockSub}</div>
+                <div className="text-[12px] text-text-tertiary tabular-nums truncate">{stockSub}</div>
               </div>
             )}
           </td>
           {showPrice && (
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums whitespace-nowrap">
-              {!p.sellAtCheckout ? <span className="text-[#8A8A90]">Not sold</span> : <>{p.priceVaries && <span className="text-[#8A8A90]">from </span>}<span className="text-text-primary">{npr(p.priceFrom)}</span></>}
+              {!p.sellAtCheckout ? <span className="text-text-tertiary">Not sold</span> : <>{p.priceVaries && <span className="text-text-tertiary">from </span>}<span className="text-text-primary">{npr(p.priceFrom)}</span></>}
             </td>
           )}
           {showMargin && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums text-text-primary whitespace-nowrap">{margin}</td>}
@@ -235,7 +235,7 @@ const ProductListPanel = ({
               </div>
             </td>
           )}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-1 text-[#8A8A90]"><Icon name="ChevronRight" size={15} /></td>
+          <td className="h-[58px] border-b border-[#F1F1EF] pr-1 text-text-tertiary"><Icon name="ChevronRight" size={15} /></td>
         </tr>
       );
     });
@@ -287,7 +287,7 @@ const ProductListPanel = ({
         ? <EmptyBlock icon="Package" title="Nothing here yet" hint={canManage ? 'Add the first one with New product, or bring a list in with Import.' : 'Products appear here once a manager adds them.'} />
         : <EmptyBlock icon="Package" title="No products match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums">
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">
           {filtered.length} product{filtered.length === 1 ? '' : 's'}
           {canManage && !isOverall && <span className="ml-1">· Selling and refunds update stock by themselves; everything else is Receive, Remove, Move or Count.</span>}
         </div>

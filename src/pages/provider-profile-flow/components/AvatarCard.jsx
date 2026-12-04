@@ -28,7 +28,7 @@ export const RatedAvatar = ({ therapist, enableStaffRatings }) => (
   <span className="relative shrink-0">
     <Avatar therapist={therapist} />
     {enableStaffRatings && therapist.rating != null && (
-      <span className="absolute bottom-0 -left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white border border-[var(--zn-border)] text-[10px] font-medium text-[var(--zn-foreground)]">
+      <span className="absolute bottom-0 -left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white border border-(--zn-border) text-[10px] font-medium text-(--zn-foreground)">
         <Icon name="Star" size={9} className="text-amber-500 fill-amber-500" />
         {Number(therapist.rating).toFixed(1)}
       </span>

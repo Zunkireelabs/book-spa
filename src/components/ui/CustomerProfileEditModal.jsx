@@ -86,7 +86,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
                   type="text"
                   value={fullName}
                   onChange={(e) => { setFullName(e.target.value); setSaved(false); }}
-                  className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-background text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                  className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-background text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 />
               </div>
               <div>
@@ -99,13 +99,13 @@ const CustomerProfileEditModal = ({ onClose }) => {
 
               {saveError && (
                 <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-                  <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0 mt-0.5" />
+                  <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
                   <p className="font-body text-xs text-error">{saveError}</p>
                 </div>
               )}
               {saved && (
                 <div className="bg-success/5 border border-success/20 rounded-spa px-3 py-2 flex items-center space-x-2">
-                  <Icon name="CheckCircle2" size={14} className="text-success flex-shrink-0" />
+                  <Icon name="CheckCircle2" size={14} className="text-success shrink-0" />
                   <p className="font-body text-xs text-success">Saved.</p>
                 </div>
               )}
@@ -128,7 +128,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
                   <button
                     type="button"
                     onClick={() => { setEmailStep('enter-email'); setNewEmail(''); setEmailError(null); }}
-                    className="font-caption text-xs text-primary hover:underline flex-shrink-0"
+                    className="font-caption text-xs text-primary hover:underline shrink-0"
                   >
                     Change email
                   </button>
@@ -143,11 +143,11 @@ const CustomerProfileEditModal = ({ onClose }) => {
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder="new-email@example.com"
                     autoFocus
-                    className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-background text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-background text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
                   {emailError && (
                     <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-                      <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0 mt-0.5" />
+                      <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
                       <p className="font-body text-xs text-error">{emailError}</p>
                     </div>
                   )}

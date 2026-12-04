@@ -18,7 +18,7 @@ const InsightCard = ({ item, copy, onAct, onFeedback, busy = false, note = null,
   return (
     <div className="py-3 first:pt-0 last:pb-0 border-b border-gray-100 last:border-b-0">
       <div className="flex items-start gap-2.5">
-        <span className="text-accent text-[15px] leading-5 mt-px flex-shrink-0" aria-hidden="true">✦</span>
+        <span className="text-accent text-[15px] leading-5 mt-px shrink-0" aria-hidden="true">✦</span>
         <div className="min-w-0 flex-1">
           <p className="text-sm text-gray-700 leading-5">
             {copy.lead.map((seg, i) => (seg.b ? <b key={i} className="font-semibold text-gray-900">{seg.t}</b> : <span key={i}>{seg.t}</span>))}

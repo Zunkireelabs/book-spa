@@ -61,13 +61,13 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                 <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><button
                   type="button"
                   onClick={() => toggleWorking(row)}
-                  className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center spa-transition-fast ${
+                  className={`shrink-0 w-7 h-7 rounded-full flex items-center justify-center spa-transition-fast ${
                     working ? 'bg-primary' : 'bg-border'
                   }`}
                 >
                   {working && <Icon name="Check" size={14} className="text-white" />}
                 </button></Tooltip>
-                <span className="w-24 flex-shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
+                <span className="w-24 shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
 
                 {working ? (
                   <div key={`${row.dayOfWeek}-on`} className="space-y-2 animate-settle-in origin-left min-w-0">
@@ -98,7 +98,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                           placeholder="Break name"
                           value={brk.name}
                           onChange={(e) => updateBreak(row, index, { name: e.target.value })}
-                          className="w-32 px-2 py-1.5 rounded-spa border border-border bg-surface font-body text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          className="w-32 px-2 py-1.5 rounded-spa border border-border bg-surface font-body text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30"
                         />
                         <TimeBoxInput
                           value={brk.startTime}
@@ -112,7 +112,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                         <Tooltip label="Remove break" className="contents"><button aria-label="Remove break"
                           type="button"
                           onClick={() => removeBreak(row, index)}
-                          className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
+                          className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
                         >
                           <Icon name="Trash2" size={14} />
                         </button></Tooltip>
@@ -125,7 +125,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                   </span>
                 )}
                 {working && (
-                  <Tooltip label="Working time with breaks taken off" className="contents"><span className="ml-auto flex-shrink-0 text-right font-data text-xs text-text-secondary pt-2">
+                  <Tooltip label="Working time with breaks taken off" className="contents"><span className="ml-auto shrink-0 text-right font-data text-xs text-text-secondary pt-2">
                     {formatMinutes(dayWorkingMinutes(row))}
                     {breaks.length > 0 && <span className="block text-text-tertiary">{breaks.length} break{breaks.length === 1 ? '' : 's'}</span>}
                   </span></Tooltip>

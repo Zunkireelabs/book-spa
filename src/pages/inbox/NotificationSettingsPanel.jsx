@@ -26,9 +26,9 @@ const Switch = ({ on, onChange, label, disabled }) => (
     aria-label={label}
     disabled={disabled}
     onClick={() => onChange(!on)}
-    className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full transition-colors disabled:opacity-40 max-md:before:absolute max-md:before:-inset-3 max-md:before:content-[''] ${on ? 'bg-primary' : 'bg-gray-300'}`}
+    className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 max-md:before:absolute max-md:before:-inset-3 max-md:before:content-[''] ${on ? 'bg-primary' : 'bg-gray-300'}`}
   >
-    <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
+    <span className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? 'translate-x-4' : ''}`} />
   </button>
 );
 
@@ -38,15 +38,15 @@ const Switch = ({ on, onChange, label, disabled }) => (
 const Row = ({ icon, title, desc, toggle, children, last }) => (
   <div className={`py-3.5 md:flex md:items-start md:gap-3 ${last ? '' : 'border-b border-border'}`}>
     <div className="flex items-start gap-3 md:flex-1 min-w-0">
-      <Icon name={icon} size={16} className="text-text-secondary mt-0.5 flex-shrink-0" />
+      <Icon name={icon} size={16} className="text-text-secondary mt-0.5 shrink-0" />
       <div className="flex-1 min-w-0">
         <p className="text-[13px] font-medium text-text-primary">{title}</p>
         <div className="text-[12px] text-text-secondary mt-0.5">{desc}</div>
       </div>
-      {toggle && <span className="md:hidden flex-shrink-0 min-h-11 -my-3 flex items-center">{toggle}</span>}
+      {toggle && <span className="md:hidden shrink-0 min-h-11 -my-3 flex items-center">{toggle}</span>}
     </div>
     {(children || toggle) && (
-      <div className={`${children ? 'mt-2 pl-7' : 'hidden'} md:mt-0 md:pl-0 md:flex md:items-center md:gap-2 md:flex-shrink-0`}>
+      <div className={`${children ? 'mt-2 pl-7' : 'hidden'} md:mt-0 md:pl-0 md:flex md:items-center md:gap-2 md:shrink-0`}>
         {children}
         {toggle && <span className="hidden md:inline-flex">{toggle}</span>}
       </div>
@@ -77,7 +77,7 @@ const BranchMulti = ({ branches, selected, onToggle }) => {
           {branches.map((b) => (
             <button key={b.id} type="button" role="option" aria-selected={selected.has(b.id)} onClick={() => onToggle(b.id)}
               className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2">
-              <span className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${selected.has(b.id) ? 'bg-primary border-primary text-white' : 'border-border'}`}>
+              <span className={`w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${selected.has(b.id) ? 'bg-primary border-primary text-white' : 'border-border'}`}>
                 {selected.has(b.id) && <Icon name="Check" size={12} />}
               </span>
               <span className="truncate">{b.name}</span>
@@ -165,7 +165,7 @@ const NotificationSettingsContent = () => {
             </div>
             <Tooltip label="Preview sound" className="contents"><button type="button" aria-label="Preview sound"
               onClick={() => playSound(settings.sound_choice, 'bookings')}
-              className="h-11 w-11 md:h-9 md:w-9 flex-shrink-0 flex items-center justify-center border border-border rounded-spa-lg hover:bg-black/[0.03]">
+              className="h-11 w-11 md:h-9 md:w-9 shrink-0 flex items-center justify-center border border-border rounded-spa-lg hover:bg-black/3">
               <Icon name="Play" size={14} />
             </button></Tooltip>
           </div>
@@ -185,7 +185,7 @@ const NotificationSettingsContent = () => {
         >
           {desktopPerm === 'granted' && <span className="text-[12px] text-success font-medium">On</span>}
           {desktopPerm === 'default' && (
-            <button type="button" onClick={allowDesktop} className="h-11 md:h-8 px-3 text-[12.5px] border border-border rounded-spa-lg font-medium hover:bg-black/[0.03]">Allow</button>
+            <button type="button" onClick={allowDesktop} className="h-11 md:h-8 px-3 text-[12.5px] border border-border rounded-spa-lg font-medium hover:bg-black/3">Allow</button>
           )}
         </Row>
         {isAdmin && branches.length > 1 && (

@@ -3,7 +3,7 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { BILL_PLACEHOLDERS } from '../../../../utils/billMessage';
 import { fetchBillMessages, saveBillMessage } from '../../../../services/api';
 
-const FIELD = 'w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+const FIELD = 'w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary';
 
 // One channel's wording: a box plus chips that drop {placeholder} at the cursor. Saved on its own.
 function ChannelEditor({ channel, title, initial, note, onSaved }) {
@@ -81,7 +81,7 @@ const BillMessageCard = () => {
       <h4 className="font-body font-body-semibold text-sm text-text-primary">Bill</h4>
       <p className="font-caption text-xs text-text-tertiary mt-0.5 mb-3">The message that goes with a bill when staff press Send to.</p>
       {error && <p className="font-body text-xs text-error">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
-      {!data && !error && <div className="h-24 bg-background rounded animate-pulse" />}
+      {!data && !error && <div className="h-24 bg-background rounded-sm animate-pulse" />}
       {data && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3" key={version}>
           <ChannelEditor channel="email" title="Email" initial={data.email} onSaved={load}

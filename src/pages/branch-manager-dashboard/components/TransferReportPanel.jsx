@@ -180,7 +180,7 @@ const TransferReportPanel = () => {
         {filtered.length > 0 && (
           <button
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast flex-shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
           >
             <Icon name="Download" size={16} />
             <span>Export CSV</span>
@@ -292,13 +292,13 @@ const TransferReportPanel = () => {
                                 : 'on time';
                           return t.reverted ? (
                             <Tooltip label={`Scheduled ${formatDateTime(t.revertAt)} — Reverted ${formatDateTime(t.revertedAt)} (${earlyLabel})`} className="contents"><span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-success/10 text-success"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-caption font-caption-medium bg-success/10 text-success"
                             >
                               <Icon name="CheckCircle" size={12} />
                               {formatDateTime(t.revertedAt)}{earlyLabel ? ` · ${earlyLabel}` : ''}
                             </span></Tooltip>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-accent/10 text-accent">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-caption font-caption-medium bg-accent/10 text-accent">
                               <Icon name="Clock" size={12} />
                               Not yet
                             </span>
@@ -306,7 +306,7 @@ const TransferReportPanel = () => {
                         })()
                       ) : isReturnLeg(t) ? (
                         <Tooltip label={`Returned ${formatDateTime(t.transferredAt)}`} className="contents"><span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium bg-success/10 text-success"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-caption font-caption-medium bg-success/10 text-success"
                         >
                           <Icon name="CheckCircle" size={12} />
                           {formatDateTime(t.transferredAt)}

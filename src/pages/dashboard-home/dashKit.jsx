@@ -28,7 +28,7 @@ export const LoadError = ({ onRetry }) => (
 /** Grey placeholder bars shown instead of numbers while a card's data is still loading (never a zero or a green tick). */
 export const Skeleton = ({ rows = 2 }) => (
   <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading">
-    {Array.from({ length: rows }).map((_, i) => <div key={i} className={`h-4 rounded bg-gray-100 ${i % 2 ? 'w-2/3' : 'w-full'}`} />)}
+    {Array.from({ length: rows }).map((_, i) => <div key={i} className={`h-4 rounded-sm bg-gray-100 ${i % 2 ? 'w-2/3' : 'w-full'}`} />)}
   </div>
 );
 
@@ -49,12 +49,12 @@ const TILE = { 'text-error': 'bg-error/10', 'text-warning': 'bg-warning/10', 'te
 // A needs-action row (mockup `.na`): tinted icon tile, title (+ optional branch chip), one-line sub, buttons on the right.
 export const Row = ({ tone = 'text-gray-500', icon, title, sub, actions, chip }) => (
   <div className="flex items-center gap-3 py-2.5 border-b border-gray-100 last:border-0">
-    <span className={`w-[30px] h-[30px] rounded-lg flex items-center justify-center flex-shrink-0 ${TILE[tone] || 'bg-gray-100'} ${TILE[tone] ? tone : 'text-gray-600'}`}><Icon name={icon} size={16} /></span>
+    <span className={`w-[30px] h-[30px] rounded-lg flex items-center justify-center shrink-0 ${TILE[tone] || 'bg-gray-100'} ${TILE[tone] ? tone : 'text-gray-600'}`}><Icon name={icon} size={16} /></span>
     <div className="min-w-0 flex-1">
-      <div className="text-sm font-medium text-gray-900 truncate max-md:whitespace-normal max-md:line-clamp-2">{title}{chip && <span className="ml-1.5 align-middle text-[10.5px] font-semibold text-gray-600 bg-gray-100 rounded px-1.5 py-px">{chip}</span>}</div>
+      <div className="text-sm font-medium text-gray-900 truncate max-md:whitespace-normal max-md:line-clamp-2">{title}{chip && <span className="ml-1.5 align-middle text-[10.5px] font-semibold text-gray-600 bg-gray-100 rounded-sm px-1.5 py-px">{chip}</span>}</div>
       {sub && <div className="text-xs text-gray-500 truncate max-md:whitespace-normal max-md:line-clamp-2">{sub}</div>}
     </div>
-    {actions && <div className="flex gap-1.5 flex-shrink-0 max-md:[&>button]:min-h-11 max-md:[&>a]:min-h-11">{actions}</div>}
+    {actions && <div className="flex gap-1.5 shrink-0 max-md:[&>button]:min-h-11 max-md:[&>a]:min-h-11">{actions}</div>}
   </div>
 );
 
@@ -145,8 +145,8 @@ export const Tile = ({ label, value, sub, icon, onClick }) => {
   return (
   <Root {...(onClick ? { type: 'button', onClick } : {})} className={`text-left bg-white rounded-lg border border-gray-200 p-4 ${onClick ? 'hover:border-primary/40 transition-colors' : ''}`}>
     <div className="flex items-center justify-between text-xs text-gray-500"><span>{label}</span><Icon name={icon} size={14} /></div>
-    <div className="text-2xl font-semibold text-gray-900 mt-1 break-words">{value}</div>
-    <div className="text-xs text-gray-500 mt-0.5 break-words">{sub}</div>
+    <div className="text-2xl font-semibold text-gray-900 mt-1 wrap-break-word">{value}</div>
+    <div className="text-xs text-gray-500 mt-0.5 wrap-break-word">{sub}</div>
   </Root>
   );
 };

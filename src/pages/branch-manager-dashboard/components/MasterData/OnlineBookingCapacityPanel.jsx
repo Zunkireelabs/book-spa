@@ -72,14 +72,14 @@ const OnlineBookingCapacityPanel = ({ branchId }) => {
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="flex-shrink-0" />
+          <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto flex-shrink-0"><Icon name="X" size={14} /></button>
+          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
         </div>
       )}
 
       <div className="flex items-start gap-2.5 p-3 bg-background border border-border rounded-spa">
-        <Icon name="Info" size={15} className="text-text-secondary flex-shrink-0 mt-0.5" />
+        <Icon name="Info" size={15} className="text-text-secondary shrink-0 mt-0.5" />
         <p className="font-body text-xs text-text-secondary">
           Only counts bookings customers made themselves online. Bookings your team creates from the
           dashboard or calendar are never limited by this number, even when no staff member is assigned yet.
@@ -103,7 +103,7 @@ const OnlineBookingCapacityPanel = ({ branchId }) => {
               value={value}
               onChange={(e) => { setValue(e.target.value); setSavedAt(null); }}
               placeholder="No limit"
-              className={`w-full h-12 px-3.5 font-data text-base border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 ${
+              className={`w-full h-12 px-3.5 font-data text-base border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 ${
                 isInvalid ? 'border-error focus:border-error' : 'border-border focus:border-primary'
               }`}
             />

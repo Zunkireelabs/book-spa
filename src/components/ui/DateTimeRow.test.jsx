@@ -51,7 +51,7 @@ describe('DateTimeRow', () => {
     expect(screen.getByLabelText('Date').textContent).toBe('Fri 20 Nov');
     expect(screen.getByLabelText('Time').value).toBe('10:30am');
   });
-  it('typing commits once valid; blur restores the formatted time', () => {
+  it('typing commits once valid; blur-sm restores the formatted time', () => {
     const spy = { current: null };
     render(<Harness spy={spy} />);
     const input = screen.getByLabelText('Time');

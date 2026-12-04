@@ -24,7 +24,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {STATUS_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm"
+            className="inline-block w-2.5 h-2.5 rounded-xs"
             style={{ backgroundColor: item.color }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">
@@ -35,7 +35,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {showPayment && PAYMENT_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm border-2"
+            className="inline-block w-2.5 h-2.5 rounded-xs border-2"
             style={{ borderColor: item.borderColor, backgroundColor: 'transparent' }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">
@@ -46,7 +46,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {showTransferBlocked && TRANSFER_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm"
+            className="inline-block w-2.5 h-2.5 rounded-xs"
             style={{ backgroundColor: item.color }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">

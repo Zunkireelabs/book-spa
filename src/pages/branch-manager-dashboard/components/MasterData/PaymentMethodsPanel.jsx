@@ -41,9 +41,9 @@ const QrSlot = ({ method, qr, busy, onPick, onRemove }) => {
       ) : qr ? (
         <>
           {broken || !qr.url ? (
-            <span className="w-10 h-10 rounded-[6px] border border-border bg-background grid place-items-center text-text-secondary"><Icon name="QrCode" size={16} /></span>
+            <span className="w-10 h-10 rounded-spa border border-border bg-background grid place-items-center text-text-secondary"><Icon name="QrCode" size={16} /></span>
           ) : (
-            <img src={qr.url} alt={`${method} QR`} onError={() => setBroken(true)} className="w-10 h-10 rounded-[6px] border border-border bg-white object-contain" />
+            <img src={qr.url} alt={`${method} QR`} onError={() => setBroken(true)} className="w-10 h-10 rounded-spa border border-border bg-white object-contain" />
           )}
           <button type="button" onClick={pick} className="text-[12.5px] font-body-medium text-primary hover:underline">Replace</button>
           <button type="button" onClick={() => onRemove(method)} className="text-[12.5px] text-text-secondary hover:text-error">Remove</button>
@@ -184,7 +184,7 @@ const PaymentMethodsPanel = () => {
             <div
               key={`${label}-${index}`}
               aria-selected={selected || undefined}
-              className={`border rounded-spa overflow-hidden transition-colors duration-700 ${flashing ? 'bg-primary/[0.12] border-primary/40' : selected ? 'bg-primary/[0.04] border-primary/40' : 'bg-surface border-border'}`}
+              className={`border rounded-spa overflow-hidden transition-colors duration-700 ${flashing ? 'bg-primary/12 border-primary/40' : selected ? 'bg-primary/4 border-primary/40' : 'bg-surface border-border'}`}
             >
               <div className="flex items-center gap-3 p-4">
                 <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
@@ -199,20 +199,20 @@ const PaymentMethodsPanel = () => {
                   {subs.length > 0 && (
                     <Tooltip label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'} className="contents"><button aria-label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'}
                       onClick={() => toggleExpanded(index)}
-                      className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
+                      className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
                     >
                       <Icon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={16} />
                     </button></Tooltip>
                   )}
                   <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                     onClick={() => setPanel({ index })}
-                    className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
+                    className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
                   >
                     <Icon name="Pencil" size={16} />
                   </button></Tooltip>
                   <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                     onClick={() => setConfirmDelete(index)}
-                    className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
+                    className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
                     disabled={paymentMethods.length <= 1}
                   >
                     <Icon name="Trash2" size={16} className={paymentMethods.length <= 1 ? 'opacity-30' : ''} />
@@ -233,7 +233,7 @@ const PaymentMethodsPanel = () => {
               ) : (
                 <div className="px-4 pb-4 border-t border-border pt-3 flex flex-wrap gap-1.5">
                   {subs.map((sub) => (
-                    <span key={sub} className="inline-flex items-center px-2 py-1 rounded text-xs bg-background border border-border text-text-primary">{sub}</span>
+                    <span key={sub} className="inline-flex items-center px-2 py-1 rounded-sm text-xs bg-background border border-border text-text-primary">{sub}</span>
                   ))}
                 </div>
               ))}

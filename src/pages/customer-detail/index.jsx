@@ -115,7 +115,7 @@ const CustomerDetailPage = () => {
             onDelete={() => { setActionError(null); setConfirmAction('delete'); }}
           />
 
-          {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 flex-shrink-0" /><span>{notice}</span></p>}
+          {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
 
           {loading && !data ? (
             <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading customer">

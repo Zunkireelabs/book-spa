@@ -92,13 +92,13 @@ const MoveBookingDialog = ({ visitKey, date, startTime, lines, canOverride, onCl
               const overlap = overlapOf(r, l, start);   // an overlap note means never a green tick or "free" beside it
               return (
                 <div key={r.booking_id} className="flex items-start gap-2.5 px-3 py-2 border-b border-border last:border-b-0">
-                  <span className="mt-0.5 flex-shrink-0">
+                  <span className="mt-0.5 shrink-0">
                     {v === 'block' ? <Icon name="Ban" size={15} className="text-error" /> : (v === 'warn' || overlap) ? <Icon name="AlertTriangle" size={15} className="text-warning" /> : <Icon name="Check" size={15} className="text-success" />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex justify-between gap-3">
                       <p className="text-sm font-medium text-text-primary truncate">{r.service || l.name || 'Booking'}</p>
-                      {l.price != null && <span className="font-data text-sm tabular-nums flex-shrink-0">{money(l.price)}</span>}
+                      {l.price != null && <span className="font-data text-sm tabular-nums shrink-0">{money(l.price)}</span>}
                     </div>
                     {r.booking_id !== 'all' && <p className="text-xs text-text-secondary">{range}{(r.staff || l.staff) ? ` · ${r.staff || l.staff}` : ''}{v === 'change' && !overlap ? ' · free' : ''}</p>}
                     {overlap && <p data-overlap-note className="text-xs mt-0.5 text-amber-800">{overlap}</p>}
@@ -112,14 +112,14 @@ const MoveBookingDialog = ({ visitKey, date, startTime, lines, canOverride, onCl
             <div>
               <label className="block text-sm font-medium text-text-primary mb-1.5">Reason to book anyway <span className="text-error">*</span></label>
               <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why is this ok?" disabled={busy}
-                className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40" />
             </div>
           )}
           {cannotOverride && <p className="text-sm text-warning">Ask a manager to book this anyway.</p>}
           {rows.some((r) => r.verdict === 'keep') && <p className="text-xs text-text-secondary">Started services stay where they are.</p>}
           {error && (
             <div role="alert" className="flex items-start gap-2 bg-error/5 border border-error/20 rounded-spa p-3">
-              <Icon name="AlertCircle" size={16} className="text-error flex-shrink-0 mt-0.5" /><p className="text-sm text-error">{error}</p>
+              <Icon name="AlertCircle" size={16} className="text-error shrink-0 mt-0.5" /><p className="text-sm text-error">{error}</p>
             </div>
           )}
         </div>

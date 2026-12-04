@@ -111,7 +111,7 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
           <h1 className="text-[20px] font-semibold tracking-[-0.45px] text-text-primary">{title}</h1>
-          <p className="text-[13px] text-[#8A8A90] mt-[3px] tabular-nums" data-lead>{lead}</p>
+          <p className="text-[13px] text-text-tertiary mt-[3px] tabular-nums" data-lead>{lead}</p>
         </div>
         <ScrollRow className="flex-wrap md:flex-wrap max-md:flex-nowrap" wrapperClassName="max-md:w-full">{actions}</ScrollRow>
       </div>
@@ -121,9 +121,9 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
             const on = t.view === view;
             return (
               <Link key={t.view} role="tab" aria-selected={on} to={{ search: `?view=${t.view}` }}
-                className={`h-[38px] max-md:h-11 flex items-center gap-[7px] text-[13px] font-medium relative whitespace-nowrap flex-shrink-0 ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-                {t.label}{counts[t.view] != null && <span className="text-[#8A8A90] tabular-nums" data-count={t.view}>{counts[t.view]}</span>}
-                {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded" />}
+                className={`h-[38px] max-md:h-11 flex items-center gap-[7px] text-[13px] font-medium relative whitespace-nowrap shrink-0 ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
+                {t.label}{counts[t.view] != null && <span className="text-text-tertiary tabular-nums" data-count={t.view}>{counts[t.view]}</span>}
+                {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
               </Link>
             );
           })}
@@ -144,12 +144,12 @@ export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ari
       return (
         <button key={s.id} type="button" aria-pressed={on} data-seg={s.id} onClick={() => onPick(s.id, on)}
           className={`text-left px-4 pt-[11px] pb-3 relative shadow-[1px_0_0_0_#E7E8E6,0_1px_0_0_#E7E8E6] ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'} ${s.className || ''}`}>
-          <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-[#8A8A90]'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
+          <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-text-tertiary'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
           <span className="flex items-baseline gap-2 mt-1">
             <b className="text-[20px] font-semibold tracking-[-0.4px] tabular-nums" data-seg-count>{loading ? '—' : st.count}</b>
-            {!loading && st.sub && <span className="text-[12px] text-[#8A8A90] tabular-nums truncate">{st.sub}</span>}
+            {!loading && st.sub && <span className="text-[12px] text-text-tertiary tabular-nums truncate">{st.sub}</span>}
           </span>
-          <span className="block text-[11.5px] text-[#8A8A90] mt-0.5 lg:truncate min-h-[16px]">{loading ? '' : hint}</span>
+          <span className="block text-[11.5px] text-text-tertiary mt-0.5 lg:truncate min-h-[16px]">{loading ? '' : hint}</span>
           {on && <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-primary" />}
         </button>
       );
@@ -168,7 +168,7 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
     <Menu title="Date range" trigger={(open, toggle) => (
       <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-range
         className="h-[34px] px-3 rounded-[7px] border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] whitespace-nowrap">
-        <Icon name="Calendar" size={14} className="text-[#8A8A90]" />{rangeLabel(id, from, to)}<Icon name="ChevronDown" size={13} className="text-[#8A8A90]" />
+        <Icon name="Calendar" size={14} className="text-text-tertiary" />{rangeLabel(id, from, to)}<Icon name="ChevronDown" size={13} className="text-text-tertiary" />
       </button>)}>
       {(close) => (
         <div className="min-w-[230px]">
@@ -178,7 +178,7 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
             </button>
           ))}
           <div className="border-t border-border mt-1 pt-2 px-3 pb-2.5 space-y-2">
-            <p className="text-[11.5px] font-medium text-[#8A8A90] uppercase tracking-[.05em]">Custom</p>
+            <p className="text-[11.5px] font-medium text-text-tertiary uppercase tracking-wider">Custom</p>
             <div className="grid grid-cols-2 gap-2">
               <input type="date" aria-label="From" value={cf} max={today} onChange={(e) => setCf(e.target.value)} className="h-8 px-2 border border-border rounded-md text-[12.5px]" />
               <input type="date" aria-label="To" value={ct} max={today} onChange={(e) => setCt(e.target.value)} className="h-8 px-2 border border-border rounded-md text-[12.5px]" />
@@ -194,10 +194,10 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
 
 export const SearchBox = React.forwardRef(({ value, onChange, placeholder, ariaLabel, className = 'w-full sm:w-[300px]' }, ref) => (
   <div className={`relative ${className}`}>
-    <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8A8A90]" />
+    <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
     <input ref={ref} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={ariaLabel}
-      className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-[#8A8A90] focus:outline-none focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-    <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-[#8A8A90] border border-border rounded px-[5px] py-px bg-white">/</kbd>
+      className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
+    <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
   </div>
 ));
 
@@ -220,7 +220,7 @@ export const SortMenu = ({ sorts, value, onChange, label = 'Sort' }) => (
 export const ClearableChip = ({ label, onClear }) => (
   <span className="h-7 rounded-full inline-flex items-center text-[12.5px] font-medium border border-border bg-[#FAFAF9] text-text-primary">
     <span className="pl-2.5 pr-2">{label}</span>
-    <button type="button" onClick={onClear} aria-label={`Clear ${label}`} className="h-full pr-2 -ml-1 text-[#8A8A90] hover:text-text-primary"><Icon name="X" size={12} /></button>
+    <button type="button" onClick={onClear} aria-label={`Clear ${label}`} className="h-full pr-2 -ml-1 text-text-tertiary hover:text-text-primary"><Icon name="X" size={12} /></button>
   </span>
 );
 
@@ -258,7 +258,7 @@ export const useStickyBlock = (stickyTop) => {
   }, [stickyTop]);
   return { blockRef, sentinelRef, blockH, stuck, scrollToListTop };
 };
-export const thClass = (stuck) => `h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-[#8A8A90] sticky z-[5] ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+export const thClass = (stuck) => `h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
 
 // ── Row bits ─────────────────────────────────────────────────────────────────────────────────────
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -295,7 +295,7 @@ export const initialsOf = (name) => {
 };
 
 export const Avatar = ({ name, size = 32 }) => (
-  <div className="rounded-full bg-[#F1F1EF] text-[#4A4A4F] font-semibold grid place-items-center flex-shrink-0" style={{ width: size, height: size, fontSize: size >= 40 ? 15 : 11.5 }}>
+  <div className="rounded-full bg-[#F1F1EF] text-[#4A4A4F] font-semibold grid place-items-center shrink-0" style={{ width: size, height: size, fontSize: size >= 40 ? 15 : 11.5 }}>
     {initialsOf(name)}
   </div>
 );
@@ -329,8 +329,8 @@ export const MiniLink = ({ href, icon, children, ...props }) => (
 export const RowSwitch = ({ checked, onChange, label, busy }) => (
   <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={busy}
     onClick={(e) => { e.stopPropagation(); onChange(!checked); }}
-    className={`relative inline-flex w-[30px] h-[18px] rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
-    <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow-sm transition-all ${checked ? 'left-[14px]' : 'left-[2px]'}`} />
+    className={`relative inline-flex w-[30px] h-[18px] rounded-full transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
+    <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow-xs transition-all ${checked ? 'left-[14px]' : 'left-[2px]'}`} />
   </button>
 );
 
@@ -349,7 +349,7 @@ export const EmptyBlock = ({ icon = 'Layers', title, hint, action }) => (
   <div className="text-center py-16">
     <Icon name={icon} size={28} className="text-[#B4B4BA] mx-auto mb-3" />
     <p className="text-[14px] font-medium text-text-primary">{title}</p>
-    {hint && <p className="text-[13px] text-[#8A8A90] mt-1">{hint}</p>}
+    {hint && <p className="text-[13px] text-text-tertiary mt-1">{hint}</p>}
     {action && <button type="button" onClick={action.run} className="mt-3 text-[13px] font-medium text-primary hover:underline">{action.label}</button>}
   </div>
 );

@@ -35,7 +35,7 @@ const HowWeCountNote = ({ children }) => {
 const Ring = ({ score }) => {
   const r = 34; const c = 2 * Math.PI * r;
   return (
-    <svg width="88" height="88" viewBox="0 0 88 88" className="flex-shrink-0" role="img" aria-label={`Score ${score} of 100`}>
+    <svg width="88" height="88" viewBox="0 0 88 88" className="shrink-0" role="img" aria-label={`Score ${score} of 100`}>
       <circle cx="44" cy="44" r={r} fill="none" stroke="currentColor" strokeWidth="7" className="text-black/[0.07]" />
       <circle cx="44" cy="44" r={r} fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" className="text-primary" strokeDasharray={`${(score / 100) * c} ${c}`} transform="rotate(-90 44 44)" />
       <text x="44" y="46" textAnchor="middle" className="fill-text-primary font-data" fontSize="22" fontWeight="600">{score}</text>
@@ -55,8 +55,8 @@ const Marker = ({ t }) => {
     <div className="flex items-center gap-2 text-[11px] text-text-tertiary mt-auto pt-2 border-t border-border">
       <span className="whitespace-nowrap">{t.markerText}</span>
       <span className="flex-1 h-1 rounded-full bg-black/[0.07] relative mx-1">
-        {m && <i className="absolute -top-[3px] w-0.5 h-2.5 rounded bg-text-tertiary" style={{ left: `${(m.avg / scale) * 100}%` }} />}
-        {m && <em className={`absolute -top-[3px] w-2.5 h-2.5 rounded-full -ml-[5px] ${m.good ? 'bg-primary' : 'bg-warning'}`} style={{ left: `${(m.mine / scale) * 100}%` }} />}
+        {m && <i className="absolute top-[-3px] w-0.5 h-2.5 rounded-sm bg-text-tertiary" style={{ left: `${(m.avg / scale) * 100}%` }} />}
+        {m && <em className={`absolute top-[-3px] w-2.5 h-2.5 rounded-full ml-[-5px] ${m.good ? 'bg-primary' : 'bg-warning'}`} style={{ left: `${(m.mine / scale) * 100}%` }} />}
       </span>
       <span className="whitespace-nowrap">{t.markerLabel || 'you'}</span>
     </div>
@@ -77,7 +77,7 @@ const OverviewTab = ({ bookedCustomers = null, row, report, prevRow, maxSales, r
   if (ov.error) {
     return (
       <div className="bg-warning/10 border border-warning/30 rounded-spa p-4 flex items-center gap-3">
-        <Icon name="AlertCircle" size={18} className="text-warning flex-shrink-0" />
+        <Icon name="AlertCircle" size={18} className="text-warning shrink-0" />
         <p className="font-body text-sm text-text-primary">{ov.error}</p>
         <button onClick={onRetry} className="ml-auto font-body font-body-medium text-sm text-primary underline">Retry</button>
       </div>
@@ -151,7 +151,7 @@ const OverviewTab = ({ bookedCustomers = null, row, report, prevRow, maxSales, r
         <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
           {tiles.map((t) => (
             <Card key={t.key} className="p-4 flex flex-col">
-              <div className="flex items-center gap-2"><span className={`w-[26px] h-[26px] rounded-spa flex items-center justify-center flex-shrink-0 ${TILE_ICON[t.key][1]}`}><Icon name={TILE_ICON[t.key][0]} size={14} /></span><span className="text-[12px] font-medium text-text-secondary">{t.label}</span><span className="ml-auto"><Chip delta={t.delta} /></span></div>
+              <div className="flex items-center gap-2"><span className={`w-[26px] h-[26px] rounded-spa flex items-center justify-center shrink-0 ${TILE_ICON[t.key][1]}`}><Icon name={TILE_ICON[t.key][0]} size={14} /></span><span className="text-[12px] font-medium text-text-secondary">{t.label}</span><span className="ml-auto"><Chip delta={t.delta} /></span></div>
               <div className="mt-1.5 flex items-baseline gap-2 flex-wrap">
                 <span className="font-data tabular-nums text-[22px] font-semibold tracking-tight text-text-primary">{t.key === 'sales' ? `NPR ${n0(t.value)}` : t.value}</span>
                 {t.sub && <span className="font-data text-[11.5px] text-text-tertiary">{t.sub}</span>}
@@ -173,17 +173,17 @@ const OverviewTab = ({ bookedCustomers = null, row, report, prevRow, maxSales, r
               {[['completed', 'bg-primary'], ['notClosed', 'bg-warning'], ['cancelled', 'bg-black/25'], ['noShow', 'bg-[#7C3AED]'], ['upcoming', 'bg-blue-500']].map(([k, cls]) => (out[k] > 0 ? <div key={k} className={cls} style={{ width: `${(out[k] / out.total) * 100}%` }} /> : null))}
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[12px] text-text-secondary">
-              <span><i className="inline-block w-2 h-2 rounded-sm bg-primary mr-1.5" />Completed <b className="font-data">{out.completed}</b></span>
-              <span><i className="inline-block w-2 h-2 rounded-sm bg-warning mr-1.5" />Not closed <b className="font-data">{out.notClosed}</b></span>
-              <span><i className="inline-block w-2 h-2 rounded-sm bg-black/25 mr-1.5" />Cancelled <b className="font-data">{out.cancelled}</b></span>
-              <span><i className="inline-block w-2 h-2 rounded-sm bg-[#7C3AED] mr-1.5" />No-show <b className="font-data">{out.noShow}</b></span>
-              {out.upcoming > 0 && <span><i className="inline-block w-2 h-2 rounded-sm bg-blue-500 mr-1.5" />Coming up <b className="font-data">{out.upcoming}</b></span>}
+              <span><i className="inline-block w-2 h-2 rounded-xs bg-primary mr-1.5" />Completed <b className="font-data">{out.completed}</b></span>
+              <span><i className="inline-block w-2 h-2 rounded-xs bg-warning mr-1.5" />Not closed <b className="font-data">{out.notClosed}</b></span>
+              <span><i className="inline-block w-2 h-2 rounded-xs bg-black/25 mr-1.5" />Cancelled <b className="font-data">{out.cancelled}</b></span>
+              <span><i className="inline-block w-2 h-2 rounded-xs bg-[#7C3AED] mr-1.5" />No-show <b className="font-data">{out.noShow}</b></span>
+              {out.upcoming > 0 && <span><i className="inline-block w-2 h-2 rounded-xs bg-blue-500 mr-1.5" />Coming up <b className="font-data">{out.upcoming}</b></span>}
             </div>
             {out.notClosed > 0 && (
               <div className="mt-3 pt-3 border-t border-border">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="text-[12.5px]"><b>{out.notClosed} not closed · NPR {n0(out.openAtStake)} at stake</b> <span className="text-text-tertiary">booking value {n0(out.openValue)}{out.openPaid > 0 ? ` · ${n0(out.openPaid)} paid ahead` : ''} · {Object.entries(out.openByStatus).map(([s, c]) => `${c} ${s}`).join(', ')} · oldest {shortDate(out.openInfo.firstDate)}</span></div>
-                  {onNeedsClosing && <button type="button" onClick={onNeedsClosing} className="h-8 px-3 rounded-spa border border-border text-[12.5px] font-medium text-text-primary hover:bg-black/[0.03]">Close them in Needs closing →</button>}
+                  {onNeedsClosing && <button type="button" onClick={onNeedsClosing} className="h-8 px-3 rounded-spa border border-border text-[12.5px] font-medium text-text-primary hover:bg-black/3">Close them in Needs closing →</button>}
                 </div>
                 <div className="mt-2 grid sm:grid-cols-2 gap-x-6 text-[12px]">
                   {open7.map((b, i) => (
@@ -207,7 +207,7 @@ const OverviewTab = ({ bookedCustomers = null, row, report, prevRow, maxSales, r
               <div key={i} className="flex-1 flex flex-col items-center justify-end h-full min-w-0">
                 <span className="font-data text-[10.5px] text-text-secondary mb-1">{n0(v)}</span>
                 <div className={`w-full rounded-t ${v > 0 ? 'bg-primary' : 'bg-black/10'}`} style={{ height: `${v > 0 ? Math.max(4, (v / weekMax) * 100) : 2}px`, maxHeight: '100px' }} />
-                <span className="text-[10.5px] leading-tight text-text-tertiary mt-1.5 text-center max-w-full break-words">{labels[i].replace('–', '–\u200B')}</span>
+                <span className="text-[10.5px] leading-tight text-text-tertiary mt-1.5 text-center max-w-full wrap-break-word">{labels[i].replace('–', '–\u200B')}</span>
               </div>
             ))}
           </div>

@@ -17,7 +17,7 @@ let keySeq = 0;
 const newKey = () => { keySeq += 1; return `k${keySeq}`; };
 const blankSize = () => ({ key: newKey(), id: null, name: '', sku: '', barcode: '', cost: '', price: '', low: '', reorder: '' });
 const numStr = (v) => (v == null ? '' : String(v));
-const cell = 'w-full h-9 px-2 text-[13px] border border-border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary tabular-nums';
+const cell = 'w-full h-9 px-2 text-[13px] border border-border rounded-md bg-white focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary tabular-nums';
 
 // New / edit product (V25): the right-hand form. Photo, name, brand, category, supplier; "Sizes differ by" + a sizes table (one row = a
 // plain single product); margins live; Sell at checkout / Count stock / Tell me when it runs low; and, on create only, the opening
@@ -164,10 +164,10 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
 
         <div>
           <div className="flex items-baseline justify-between mb-1.5">
-            <p className="font-body font-body-medium text-[13px] text-text-primary">Sizes <span className="ml-1.5 text-xs font-normal text-[#8A8A90]"><Icon name="Lock" size={11} className="inline -mt-0.5 mr-0.5" />cost: managers</span></p>
+            <p className="font-body font-body-medium text-[13px] text-text-primary">Sizes <span className="ml-1.5 text-xs font-normal text-text-tertiary"><Icon name="Lock" size={11} className="inline -mt-0.5 mr-0.5" />cost: managers</span></p>
           </div>
           <div className="border border-border rounded-spa overflow-hidden">
-            <div className="grid grid-cols-[1.1fr_1.2fr_.8fr_.9fr_.6fr_28px] gap-1.5 px-2 py-1.5 bg-background text-[11.5px] font-medium text-[#8A8A90]">
+            <div className="grid grid-cols-[1.1fr_1.2fr_.8fr_.9fr_.6fr_28px] gap-1.5 px-2 py-1.5 bg-background text-[11.5px] font-medium text-text-tertiary">
               <span>{multi ? form.optionLabel : 'Size'}</span><span>SKU</span><span>Cost</span><span>Price</span><span>Low at</span><span />
             </div>
             {visibleSizes.map((s) => (
@@ -186,13 +186,13 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
                   <input aria-label="Cost" inputMode="decimal" value={s.cost} onChange={(e) => setSize(s.key, { cost: e.target.value.replace(/[^\d.]/g, '') })} className={cell} placeholder="0" />
                   <input aria-label="Price" inputMode="decimal" value={s.price} onChange={(e) => setSize(s.key, { price: e.target.value.replace(/[^\d.]/g, '') })} className={`${cell} ${errors[`price:${s.key}`] ? 'border-error' : ''}`} placeholder="0" />
                   <input aria-label="Low at" inputMode="numeric" value={s.low} onChange={(e) => setSize(s.key, { low: e.target.value.replace(/\D/g, '') })} className={cell} placeholder="—" />
-                  <button type="button" aria-label="More for this size" aria-expanded={!!more[s.key]} onClick={() => setMore((m) => ({ ...m, [s.key]: !m[s.key] }))} className="h-9 w-7 grid place-items-center text-[#8A8A90] hover:text-text-primary"><Icon name="MoreHorizontal" size={15} /></button>
+                  <button type="button" aria-label="More for this size" aria-expanded={!!more[s.key]} onClick={() => setMore((m) => ({ ...m, [s.key]: !m[s.key] }))} className="h-9 w-7 grid place-items-center text-text-tertiary hover:text-text-primary"><Icon name="MoreHorizontal" size={15} /></button>
                 </div>
                 {(errors[`name:${s.key}`] || errors[`price:${s.key}`]) && <p role="alert" className="mt-1 text-xs text-error">{errors[`name:${s.key}`] || errors[`price:${s.key}`]}</p>}
                 {more[s.key] && (
                   <div className="grid grid-cols-[1fr_1fr_auto] gap-2 mt-2 items-end">
-                    <label className="text-[11.5px] text-[#8A8A90]">Barcode<input value={s.barcode} onChange={(e) => setSize(s.key, { barcode: e.target.value })} className={`${cell} mt-0.5 font-data text-[12px]`} /></label>
-                    <label className="text-[11.5px] text-[#8A8A90]">Reorder qty<input inputMode="numeric" value={s.reorder} onChange={(e) => setSize(s.key, { reorder: e.target.value.replace(/\D/g, '') })} className={`${cell} mt-0.5`} placeholder="—" /></label>
+                    <label className="text-[11.5px] text-text-tertiary">Barcode<input value={s.barcode} onChange={(e) => setSize(s.key, { barcode: e.target.value })} className={`${cell} mt-0.5 font-data text-[12px]`} /></label>
+                    <label className="text-[11.5px] text-text-tertiary">Reorder qty<input inputMode="numeric" value={s.reorder} onChange={(e) => setSize(s.key, { reorder: e.target.value.replace(/\D/g, '') })} className={`${cell} mt-0.5`} placeholder="—" /></label>
                     {visibleSizes.length > 1 && (
                       <button type="button" onClick={() => setForm((f) => ({ ...f, sizes: f.sizes.filter((x) => x.key !== s.key) }))} className="h-9 px-2 text-[12.5px] text-error hover:underline whitespace-nowrap">Remove size</button>
                     )}
@@ -204,7 +204,7 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
           {errors.sizes && <p role="alert" className="mt-1.5 text-xs text-error">{errors.sizes}</p>}
           <div className="flex items-center justify-between gap-3 flex-wrap mt-2">
             <button type="button" onClick={() => set({ sizes: [...form.sizes, blankSize()] })} className="text-[13px] font-medium text-primary hover:underline inline-flex items-center gap-1"><Icon name="Plus" size={13} />Add another size</button>
-            <span className="text-xs text-[#8A8A90] tabular-nums" data-margins>{margins.some((m) => m != null) ? `Margin${margins.filter((m) => m != null).length > 1 ? 's' : ''}: ${marginRange(margins)}` : 'Add cost and price to see the margin'}</span>
+            <span className="text-xs text-text-tertiary tabular-nums" data-margins>{margins.some((m) => m != null) ? `Margin${margins.filter((m) => m != null).length > 1 ? 's' : ''}: ${marginRange(margins)}` : 'Add cost and price to see the margin'}</span>
           </div>
         </div>
 
@@ -217,10 +217,10 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
           <div>
             <div className="flex items-baseline justify-between mb-1.5">
               <p className="font-body font-body-medium text-[13px] text-text-primary">Opening stock</p>
-              <span className="text-xs text-[#8A8A90]">what&apos;s on the shelf now</span>
+              <span className="text-xs text-text-tertiary">what&apos;s on the shelf now</span>
             </div>
             <div className="border border-border rounded-spa overflow-hidden" data-opening>
-              <div className="grid items-center gap-2 px-3 py-1.5 bg-background text-[11.5px] font-medium text-[#8A8A90]" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
+              <div className="grid items-center gap-2 px-3 py-1.5 bg-background text-[11.5px] font-medium text-text-tertiary" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
                 <span>{wordBranchCap()}</span>
                 {visibleSizes.map((s) => <Tooltip key={s.key} label={s.name} className="contents"><span className="text-right truncate">{multi ? (s.name || 'Size') : 'Qty'}</span></Tooltip>)}
               </div>
@@ -234,10 +234,10 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-[12.5px] text-[#8A8A90]">One size? Just fill the first row; the product looks like any single item. “Sizes differ by” can be Size, Shade, Colour or anything you name. After this, stock changes go through Receive, Remove and Set the real count.</p>
+            <p className="mt-2 text-[12.5px] text-text-tertiary">One size? Just fill the first row; the product looks like any single item. “Sizes differ by” can be Size, Shade, Colour or anything you name. After this, stock changes go through Receive, Remove and Set the real count.</p>
           </div>
         )}
-        {editing && form.track && <p className="text-[12.5px] text-[#8A8A90]">To change how many are on the shelf, use Receive, Remove or Set the real count from the product.</p>}
+        {editing && form.track && <p className="text-[12.5px] text-text-tertiary">To change how many are on the shelf, use Receive, Remove or Set the real count from the product.</p>}
       </FormBody>
     </PanelShell>
   );

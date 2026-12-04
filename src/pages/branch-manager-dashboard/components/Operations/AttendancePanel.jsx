@@ -43,7 +43,7 @@ const shiftShape = (r) => (!r || !r.works || !r.start_time ? null : {
 const TONE = {
   err: { pill: 'bg-[#FDECEC] text-[#B42318]', dot: '#DC2626' },
   warn: { pill: 'bg-[#FEF3E2] text-[#B45309]', dot: '#D97706' },
-  in: { pill: 'bg-[#E8F3E6] text-[#2D5A27]', dot: '#2D5A27' },
+  in: { pill: 'bg-[#E8F3E6] text-primary', dot: '#2D5A27' },
   out: { pill: 'bg-[#EEF0F2] text-[#515152]', dot: '#8A8A90' },
   none: { pill: 'bg-[#F1F1EF] text-[#6B6B70]', dot: '#B8B8BC' },
 };
@@ -633,14 +633,14 @@ const AttendancePanel = ({ branchId }) => {
     if (r.visitor) {
       const from = r.shift ? (r.visitAllDay ? 'here all day' : `here ${fmtRange(r.shift.start, r.shift.end)}`) : '';
       const why = r.d.kind === 'no_show' ? ` · no check-in ${minText(r.d.minAfterStart)} after start` : r.d.kind === 'no_checkout' ? ' · check-out missing' : r.d.checkedIn && !r.openHere && selectedDate === today ? ` · Done · ${minutesText(r.workedMin || 0)}` : '';
-      return <span className="flex items-center gap-1.5 flex-wrap"><span className="px-1.5 rounded bg-[#EEF3FB] text-[#3B5B8C] text-[11px] font-medium">Visiting</span>{from}{why}</span>;
+      return <span className="flex items-center gap-1.5 flex-wrap"><span className="px-1.5 rounded-sm bg-[#EEF3FB] text-[#3B5B8C] text-[11px] font-medium">Visiting</span>{from}{why}</span>;
     }
     if (r.gap) bits.push(`${dayWord(r.gap.date)} never checked out`);
     else if (r.d.kind === 'no_show') bits.push(`no check-in ${minText(r.d.minAfterStart)} after shift start`);
     else if (r.d.kind === 'no_checkout') bits.push('check-out missing');
     else if (r.d.kind === 'present_default') bits.push('counts as present');
     else if (r.d.kind === 'present_saved') bits.push('confirmed, no times');
-    else if (r.d.lateMin > 0) bits.push(<span key="l" className="px-1.5 rounded bg-[#FEF3E2] text-[#B45309] text-[11px] font-medium">Late {minText(r.d.lateMin)}{r.lateDue ? ` (due ${fmt(r.lateDue.start)} at ${branchNameById[r.lateDue.branchId] || 'this branch'})` : ''}</span>);
+    else if (r.d.lateMin > 0) bits.push(<span key="l" className="px-1.5 rounded-sm bg-[#FEF3E2] text-[#B45309] text-[11px] font-medium">Late {minText(r.d.lateMin)}{r.lateDue ? ` (due ${fmt(r.lateDue.start)} at ${branchNameById[r.lateDue.branchId] || 'this branch'})` : ''}</span>);
     else if (r.d.minAfterStart > 0) bits.push(`${r.d.minAfterStart} min after start · within grace`);
     else if (r.d.kind === 'later' && r.shift) bits.push(`Starts ${fmt(r.shift.start)}`);
     else if (isHalfDayStatus(r.status) && r.offStart) bits.push(`Half day · off ${fmtRange(r.offStart, r.offEnd)}`);
@@ -722,7 +722,7 @@ const AttendancePanel = ({ branchId }) => {
     );
   };
 
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-[#8A8A90] sticky z-[5] text-left';
+  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 text-left';
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(0);
   const thTop = { top: blockH - 16 }; // the block sits 16px up, over the scroller's padding
 
@@ -733,8 +733,8 @@ const AttendancePanel = ({ branchId }) => {
     const shiftText = r.shift ? `${fmtRange(r.shift.start, r.shift.end)}` : '—';
     const showIn = r.gap ? `${dayWord(r.gap.date).split(' ')[0]} ${fmt(r.gap.checkInTime)}` : fmt(r.checkInTime);
     return (
-      <tr className={`border-b border-[#F0F0EE] hover:bg-[#FCFCFB] ${selectedIds.includes(r.id) ? 'bg-primary/[0.04]' : ''}`} data-attendance-row={r.id} data-kind={pillKind}>
-        <td className="pl-3 py-2 w-[34px]">{selectable ? <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={() => setSelectedIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30" /> : null}</td>
+      <tr className={`border-b border-[#F0F0EE] hover:bg-[#FCFCFB] ${selectedIds.includes(r.id) ? 'bg-primary/4' : ''}`} data-attendance-row={r.id} data-kind={pillKind}>
+        <td className="pl-3 py-2 w-[34px]">{selectable ? <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={() => setSelectedIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/30" /> : null}</td>
         <td className="py-2 pr-3 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar name={r.name} size={28} />
@@ -760,7 +760,7 @@ const AttendancePanel = ({ branchId }) => {
         <div className="flex items-center gap-3">
           <button type="button" disabled={!collapsible} onClick={onToggle} className={`flex items-center gap-2 ${tone === 'err' ? 'text-[#B42318]' : 'text-text-primary'} ${collapsible ? 'cursor-pointer' : 'cursor-default'}`}>
             {collapsible && <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={13} />}
-            {title}<span className="text-[#8A8A90] font-normal">{count}{note ? ` · ${note}` : ''}</span>
+            {title}<span className="text-text-tertiary font-normal">{count}{note ? ` · ${note}` : ''}</span>
           </button>
           {headAction}
         </div>
@@ -831,7 +831,7 @@ const AttendancePanel = ({ branchId }) => {
   const body = (() => {
     if (error) return <ErrorBlock error={error} onRetry={loadData} />;
     if (loading) {
-      return <div className="space-y-2 pt-3 animate-pulse" aria-busy="true">{[0, 1, 2, 3].map((i) => <div key={i} className="h-11 bg-background rounded" />)}</div>;
+      return <div className="space-y-2 pt-3 animate-pulse" aria-busy="true">{[0, 1, 2, 3].map((i) => <div key={i} className="h-11 bg-background rounded-sm" />)}</div>;
     }
     if (rows.length === 0 && visitorRows.length === 0 && awayRows.length === 0) {
       return <EmptyBlock icon="Users" title={`No active ${staffLabelPlural.toLowerCase()} found for this ${wordBranch()}.`} />;
@@ -851,13 +851,13 @@ const AttendancePanel = ({ branchId }) => {
         <colgroup><col style={{ width: 34 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 130 }} /><col style={{ width: 96 }} /><col style={{ width: 84 }} /><col style={{ width: 166 }} /><col style={{ width: 38 }} /></colgroup>
         <thead>
           <tr>
-            <th className={`${th} pl-3`} style={thTop}>{allIds.length > 0 && <input type="checkbox" aria-label="Select everyone" checked={allOn} onChange={() => setSelectedIds(allOn ? [] : allIds)} className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30" />}</th>
+            <th className={`${th} pl-3`} style={thTop}>{allIds.length > 0 && <input type="checkbox" aria-label="Select everyone" checked={allOn} onChange={() => setSelectedIds(allOn ? [] : allIds)} className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/30" />}</th>
             <th className={th} style={thTop}>Name</th><th className={th} style={thTop}>Shift</th><th className={th} style={thTop}>Status</th>
             <th className={th} style={thTop}>In</th><th className={th} style={thTop}>Out</th><th className={th} style={thTop} /><th className={th} style={thTop} />
           </tr>
         </thead>
         <tbody>
-          {groups.attention.length > 0 && groupHead({ key: 'h-attention', title: 'Needs attention', tone: 'err', count: groups.attention.length, note: "stays at the top until it's sorted", action: startPresentRows.length > 0 ? <button type="button" onClick={markAttentionPresent} className="ml-auto h-[24px] px-2.5 rounded-[6px] border border-[#F3C6C2] bg-white text-[11.5px] font-medium text-[#B42318] hover:bg-[#FFF6F5]">Mark all present at shift start ({startPresentRows.length})</button> : null })}
+          {groups.attention.length > 0 && groupHead({ key: 'h-attention', title: 'Needs attention', tone: 'err', count: groups.attention.length, note: "stays at the top until it's sorted", action: startPresentRows.length > 0 ? <button type="button" onClick={markAttentionPresent} className="ml-auto h-[24px] px-2.5 rounded-spa border border-[#F3C6C2] bg-white text-[11.5px] font-medium text-[#B42318] hover:bg-[#FFF6F5]">Mark all present at shift start ({startPresentRows.length})</button> : null })}
           {groups.attention.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}
           {groups.service.length > 0 && groupHead({ key: 'h-service', title: staffLabelPlural, count: groups.service.length })}
           {groups.service.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}

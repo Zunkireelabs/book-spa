@@ -35,7 +35,7 @@ const AttendanceSettingsPanel = ({ branchId }) => {
     setMsg({ type: 'ok', text: 'Saved.' });
   };
 
-  const box = 'w-[88px] h-9 px-3 border border-border rounded-spa text-[13px] font-data text-right bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30';
+  const box = 'w-[88px] h-9 px-3 border border-border rounded-spa text-[13px] font-data text-right bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/30';
   return (
     <div className="max-w-xl" data-testid="attendance-settings">
       <div className="border border-border rounded-spa-lg divide-y divide-border bg-surface">
@@ -44,8 +44,8 @@ const AttendanceSettingsPanel = ({ branchId }) => {
             <p className="text-[12px] text-text-secondary mt-0.5">Turn on when staff check in daily or a fingerprint machine is connected. Off: scheduled people count as present unless marked otherwise.</p>
             <p className="text-[12px] text-text-secondary mt-1">With the switch on, no check-in after the grace period shows as No show. No one is marked absent automatically.</p></div>
           <button type="button" role="switch" aria-checked={expect} aria-labelledby="att-expect-label" disabled={loading} onClick={() => setExpect((v) => !v)}
-            className={`relative inline-flex w-[38px] h-[22px] rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${expect ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
-            <span className={`absolute top-[3px] w-[16px] h-[16px] rounded-full bg-white shadow-sm transition-all ${expect ? 'left-[19px]' : 'left-[3px]'}`} />
+            className={`relative inline-flex w-[38px] h-[22px] rounded-full transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${expect ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
+            <span className={`absolute top-[3px] w-[16px] h-[16px] rounded-full bg-white shadow-xs transition-all ${expect ? 'left-[19px]' : 'left-[3px]'}`} />
           </button>
         </div>
         <div className="flex items-center gap-4 p-4">

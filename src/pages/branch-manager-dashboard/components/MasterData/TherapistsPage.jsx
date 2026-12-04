@@ -107,7 +107,7 @@ const TherapistsPage = ({ view }) => {
           )}
           {view === 'therapists-positions' && (ov
             ? <TherapistPositionsPanel inline therapists={all} customPositions={customPositions} onCustomChange={setCustomPositions} onReload={load} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural} />
-            : <div className="h-40 mt-4 rounded bg-[#F1F1EF] animate-pulse" />)}
+            : <div className="h-40 mt-4 rounded-sm bg-[#F1F1EF] animate-pulse" />)}
           {view === 'therapists-transfers' && <TherapistTransferLogPanel inline log={transfers} staffLabel={staffLabel} />}
           {view === 'roster' && <RosterPanel branchId={branchId} />}
           {toastNode}

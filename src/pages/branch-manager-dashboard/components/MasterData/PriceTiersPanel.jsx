@@ -51,7 +51,7 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-border last:border-b-0 bg-surface" data-tier-row>
       {!readOnly && (
-        <button type="button" {...attributes} {...listeners} aria-label={`Drag to reorder ${tier.name}`} className="p-1 -ml-1 rounded cursor-grab active:cursor-grabbing text-text-tertiary hover:text-text-primary">
+        <button type="button" {...attributes} {...listeners} aria-label={`Drag to reorder ${tier.name}`} className="p-1 -ml-1 rounded-sm cursor-grab active:cursor-grabbing text-text-tertiary hover:text-text-primary">
           <Icon name="GripVertical" size={16} />
         </button>
       )}
@@ -63,7 +63,7 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
           onChange={(e) => setValue(e.target.value)}
           onBlur={commitRename}
           onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') { setValue(tier.name); setEditing(false); } }}
-          className="flex-1 h-9 px-2.5 text-[13.5px] border border-primary rounded-spa bg-surface focus:outline-none"
+          className="flex-1 h-9 px-2.5 text-[13.5px] border border-primary rounded-spa bg-surface focus:outline-hidden"
         />
       ) : (
         <span className="flex-1 min-w-0 truncate font-body font-body-medium text-[13.5px] text-text-primary">{tier.name}</span>
@@ -77,7 +77,7 @@ const SortableTierRow = ({ tier, staffCount, staffWord, onRename, onOpenAssign, 
           <Tooltip label="Rename" className="contents"><button type="button" onClick={() => setEditing(true)} className={ICON_BTN} aria-label={`Rename ${tier.name}`}>
             <Icon name="Pencil" size={14} />
           </button></Tooltip>
-          <Tooltip label="Delete" className="contents"><button type="button" onClick={() => onDelete(tier)} className={`${ICON_BTN} hover:!text-error hover:!bg-error/10`} aria-label={`Delete ${tier.name}`}>
+          <Tooltip label="Delete" className="contents"><button type="button" onClick={() => onDelete(tier)} className={`${ICON_BTN} hover:text-error! hover:bg-error/10!`} aria-label={`Delete ${tier.name}`}>
             <Icon name="Trash2" size={14} />
           </button></Tooltip>
         </>
@@ -267,7 +267,7 @@ const PriceTiersPanel = ({ readOnly = false }) => {
           {!readOnly && (
             <div className="flex gap-2 px-3.5 py-2.5 bg-background border-t border-border">
               <TextInput value={newTierName} onChange={(e) => setNewTierName(e.target.value)} placeholder="New tier name" aria-label="New tier name" onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); }} />
-              <Button variant="primary" size="sm" onClick={handleCreate} loading={creating} className="flex-shrink-0">Add tier</Button>
+              <Button variant="primary" size="sm" onClick={handleCreate} loading={creating} className="shrink-0">Add tier</Button>
             </div>
           )}
         </div>

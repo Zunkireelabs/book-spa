@@ -9,8 +9,8 @@ import { build, tiles, suggestions, searchRows, statusChip, withCell, openDates,
 const n0 = (v) => Number(v || 0).toLocaleString('en-IN');
 const COLS = 'grid-cols-[1.5fr_1.2fr_.7fr_.7fr_1.6fr_.9fr_20px] items-center gap-x-3';
 const GRID = `hidden md:grid ${COLS}`;
-const CHIP = { ok: 'bg-primary/10 text-primary', warn: 'bg-warning/10 text-warning', flat: 'bg-black/[0.06] text-text-secondary' };
-const TYPE_CLS = { new: 'bg-primary/10 text-primary', returning: 'bg-black/[0.06] text-text-secondary', not_served: 'bg-black/[0.06] text-text-tertiary' };
+const CHIP = { ok: 'bg-primary/10 text-primary', warn: 'bg-warning/10 text-warning', flat: 'bg-black/6 text-text-secondary' };
+const TYPE_CLS = { new: 'bg-primary/10 text-primary', returning: 'bg-black/6 text-text-secondary', not_served: 'bg-black/6 text-text-tertiary' };
 
 const Tile = ({ label, children, line }) => (
   <div className="bg-surface rounded-spa-lg border border-border px-4 py-3">
@@ -32,7 +32,7 @@ const Customer = ({ c, open, onToggle, first, today, periodText, onNeedsClosing,
   const typePill = <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap self-start ${TYPE_CLS[c.type]}`}>{TYPE_LABEL[c.type]}</span>;
   return (
     <div className="border-b border-border/70">
-      <button type="button" onClick={onToggle} aria-expanded={open} className={`w-full text-left px-4 py-2.5 hover:bg-black/[0.02] ${open ? 'bg-black/[0.02]' : ''}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className={`w-full text-left px-4 py-2.5 hover:bg-black/2 ${open ? 'bg-black/2' : ''}`}>
         <div className={GRID}>
           <div className="min-w-0"><div className="text-[13px] font-medium text-text-primary truncate">{c.name}</div><div className="font-data text-[10.5px] text-text-tertiary">{c.phone || 'no phone'}</div></div>
           <div className="text-[12.5px] text-text-secondary">{withText}</div>
@@ -54,7 +54,7 @@ const Customer = ({ c, open, onToggle, first, today, periodText, onNeedsClosing,
         </div>
       </button>
       {open && (
-        <div className="grid md:grid-cols-[1.6fr_1fr] gap-x-6 gap-y-3 px-4 pb-4 pt-1 bg-black/[0.02]">
+        <div className="grid md:grid-cols-[1.6fr_1fr] gap-x-6 gap-y-3 px-4 pb-4 pt-1 bg-black/2">
           <div>
             <div className="text-[12px] font-semibold text-text-primary mb-1.5">{c.name.split(' ')[0]}'s bookings with {first}, {periodText}</div>
             {c.bookings.map((b) => {
@@ -62,7 +62,7 @@ const Customer = ({ c, open, onToggle, first, today, periodText, onNeedsClosing,
               return (
                 <div key={b.id} className="py-1 border-b border-dashed border-border text-[12px]">
                   <div className="hidden md:flex items-center gap-2">
-                    <span className="font-data text-text-tertiary w-[92px] flex-shrink-0">{shortDate(b.date)} {b.start}</span>
+                    <span className="font-data text-text-tertiary w-[92px] shrink-0">{shortDate(b.date)} {b.start}</span>
                     <span className="truncate text-text-primary">{b.service}</span>
                     <span className="ml-auto font-data text-text-tertiary whitespace-nowrap">{b.minutes ? `${b.minutes}\u00A0min` : ''}</span>
                     <span className="font-data tabular-nums w-14 text-right">{n0(b.price)}</span>
@@ -96,7 +96,7 @@ const Customer = ({ c, open, onToggle, first, today, periodText, onNeedsClosing,
   );
 };
 
-const Group = ({ title, children }) => <div className="px-4 py-1.5 text-[10.5px] font-semibold tracking-wide uppercase text-text-tertiary bg-black/[0.03] border-b border-border/70">{title}</div>;
+const Group = ({ title, children }) => <div className="px-4 py-1.5 text-[10.5px] font-semibold tracking-wide uppercase text-text-tertiary bg-black/3 border-b border-border/70">{title}</div>;
 
 const CustomersTab = ({ state, therapistName, range, onNeedsClosing = null, onMoneyOwed = null, today }) => {
   const { staffLabel } = useIndustry();
@@ -112,7 +112,7 @@ const CustomersTab = ({ state, therapistName, range, onNeedsClosing = null, onMo
   if (state.error) {
     return (
       <div className="bg-warning/10 border border-warning/30 rounded-spa p-4 flex items-center gap-3">
-        <Icon name="AlertCircle" size={18} className="text-warning flex-shrink-0" />
+        <Icon name="AlertCircle" size={18} className="text-warning shrink-0" />
         <p className="font-body text-sm text-text-primary">{state.error}</p>
         <button onClick={state.retry} className="ml-auto font-body font-body-medium text-sm text-primary underline">Retry</button>
       </div>
@@ -168,13 +168,13 @@ const CustomersTab = ({ state, therapistName, range, onNeedsClosing = null, onMo
 
       <div className="flex flex-wrap items-center gap-2">
         {pills.map(([k, label, n]) => (
-          <button key={k} type="button" onClick={() => setPill(k)} className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12.5px] font-medium ${pill === k ? 'bg-text-primary text-white border-text-primary' : 'bg-surface text-text-primary border-border hover:bg-black/[0.03]'}`}>
+          <button key={k} type="button" onClick={() => setPill(k)} className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12.5px] font-medium ${pill === k ? 'bg-text-primary text-white border-text-primary' : 'bg-surface text-text-primary border-border hover:bg-black/3'}`}>
             {label}<span className={`text-[11px] ${pill === k ? 'text-white/70' : 'text-text-tertiary'}`}>{n}</span>
           </button>
         ))}
         <div className="relative ml-auto w-full sm:w-64">
           <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
-          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer or phone" aria-label="Search customer or phone" className="w-full h-9 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer or phone" aria-label="Search customer or phone" className="w-full h-9 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
         </div>
       </div>
 
@@ -188,7 +188,7 @@ const CustomersTab = ({ state, therapistName, range, onNeedsClosing = null, onMo
             <Group title={title} />
             {rows.map((c) => <Customer key={c.key} c={c} first={first} today={today} periodText={dayRange(range.fromDate, range.toDate)} open={openKey === c.key} onToggle={() => setOpenKey(openKey === c.key ? null : c.key)} onNeedsClosing={onNeedsClosing} onCustomer={goCustomer} />)}
             {g === 'served' && (
-              <div className="px-4 py-2 text-[12.5px] font-semibold bg-black/[0.03] border-b border-border/70">
+              <div className="px-4 py-2 text-[12.5px] font-semibold bg-black/3 border-b border-border/70">
                 <div className={GRID}><span>Served total</span><span>{v.served.length} served</span><span className="font-data tabular-nums text-right">{n0(servedTotal)}</span><span /><span>{sp.again} of {sp.served} · {sp.withMe} with {first}</span><span /><span /></div>
                 <div className="md:hidden">
                   <div>Served total</div>

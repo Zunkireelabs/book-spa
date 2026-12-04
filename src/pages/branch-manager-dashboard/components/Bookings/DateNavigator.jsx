@@ -71,7 +71,7 @@ const DateNavigator = ({ range, today, onChange, dayOnly = false, max = null, pa
     <div className="relative flex items-center gap-1.5" ref={ref}>
       <button type="button" onClick={() => onChange(stepRange(range, -1))} aria-label={`Previous ${unit}`} className="w-[30px] h-[30px] border border-border rounded-md grid place-items-center text-[#515152] hover:bg-[#FAFAF9]"><Icon name="ChevronLeft" size={15} /></button>
       <button type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} className="h-[30px] border border-border rounded-md px-2.5 inline-flex items-center gap-2 text-[13px] font-medium bg-white hover:bg-[#FAFAF9] whitespace-nowrap">
-        <Icon name="Calendar" size={14} className="text-[#8A8A90]" />{rangeLabel(range, today)}<Icon name="ChevronDown" size={13} className="text-[#8A8A90]" />
+        <Icon name="Calendar" size={14} className="text-text-tertiary" />{rangeLabel(range, today)}<Icon name="ChevronDown" size={13} className="text-text-tertiary" />
       </button>
       <button type="button" disabled={!!max && range.to >= max} onClick={() => onChange(stepRange(range, 1))} aria-label={`Next ${unit}`} className="w-[30px] h-[30px] border border-border rounded-md grid place-items-center text-[#515152] hover:bg-[#FAFAF9] disabled:opacity-40 disabled:hover:bg-transparent"><Icon name="ChevronRight" size={15} /></button>
       {open && (
@@ -88,7 +88,7 @@ const DateNavigator = ({ range, today, onChange, dayOnly = false, max = null, pa
               <span className="text-[13px] font-medium">{MON_LONG[vm - 1]} {vy}</span>
               <button type="button" onClick={() => setView(addMonths(view, 1))} aria-label="Next month" className="w-7 h-7 grid place-items-center rounded-md hover:bg-[#FAFAF9] text-[#515152]"><Icon name="ChevronRight" size={14} /></button>
             </div>
-            <div className="grid grid-cols-7 text-center text-[11px] text-[#8A8A90] mb-1">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i}>{d}</span>)}</div>
+            <div className="grid grid-cols-7 text-center text-[11px] text-text-tertiary mb-1">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i}>{d}</span>)}</div>
             <div className="grid grid-cols-7 gap-y-0.5">
               {cells.map((iso, i) => iso ? (
                 <button key={iso} type="button" disabled={!!max && iso > max} onClick={() => pick(iso)} aria-label={iso} aria-pressed={inRange(iso)}
@@ -97,8 +97,8 @@ const DateNavigator = ({ range, today, onChange, dayOnly = false, max = null, pa
                 </button>
               ) : <span key={`b${i}`} />)}
             </div>
-            {dayOnly && max && <p className="text-[12px] text-[#8A8A90] mt-2">Future days can&apos;t be picked.</p>}
-            {range.mode === 'custom' && <p className="text-[12px] text-[#8A8A90] mt-2">{pendingFrom ? 'Now pick the last day.' : 'Pick the first and last day.'}</p>}
+            {dayOnly && max && <p className="text-[12px] text-text-tertiary mt-2">Future days can&apos;t be picked.</p>}
+            {range.mode === 'custom' && <p className="text-[12px] text-text-tertiary mt-2">{pendingFrom ? 'Now pick the last day.' : 'Pick the first and last day.'}</p>}
           </div>
         </div>
       )}

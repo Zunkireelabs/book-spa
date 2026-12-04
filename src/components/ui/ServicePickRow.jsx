@@ -62,7 +62,7 @@ const ServiceList = ({ list, value, anyLabel, title, sub, top, categoryOrder, li
           <span className="block text-sm text-text-primary">{s.name}</span>
           <span className="block text-xs text-text-secondary">{line(s)}{s.is_combo && <Chip>Combo</Chip>}</span>
         </span>
-        <input type="radio" name="service-pick" checked={on} onChange={() => onPick(s.id)} className="accent-primary w-4 h-4 flex-shrink-0" aria-label={s.name} />
+        <input type="radio" name="service-pick" checked={on} onChange={() => onPick(s.id)} className="accent-primary w-4 h-4 shrink-0" aria-label={s.name} />
       </label>
     );
   };
@@ -75,12 +75,12 @@ const ServiceList = ({ list, value, anyLabel, title, sub, top, categoryOrder, li
       </div>
       <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
         <input ref={inputRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search services…" aria-label="Search services"
-          className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20" />
+          className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20" />
       </div>
       {anyLabel && !searching && (
         <label className={`flex items-center gap-2.5 px-4 py-2 min-h-[54px] border-t border-[#EEF0F1] cursor-pointer ${!value ? 'bg-primary/5' : 'hover:bg-background'}`}>
           <span className="flex-1 min-w-0"><span className="block text-sm text-text-primary">{anyLabel}</span><span className="block text-xs text-text-secondary">No preference</span></span>
-          <input type="radio" name="service-pick" checked={!value} onChange={() => onPick('')} className="accent-primary w-4 h-4 flex-shrink-0" aria-label={anyLabel} />
+          <input type="radio" name="service-pick" checked={!value} onChange={() => onPick('')} className="accent-primary w-4 h-4 shrink-0" aria-label={anyLabel} />
         </label>
       )}
       {searching ? (

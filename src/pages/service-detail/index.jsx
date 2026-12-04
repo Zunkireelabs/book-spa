@@ -56,7 +56,7 @@ const PRICE_TYPE_OPTIONS = [
 const SettingsRow = ({ id, title, description, children }) => (
   <section id={id} className="bg-surface border border-border rounded-spa-lg p-5 space-y-4">
     <div>
-      <h3 className="text-[11.5px] font-medium uppercase tracking-[0.05em] text-text-tertiary">{title}</h3>
+      <h3 className="text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary">{title}</h3>
       {description && <p className="mt-1 text-[12.5px] text-text-secondary leading-relaxed">{description}</p>}
     </div>
     {children}
@@ -486,13 +486,13 @@ const ServiceDetailPage = () => {
                         onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                         placeholder="Service description..."
                         rows={3}
-                        className="w-full rounded-spa border border-border bg-surface px-3 py-2 font-body text-[13px] text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                        className="w-full rounded-spa border border-border bg-surface px-3 py-2 font-body text-[13px] text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                       />
                     </Field>
                     {!isBeauty && (
                       <div>
                         <label className="flex items-center gap-2 cursor-pointer">
-                          <input type="checkbox" checked={formData.isCouple} onChange={(e) => setFormData({ ...formData, isCouple: e.target.checked })} className="accent-primary w-4 h-4 rounded" />
+                          <input type="checkbox" checked={formData.isCouple} onChange={(e) => setFormData({ ...formData, isCouple: e.target.checked })} className="accent-primary w-4 h-4 rounded-sm" />
                           <span className="font-body font-body-medium text-sm text-text-primary">Couple service (priced for two)</span>
                         </label>
                         <p className="mt-1 text-xs text-text-secondary">
@@ -502,7 +502,7 @@ const ServiceDetailPage = () => {
                     )}
                     <div>
                       <label className="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" checked={formData.isCombo} onChange={(e) => setFormData({ ...formData, isCombo: e.target.checked })} className="accent-primary w-4 h-4 rounded" />
+                        <input type="checkbox" checked={formData.isCombo} onChange={(e) => setFormData({ ...formData, isCombo: e.target.checked })} className="accent-primary w-4 h-4 rounded-sm" />
                         <span className="font-body font-body-medium text-sm text-text-primary">Combo service (bundle of other services)</span>
                       </label>
                       <p className="mt-1 text-xs text-text-secondary">
@@ -563,7 +563,7 @@ const ServiceDetailPage = () => {
                                       onChange={(e) => setTierPrices((prev) => ({ ...prev, [tier.id]: e.target.value }))}
                                       placeholder={formData.priceNpr || '0'}
                                       min="0"
-                                      className="!w-[130px] text-right"
+                                      className="w-[130px]! text-right"
                                     />
                                   </div>
                                 );
@@ -626,7 +626,7 @@ const ServiceDetailPage = () => {
                               return <p className="text-xs text-text-secondary px-2 py-1">No {branchWordPlural} match "{branchSearchQuery}".</p>;
                             }
                             return filtered.map((b) => (
-                              <label key={b.id} className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-primary/5 ${eligibleBranchIds.includes(b.id) ? 'bg-primary/5' : ''}`}>
+                              <label key={b.id} className={`flex items-center gap-2 px-2 py-1 rounded-sm cursor-pointer hover:bg-primary/5 ${eligibleBranchIds.includes(b.id) ? 'bg-primary/5' : ''}`}>
                                 <input
                                   type="checkbox"
                                   checked={eligibleBranchIds.includes(b.id)}
@@ -637,7 +637,7 @@ const ServiceDetailPage = () => {
                                       setEligibleBranchIds((ids) => ids.filter((id) => id !== b.id));
                                     }
                                   }}
-                                  className="text-primary focus:ring-primary w-3.5 h-3.5 rounded"
+                                  className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
                                 />
                                 <span className="font-body text-sm text-text-primary">{b.name}</span>
                               </label>
@@ -652,7 +652,7 @@ const ServiceDetailPage = () => {
                 <SettingsRow title="Who does this service" description="Tick no one and everyone can do it.">
                   <div className="space-y-3 max-w-xl">
                     <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input type="checkbox" checked={formData.requiresTherapist} onChange={(e) => setFormData({ ...formData, requiresTherapist: e.target.checked })} className="accent-primary w-4 h-4 rounded mt-0.5" />
+                      <input type="checkbox" checked={formData.requiresTherapist} onChange={(e) => setFormData({ ...formData, requiresTherapist: e.target.checked })} className="accent-primary w-4 h-4 rounded-sm mt-0.5" />
                       <span className="font-body font-body-medium text-sm text-text-primary">Needs a {staffLabel.toLowerCase()}
                         <span className="block text-xs font-normal text-text-secondary mt-0.5">Turn off for self-service items{enableRooms ? ` (a ${locationLabel.toLowerCase()} only)` : ''}. They show in the calendar's unassigned column.</span>
                       </span>
@@ -696,7 +696,7 @@ const ServiceDetailPage = () => {
                             Ticked staff do this service. The others are greyed out when you book it.
                           </p>
                           <button type="button" onClick={() => setEligibleTherapistIds(allTherapists.map((t) => t.id))}
-                            className="flex-shrink-0 min-h-[44px] px-2 text-xs font-medium text-primary hover:underline">Select all staff</button>
+                            className="shrink-0 min-h-touch px-2 text-xs font-medium text-primary hover:underline">Select all staff</button>
                         </div>
                         <Input
                           value={staffSearchQuery}
@@ -716,7 +716,7 @@ const ServiceDetailPage = () => {
                               return <p className="text-xs text-text-secondary px-2 py-1">No staff match "{staffSearchQuery}".</p>;
                             }
                             return filtered.map((t) => (
-                              <label key={t.id} className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-primary/5 ${eligibleTherapistIds.includes(t.id) ? 'bg-primary/5' : ''}`}>
+                              <label key={t.id} className={`flex items-center gap-2 px-2 py-1 rounded-sm cursor-pointer hover:bg-primary/5 ${eligibleTherapistIds.includes(t.id) ? 'bg-primary/5' : ''}`}>
                                 <input
                                   type="checkbox"
                                   checked={eligibleTherapistIds.includes(t.id)}
@@ -727,7 +727,7 @@ const ServiceDetailPage = () => {
                                       setEligibleTherapistIds((ids) => ids.filter((id) => id !== t.id));
                                     }
                                   }}
-                                  className="text-primary focus:ring-primary w-3.5 h-3.5 rounded"
+                                  className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
                                 />
                                 <span className="font-body text-sm text-text-primary">{t.name}</span>
                               </label>
@@ -827,7 +827,7 @@ const ServiceDetailPage = () => {
                     <div className="divide-y divide-border">
                       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                             <Icon name="Globe" size={15} className="text-primary" />
                           </div>
                           <div className="min-w-0">
@@ -838,7 +838,7 @@ const ServiceDetailPage = () => {
                         <button
                           type="button"
                           onClick={() => setFormData((f) => ({ ...f, bookableOnline: !f.bookableOnline }))}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast flex-shrink-0 ${
+                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 ${
                             formData.bookableOnline ? 'bg-success' : 'bg-border'
                           }`}
                         >
@@ -850,7 +850,7 @@ const ServiceDetailPage = () => {
 
                       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center flex-shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center shrink-0">
                             <Icon name="PlusCircle" size={15} className="text-accent" />
                           </div>
                           <div className="min-w-0">
@@ -861,7 +861,7 @@ const ServiceDetailPage = () => {
                         <button
                           type="button"
                           onClick={() => setFormData((f) => ({ ...f, isAddon: !f.isAddon }))}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast flex-shrink-0 ${
+                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 ${
                             formData.isAddon ? 'bg-success' : 'bg-border'
                           }`}
                         >
@@ -918,11 +918,11 @@ const ServiceDetailPage = () => {
                                           setServiceAddonIds((prev) => prev.filter((id) => id !== s.id));
                                         }
                                       }}
-                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded flex-shrink-0"
+                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
                                     />
                                     <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
                                   </span>
-                                  <span className="font-data text-xs text-text-tertiary flex-shrink-0">{formatNPR(s.price_npr)}</span>
+                                  <span className="font-data text-xs text-text-tertiary shrink-0">{formatNPR(s.price_npr)}</span>
                                 </label>
                               );
                             });
@@ -984,7 +984,7 @@ const ServiceDetailPage = () => {
                                 <button
                                   type="button"
                                   onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}
-                                  className="text-xs font-body font-body-medium text-primary hover:underline flex-shrink-0"
+                                  className="text-xs font-body font-body-medium text-primary hover:underline shrink-0"
                                 >
                                   Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)
                                 </button>
@@ -1023,10 +1023,10 @@ const ServiceDetailPage = () => {
                                           setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
                                         }
                                       }}
-                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded flex-shrink-0"
+                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
                                     />
                                     <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
-                                    <span className="font-caption text-xs text-text-tertiary flex-shrink-0">{s.duration_minutes}min</span>
+                                    <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
                                   </span>
                                 </label>
                                 {checked && (
@@ -1116,7 +1116,7 @@ const ServiceDetailPage = () => {
                     <div className="max-w-xl rounded-spa-lg border border-border bg-surface shadow-spa-resting overflow-hidden">
                       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border">
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                             <Icon name="Timer" size={13} className="text-primary" />
                           </div>
                           <span className="font-body font-body-medium text-sm text-text-primary">Padding & processing time</span>
@@ -1124,7 +1124,7 @@ const ServiceDetailPage = () => {
                         <button
                           type="button"
                           onClick={() => setFormData((f) => ({ ...f, paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding' }))}
-                          className="font-caption font-caption-medium text-xs text-error hover:underline flex-shrink-0"
+                          className="font-caption font-caption-medium text-xs text-error hover:underline shrink-0"
                         >
                           Remove
                         </button>
@@ -1208,7 +1208,7 @@ const ServiceDetailPage = () => {
                   <div className="space-y-2">
                     {imagePreview ? (
                       <div className="flex items-start gap-3">
-                        <div className="relative w-32 h-32 rounded-spa overflow-hidden border border-border flex-shrink-0">
+                        <div className="relative w-32 h-32 rounded-spa overflow-hidden border border-border shrink-0">
                           <img
                             src={imagePreview}
                             alt="Preview"

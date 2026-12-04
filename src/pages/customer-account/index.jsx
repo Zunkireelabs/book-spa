@@ -109,7 +109,7 @@ const StatDetailModal = ({ title, onClose, children, topOffset = 0 }) => (
     aria-modal="true"
     aria-labelledby="stat-detail-title"
   >
-    <div className="flex-shrink-0 bg-surface border-b border-border px-4 sm:px-6 py-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+    <div className="shrink-0 bg-surface border-b border-border px-4 sm:px-6 py-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
       <span />
       <h2 id="stat-detail-title" className="font-heading font-heading-semibold text-base text-text-primary text-center truncate">
         {title}
@@ -147,7 +147,7 @@ const EmptyStateCard = ({ icon, message }) => (
 
 const DetailRow = ({ label, value }) => (
   <div className="flex items-baseline justify-between gap-3 text-sm">
-    <span className="font-caption text-xs text-text-secondary uppercase tracking-wide flex-shrink-0">{label}</span>
+    <span className="font-caption text-xs text-text-secondary uppercase tracking-wide shrink-0">{label}</span>
     <span className="font-body text-text-primary text-right truncate min-w-0">{value}</span>
   </div>
 );
@@ -378,14 +378,14 @@ const CustomerAccount = () => {
           <img
             src={TENANT_LOGOS[orgSlug]}
             alt={orgName || 'Zennly'}
-            className="h-9 w-auto flex-shrink-0 ml-2"
+            className="h-9 w-auto shrink-0 ml-2"
           />
         ) : (
           <span className="font-heading font-heading-semibold text-lg text-text-primary tracking-tight truncate">
             {orgName || 'Zennly'}
           </span>
         )}
-        <div className="flex items-center gap-3 sm:gap-4 flex-shrink-0">
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
           <button
             type="button"
             onClick={() => setShowProfileEdit(true)}
@@ -448,7 +448,7 @@ const CustomerAccount = () => {
                                 {t.branch?.name ? ` · ${t.branch.name}` : ''}
                               </p>
                             </div>
-                            <span className={`font-data font-data-medium text-sm flex-shrink-0 ${Number(t.amount) < 0 ? 'text-error' : 'text-success'}`}>
+                            <span className={`font-data font-data-medium text-sm shrink-0 ${Number(t.amount) < 0 ? 'text-error' : 'text-success'}`}>
                               {Number(t.amount) < 0 ? '-' : '+'}{formatNPR(Math.abs(t.amount))}
                             </span>
                           </div>
@@ -563,7 +563,7 @@ const CustomerAccount = () => {
                                 {formatDateShort(c.redeemed_date)}{c.branch?.name ? ` · ${c.branch.name}` : ''}
                               </p>
                             </div>
-                            <span className="font-data text-sm text-error flex-shrink-0">-{formatNPR(c.amount_claimed)}</span>
+                            <span className="font-data text-sm text-error shrink-0">-{formatNPR(c.amount_claimed)}</span>
                           </div>
                         ))
                       ) : (
@@ -642,7 +642,7 @@ const CustomerAccount = () => {
                                 {formatDateShort(r.redeemed_date)}{r.branch?.name ? ` · ${r.branch.name}` : ''}
                               </p>
                             </div>
-                            <span className="font-data text-sm text-error flex-shrink-0">-1 session</span>
+                            <span className="font-data text-sm text-error shrink-0">-1 session</span>
                           </div>
                         ))
                       ) : (
@@ -682,7 +682,7 @@ const CustomerAccount = () => {
                             {r.booking?.date ? formatRelativeDate(r.booking.date) : formatDateShort(r.created_at)} · {r.reward_status}
                           </p>
                         </div>
-                        <span className="font-data text-sm text-success flex-shrink-0">
+                        <span className="font-data text-sm text-success shrink-0">
                           {r.reward_status === 'credited' ? `+${formatNPR(r.reward_amount)}` : '—'}
                         </span>
                       </div>
@@ -729,7 +729,7 @@ const CustomerAccount = () => {
                             {formatRelativeDate(b.date)} · {formatTime12h(b.time)}
                           </p>
                         </div>
-                        <span className="font-data text-sm text-text-primary flex-shrink-0">{b.price}</span>
+                        <span className="font-data text-sm text-text-primary shrink-0">{b.price}</span>
                       </div>
                     ))}
                   </InfoCard>
@@ -751,7 +751,7 @@ const CustomerAccount = () => {
           </div>
           <Link
             to={`/${orgSlug}/book`}
-            className="flex-shrink-0 flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-spa text-sm font-medium shadow-spa-resting spa-transition-fast"
+            className="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-spa text-sm font-medium shadow-spa-resting spa-transition-fast"
           >
             <Icon name="Calendar" size={16} />
             Book a service
@@ -771,8 +771,8 @@ const CustomerAccount = () => {
                   {nextBooking.duration ? ` · ${nextBooking.duration}` : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <span className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize flex-shrink-0 ${STATUS_BADGE[nextBooking.status] || 'bg-background text-text-secondary'}`}>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize shrink-0 ${STATUS_BADGE[nextBooking.status] || 'bg-background text-text-secondary'}`}>
                   {nextBooking.status}
                 </span>
                 <Icon name="ChevronDown" size={15} className="text-text-secondary spa-transition-fast group-open:rotate-180" />
@@ -916,13 +916,13 @@ const BookingDetailFields = ({ booking }) => (
     )}
     {booking.branchName && (
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-caption text-xs text-text-secondary uppercase tracking-wide flex-shrink-0">Branch</span>
+        <span className="font-caption text-xs text-text-secondary uppercase tracking-wide shrink-0">Branch</span>
         <span className="font-body text-text-primary text-right truncate min-w-0">{booking.branchName}</span>
       </div>
     )}
     {booking.therapist?.name && (
       <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-caption text-xs text-text-secondary uppercase tracking-wide flex-shrink-0">Staff</span>
+        <span className="font-caption text-xs text-text-secondary uppercase tracking-wide shrink-0">Staff</span>
         <span className="font-body text-text-primary text-right truncate min-w-0">{booking.therapist.name}</span>
       </div>
     )}
@@ -956,7 +956,7 @@ const BookingRow = ({ booking, accent }) => (
   <details className={`group bg-surface border rounded-spa spa-transition-fast hover:shadow-spa-resting [&_summary::-webkit-details-marker]:hidden ${accent ? 'border-primary/20' : 'border-border'}`}>
     <summary className="p-4 flex items-center justify-between gap-4 cursor-pointer list-none">
       <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="w-9 h-9 rounded-spa bg-primary/10 flex items-center justify-center flex-shrink-0">
+        <div className="w-9 h-9 rounded-spa bg-primary/10 flex items-center justify-center shrink-0">
           <Icon name="Sparkles" size={15} className="text-primary" />
         </div>
         <div className="min-w-0">
@@ -966,8 +966,8 @@ const BookingRow = ({ booking, accent }) => (
           </p>
         </div>
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
-        <span className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize flex-shrink-0 ${STATUS_BADGE[booking.status] || 'bg-background text-text-secondary'}`}>
+      <div className="flex items-center gap-2 shrink-0">
+        <span className={`px-2.5 py-1 rounded-full text-xs font-medium capitalize shrink-0 ${STATUS_BADGE[booking.status] || 'bg-background text-text-secondary'}`}>
           {booking.status}
         </span>
         <Icon name="ChevronDown" size={15} className="text-text-secondary spa-transition-fast group-open:rotate-180" />

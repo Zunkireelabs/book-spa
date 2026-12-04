@@ -95,7 +95,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
                               type={c.value === 'email' ? 'email' : 'tel'}
                               value={toAddress}
                               onChange={(e) => setToAddress(e.target.value)}
-                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
                             />
                           </div>
 
@@ -106,7 +106,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
                               onChange={(e) => setBody(e.target.value.slice(0, MAX_BODY_LENGTH))}
                               rows={5}
                               maxLength={MAX_BODY_LENGTH}
-                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
+                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
                             />
                             <p className="font-caption text-xs text-text-tertiary">Characters left: {MAX_BODY_LENGTH - body.length}</p>
                           </div>

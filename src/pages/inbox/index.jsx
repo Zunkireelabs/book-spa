@@ -221,7 +221,7 @@ const InboxBody = () => {
   const iconBtn = (label, icon, onClick, last = false) => (
     <span className="relative group/tip">
       <button type="button" aria-label={label} onClick={onClick}
-        className="w-7 h-7 rounded-lg border border-border bg-white text-text-secondary flex items-center justify-center hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+        className="w-7 h-7 rounded-lg border border-border bg-white text-text-secondary flex items-center justify-center hover:bg-gray-50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40">
         <Icon name={icon} size={14} />
       </button>
       <span className={`pointer-events-none hidden group-hover/tip:block group-focus-within/tip:block absolute bottom-full mb-1.5 ${last ? 'right-0' : 'left-1/2 -translate-x-1/2'} bg-gray-900 text-white text-[11px] rounded-md px-2 py-0.5 whitespace-nowrap z-dropdown`}>
@@ -232,7 +232,7 @@ const InboxBody = () => {
   );
   const typeAction = (n, act) => {
     if (act === 'confirm') {
-      return <button type="button" onClick={(e) => { e.stopPropagation(); confirmRow(n); }} className="text-[12.5px] font-medium px-3 h-7 rounded-lg bg-primary text-white hover:bg-primary/90 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">Confirm</button>;
+      return <button type="button" onClick={(e) => { e.stopPropagation(); confirmRow(n); }} className="text-[12.5px] font-medium px-3 h-7 rounded-lg bg-primary text-white hover:bg-primary/90 whitespace-nowrap focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40">Confirm</button>;
     }
     if (act === 'open') {
       return <button type="button" onClick={(e) => { e.stopPropagation(); openRow(n); }} className="text-[12.5px] font-medium px-3 h-7 rounded-lg border border-border bg-white text-text-primary hover:bg-gray-50 whitespace-nowrap">Open</button>;
@@ -269,7 +269,7 @@ const InboxBody = () => {
   const menuTop = (
     <>
       <button type="button" className={menuRow(activeView === 'all')} onClick={() => goTo('all')} aria-current={activeView === 'all' ? 'page' : undefined}>
-        <Icon name="Inbox" size={15} className="flex-shrink-0" />
+        <Icon name="Inbox" size={15} className="shrink-0" />
         <span className="flex-1">All</span>
         {totalUnread > 0 && <span className="text-[11px] text-text-tertiary tabular-nums">{totalUnread}</span>}
       </button>
@@ -288,13 +288,13 @@ const InboxBody = () => {
   const showApprovals = role !== 'staff' && counts.approvalRequests > 0;
 
   const header = (reopen) => (
-    <div className="px-4 sm:px-6 lg:px-8 pt-5 flex-shrink-0">
+    <div className="px-4 sm:px-6 lg:px-8 pt-5 shrink-0">
       <div className="flex items-center gap-2">
         {reopen}
         <h1 className="font-heading font-heading-semibold text-xl text-text-primary">
           {settingsView ? 'Notification settings' : (category ? CATEGORY_META[category].label : 'All notifications')}
         </h1>
-        {!settingsView && <span className="px-2 py-0.5 rounded-full bg-black/[0.05] text-[11px] font-medium text-text-secondary tabular-nums">{chipCount} unread</span>}
+        {!settingsView && <span className="px-2 py-0.5 rounded-full bg-black/5 text-[11px] font-medium text-text-secondary tabular-nums">{chipCount} unread</span>}
       </div>
       <p className="mt-1 text-[13px] text-text-secondary">
         {settingsView ? 'What interrupts you. Everything always lands in the Inbox.' : (
@@ -315,7 +315,7 @@ const InboxBody = () => {
 
   // Fixed above the scroller, so it stays put and nothing shows through it; the hairline spans the pane.
   const toolbar = (
-    <div className="px-4 sm:px-6 lg:px-8 pt-4 pb-4 border-b border-border flex-shrink-0 flex flex-wrap items-center gap-2">
+    <div className="px-4 sm:px-6 lg:px-8 pt-4 pb-4 border-b border-border shrink-0 flex flex-wrap items-center gap-2">
       <div className="relative">
         <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
         <input
@@ -323,20 +323,20 @@ const InboxBody = () => {
           onChange={(e) => setSearchText(e.target.value)}
           placeholder="Search guest, #, staff"
           aria-label="Search notifications"
-          className="h-9 w-64 sm:w-[300px] pl-9 pr-3 rounded-spa-lg border border-border bg-surface text-sm placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30"
+          className="h-9 w-64 sm:w-[300px] pl-9 pr-3 rounded-spa-lg border border-border bg-surface text-sm placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30"
         />
       </div>
       <div className="inline-flex rounded-spa-lg border border-border bg-surface p-0.5 text-[12.5px]" role="group" aria-label="Show">
         {[[true, 'Unread'], [false, 'All']].map(([v, l]) => (
           <button key={l} type="button" onClick={() => setUnreadOnly(v)} aria-pressed={unreadOnly === v}
-            className={`px-3 h-8 rounded-spa ${unreadOnly === v ? 'bg-black/[0.06] font-medium text-text-primary' : 'text-text-secondary'}`}>{l}</button>
+            className={`px-3 h-8 rounded-spa ${unreadOnly === v ? 'bg-black/6 font-medium text-text-primary' : 'text-text-secondary'}`}>{l}</button>
         ))}
       </div>
       {multiBranch && (
         <div className="w-44"><CustomSelect size="sm" value={branchId} onChange={setBranchId} options={branchOptions} /></div>
       )}
       <button type="button" onClick={markAll} disabled={!unreadAny}
-        className="ml-auto h-9 px-3 text-[13px] border border-border rounded-spa-lg bg-surface inline-flex items-center gap-1.5 hover:bg-black/[0.03] disabled:opacity-40">
+        className="ml-auto h-9 px-3 text-[13px] border border-border rounded-spa-lg bg-surface inline-flex items-center gap-1.5 hover:bg-black/3 disabled:opacity-40">
         <Icon name="CheckCheck" size={14} /> Mark all read
       </button>
     </div>
@@ -365,27 +365,27 @@ const InboxBody = () => {
           <ul className="border-y border-border rounded-none bg-surface ">
             {g.items.map((n) => (
               <li key={n.id}
-                className={`group relative flex items-start gap-3 pl-4 sm:pl-6 lg:pl-8 pr-4 sm:pr-6 lg:pr-8 py-3 cursor-pointer border-b border-border last:border-b-0 hover:bg-black/[0.02] ${n.read ? '' : 'bg-primary/5'} ${openId === n.id ? 'shadow-[inset_3px_0_0_#2D5A27]' : ''}`}
+                className={`group relative flex items-start gap-3 pl-4 sm:pl-6 lg:pl-8 pr-4 sm:pr-6 lg:pr-8 py-3 cursor-pointer border-b border-border last:border-b-0 hover:bg-black/2 ${n.read ? '' : 'bg-primary/5'} ${openId === n.id ? 'shadow-[inset_3px_0_0_#2D5A27]' : ''}`}
                 onClick={() => openRow(n)} role="button" tabIndex={0}
                 onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openRow(n); }}>
-                <span className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${n.type === 'booking_cancelled_by_guest' ? 'bg-red-50 text-red-600' : ICON_STYLE[n.category]}`}><Icon name={TYPE_ICON[n.type] || 'Bell'} size={15} /></span>
+                <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${n.type === 'booking_cancelled_by_guest' ? 'bg-red-50 text-red-600' : ICON_STYLE[n.category]}`}><Icon name={TYPE_ICON[n.type] || 'Bell'} size={15} /></span>
                 <div className="flex-1 min-w-0">
                   <p className={`text-[13.5px] text-text-primary flex items-center gap-2 flex-wrap ${n.read ? '' : 'font-semibold'}`}>
                     <span>{n.title}</span>
-                    {branchLabel(n.branchId) && <span className="text-[11px] font-normal bg-gray-100 text-text-secondary rounded px-1.5 py-px">{branchLabel(n.branchId)}</span>}
+                    {branchLabel(n.branchId) && <span className="text-[11px] font-normal bg-gray-100 text-text-secondary rounded-sm px-1.5 py-px">{branchLabel(n.branchId)}</span>}
                     {(() => {
                       const chip = statusChipFor(n, { userId: user?.id, saving: saverRef.current.has(n.id), word: words.one });
                       if (!chip.kind) return null;
-                      return <span className={`text-[11px] font-normal rounded px-1.5 py-px ${chip.kind === 'pending' ? 'bg-warning/10 text-warning' : chip.kind === 'late' ? 'bg-error/10 text-error' : 'bg-gray-100 text-text-secondary'}`}>{chip.text}</span>;
+                      return <span className={`text-[11px] font-normal rounded-sm px-1.5 py-px ${chip.kind === 'pending' ? 'bg-warning/10 text-warning' : chip.kind === 'late' ? 'bg-error/10 text-error' : 'bg-gray-100 text-text-secondary'}`}>{chip.text}</span>;
                     })()}
                   </p>
                   {n.body && <p className={`text-[13px] mt-0.5 leading-snug truncate ${n.read ? 'text-text-tertiary' : 'text-text-secondary'}`}>{n.body}</p>}
                   {/* Phone / touch: the type action sits under the text; read/mute live in the panel. */}
                   {(() => { const a = actionFor(n, { role }); return a === 'none' ? null : <div className="mt-2 hidden max-sm:block [@media(hover:none)]:block" onClick={(e) => e.stopPropagation()}>{typeAction(n, a)}</div>; })()}
                 </div>
-                <span className="text-[12px] text-text-tertiary tabular-nums flex-shrink-0 pt-0.5 [@media(hover:hover)]:group-hover:sm:hidden [@media(hover:hover)]:group-focus-within:sm:hidden">{timeOf(n.createdAt)}</span>
+                <span className="text-[12px] text-text-tertiary tabular-nums shrink-0 pt-0.5 [@media(hover:hover)]:sm:group-hover:hidden [@media(hover:hover)]:sm:group-focus-within:hidden">{timeOf(n.createdAt)}</span>
                 {/* Hover / keyboard focus: the time gives way to [type action] [read/unread] [mute]. Never on touch. */}
-                <div className="relative hidden flex-shrink-0 items-center gap-1.5 self-center [@media(hover:hover)]:sm:group-hover:flex [@media(hover:hover)]:sm:group-focus-within:flex" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <div className="relative hidden shrink-0 items-center gap-1.5 self-center [@media(hover:hover)]:sm:group-hover:flex [@media(hover:hover)]:sm:group-focus-within:flex" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                   {typeAction(n, actionFor(n, { role }))}
                   {iconBtn(n.read ? 'Mark unread' : 'Mark read', n.read ? 'Mail' : 'MailOpen', () => toggleUnread(n))}
                   {iconBtn(muteTip(n), 'BellOff', () => mute(n), true)}
@@ -452,7 +452,7 @@ const InboxBody = () => {
       {topUndo && (
         <div role="status" className="fixed toast-bottom left-1/2 -translate-x-1/2 z-toast bg-gray-900 text-white text-[13.5px] rounded-xl pl-4 pr-3.5 pt-2.5 pb-3 shadow-spa-elevated overflow-hidden flex items-center gap-4">
           <span>{words.one.charAt(0).toUpperCase() + words.one.slice(1)} {topUndo.bookingNo || ''} confirmed{topUndo.guest ? ` · ${topUndo.guest}` : ''}</span>
-          <button type="button" onClick={() => undoConfirm(topUndo.id)} className="font-semibold text-accent rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">Undo</button>
+          <button type="button" onClick={() => undoConfirm(topUndo.id)} className="font-semibold text-accent rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/60">Undo</button>
           <span className="absolute left-0 bottom-0 h-[3px] bg-accent" style={{ width: barOn ? '0%' : '100%', transition: barOn ? `width ${CONFIRM_UNDO_MS}ms linear` : 'none' }} />
         </div>
       )}

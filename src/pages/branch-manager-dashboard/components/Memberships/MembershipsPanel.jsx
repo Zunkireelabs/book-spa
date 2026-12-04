@@ -31,16 +31,16 @@ const WalletMeter = ({ m, status, width }) => {
   if (status === 'pending') {
     const paid = Math.min(1, (Number(m.cycleDeposited) || 0) / (dep || 1));
     return (
-      <div className="h-[5px] rounded-sm bg-[#E4E4E1] overflow-hidden" style={{ width }} aria-hidden="true">
-        <div className="h-full rounded-sm" style={{ width: `${paid * 100}%`, backgroundImage: 'repeating-linear-gradient(135deg,#60A5FA 0 5px,#BFDBFE 5px 9px)' }} />
+      <div className="h-[5px] rounded-xs bg-[#E4E4E1] overflow-hidden" style={{ width }} aria-hidden="true">
+        <div className="h-full rounded-xs" style={{ width: `${paid * 100}%`, backgroundImage: 'repeating-linear-gradient(135deg,#60A5FA 0 5px,#BFDBFE 5px 9px)' }} />
       </div>
     );
   }
   const share = cycle > 0 ? Math.min(1, (Number(m.balance) || 0) / cycle) : 0;
   const color = status === 'lowBalance' ? '#E7B93E' : status === 'lapsed' ? '#9DBF96' : '#6E9A66';
   return (
-    <div className="h-[5px] rounded-sm bg-[#E4E4E1] overflow-hidden" style={{ width }} aria-hidden="true">
-      {share > 0 && <div className="h-full rounded-sm" style={{ width: `${Math.max(share * 100, 3)}%`, background: color }} />}
+    <div className="h-[5px] rounded-xs bg-[#E4E4E1] overflow-hidden" style={{ width }} aria-hidden="true">
+      {share > 0 && <div className="h-full rounded-xs" style={{ width: `${Math.max(share * 100, 3)}%`, background: color }} />}
     </div>
   );
 };
@@ -196,7 +196,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = filtered.map((m) => {
@@ -211,9 +211,9 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
       const dep = tierDeposit(m);
       const cycle = Math.max(Number(m.cycleDeposited) || 0, dep);
       const wallet = status === 'pending'
-        ? <>{npr(m.cycleDeposited)} <span className="text-[#8A8A90] font-normal">paid of {npr(dep).replace('NPR ', '')}</span></>
-        : status === 'lapsed' ? <>{npr(m.balance)} <span className="text-[#8A8A90] font-normal">unused</span></>
-          : <>{npr(m.balance)} <span className="text-[#8A8A90] font-normal">of {npr(cycle).replace('NPR ', '')}</span></>;
+        ? <>{npr(m.cycleDeposited)} <span className="text-text-tertiary font-normal">paid of {npr(dep).replace('NPR ', '')}</span></>
+        : status === 'lapsed' ? <>{npr(m.balance)} <span className="text-text-tertiary font-normal">unused</span></>
+          : <>{npr(m.balance)} <span className="text-text-tertiary font-normal">of {npr(cycle).replace('NPR ', '')}</span></>;
       const validMain = status === 'pending' ? 'Starts when paid' : status === 'lapsed' ? `Ended ${shortDate(m.expiryDate, today)}` : longDate(m.expiryDate);
       const validSub = status === 'pending' ? `${npr(toActivate(m))} to activate`
         : status === 'lapsed' ? (Number(m.balance) > 0 ? 'extend to use it' : null)
@@ -223,16 +223,16 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
         <tr key={m.id} data-member-id={m.id} data-status={status} tabIndex={0} aria-selected={selected || undefined}
           onClick={() => onOpen(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(m.id); }}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-none ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
+          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
           <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
             <div className={`flex items-center gap-3 pl-2 ${fade}`}>
               <Avatar name={m.customerName} />
               <div className="min-w-0">
                 <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
                   <span className="truncate">{m.customerName || '—'}</span>
-                  {bdayTag && <span className="h-5 rounded-full px-1.5 text-[11.5px] font-medium inline-flex items-center gap-1 bg-[#FDF2F8] text-[#BE185D] flex-shrink-0" data-bday>{<Icon name="Cake" size={11} />}{bdayTag}</span>}
+                  {bdayTag && <span className="h-5 rounded-full px-1.5 text-[11.5px] font-medium inline-flex items-center gap-1 bg-[#FDF2F8] text-[#BE185D] shrink-0" data-bday>{<Icon name="Cake" size={11} />}{bdayTag}</span>}
                 </div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate tabular-nums">
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">
                   {showTier ? <><span className="font-data">{m.membershipNumber || '—'}</span>{phone ? ` · ${phone}` : ''}</> : <><span className="font-data">{m.membershipNumber || '—'}</span> · {m.tierName}</>}
                 </div>
               </div>
@@ -242,7 +242,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className={fade}>
                 <TierPill name={m.tierName} gold={m.tierId === gold} />
-                {headlineDiscount(m.tierDiscountRules) && <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{headlineDiscount(m.tierDiscountRules)}</div>}
+                {headlineDiscount(m.tierDiscountRules) && <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{headlineDiscount(m.tierDiscountRules)}</div>}
               </div>
             </td>
           )}
@@ -256,14 +256,14 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className={fade}>
                 <div className="text-[13px] font-medium text-text-primary tabular-nums whitespace-nowrap">{validMain}</div>
-                {validSub && <div className={`text-[12.5px] mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-[#8A8A90]'}`} data-valid-hint>{validSub}</div>}
+                {validSub && <div className={`text-[12.5px] mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`} data-valid-hint>{validSub}</div>}
               </div>
             </td>
           )}
           {showHome && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-[#515152] truncate"><span className={fade}>{m.customerBranchName || '—'}</span></td>}
           {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} config={DISPLAY_STATUS} /></span></td>}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
+            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {action && (
                 <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
                   {action.href
@@ -320,7 +320,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
         ? <EmptyBlock icon="CreditCard" title="No members yet" hint="Members you enroll appear here." />
         : <EmptyBlock icon="CreditCard" title="No members match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nobody is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums">{filtered.length} member{filtered.length === 1 ? '' : 's'}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} member{filtered.length === 1 ? '' : 's'}</div>
       )}
     </div>
   );

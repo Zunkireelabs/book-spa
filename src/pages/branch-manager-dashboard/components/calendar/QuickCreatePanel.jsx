@@ -47,8 +47,8 @@ const LockedClientCard = ({ client, name, sub = '' }) => {
   const label = client.kind === 'walkin' ? `Walk-in${client.walkInLabel ? ` · ${client.walkInLabel}` : ''}` : (name || client.name || 'Client');
   const initials = client.kind === 'walkin' ? 'WI' : label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
-    <div data-locked-client className="flex items-center gap-2.5 rounded-spa bg-[#F4F4F6] px-3 py-2">
-      <span className="grid h-[30px] w-[30px] flex-shrink-0 place-items-center rounded-full bg-[#fde7c7] text-[11px] font-semibold text-secondary">{initials}</span>
+    <div data-locked-client className="flex items-center gap-2.5 rounded-spa bg-gray-100 px-3 py-2">
+      <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fde7c7] text-[11px] font-semibold text-secondary">{initials}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-text-primary">{label}</span>
         <span className="block truncate text-xs text-text-secondary">
@@ -56,7 +56,7 @@ const LockedClientCard = ({ client, name, sub = '' }) => {
           {!sub && client.kind === 'walkin' && <span className="ml-1.5 rounded-full bg-[#FDF1DC] px-2 py-px text-[11px] font-medium text-secondary">Walk-in</span>}
         </span>
       </span>
-      {!sub && !client.phone && <span className="flex flex-shrink-0 items-center gap-1 text-[11px] text-[#8A8A90]"><Icon name="Lock" size={12} />same client</span>}
+      {!sub && !client.phone && <span className="flex shrink-0 items-center gap-1 text-[11px] text-text-tertiary"><Icon name="Lock" size={12} />same client</span>}
     </div>
   );
 };
@@ -1068,7 +1068,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                       value={p.email}
                       onChange={(e) => setPerson(idx, { email: e.target.value })}
                       placeholder={idx === 0 ? 'customer@email.com' : `Blank = ${contactFirst}'s`}
-                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                     />
                   </div>
 
@@ -1133,7 +1133,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   <span>Name</span><span className="text-xs font-normal text-text-secondary">optional</span>
                 </label>
                 <input type="text" value={walkInLabel} onChange={(e) => setWalkInLabel(e.target.value)} placeholder="First name, e.g. Ram" maxLength={40}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary" />
+                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
                 <p className="mt-1.5 text-xs text-text-secondary">No customer profile is created. You can add the client later from the booking.</p>
               </div>
             )}
@@ -1196,7 +1196,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 placeholder="customer@email.com"
-                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
               />
             </div>
             )}
@@ -1336,7 +1336,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                     const t = (therapists || []).find((th) => th.id === tid);
                     return (
                       <div key={tid} className="flex items-center gap-2">
-                        <span className="font-body font-body-medium text-[13px] text-text-primary w-24 truncate flex-shrink-0">{t?.name || 'Companion'}</span>
+                        <span className="font-body font-body-medium text-[13px] text-text-primary w-24 truncate shrink-0">{t?.name || 'Companion'}</span>
                         <div className="flex-1 min-w-0"><RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
                           durationMin={selectedService?.duration_minutes || dragMinutes || 60} value={therapistRoomOverrides[tid] || ''}
                           onChange={(val) => setTherapistRoomOverrides((prev) => ({ ...prev, [tid]: val }))}
@@ -1347,7 +1347,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input type="text" value={companionName} onChange={(e) => setCompanionName(e.target.value)} placeholder="Companion's name (optional)"
-                    className="w-full h-10 px-3 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary" />
+                    className="w-full h-10 px-3 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
                   <PhoneField {...companionPhone.field} id="qc-companion-phone" placeholder="Companion's phone (optional)" />
                 </div>
               </div>
@@ -1377,7 +1377,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                         const heldFor = comboHeld[index] || {};
                         return (
                           <div key={c.componentId} className="flex items-start gap-3">
-                            <div className="flex flex-col items-center flex-shrink-0">
+                            <div className="flex flex-col items-center shrink-0">
                               <div className="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-data text-[11px]">{index + 1}</div>
                               {index < comboSchedule.length - 1 && <div className="w-px flex-1 min-h-[22px] bg-border mt-1" />}
                             </div>
@@ -1388,7 +1388,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                   <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
                                 </div>
                                 {c.defaultSameStaff && (
-                                  <span className="flex-shrink-0 inline-flex items-center gap-1 text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
+                                  <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
                                     <Icon name="Link" size={10} />
                                     Same staff
                                   </span>
@@ -1463,7 +1463,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   <span>Name</span><span className="text-xs font-normal text-text-secondary">optional</span>
                 </label>
                 <input type="text" value={p.label || ''} onChange={(e) => setPerson(0, { label: e.target.value })} placeholder="First name, e.g. Ram" maxLength={40}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary" />
+                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
                 <p className="mt-1.5 text-xs text-text-secondary">No customer profile is created. Guests left blank are walk-ins too.</p>
               </div>
             )}
@@ -1478,7 +1478,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <div className="flex items-center gap-3">
                 <div className="flex-1 min-w-0"><Segmented options={[['couple', 'Couple (2)'], ['separate', 'Separate']]} value={groupType} onChange={setGroupType} /></div>
                 {groupType === 'separate' && (
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[13px] font-body-medium text-text-primary whitespace-nowrap">How many?</span>
                     <div className="relative w-20" ref={countDropdownRef}>
                       <input
@@ -1494,7 +1494,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                         }}
                         onFocus={(e) => { e.target.select(); setCountDropdownOpen(true); }}
                         onBlur={() => commitCount(countText)}
-                        className="w-full h-10 max-md:h-11 pl-3 pr-7 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                        className="w-full h-10 max-md:h-11 pl-3 pr-7 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
                       />
                       <button type="button" aria-label="Show counts" onClick={() => setCountDropdownOpen((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary hover:text-primary transition-colors">
                         <Icon name="ChevronDown" size={14} />
@@ -1675,7 +1675,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                       value={referringRewardAmount}
                       onChange={(e) => setReferringRewardAmount(e.target.value)}
                       placeholder="e.g. 500 (leave blank for the org default)"
-                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                     />
                   </div>
                 )}
@@ -1691,7 +1691,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {edit?.referredBy && (
               <div data-edit-referred-by>
                 <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Referred by</label>
-                <p className="px-3 py-2 text-sm rounded-spa bg-[#F4F4F6] text-text-primary">{edit.referredBy}</p>
+                <p className="px-3 py-2 text-sm rounded-spa bg-gray-100 text-text-primary">{edit.referredBy}</p>
               </div>
             )}
 
@@ -1706,7 +1706,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 onChange={(e) => setSpecialRequests(e.target.value)}
                 placeholder="Any special requests or notes..."
                 rows={3}
-                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
+                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
               />
             </div>
 

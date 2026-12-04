@@ -53,7 +53,7 @@ const NotesField = ({ value, onChange, show, setShow, required, placeholder = 'O
         onChange={(e) => onChange(e.target.value)}
         rows={3}
         placeholder={placeholder}
-        className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+        className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
       />
     </Field>
   ) : (
@@ -139,9 +139,9 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
       <InfoRows rows={rows} />
       {pending && amountNum > 0 && (
         willActivate ? (
-          <p className="flex items-start gap-2 text-[13px] text-success" aria-live="polite"><Icon name="Check" size={14} className="mt-0.5 flex-shrink-0" /><span>This top up activates the membership</span></p>
+          <p className="flex items-start gap-2 text-[13px] text-success" aria-live="polite"><Icon name="Check" size={14} className="mt-0.5 shrink-0" /><span>This top up activates the membership</span></p>
         ) : (
-          <p className="flex items-start gap-2 text-[13px] text-warning" aria-live="polite"><Icon name="Clock" size={14} className="mt-0.5 flex-shrink-0" /><span>Still pending — {formatNPR(remaining)} more to activate</span></p>
+          <p className="flex items-start gap-2 text-[13px] text-warning" aria-live="polite"><Icon name="Clock" size={14} className="mt-0.5 shrink-0" /><span>Still pending — {formatNPR(remaining)} more to activate</span></p>
         )
       )}
     </ActionFrame>
@@ -281,7 +281,7 @@ export const AdjustView = ({ membership, branchId, onBack, onClose, onDone, widt
       <Field label="Reason" required id="mem-notes">
         <textarea
           id="mem-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Why is this adjustment being made?"
-          className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+          className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
         />
       </Field>
       {showBackdate ? (
@@ -309,7 +309,7 @@ export const BirthdayView = ({ membership, branchId, onBack, onClose, onDone, wi
       primary={{ label: busy ? 'Recording…' : 'Record gift', onClick: onSubmit, disabled: false, loading: busy }}
     >
       <div className="flex items-start gap-3">
-        <span className="w-9 h-9 rounded-full bg-accent/10 text-accent flex items-center justify-center flex-shrink-0"><Icon name="Gift" size={16} /></span>
+        <span className="w-9 h-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"><Icon name="Gift" size={16} /></span>
         <p className="text-[13px] text-text-secondary">
           Records a one-time birthday gift for <span className="font-body-medium text-text-primary">{membership.customerName}</span> on their {membership.tierName}.
           It doesn't move any money: the gift is delivered as a free 60-min Massage with Sauna/Jacuzzi.

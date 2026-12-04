@@ -55,7 +55,7 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
   return (
     <div>
       <div className="mt-4 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/70 px-4 py-3 flex items-start gap-3 flex-wrap" role="region" aria-label="Check old free vouchers" data-review-banner>
-        <Icon name="AlertTriangle" size={16} className="text-[#4338CA] mt-0.5 flex-shrink-0" />
+        <Icon name="AlertTriangle" size={16} className="text-[#4338CA] mt-0.5 shrink-0" />
         <div className="flex-1 min-w-[240px]">
           <p className="text-[13px] font-semibold text-text-primary">Check {total} free voucher{total === 1 ? '' : 's'} given before the update</p>
           <p className="text-[12.5px] text-[#515152] mt-0.5">
@@ -63,7 +63,7 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
             Mark each one: <b className="font-semibold">Already used</b> closes it, <b className="font-semibold">Still valid</b> keeps its value so the guest can use it.
           </p>
         </div>
-        <div className="w-full sm:w-[160px] flex-shrink-0 sm:text-right">
+        <div className="w-full sm:w-[160px] shrink-0 sm:text-right">
           <b className="text-[13px] font-semibold tabular-nums" data-review-progress>{checked} of {total} checked</b>
           <div className="h-[5px] rounded-full bg-white mt-1.5 overflow-hidden"><div className="h-full rounded-full bg-primary" style={{ width: `${total ? (checked / total) * 100 : 0}%` }} /></div>
         </div>
@@ -109,20 +109,20 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
                 <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
                   <button type="button" onClick={() => onOpen(v.id)} className={`pl-2 min-w-0 text-left w-full ${state ? 'opacity-[.55]' : ''}`}>
                     <div className="font-medium text-[13.5px] text-text-primary flex items-center gap-1.5 min-w-0"><span className="truncate">{v.voucherTypeName}</span><KindTag kind={coupon ? 'coupon' : 'free'} /></div>
-                    <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate"><span className="font-data">{v.voucherCode}</span>{!isMd && <> · {v.guestName}</>}</div>
+                    <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate"><span className="font-data">{v.voucherCode}</span>{!isMd && <> · {v.guestName}</>}</div>
                   </button>
                 </td>
                 {isMd && (
                   <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${state ? 'opacity-[.55]' : ''}`}>
                     <div className="text-[13.5px] text-text-primary truncate">{v.guestName}</div>
-                    <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate tabular-nums">{phone ? (formatPhoneGrouped(phone) || phone) : (v.guestInfo || '—')}</div>
+                    <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">{phone ? (formatPhoneGrouped(phone) || phone) : (v.guestInfo || '—')}</div>
                   </td>
                 )}
                 <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] font-semibold tabular-nums whitespace-nowrap">{coupon ? `${Number(v.percentOff)}% off` : npr(valueOf(v))}</td>
                 {isMd && (
                   <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
                     <div className="text-[13px] text-text-primary">{shortDate(v.issuedDate, today)}</div>
-                    <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{[v.issuedByName && v.issuedByName !== '—' ? shortName(v.issuedByName) : null, v.branchName].filter(Boolean).join(' · ')}</div>
+                    <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{[v.issuedByName && v.issuedByName !== '—' ? shortName(v.issuedByName) : null, v.branchName].filter(Boolean).join(' · ')}</div>
                   </td>
                 )}
                 {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] tabular-nums whitespace-nowrap">{longDate(v.expiryDate)}</td>}
@@ -130,7 +130,7 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
                   <div className={`flex justify-end items-center gap-1.5 ${isSm ? 'flex-wrap' : ''}`}>
                     {state ? (
                       <>
-                        <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${state === 'used' ? 'bg-[#F3F4F6] text-[#4B5563]' : 'bg-[#EEF3EC] text-[#2D5A27]'}`}>
+                        <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${state === 'used' ? 'bg-[#F3F4F6] text-[#4B5563]' : 'bg-[#EEF3EC] text-primary'}`}>
                           <i className="w-1.5 h-1.5 rounded-full" style={{ background: state === 'used' ? '#9CA3AF' : '#3E7A35' }} />{state === 'used' ? 'Marked used' : 'Still valid'}
                         </span>
                         <MiniButton disabled={busy === v.id} onClick={() => undo(v)} data-review-undo>Undo</MiniButton>
@@ -150,7 +150,7 @@ const VoucherReview = ({ vouchers, today, stickyTop, onDone, onChanged, notify, 
       </table>
       {rows.length === 0 && <EmptyBlock icon="CheckCircle2" title="Nothing left to check" hint="Every old free voucher has been checked." action={{ label: 'Back to vouchers', run: onDone }} />}
       {rows.length > 0 && shown.length === 0 && <EmptyBlock icon="Ticket" title="No vouchers match" hint="Try a different search." action={{ label: 'Clear', run: () => { setQuery(''); setAt(''); } }} />}
-      <p className="text-[12.5px] text-[#8A8A90] mt-4 leading-relaxed">
+      <p className="text-[12.5px] text-text-tertiary mt-4 leading-relaxed">
         &quot;Already used&quot; closes the voucher with a redemption for its full value, dated today and labelled &quot;used before the app tracked it&quot;.
         It doesn&apos;t touch cash or the daily closing. Both choices can be undone the same day and are saved in the voucher&apos;s history.
       </p>

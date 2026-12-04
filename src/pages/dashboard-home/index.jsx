@@ -158,7 +158,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => pickView(v)}
-                className={`px-3 py-1.5 max-md:min-h-[44px] text-[12.5px] whitespace-nowrap rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-sm font-medium' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`px-3 py-1.5 max-md:min-h-touch text-[12.5px] whitespace-nowrap rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-xs font-medium' : 'text-gray-500 hover:text-gray-700'}`}
               >
                 {localizeBranch(VIEWS[v])}
               </button>

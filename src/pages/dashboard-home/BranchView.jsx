@@ -39,7 +39,7 @@ const WeekStrip = ({ week }) => (
       const low = pct != null && pct < 45;
       return (
         <div key={d.date} className="text-center">
-          <div className="h-16 bg-gray-50 rounded relative flex items-end overflow-hidden">
+          <div className="h-16 bg-gray-50 rounded-sm relative flex items-end overflow-hidden">
             <div className={`w-full ${low ? 'bg-accent' : 'bg-primary/70'}`} style={{ height: `${Math.min(100, pct || 0)}%` }} />
           </div>
           <div className="text-xs font-medium text-gray-900 mt-1">{pct == null ? '—' : `${pct}%`}</div>

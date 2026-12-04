@@ -79,7 +79,7 @@ const LocationsPanel = ({ orgId }) => {
                 type="button"
                 onClick={() => handleOpenEdit(branch)}
                 aria-label={`Edit ${branch.name}`}
-                className="w-full text-left border border-border rounded-spa-lg bg-surface p-3.5 hover:bg-background/60 spa-transition-fast flex items-start gap-3 min-h-[44px]"
+                className="w-full text-left border border-border rounded-spa-lg bg-surface p-3.5 hover:bg-background/60 spa-transition-fast flex items-start gap-3 min-h-touch"
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -91,7 +91,7 @@ const LocationsPanel = ({ orgId }) => {
                   <p className="text-xs text-text-secondary">{hoursById[branch.id] || 'Loading hours…'}</p>
                   <p className="text-xs text-text-secondary truncate">{[branch.address, branch.phone].filter(Boolean).join(' · ') || 'No address or phone yet'}</p>
                 </div>
-                <Icon name="ChevronRight" size={16} className="text-text-tertiary mt-1 flex-shrink-0" />
+                <Icon name="ChevronRight" size={16} className="text-text-tertiary mt-1 shrink-0" />
               </button>
             </li>
           ))}

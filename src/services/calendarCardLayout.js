@@ -6,7 +6,7 @@ import { isNoShow } from './bookingTransformers';
 // Each can be switched off per device (Calendar Views → Icons).
 export const CARD_ICONS = [
   { key: 'alert', label: 'Customer alert', desc: 'A note on the customer record (allergy, caution)' },
-  { key: 'pay', label: 'Payment', desc: 'Filled = paid · half = partly paid · outline = unpaid' },
+  { key: 'pay', label: 'Payment', desc: 'Filled = paid · half = partly paid · outline-solid = unpaid' },
   { key: 'online', label: 'Booked online', desc: 'Made by the customer on the booking page' },
   { key: 'first', label: 'First visit', desc: "The customer's first booking" },
   { key: 'note', label: 'Booking note', desc: 'A special request on this booking' },

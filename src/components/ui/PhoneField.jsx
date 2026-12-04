@@ -10,7 +10,7 @@ import { phoneProblem, phoneToSave } from '../../utils/phone';
 // while the user is still typing. `original` is the stored value being edited: an untouched number is never re-checked and is saved
 // exactly as stored (phoneFieldValue).
 
-export const PHONE_INPUT_CLASS = 'flex-1 min-w-0 px-3 py-2 text-base sm:text-sm border border-border rounded-r-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary';
+export const PHONE_INPUT_CLASS = 'flex-1 min-w-0 px-3 py-2 text-base sm:text-sm border border-border rounded-r-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary';
 
 const untouched = ({ dial, national, original }) => {
   if (original === undefined || original === null) return false;
@@ -58,7 +58,7 @@ const PhoneField = ({
     [dial, national, original, walkInHint, kind]
   );
   const shown = error || (showProblem ? problem : '');
-  const cls = `${inputClassName || PHONE_INPUT_CLASS}${shown ? ' !border-error' : ''}`;
+  const cls = `${inputClassName || PHONE_INPUT_CLASS}${shown ? ' border-error!' : ''}`;
   const setNational = (v) => onChange?.({ dial, national: String(v ?? '').replace(/\D/g, '') });
   const msgId = id ? `${id}-problem` : undefined;
 

@@ -63,7 +63,7 @@ export const newAvgCost = (oldQty, oldUnit, qty, cost) => {
 
 // ── Stock status ───────────────────────────────────────────────────────────────────────────────
 export const STATUS = {
-  ok: { label: 'In stock', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  ok: { label: 'In stock', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-primary' },
   low: { label: 'Running low', dot: '#F59E0B', pill: 'bg-[#FEF3C7] text-[#92400E]' },
   out: { label: 'Out of stock', dot: '#DC2626', pill: 'bg-[#FEF2F2] text-[#991B1B]' },
   untracked: { label: 'Not tracked', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
@@ -248,12 +248,12 @@ export function leadParts(rows, { canCost, branchLabel, monthName, month, sessio
 
 // ── Stock movements (the ledger) ───────────────────────────────────────────────────────────────
 export const REASONS = {
-  received: { label: 'Received', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
-  import_opening: { label: 'Opening stock', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  received: { label: 'Received', pill: 'bg-[#EEF3EC] text-primary' },
+  import_opening: { label: 'Opening stock', pill: 'bg-[#EEF3EC] text-primary' },
   sale: { label: 'Sold', pill: 'bg-[#F3F4F6] text-[#374151]' },
   refund: { label: 'Refund', pill: 'bg-[#FDF2F8] text-[#BE185D]' },
-  transfer_in: { label: 'Moved in', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
-  transfer_out: { label: 'Moved out', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  transfer_in: { label: 'Moved in', pill: 'bg-[#EEF3EC] text-primary' },
+  transfer_out: { label: 'Moved out', pill: 'bg-[#EEF3EC] text-primary' },
   used_in_session: { label: 'Used', pill: 'bg-[#EEF2FF] text-[#4338CA]' },
   damaged: { label: 'Damaged', pill: 'bg-[#FEF2F2] text-[#991B1B]' },
   expired: { label: 'Expired', pill: 'bg-[#FEF2F2] text-[#991B1B]' },

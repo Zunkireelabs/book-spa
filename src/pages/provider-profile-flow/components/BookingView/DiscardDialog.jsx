@@ -14,29 +14,29 @@ const DiscardDialog = ({ onCancel, onConfirm }) => {
 
   return createPortal(
     <div className="zn-scope fixed inset-0 z-modal-overlay flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-[var(--zn-overlay)]" onClick={onCancel} />
+      <div className="absolute inset-0 bg-(--zn-overlay)" onClick={onCancel} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Leave booking?"
-        className="relative w-full max-w-sm bg-[var(--zn-card)] rounded-[var(--zn-radius-lg)] shadow-[0_4px_24px_rgba(35,33,29,0.18)] p-6"
+        className="relative w-full max-w-sm bg-(--zn-card) rounded-(--zn-radius-lg) shadow-[0_4px_24px_rgba(35,33,29,0.18)] p-6"
       >
-        <h2 className="font-medium text-lg text-[var(--zn-foreground)]">Leave booking?</h2>
-        <p className="mt-2 text-sm text-[var(--zn-muted-foreground)]">
+        <h2 className="font-medium text-lg text-(--zn-foreground)">Leave booking?</h2>
+        <p className="mt-2 text-sm text-(--zn-muted-foreground)">
           Your selected services and professional are kept — you'll return to the services page.
         </p>
         <div className="mt-6 flex gap-3">
           <button
             type="button"
             onClick={onCancel}
-            className="flex-1 rounded-[var(--zn-radius-md)] px-4 py-2 text-sm font-medium bg-[var(--zn-primary)] hover:bg-[var(--zn-primary-hover)] text-[var(--zn-primary-foreground)]"
+            className="flex-1 rounded-(--zn-radius-md) px-4 py-2 text-sm font-medium bg-(--zn-primary) hover:bg-(--zn-primary-hover) text-(--zn-primary-foreground)"
           >
             Keep booking
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-1 rounded-[var(--zn-radius-md)] px-4 py-2 text-sm font-medium border border-[var(--zn-border)] text-[var(--zn-foreground)] hover:bg-[var(--zn-muted)]"
+            className="flex-1 rounded-(--zn-radius-md) px-4 py-2 text-sm font-medium border border-(--zn-border) text-(--zn-foreground) hover:bg-(--zn-muted)"
           >
             Leave
           </button>

@@ -78,12 +78,12 @@ const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPi
     const inner = (
       <>
         <span className="flex-1 min-w-0">
-          <span className={`block text-sm ${full ? 'text-[#8A8A90]' : 'text-text-primary'}`}>{st.room.name}</span>
-          <span className={`block text-xs ${full ? 'text-[#8A8A90]' : 'text-text-secondary'}`}>
+          <span className={`block text-sm ${full ? 'text-text-tertiary' : 'text-text-primary'}`}>{st.room.name}</span>
+          <span className={`block text-xs ${full ? 'text-text-tertiary' : 'text-text-secondary'}`}>
             {st.state ? <Status st={st} /> : null}{st.state && beds(st.room) ? ' · ' : ''}{beds(st.room)}
           </span>
         </span>
-        {!full && <input type="radio" name="room-pick" checked={on} onChange={() => onPick(st.room.id)} className="accent-primary w-4 h-4 flex-shrink-0" aria-label={st.room.name} />}
+        {!full && <input type="radio" name="room-pick" checked={on} onChange={() => onPick(st.room.id)} className="accent-primary w-4 h-4 shrink-0" aria-label={st.room.name} />}
       </>
     );
     return full
@@ -101,13 +101,13 @@ const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPi
       {showSearch && (
         <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${roomWord}s…`} aria-label={`Search ${roomWord}s`}
-            className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20" />
+            className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20" />
         </div>
       )}
       {!needle && (
         <label className={`flex items-center gap-2.5 px-4 py-2 min-h-[54px] border-t border-[#EEF0F1] cursor-pointer ${!value ? 'bg-primary/5' : 'hover:bg-background'}`}>
           <span className="flex-1 min-w-0"><span className="block text-sm text-text-primary">{anyLabel}</span><span className="block text-xs text-text-secondary">{anyHint}</span></span>
-          <input type="radio" name="room-pick" checked={!value} onChange={() => onPick('')} className="accent-primary w-4 h-4 flex-shrink-0" aria-label={anyLabel} />
+          <input type="radio" name="room-pick" checked={!value} onChange={() => onPick('')} className="accent-primary w-4 h-4 shrink-0" aria-label={anyLabel} />
         </label>
       )}
       {hits.length === 0 && <p className="px-4 py-6 text-sm text-text-secondary text-center">No {roomWord} matches “{q.trim()}”.</p>}

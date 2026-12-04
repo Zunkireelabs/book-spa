@@ -33,7 +33,7 @@ const ModalShell = ({ onClose, closeOnEscape = true, sheet = false, className = 
 
   return createPortal(
     <div className={sheet ? SHEET_BACKDROP_CLASS : MODAL_BACKDROP_CLASS} role="dialog" aria-modal="true" tabIndex={-1} ref={frameRef} {...rest}>
-      <div className={`bg-surface rounded-spa-lg spa-shadow-modal w-full animate-fade-in outline-none ${className}`}>
+      <div className={`bg-surface rounded-spa-lg spa-shadow-modal w-full animate-fade-in outline-hidden ${className}`}>
         {children}
       </div>
     </div>,

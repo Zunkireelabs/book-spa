@@ -71,9 +71,9 @@ const PickShell = ({ tone = 'border-border bg-surface', title = 'Pick', renderPi
     <div ref={wrapRef} className="relative">
       {renderTrigger ? renderTrigger({ open, toggle: () => setOpen((o) => !o), btnRef }) : (
       <button ref={btnRef} type="button" disabled={disabled} aria-haspopup="dialog" aria-expanded={open} onClick={() => (isPhone && onOpenPhone ? onOpenPhone() : setOpen((o) => !o))}
-        className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-1.5 border rounded-spa text-left spa-transition-fast disabled:opacity-50 ${tone}`}>
+        className={`w-full min-h-touch flex items-center gap-2.5 px-3 py-1.5 border rounded-spa text-left spa-transition-fast disabled:opacity-50 ${tone}`}>
         {children}
-        <Icon name="ChevronRight" size={16} className="flex-shrink-0 text-text-secondary" />
+        <Icon name="ChevronRight" size={16} className="shrink-0 text-text-secondary" />
       </button>)}
       {open && !isPhone && (
         <div ref={popRef} role="dialog" aria-label={title} style={{ ...(fitH ? { maxHeight: fitH } : {}), ...(narrow ? { width: narrow.w } : {}) }} className={`absolute ${narrow ? (narrow.right ? 'right-0' : 'left-0') : 'left-0 right-0'} top-full mt-1 z-dropdown panel-fit [--panel-gap:6rem] bg-surface border border-border rounded-spa-lg shadow-spa-elevated overflow-y-auto overscroll-contain`}>

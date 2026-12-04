@@ -21,7 +21,7 @@ export const FormRow = ({ title, hint, children, last = false }) => (
 
 // Amber outline around a control whose value differs from what is saved.
 export const Changed = ({ on, children, className = '', field }) => (
-  <div data-field={field} className={`${on ? 'rounded-spa outline outline-2 outline-offset-2 outline-warning/70' : ''} ${className}`} data-changed={on ? 'true' : undefined}>{children}</div>
+  <div data-field={field} className={`${on ? 'rounded-spa outline-solid outline-2 outline-offset-2 outline-warning/70' : ''} ${className}`} data-changed={on ? 'true' : undefined}>{children}</div>
 );
 
 export const SectionHead = ({ title, sub, right }) => (
@@ -51,7 +51,7 @@ export const Problem = ({ message, onRetry }) => (
 
 export const Note = ({ icon = 'Info', children }) => (
   <div className="flex items-start gap-2 px-4 py-3 bg-background border border-border rounded-spa text-sm text-text-secondary">
-    <Icon name={icon} size={16} className="mt-0.5 flex-shrink-0" />
+    <Icon name={icon} size={16} className="mt-0.5 shrink-0" />
     <span>{children}</span>
   </div>
 );

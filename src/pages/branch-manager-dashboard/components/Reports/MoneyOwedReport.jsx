@@ -27,7 +27,7 @@ const DEFINITIONS = [
 ];
 
 const PILL = { unpaid: 'bg-error/10 text-error', partial: 'bg-warning/10 text-warning', package: 'bg-blue-500/10 text-blue-600' };
-const Pill = ({ kind }) => <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${PILL[kind] || 'bg-black/[0.05] text-text-secondary'}`}>{statusLabel(kind)}</span>;
+const Pill = ({ kind }) => <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${PILL[kind] || 'bg-black/5 text-text-secondary'}`}>{statusLabel(kind)}</span>;
 const th = 'px-3.5 py-2 text-[11px] font-medium text-text-tertiary bg-background border-b border-border';
 const td = 'px-2.5 py-2.5 border-b border-border text-[12.5px]';
 const numTd = `${td} text-right font-data tabular-nums whitespace-nowrap`;
@@ -161,7 +161,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
                       onChange={(e) => { setAssignName(e.target.value); setShowSug(true); }}
                       onFocus={() => setShowSug(true)} onBlur={() => setTimeout(() => setShowSug(false), 150)}
                       onKeyDown={(e) => { if (e.key === 'Enter') saveAssign(r); if (e.key === 'Escape') setAssigning(null); }}
-                      className="w-full rounded-spa border border-border bg-surface px-2 py-1 text-xs text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      className="w-full rounded-spa border border-border bg-surface px-2 py-1 text-xs text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30"
                     />
                     {showSug && assignSuggestions.length > 0 && (
                       <div className="absolute z-dropdown left-0 right-0 mt-1 bg-surface border border-border rounded-spa shadow-spa-elevated max-h-44 overflow-y-auto">
@@ -185,7 +185,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
             <td className={`${td} text-right whitespace-nowrap print:hidden`}>
               {canCollect && r.src === 'booking' && <button type="button" onClick={() => openPay(r)} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Collect</button>}
               {r.src === 'package' && <button type="button" onClick={() => onOpenView('packages')} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Open package</button>}{' '}
-              <Tooltip label="Copy reminder" className="contents"><button type="button" onClick={() => remind([r], false)} className="h-7 px-2 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03] inline-flex items-center gap-1" aria-label="Copy reminder"><Icon name="Copy" size={12} />Remind</button></Tooltip>
+              <Tooltip label="Copy reminder" className="contents"><button type="button" onClick={() => remind([r], false)} className="h-7 px-2 rounded-spa border border-border text-xs font-medium hover:bg-black/3 inline-flex items-center gap-1" aria-label="Copy reminder"><Icon name="Copy" size={12} />Remind</button></Tooltip>
             </td>
           </tr>
         ))}
@@ -207,7 +207,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
             <td className={numTd}>{c.count}</td><td className={td}>{dayLabel(c.last_date)}</td><td className={numTd}>{c.oldest_days} d</td>
             <td className={`${numTd} font-semibold`}>{num(c.amount)}</td>
             <td className={`${td} text-right print:hidden`}>
-              <button type="button" onClick={() => remind(data.rows.filter((r) => (r.ckey ?? '') === c.key), true)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03]">Copy reminder</button>
+              <button type="button" onClick={() => remind(data.rows.filter((r) => (r.ckey ?? '') === c.key), true)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Copy reminder</button>
             </td>
           </tr>
         ))}
@@ -233,7 +233,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
       <thead><tr><th className={`${th} text-left`}>{wordBranchCap()}</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-right`}>Oldest</th><th className={`${th} text-right`}>Balance</th></tr></thead>
       <tbody>
         {data.by_branch.map((b) => (
-          <tr key={b.branch_id} onClick={() => switchBranch(b.branch_id)} className="cursor-pointer hover:bg-black/[0.02]">
+          <tr key={b.branch_id} onClick={() => switchBranch(b.branch_id)} className="cursor-pointer hover:bg-black/2">
             <td className={td}>{b.name}</td><td className={numTd}>{b.count}</td><td className={numTd}>{b.oldest_days} d</td><td className={`${numTd} font-semibold`}>{num(b.amount)}</td>
           </tr>
         ))}
@@ -268,7 +268,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
                   <small className="block text-[11.5px] text-text-tertiary">{b.label}</small>
                   <b className="block font-data tabular-nums text-[17px] font-semibold mt-0.5">{num(b.amount)}</b>
                   <span className="text-[11.5px] text-text-tertiary">{b.count === 0 ? 'none' : `${b.count} booking${b.count > 1 ? 's' : ''}`}</span>
-                  <div className="h-1 rounded-full bg-black/[0.06] mt-2 overflow-hidden"><i className="block h-full" style={{ width: `${b.share * 100}%`, background: b.color }} /></div>
+                  <div className="h-1 rounded-full bg-black/6 mt-2 overflow-hidden"><i className="block h-full" style={{ width: `${b.share * 100}%`, background: b.color }} /></div>
                 </div>
               ))}
             </div>

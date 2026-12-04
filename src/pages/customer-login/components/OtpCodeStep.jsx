@@ -93,7 +93,7 @@ const OtpCodeStep = ({ email, orgId, resendPayload, onVerified, onBack }) => {
             }}
             placeholder="000000"
             disabled={isVerifying}
-            className="w-full px-3.5 py-3 text-center text-lg tracking-[0.5em] bg-surface border border-border rounded-[10px] text-text-primary placeholder:text-text-secondary placeholder:tracking-[0.5em] outline-none transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed"
+            className="w-full px-3.5 py-3 text-center text-lg tracking-[0.5em] bg-surface border border-border rounded-[10px] text-text-primary placeholder:text-text-secondary placeholder:tracking-[0.5em] outline-hidden transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed"
           />
         </div>
 

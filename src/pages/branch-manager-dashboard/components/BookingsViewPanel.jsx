@@ -458,8 +458,8 @@ const BookingsViewPanel = ({ branchId }) => {
   const [actionsEl, setActionsEl] = useState(null);
   useEffect(() => { setActionsEl(document.getElementById('area-header-actions')); }, []);
   const liveBadge = live === 'connected'
-    ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-[12px] text-[#8A8A90]"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
-    : live === 'idle' ? <span className="text-[12px] text-[#8A8A90]">Updated {clockLabel(nowHM)}</span>
+    ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-[12px] text-text-tertiary"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
+    : live === 'idle' ? <span className="text-[12px] text-text-tertiary">Updated {clockLabel(nowHM)}</span>
       : <span className="inline-flex items-center gap-1.5 text-[12px] text-[#B45309]" role="status"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{live === 'connecting' ? 'Connecting…' : 'Offline'}</span>;
   const headerActions = actionsEl && createPortal(
     <>
@@ -555,10 +555,10 @@ const BookingsViewPanel = ({ branchId }) => {
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
   const searchBox = (
     <div className="relative w-full sm:w-[280px]">
-      <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8A8A90]" />
+      <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
       <input ref={searchRef} value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search name, phone, booking"
-        aria-label="Search bookings" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-[#8A8A90] focus:outline-none focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-      <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-[#8A8A90] border border-border rounded px-[5px] py-px bg-white">/</kbd>
+        aria-label="Search bookings" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
+      <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
     </div>
   );
   const chips = (
@@ -630,10 +630,10 @@ const BookingsViewPanel = ({ branchId }) => {
     return (
       <button key={v.id} type="button" role={measure ? undefined : 'tab'} aria-selected={measure ? undefined : active} tabIndex={measure ? -1 : undefined}
         onClick={measure ? undefined : () => patch({ bv: v.id === 'all' ? '' : v.id })}
-        className={`h-[38px] inline-flex items-center gap-[7px] text-[13px] font-medium relative flex-shrink-0 ${active ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
+        className={`h-[38px] inline-flex items-center gap-[7px] text-[13px] font-medium relative shrink-0 ${active ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
         {v.color && <i className="w-1.5 h-1.5 rounded-full" style={{ background: v.color }} />}
-        {v.label}<span className="text-[#8A8A90] tabular-nums" data-count={measure ? undefined : v.id}>{counts[v.id]}</span>
-        {active && !measure && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
+        {v.label}<span className="text-text-tertiary tabular-nums" data-count={measure ? undefined : v.id}>{counts[v.id]}</span>
+        {active && !measure && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-xs" />}
       </button>
     );
   };
@@ -643,14 +643,14 @@ const BookingsViewPanel = ({ branchId }) => {
       {hiddenViews.length > 0 && (
         <Menu title="Show bookings" trigger={(open, toggle) => (
           <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-views-more
-            className="h-[38px] inline-flex items-center gap-1 text-[13px] font-medium text-[#515152] hover:text-text-primary flex-shrink-0">
+            className="h-[38px] inline-flex items-center gap-1 text-[13px] font-medium text-[#515152] hover:text-text-primary shrink-0">
             More<Icon name="ChevronDown" size={13} />
           </button>)}>
           {(close) => hiddenViews.map((v) => (
             <button key={v.id} type="button" role="menuitem" onClick={() => { patch({ bv: v.id === 'all' ? '' : v.id }); close(); }}
               className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2 whitespace-nowrap">
-              {v.color && <i className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: v.color }} />}
-              <span className="flex-1">{v.label}</span><span className="text-[#8A8A90] tabular-nums">{counts[v.id]}</span>
+              {v.color && <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: v.color }} />}
+              <span className="flex-1">{v.label}</span><span className="text-text-tertiary tabular-nums">{counts[v.id]}</span>
             </button>))}
         </Menu>
       )}
@@ -673,7 +673,7 @@ const BookingsViewPanel = ({ branchId }) => {
   );
   const needsLine = needsItems && <NeedsYouNow items={needsItems} active={need} onPick={(id) => patch({ nf: id })} />;
 
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-[#8A8A90]';
+  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary';
   // colSpan must equal the number of columns actually showing (hidden ones are display:none), or the fixed layout grows a phantom column.
   const colCount = 3 + (isSm ? (columns.amount ? 2 : 1) : 0) + (isMd && columns.service ? 1 : 0) + (isLg && columns.therapist ? 1 : 0);
 
@@ -705,7 +705,7 @@ const BookingsViewPanel = ({ branchId }) => {
         {colgroup}
         <tbody>
           {Array.from({ length: 8 }).map((_, i) => (
-            <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+            <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
           ))}
         </tbody>
       </table>
@@ -727,7 +727,7 @@ const BookingsViewPanel = ({ branchId }) => {
             <thead>
               <tr data-day={g.date}>
                 <th colSpan={colCount} className="h-[34px] bg-[#FAFAF9] border-b border-border text-left text-[12px] font-semibold text-[#515152] pl-2" style={{ position: 'sticky', top: stickyTop + blockH + headH, zIndex: 4 }}>
-                  {dayHeading(g.date, today)} <span className="font-medium text-[#8A8A90]">· {g.rows.length} booking{g.rows.length === 1 ? '' : 's'}</span>
+                  {dayHeading(g.date, today)} <span className="font-medium text-text-tertiary">· {g.rows.length} booking{g.rows.length === 1 ? '' : 's'}</span>
                 </th>
               </tr>
             </thead>
@@ -774,7 +774,7 @@ const BookingsViewPanel = ({ branchId }) => {
           </div>
         ) : (
           <>
-            <div ref={headRef} className={`sticky z-[5] bg-white ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} style={{ top: stickyTop + blockH }}>
+            <div ref={headRef} className={`sticky z-5 bg-white ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} style={{ top: stickyTop + blockH }}>
               <table className="w-full border-collapse table-fixed">
                 {colgroup}
                 <thead>
@@ -797,13 +797,13 @@ const BookingsViewPanel = ({ branchId }) => {
           <div className="text-center py-16">
             <Icon name="Calendar" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
             <p className="text-[14px] font-medium text-text-primary">{emptyCopy[0]}</p>
-            <p className="text-[13px] text-[#8A8A90] mt-1">{emptyCopy[1]}</p>
+            <p className="text-[13px] text-text-tertiary mt-1">{emptyCopy[1]}</p>
             {(anyFilter || viewChip !== 'all') && <button type="button" onClick={clearAll} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear search, filters and view</button>}
           </div>
         )}
       </div>
       {!loading && !error && visible.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] border-t border-border tabular-nums">{visible.length} booking{visible.length === 1 ? '' : 's'}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary border-t border-border tabular-nums">{visible.length} booking{visible.length === 1 ? '' : 's'}</div>
       )}
 
       <BookingActionModal
@@ -848,8 +848,8 @@ const BookingsViewPanel = ({ branchId }) => {
 const NowLine = ({ label, colSpan }) => (
   <tr data-now-line aria-label={`Now ${label}`}>
     <td colSpan={colSpan} className="p-0 border-0 h-5 relative">
-      <div className="absolute left-0 right-0 top-1/2 border-t-[1.5px] border-[#DC2626]" />
-      <span className="absolute left-2 top-1/2 -translate-y-1/2 bg-[#DC2626] text-white text-[10.5px] font-semibold rounded-full px-2 py-0.5">Now · {label}</span>
+      <div className="absolute left-0 right-0 top-1/2 border-t-[1.5px] border-error" />
+      <span className="absolute left-2 top-1/2 -translate-y-1/2 bg-error text-white text-[10.5px] font-semibold rounded-full px-2 py-0.5">Now · {label}</span>
     </td>
   </tr>
 );

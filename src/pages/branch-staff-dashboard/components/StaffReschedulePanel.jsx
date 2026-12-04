@@ -84,7 +84,7 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
 
         {conflict ? (
           <p role="alert" className="flex items-start gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2 text-[13px] text-error">
-            <Icon name="AlertTriangle" size={14} className="mt-0.5 flex-shrink-0" /><span>{conflict}</span>
+            <Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" /><span>{conflict}</span>
           </p>
         ) : (
           <p className="text-xs text-text-secondary">Room availability and the {staffLabel.toLowerCase()}'s schedule are checked when you confirm. The same {staffLabel.toLowerCase()} stays assigned if they are available.</p>

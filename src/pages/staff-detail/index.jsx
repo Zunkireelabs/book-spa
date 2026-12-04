@@ -570,7 +570,7 @@ const StaffDetailPage = () => {
   const dotClass = !isEdit ? 'bg-[#C9C9CE]' : therapist?.is_active === false ? 'bg-[#C9C9CE]' : checkedIn ? 'bg-[#3E9A4E]' : 'bg-[#C9C9CE]';
 
   const Avatar = ({ size }) => (
-    <div className={`relative flex-shrink-0 rounded-full bg-gradient-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-16 h-16 text-xl' : 'w-[30px] h-[30px] text-xs'}`}>
+    <div className={`relative shrink-0 rounded-full bg-linear-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-16 h-16 text-xl' : 'w-[30px] h-[30px] text-xs'}`}>
       {savedPhoto ? <img src={savedPhoto} alt="" className="w-full h-full object-cover rounded-full" /> : initialsOf(form.name)}
       {isEdit && <i className={`absolute right-0 bottom-0 rounded-full ${dotClass} ${size === 'lg' ? 'w-3.5 h-3.5 right-0.5 bottom-0.5 ring-[3px] ring-white' : 'w-2 h-2 ring-2 ring-white'}`} />}
     </div>
@@ -578,7 +578,7 @@ const StaffDetailPage = () => {
   const StatusPill = () => statusText ? (
     <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${therapist?.is_active === false ? 'bg-background text-text-secondary border border-border' : 'bg-primary/10 text-primary'}`}>
       {(activeTemp || isVisitor) && therapist?.is_active !== false
-        ? <Icon name="ArrowRightLeft" size={11} className="flex-shrink-0" />
+        ? <Icon name="ArrowRightLeft" size={11} className="shrink-0" />
         : <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine && therapist?.is_active !== false ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />}{therapist?.is_active === false ? 'Inactive' : statusText}
     </span>
   ) : null;
@@ -727,7 +727,7 @@ const StaffDetailPage = () => {
               <div className="grid grid-cols-1 lg:grid-cols-[180px_minmax(0,1fr)] gap-x-12 border-t border-border pt-7">
                 <nav aria-label="Profile sections" className="hidden lg:block sticky top-20 self-start pl-3.5">
                   <span aria-hidden className="absolute left-0 top-1 bottom-1 w-px bg-border" />
-                  <span aria-hidden className="absolute left-0 top-0 w-0.5 h-5 rounded bg-text-primary transition-transform duration-300" style={{ transform: `translateY(${Math.max(0, sectionIds.indexOf(current)) * 28 + 4}px)` }} />
+                  <span aria-hidden className="absolute left-0 top-0 w-0.5 h-5 rounded-sm bg-text-primary transition-transform duration-300" style={{ transform: `translateY(${Math.max(0, sectionIds.indexOf(current)) * 28 + 4}px)` }} />
                   {visibleSections.map((s) => {
                     const label = s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label;
                     return (
@@ -749,7 +749,7 @@ const StaffDetailPage = () => {
                         isServiceStaff={form.isServiceStaff} attendanceRows={(attendance || []).map((r) => ({ ...r, status: r.status }))}
                         onOpenBooking={setOpenBooking} openCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} showCommission={canSeePay} transferToday={transferToday} />
                       {!form.isServiceStaff && (
-                        <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 flex-shrink-0" />
+                        <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" />
                           <span>{firstName || 'This person'} is support staff, so bookings, revenue and commission don't apply.{canEdit && <> <button type="button" onClick={() => requestEdit('profile', 'type')} className="text-primary font-medium hover:underline">Make bookable</button></>}</span>
                         </p>
                       )}

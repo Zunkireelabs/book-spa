@@ -131,7 +131,7 @@ const Floating = ({ rect, width = 320, onClose, children, label, flip = true }) 
 const Thumb = ({ image, name, size = 28, faded }) => (
   image
     ? <img src={image} alt="" className={`rounded-md object-cover flex-none border border-[#E7E8E6] ${faded ? 'opacity-50' : ''}`} style={{ width: size, height: size }} />
-    : <Tooltip label={name} className="contents"><span className={`rounded-md grid place-items-center flex-none bg-[#F1F1EF] text-[#8A8A90] ${faded ? 'opacity-60' : ''}`} style={{ width: size, height: size }} aria-hidden="true"><Icon name="Package" size={Math.round(size * .5)} /></span></Tooltip>
+    : <Tooltip label={name} className="contents"><span className={`rounded-md grid place-items-center flex-none bg-[#F1F1EF] text-text-tertiary ${faded ? 'opacity-60' : ''}`} style={{ width: size, height: size }} aria-hidden="true"><Icon name="Package" size={Math.round(size * .5)} /></span></Tooltip>
 );
 
 // "Sold by" listbox: the team, then "No one". Focus returns to the trigger on close. `current` is an id, null (No one) or 'section'.
@@ -149,7 +149,7 @@ const SellerMenu = ({ rect, sellers, current, sectionName, allowSection, onPick,
   return (
     <Floating rect={rect} width={240} onClose={onClose} label="Who sold these">
       <div ref={ref} role="listbox" aria-label="Who sold these? They earn the commission" tabIndex={-1} aria-activedescendant={`seller-opt-${hi}`}
-        className="p-1 outline-none max-h-64 overflow-y-auto"
+        className="p-1 outline-hidden max-h-64 overflow-y-auto"
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => (i + 1) % options.length); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => (i - 1 + options.length) % options.length); }
@@ -159,14 +159,14 @@ const SellerMenu = ({ rect, sellers, current, sectionName, allowSection, onPick,
           else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
           else if (e.key === 'Tab') close();
         }}>
-        <div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-[#8A8A90]">Who sold these? They earn the commission</div>
+        <div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-text-tertiary">Who sold these? They earn the commission</div>
         {options.map((o, i) => (
           <div key={String(o.id)} id={`seller-opt-${i}`} role="option" aria-selected={o.id === current}
             onMouseEnter={() => setHi(i)} onClick={() => pick(o)}
             className={`flex items-center gap-2 px-2.5 h-9 rounded-md cursor-pointer ${i === hi ? 'bg-[#F4F4F2]' : ''} ${o.id === null ? 'border-t border-[#F1F1EF] mt-1 rounded-t-none' : ''}`}>
             <span className="w-4 flex-none">{o.id === current && <Icon name="Check" size={13} strokeWidth={2.4} className="text-primary" />}</span>
             <span className="flex-1 truncate">{o.label}</span>
-            {o.note && <span className="text-[11.5px] text-[#8A8A90]">{o.note}</span>}
+            {o.note && <span className="text-[11.5px] text-text-tertiary">{o.note}</span>}
           </div>
         ))}
       </div>
@@ -230,18 +230,18 @@ const Picker = ({ rect, cp, guestName, onClose, returnFocus }) => {
                 return (
                   <button key={v.id} type="button" disabled={empty} onClick={(e) => { e.stopPropagation(); addPick(p, v); }}
                     className={`h-7 px-2 rounded-md border text-[12px] ${empty ? 'border-[#F1F1EF] text-[#B4B4BA]' : 'border-[#CFDCCC] text-primary hover:bg-[#EEF3EC] bg-white'}`}>
-                    <b className="font-medium">{v.name || 'Standard'}</b> <span className={empty ? '' : 'text-[#8A8A90]'}>{p.trackStock ? (empty ? '0 left' : `${v.qty} left`) : ''}</span>
+                    <b className="font-medium">{v.name || 'Standard'}</b> <span className={empty ? '' : 'text-text-tertiary'}>{p.trackStock ? (empty ? '0 left' : `${v.qty} left`) : ''}</span>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <div className="text-[12px] text-[#8A8A90] truncate">{out ? `Out of stock here${others ? ` · ${others}` : ''}` : sub || [p.brand, sizes[0]?.name, p.category].filter(Boolean).join(' · ') || '—'}</div>
+            <div className="text-[12px] text-text-tertiary truncate">{out ? `Out of stock here${others ? ` · ${others}` : ''}` : sub || [p.brand, sizes[0]?.name, p.category].filter(Boolean).join(' · ') || '—'}</div>
           )}
         </div>
         <div className="text-right flex-none tabular-nums">
           <div className="font-medium">{price}</div>
-          {!multi && <div className="text-[12px] text-[#8A8A90]">{p.trackStock ? (out ? '' : `${def.qty} left`) : 'Not counted'}</div>}
+          {!multi && <div className="text-[12px] text-text-tertiary">{p.trackStock ? (out ? '' : `${def.qty} left`) : 'Not counted'}</div>}
         </div>
       </div>
     );
@@ -251,10 +251,10 @@ const Picker = ({ rect, cp, guestName, onClose, returnFocus }) => {
   return (
     <Floating rect={rect} width={400} onClose={onClose} label="Add a product" flip={false}>
       <div className="px-3 h-11 flex items-center gap-2 border-b border-[#F1F1EF]">
-        <Icon name="Search" size={14} className="text-[#8A8A90] flex-none" />
+        <Icon name="Search" size={14} className="text-text-tertiary flex-none" />
         <input ref={inputRef} role="combobox" aria-expanded="true" aria-controls="prod-listbox" aria-autocomplete="list" aria-activedescendant={flat[hi] ? `prod-opt-${hi}` : undefined}
           aria-label="Search products by name, brand, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, or scan a barcode"
-          className="flex-1 min-w-0 h-full bg-transparent outline-none text-[13px] placeholder:text-[#B4B4BA]"
+          className="flex-1 min-w-0 h-full bg-transparent outline-hidden text-[13px] placeholder:text-[#B4B4BA]"
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => Math.min(flat.length - 1, i + 1)); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => Math.max(0, i - 1)); }
@@ -265,16 +265,16 @@ const Picker = ({ rect, cp, guestName, onClose, returnFocus }) => {
               if (p && v) addPick(p, v);
             } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); setTimeout(() => returnFocus?.focus?.(), 0); }
           }} />
-        <span className="text-[10.5px] font-medium text-[#8A8A90] border border-[#E7E8E6] rounded px-1.5 py-px flex-none inline-flex items-center gap-1"><Icon name="ScanLine" size={11} />SCAN</span>
+        <span className="text-[10.5px] font-medium text-text-tertiary border border-[#E7E8E6] rounded-sm px-1.5 py-px flex-none inline-flex items-center gap-1"><Icon name="ScanLine" size={11} />SCAN</span>
       </div>
       <div id="prod-listbox" role="listbox" aria-label="Products" className="max-h-[300px] overflow-y-auto py-1">
-        {bought.length > 0 && <div className="px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-[#8A8A90]">{first(guestName) || 'Guest'} bought before</div>}
+        {bought.length > 0 && <div className="px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{first(guestName) || 'Guest'} bought before</div>}
         {bought.map((p, i) => <Row key={`b${p.id}`} p={p} i={i} sub={(() => { const h = lastBought(p); const v = h && cp.variantIndex.get(h.variantId)?.v; return h ? `${v?.name ? `${v.name} · ` : ''}last bought ${new Date(h.lastBoughtAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: NEPAL_TZ })}` : ''; })()} />)}
-        {matches.length > 0 && <div className="px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-[#8A8A90]">{ql ? `Matches “${q.trim()}”` : (bought.length ? 'More products' : 'Products')}</div>}
+        {matches.length > 0 && <div className="px-3 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{ql ? `Matches “${q.trim()}”` : (bought.length ? 'More products' : 'Products')}</div>}
         {matches.map((p, j) => <Row key={p.id} p={p} i={bought.length + j} />)}
-        {empty && <div className="px-3 py-6 text-center text-[#8A8A90]" role="status">{cp.rows ? (ql ? `Nothing for “${q.trim()}”` : 'No products are for sale here yet') : 'Loading…'}</div>}
+        {empty && <div className="px-3 py-6 text-center text-text-tertiary" role="status">{cp.rows ? (ql ? `Nothing for “${q.trim()}”` : 'No products are for sale here yet') : 'Loading…'}</div>}
       </div>
-      <div className="px-3 h-9 flex items-center justify-between text-[11.5px] text-[#8A8A90] border-t border-[#F1F1EF]">
+      <div className="px-3 h-9 flex items-center justify-between text-[11.5px] text-text-tertiary border-t border-[#F1F1EF]">
         <span>↑↓ move · ↵ add · scan or type a SKU</span><span>Items for sale only</span>
       </div>
     </Floating>
@@ -310,16 +310,16 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
   return (
     <div className="mt-5" data-products-block>
       <div className="flex items-center justify-between mb-2">
-        <span className="text-[11px] font-medium text-[#8A8A90] tracking-[.04em] uppercase">Products</span>
+        <span className="text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase">Products</span>
         {hasLines ? (
           <button type="button" data-floating-trigger aria-haspopup="listbox" aria-label={`Sold by ${cp.seller ? sectionSeller : 'no one'}. Change who sold these`} disabled={disabled}
             ref={sectionRef} onClick={(e) => setSellerMenu({ rect: e.currentTarget.getBoundingClientRect(), variantId: null, trigger: e.currentTarget })}
             className="h-7 px-2.5 rounded-[7px] border border-[#E7E8E6] bg-white text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-[#F7F7F5] max-w-[170px]">
-            <Icon name="User" size={12} className="text-[#8A8A90] flex-none" />
+            <Icon name="User" size={12} className="text-text-tertiary flex-none" />
             <span className="truncate">{cp.seller ? `Sold by ${shortName(sectionSeller)}` : 'Sold by no one'}</span>
-            <Icon name="ChevronDown" size={12} className="flex-none text-[#8A8A90]" />
+            <Icon name="ChevronDown" size={12} className="flex-none text-text-tertiary" />
           </button>
-        ) : <span className="text-[11.5px] text-[#8A8A90]">Optional</span>}
+        ) : <span className="text-[11.5px] text-text-tertiary">Optional</span>}
       </div>
 
       {cp.lines.map((l) => {
@@ -332,7 +332,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
             <Thumb image={l.image} name={l.name} />
             <div className="min-w-0 flex-1">
               <Tooltip label={`${l.name}${l.size ? ` · ${l.size}` : ''}`} className="contents"><div className="font-medium truncate">{l.name}{l.size ? ` · ${l.size}` : ''}</div></Tooltip>
-              <div className="text-[12px] text-[#8A8A90] flex items-center gap-1 min-w-0">
+              <div className="text-[12px] text-text-tertiary flex items-center gap-1 min-w-0">
                 {busy
                   ? <span className="text-[#B45309] truncate inline-flex items-center gap-1" role="status"><Icon name="AlertCircle" size={11} />Only {busy.left} left now</span>
                   : <span className="whitespace-nowrap">{l.stock == null ? 'Not counted' : `${left} left`}</span>}
@@ -341,22 +341,22 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
                   aria-label={`${l.name}: credited to ${seller ? cp.sellerName(seller) : 'no one'}. Change`}
                   ref={(el) => { lineRefs.current[l.variantId] = el; }}
                   onClick={(e) => setSellerMenu({ rect: e.currentTarget.getBoundingClientRect(), variantId: l.variantId, trigger: e.currentTarget })}
-                  className={`inline-flex items-center gap-0.5 min-w-0 rounded px-0.5 hover:bg-[#F1F1EF] ${overridden ? 'text-primary font-medium' : ''}`}>
+                  className={`inline-flex items-center gap-0.5 min-w-0 rounded-sm px-0.5 hover:bg-[#F1F1EF] ${overridden ? 'text-primary font-medium' : ''}`}>
                   {seller ? <><Icon name="User" size={10} className="flex-none" /><span className="truncate">{shortName(cp.sellerName(seller))}</span></> : <span className="truncate">No one</span>}
                   <Icon name="ChevronDown" size={10} className="flex-none" />
                 </button>
               </div>
             </div>
             <div className="flex items-center h-8 border border-[#E7E8E6] rounded-[7px] bg-white flex-none" role="group" aria-label={`Quantity of ${l.name}`}>
-              <button type="button" aria-label="One fewer" disabled={disabled || l.qty <= 1} onClick={() => cp.setQty(l.variantId, l.qty - 1)} className="w-6 h-full grid place-items-center text-[#515152] disabled:opacity-35 hover:bg-[#F7F7F5] rounded-l-[6px]"><Icon name="Minus" size={12} /></button>
+              <button type="button" aria-label="One fewer" disabled={disabled || l.qty <= 1} onClick={() => cp.setQty(l.variantId, l.qty - 1)} className="w-6 h-full grid place-items-center text-[#515152] disabled:opacity-35 hover:bg-[#F7F7F5] rounded-l-spa"><Icon name="Minus" size={12} /></button>
               <span className="w-5 text-center tabular-nums font-medium" aria-live="polite">{l.qty}</span>
-              <button type="button" aria-label={canAddOne(l.qty, l.stock) ? 'One more' : `No more in stock (${l.stock} left)`} disabled={disabled || !canAddOne(l.qty, l.stock)} onClick={() => cp.setQty(l.variantId, l.qty + 1)} className="w-6 h-full grid place-items-center text-[#515152] disabled:opacity-35 hover:bg-[#F7F7F5] rounded-r-[6px]"><Icon name="Plus" size={12} /></button>
+              <button type="button" aria-label={canAddOne(l.qty, l.stock) ? 'One more' : `No more in stock (${l.stock} left)`} disabled={disabled || !canAddOne(l.qty, l.stock)} onClick={() => cp.setQty(l.variantId, l.qty + 1)} className="w-6 h-full grid place-items-center text-[#515152] disabled:opacity-35 hover:bg-[#F7F7F5] rounded-r-spa"><Icon name="Plus" size={12} /></button>
             </div>
             <div className="w-[58px] text-right flex-none">
               <div className="font-medium tabular-nums">{fmt(lineTotal(l.price, l.qty))}</div>
-              {l.qty > 1 && <div className="text-[11.5px] text-[#8A8A90] tabular-nums">{fmt(l.price)} each</div>}
+              {l.qty > 1 && <div className="text-[11.5px] text-text-tertiary tabular-nums">{fmt(l.price)} each</div>}
             </div>
-            <button type="button" aria-label={`Remove ${l.name}`} disabled={disabled} onClick={() => cp.remove(l.variantId)} className="w-5 h-8 grid place-items-center text-[#8A8A90] hover:text-[#0E0D0C] flex-none"><Icon name="X" size={14} /></button>
+            <button type="button" aria-label={`Remove ${l.name}`} disabled={disabled} onClick={() => cp.remove(l.variantId)} className="w-5 h-8 grid place-items-center text-text-tertiary hover:text-[#0E0D0C] flex-none"><Icon name="X" size={14} /></button>
           </div>
         );
       })}
@@ -366,7 +366,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
           ? 'mt-2 max-[959px]:min-h-11 text-[12.5px] text-primary font-medium inline-flex items-center gap-1.5 hover:underline'
           : 'h-8 max-[959px]:h-11 px-3 rounded-[7px] border border-dashed border-[#CFD0CC] text-[12.5px] font-medium text-primary inline-flex items-center gap-1.5 hover:bg-[#EEF3EC]'}>
         <Icon name="Plus" size={13} strokeWidth={2} />{hasLines ? 'Add a product' : 'Add a product'}
-        {!hasLines && <kbd className="ml-1 max-[959px]:hidden text-[10.5px] font-medium text-[#8A8A90] border border-[#E7E8E6] rounded px-1.5 py-px bg-white font-sans">P</kbd>}
+        {!hasLines && <kbd className="ml-1 max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-[#E7E8E6] rounded-sm px-1.5 py-px bg-white font-sans">P</kbd>}
       </button>
 
       {picker && <Picker rect={picker} cp={cp} guestName={guestName} onClose={() => setPicker(null)} returnFocus={addRef.current} />}

@@ -92,7 +92,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center font-heading font-heading-semibold text-sm flex-shrink-0">{initials(therapistName)}</div>
+          <div className="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center font-heading font-heading-semibold text-sm shrink-0">{initials(therapistName)}</div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="font-heading font-heading-semibold text-xl text-text-primary truncate">{therapistName}</h2>
@@ -113,7 +113,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
               else if (onServices) downloadCsv(`${slug}-services-${range.from}-to-${range.to}.csv`, servicesCsvRows(d.bookingList));
               else downloadCsv(`${slug}-bookings-${range.from}-to-${range.to}.csv`, csvRows(d.bookingList));
             }}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-primary hover:bg-black/[0.03] disabled:opacity-50">
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-primary hover:bg-black/3 disabled:opacity-50">
             <Icon name="Download" size={14} />CSV
           </button></Tooltip>
         </div>
@@ -124,7 +124,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
           <button key={tab.key} onClick={() => setActiveTab(tab.key)}
             className={`inline-flex items-center gap-1.5 pb-2.5 -mb-px text-sm font-body font-body-medium border-b-2 spa-transition-fast ${activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
             <Icon name={tab.icon} size={14} /><span>{tab.label}</span>
-            {counts[tab.key] != null && <span className="rounded-full bg-black/[0.05] px-1.5 text-[11px] text-text-secondary">{counts[tab.key]}</span>}
+            {counts[tab.key] != null && <span className="rounded-full bg-black/5 px-1.5 text-[11px] text-text-secondary">{counts[tab.key]}</span>}
           </button>
         ))}
       </div>

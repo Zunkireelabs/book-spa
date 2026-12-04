@@ -144,7 +144,7 @@ const SortableColumnHeader = ({ id, children, minWidth }) => {
   return (
     <div
       ref={setNodeRef}
-      className={`relative outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset ${isDragging ? 'z-dropdown' : ''}`}
+      className={`relative outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset ${isDragging ? 'z-dropdown' : ''}`}
       style={style}
       {...attributes}
       {...listeners}
@@ -182,7 +182,7 @@ const HeaderTooltip = ({ tip }) => {
   return (
     <div
       ref={ref}
-      className="fixed px-2 py-1 bg-text-primary text-white text-[10px] font-body rounded z-dropdown pointer-events-none"
+      className="fixed px-2 py-1 bg-text-primary text-white text-[10px] font-body rounded-sm z-dropdown pointer-events-none"
       style={{ left: tip.x, top: tip.y, maxWidth: 'min(420px, calc(100vw - 16px))', width: 'max-content' }}
     >
       {tip.name}
@@ -979,7 +979,7 @@ const CalendarGrid = ({
         key={`transfer-preview-${colId}-${day}`}
         data-draft-ghost="true"
         data-transfer-preview="true"
-        className="absolute inset-x-0.5 rounded-spa pointer-events-none overflow-hidden px-2 py-1 z-[4] border-[1.5px] border-dashed border-primary/50"
+        className="absolute inset-x-0.5 rounded-spa pointer-events-none overflow-hidden px-2 py-1 z-4 border-[1.5px] border-dashed border-primary/50"
         style={{ top: timeToTop(from), height: h, backgroundColor: 'rgba(45,90,39,0.07)' }}
       >
         <div className="font-body text-[11px] leading-tight text-primary/80 truncate">Transferred{back ? ` · ${back}` : ''}</div>
@@ -1013,8 +1013,8 @@ const CalendarGrid = ({
     return (
       <div
         data-draft-ghost="true"
-        className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 py-1 overflow-hidden z-[4] border-[1.5px] border-dashed ${
-          draftGhost.overlap ? 'border-error bg-error/[0.06]' : 'border-primary bg-primary/[0.06]'
+        className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 py-1 overflow-hidden z-4 border-[1.5px] border-dashed ${
+          draftGhost.overlap ? 'border-error bg-error/6' : 'border-primary bg-primary/6'
         }`}
         style={{ top: timeToTop(draftGhost.startTime), height: ghostHeight }}
       >
@@ -1284,7 +1284,7 @@ const CalendarGrid = ({
               <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><button aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
                 data-no-drag-create
                 onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
-                className={`absolute right-1.5 top-1.5 p-0.5 rounded hover:bg-black/5 spa-transition-fast ${freezeUnassigned ? 'text-primary' : 'text-text-tertiary'}`}
+                className={`absolute right-1.5 top-1.5 p-0.5 rounded-sm hover:bg-black/5 spa-transition-fast ${freezeUnassigned ? 'text-primary' : 'text-text-tertiary'}`}
               >
                 <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
               </button></Tooltip>
@@ -1325,7 +1325,7 @@ const CalendarGrid = ({
                   </span>
                   {/* Affordance: this name opens the staff menu (manager/admin, day view). */}
                   {staffDayActions && col.type === 'therapist' && viewMode === 'day' && (
-                    <Icon name={staffMenu?.col.id === col.id ? 'ChevronUp' : 'ChevronDown'} size={12} className="flex-shrink-0 text-text-tertiary" />
+                    <Icon name={staffMenu?.col.id === col.id ? 'ChevronUp' : 'ChevronDown'} size={12} className="shrink-0 text-text-tertiary" />
                   )}
                 </span>
                 {col.type === 'therapist' && statusLine(true)}
@@ -1334,7 +1334,7 @@ const CalendarGrid = ({
           </div></Tooltip>
         ) : (
         <div className="flex items-center gap-2 overflow-hidden min-w-0">
-          <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center flex-shrink-0 text-[10px] font-medium">
+          <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center shrink-0 text-[10px] font-medium">
             {col.type === 'therapist' ? initials : <Icon name={isUnassigned ? 'AlertCircle' : col.icon} size={12} />}
           </span>
           <span className="min-w-0 flex flex-col">
@@ -1357,7 +1357,7 @@ const CalendarGrid = ({
           </span>
           {isUnassigned && col.onlineUnassignedCount > 0 && (
             <Tooltip label={onlineUnassignedTooltip} className="contents"><span
-              className="flex-shrink-0 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
+              className="shrink-0 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
               aria-label={onlineUnassignedTooltip}
             >
               {col.onlineUnassignedCount}
@@ -1365,7 +1365,7 @@ const CalendarGrid = ({
           )}
           {col.type === 'therapist' && (
             <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
-              className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
             /></Tooltip>
           )}
           {isUnassigned && onToggleFreezeUnassigned && (
@@ -1391,7 +1391,7 @@ const CalendarGrid = ({
   const renderTimeLabels = () => {
     const showNow = days.includes(todayStr) && nowTop >= 0 && nowTop <= totalHeight;
     return (
-      <div className="flex-shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
+      <div className="shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
         {hours.map((hour) => {
           const top = (hour - openHour) * eHH + TOP_PAD;
           if (showNow && Math.abs(top - nowTop) < 14) return null; // the now pill replaces the hour label it would collide with
@@ -1406,7 +1406,7 @@ const CalendarGrid = ({
         {showNow && (
           <div className="absolute w-full pointer-events-none" style={{ top: nowTop }}>
             <span className="absolute right-0 top-0 w-1.5 h-px bg-error" aria-hidden="true" />
-            <span className="absolute left-1/2 -translate-x-1/2 -top-[9px] h-[18px] min-w-[34px] px-1 rounded-full bg-error flex items-center justify-center font-data text-[11px] font-semibold leading-none text-white" aria-label={`Now ${nowLabel}`}>
+            <span className="absolute left-1/2 -translate-x-1/2 top-[-9px] h-[18px] min-w-[34px] px-1 rounded-full bg-error flex items-center justify-center font-data text-[11px] font-semibold leading-none text-white" aria-label={`Now ${nowLabel}`}>
               {nowLabel}
             </span>
           </div>
@@ -1454,7 +1454,7 @@ const CalendarGrid = ({
     return (
       <div className="absolute left-0 right-0 z-10 pointer-events-none" style={{ top: nowTop }}>
         <div className="h-px bg-error" />
-        {showDot && <span className="absolute -left-[3px] -top-[2.5px] w-1.5 h-1.5 rounded-full bg-error" />}
+        {showDot && <span className="absolute left-[-3px] top-[-2.5px] w-1.5 h-1.5 rounded-full bg-error" />}
       </div>
     );
   };
@@ -1510,12 +1510,12 @@ const CalendarGrid = ({
     <>
       <div
         ref={hoverLineRef}
-        className="absolute pointer-events-none z-[5]"
+        className="absolute pointer-events-none z-5"
         style={{ display: 'none', borderTop: '1px dashed #C9C9CF' }}
       />
       <div
         ref={hoverPillRef}
-        className="absolute pointer-events-none z-[6] px-1.5 h-[18px] leading-[16px] rounded-spa bg-surface border border-border font-data text-[11px] text-text-secondary"
+        className="absolute pointer-events-none z-6 px-1.5 h-[18px] leading-[16px] rounded-spa bg-surface border border-border font-data text-[11px] text-text-secondary"
         style={{ display: 'none' }}
       />
     </>
@@ -1821,7 +1821,7 @@ const CalendarGrid = ({
                 type="button"
                 data-overflow-tile="true"
                 aria-label={`${phoneLanes.hidden.length} more booking${phoneLanes.hidden.length === 1 ? '' : 's'}, open the list`}
-                className="absolute z-[4] h-7 min-w-[30px] px-1.5 rounded-spa bg-surface border border-border text-[12px] font-semibold text-text-secondary flex items-center justify-center shadow-spa-resting"
+                className="absolute z-4 h-7 min-w-[30px] px-1.5 rounded-spa bg-surface border border-border text-[12px] font-semibold text-text-secondary flex items-center justify-center shadow-spa-resting"
                 style={{ top: tileTop, right: 6 }}
                 onClick={(e) => { e.stopPropagation(); if (!activeDragId) setOverflowSheet(phoneLanes.hidden); }}
               >
@@ -2002,11 +2002,11 @@ const CalendarGrid = ({
           type="button"
           data-unassigned-bar="true"
           onClick={() => onOpenUnassigned(columnMode === 'room' ? phoneUnassigned[0] : undefined)}
-          className="flex-shrink-0 flex items-center gap-2 px-3 py-1.5 min-h-[36px] border-b border-border bg-warning/10 text-left font-body text-[12px] text-warning"
+          className="shrink-0 flex items-center gap-2 px-3 py-1.5 min-h-[36px] border-b border-border bg-warning/10 text-left font-body text-[12px] text-warning"
         >
           <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-warning text-white text-[11px] font-semibold flex items-center justify-center">{barCount}</span>
           <span className="truncate">Unassigned booking{barCount === 1 ? '' : 's'} {currentDate === todayStr ? 'today' : `on ${dayLabel}`}{columnMode === 'room' ? ` · no ${locationLabel.toLowerCase()}` : ''}</span>
-          <span className="ml-auto font-semibold flex-shrink-0">Assign ›</span>
+          <span className="ml-auto font-semibold shrink-0">Assign ›</span>
         </button>
       )}
       {/* Fixed header — outside scroll container */}
@@ -2028,12 +2028,12 @@ const CalendarGrid = ({
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          <div className={`flex-shrink-0 border-r border-border px-2 ${phoneDay ? 'h-[76px]' : !isMultiDay ? 'h-[72px]' : 'h-10'} flex items-center sticky left-0 z-header bg-background`} style={{ width: TIME_COL_WIDTH }}>
+          <div className={`shrink-0 border-r border-border px-2 ${phoneDay ? 'h-[76px]' : !isMultiDay ? 'h-[72px]' : 'h-10'} flex items-center sticky left-0 z-header bg-background`} style={{ width: TIME_COL_WIDTH }}>
             <Icon name="Clock" size={14} className="text-text-secondary" />
           </div>
           {unassignedCol && (
             <div
-              className={`flex-shrink-0 border-r border-border bg-surface ${
+              className={`shrink-0 border-r border-border bg-surface ${
                 pinUnassigned ? 'sticky z-header' : ''
               }`}
               style={pinUnassigned
@@ -2079,7 +2079,7 @@ const CalendarGrid = ({
           {renderTimeLabels()}
           {unassignedCol && (
             <div
-              className={`flex-shrink-0 relative border-r border-border bg-surface overflow-hidden cursor-pointer ${
+              className={`shrink-0 relative border-r border-border bg-surface overflow-hidden cursor-pointer ${
                 pinUnassigned ? 'sticky z-header' : ''
               }`}
               style={pinUnassigned
@@ -2100,12 +2100,12 @@ const CalendarGrid = ({
             {regularColumns.map(col => renderColumn(col, currentDate))}
           </div>
           {phoneDay && moreRight && (
-            <div aria-hidden="true" data-more-right="true" className="sticky right-0 flex-shrink-0 pointer-events-none z-[5]"
+            <div aria-hidden="true" data-more-right="true" className="sticky right-0 shrink-0 pointer-events-none z-5"
               style={{ width: 14, marginLeft: -14, height: totalHeight, background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(0,0,0,0.07))' }} />
           )}
         </div>
         {phoneDayNote && (
-          <div className="sticky left-0 pointer-events-none flex justify-center px-3 z-[5]" style={{ width: viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
+          <div className="sticky left-0 pointer-events-none flex justify-center px-3 z-5" style={{ width: viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
             <div data-day-note="true" className="pointer-events-none max-w-[300px] text-center rounded-spa-lg border border-border bg-surface shadow-spa-resting px-4 py-3 font-body" style={{ marginLeft: TIME_COL_WIDTH }}>
               <div className="text-[13px] font-semibold text-text-primary">{phoneDayNote.title}</div>
               <div className="text-[12px] text-text-secondary mt-0.5">{phoneDayNote.sub}</div>
@@ -2151,7 +2151,7 @@ const CalendarGrid = ({
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          <div className="flex-shrink-0 border-r border-border sticky left-0 bg-background" style={{ width: TIME_COL_WIDTH }} />
+          <div className="shrink-0 border-r border-border sticky left-0 bg-background" style={{ width: TIME_COL_WIDTH }} />
           <div className="flex flex-1" style={{ minWidth: daysMinWidth }}>
             {days.map(day => {
               const isCurrentDay = day === todayStr;
@@ -2208,7 +2208,7 @@ const CalendarGrid = ({
               return (
                 <div
                   key={day}
-                  className={`flex-1 relative cursor-pointer ${di < days.length - 1 ? 'border-r border-border' : ''} ${isCurrentDay ? 'bg-primary/[0.02]' : ''}`}
+                  className={`flex-1 relative cursor-pointer ${di < days.length - 1 ? 'border-r border-border' : ''} ${isCurrentDay ? 'bg-primary/2' : ''}`}
                   style={{ minWidth: minColWidth }}
                   data-cal-column="true"
                   data-day={day} data-col-id={dayCol.id} data-col-type={dayCol.type} data-col-name={dayCol.name}

@@ -55,8 +55,8 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
           </button>
         ))}
         {model.nowPct != null && (
-          <div aria-label="Now" className="absolute top-0 bottom-0 w-0.5 bg-error rounded pointer-events-none" style={{ left: `${model.nowPct}%` }}>
-            <span className="absolute -top-1 -left-[3px] w-2 h-2 rounded-full bg-error" />
+          <div aria-label="Now" className="absolute top-0 bottom-0 w-0.5 bg-error rounded-sm pointer-events-none" style={{ left: `${model.nowPct}%` }}>
+            <span className="absolute -top-1 left-[-3px] w-2 h-2 rounded-full bg-error" />
           </div>
         )}
         {model.hidden > 0 && (
@@ -64,7 +64,7 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
         )}
         {hover && (
           <div
-            role="tooltip" className="absolute z-sticky-filter -top-[72px] px-3 py-2 rounded-lg bg-text-primary text-white text-xs shadow-spa-elevated pointer-events-none whitespace-nowrap"
+            role="tooltip" className="absolute z-sticky-filter top-[-72px] px-3 py-2 rounded-lg bg-text-primary text-white text-xs shadow-spa-elevated pointer-events-none whitespace-nowrap"
             style={{ left: `clamp(0px, ${hover.left}%, calc(100% - 230px))` }}
           >
             <p className="font-semibold">{hover.serviceName}</p>
