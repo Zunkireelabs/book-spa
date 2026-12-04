@@ -2,10 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useTenant } from '../../contexts/TenantContext';
 import LoginForm from './components/LoginForm';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
+import { warmPostLoginChunks } from '../../lib/warmPostLogin';
 
 const StaffLoginAuthentication = () => {
   const { organization } = useTenant();
   const [dbStatus, setDbStatus] = useState('checking');
+
+  // After the login page has painted, in idle time: fetch the code the next screen needs (ZNLY-508).
+  useEffect(() => warmPostLoginChunks(), []);
 
   // Check Supabase connection status
   useEffect(() => {
