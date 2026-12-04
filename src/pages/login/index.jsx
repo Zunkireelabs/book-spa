@@ -8,7 +8,7 @@ const StaffLoginAuthentication = () => {
   const { organization } = useTenant();
   const [dbStatus, setDbStatus] = useState('checking');
 
-  // After the login page has painted, in idle time: fetch the code the next screen needs (ZNLY-508).
+  // Warm the post-login code only once the visitor interacts with the form (ZNLY-508), never at idle: that cost login LCP.
   useEffect(() => warmPostLoginChunks(), []);
 
   // Check Supabase connection status
