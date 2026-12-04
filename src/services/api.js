@@ -1278,21 +1278,40 @@ export async function fetchServiceEligibility() {
   }
 }
 
+// ZNLY-490: list rows for just the given staff (plain index reads: service_therapists.therapist_id IN (...), no embedded join, which PostgREST turns
+// into one lateral subquery per row). Ids go out in chunks so the URL stays short; one branch is a couple of thousand rows, so small page waves.
+const SERVICE_ROWS_CHUNK = 100;
+const serviceTherapistRowsFor = async (therapistIds) => {
+  const chunks = [];
+  for (let i = 0; i < therapistIds.length; i += SERVICE_ROWS_CHUNK) chunks.push(therapistIds.slice(i, i + SERVICE_ROWS_CHUNK));
+  const parts = await Promise.all(chunks.map((ids) => pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').in('therapist_id', ids).order('service_id').order('therapist_id'), [1, 1, 2])));
+  return parts.flat();
+};
+
 /**
  * ZNLY-418: everything the client needs to apply the "staff list" rule exactly like the database guard (see staffFit.eligibleFor):
  * { lists: { [serviceId]: [therapistId…] }, home: { [therapistId]: homeBranchId }, names: { [serviceId]: 'service name, lower-cased' }, labels: { [serviceId]: 'Service name' } }.
  * A service's list is judged per BRANCH (rows whose staff belong to that branch), so one branch's list never restricts another.
+ * ZNLY-490: with a `branchId` only the rows eligibleFor can need for that branch's picker are read: the branch's own staff, plus the home branch of anyone
+ * transferred INTO it (a visitor is judged on their home branch's list). Without one (Overall view, service management) the whole org is read.
  */
-export async function fetchServiceStaffIndex() {
+export async function fetchServiceStaffIndex(branchId = null) {
   try {
-    const [rows, staff, svcs] = await Promise.all([
-      serviceTherapistRows(),
+    const [staff, svcs, visitors] = await Promise.all([
       pageAllRows(() => supabase.from('therapists').select('id, branch_id').order('id')),
       pageAllRows(() => supabase.from('services').select('id, name').order('id')),
+      branchId ? supabase.from('staff_transfers').select('therapist_id').eq('to_branch_id', branchId) : Promise.resolve({ data: [] }),
     ]);
+    if (visitors.error) throw visitors.error;
+    const home = {}; for (const t of staff) home[t.id] = t.branch_id;
+    let rows;
+    if (branchId) {
+      const homes = new Set([branchId]);
+      for (const v of visitors.data || []) if (home[v.therapist_id]) homes.add(home[v.therapist_id]);
+      rows = await serviceTherapistRowsFor(staff.filter((t) => homes.has(t.branch_id)).map((t) => t.id));
+    } else rows = await serviceTherapistRows();
     const lists = {};
     for (const r of rows) (lists[r.service_id] ||= []).push(r.therapist_id);
-    const home = {}; for (const t of staff) home[t.id] = t.branch_id;
     const names = {}; const labels = {};
     for (const s of svcs) { names[s.id] = String(s.name || '').trim().toLowerCase(); labels[s.id] = s.name; }
     return { data: { lists, home, names, labels }, error: null };

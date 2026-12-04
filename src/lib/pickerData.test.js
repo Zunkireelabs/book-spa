@@ -159,9 +159,15 @@ describe('pickerData store', () => {
     expect(api.fetchServiceCategoryOrder).toHaveBeenCalledTimes(2);
   });
 
-  it('staff eligibility is per user (not per branch)', async () => {
+  it('staff eligibility is per branch (ZNLY-490: one branch\'s rows, asked with that branch id)', async () => {
     preloadPicker('eligibility', 'u1', 'b1'); preloadPicker('eligibility', 'u1', 'b2'); await settle();
-    expect(api.fetchServiceStaffIndex).toHaveBeenCalledTimes(1);
+    expect(api.fetchServiceStaffIndex).toHaveBeenCalledTimes(2);
+    expect(api.fetchServiceStaffIndex).toHaveBeenCalledWith('b1');
+    expect(api.fetchServiceStaffIndex).toHaveBeenCalledWith('b2');
+  });
+  it('preloadPickers resolves when every list has landed', async () => {
+    let done = false; preloadPickers('u1', 'b1').then(() => { done = true; }); await settle();
+    expect(done).toBe(true);
   });
 
   it('sign-out / user change clears everything, and a read in flight at that moment is not published', async () => {
