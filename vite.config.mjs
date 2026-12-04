@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -62,7 +63,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [tsconfigPaths(), react(), versionJson()],
+  plugins: [tsconfigPaths(), react(), tailwindcss(), versionJson()],
   test: {
     // Nested git worktrees under .claude/worktrees/ carry their own src/ trees;
     // vitest's default include glob has no awareness of them and sweeps every
