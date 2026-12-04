@@ -23,7 +23,7 @@ const ServiceCard = ({ service, isSelected, onClick }) => (
     </div>
     <div className="flex-1 min-w-0">
       <p className="font-medium text-sm text-[var(--zn-foreground)]">{service.name}</p>
-      <p className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] flex items-center gap-1 mt-1">
+      <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] flex items-center gap-1 mt-1">
         <Icon name="Clock" size={12} /> {service.duration_minutes} min
       </p>
       {service.description && (
@@ -194,7 +194,7 @@ const ServicesSection = ({
                   style={{ scrollMarginTop: 'calc(var(--customer-header-h, 64px) + 120px)' }}
                   className="space-y-3"
                 >
-                  <h3 className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)]">
+                  <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)]">
                     {group.name}
                   </h3>
                   {group.services.map((service) => (
