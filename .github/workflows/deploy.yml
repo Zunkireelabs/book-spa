@@ -33,6 +33,13 @@ jobs:
           VITE_POSTHOG_KEY: ${{ secrets.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ secrets.VITE_POSTHOG_HOST }}
 
+      # ZNLY-494: the token baked into this build must belong to the Zennly-prod PostHog project (prefix kept in a plain variable).
+      # The image in build-push is built from the same secret, and this job must pass before it is pushed.
+      - name: Check the PostHog token prefix
+        env:
+          POSTHOG_PROJECT_TOKEN_PREFIX: ${{ vars.POSTHOG_PROJECT_TOKEN_PREFIX }}
+        run: scripts/check-posthog-token.sh build
+
   build-push:
     name: Build & Push Image
     runs-on: ubuntu-latest
