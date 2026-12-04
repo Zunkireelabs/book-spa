@@ -1,29 +1,548 @@
 /* BoardUI fonts (ZNLY-491): self-hosted variable woff2, latin subset, hashed by Vite. */
-@font-face {
-  font-family: 'Inter Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url('@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2') format('woff2-variations');
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-@font-face {
-  font-family: 'JetBrains Mono Variable';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 800;
-  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+@import 'tailwindcss' source(none);
+@source '../**/*.{js,jsx,ts,tsx}'; /* as v3 `content`: src only (v4 would also scan docs/, temp_ss/ ...) */
+@source '../../public/index.html';
+@import 'tw-animate-css';
+
+@plugin '@tailwindcss/forms';
+
+/* v4 only applies hover: on hover-capable devices. This app has tap-to-reveal controls (opacity-0 group-hover:opacity-100) that must keep working on phones, as in v3. */
+@custom-variant hover (&:hover);
+
+/* v3 preflight left the browser's 1px padding on table cells; v4 zeroes padding on everything. Keep v3's (utilities like px-3 still win). */
+/* space-x/y with v3 semantics (ZNLY-502). v4 puts the gap on the PREVIOUS sibling's bottom/right margin (zero specificity), so a child with its own -mb-1 / mb-* swallows it
+   and one with mt-* / ml-auto adds to it (the New booking panel and 5 more screens moved by 10px). v3 put it on the NEXT sibling's top/left margin with higher
+   specificity than any margin class. Both rules below are emitted next to v4's own: the second one (specificity 0,0,1: beats v4's :where(), loses to any margin class) cancels
+   v4's end margin so the gap is not counted twice. `zz` is a tag that never exists; it only lifts the specificity. */
+@utility space-y-* {
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-top: calc(var(--spacing) * --value(number));
+    margin-bottom: 0;
+  }
+  :where(&) > :not(zz):where(:not(:last-child)) {
+    margin-bottom: 0;
+  }
 }
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@utility space-x-* {
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-left: calc(var(--spacing) * --value(number));
+    margin-right: 0;
+  }
+  :where(&) > :not(zz):where(:not(:last-child)) {
+    margin-right: 0;
+  }
+}
 
-/* Compact control height shared by header controls (ClinicMD compact chrome). */
-:root { --control-h: 32px; --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif; }
-html { font-optical-sizing: auto; }
-@media (pointer: coarse) { :root { --control-h: 36px; } }
+@layer base {
+  th,
+  td {
+    padding: 1px;
+  }
+}
+
+@theme {
+  --color-primary: #2d5a27;
+  --color-primary-foreground: #ffffff;
+  --color-primary-tint: #e8f1e4;
+  --color-primary-deep: #1f3d1b;
+  --color-secondary: #8b4513;
+  --color-secondary-foreground: #ffffff;
+  --color-accent: #daa520;
+  --color-accent-foreground: #1a1a1a;
+  --color-background: #fafafb;
+  --color-surface: #ffffff;
+  --color-text-primary: #0e0d0c;
+  --color-text-secondary: #515152;
+  --color-text-tertiary: #8a8a90;
+  --color-success: #10b981;
+  --color-success-foreground: #ffffff;
+  --color-warning: #d97706;
+  --color-warning-foreground: #ffffff;
+  --color-error: #dc2626;
+  --color-error-foreground: #ffffff;
+  --color-border: #e9e9ec;
+  --color-border-muted: rgba(233, 233, 236, 0.5);
+  --color-surface-sidebar: #f9f9f9;
+  --color-surface-dim: #ffffff;
+
+  --color-gray-50: #fafafb;
+  --color-gray-100: #f4f4f6;
+  --color-gray-200: #e9e9ec;
+  --color-gray-300: #dcdce0;
+  --color-gray-400: #9a9aa0;
+  --color-gray-500: #6b6b6e;
+  --color-gray-600: #515152;
+  --color-gray-700: #3a3a40;
+  --color-gray-800: #2a2a30;
+  --color-gray-900: #0e0d0c;
+  --color-gray-950: #080914;
+
+  --font-heading: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-body: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-caption: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-accent: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-data: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: JetBrains Mono Variable, ui-monospace, monospace;
+  --font-sans: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+  --font-serif: Inter Variable, ui-sans-serif, system-ui, sans-serif;
+
+  --font-weight-heading-normal: 400;
+  --font-weight-heading-medium: 500;
+  --font-weight-heading-semibold: 600;
+  --font-weight-body-normal: 400;
+  --font-weight-body-medium: 500;
+  --font-weight-caption-normal: 400;
+  --font-weight-data-normal: 400;
+
+  --shadow-spa-resting: 0 1px 2px rgba(14, 13, 12, 0.04);
+  --shadow-spa-elevated: 0 12px 32px rgba(14, 13, 12, 0.08), 0 0 0 1px #e9e9ec;
+  --shadow-spa-modal: 0 20px 40px rgba(14, 13, 12, 0.12), 0 0 0 1px #e9e9ec;
+
+  --radius-spa: 6px;
+  --radius-spa-lg: 8px;
+
+  --transition-duration-fast: 150ms;
+  --transition-duration-normal: 200ms;
+  --transition-duration-slow: 300ms;
+
+  --ease-spa-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-spa-out: ease-out;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  /* v3 line-heights are fixed lengths (inherited as 20px); v4's defaults are unitless ratios, which re-scale inside a child like text-[13px] and moved layouts by ~1px. Keep v3's. */
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+  --text-large-title-regular: 4rem;
+  --text-large-title-regular--line-height: 5rem;
+  --text-large-title-regular--letter-spacing: 0;
+  --text-large-title-regular--font-weight: 400;
+  --text-large-title-medium: 4rem;
+  --text-large-title-medium--line-height: 5rem;
+  --text-large-title-medium--letter-spacing: 0;
+  --text-large-title-medium--font-weight: 500;
+  --text-large-title-semibold: 4rem;
+  --text-large-title-semibold--line-height: 5rem;
+  --text-large-title-semibold--letter-spacing: 0;
+  --text-large-title-semibold--font-weight: 600;
+  --text-large-title-bold: 4rem;
+  --text-large-title-bold--line-height: 5rem;
+  --text-large-title-bold--letter-spacing: 0;
+  --text-large-title-bold--font-weight: 700;
+  --text-display-1-regular: 3.5rem;
+  --text-display-1-regular--line-height: 4.5rem;
+  --text-display-1-regular--letter-spacing: 0;
+  --text-display-1-regular--font-weight: 400;
+  --text-display-1-medium: 3.5rem;
+  --text-display-1-medium--line-height: 4.5rem;
+  --text-display-1-medium--letter-spacing: 0;
+  --text-display-1-medium--font-weight: 500;
+  --text-display-1-semibold: 3.5rem;
+  --text-display-1-semibold--line-height: 4.5rem;
+  --text-display-1-semibold--letter-spacing: 0;
+  --text-display-1-semibold--font-weight: 600;
+  --text-display-1-bold: 3.5rem;
+  --text-display-1-bold--line-height: 4.5rem;
+  --text-display-1-bold--letter-spacing: 0;
+  --text-display-1-bold--font-weight: 700;
+  --text-display-2-regular: 3rem;
+  --text-display-2-regular--line-height: 4rem;
+  --text-display-2-regular--letter-spacing: 0;
+  --text-display-2-regular--font-weight: 400;
+  --text-display-2-medium: 3rem;
+  --text-display-2-medium--line-height: 4rem;
+  --text-display-2-medium--letter-spacing: 0;
+  --text-display-2-medium--font-weight: 500;
+  --text-display-2-semibold: 3rem;
+  --text-display-2-semibold--line-height: 4rem;
+  --text-display-2-semibold--letter-spacing: 0;
+  --text-display-2-semibold--font-weight: 600;
+  --text-display-2-bold: 3rem;
+  --text-display-2-bold--line-height: 4rem;
+  --text-display-2-bold--letter-spacing: 0;
+  --text-display-2-bold--font-weight: 700;
+  --text-display-3-regular: 2.5rem;
+  --text-display-3-regular--line-height: 3.375rem;
+  --text-display-3-regular--letter-spacing: 0;
+  --text-display-3-regular--font-weight: 400;
+  --text-display-3-medium: 2.5rem;
+  --text-display-3-medium--line-height: 3.375rem;
+  --text-display-3-medium--letter-spacing: 0;
+  --text-display-3-medium--font-weight: 500;
+  --text-display-3-semibold: 2.5rem;
+  --text-display-3-semibold--line-height: 3.375rem;
+  --text-display-3-semibold--letter-spacing: 0;
+  --text-display-3-semibold--font-weight: 600;
+  --text-display-3-bold: 2.5rem;
+  --text-display-3-bold--line-height: 3.375rem;
+  --text-display-3-bold--letter-spacing: 0;
+  --text-display-3-bold--font-weight: 700;
+  --text-display-4-regular: 2rem;
+  --text-display-4-regular--line-height: 2.75rem;
+  --text-display-4-regular--letter-spacing: 0;
+  --text-display-4-regular--font-weight: 400;
+  --text-display-4-medium: 2rem;
+  --text-display-4-medium--line-height: 2.75rem;
+  --text-display-4-medium--letter-spacing: 0;
+  --text-display-4-medium--font-weight: 500;
+  --text-display-4-semibold: 2rem;
+  --text-display-4-semibold--line-height: 2.75rem;
+  --text-display-4-semibold--letter-spacing: 0;
+  --text-display-4-semibold--font-weight: 600;
+  --text-display-4-bold: 2rem;
+  --text-display-4-bold--line-height: 2.75rem;
+  --text-display-4-bold--letter-spacing: 0;
+  --text-display-4-bold--font-weight: 700;
+  --text-title-1-regular: 1.5rem;
+  --text-title-1-regular--line-height: 2.125rem;
+  --text-title-1-regular--letter-spacing: 0;
+  --text-title-1-regular--font-weight: 400;
+  --text-title-1-medium: 1.5rem;
+  --text-title-1-medium--line-height: 2.125rem;
+  --text-title-1-medium--letter-spacing: 0;
+  --text-title-1-medium--font-weight: 500;
+  --text-title-1-semibold: 1.5rem;
+  --text-title-1-semibold--line-height: 2.125rem;
+  --text-title-1-semibold--letter-spacing: 0;
+  --text-title-1-semibold--font-weight: 600;
+  --text-title-1-bold: 1.5rem;
+  --text-title-1-bold--line-height: 2.125rem;
+  --text-title-1-bold--letter-spacing: 0;
+  --text-title-1-bold--font-weight: 700;
+  --text-title-2-regular: 1.25rem;
+  --text-title-2-regular--line-height: 1.625rem;
+  --text-title-2-regular--letter-spacing: 0;
+  --text-title-2-regular--font-weight: 400;
+  --text-title-2-medium: 1.25rem;
+  --text-title-2-medium--line-height: 1.625rem;
+  --text-title-2-medium--letter-spacing: 0;
+  --text-title-2-medium--font-weight: 500;
+  --text-title-2-semibold: 1.25rem;
+  --text-title-2-semibold--line-height: 1.625rem;
+  --text-title-2-semibold--letter-spacing: 0;
+  --text-title-2-semibold--font-weight: 600;
+  --text-title-2-bold: 1.25rem;
+  --text-title-2-bold--line-height: 1.625rem;
+  --text-title-2-bold--letter-spacing: 0;
+  --text-title-2-bold--font-weight: 700;
+  --text-title-3-regular: 1.125rem;
+  --text-title-3-regular--line-height: 1.5rem;
+  --text-title-3-regular--letter-spacing: 0;
+  --text-title-3-regular--font-weight: 400;
+  --text-title-3-medium: 1.125rem;
+  --text-title-3-medium--line-height: 1.625rem;
+  --text-title-3-medium--letter-spacing: 0;
+  --text-title-3-medium--font-weight: 500;
+  --text-title-3-semibold: 1.125rem;
+  --text-title-3-semibold--line-height: 1.625rem;
+  --text-title-3-semibold--letter-spacing: 0;
+  --text-title-3-semibold--font-weight: 600;
+  --text-title-3-bold: 1.125rem;
+  --text-title-3-bold--line-height: 1.625rem;
+  --text-title-3-bold--letter-spacing: 0;
+  --text-title-3-bold--font-weight: 700;
+  --text-headline-regular: 1rem;
+  --text-headline-regular--line-height: 1.375rem;
+  --text-headline-regular--letter-spacing: 0;
+  --text-headline-regular--font-weight: 400;
+  --text-headline-medium: 1rem;
+  --text-headline-medium--line-height: 1.375rem;
+  --text-headline-medium--letter-spacing: 0;
+  --text-headline-medium--font-weight: 500;
+  --text-headline-semibold: 1rem;
+  --text-headline-semibold--line-height: 1.375rem;
+  --text-headline-semibold--letter-spacing: 0;
+  --text-headline-semibold--font-weight: 600;
+  --text-headline-bold: 1rem;
+  --text-headline-bold--line-height: 1.375rem;
+  --text-headline-bold--letter-spacing: 0;
+  --text-headline-bold--font-weight: 700;
+  --text-body-regular: 0.875rem;
+  --text-body-regular--line-height: 1.25rem;
+  --text-body-regular--letter-spacing: 0;
+  --text-body-regular--font-weight: 400;
+  --text-body-medium: 0.875rem;
+  --text-body-medium--line-height: 1.25rem;
+  --text-body-medium--letter-spacing: 0;
+  --text-body-medium--font-weight: 500;
+  --text-body-semibold: 0.875rem;
+  --text-body-semibold--line-height: 1.25rem;
+  --text-body-semibold--letter-spacing: 0;
+  --text-body-semibold--font-weight: 600;
+  --text-body-bold: 0.875rem;
+  --text-body-bold--line-height: 1.25rem;
+  --text-body-bold--letter-spacing: 0;
+  --text-body-bold--font-weight: 700;
+  --text-body-2-regular: 0.8125rem;
+  --text-body-2-regular--line-height: 1.125rem;
+  --text-body-2-regular--letter-spacing: 0;
+  --text-body-2-regular--font-weight: 400;
+  --text-body-2-medium: 0.8125rem;
+  --text-body-2-medium--line-height: 1.125rem;
+  --text-body-2-medium--letter-spacing: 0;
+  --text-body-2-medium--font-weight: 500;
+  --text-body-2-semibold: 0.8125rem;
+  --text-body-2-semibold--line-height: 1.125rem;
+  --text-body-2-semibold--letter-spacing: 0;
+  --text-body-2-semibold--font-weight: 600;
+  --text-body-2-bold: 0.8125rem;
+  --text-body-2-bold--line-height: 1.125rem;
+  --text-body-2-bold--letter-spacing: 0;
+  --text-body-2-bold--font-weight: 700;
+  --text-caption-1-regular: 0.75rem;
+  --text-caption-1-regular--line-height: 1rem;
+  --text-caption-1-regular--letter-spacing: 0.15px;
+  --text-caption-1-regular--font-weight: 400;
+  --text-caption-1-medium: 0.75rem;
+  --text-caption-1-medium--line-height: 1rem;
+  --text-caption-1-medium--letter-spacing: 0.15px;
+  --text-caption-1-medium--font-weight: 500;
+  --text-caption-1-semibold: 0.75rem;
+  --text-caption-1-semibold--line-height: 1rem;
+  --text-caption-1-semibold--letter-spacing: 0.15px;
+  --text-caption-1-semibold--font-weight: 600;
+  --text-caption-1-bold: 0.75rem;
+  --text-caption-1-bold--line-height: 1rem;
+  --text-caption-1-bold--letter-spacing: 0.15px;
+  --text-caption-1-bold--font-weight: 700;
+  --text-caption-2-regular: 0.6875rem;
+  --text-caption-2-regular--line-height: 0.9375rem;
+  --text-caption-2-regular--letter-spacing: 0.2px;
+  --text-caption-2-regular--font-weight: 400;
+  --text-caption-2-medium: 0.6875rem;
+  --text-caption-2-medium--line-height: 0.9375rem;
+  --text-caption-2-medium--letter-spacing: 0.2px;
+  --text-caption-2-medium--font-weight: 500;
+  --text-caption-2-semibold: 0.6875rem;
+  --text-caption-2-semibold--line-height: 0.9375rem;
+  --text-caption-2-semibold--letter-spacing: 0.2px;
+  --text-caption-2-semibold--font-weight: 600;
+  --text-caption-2-bold: 0.6875rem;
+  --text-caption-2-bold--line-height: 0.9375rem;
+  --text-caption-2-bold--letter-spacing: 0.2px;
+  --text-caption-2-bold--font-weight: 700;
+
+  --spacing-touch: 44px;
+
+  --z-index-app-banner: 40;
+  --z-index-app-banner-edge: 45;
+  --z-index-sticky-filter: 50;
+  --z-index-header: 100;
+  --z-index-customer-header: 100;
+  --z-index-sidebar: 200;
+  --z-index-staff-sidebar: 200;
+  --z-index-dropdown: 300;
+  --z-index-popover: 1125;
+  --z-index-toast: 1150;
+  --z-index-modal: 1000;
+  --z-index-modal-overlay: 1100;
+  --z-index-notification: 1200;
+  --z-index-lock: 1300;
+
+  --animate-pulse-gentle: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-fade-in: fadeIn 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  --animate-slide-in: slideIn 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  --animate-slide-in-right: slideInRight 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  --animate-settle-in: settleIn 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  @keyframes fadeIn {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes slideIn {
+    0% {
+      transform: translateY(-10px);
+      opacity: 0;
+    }
+    100% {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+  @keyframes slideInRight {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(0);
+    }
+  }
+  @keyframes settleIn {
+    0% {
+      transform: scale(0.9) translateX(-6px);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.015) translateX(1px);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1) translateX(0);
+      opacity: 1;
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+@utility spa-shadow-resting {
+  box-shadow: var(--shadow-md);
+}
+
+@utility spa-shadow-elevated {
+  box-shadow: var(--shadow-lg);
+}
+
+@utility spa-shadow-modal {
+  box-shadow: var(--shadow-xl);
+}
+
+@utility modal-backdrop-frost {
+  /* Frosted modal backdrop: every popup backdrop: ModalShell (centred dialogs), BottomSheet and SidePanel (phone) scrims, Checkout, Reports PIN, command palette. */
+  background: rgba(24, 22, 20, 0.18);
+  -webkit-backdrop-filter: blur(10px) saturate(0.9);
+  backdrop-filter: blur(10px) saturate(0.9);
+}
+
+@utility checkout-dialog {
+  /* Checkout: keyboard focus on buttons/links uses the app's green, not the browser's default blue ring. */
+  & button:focus-visible {
+    outline: 2px solid rgba(45, 90, 39, 0.45);
+    outline-offset: 2px;
+  }
+  & a:focus-visible {
+    outline: 2px solid rgba(45, 90, 39, 0.45);
+    outline-offset: 2px;
+  }
+  & [role='checkbox']:focus-visible {
+    outline: 2px solid rgba(45, 90, 39, 0.45);
+    outline-offset: 2px;
+  }
+}
+
+@utility spa-transition-fast {
+  transition-duration: var(--timing-fast);
+  transition-timing-function: var(--easing-out);
+}
+
+@utility spa-transition-normal {
+  transition-duration: var(--timing-normal);
+  transition-timing-function: var(--easing-smooth);
+}
+
+@utility spa-transition-slow {
+  transition-duration: var(--timing-slow);
+  transition-timing-function: var(--easing-smooth);
+}
+
+@utility spa-border-radius {
+  border-radius: 8px;
+}
+
+@utility spa-border-radius-lg {
+  border-radius: 12px;
+}
+
+@utility spa-touch-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@utility no-scrollbar {
+  /* Hides the scrollbar on a horizontally-scrollable strip (category chips)
+     while keeping it scrollable — the scrollbar itself adds nothing for a
+     touch/swipe strip and looks out of place under the pills. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Cards/text fade + rise in as they scroll into view, and fade + lift out as
+     they scroll past — driven natively by the scroll position itself
+     (animation-timeline: view()) instead of a JS scroll listener, so it's
+     compositor-driven and never adds scroll jank. @supports gates the whole
+     rule (including the `animation` shorthand): browsers without support get
+     no animation at all and stay at the default opacity: 1 — visible, never
+     stuck hidden. */
+}
+
+@utility scroll-reveal {
+  @supports (animation-timeline: view()) {
+    animation: spa-scroll-reveal linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+}
+
+@layer base {
+  @font-face {
+    font-family: 'Inter Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url('@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2')
+      format('woff2-variations');
+    unicode-range:
+      U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+      U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+      U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+  @font-face {
+    font-family: 'JetBrains Mono Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 800;
+    src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+      format('woff2-variations');
+    unicode-range:
+      U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+      U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+      U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+}
+
+@layer utilities {
+  /* Compact control height shared by header controls (ClinicMD compact chrome). */
+  :root {
+    --control-h: 32px;
+    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  }
+  html {
+    font-optical-sizing: auto;
+  }
+  @media (pointer: coarse) {
+    :root {
+      --control-h: 36px;
+    }
+  }
+}
 
 @layer base {
   :root {
@@ -151,89 +670,6 @@ html { font-optical-sizing: auto; }
 
   .font-data {
     font-family: var(--font-sans);
-  }
-}
-
-@layer components {
-  .spa-shadow-resting {
-    box-shadow: var(--shadow-md);
-  }
-  
-  .spa-shadow-elevated {
-    box-shadow: var(--shadow-lg);
-  }
-  
-  .spa-shadow-modal {
-    box-shadow: var(--shadow-xl);
-  }
-
-  /* Frosted modal backdrop: every popup backdrop: ModalShell (centred dialogs), BottomSheet and SidePanel (phone) scrims, Checkout, Reports PIN, command palette. */
-  .modal-backdrop-frost {
-    background: rgba(24, 22, 20, 0.18);
-    -webkit-backdrop-filter: blur(10px) saturate(0.9);
-    backdrop-filter: blur(10px) saturate(0.9);
-  }
-  
-  /* Checkout: keyboard focus on buttons/links uses the app's green, not the browser's default blue ring. */
-  .checkout-dialog button:focus-visible,
-  .checkout-dialog a:focus-visible,
-  .checkout-dialog [role="checkbox"]:focus-visible {
-    outline: 2px solid rgba(45, 90, 39, 0.45);
-    outline-offset: 2px;
-  }
-
-  .spa-transition-fast {
-    transition-duration: var(--timing-fast);
-    transition-timing-function: var(--easing-out);
-  }
-  
-  .spa-transition-normal {
-    transition-duration: var(--timing-normal);
-    transition-timing-function: var(--easing-smooth);
-  }
-  
-  .spa-transition-slow {
-    transition-duration: var(--timing-slow);
-    transition-timing-function: var(--easing-smooth);
-  }
-  
-  .spa-border-radius {
-    border-radius: 8px;
-  }
-  
-  .spa-border-radius-lg {
-    border-radius: 12px;
-  }
-  
-  .spa-touch-target {
-    min-height: 44px;
-    min-width: 44px;
-  }
-
-  /* Hides the scrollbar on a horizontally-scrollable strip (category chips)
-     while keeping it scrollable — the scrollbar itself adds nothing for a
-     touch/swipe strip and looks out of place under the pills. */
-  .no-scrollbar {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* Cards/text fade + rise in as they scroll into view, and fade + lift out as
-     they scroll past — driven natively by the scroll position itself
-     (animation-timeline: view()) instead of a JS scroll listener, so it's
-     compositor-driven and never adds scroll jank. @supports gates the whole
-     rule (including the `animation` shorthand): browsers without support get
-     no animation at all and stay at the default opacity: 1 — visible, never
-     stuck hidden. */
-  @supports (animation-timeline: view()) {
-    .scroll-reveal {
-      animation: spa-scroll-reveal linear both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 100%;
-    }
   }
 }
 
@@ -417,7 +853,7 @@ html[data-app-banner] [data-side-panel] { border-top-left-radius: 0; border-top-
 /* ONE continuous shadow for the whole card (sidebar + header + corners): a transparent full-width box on the card's top edge, above the strip and below the header / sidebar. */
 html[data-app-banner] body::before {
   content: ''; position: fixed; left: 0; right: 0; top: var(--app-banner-h); height: 16px; pointer-events: none;
-  z-index: theme('zIndex.app-banner-edge'); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10);
+  z-index: var(--z-index-app-banner-edge); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 12px -4px rgba(20, 30, 20, 0.10);
 }
 @media (prefers-reduced-motion: reduce) { .version-banner { animation: none; } }
 /* Platform notices (ZNLY-466): the same strip, tinted by tone. The message wraps (up to 3 lines) and never truncates; the strip grows and --app-banner-h follows.

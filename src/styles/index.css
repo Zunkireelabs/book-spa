@@ -1,3 +1,5 @@
+/* Tailwind 4: utilities live in a cascade layer, so unlayered rules would beat them (margin: unset on * killed every mx-auto / mt-auto). Keep these in the base layer. */
+@layer base {
 body {
     margin: 0;
     padding: 0;
@@ -10,4 +12,4 @@ body {
     font-family: inherit;
     margin: unset;
   }
-  
+}
