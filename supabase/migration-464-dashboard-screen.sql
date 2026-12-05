@@ -16,10 +16,11 @@
 -- _dashboard_need_kind() (migration 368, SQL twin; left untouched). It could not simply CALL _dashboard_need_kind(): passing it a whole bookings row read under the caller's RLS crashes the
 -- local Postgres backend (reproduced twice as role authenticated; fine as postgres). So this is a scalar-argument INVOKER copy, kept honest by supabase/tests/znly-495-dashboard.sql, which
 -- compares it with _dashboard_need_kind() (as the owner role) AND with lib/dashboardNeeds.needsOf (scripts/znly-495-dashboard-golden.mjs) on fixtures for every kind and boundary.
+-- p_with_needs false (Front desk, My day): only today, hours and first_booking_date, no scan of bookings.
 -- Restricted logins (own-only, hidden details, hidden prices) never see these screens: the function returns an empty needs object for them (_screen_restricted(), migration 455).
 -- Not here (kept as they are): get_dashboard / get_dashboard_insights (called in parallel by the client), the Front desk queue (its masked source needs the snapshot columns; own migration).
 -- plpgsql + SET plan_cache_mode = force_custom_plan (see migration 462). SECURITY INVOKER, search_path pinned, no table / policy / role change. Idempotent.
--- Reversible: DROP FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz); DROP FUNCTION public._screen_need_kind(text, text, text, numeric, numeric, date, time, time, timestamptz, boolean, timestamptz, date); DROP FUNCTION public._dashboard_screen_need_row(uuid, text, bigint, integer, numeric, numeric, text, uuid);
+-- Reversible: DROP FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz, boolean); DROP FUNCTION public._screen_need_kind(text, text, text, numeric, numeric, date, time, time, timestamptz, boolean, timestamptz, date); DROP FUNCTION public._dashboard_screen_need_row(uuid, text, bigint, integer, numeric, numeric, text, uuid);
 BEGIN;
 
 -- The "needs someone" rule on plain columns. NULL = nothing needed. Order: discount > owed > not_closed > unconfirmed > unassigned (classifyNeed / _dashboard_need_kind).
@@ -52,7 +53,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public' AS $$
   FROM bookings b WHERE b.id = p_id;
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_dashboard_screen(p_branch_ids uuid[], p_date date DEFAULT NULL, p_limit integer DEFAULT 50, p_now timestamptz DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.get_dashboard_screen(p_branch_ids uuid[], p_date date DEFAULT NULL, p_limit integer DEFAULT 50, p_now timestamptz DEFAULT NULL, p_with_needs boolean DEFAULT true)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan' AS $$
 DECLARE
@@ -66,6 +67,10 @@ BEGIN
   IF array_length(p_branch_ids, 1) = 1 THEN
     SELECT jsonb_build_object('open_time', br.open_time, 'close_time', br.close_time) INTO v_hours FROM branches br WHERE br.id = p_branch_ids[1];
     SELECT min(b.date) INTO v_first FROM bookings b WHERE b.branch_id = p_branch_ids[1];
+  END IF;
+
+  IF NOT p_with_needs THEN
+    RETURN jsonb_build_object('today', v_today, 'hours', v_hours, 'first_booking_date', v_first, 'needs', NULL);   -- Front desk / My day: only the hours and the new-tenant date
   END IF;
 
   IF public._screen_restricted() THEN
@@ -124,8 +129,8 @@ REVOKE ALL ON FUNCTION public._screen_need_kind(text, text, text, numeric, numer
 GRANT EXECUTE ON FUNCTION public._screen_need_kind(text, text, text, numeric, numeric, date, time, time, timestamptz, boolean, timestamptz, date) TO authenticated;
 REVOKE ALL ON FUNCTION public._dashboard_screen_need_row(uuid, text, bigint, integer, numeric, numeric, text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._dashboard_screen_need_row(uuid, text, bigint, integer, numeric, numeric, text, uuid) TO authenticated;
-REVOKE ALL ON FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz) TO authenticated;
+REVOKE ALL ON FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_dashboard_screen(uuid[], date, integer, timestamptz, boolean) TO authenticated;
 
 INSERT INTO public.schema_migrations (version, name)
 VALUES ('464', 'dashboard-screen')

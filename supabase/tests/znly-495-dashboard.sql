@@ -94,6 +94,13 @@ DO $$ DECLARE a jsonb; b jsonb; f uuid := (SELECT smoke FROM fx); BEGIN
     a->'hours'->>'open_time' IS NOT NULL AND (a->>'first_booking_date')::date = (SELECT min(date) FROM public.bookings WHERE branch_id = f) AND b->'hours' = 'null'::jsonb AND b->'first_booking_date' = 'null'::jsonb, a->>'first_booking_date');
 END $$;
 
+-- T495d-6b p_with_needs = false: hours + first booking date only, needs null (Front desk / My day)
+DO $$ DECLARE a jsonb; BEGIN
+  PERFORM pg_temp.as_user('admin@smoke.test');
+  a := public.get_dashboard_screen(ARRAY[(SELECT smoke FROM fx)], (SELECT today FROM fx), 50, NULL, false);
+  PERFORM pg_temp.rec('T495d-6b', 'p_with_needs false: needs null, hours and first_booking_date present', a->'needs' = 'null'::jsonb AND a->'hours'->>'open_time' IS NOT NULL AND a->>'first_booking_date' IS NOT NULL, '');
+END $$;
+
 -- T495d-7 definers untouched and the new functions are INVOKER: _dashboard_need_kind / get_dashboard stay SECURITY DEFINER; the three new functions are not
 DO $$ BEGIN
   EXECUTE 'RESET ROLE';
@@ -103,7 +110,7 @@ DO $$ BEGIN
     (SELECT count(*) = 3 AND bool_and(NOT p.prosecdef) AND bool_and(p.proconfig::text LIKE '%search_path=public%') FROM pg_proc p WHERE p.proname IN ('get_dashboard_screen', '_screen_need_kind', '_dashboard_screen_need_row') AND p.pronamespace = 'public'::regnamespace)
     AND (SELECT p.proconfig::text LIKE '%plan_cache_mode=force_custom_plan%' FROM pg_proc p WHERE p.proname = 'get_dashboard_screen' AND p.pronamespace = 'public'::regnamespace), '');
   PERFORM pg_temp.rec('T495d-7c', 'anon has no EXECUTE on the three new functions',
-    NOT has_function_privilege('anon', 'public.get_dashboard_screen(uuid[],date,integer,timestamptz)', 'EXECUTE')
+    NOT has_function_privilege('anon', 'public.get_dashboard_screen(uuid[],date,integer,timestamptz,boolean)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public._screen_need_kind(text,text,text,numeric,numeric,date,time,time,timestamptz,boolean,timestamptz,date)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public._dashboard_screen_need_row(uuid,text,bigint,integer,numeric,numeric,text,uuid)', 'EXECUTE'), '');
   PERFORM pg_temp.rec('T495d-7d', 'migration 464 is recorded', EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '464'), '');

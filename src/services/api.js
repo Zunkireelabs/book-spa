@@ -117,7 +117,7 @@ import { transferOccurrencesForDate } from '../utils/transferOccurrences';
 import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
 import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
-import { onWrite } from '../lib/writeBus';
+import { onDataWrite } from '../lib/writeBus';
 import { pageAllRows } from '../lib/pageAllRows';
 import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
@@ -759,36 +759,42 @@ export async function fetchFrontDeskQueue({ branchId, date }) {
   }
 }
 
-// Every booking that needs someone, tagged with its kind: the ONE rule in lib/dashboardNeeds (classifyNeed), whose SQL twin is
-// get_dashboard branches[].needs. Business (table, Waiting rows) and Branch (Live / Prep / Close) all read this. RLS-scoped reads of
-// bookings up to `date` (the Nepal day): anything still open, anything owed, anything with a pending discount (same candidates as the SQL).
-const NEEDS_COLS = 'id, booking_number, branch_id, customer_name, date, start_time, end_time, created_at, final_amount, base_amount, discount_amount, discount_reason, status, payment_status, discount_status, service_name_snapshot, booking_therapists(therapist_id), payments(amount), branches(name), requester:users!discount_requested_by(full_name)';
-export async function fetchNeeds({ branchIds, date }) {
+// ZNLY-495 (migration 464): the Dashboard's Needs action + the branch hours + the first booking date in ONE request, with EXACT counts (the old fetchNeeds read
+// bookings three times with .limit(1000) and silently lost the rest: ZNLY-381). `withNeeds: false` (Front desk / My day) = only hours + first booking date.
+// One createSharedRead per argument set (30 s): the Dashboard page and the view under it ask with the same arguments and share one request; any write on the write
+// bus drops them, `fresh` (realtime, after an action) skips the cache. Needs rows keep the shape fetchNeeds' items had; see lib/dashboardNeeds (the rule's JS twin).
+const dashboardScreenReads = new Map();
+onDataWrite(() => dashboardScreenReads.clear());
+export async function getDashboardScreen({ branchIds, date, withNeeds = true, limit = 50, fresh = false }) {
   try {
-    const [open, owed, discounts] = await Promise.all([
-      supabase.from('bookings').select(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).in('status', ['Pending', 'Confirmed', 'In-Progress']).order('date').order('start_time').limit(1000),
-      owedBookingsQuery(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).limit(1000),
-      supabase.from('bookings').select(NEEDS_COLS).in('branch_id', branchIds).lte('date', date).eq('discount_status', 'pending').limit(1000),
-    ]);
-    const err = open.error || owed.error || discounts.error;
-    if (err) throw err;
-    const seen = new Set();
-    const rows = [...(open.data || []), ...(owed.data || []), ...(discounts.data || [])].filter((b) => !seen.has(b.id) && seen.add(b.id)).map((b) => ({ ...b, branch_name: b.branches?.name || '' }));
-    return { data: needsOf(rows, Date.now(), date), error: null };
+    const args = { p_branch_ids: branchIds, p_date: date || null, p_limit: limit, p_with_needs: withNeeds };
+    const key = JSON.stringify(args);
+    let read = dashboardScreenReads.get(key);
+    if (read && fresh) read.invalidate();
+    if (!read) {
+      if (dashboardScreenReads.size >= 20) dashboardScreenReads.delete(dashboardScreenReads.keys().next().value);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_dashboard_screen', args); if (error) throw error; return data; }, 30000);
+      dashboardScreenReads.set(key, read);
+    }
+    return { data: await read(), error: null };
   } catch (error) {
-    console.error('[API] fetchNeeds error:', error.message);
-    return { data: [], error };
+    console.error('[API] getDashboardScreen error:', error.message);
+    return { data: null, error };
   }
 }
 
 // New-tenant check + setup checklist counts for one branch. firstBookingDate is the earliest booking's date (null when none).
-export async function fetchSetupState({ branchId, today }) {
+export async function fetchSetupState({ branchId, today, firstBookingDate: known }) {
   try {
     // The earliest booking decides whether this is a new tenant; the checklist counts (services, rooms, staff: five requests) are
     // only worth fetching for one. An established branch costs a single request on every branch switch.
-    const first = await supabase.from('bookings').select('date').eq('branch_id', branchId).order('date', { ascending: true }).limit(1);
-    if (first.error) throw first.error;
-    const firstBookingDate = first.data?.[0]?.date || null;
+    // `known` (ZNLY-495): the date get_dashboard_screen already returned (null = no booking yet); undefined = read it here.
+    let firstBookingDate = known;
+    if (known === undefined) {
+      const first = await supabase.from('bookings').select('date').eq('branch_id', branchId).order('date', { ascending: true }).limit(1);
+      if (first.error) throw first.error;
+      firstBookingDate = first.data?.[0]?.date || null;
+    }
     if (today && !isNewTenant(firstBookingDate, today)) return { data: { counts: null, firstBookingDate }, error: null };
     const [sv, rm, th] = await Promise.all([
       fetchServices(branchId),
@@ -1230,7 +1236,7 @@ export async function hasLockedBookings(branchId, date) {
 // branchId null = every branch the caller may read (Overall). Restricted logins get masked rows from the same function (the *_safe views, server side).
 export const BOOKINGS_PAGE = 500;
 const bookingsScreenReads = new Map();
-onWrite(() => bookingsScreenReads.clear());
+onDataWrite(() => bookingsScreenReads.clear());
 export async function getBookingsScreen({ branchId, dateFrom, dateTo, offset = 0, withRoster = false, fresh = false, q = '', therapist = '', service = '', room = '', view = 'all', sort = 'time' }) {
   try {
     const args = { p_branch_id: branchId || null, p_from: dateFrom, p_to: dateTo, p_limit: BOOKINGS_PAGE, p_offset: offset, p_with_roster: !!withRoster,
@@ -1258,7 +1264,7 @@ const serviceTherapistRows = createSharedRead(() => pageAllRows(() => supabase.f
 // ZNLY-495 (migration 455): who does which service judged for ONE branch (its staff + the home branch of anyone transferred in): the ZNLY-418 rule, one indexed
 // read instead of the whole service_therapists table. For the two "visiting therapist" lookups. Cleared on any write (writeBus).
 const eligibilityForBranchReads = new Map();
-onWrite(() => eligibilityForBranchReads.clear());
+onDataWrite(() => eligibilityForBranchReads.clear());
 export async function fetchServiceEligibilityForBranch(branchId) {
   try {
     let read = eligibilityForBranchReads.get(branchId);
@@ -7500,7 +7506,7 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
 // functions above, each taking the rows as `raw`). `light` = only the bookings + the customer notes + the New-tag ids (a refresh after a booking change).
 // One createSharedRead per argument set (30 s; a StrictMode double effect makes one request); any write on the write bus drops them, `fresh` skips the cache.
 const calendarScreenReads = new Map();
-onWrite(() => calendarScreenReads.clear());
+onDataWrite(() => calendarScreenReads.clear());
 export async function getCalendarScreenRaw(branchId, startDate, endDate, { light = false, fresh = false } = {}) {
   try {
     const args = { p_branch_id: resolveBranchId(branchId), p_from: startDate, p_to: endDate, p_light: !!light };
@@ -12902,7 +12908,7 @@ export async function getCustomerDirectoryPage(opts = {}) {
 // StrictMode double effect or a quick return makes one request; ANY write (writeBus: a booking, a payment, a merge...) drops them all.
 // Restricted logins never reach this screen (hidden + view guard); the function returns {} for them, which reads as an empty list.
 const customerScreenReads = new Map();
-onWrite(() => customerScreenReads.clear());
+onDataWrite(() => customerScreenReads.clear());
 /** → { rows, total, today, summary } */
 export async function getCustomerDirectoryScreen(opts = {}) {
   try {
