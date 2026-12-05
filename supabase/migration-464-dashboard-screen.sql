@@ -81,7 +81,8 @@ BEGIN
     SELECT b.id, b.booking_number, b.branch_id, b.customer_name, b.date, b.start_time, b.end_time, b.created_at, b.final_amount, b.base_amount, b.discount_amount,
            b.discount_reason, b.status::text AS status, b.payment_status, b.discount_status::text AS discount_status, b.service_name_snapshot, b.discount_requested_by,
            (SELECT coalesce(sum(p.amount), 0) FROM payments p WHERE p.booking_id = b.id) AS paid,
-           EXISTS (SELECT 1 FROM booking_therapists bt WHERE bt.booking_id = b.id) AS has_staff
+           -- per-booking probe, not EXISTS (planned as a scan of every booking_therapists row with RLS on each); coalesce: has_staff feeds NOT p_has_staff, NULL would hide 'unassigned'
+           coalesce((SELECT true FROM booking_therapists bt WHERE bt.booking_id = b.id LIMIT 1), false) AS has_staff
     FROM bookings b
     WHERE b.branch_id = ANY (p_branch_ids) AND b.date <= v_today
       AND (b.status IN ('Pending', 'Confirmed', 'In-Progress') OR (b.status = 'Completed' AND b.payment_status <> 'paid') OR b.discount_status = 'pending')

@@ -116,6 +116,48 @@ DO $$ BEGIN
   PERFORM pg_temp.rec('T495d-7d', 'migration 464 is recorded', EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '464'), '');
 END $$;
 
+-- T495d-8 has_staff probe (per-booking subselect + coalesce) == the old EXISTS: same output for every branch set, as admin and manager.
+-- The old function is rebuilt inside this rolled-back transaction from the installed one (probe line swapped back to EXISTS). Fixtures: 3 unassigned bookings today (future) + 3 with staff.
+SET LOCAL session_replication_role = replica;
+CREATE TEMP TABLE tpl2 AS SELECT * FROM public.bookings WHERE branch_id = 'b0000000-0000-0000-0000-000000000001' AND status = 'Completed' LIMIT 1;
+CREATE TEMP TABLE hs AS SELECT t.*, g AS zz_g FROM tpl2 t, generate_series(1, 6) g;
+UPDATE hs SET id = gen_random_uuid(), booking_number = 'BK-ZZ-HS-' || zz_g, status = (CASE WHEN zz_g % 2 = 0 THEN 'Pending' ELSE 'Confirmed' END)::booking_status, date = '2026-12-05', start_time = '15:00', end_time = '16:00',
+  start_datetime = ('2026-12-05 15:00'::timestamp AT TIME ZONE 'Asia/Kathmandu'), end_datetime = ('2026-12-05 16:00'::timestamp AT TIME ZONE 'Asia/Kathmandu'),
+  therapist_id = NULL, room_id = NULL, created_at = '2026-12-05 09:00+05:45', is_locked = false, discount_status = 'none', payment_status = 'unpaid';
+ALTER TABLE hs DROP COLUMN zz_g;
+INSERT INTO public.bookings SELECT * FROM hs;
+INSERT INTO public.booking_therapists (booking_id, therapist_id) SELECT id, 'd0000000-0000-0000-0000-000000000002' FROM hs WHERE booking_number IN ('BK-ZZ-HS-1', 'BK-ZZ-HS-2', 'BK-ZZ-HS-3');
+SET LOCAL session_replication_role = origin;
+DO $$ DECLARE d text; BEGIN
+  d := pg_get_functiondef('public.get_dashboard_screen(uuid[],date,integer,timestamptz,boolean)'::regprocedure);
+  d := replace(d, 'public.get_dashboard_screen', 'public._zz_old_gds');
+  d := replace(d, 'coalesce((SELECT true FROM booking_therapists bt WHERE bt.booking_id = b.id LIMIT 1), false) AS has_staff', 'EXISTS (SELECT 1 FROM booking_therapists bt WHERE bt.booking_id = b.id) AS has_staff');
+  IF d NOT LIKE '%EXISTS (SELECT 1 FROM booking_therapists bt%' THEN RAISE EXCEPTION 'could not rebuild the old function'; END IF;
+  EXECUTE d;
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public._zz_old_gds(uuid[],date,integer,timestamptz,boolean) TO authenticated';
+END $$;
+DO $$ DECLARE e text; s uuid[]; o jsonb; n jsonb; cmp int := 0; bad text := ''; unas int := 0; withstaff int; f uuid := (SELECT smoke FROM fx);
+  all_ids uuid[];
+BEGIN
+  SELECT array_agg(id) INTO all_ids FROM public.branches WHERE org_id = (SELECT org_id FROM public.branches WHERE id = f);
+  FOREACH e IN ARRAY ARRAY['admin@smoke.test', 'manager@smoke.test'] LOOP
+    PERFORM pg_temp.as_user(e);
+    FOR i IN 1..2 LOOP
+      s := CASE i WHEN 1 THEN ARRAY[f] ELSE all_ids END;
+      o := public._zz_old_gds(s, (SELECT today FROM fx), 200, (SELECT now_ts FROM fx));
+      n := public.get_dashboard_screen(s, (SELECT today FROM fx), 200, (SELECT now_ts FROM fx));
+      cmp := cmp + 1;
+      -- rows / discounts / by_branch / waiting arrays have a defined order in the function; compare whole jsonb
+      IF o IS DISTINCT FROM n THEN bad := bad || e || '/' || array_length(s, 1) || ' '; END IF;
+      IF e = 'admin@smoke.test' AND s = ARRAY[f] THEN unas := (n->'needs'->'counts'->>'unassigned')::int; END IF;
+    END LOOP;
+  END LOOP;
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO withstaff FROM public.bookings b WHERE b.branch_id = f AND b.date <= (SELECT today FROM fx) AND b.status IN ('Pending', 'Confirmed') AND EXISTS (SELECT 1 FROM public.booking_therapists t WHERE t.booking_id = b.id);
+  PERFORM pg_temp.rec('T495d-8', 'old (EXISTS) vs new (probe) get_dashboard_screen identical: single + all branches x admin + manager (' || cmp || ' comparisons); set has >=1 unassigned need and >=1 booking with staff',
+    bad = '' AND cmp = 4 AND unas >= 1 AND withstaff >= 1, 'mismatches: ' || bad || ' unassigned=' || unas || ' with_staff=' || withstaff);
+END $$;
+
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
 SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
 ROLLBACK;
