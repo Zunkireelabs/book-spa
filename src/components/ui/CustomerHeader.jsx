@@ -40,11 +40,11 @@ const CustomerHeader = ({ wide, branch, containerClassName }) => {
         <div className="flex items-center justify-between gap-3 h-auto min-h-16 py-3 sm:h-16 sm:py-0">
           {/* Logo */}
           <Link to={bookingPath} className="flex items-center space-x-2 group min-w-0 flex-1">
-            <BrandMark className="h-7 w-auto flex-shrink-0 spa-transition-fast" />
+            <BrandMark className="h-7 w-auto shrink-0 spa-transition-fast" />
           </Link>
 
           {/* Navigation Links */}
-          <nav className="hidden md:flex items-center flex-shrink-0">
+          <nav className="hidden md:flex items-center shrink-0">
             <Link
               to={bookingPath}
               className={`font-body font-body-normal text-sm spa-transition-fast hover:text-primary ${
@@ -56,14 +56,14 @@ const CustomerHeader = ({ wide, branch, containerClassName }) => {
           </nav>
 
           {/* Contact & Support */}
-          <div className="flex items-center space-x-2 sm:space-x-4 flex-shrink-0">
+          <div className="flex items-center space-x-2 sm:space-x-4 shrink-0">
             {/* Phone Contact — hidden entirely when the branch has no phone on file,
                 rather than showing a hardcoded number that may not reach anyone here. */}
             {branch?.phone && (
               <a
                 href={`tel:${branch.phone}`}
                 aria-label={`Call ${branch.phone}`}
-                className="flex items-center justify-center sm:justify-start space-x-0 sm:space-x-2 px-0 sm:px-3 py-0 sm:py-2 rounded-spa bg-background hover:bg-border/50 spa-transition-fast group flex-shrink-0 spa-touch-target"
+                className="flex items-center justify-center sm:justify-start space-x-0 sm:space-x-2 px-0 sm:px-3 py-0 sm:py-2 rounded-spa bg-background hover:bg-border/50 spa-transition-fast group shrink-0 spa-touch-target"
               >
                 <Icon
                   name="Phone"
@@ -79,9 +79,9 @@ const CustomerHeader = ({ wide, branch, containerClassName }) => {
             {/* Login / Account */}
             <Link
               to={customer && customerProfile ? accountPath : loginPath}
-              className="flex items-center space-x-2 px-3 sm:px-4 py-2 rounded-spa border border-border hover:bg-background spa-transition-fast spa-touch-target flex-shrink-0"
+              className="flex items-center space-x-2 px-3 sm:px-4 py-2 rounded-spa border border-border hover:bg-background spa-transition-fast spa-touch-target shrink-0"
             >
-              <Icon name="User" size={16} className="text-text-primary flex-shrink-0" />
+              <Icon name="User" size={16} className="text-text-primary shrink-0" />
               <span className="font-body font-body-medium text-sm text-text-primary whitespace-nowrap">
                 {customer && customerProfile ? customerProfile.full_name.split(' ')[0] : 'Login'}
               </span>

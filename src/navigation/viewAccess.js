@@ -14,7 +14,9 @@ export const areaOfView = (view) => {
   return null;
 };
 
-export const canOpenView = (role, view, roleAccess) => {
+// ZNLY-495: a restricted login (isRestricted(profile)) never opens Customers (its data is behind the masked views, the screen is hidden for them).
+export const canOpenView = (role, view, roleAccess, restricted = false) => {
+  if (restricted && view === 'customers') return false;
   const area = areaOfView(view);
   return !area || canOpenArea(role, area, roleAccess);
 };

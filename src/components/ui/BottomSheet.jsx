@@ -220,7 +220,7 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
         tabIndex={-1}
         data-detent-sheet={detent}
         onFocusCapture={onFocusCapture}
-        className="fixed inset-x-0 z-modal flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-none overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
+        className="fixed inset-x-0 z-modal flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-hidden overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
         style={{
           bottom: vp.bottom,
           height: full ? fullH : `min(${halfMaxPx(vp.h)}px, ${fullH})`,
@@ -228,12 +228,12 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
           transitionDuration: drag.current ? '0ms' : undefined,
         }}
       >
-        <div className="flex-shrink-0 touch-none select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(e) => endDrag(e, false)} onPointerCancel={(e) => endDrag(e, true)}>
+        <div className="shrink-0 touch-none select-none" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(e) => endDrag(e, false)} onPointerCancel={(e) => endDrag(e, true)}>
           <div className="flex justify-center pt-2 pb-1"><span className="block w-9 h-1 rounded-full bg-border" aria-hidden="true" /></div>
           {header}
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</div>
-        {footer && <div className="flex-shrink-0 border-t border-border bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] [&_button]:min-h-[44px]">{footer}</div>}
+        {footer && <div className="shrink-0 border-t border-border bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] [&_button]:min-h-touch">{footer}</div>}
       </div>
     </>,
     document.body
@@ -354,7 +354,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
           {...(floatingClose ? { 'aria-label': title } : { 'aria-labelledby': titleId })}
           tabIndex={-1}
           data-bottom-sheet="true"
-          className="pointer-events-auto w-full md:max-w-md bg-surface flex flex-col max-h-[90dvh] rounded-t-[16px] md:rounded-spa-lg shadow-spa-modal outline-none transition-transform duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-auto w-full md:max-w-md bg-surface flex flex-col max-h-[90dvh] rounded-t-[16px] md:rounded-spa-lg shadow-spa-modal outline-hidden transition-transform duration-200 ease-out motion-reduce:transition-none"
           style={{
             transform: shown && isOpen ? `translateY(${dragY}px)` : 'translateY(100%)',
             transitionDuration: drag.current ? '0ms' : undefined,
@@ -362,7 +362,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
           }}
         >
           <div
-            className="relative flex-shrink-0 touch-none select-none"
+            className="relative shrink-0 touch-none select-none"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={(e) => endDrag(e, false)}
@@ -378,7 +378,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
             <div className="h-14 flex items-center justify-between gap-2 px-4 border-b border-border">
               <div className="flex items-center gap-1 min-w-0">
                 {onBack && (
-                  <button type="button" onClick={onBack} aria-label="Back" className="w-11 h-11 -ml-3 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast flex-shrink-0">
+                  <button type="button" onClick={onBack} aria-label="Back" className="w-11 h-11 -ml-3 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast shrink-0">
                     <Icon name="ChevronLeft" size={20} />
                   </button>
                 )}
@@ -394,7 +394,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
             )}
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">{children}</div>
-          {footer && <div className="flex-shrink-0 border-t border-border bg-surface p-4">{footer}</div>}
+          {footer && <div className="shrink-0 border-t border-border bg-surface p-4">{footer}</div>}
         </div>
       </div>
     </>,
@@ -421,7 +421,7 @@ export const SheetRow = ({ icon, label, value, trailing, onClick, disabled, dang
       {onClick && !trailing && <Icon name="ChevronRight" size={16} className="text-text-tertiary" />}
     </>
   );
-  const cls = `w-full min-h-[44px] flex items-center gap-3 py-1.5 ${className}`;
+  const cls = `w-full min-h-touch flex items-center gap-3 py-1.5 ${className}`;
   return onClick
     ? <button type="button" onClick={onClick} disabled={disabled} className={`${cls} hover:bg-background spa-transition-fast disabled:opacity-40`}>{inner}</button>
     : <div className={cls}>{inner}</div>;

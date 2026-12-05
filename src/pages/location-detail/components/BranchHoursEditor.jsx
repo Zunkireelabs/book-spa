@@ -50,11 +50,11 @@ const BranchHoursEditor = ({ rows, onChange }) => {
               onClick={() => toggleWorking(row)}
               aria-pressed={open}
               aria-label={`${row.dayLabel}: ${open ? 'open' : 'closed'}`}
-              className={`flex-shrink-0 w-7 h-7 max-lg:w-11 max-lg:h-11 rounded-full flex items-center justify-center spa-transition-fast ${open ? 'bg-primary' : 'bg-border'}`}
+              className={`shrink-0 w-7 h-7 max-lg:w-11 max-lg:h-11 rounded-full flex items-center justify-center spa-transition-fast ${open ? 'bg-primary' : 'bg-border'}`}
             >
               {open && <Icon name="Check" size={14} className="text-white" />}
             </button></Tooltip>
-            <span className="w-24 flex-shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
+            <span className="w-24 shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
             {open ? (
               <div className="flex flex-wrap items-center gap-2">
                 <TimeBoxInput value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />

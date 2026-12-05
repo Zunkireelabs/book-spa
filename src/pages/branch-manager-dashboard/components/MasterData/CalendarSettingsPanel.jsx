@@ -94,7 +94,7 @@ const CalendarSettingsPanel = () => {
                 save('calendar_start_time', v);
               }}
               disabled={saving === 'calendar_start_time'}
-              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
+              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
             />
             <p className="font-caption text-[11px] text-text-tertiary mt-1">The Day/Week grid's default visible starting hour.</p>
           </div>
@@ -113,7 +113,7 @@ const CalendarSettingsPanel = () => {
                 save('calendar_end_time', v);
               }}
               disabled={saving === 'calendar_end_time'}
-              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
+              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
             />
             <p className="font-caption text-[11px] text-text-tertiary mt-1">The Day/Week grid's last visible hour.</p>
           </div>
@@ -143,7 +143,7 @@ const CalendarSettingsPanel = () => {
             type="button"
             onClick={() => save('calendar_show_full_day', !showFullDay)}
             disabled={saving === 'calendar_show_full_day'}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast flex-shrink-0 disabled:opacity-50 ${
+            className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 disabled:opacity-50 ${
               showFullDay ? 'bg-success' : 'bg-border'
             }`}
           >
@@ -179,7 +179,7 @@ const CalendarSettingsPanel = () => {
                 onChange={(e) => updateReasonDraft(i, e.target.value)}
                 onBlur={() => commitReasons(draftReasons)}
                 disabled={saving === 'cancellation_reasons'}
-                className="flex-1 h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
+                className="flex-1 h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
               />
               <button
                 type="button"

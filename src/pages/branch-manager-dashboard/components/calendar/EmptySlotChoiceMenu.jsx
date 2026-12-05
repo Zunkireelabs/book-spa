@@ -57,7 +57,7 @@ const EmptySlotChoiceMenu = ({ x, y, options, onClose, header = null }) => {
           className={`w-full flex items-center gap-2 px-3 text-[13px] font-body text-left ${opt.disabled ? 'text-text-tertiary cursor-not-allowed' : 'text-text-primary hover:bg-background'}`}
           style={{ height: ITEM_HEIGHT }}
         >
-          <Icon name={opt.icon} size={15} className="text-text-secondary flex-shrink-0" />
+          <Icon name={opt.icon} size={15} className="text-text-secondary shrink-0" />
           <span>{opt.label}</span>
           {opt.disabled && opt.note && <span className="ml-auto text-[11px] text-text-tertiary">{opt.note}</span>}
         </button>

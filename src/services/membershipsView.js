@@ -80,7 +80,7 @@ export const DISPLAY_STATUS = {
   pending: { label: 'Pending', dot: '#3B82F6', pill: 'bg-[#EFF6FF] text-[#1D4ED8]' },
   endsSoon: { label: 'Ends soon', dot: '#F59E0B', pill: 'bg-[#FEF3C7] text-[#92400E]' },
   lowBalance: { label: 'Low balance', dot: '#E7B93E', pill: 'bg-[#FBF3DF] text-[#9A6B0B]' },
-  active: { label: 'Active', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  active: { label: 'Active', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-primary' },
 };
 export function displayStatus(m, today) {
   if (m.status === 'lapsed') return 'lapsed';
@@ -226,11 +226,11 @@ export function tierStats(members) {
 
 // ── Wallet activity ──────────────────────────────────────────────────────────────────────────────
 export const KINDS = {
-  deposit: { label: 'Added', tag: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  deposit: { label: 'Added', tag: 'bg-[#EEF3EC] text-primary' },
   deduction: { label: 'Spent', tag: 'bg-[#F3F4F6] text-[#4B5563]' },
   birthday_perk: { label: 'Birthday gift', tag: 'bg-[#FDF2F8] text-[#BE185D]' },
   adjustment: { label: 'Adjusted', tag: 'bg-[#FEF3C7] text-[#92400E]' },
-  extension: { label: 'Extended', tag: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  extension: { label: 'Extended', tag: 'bg-[#EEF3EC] text-primary' },
 };
 export const kindLabel = (k) => KINDS[k]?.label || 'Other';
 /** The extend RPC writes "…validity extended to 2027-10-19…"; show "Valid until 19 Oct 2027" instead of the raw note. */

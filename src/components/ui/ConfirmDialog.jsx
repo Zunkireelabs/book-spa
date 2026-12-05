@@ -93,7 +93,7 @@ const ConfirmDialog = ({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={reasonPlaceholder}
-                className="w-full h-10 px-3 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full h-10 px-3 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40"
                 disabled={isSubmitting}
                 autoFocus
               />
@@ -122,7 +122,7 @@ const ConfirmDialog = ({
                     onChange={(e) => setCustomReason(e.target.value)}
                     rows={3}
                     placeholder="Explain why..."
-                    className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40"
                     disabled={isSubmitting}
                     autoFocus
                   />
@@ -139,7 +139,7 @@ const ConfirmDialog = ({
                 onChange={(e) => setReason(e.target.value)}
                 rows={3}
                 placeholder={reasonPlaceholder === DEFAULT_REASON_PLACEHOLDER ? 'Explain why...' : reasonPlaceholder}
-                className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40"
                 disabled={isSubmitting}
                 autoFocus
               />
@@ -147,7 +147,7 @@ const ConfirmDialog = ({
           )}
           {error && (
             <div role="alert" className="flex items-start gap-2 bg-error/5 border border-error/20 rounded-spa p-3">
-              <Icon name="AlertCircle" size={16} className="text-error flex-shrink-0 mt-0.5" />
+              <Icon name="AlertCircle" size={16} className="text-error shrink-0 mt-0.5" />
               <p className="font-body text-sm text-error">{error}</p>
             </div>
           )}

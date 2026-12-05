@@ -10,7 +10,7 @@ import {
 import AccessEditPanel from './AccessEditPanel';
 import { wordBranchesCap } from '../../../../utils/industryTerms';
 
-const SECTION = 'text-[11.5px] font-medium uppercase tracking-[.05em] text-[#8A8A90]';
+const SECTION = 'text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary';
 const ROW = 'flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px] text-[#515152] border-b border-[#F1F1EF] last:border-b-0';
 const BTN = 'h-9 px-3.5 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] disabled:opacity-60';
 
@@ -59,14 +59,14 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
       {right}
     </div>
   );
-  const readOnlyTag = <span className="text-[12px] text-[#8A8A90]">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
+  const readOnlyTag = <span className="text-[12px] text-text-tertiary">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
 
   if (state.status === 'loading') {
     return (
       <section data-peek-access="loading" aria-busy="true">
         {head(null)}
         <div className="border border-border rounded-lg p-4 space-y-2.5 animate-pulse">
-          <div className="h-3.5 rounded bg-[#EFEFEC] w-3/5" /><div className="h-3.5 rounded bg-[#EFEFEC] w-[85%]" /><div className="h-3.5 rounded bg-[#EFEFEC] w-[45%]" />
+          <div className="h-3.5 rounded-sm bg-[#EFEFEC] w-3/5" /><div className="h-3.5 rounded-sm bg-[#EFEFEC] w-[85%]" /><div className="h-3.5 rounded-sm bg-[#EFEFEC] w-[45%]" />
         </div>
       </section>
     );
@@ -128,7 +128,7 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
     <section data-peek-access="on">
       {head(readOnlyTag)}
       <div className="border border-border rounded-lg">
-        <div className={ROW}><span>Login</span><b className="font-semibold text-text-primary inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#10B981]" />On</b></div>
+        <div className={ROW}><span>Login</span><b className="font-semibold text-text-primary inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-success" />On</b></div>
         <div className={ROW}><span>Signs in with</span><b className="font-semibold text-text-primary text-right break-all">{u.email}</b></div>
         <div className={ROW}><span>PIN</span><b className={`font-semibold ${access.hasPin === false ? 'text-[#8A4B06]' : 'text-text-primary'}`}>{access.hasPin == null ? '—' : access.hasPin ? 'Set' : 'Not set'}</b></div>
         <div className={ROW}><span>Role</span><b className="font-semibold text-text-primary">{ROLE_LABELS[u.role] || u.role}</b></div>
@@ -137,7 +137,7 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
         <div className={ROW}><span>Prices</span><b className="font-semibold text-text-primary">{u.can_view_prices === false ? 'Hidden' : 'Shown'}</b></div>
         <div className={ROW}><span>{wordBranchesCap()}</span><b className="font-semibold text-text-primary text-right">{branchSummary({ branches: state.branches, grantedIds: access.branchIds, homeBranchId })}</b></div>
       </div>
-      <p className="text-xs text-[#8A8A90] mt-2" data-access-hint>Sees their own {sessionLabelPlural.toLowerCase()}, day and tips when signed in.</p>
+      <p className="text-xs text-text-tertiary mt-2" data-access-hint>Sees their own {sessionLabelPlural.toLowerCase()}, day and tips when signed in.</p>
       {editable && <div className="mt-2.5"><button type="button" className={BTN} onClick={() => setEditing(true)} data-access-edit>Edit access</button></div>}
       {panel}
     </section>

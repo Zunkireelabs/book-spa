@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { fetchOrganizationBySlug } from '../services/api';
+import { fetchOrganizationBySlug } from '../services/orgLookup';
 
 const TenantContext = createContext(null);
 

@@ -15,10 +15,10 @@ const paper = 'rounded-lg bg-white text-[#2b2b2c] shadow-[0_8px_24px_rgba(0,0,0,
 
 const BeforeNowArt = ({ before, now }) => (
   <div className={`${paper} px-3.5 py-3`}>
-    <p className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-[#2D5A27]">Owed across customers</p>
-    <div className="mt-2 flex items-baseline justify-between text-[12px]"><span className="text-[#8A8A90]">Before</span><span className="tabular-nums text-[#8A8A90] line-through">{npr(before)}</span></div>
+    <p className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-primary">Owed across customers</p>
+    <div className="mt-2 flex items-baseline justify-between text-[12px]"><span className="text-text-tertiary">Before</span><span className="tabular-nums text-text-tertiary line-through">{npr(before)}</span></div>
     <div className="mt-1 flex items-baseline justify-between text-[13px] font-semibold"><span>Now</span><span className="tabular-nums">{npr(now)}</span></div>
-    <p className="mt-2 text-[10.5px] text-[#8A8A90]">Future bookings are no longer counted.</p>
+    <p className="mt-2 text-[10.5px] text-text-tertiary">Future bookings are no longer counted.</p>
   </div>
 );
 
@@ -31,7 +31,7 @@ const MessageArt = ({ customer, branchName }) => {
     : 'It has been a while — shall we find a time that suits you?';
   return (
     <div className={`${paper} px-3 py-2.5`}>
-      <div className="flex justify-between items-center"><span className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-[#2D5A27]">Message preview</span><span className="text-[10px] text-[#8A8A90]">to {to}</span></div>
+      <div className="flex justify-between items-center"><span className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-primary">Message preview</span><span className="text-[10px] text-text-tertiary">to {to}</span></div>
       <p className="mt-1.5 text-[11.5px] leading-[1.35]">Hi {first}, we've missed you{branchName ? ` at ${branchName}` : ''}! {tail}</p>
     </div>
   );

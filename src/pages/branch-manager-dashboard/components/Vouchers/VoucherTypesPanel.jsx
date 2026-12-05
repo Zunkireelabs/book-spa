@@ -98,7 +98,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
           </thead>
           <tbody>
             {loading && Array.from({ length: 6 }).map((_, i) => (
-              <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+              <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
             ))}
             {!loading && rows.map((t) => {
               const s = stats[t.id];
@@ -109,21 +109,21 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
               const open = () => { if (isAdmin && !readOnly) onEditType(t); };
               return (
                 <tr key={t.id} data-type-id={t.id} tabIndex={isAdmin && !readOnly ? 0 : -1} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); }}
-                  className={`group ${isAdmin && !readOnly ? 'cursor-pointer' : ''} hover:bg-[#FAFAF9] focus:outline-none focus-visible:bg-[#FAFAF9]`}>
+                  className={`group ${isAdmin && !readOnly ? 'cursor-pointer' : ''} hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]`}>
                   <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
                     <div className={`pl-2 min-w-0 ${fade}`}>
                       <div className="font-medium text-[13.5px] text-text-primary flex items-center gap-1.5 min-w-0"><span className="truncate">{t.name}</span>{coupon && <KindTag kind="coupon" />}</div>
-                      <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">Codes <span className="font-data">{t.code_prefix}-0001…</span></div>
+                      <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">Codes <span className="font-data">{t.code_prefix}-0001…</span></div>
                     </div>
                   </td>
                   <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] font-semibold tabular-nums whitespace-nowrap ${fade}`}>
-                    {coupon ? <><span className="text-[#4338CA]">{Number(t.percent_off)}% off</span><div className="text-[12.5px] text-[#8A8A90] font-normal">one visit</div></> : npr(t.standard_price)}
+                    {coupon ? <><span className="text-[#4338CA]">{Number(t.percent_off)}% off</span><div className="text-[12.5px] text-text-tertiary font-normal">one visit</div></> : npr(t.standard_price)}
                   </td>
                   {isMd && <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${fade}`}>{usuallyFree ? <KindTag kind="givenFree" /> : <span className="text-[13px] text-[#515152]">Sold</span>}</td>}
                   {isLg && <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-[#515152] ${fade}`}>{t.category === 'package' ? 'Package' : categoryLabel(t.category)}</td>}
                   <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-right ${fade}`}>
                     <div className="text-[13px] font-medium tabular-nums">{s?.total || 0}</div>
-                    <div className="text-[12.5px] text-[#8A8A90] tabular-nums truncate">{handedOutSub(s)}</div>
+                    <div className="text-[12.5px] text-text-tertiary tabular-nums truncate">{handedOutSub(s)}</div>
                   </td>
                   {isLg && (
                     <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums whitespace-nowrap ${fade}`} data-owed>
@@ -139,7 +139,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
                     </td>
                   )}
                   <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-                    <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
+                    <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
                       {isLg && canIssue && (
                         <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                           <MiniButton primary data-row-action={usuallyFree ? 'Give' : 'Sell'} onClick={(e) => { e.stopPropagation(); onIssue(t.id, usuallyFree ? 'free' : 'sold'); }}>{usuallyFree ? 'Give' : 'Sell'}</MiniButton>
@@ -157,7 +157,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
       {!loading && !error && rows.length === 0 && ((types || []).length === 0
         ? <EmptyBlock icon="Ticket" title="No voucher types yet" hint={isAdmin ? 'Add one with New voucher type.' : 'An admin adds the vouchers you can sell.'} />
         : <EmptyBlock icon="Ticket" title="No types match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: () => { setQuery(''); setKind(''); setCat(''); } }} />)}
-      <p className="text-[12.5px] text-[#8A8A90] mt-4 leading-relaxed">
+      <p className="text-[12.5px] text-text-tertiary mt-4 leading-relaxed">
         &quot;Usually&quot; only sets the default on the voucher form; any voucher can still be sold or given free. &quot;Counts as&quot; decides which member discount applies when a member buys it.
         Changes apply to vouchers handed out from now on. Turning a type off stops new ones; vouchers already out can still be used until they expire.
       </p>

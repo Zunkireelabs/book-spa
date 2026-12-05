@@ -24,7 +24,7 @@ const CampaignBanner = ({ campaign }) => {
               {campaign.name}
             </h3>
             {campaign.discount_percent != null && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-caption font-caption-normal bg-success text-success-foreground">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption font-caption-normal bg-success text-success-foreground">
                 {campaign.discount_percent}% off
               </span>
             )}

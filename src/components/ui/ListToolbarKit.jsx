@@ -33,12 +33,12 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
         <button type="button" onClick={() => setOpen((o) => !o)} className="h-full px-2.5 inline-flex items-center gap-[5px]" aria-haspopup="listbox" aria-expanded={open}>
           {!set && <Icon name="Plus" size={13} />}{set ? `${label}: ${selectedLabel}` : label}
         </button>
-        {set && <button type="button" onClick={() => onChange('')} aria-label={`Clear ${label}`} className="h-full pr-2 -ml-1 text-[#8A8A90] hover:text-text-primary"><Icon name="X" size={12} /></button>}
+        {set && <button type="button" onClick={() => onChange('')} aria-label={`Clear ${label}`} className="h-full pr-2 -ml-1 text-text-tertiary hover:text-text-primary"><Icon name="X" size={12} /></button>}
       </span>
       {open && phone && (
         <BottomSheet isOpen onClose={() => setOpen(false)} title={label}>
           <div role="listbox" className="pb-2">
-            {options.length === 0 && <p className="px-4 py-3 text-[14px] text-[#8A8A90]">Nothing to filter by yet</p>}
+            {options.length === 0 && <p className="px-4 py-3 text-[14px] text-text-tertiary">Nothing to filter by yet</p>}
             {options.map((o) => (
               <button key={o.id} type="button" role="option" aria-selected={value === o.id} onClick={() => { onChange(o.id); setOpen(false); }}
                 className={`w-full min-h-11 text-left px-4 py-2 text-[15px] flex items-center justify-between gap-3 ${value === o.id ? 'font-medium' : ''}`}>
@@ -50,7 +50,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
       )}
       {open && !phone && (
         <div role="listbox" className="absolute left-0 top-9 z-dropdown min-w-[200px] max-h-64 overflow-y-auto max-md:fixed max-md:inset-x-3 max-md:top-auto max-md:bottom-3 max-md:left-3 max-md:min-w-0 max-md:max-h-[60dvh] bg-white border border-border rounded-lg shadow-[0_8px_24px_rgba(14,13,12,.1)] py-1">
-          {options.length === 0 && <p className="px-3 py-2 text-[12.5px] text-[#8A8A90]">Nothing to filter by yet</p>}
+          {options.length === 0 && <p className="px-3 py-2 text-[12.5px] text-text-tertiary">Nothing to filter by yet</p>}
           {options.map((o) => (
             <button key={o.id} type="button" role="option" aria-selected={value === o.id} onClick={() => { onChange(o.id); setOpen(false); }}
               className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center justify-between gap-3 ${value === o.id ? 'font-medium' : ''}`}>

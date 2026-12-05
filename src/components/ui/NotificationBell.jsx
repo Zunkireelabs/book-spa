@@ -51,7 +51,7 @@ const typeStyle = (n) => {
 const guestName = (n) => String(n.body || '').split(' · ')[0] || 'Guest';
 
 const BranchChip = ({ name }) => (name ? (
-  <span className="inline-flex items-center gap-1 text-[11px] font-body-medium text-text-secondary bg-gray-100 rounded px-1.5 py-px">
+  <span className="inline-flex items-center gap-1 text-[11px] font-body-medium text-text-secondary bg-gray-100 rounded-sm px-1.5 py-px">
     <Icon name="Building2" size={10} />{name}
   </span>
 ) : null);
@@ -64,7 +64,7 @@ const Row = ({ n, branchName, onClick }) => {
       onClick={() => onClick(n)}
       className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-gray-50 hover:bg-gray-50 spa-transition-fast ${n.read ? '' : 'bg-primary/5'}`}
     >
-      <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${st.wrap}`}>
+      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${st.wrap}`}>
         <Icon name={st.icon} size={15} className={st.color} />
       </div>
       <div className="flex-1 min-w-0">
@@ -76,7 +76,7 @@ const Row = ({ n, branchName, onClick }) => {
           {n.seenBy ? <span className="text-gray-500">Seen by {n.seenBy} · {timeAgo(n.seenAt)}</span> : timeAgo(n.createdAt)}
         </p>
       </div>
-      {!n.read && <span className="w-2 h-2 rounded-full flex-shrink-0 mt-1.5 bg-primary" />}
+      {!n.read && <span className="w-2 h-2 rounded-full shrink-0 mt-1.5 bg-primary" />}
     </button>
   );
 };
@@ -91,7 +91,7 @@ const GroupRow = ({ entry, branchName, words, expanded, onToggle }) => {
       aria-expanded={expanded}
       className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-gray-50 hover:bg-gray-50 spa-transition-fast ${unread ? 'bg-primary/5' : ''}`}
     >
-      <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-primary/10">
+      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-primary/10">
         <Icon name="Globe" size={15} className="text-primary" />
       </div>
       <div className="flex-1 min-w-0">
@@ -101,7 +101,7 @@ const GroupRow = ({ entry, branchName, words, expanded, onToggle }) => {
         <p className="text-xs text-gray-500 line-clamp-2">{names}</p>
         <p className="text-[11px] text-gray-400 mt-0.5">{timeAgo(entry.createdAt)} · tap to see each</p>
       </div>
-      {unread > 0 && <span className="text-[10px] font-bold text-white bg-primary rounded-full px-1.5 py-px flex-shrink-0 mt-0.5">{unread}</span>}
+      {unread > 0 && <span className="text-[10px] font-bold text-white bg-primary rounded-full px-1.5 py-px shrink-0 mt-0.5">{unread}</span>}
     </button>
   );
 };

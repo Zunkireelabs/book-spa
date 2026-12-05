@@ -61,7 +61,7 @@ const PinBoxes = ({ value, onChange, disabled = false, error = false, masked = t
           onKeyDown={(e) => onKeyDown(i, e)}
           onPaste={onPaste}
           onFocus={(e) => e.target.select()}
-          className={`h-14 w-12 text-center text-xl font-semibold text-text-primary bg-surface border rounded-spa focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:bg-background disabled:text-text-tertiary disabled:cursor-not-allowed ${error ? 'border-error focus:border-error focus:ring-error/30' : 'border-border'}`}
+          className={`h-14 w-12 text-center text-xl font-semibold text-text-primary bg-surface border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:bg-background disabled:text-text-tertiary disabled:cursor-not-allowed ${error ? 'border-error focus:border-error focus:ring-error/30' : 'border-border'}`}
         />
       ))}
     </div>

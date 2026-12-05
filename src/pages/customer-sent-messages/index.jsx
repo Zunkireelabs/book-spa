@@ -99,7 +99,7 @@ const CustomerSentMessagesPage = () => {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search sent messages…"
-                className="w-full pl-9 pr-3 py-2 rounded-spa border border-border bg-surface font-body text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full pl-9 pr-3 py-2 rounded-spa border border-border bg-surface font-body text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30"
               />
             </div>
           </div>
@@ -117,7 +117,7 @@ const CustomerSentMessagesPage = () => {
             </div>
           ) : filteredMessages.length === 0 ? (
             <div className="bg-background rounded-spa p-6 flex items-start gap-3">
-              <Icon name="Info" size={18} className="text-text-tertiary flex-shrink-0 mt-0.5" />
+              <Icon name="Info" size={18} className="text-text-tertiary shrink-0 mt-0.5" />
               <p className="font-body text-sm text-text-secondary">No sent SMS or email messages found.</p>
             </div>
           ) : (
@@ -128,7 +128,7 @@ const CustomerSentMessagesPage = () => {
                     <span className="font-body font-body-medium text-sm text-text-primary capitalize">
                       {m.channel}{m.subject ? ` · ${m.subject}` : ''}
                     </span>
-                    <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-caption font-caption-medium ${STATUS_COLORS[m.status] || 'bg-background text-text-secondary'}`}>
+                    <span className={`inline-flex px-1.5 py-0.5 rounded-sm text-[10px] font-caption font-caption-medium ${STATUS_COLORS[m.status] || 'bg-background text-text-secondary'}`}>
                       {m.status}
                     </span>
                   </div>

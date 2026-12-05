@@ -5,7 +5,7 @@
 //  - a write (seen by lib/dedupeFetch -> writeBus) refreshes the lists it can change; any rpc write marks everything stale;
 //  - memory only: never written to disk (customer names / phones must not outlive the session); sign-out / user change clears it (onInvalidateAll).
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { onWrite } from './writeBus';
+import { onWrite, READ_RPC } from './writeBus';
 import { onInvalidateAll } from './sharedRead';
 import { isReadingViaSafeViews } from './restrictedReads';
 import { useOptionalAuth } from '../contexts/AuthContext';
@@ -85,7 +85,7 @@ export function clearPickerData() {
 onInvalidateAll(clearPickerData);
 
 // ---- write invalidation -------------------------------------------------------------------------------------------
-const READ_RPC = /^(get_|list_|search_|check_|has_|is_|public_(get|check|find|lookup|search)_|service_(price|booking|min)_|therapist_shifts_for_range|therapists_at_branch|visiting_attendance_today|reports_pin_status|voucher_customer_matches|day_unfinished_bookings|attendance_(gaps|day_status)|customer_(directory|duplicate)_|product_(sales_summary|money)|payroll_|bill_send_state|availability_(rollout|affected)_)/;
+// READ_RPC (the read RPC names that are not writes) lives in lib/writeBus, shared with the screen reads in services/api.
 const KIND_BY_TABLE = [
   [/^customers?(_|$)|^memberships?$|^membership_/, ['customers']],
   [/^bookings?(_|$)/, ['recent']],

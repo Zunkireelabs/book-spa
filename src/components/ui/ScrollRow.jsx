@@ -32,7 +32,7 @@ const ScrollRow = ({ children, className = '', wrapperClassName = '', fadeFrom =
     <div className={`relative min-w-0 max-w-full ${wrapperClassName}`}>
       <div
         ref={ref}
-        className={`flex items-center ${gap} overflow-x-auto snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 [&>*]:snap-start [&>*]:whitespace-nowrap max-md:[&>*]:min-h-[44px] ${desktopWrap ? 'md:flex-wrap md:overflow-visible' : 'md:flex-nowrap'} ${className}`}
+        className={`flex items-center ${gap} overflow-x-auto snap-x snap-proximity scrollbar-none [&::-webkit-scrollbar]:hidden *:shrink-0 *:snap-start *:whitespace-nowrap max-md:*:min-h-touch ${desktopWrap ? 'md:flex-wrap md:overflow-visible' : 'md:flex-nowrap'} ${className}`}
         {...rest}
       >
         {children}
@@ -40,7 +40,7 @@ const ScrollRow = ({ children, className = '', wrapperClassName = '', fadeFrom =
       {more && (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l ${fadeFrom} to-transparent md:hidden`}
+          className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l ${fadeFrom} to-transparent md:hidden`}
         />
       )}
     </div>

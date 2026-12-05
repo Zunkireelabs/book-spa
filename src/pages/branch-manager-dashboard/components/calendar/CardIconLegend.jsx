@@ -19,7 +19,7 @@ export function CardIconsSummaryRow({ variant = 'desktop', onClick }) {
   const phone = variant === 'phone';
   return (
     <button type="button" onClick={onClick} aria-haspopup="dialog"
-      className={`w-full flex items-center gap-${phone ? '3' : '2.5'} text-left hover:bg-background spa-transition-fast ${phone ? 'min-h-[44px] py-1.5' : 'min-h-[40px] px-3 text-[13px]'}`}>
+      className={`w-full flex items-center gap-${phone ? '3' : '2.5'} text-left hover:bg-background spa-transition-fast ${phone ? 'min-h-touch py-1.5' : 'min-h-[40px] px-3 text-[13px]'}`}>
       <span className={`flex-1 text-text-primary ${phone ? 'text-[15px]' : ''}`}>Card icons</span>
       <span className={`text-text-tertiary ${phone ? 'text-[13px]' : 'text-xs'}`}>{on} on</span>
       <Icon name="ChevronRight" size={phone ? 16 : 14} className="text-text-tertiary" />
@@ -36,8 +36,8 @@ export function CardIconList({ variant = 'desktop' }) {
         const on = prefs[key] !== false;
         return (
           <Tooltip key={key} label={desc} className="flex w-full">
-          <div className={`w-full flex items-center gap-2.5 ${phone ? 'min-h-[44px]' : 'min-h-[40px] px-3'}`}>
-            <span className={`w-6 flex items-center justify-center text-text-secondary flex-shrink-0 ${on ? '' : 'opacity-50'}`}>
+          <div className={`w-full flex items-center gap-2.5 ${phone ? 'min-h-touch' : 'min-h-[40px] px-3'}`}>
+            <span className={`w-6 flex items-center justify-center text-text-secondary shrink-0 ${on ? '' : 'opacity-50'}`}>
               <CardIcon icon={SAMPLE[key]} uid={`lg-${variant}-${key}`} />
             </span>
             <span className={`min-w-0 flex-1 ${on ? '' : 'opacity-60'}`}>

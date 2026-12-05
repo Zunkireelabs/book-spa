@@ -52,7 +52,7 @@ const FilterBar = ({
     || (isMobileCustomMode && dateRange ? 'Custom' : '');
 
   const meta = showMeta && (
-    <div className="flex items-center gap-2 ml-auto flex-shrink-0">
+    <div className="flex items-center gap-2 ml-auto shrink-0">
       {resultCount && (
         <span className="text-sm text-gray-500 whitespace-nowrap">
           {resultCount.filtered} of {resultCount.total}
@@ -61,7 +61,7 @@ const FilterBar = ({
       {hasActiveFilters && onClear && (
         <Tooltip label="Clear filters" className="contents"><button aria-label="Clear filters"
           onClick={onClear}
-          className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition-colors"
+          className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-sm transition-colors"
         >
           <Icon name="X" size={16} />
         </button></Tooltip>
@@ -77,7 +77,7 @@ const FilterBar = ({
   // Mobile preset dropdown — declared once so it can render either in the
   // search row (when a top row exists) or in the filter row (when it doesn't).
   const mobilePresetDropdown = presets.length > 0 && (
-    <div className="lg:hidden w-[160px] flex-shrink-0">
+    <div className="lg:hidden w-[160px] shrink-0">
       <CustomSelect
         size="sm"
         value={presetMobileValue}
@@ -120,7 +120,7 @@ const FilterBar = ({
                 placeholder={search.placeholder || 'Search...'}
                 value={search.value}
                 onChange={(e) => search.onChange(e.target.value)}
-                className={`w-full h-9 pl-9 text-sm border border-gray-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary ${search.value ? 'pr-9' : 'pr-3'}`}
+                className={`w-full h-9 pl-9 text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary ${search.value ? 'pr-9' : 'pr-3'}`}
                 aria-label={search.placeholder || 'Search'}
               />
               {search.value && (
@@ -150,7 +150,7 @@ const FilterBar = ({
         <div className={`${showFilterRowMobile ? 'flex' : 'hidden lg:flex'} flex-wrap items-center gap-2 p-3`}>
           {/* Preset pill buttons — wide desktop only (lg+) */}
           {presets.length > 0 && (
-            <div className="hidden lg:flex flex-nowrap flex-shrink-0 items-center gap-2">
+            <div className="hidden lg:flex flex-nowrap shrink-0 items-center gap-2">
               {presets.map((p) => (
                 <button
                   key={p.label}
@@ -183,23 +183,23 @@ const FilterBar = ({
                 value={dateRange.from}
                 max={dateRange.max}
                 onChange={(e) => dateRange.onFromChange(e.target.value)}
-                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:flex-shrink-0"
+                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:shrink-0"
               />
-              <span className="hidden sm:inline text-xs text-gray-400 flex-shrink-0">to</span>
-              <span className="sm:hidden text-xs text-gray-400 flex-shrink-0">–</span>
+              <span className="hidden sm:inline text-xs text-gray-400 shrink-0">to</span>
+              <span className="sm:hidden text-xs text-gray-400 shrink-0">–</span>
               <input
                 type="date"
                 value={dateRange.to}
                 max={dateRange.max}
                 onChange={(e) => dateRange.onToChange(e.target.value)}
-                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:flex-shrink-0"
+                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:shrink-0"
               />
               {dateRange.onApply && (
                 <button
                   type="button"
                   onClick={dateRange.onApply}
                   disabled={dateRange.applyDisabled}
-                  className={`px-2 sm:px-3 h-9 rounded-md text-xs sm:text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap lg:flex-shrink-0 ${
+                  className={`px-2 sm:px-3 h-9 rounded-md text-xs sm:text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap lg:shrink-0 ${
                     dateRange.applyActive
                       ? 'bg-primary text-white'
                       : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -213,7 +213,7 @@ const FilterBar = ({
 
           {/* Filter Dropdowns */}
           {filters.map((filter, index) => (
-            <div key={index} className="flex-shrink-0">
+            <div key={index} className="shrink-0">
               <CustomSelect
                 value={filter.value}
                 onChange={filter.onChange}

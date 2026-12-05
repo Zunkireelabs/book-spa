@@ -34,7 +34,7 @@ const PrintMenu = ({ onPick, busy, up, className = '' }) => {
       {open && (
         <div ref={menuRef} role="menu" aria-label="Print" className={`absolute right-0 z-dropdown min-w-[200px] bg-surface border border-border rounded-spa spa-shadow-modal py-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
           {PRINT_CHOICES.map(([v, label]) => (
-            <button key={v} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(v); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-none">{label}</button>
+            <button key={v} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(v); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">{label}</button>
           ))}
         </div>
       )}
@@ -71,8 +71,8 @@ const LinkMenu = ({ token, onOff }) => {
       {note && <span className="text-xs text-text-secondary break-all max-w-[260px]" role="status">{note}</span>}
       {open && (
         <div ref={menuRef} role="menu" aria-label="Customer link" className="absolute left-0 bottom-full mb-1 z-dropdown min-w-[180px] bg-surface border border-border rounded-spa spa-shadow-modal py-1">
-          <button type="button" role="menuitem" onClick={copy} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-none">Copy link</button>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); setSure(true); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-none">Turn off link</button>
+          <button type="button" role="menuitem" onClick={copy} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">Copy link</button>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); setSure(true); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">Turn off link</button>
         </div>
       )}
     </span>
@@ -252,7 +252,7 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
             {info?.error && <p className="px-3 py-2 text-[13px] text-text-secondary">Couldn&apos;t check this customer. Close and try again.</p>}
             {info && !info.error && (info.emailReady === false
               ? <p role="menuitem" aria-disabled="true" className="px-3 py-2 text-[13px] text-text-secondary">Email isn&apos;t set up yet. Ask Zennly support.</p>
-              : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-none">
+              : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">
                   Email{info.email ? ` · ${info.email}` : ''}
                   {info.last && SEND_WORDS[info.last.status] && <span className={`block text-[11px] ${info.last.status === 'failed' ? 'text-error' : 'text-text-secondary'}`}>{SEND_WORDS[info.last.status]}</span>}
                 </button>)}

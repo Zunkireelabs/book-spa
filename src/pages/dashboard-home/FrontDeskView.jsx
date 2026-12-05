@@ -82,13 +82,13 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
         : b.action === 'assign' ? `needs a ${staffLabel.toLowerCase()}` : a.hint;
     return (
       <div key={b.id} className="flex items-center gap-3 py-2.5 border-b border-gray-100 last:border-0">
-        <span className="font-data text-xs text-gray-600 w-[62px] flex-shrink-0">{b.date < today ? shortDay(b.date).slice(4) : clock12(b.start_time)}</span>
+        <span className="font-data text-xs text-gray-600 w-[62px] shrink-0">{b.date < today ? shortDay(b.date).slice(4) : clock12(b.start_time)}</span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-gray-900 truncate">{title}</div>
           <div className="text-xs text-gray-500 truncate">{[who, detail].filter(Boolean).join(' · ')}</div>
         </div>
-        {b.action === 'with' && <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-primary/10 text-primary flex-shrink-0">With client</span>}
-        {canDo(b) && <Button size="sm" variant={b.action === 'assign' ? 'outline' : 'primary'} disabled={busyId === b.id} onClick={() => act(b)}>{a.label}</Button>}
+        {b.action === 'with' && <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-primary/10 text-primary shrink-0">With client</span>}
+        {canDo(b) && <Button size="sm" variant={b.action === 'assign' ? 'outline-solid' : 'primary'} disabled={busyId === b.id} onClick={() => act(b)}>{a.label}</Button>}
       </div>
     );
   };

@@ -3,7 +3,6 @@ import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
-import { Helmet } from 'react-helmet';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
@@ -95,6 +94,7 @@ import DashboardHome from '../dashboard-home';
 import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
+import { isRestricted } from '../../services/dataMasking';
 
 // Views that render org-wide data and therefore hide the branch switcher —
 // see the comment at its render site for why each one qualifies.
@@ -288,7 +288,7 @@ const BranchManagerDashboard = () => {
 
   // ZNLY-411: a page the owner took away from this role (or never gave it): back to the dashboard with a plain message.
   // Nothing of the page renders meanwhile (blockedView), also while the org settings are still loading.
-  const blockedView = !canOpenView(profile?.role, viewMode, orgSettings?.role_access);
+  const blockedView = !canOpenView(profile?.role, viewMode, orgSettings?.role_access, isRestricted(profile));
   const accessPending = orgLoading && !!areaOfView(viewMode);
   useEffect(() => {
     if (!blockedView || orgLoading) return;
@@ -491,10 +491,8 @@ const BranchManagerDashboard = () => {
 
   return (
     <>
-      <Helmet>
-        <title>{`${wordBranchCap()} Manager Dashboard - Zennly`}</title>
-        <meta name="description" content={`Comprehensive ${wordBranch()} management dashboard for Zennly managers with analytics, staff oversight, and operational controls.`} />
-      </Helmet>
+      <title>{`${wordBranchCap()} Manager Dashboard - Zennly`}</title>
+      <meta name="description" content={`Comprehensive ${wordBranch()} management dashboard for Zennly managers with analytics, staff oversight, and operational controls.`} />
 
       <AppShell
         variant={viewMode === 'calendar' || isReportsView || isSettingsViewActive || areaForView ? 'fill' : 'page'}
@@ -529,7 +527,7 @@ const BranchManagerDashboard = () => {
           ) : newBookingNotification && (
             <div className="fixed toast-top left-4 right-4 sm:left-auto sm:right-6 z-toast bg-primary text-white px-4 sm:px-5 py-3 rounded-lg shadow-lg animate-fade-in sm:max-w-sm">
               <div className="flex items-start space-x-3">
-                <div className="flex-shrink-0 mt-0.5">
+                <div className="shrink-0 mt-0.5">
                   <Icon name="CalendarPlus" size={20} />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -541,10 +539,10 @@ const BranchManagerDashboard = () => {
                     </p>
                   )}
                 </div>
-                <div className="flex items-center space-x-2 flex-shrink-0">
+                <div className="flex items-center space-x-2 shrink-0">
                   <button
                     onClick={handleViewNewBooking}
-                    className="px-2.5 py-1.5 bg-white/20 hover:bg-white/30 rounded text-xs font-body font-body-medium transition-colors min-h-[32px]"
+                    className="px-2.5 py-1.5 bg-white/20 hover:bg-white/30 rounded-sm text-xs font-body font-body-medium transition-colors min-h-[32px]"
                   >
                     View
                   </button>

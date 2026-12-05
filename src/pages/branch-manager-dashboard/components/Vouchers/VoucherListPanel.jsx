@@ -206,7 +206,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = filtered.map((v) => {
@@ -223,18 +223,18 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
       let valueNode;
       if (coupon) {
         valueNode = status === 'used'
-          ? <><span className="text-[#8A8A90] font-normal">{Number(v.percentOff)}% off</span> <span className="text-[#8A8A90] font-normal">used</span></>
-          : <><span className="text-[#4338CA]">{Number(v.percentOff)}% off</span> <span className="text-[#8A8A90] font-normal">one visit</span></>;
+          ? <><span className="text-text-tertiary font-normal">{Number(v.percentOff)}% off</span> <span className="text-text-tertiary font-normal">used</span></>
+          : <><span className="text-[#4338CA]">{Number(v.percentOff)}% off</span> <span className="text-text-tertiary font-normal">one visit</span></>;
       } else if (status === 'usedUp') {
-        valueNode = <><span className="text-[#B4B4BA]">NPR 0</span> <span className="text-[#8A8A90] font-normal">fully redeemed</span></>;
+        valueNode = <><span className="text-[#B4B4BA]">NPR 0</span> <span className="text-text-tertiary font-normal">fully redeemed</span></>;
       } else {
         const tail = status === 'check' ? 'to check' : status === 'expired' ? 'unused' : Number(v.totalClaimed) > 0 ? `left of ${npr(valueOf(v)).replace('NPR ', '')}` : 'not used yet';
-        valueNode = <>{npr(left)} <span className="text-[#8A8A90] font-normal">{tail}</span></>;
+        valueNode = <>{npr(left)} <span className="text-text-tertiary font-normal">{tail}</span></>;
       }
       const validMain = status === 'usedUp' ? '—' : status === 'expired' ? `Expired ${shortDate(v.expiryDate, today)}` : longDate(v.expiryDate);
       const reminded = remindedHint(v, today);
       let validSub = null;
-      let validTone = 'text-[#8A8A90]';
+      let validTone = 'text-text-tertiary';
       if (status === 'usedUp') validSub = v.lastClaimDate ? `Redeemed ${shortDate(v.lastClaimDate, today)}` : null;
       else if (status === 'used') validSub = 'Coupon used';
       else if (status === 'expired') { validSub = coupon ? 'not used' : `${npr(left)} not redeemed`; validTone = 'text-[#991B1B] font-medium'; }
@@ -246,13 +246,13 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
         <tr key={v.id} data-voucher-id={v.id} data-status={status} tabIndex={0} aria-selected={selected || undefined}
           onClick={() => onOpen(v.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(v.id); }}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-none ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
+          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
           <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
             <div className={`pl-2 min-w-0 ${fade}`}>
               <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
                 <span className="truncate">{v.voucherTypeName}</span>{tag && <KindTag kind={tag} />}
               </div>
-              <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">
+              <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
                 <span className="font-data">{v.voucherCode}</span>{!showFor && <> · {v.guestName}</>}
               </div>
             </div>
@@ -261,7 +261,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className={`min-w-0 ${fade}`}>
                 <div className="text-[13.5px] text-text-primary truncate">{v.guestName}</div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate tabular-nums">
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">
                   {sub}{match && <>{sub ? ' · ' : ''}<span className="text-[#4F46E5] font-medium" data-match>matches a customer</span></>}
                 </div>
               </div>
@@ -283,7 +283,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
           )}
           {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} config={STATUS} /></span></td>}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
+            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {action && (
                 <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
                   {action.href
@@ -338,7 +338,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
         ? <EmptyBlock icon="Ticket" title="No vouchers yet" hint={readOnly ? 'Vouchers sold or given away appear here.' : 'Sell or give one with New voucher.'} />
         : <EmptyBlock icon="Ticket" title="No vouchers match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums">{filtered.length} voucher{filtered.length === 1 ? '' : 's'}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} voucher{filtered.length === 1 ? '' : 's'}</div>
       )}
     </div>
   );

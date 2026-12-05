@@ -13,7 +13,7 @@ import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { Avatar, StatusPill, longDate, shortDate, tileDate, timeLeft, npr, phoneOf, phoneLabel } from './packageBits';
 
-const SECTION = 'text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] mb-2 flex items-baseline justify-between gap-3';
+const SECTION = 'text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2 flex items-baseline justify-between gap-3';
 
 // Package detail in the right-hand panel (V20): who holds it, how many sessions are left (one box per session), the sessions used
 // so far, and the payment. Session redemptions run through redeem_package_session() at checkout, so nothing here records usage;
@@ -80,14 +80,14 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
     <PanelShell width={width} variant="panel" title="Package" onClose={onClose} hideFooter headerExtra={overflow.length ? <OverflowMenu items={overflow} /> : null}>
       {!pkg && !loadError && (
         <div className="px-5 py-5 space-y-3" aria-busy="true" aria-label="Loading package">
-          <div className="flex items-center gap-3.5"><div className="w-11 h-11 rounded-full bg-[#F1F1EF] animate-pulse" /><div className="h-5 w-40 rounded bg-[#F1F1EF] animate-pulse" /></div>
+          <div className="flex items-center gap-3.5"><div className="w-11 h-11 rounded-full bg-[#F1F1EF] animate-pulse" /><div className="h-5 w-40 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>
           {[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-lg bg-[#F1F1EF] animate-pulse" />)}
         </div>
       )}
       {loadError && (
         <div className="px-5 py-5">
           <div role="alert" className="flex items-center gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2">
-            <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0" />
+            <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
             <p className="flex-1 text-[13px] text-error">{loadError}</p>
             <button type="button" onClick={loadData} className="text-[13px] font-body-medium text-error underline">Retry</button>
           </div>
@@ -105,7 +105,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                     : <span className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary truncate">{pkg.guestName}</span>}
                   <StatusPill status={status} />
                 </div>
-                <p className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums">
+                <p className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">
                   {phoneLabel(pkg) || 'No phone on file'}
                   {profileUrl && <> · <Link to={profileUrl} className="hover:text-text-primary hover:underline">View profile</Link></>}
                 </p>
@@ -133,7 +133,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
           <div className="px-5 py-[18px] flex flex-col gap-[22px]">
             {notice && (
               <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success">
-                <Icon name="CheckCircle2" size={14} className="mt-0.5 flex-shrink-0" /><span>{notice}</span>
+                <Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span>
               </p>
             )}
 
@@ -145,7 +145,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
               <div className="border border-border rounded-[10px] px-4 py-3.5">
                 <div className="flex items-baseline gap-2" data-sessions-left>
                   <b className="text-[28px] font-semibold tracking-[-0.8px] tabular-nums">{pkg.sessionsRemaining}</b>
-                  <span className="text-[13px] text-[#8A8A90]">of {total} session{total === 1 ? '' : 's'} left</span>
+                  <span className="text-[13px] text-text-tertiary">of {total} session{total === 1 ? '' : 's'} left</span>
                 </div>
                 {total > 0 && total <= 12 ? (
                   <div className="grid gap-1.5 mt-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }} data-session-boxes>
@@ -153,7 +153,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                       if (i < used) {
                         const r = usedAsc[i];
                         return (
-                          <div key={i} data-box="used" className="h-11 rounded-lg border border-border bg-[#FAFAF9] flex flex-col items-center justify-center text-[11px] text-[#8A8A90] tabular-nums">
+                          <div key={i} data-box="used" className="h-11 rounded-lg border border-border bg-[#FAFAF9] flex flex-col items-center justify-center text-[11px] text-text-tertiary tabular-nums">
                             <Icon name="Check" size={13} className="text-text-primary" />{r ? shortDate(r.redeemed_date, today) : 'Used'}
                           </div>
                         );
@@ -173,8 +173,8 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                     })}
                   </div>
                 ) : total > 12 ? (
-                  <div className="h-2 rounded bg-[#E4E4E1] mt-3 overflow-hidden" aria-label={`${used} of ${total} used`}>
-                    <div className="h-full rounded bg-[#6E9A66] ml-auto" style={{ width: `${(Math.max(0, pkg.sessionsRemaining) / total) * 100}%` }} />
+                  <div className="h-2 rounded-sm bg-[#E4E4E1] mt-3 overflow-hidden" aria-label={`${used} of ${total} used`}>
+                    <div className="h-full rounded-sm bg-[#6E9A66] ml-auto" style={{ width: `${(Math.max(0, pkg.sessionsRemaining) / total) * 100}%` }} />
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[12.5px] text-[#515152] tabular-nums">
@@ -192,7 +192,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                 {redemptions.length > 0 && <span className="normal-case tracking-normal text-[#515152] font-normal text-[12px]">{redemptions.length} session{redemptions.length === 1 ? '' : 's'}</span>}
               </div>
               {redemptions.length === 0 ? (
-                <p className="text-[13px] text-[#8A8A90]">No sessions used yet.</p>
+                <p className="text-[13px] text-text-tertiary">No sessions used yet.</p>
               ) : (
                 <ul className="flex flex-col" data-timeline>
                   {redemptions.map((r) => {
@@ -202,14 +202,14 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
                     const usedBy = r.guest_name_used_by && r.guest_name_used_by !== pkg.guestName ? `Used by ${r.guest_name_used_by}` : null;
                     return (
                       <li key={r.id} className="flex gap-3 items-start py-2">
-                        <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] flex-shrink-0">
+                        <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] shrink-0">
                           <b className="block text-[14px] font-semibold tabular-nums">{t.day}</b>
-                          <span className="text-[9.5px] text-[#8A8A90] font-semibold uppercase">{t.mon}</span>
+                          <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{t.mon}</span>
                         </div>
                         <div className="min-w-0">
                           <p className="text-[13px] font-medium text-text-primary">Session {k} · {pkg.serviceName}</p>
-                          {bits.length > 0 && <p className="text-[12.5px] text-[#8A8A90] mt-0.5">{bits.join(' · ')}</p>}
-                          {(usedBy || r.notes) && <p className="text-[12.5px] text-[#8A8A90] mt-0.5">{[usedBy, r.notes].filter(Boolean).join(' · ')}</p>}
+                          {bits.length > 0 && <p className="text-[12.5px] text-text-tertiary mt-0.5">{bits.join(' · ')}</p>}
+                          {(usedBy || r.notes) && <p className="text-[12.5px] text-text-tertiary mt-0.5">{[usedBy, r.notes].filter(Boolean).join(' · ')}</p>}
                         </div>
                       </li>
                     );
@@ -236,7 +236,7 @@ const PackageDetailPanel = ({ packageId, today: todayProp, readOnly = false, can
               </dl>
             </section>
 
-            <div className="text-[12.5px] text-[#8A8A90] space-y-2">
+            <div className="text-[12.5px] text-text-tertiary space-y-2">
               <p>Sold {longDate(pkg.issuedDate)} at {pkg.branchName}{pkg.issuedByName && pkg.issuedByName !== '—' ? ` by ${shortName(pkg.issuedByName)}` : ''}</p>
               {pkg.guestInfo && pkg.guestInfo !== phone && <p className="whitespace-pre-wrap"><span className="text-[#515152] font-medium">Guest info</span> · {pkg.guestInfo}</p>}
               {pkg.remarks && <p className="whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {pkg.remarks}</p>}

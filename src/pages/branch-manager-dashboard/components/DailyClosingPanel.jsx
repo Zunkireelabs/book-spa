@@ -285,7 +285,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
                       <ul className="mt-2 space-y-1">
                         {block.rows.map((r) => (
                           <li key={r.bookingId} className="flex items-center gap-2 text-sm text-text-primary max-md:min-h-11">
-                            <span className="font-medium max-md:whitespace-nowrap max-md:text-[13px]">{r.bookingNumber}</span><span className="text-text-secondary max-md:min-w-0 max-md:flex-1 max-md:break-words max-md:leading-tight">{r.customerName} · {r.status}</span>{openLink(r.bookingId)}
+                            <span className="font-medium max-md:whitespace-nowrap max-md:text-[13px]">{r.bookingNumber}</span><span className="text-text-secondary max-md:min-w-0 max-md:flex-1 max-md:wrap-break-word max-md:leading-tight">{r.customerName} · {r.status}</span>{openLink(r.bookingId)}
                           </li>
                         ))}
                       </ul>

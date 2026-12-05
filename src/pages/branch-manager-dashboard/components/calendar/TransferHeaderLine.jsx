@@ -29,7 +29,7 @@ const TransferHeaderLine = ({ desc, onOpen, phone = false }) => {
       aria-label={desc.sentence}
       className={`group inline-flex items-center gap-1 font-body ${phone ? 'text-[10.5px] max-w-full' : 'text-[10px]'} leading-tight text-left whitespace-nowrap ${LOOKS[desc.state] || 'text-text-tertiary'}`}
     >
-      <Icon name={upcoming ? 'Calendar' : 'ArrowRightLeft'} size={10} className="flex-shrink-0" />
+      <Icon name={upcoming ? 'Calendar' : 'ArrowRightLeft'} size={10} className="shrink-0" />
       <TransferFitText candidates={[desc.short, desc.tiny, desc.word]} getRoom={phone ? roomInPhoneCell : roomInCell} className="group-hover:underline" />
     </button>
   );

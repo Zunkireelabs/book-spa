@@ -6,10 +6,10 @@ import { categoryState, toggleCategory, serviceCounts, filterCategories } from '
 const CheckBox = ({ state, onChange, disabled, label }) => (
   <button
     type="button" role="checkbox" aria-checked={state === 'some' ? 'mixed' : state === 'all'} aria-label={label} disabled={disabled} onClick={onChange}
-    className={`flex-shrink-0 w-[18px] h-[18px] rounded border flex items-center justify-center spa-transition-fast ${state === 'none' ? 'bg-surface border-border-dark border-text-tertiary/50' : 'bg-primary border-primary'} ${disabled ? 'opacity-60 cursor-not-allowed' : 'hover:border-primary'}`}
+    className={`shrink-0 w-[18px] h-[18px] rounded-sm border flex items-center justify-center spa-transition-fast ${state === 'none' ? 'bg-surface border-border-dark border-text-tertiary/50' : 'bg-primary border-primary'} ${disabled ? 'opacity-60 cursor-not-allowed' : 'hover:border-primary'}`}
   >
     {state === 'all' && <Icon name="Check" size={12} className="text-white" />}
-    {state === 'some' && <span className="block w-2 h-0.5 bg-white rounded" />}
+    {state === 'some' && <span className="block w-2 h-0.5 bg-white rounded-sm" />}
   </button>
 );
 
@@ -46,7 +46,7 @@ const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, r
           <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
           <input
             value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search services"
-            className="w-full h-9 pl-9 pr-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+            className="w-full h-9 pl-9 pr-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
           />
         </div>
         <Chip id="all" label="All" n={counts.total} />
@@ -120,7 +120,7 @@ const ServicesView = ({ matrix, loading, error, onRetry, tickedSet }) => {
           </div>
         );
       })}
-      {notOffered.length > 0 && <p className="mt-4 flex gap-2 text-sm text-text-secondary"><Icon name="X" size={14} className="mt-0.5 flex-shrink-0" /><span>Not offered: {notOffered.join(', ')}</span></p>}
+      {notOffered.length > 0 && <p className="mt-4 flex gap-2 text-sm text-text-secondary"><Icon name="X" size={14} className="mt-0.5 shrink-0" /><span>Not offered: {notOffered.join(', ')}</span></p>}
     </div>
   );
 };

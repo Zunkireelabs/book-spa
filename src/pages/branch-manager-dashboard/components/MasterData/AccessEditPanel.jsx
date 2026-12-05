@@ -11,7 +11,7 @@ import {
   ROLE_LABELS, calendarOptionsFor, isViewOnlyCalendar, VIEW_ONLY_NOTE, initialAccessForm, branchIdsToSave, showsHideOptions, validateAccessForm, saveErrorCopy,
 } from '../../../../services/staffAccessRules';
 
-const SEC = 'text-[11.5px] font-medium uppercase tracking-[.05em] text-[#8A8A90]';
+const SEC = 'text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary';
 const HELP = 'mt-1.5 text-xs text-text-secondary leading-snug';
 
 const roleDetail = (role, bw) => ({
@@ -118,7 +118,7 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
             {roles.map((r) => (
               <button key={r} type="button" role="radio" aria-checked={form.role === r} disabled={roleLocked(r)} onClick={() => set({ role: r })}
                 className={`w-full text-left flex items-start gap-2.5 px-3 py-2.5 rounded-spa border disabled:opacity-60 ${form.role === r ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}>
-                <span className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${form.role === r ? 'border-primary' : 'border-border'}`} aria-hidden="true">{form.role === r && <span className="w-2 h-2 rounded-full bg-primary" />}</span>
+                <span className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${form.role === r ? 'border-primary' : 'border-border'}`} aria-hidden="true">{form.role === r && <span className="w-2 h-2 rounded-full bg-primary" />}</span>
                 <span><b className="block text-[13.5px] font-semibold text-text-primary">{ROLE_LABELS[r]}</b><span className="block text-xs text-text-secondary">{roleDetail(r, branchWord)}</span></span>
               </button>
             ))}
@@ -130,7 +130,7 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
           <h3 className={SEC}>{isNew ? `What ${first} can see` : `What ${first} can see`}</h3>
           <Field label="Calendar" id="access-calendar" hint="Own calendar also limits the lists and My day to the same set.">
             <CustomSelect value={form.calendar} onChange={(v) => set({ calendar: v })} options={calendarOptionsFor(form.calendar)} />
-            {isViewOnlyCalendar(form.calendar) && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-800" data-view-only-note><Icon name="AlertTriangle" size={14} className="mt-px flex-shrink-0" />{VIEW_ONLY_NOTE}</p>}
+            {isViewOnlyCalendar(form.calendar) && <p className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-800" data-view-only-note><Icon name="AlertTriangle" size={14} className="mt-px shrink-0" />{VIEW_ONLY_NOTE}</p>}
           </Field>
           {showsHideOptions(form.role) && (
             <>

@@ -40,7 +40,7 @@ const CustomerPackagesSection = ({ packages = [], onClickPackage }) => {
               className="w-full text-left rounded-spa border border-border px-4 py-3 bg-surface hover:shadow-spa-resting spa-transition-fast"
             >
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-spa bg-primary/10 flex items-center justify-center flex-shrink-0">
+                <div className="w-9 h-9 rounded-spa bg-primary/10 flex items-center justify-center shrink-0">
                   <Icon name="PackageCheck" size={16} className="text-primary" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -52,7 +52,7 @@ const CustomerPackagesSection = ({ packages = [], onClickPackage }) => {
                     {p.package_code ? ` · ${p.package_code}` : ''}
                   </p>
                 </div>
-                <div className="text-right flex-shrink-0">
+                <div className="text-right shrink-0">
                   <p className="font-data font-data-semibold text-lg leading-tight text-primary">{remaining}</p>
                   <p className="font-caption text-[10px] text-text-tertiary uppercase tracking-wide">remaining</p>
                 </div>

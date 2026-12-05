@@ -23,12 +23,12 @@ const BranchPhoto = ({ branchName, photoUrl }) => {
         alt={`${branchName} storefront`}
         loading="lazy"
         onError={() => setFailed(true)}
-        className="w-full aspect-[16/9] object-cover rounded-t-[var(--zn-radius-lg)]"
+        className="w-full aspect-video object-cover rounded-t-(--zn-radius-lg)"
       />
     );
   }
   return (
-    <div className="w-full aspect-[16/9] rounded-t-[var(--zn-radius-lg)] flex items-center justify-center bg-[var(--zn-primary-tint-strong)] text-[var(--zn-primary)]">
+    <div className="w-full aspect-video rounded-t-(--zn-radius-lg) flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
       <Icon name="Sparkles" size={32} />
     </div>
   );
@@ -85,12 +85,12 @@ const BranchGate = ({ orgName, heroImageUrl, logoUrl, branches, onSelect }) => {
   const statusByBranchId = useBranchStatus(branches);
 
   return (
-  <div className="zn-scope min-h-screen bg-[var(--zn-background)]" style={{ paddingTop: 'var(--customer-header-h, 64px)' }}>
+  <div className="zn-scope min-h-screen bg-(--zn-background)" style={{ paddingTop: 'var(--customer-header-h, 64px)' }}>
     <CustomerHeader containerClassName="relative max-w-7xl mx-auto px-4 sm:px-6" />
     <ProfileHero orgName={orgName} heroImageUrl={heroImageUrl} logoUrl={logoUrl} />
 
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <h2 className="font-normal text-[28px] tracking-[-0.01em] text-[var(--zn-foreground)] mb-4">Choose a location</h2>
+      <h2 className="font-normal text-[28px] tracking-[-0.01em] text-(--zn-foreground) mb-4">Choose a location</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {branches.map((branch) => {
           const status = statusByBranchId[branch.id];
@@ -101,22 +101,22 @@ const BranchGate = ({ orgName, heroImageUrl, logoUrl, branches, onSelect }) => {
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelect(branch); }}
-            className="cursor-pointer border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] bg-[var(--zn-card)] overflow-hidden hover:border-[var(--zn-primary-soft)] transition-colors"
+            className="cursor-pointer border border-(--zn-border) rounded-(--zn-radius-lg) bg-(--zn-card) overflow-hidden hover:border-(--zn-primary-soft) transition-colors"
           >
             <BranchPhoto branchName={branch.name} photoUrl={branch.photo_url} />
             <div className="p-4 space-y-2">
-              <h3 className="font-medium text-base text-[var(--zn-foreground)]">{branch.name}</h3>
+              <h3 className="font-medium text-base text-(--zn-foreground)">{branch.name}</h3>
               {isRealAddress(branch.address) && (
                 <div className="flex items-start gap-2">
-                  <Icon name="MapPin" size={14} className="text-[var(--zn-primary)] shrink-0 mt-0.5" />
-                  <span className="text-sm text-[var(--zn-muted-foreground)]">{branch.address}</span>
+                  <Icon name="MapPin" size={14} className="text-(--zn-primary) shrink-0 mt-0.5" />
+                  <span className="text-sm text-(--zn-muted-foreground)">{branch.address}</span>
                 </div>
               )}
               {status && (status.startTime || status.endTime || status.closedToday) && (
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Icon name="Clock" size={14} className="text-[var(--zn-primary)] shrink-0" />
-                    <span className="text-sm text-[var(--zn-muted-foreground)]">
+                    <Icon name="Clock" size={14} className="text-(--zn-primary) shrink-0" />
+                    <span className="text-sm text-(--zn-muted-foreground)">
                       {status.closedToday
                         ? 'Closed today'
                         : `${status.startTime ? formatTime12(status.startTime) : '—'} - ${status.endTime ? formatTime12(status.endTime) : '—'}`}

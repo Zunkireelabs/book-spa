@@ -9,6 +9,7 @@ set -euo pipefail
 
 BASE_REF="${1:?usage: check-migrations.sh <base-ref>}"
 LEDGER_FLOOR=28
+G2_FLOOR="${G2_FLOOR:-465}"   # G2 applies to new migrations only; 455-463 predate it (listed in the step-7 report, fixed in step 13)
 
 # Make sure the base ref is present locally, WITHOUT changing the clone's depth.
 # This used to pass `--depth=1`, which re-shallowed an otherwise complete clone
@@ -100,6 +101,31 @@ for f in "${FILES[@]}"; do
     echo "FAIL: $f self-records but the version string doesn't match its own filename (expected '${version}')"
     fail=1
     continue
+  fi
+
+  # G2 (ZNLY-495 audit P7): a screen/panel/jsonb function, or one with a `p_x IS NULL OR` filter, must be plpgsql + plan_cache_mode
+  # force_custom_plan. A SQL-language / generic plan ran 24 s on Nuad's data where the custom plan ran in ms. Opt out with `-- g2-ok: reason` in the file.
+  if [ "$num10" -ge "$G2_FLOOR" ] && ! grep -q -- '-- g2-ok:' "$f"; then
+    if ! python3 - "$f" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+bad = []
+for m in re.finditer(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([\w.]+)\s*\(', src, re.I):
+    d = re.search(r'\$(\w*)\$', src[m.end():])
+    if not d: continue
+    head = src[m.start():m.end() + d.start()]
+    tag = d.group(0)
+    end = src.find(tag, m.end() + d.end())
+    body = src[m.end() + d.end():end if end > 0 else len(src)]
+    name = m.group(1).split('.')[-1]
+    risky = re.search(r'RETURNS\s+jsonb', head, re.I) or re.search(r'_(screen|panel)$', name) or re.search(r'\bp_\w+\s+IS\s+NULL\s+OR\b', body, re.I)
+    ok = re.search(r'LANGUAGE\s+plpgsql', head + src[end:end + 400], re.I) and re.search(r'plan_cache_mode\s*(TO|=)\s*.?force_custom_plan', head + src[end:end + 400], re.I)
+    if risky and not ok: bad.append(name)
+if bad:
+    print('FAIL: ' + sys.argv[1] + ': ' + ', '.join(bad) + ' must be LANGUAGE plpgsql SET plan_cache_mode TO force_custom_plan (rule P7: a generic plan took 24 s on prod-size data). Or add "-- g2-ok: reason".')
+    sys.exit(1)
+PY
+    then fail=1; continue; fi
   fi
 
   echo "OK: $f (version ${version})"

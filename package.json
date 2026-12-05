@@ -6,6 +6,8 @@
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
+        "@fontsource-variable/inter": "^5.3.0",
+        "@fontsource-variable/jetbrains-mono": "^5.3.0",
         "@supabase/supabase-js": "^2.119.2",
         "@tailwindcss/forms": "^0.5.7",
         "date-fns": "^4.1.0",
@@ -13,14 +15,11 @@
         "libphonenumber-js": "^1.13.17",
         "lucide-react": "^0.484.0",
         "posthog-js": "^1.453.0",
-        "react": "^18.2.0",
-        "react-dom": "^18.2.0",
-        "react-helmet": "^6.1.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "react-is": "^19.0.0",
         "react-router-dom": "^6.30.6",
         "recharts": "^2.15.2",
-        "tailwindcss-animate": "^1.0.7",
-        "tailwindcss-elevation": "^2.0.0",
-        "tailwindcss-fluid-type": "^2.0.7",
         "xlsx": "^0.18.5"
     },
     "scripts": {
@@ -28,6 +27,7 @@
         "build": "vite build",
         "serve": "vite preview",
         "test": "vitest run",
+        "perf": "node scripts/perf/harness/run.mjs scripts/perf/harness/interactions.json",
         "lint": "eslint ."
     },
     "browserslist": {
@@ -44,15 +44,12 @@
     },
     "devDependencies": {
         "@eslint/js": "^9.39.5",
-        "@tailwindcss/aspect-ratio": "^0.4.2",
-        "@tailwindcss/container-queries": "^0.1.1",
-        "@tailwindcss/line-clamp": "^0.1.0",
-        "@tailwindcss/typography": "^0.5.16",
+        "@tailwindcss/vite": "^4.3.5",
+        "@testing-library/dom": "^10.4.2",
         "@testing-library/jest-dom": "^5.15.1",
-        "@testing-library/react": "^11.2.7",
+        "@testing-library/react": "^16.3.3",
         "@testing-library/user-event": "^12.8.3",
-        "@vitejs/plugin-react": "^4.7.0",
-        "autoprefixer": "^10.7.0",
+        "@vitejs/plugin-react": "^5.2.0",
         "eslint": "^9.39.5",
         "eslint-plugin-react": "^7.37.5",
         "eslint-plugin-react-hooks": "^7.1.1",
@@ -61,9 +58,13 @@
         "jsdom": "^30.1.3",
         "pg": "^8.23.1",
         "postcss": "^8.5.33",
-        "tailwindcss": "3.4.6",
-        "vite": "^5.4.21",
-        "vite-tsconfig-paths": "3.6.0",
+        "tailwindcss": "^4.3.5",
+        "tw-animate-css": "^1.4.0",
+        "vite": "^7.3.8",
+        "vite-tsconfig-paths": "^6.1.1",
         "vitest": "4.1.11"
+    },
+    "overrides": {
+        "react-is": "^19.0.0"
     }
 }

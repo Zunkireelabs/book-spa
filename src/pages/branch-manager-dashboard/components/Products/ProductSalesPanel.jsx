@@ -40,14 +40,14 @@ const ProductSalesPanel = ({ product, branchId, canRefund, onClose, onChanged, o
       <div className="px-5 py-4 space-y-3">
         <InlineError message={error} />
         {rows === null ? <div className="h-24 rounded-lg bg-[#F1F1EF] animate-pulse" /> : rows.length === 0 ? (
-          <p className="text-[13px] text-[#8A8A90] py-8 text-center">No sales yet.</p>
+          <p className="text-[13px] text-text-tertiary py-8 text-center">No sales yet.</p>
         ) : (
           <ul className="divide-y divide-[#F1F1EF] border border-border rounded-[10px]" data-sales-list>
             {rows.map((s) => (
               <li key={s.id} className="flex items-center gap-3 px-3.5 py-2.5 text-[13px] tabular-nums">
                 <div className="min-w-0 flex-1">
-                  <p className={`font-medium truncate ${s.refunded_at ? 'text-[#8A8A90] line-through' : 'text-text-primary'}`}>{s.quantity} × {s.variant_name || product.name}{s.customers?.full_name ? ` · ${s.customers.full_name}` : ' · walk-in'}</p>
-                  <p className="text-[12.5px] text-[#8A8A90] truncate">{whenLabel(s.created_at, today)}{' '}({nepalDate(s.created_at)}) · {humanizePaymentMethod(s.payment_mode)} · {s.users?.full_name || ''}{s.refunded_at ? ' · refunded' : ''}</p>
+                  <p className={`font-medium truncate ${s.refunded_at ? 'text-text-tertiary line-through' : 'text-text-primary'}`}>{s.quantity} × {s.variant_name || product.name}{s.customers?.full_name ? ` · ${s.customers.full_name}` : ' · walk-in'}</p>
+                  <p className="text-[12.5px] text-text-tertiary truncate">{whenLabel(s.created_at, today)}{' '}({nepalDate(s.created_at)}) · {humanizePaymentMethod(s.payment_mode)} · {s.users?.full_name || ''}{s.refunded_at ? ' · refunded' : ''}</p>
                 </div>
                 <span className="font-semibold whitespace-nowrap">{npr(s.total_amount)}</span>
                 {canRefund && !s.refunded_at && <MiniButton onClick={() => setConfirm(s)} data-refund>Refund</MiniButton>}

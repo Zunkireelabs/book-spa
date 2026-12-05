@@ -64,7 +64,7 @@ const SupplierPanel = ({ supplier = null, suppliers, canManage, onClose, onSaved
         <Field label="Email" id="sp-email" error={errors.email}><TextInput id="sp-email" error={errors.email} value={form.email} disabled={!canManage} onChange={(e) => set('email')(e.target.value)} /></Field>
         <Field label="Notes" id="sp-notes">
           <textarea id="sp-notes" rows={3} value={form.notes} disabled={!canManage} onChange={(e) => set('notes')(e.target.value)} placeholder="Delivery days, order desk number…"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
+            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
         </Field>
         {editing && canManage && <SwitchRow id="sp-active" label="Active" description="Switch off to stop offering them when receiving stock. Their history stays." checked={form.isActive} onChange={set('isActive')} />}
         {editing && <InfoRows rows={[['Products', String(supplier.products)], supplier.value ? ['Stock here, at cost', npr(supplier.value)] : null]} />}

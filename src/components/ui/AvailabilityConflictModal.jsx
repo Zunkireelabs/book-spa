@@ -41,7 +41,7 @@ const AvailabilityConflictModal = ({ title, summary, conflicts, saveLabel = 'Sav
               <button
                 type="button"
                 onClick={() => onOpenInCalendar(c)}
-                className="flex-shrink-0 inline-flex items-center gap-1 font-caption text-xs text-primary hover:underline"
+                className="shrink-0 inline-flex items-center gap-1 font-caption text-xs text-primary hover:underline"
               >
                 <Icon name="ExternalLink" size={12} />
                 <span>Open in calendar</span>

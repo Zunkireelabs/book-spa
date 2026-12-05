@@ -194,7 +194,7 @@ const ServiceManagementPanel = () => {
             {services.length} service{services.length !== 1 ? 's' : ''} configured — price changes affect future bookings only
           </p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => handleOpenCreate()} className="whitespace-nowrap flex-shrink-0">
+        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => handleOpenCreate()} className="whitespace-nowrap shrink-0">
           <span className="md:hidden">Add</span><span className="hidden md:inline">Add Service</span>
         </Button>
       </div>
@@ -244,7 +244,7 @@ const ServiceManagementPanel = () => {
       />
 
       {phone && (
-        <div className="bg-surface border border-border rounded-[12px] overflow-hidden" data-testid="services-cards">
+        <div className="bg-surface border border-border spa-border-radius-lg overflow-hidden" data-testid="services-cards">
           {filteredServices.length === 0 ? (
             <p className="px-4 py-8 text-center text-text-secondary font-body text-sm">
               {services.length === 0 ? (
@@ -259,22 +259,22 @@ const ServiceManagementPanel = () => {
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-text-primary line-clamp-2">{s.name}</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs text-text-secondary whitespace-nowrap overflow-hidden">
-                    {!s.is_active && <span className="flex-shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">Inactive</span>}
+                    {!s.is_active && <span className="shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">Inactive</span>}
                     <span className="min-w-0 truncate">{s.category || (isSpa ? 'Spa' : '—')}</span>
-                    <span className="flex-shrink-0">· {s.duration_minutes} min ·</span>
-                    <span className="flex-shrink-0 font-data text-text-primary">{price}</span>
-                    {s.is_on_offer && <span className="flex-shrink-0 px-1.5 py-px rounded-[5px] bg-warning/10 text-warning text-[10px] font-medium">{offerBadge(s)}</span>}
-                    {staffChip(s) && <span data-staff-chip className="flex-shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">{staffChip(s)}</span>}
+                    <span className="shrink-0">· {s.duration_minutes} min ·</span>
+                    <span className="shrink-0 font-data text-text-primary">{price}</span>
+                    {s.is_on_offer && <span className="shrink-0 px-1.5 py-px rounded-[5px] bg-warning/10 text-warning text-[10px] font-medium">{offerBadge(s)}</span>}
+                    {staffChip(s) && <span data-staff-chip className="shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">{staffChip(s)}</span>}
                   </div>
                 </div>
                 <button type="button" onClick={(e) => { e.stopPropagation(); handleToggle(s); }} aria-label={s.is_active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
-                  className="flex-shrink-0 w-11 h-11 grid place-items-center">
+                  className="shrink-0 w-11 h-11 grid place-items-center">
                   <span className={`relative inline-flex h-6 w-10 items-center rounded-full spa-transition-fast ${s.is_active ? 'bg-success' : 'bg-border'}`}>
                     <span className={`inline-block h-[18px] w-[18px] rounded-full bg-white spa-transition-fast transform ${s.is_active ? 'translate-x-[19px]' : 'translate-x-[3px]'}`} />
                   </span>
                 </button>
                 <button type="button" onClick={(e) => { e.stopPropagation(); setMenuFor(s); }} aria-label={`More actions for ${s.name}`}
-                  className="flex-shrink-0 w-11 h-11 grid place-items-center text-text-secondary">
+                  className="shrink-0 w-11 h-11 grid place-items-center text-text-secondary">
                   <Icon name="MoreVertical" size={18} />
                 </button>
               </div>
@@ -309,7 +309,7 @@ const ServiceManagementPanel = () => {
             ) : (
               filteredServices.map((s) => (
                 <tr key={s.id} className={`border-b border-border last:border-b-0 ${rowTone(false, flashId === s.id)}`}>
-                  <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</td>
+                  <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary">{s.duration_minutes} min</td>
                   <td className="px-4 py-3 font-data text-sm text-text-primary">
@@ -318,7 +318,7 @@ const ServiceManagementPanel = () => {
                         <span className="text-xs text-text-tertiary line-through">{formatNPR(s.original_price_npr ?? s.price_npr)}</span>
                         <span className="flex items-center gap-1.5">
                           {formatNPR(s.effective_price_npr)}
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-caption bg-warning/10 text-warning">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-caption bg-warning/10 text-warning">
                             {s.active_campaign_name
                               ? s.active_campaign_name
                               : s.offer_enabled
@@ -347,13 +347,13 @@ const ServiceManagementPanel = () => {
                     <div className="flex items-center justify-end gap-2">
                       <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                         onClick={() => handleOpenEdit(s)}
-                        className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
+                        className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
                       >
                         <Icon name="Pencil" size={16} />
                       </button></Tooltip>
                       <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                         onClick={() => setConfirmDelete(s)}
-                        className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
+                        className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
                       >
                         <Icon name="Trash2" size={16} />
                       </button></Tooltip>
@@ -396,7 +396,7 @@ const ServiceManagementPanel = () => {
       {undoToast && (
         <div role="status" className="fixed toast-bottom left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-[420px] z-toast px-4 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center gap-4 bg-text-primary text-white">
           <span className="flex-1 min-w-0 truncate font-body text-sm">{undoToast.msg}</span>
-          <button type="button" onClick={undoToast.undo} className="flex-shrink-0 min-h-[44px] -my-2 px-2 text-sm font-semibold text-[#9BD48F]">Undo</button>
+          <button type="button" onClick={undoToast.undo} className="shrink-0 min-h-touch -my-2 px-2 text-sm font-semibold text-[#9BD48F]">Undo</button>
         </div>
       )}
 

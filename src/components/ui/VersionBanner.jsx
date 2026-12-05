@@ -131,7 +131,7 @@ export default function VersionBanner() {
         </Tooltip>
       ) : (
         <button type="button" onClick={() => window.location.reload()}
-          className="flex-none rounded-full bg-primary text-primary-foreground text-[12.5px] font-semibold px-3 py-1 hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          className="flex-none rounded-full bg-primary text-primary-foreground text-[12.5px] font-semibold px-3 py-1 hover:bg-primary/90 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           <span className="max-md:hidden">Refresh now →</span><span className="md:hidden">Refresh →</span>
         </button>
       )}

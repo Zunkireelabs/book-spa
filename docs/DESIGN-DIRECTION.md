@@ -29,9 +29,11 @@ Change it only when the owner decides something new, and date the change.
 
 ## What "our design" is today (from the code, for reference)
 
-- **Tokens** (`tailwind.config.js`): primary `#2D5A27` (forest green), background `#FAFAFB`, surface `#FFFFFF`,
+- **Tokens** (the `@theme` block of `src/styles/tailwind.css`; Tailwind 4, no `tailwind.config.js`): primary `#2D5A27` (forest green), background `#FAFAFB`, surface `#FFFFFF`,
   text `#0E0D0C`, sidebar `#F9F9F9`; semantic success / warning / error; **Inter** for every family; semantic
   z-index tokens (`z-header`, `z-modal`, …); `shadow-spa-*`, `rounded-spa` / `rounded-spa-lg`.
+  Tailwind 4 compat rules in the same file keep v3 behaviour on purpose (hover on touch, `space-x/y` gaps, fixed line-heights, `th`/`td` padding): without them 6 screens moved by ~10px.
+  CSS budget: 32,000 B gzip (v4's own output; it is a separate cached file).
 - **Shell:** `AppShell` + `StaffSidebar` generated from `src/navigation/navRegistry.js` (flat items under section
   labels, Settings pinned, mobile pills + "More" sheet), ⌘K palette, `BranchSwitcher`, `NotificationBell`.
 - **Building blocks:** `SidePanel`, `PanelFormKit`, `ListToolbarKit`, `ModalShell`, `ConfirmDialog`, `Spotlight`,

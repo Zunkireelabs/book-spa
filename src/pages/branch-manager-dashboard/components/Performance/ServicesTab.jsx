@@ -15,7 +15,7 @@ const Card = ({ title, aside, titleCls = 'text-text-primary', children }) => (
 const Foot = ({ children }) => <div className="px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-text-tertiary border-t border-border/70">{children}</div>;
 const Th = ({ children, right = false, className = '' }) => <th className={`font-medium py-1.5 px-2 first:pl-4 last:pr-4 ${right ? 'text-right' : 'text-left'} ${className}`}>{children}</th>;
 const Mini = ({ share }) => <div className="h-2 w-16 rounded-full bg-black/[0.07] overflow-hidden"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }} /></div>;
-const OUTCOME_CHIP = { cancelled: ['Cancelled', 'bg-black/[0.06] text-text-secondary'], noShow: ['No-show', 'bg-[#7C3AED]/10 text-[#7C3AED]'] };
+const OUTCOME_CHIP = { cancelled: ['Cancelled', 'bg-black/6 text-text-secondary'], noShow: ['No-show', 'bg-[#7C3AED]/10 text-[#7C3AED]'] };
 
 // The inner page's Services tab (ZNLY-172): built from the Overview's booking lines, so every number equals the Overview and the report.
 // Each booking sits in exactly one place: delivered (completed), not closed, didn't happen (cancelled / no-show) or coming up.
@@ -31,7 +31,7 @@ const ServicesTab = ({ ov, onRetry, therapistName, range, onNeedsClosing = null 
   if (ov.error) {
     return (
       <div className="bg-warning/10 border border-warning/30 rounded-spa p-4 flex items-center gap-3">
-        <Icon name="AlertCircle" size={18} className="text-warning flex-shrink-0" />
+        <Icon name="AlertCircle" size={18} className="text-warning shrink-0" />
         <p className="font-body text-sm text-text-primary">{ov.error}</p>
         <button onClick={onRetry} className="ml-auto font-body font-body-medium text-sm text-primary underline">Retry</button>
       </div>
@@ -62,7 +62,7 @@ const ServicesTab = ({ ov, onRetry, therapistName, range, onNeedsClosing = null 
             {legend.map(([k, , n]) => (n > 0 ? <div key={k} className={SEG[k]} style={{ width: `${(n / out.total) * 100}%` }} /> : null))}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[12px] text-text-secondary">
-            {legend.map(([k, label, n]) => <span key={k}><i className={`inline-block w-2 h-2 rounded-sm mr-1.5 ${SEG[k]}`} />{label} <b className="font-data">{n}</b></span>)}
+            {legend.map(([k, label, n]) => <span key={k}><i className={`inline-block w-2 h-2 rounded-xs mr-1.5 ${SEG[k]}`} />{label} <b className="font-data">{n}</b></span>)}
           </div>
         </div>
       </Card>
@@ -77,7 +77,7 @@ const ServicesTab = ({ ov, onRetry, therapistName, range, onNeedsClosing = null 
         {svc.rows.length === 0 ? <p className="px-4 pb-4 text-sm text-text-tertiary">Nothing completed yet in this period.</p> : (
           <>
             <table className="hidden md:table w-full text-[12.5px]">
-              <thead><tr className="text-[11px] text-text-tertiary border-y border-border"><Th>Service</Th><Th right>Done</Th><Th right>Avg price (NPR)</Th><Th right>Hours</Th><Th right className="!pr-12">Sales (NPR)</Th><Th right className="w-[22%]">Share</Th></tr></thead>
+              <thead><tr className="text-[11px] text-text-tertiary border-y border-border"><Th>Service</Th><Th right>Done</Th><Th right>Avg price (NPR)</Th><Th right>Hours</Th><Th right className="pr-12!">Sales (NPR)</Th><Th right className="w-[22%]">Share</Th></tr></thead>
               <tbody>
                 {svc.rows.map((r) => (
                   <tr key={r.name} className="border-b border-border/60">

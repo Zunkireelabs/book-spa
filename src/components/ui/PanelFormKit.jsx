@@ -16,7 +16,7 @@ import ModalShell from './ModalShell';
 // dirty-draft confirm. `PanelShell` also renders the same form as a centered modal (`variant="modal"`) for any caller
 // that isn't the calendar.
 
-export const CONTROL = 'w-full h-10 max-md:h-11 px-3 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed placeholder:text-text-tertiary';
+export const CONTROL = 'w-full h-10 max-md:h-11 px-3 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed placeholder:text-text-tertiary';
 
 export const addMinutes = (time24, minutes) => {
   const [h, m] = time24.split(':').map(Number);
@@ -146,9 +146,9 @@ export const RadioCards = ({ options, value, onChange, label, id, error }) => {
               if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); move(i, 1); }
               if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); move(i, -1); }
             }}
-            className={`w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-spa border spa-transition-fast focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${on ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}
+            className={`w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-spa border spa-transition-fast focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 ${on ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}
           >
-            <span className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${on ? 'border-primary' : 'border-border'}`} aria-hidden="true">
+            <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${on ? 'border-primary' : 'border-border'}`} aria-hidden="true">
               {on && <span className="w-2 h-2 rounded-full bg-primary" />}
             </span>
             <span className="flex-1 min-w-0">
@@ -173,7 +173,7 @@ export const SwitchButton = ({ checked, onChange, id, labelledBy, ariaLabel, dis
     aria-label={ariaLabel}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-border'}`}
+    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-border'}`}
   >
     <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
   </button>
@@ -206,7 +206,7 @@ export const Stepper = ({ value, onChange, min = 1, max, id, ariaLabel = 'Quanti
         inputMode="numeric"
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 5))}
-        className="w-14 text-center text-[13px] font-data tabular-nums text-text-primary bg-surface border-x border-border focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary/30"
+        className="w-14 text-center text-[13px] font-data tabular-nums text-text-primary bg-surface border-x border-border focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-primary/30"
       />
       <button type="button" aria-label="Increase" disabled={max != null && n >= max} onClick={() => onChange(String(clamp(n + 1)))} className="w-10 flex items-center justify-center text-text-secondary hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent">
         <Icon name="Plus" size={14} />
@@ -232,7 +232,7 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/[0.05] spa-transition-fast"
+        className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/5 spa-transition-fast"
       >
         <Icon name="MoreHorizontal" size={16} />
       </button>
@@ -280,14 +280,14 @@ export const TabBar = ({ tabs, value, onChange }) => (
 
 export const InlineError = ({ message }) => (message ? (
   <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
-    <Icon name="AlertCircle" size={14} className="text-error mt-0.5 flex-shrink-0" />
+    <Icon name="AlertCircle" size={14} className="text-error mt-0.5 shrink-0" />
     <span className="font-body text-[13px] text-error">{message}</span>
   </div>
 ) : null);
 
 export const InlineWarning = ({ message, icon = 'AlertTriangle' }) => (message ? (
   <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
-    <Icon name={icon} size={14} className="text-error mt-0.5 flex-shrink-0" />
+    <Icon name={icon} size={14} className="text-error mt-0.5 shrink-0" />
     <span className="font-body text-[13px] text-error">{message}</span>
   </div>
 ) : null);
@@ -318,7 +318,7 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
           onClick={() => setOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={open}
-          className={`field-text w-full h-10 max-md:h-11 pl-9 pr-3 flex items-center text-[13px] font-body text-text-primary bg-surface border rounded-spa hover:bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 text-left disabled:opacity-60 ${error ? 'border-error' : 'border-border'}`}
+          className={`field-text w-full h-10 max-md:h-11 pl-9 pr-3 flex items-center text-[13px] font-body text-text-primary bg-surface border rounded-spa hover:bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/30 text-left disabled:opacity-60 ${error ? 'border-error' : 'border-border'}`}
         >
           <Icon name="Calendar" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
           <span className="truncate">{value ? formatShortDate(value) : 'Pick a date'}</span>
@@ -468,14 +468,14 @@ export const PanelShell = ({
   }
   return (
     <ModalShell closeOnEscape={false} onClose={requestClose} className="max-w-md max-h-[90vh] flex flex-col" onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
-        <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-border flex-shrink-0">
+        <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-border shrink-0">
           <h3 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
           <button type="button" onClick={requestClose} aria-label="Close" className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
             <Icon name="X" size={18} />
           </button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
-        {footerNode && <div className="border-t border-border p-4 flex-shrink-0">{footerNode}</div>}
+        {footerNode && <div className="border-t border-border p-4 shrink-0">{footerNode}</div>}
     </ModalShell>
   );
 };
@@ -509,5 +509,5 @@ export const useFlashRow = (ms = 2000) => {
   useEffect(() => () => clearTimeout(timer.current), []);
   return [flashId, flash];
 };
-export const rowTone = (selected, flashing) => `transition-colors duration-700 ${flashing ? 'bg-primary/[0.12]' : selected ? 'bg-primary/[0.04]' : 'hover:bg-background/50'}`;
+export const rowTone = (selected, flashing) => `transition-colors duration-700 ${flashing ? 'bg-primary/12' : selected ? 'bg-primary/4' : 'hover:bg-background/50'}`;
 export const rowBar = (on) => (on ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : '');

@@ -21,8 +21,8 @@ export const SessionMeter = ({ total, remaining, status, width = 150 }) => {
   if (n === 0) return null;
   if (n > 12) {
     return (
-      <div className="h-[5px] rounded-sm overflow-hidden" style={{ width, background: TICK.used }} aria-hidden="true">
-        {!done && <div className="h-full rounded-sm ml-auto" style={{ width: `${(left / n) * 100}%`, background: leftColor }} />}
+      <div className="h-[5px] rounded-xs overflow-hidden" style={{ width, background: TICK.used }} aria-hidden="true">
+        {!done && <div className="h-full rounded-xs ml-auto" style={{ width: `${(left / n) * 100}%`, background: leftColor }} />}
       </div>
     );
   }

@@ -9,7 +9,7 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { loginWithPin } from '../services/pinAuth';
-import { fetchOwnHasPin } from '../services/api';
+const api = () => import('../services/api'); // lazy: keeps the 14k-line API module out of the entry bundle (ZNLY-508)
 import { clearReportsUnlock } from '../lib/reportsUnlock';
 
 const LockContext = createContext(null);
@@ -92,7 +92,7 @@ export const LockProvider = ({ children }) => {
   const [hasPin, setHasPin] = useState(null);
   const refreshHasPin = useCallback(async () => {
     if (!profile) { setHasPin(null); return null; }
-    const { data } = await fetchOwnHasPin();
+    const { data } = await (await api()).fetchOwnHasPin();
     setHasPin(data);
     return data;
   }, [profile]);

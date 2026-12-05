@@ -20,7 +20,7 @@ const CustomerVouchersSection = ({ vouchers = [], onClickVoucher }) => {
             className="w-full text-left rounded-spa border border-border px-4 py-3 bg-surface hover:shadow-spa-resting spa-transition-fast"
           >
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-spa bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <div className="w-8 h-8 rounded-spa bg-primary/10 flex items-center justify-center shrink-0">
                 <Icon name="Ticket" size={15} className="text-primary" />
               </div>
               <div className="min-w-0 flex-1">
@@ -29,7 +29,7 @@ const CustomerVouchersSection = ({ vouchers = [], onClickVoucher }) => {
                 </p>
                 <p className="font-data text-[11px] tracking-widest text-text-secondary truncate">{v.voucher_code}</p>
               </div>
-              <span className="font-data font-data-medium text-sm text-primary flex-shrink-0">
+              <span className="font-data font-data-medium text-sm text-primary shrink-0">
                 {formatNPR(v.remaining_balance ?? v.total_amount_issued)}
               </span>
             </div>

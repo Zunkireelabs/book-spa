@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   getCalendarBookings,
+  getCalendarScreenRaw,
   fetchBlocksForRange,
   fetchTransferOccurrences,
-  fetchShiftsForRange,
   isTransferFeatureMissing,
   fetchAttendance,
   LEAVE_LIKE_ATTENDANCE_STATUSES,
@@ -53,7 +53,10 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     // LIGHT (after a booking change): re-read only the bookings; attendance, blocks, transfers and shifts stay as loaded, and the API
     // reuses the saved branch hours / team / rooms. Without a matching full load it falls through to the full path below.
     if (light && fullKeyRef.current === key && fullPendingRef.current === 0) {
-      const result = await getCalendarBookings(branchId, startDate, endDate, { reuseStatic: true });
+      const rawLight = await getCalendarScreenRaw(branchId, startDate, endDate, { light: true, fresh: true });
+      if (id !== reqRef.current) return;
+      if (rawLight.error) { setError(rawLight.error.message || 'Failed to load calendar data.'); return; }
+      const result = await getCalendarBookings(branchId, startDate, endDate, { reuseStatic: true, raw: rawLight.data });
       if (id !== reqRef.current) return;
       if (result.error) { setError(result.error.message || 'Failed to load calendar data.'); return; }
       setError(null);
@@ -65,13 +68,21 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     setError(null);
     fullPendingRef.current += 1;
 
-    const [result, attResult, blocksResult, transferResult, shiftsResult] = await Promise.all([
-      getCalendarBookings(branchId, startDate, endDate),
-      fetchAttendance({ branchId, date: startDate }),
-      fetchBlocksForRange(branchId, startDate, endDate),
-      fetchTransferOccurrences(branchId, startDate, endDate),
-      fetchShiftsForRange({ branchId, startDate, endDate }),
-    ]);
+    // ZNLY-495: ONE request (get_calendar_screen) for everything; each function below turns its rows into the same result it always built.
+    const screen = await getCalendarScreenRaw(branchId, startDate, endDate);
+    let result; let attResult; let blocksResult; let transferResult; let shiftsResult;
+    if (screen.error) {
+      result = { data: null, error: screen.error }; attResult = { data: null }; blocksResult = { data: null }; transferResult = { data: null }; shiftsResult = { data: [] };
+    } else {
+      const raw = screen.data;
+      [result, attResult, blocksResult, transferResult] = await Promise.all([
+        getCalendarBookings(branchId, startDate, endDate, { raw }),
+        fetchAttendance({ branchId, date: startDate, raw }),
+        fetchBlocksForRange(branchId, startDate, endDate, raw),
+        fetchTransferOccurrences(branchId, startDate, endDate, raw),
+      ]);
+      shiftsResult = { data: raw.shifts || [] };
+    }
 
     fullPendingRef.current -= 1;
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading

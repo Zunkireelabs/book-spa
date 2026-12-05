@@ -28,7 +28,7 @@ const Star = ({ on, onToggle, label, className = '' }) => (
     onClick={(e) => { e.stopPropagation(); onToggle(); }}
     aria-pressed={on}
     aria-label={on ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
-    className={`p-1.5 rounded-spa hover:bg-black/[0.05] spa-transition-fast ${on ? 'text-warning' : 'text-text-tertiary hover:text-text-secondary'} ${className}`}
+    className={`p-1.5 rounded-spa hover:bg-black/5 spa-transition-fast ${on ? 'text-warning' : 'text-text-tertiary hover:text-text-secondary'} ${className}`}
   >
     <Icon name="Star" size={16} fill={on ? 'currentColor' : 'none'} />
   </button></Tooltip>
@@ -89,12 +89,12 @@ const ReportsLayout = ({ view, renderReport }) => {
   const menuTop = (
     <>
       <button type="button" className={menuRow(view === 'all-reports' && tab !== 'favourites')} onClick={openHome}>
-        <Icon name="LayoutList" size={15} className="flex-shrink-0" />
+        <Icon name="LayoutList" size={15} className="shrink-0" />
         <span className="flex-1">All reports</span>
         <span className="text-[11px] text-text-tertiary tabular-nums">{visible.length}</span>
       </button>
       <button type="button" className={`${menuRow(view === 'all-reports' && tab === 'favourites')} mt-0.5`} onClick={() => go('all-reports', { tab: 'favourites' })}>
-        <Icon name="Star" size={15} className="flex-shrink-0" />
+        <Icon name="Star" size={15} className="shrink-0" />
         <span className="flex-1">Favourites</span>
         <span className="text-[11px] text-text-tertiary tabular-nums">{favCount}</span>
       </button>
@@ -121,7 +121,7 @@ const ReportsLayout = ({ view, renderReport }) => {
     const isHealth = r.id === 'business-health';
     return (
       <div role="button" tabIndex={0} onClick={() => go(r.view)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-        className="bg-surface border border-border rounded-spa-lg px-4 py-4 flex flex-col gap-1.5 cursor-pointer hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+        className="bg-surface border border-border rounded-spa-lg px-4 py-4 flex flex-col gap-1.5 cursor-pointer hover:border-primary/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30">
         <div className="flex items-center gap-2 font-medium text-[13px] text-text-secondary">
           <span className="w-[26px] h-[26px] rounded-spa bg-primary/10 text-primary flex items-center justify-center"><Icon name={r.icon} size={15} /></span>
           {L(r.title)}
@@ -132,7 +132,7 @@ const ReportsLayout = ({ view, renderReport }) => {
             <div className="flex items-baseline gap-2"><span className={`font-data tabular-nums text-2xl font-semibold tracking-tight`}>NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
             <div className="text-xs text-text-tertiary">Sales (earned){healthNumbers.t.sales.prevText ? ` · ${healthNumbers.t.sales.prevText.replace('vs ', 'vs NPR ')} previous ${health.range.days} days` : ''}</div>
             <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} />
-            <div className="grid grid-cols-4 gap-2 mt-1.5 pt-2.5 border-t border-black/[0.05]">
+            <div className="grid grid-cols-4 gap-2 mt-1.5 pt-2.5 border-t border-black/5">
               {[['Bookings', 'bookings'], ['Avg ticket', 'avg_ticket'], ['Busy', 'busy'], ['Return rate', 'return_rate']].map(([label, k]) => (
                 <div key={k} className="text-[11px] text-text-tertiary whitespace-nowrap">{label}
                   <b className={`block font-data tabular-nums text-[13.5px] text-text-primary font-semibold mt-0.5`}>{healthNumbers.t[k].value}</b>
@@ -163,18 +163,18 @@ const ReportsLayout = ({ view, renderReport }) => {
     const startHere = !q && tab !== 'favourites' ? START_HERE.map((id) => visible.find((r) => r.id === id)).filter(Boolean) : [];
     return (
       <>
-        <div className="px-4 sm:px-6 lg:px-8 pt-5 pb-4 border-b border-border flex-shrink-0">
+        <div className="px-4 sm:px-6 lg:px-8 pt-5 pb-4 border-b border-border shrink-0">
           <div className="flex items-center gap-2 flex-wrap">
             {reopen}
             <h1 className="font-heading font-heading-semibold text-xl text-text-primary">{tab === 'favourites' ? 'Favourites' : 'Reports'}</h1>
-            <span className="px-2 py-0.5 rounded-full bg-black/[0.05] text-[11px] font-medium text-text-secondary tabular-nums">{base.length}</span>
+            <span className="px-2 py-0.5 rounded-full bg-black/5 text-[11px] font-medium text-text-secondary tabular-nums">{base.length}</span>
             {needsHealth && PeriodPick}
           </div>
           <p className="mt-1 text-[13px] text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
           <div className="relative mt-4 max-w-md">
             <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
             <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reports" aria-label="Search reports"
-              className="w-full h-9 pl-9 pr-3 rounded-spa-lg border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+              className="w-full h-9 pl-9 pr-3 rounded-spa-lg border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
           </div>
         </div>
         <div className="content-scroll flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
@@ -195,9 +195,9 @@ const ReportsLayout = ({ view, renderReport }) => {
                     {g.items.map((r) => (
                       <div key={r.id} role="button" tabIndex={0} onClick={() => go(r.view)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-                        className="bg-surface border border-border rounded-spa-lg px-3.5 py-3 min-h-[96px] flex flex-col gap-1 cursor-pointer hover:border-primary/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+                        className="bg-surface border border-border rounded-spa-lg px-3.5 py-3 min-h-[96px] flex flex-col gap-1 cursor-pointer hover:border-primary/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30">
                         <div className="flex items-center gap-2 font-semibold text-[13px]">
-                          <span className="w-[26px] h-[26px] rounded-spa bg-black/[0.05] text-text-secondary flex items-center justify-center flex-shrink-0"><Icon name={r.icon} size={14} /></span>
+                          <span className="w-[26px] h-[26px] rounded-spa bg-black/5 text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={14} /></span>
                           <span className="truncate">{L(r.title)}</span>
                           <Star on={favs.includes(r.id)} onToggle={() => toggleFav(r.id)} label={L(r.title)} className="ml-auto" />
                         </div>

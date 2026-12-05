@@ -113,10 +113,10 @@ export const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClos
     <div ref={ref} role="listbox" tabIndex={-1} aria-label="Payment method" data-checkout-menu aria-activedescendant={hi >= 0 ? `mm-opt-${hi}` : undefined}
       onKeyDown={onKeyDown}
       style={{ position: 'fixed', left, width, ...(flipUp ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }) }}
-      className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-[320px] overflow-y-auto text-[13px] outline-none">
+      className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-[320px] overflow-y-auto text-[13px] outline-hidden">
       {groups.map((g, gi) => (
         <div key={gi}>
-          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-[#8A8A90]">{g.title}</div>}
+          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{g.title}</div>}
           {g.items.map((it) => {
             idx += 1;
             const i = idx;
@@ -153,7 +153,7 @@ export const QrCard = ({ label, amount, where = '', url, usable, onBroken, singl
       <div className="text-[12.5px] text-[#515152] tabular-nums mt-0.5">NPR {fmt(amount)}{where ? ` · ${where}` : ''}</div>
       {usable ? (
         <>
-          <p className="text-[12.5px] text-[#8A8A90] mt-2 leading-[1.5]">Ask the guest to scan and pay. Once the payment shows in your {label} app, confirm it {single ? 'below' : 'here'}.</p>
+          <p className="text-[12.5px] text-text-tertiary mt-2 leading-normal">Ask the guest to scan and pay. Once the payment shows in your {label} app, confirm it {single ? 'below' : 'here'}.</p>
           <div className="mt-2.5 flex items-center gap-3 flex-wrap">
             {!single && (
               <button type="button" onClick={onConfirm}
@@ -167,7 +167,7 @@ export const QrCard = ({ label, amount, where = '', url, usable, onBroken, singl
           </div>
         </>
       ) : (
-        <p className="text-[12.5px] text-[#8A8A90] mt-2 inline-flex items-center gap-1.5"><Icon name="AlertCircle" size={13} className="flex-none" />QR couldn&apos;t load. Take the payment as usual.</p>
+        <p className="text-[12.5px] text-text-tertiary mt-2 inline-flex items-center gap-1.5"><Icon name="AlertCircle" size={13} className="flex-none" />QR couldn&apos;t load. Take the payment as usual.</p>
       )}
     </div>
   </div>
@@ -176,18 +176,18 @@ export const QrCard = ({ label, amount, where = '', url, usable, onBroken, singl
 // "Present to guest": the QR full screen. Only what the guest needs (QR, amount, method, who is being paid). Esc / ✕ / a click outside close
 // only this overlay.
 export const QrPresent = ({ label, where = '', url, amount, onBroken, onClose, onConfirm, confirmDisabled = false, reason = '', confirmRef = null }) => (
-  <ModalShell onClose={onClose} data-testid="qr-present" aria-label={`${label} QR for the guest`} className="!w-auto !bg-white !rounded-[16px] relative px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)]"
+  <ModalShell onClose={onClose} data-testid="qr-present" aria-label={`${label} QR for the guest`} className="w-auto! bg-white! rounded-[16px]! relative px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)]"
     onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
       <button type="button" aria-label="Close QR" onClick={onClose}
-        className="absolute top-3 right-3 w-8 h-8 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={18} /></button>
-      {where && <div className="text-[13px] text-[#8A8A90]">{where}</div>}
+        className="absolute top-3 right-3 w-8 h-8 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={18} /></button>
+      {where && <div className="text-[13px] text-text-tertiary">{where}</div>}
       <div className="mt-0.5 text-[15px] font-semibold">{label}</div>
       <img src={url} alt={`${label} QR code`} onError={onBroken}
         className="mt-5 object-contain w-[min(calc(100vh-280px),480px)] h-[min(calc(100vh-280px),480px)] max-w-full" />
-      <div className="mt-4 text-[30px] leading-none font-semibold tabular-nums"><span className="text-[15px] font-medium text-[#8A8A90] tracking-normal mr-1.5">NPR</span>{fmt(amount)}</div>
-      <p className="text-[13px] text-[#8A8A90] mt-2">Scan with your banking or wallet app to pay</p>
+      <div className="mt-4 text-[30px] leading-none font-semibold tabular-nums"><span className="text-[15px] font-medium text-text-tertiary tracking-normal mr-1.5">NPR</span>{fmt(amount)}</div>
+      <p className="text-[13px] text-text-tertiary mt-2">Scan with your banking or wallet app to pay</p>
       <button ref={confirmRef} type="button" onClick={onConfirm} disabled={confirmDisabled}
-        className="mt-5 h-10 px-5 rounded-[9px] bg-primary text-white text-[13.5px] font-medium inline-flex items-center gap-2 hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-primary/25">
+        className="mt-5 h-10 px-5 rounded-[9px] bg-primary text-white text-[13.5px] font-medium inline-flex items-center gap-2 hover:bg-primary/90 disabled:opacity-50 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-primary/25">
         <Icon name="Check" size={15} strokeWidth={2.2} />Confirm NPR {fmt(amount)} received
       </button>
       {reason && <p className="mt-2 text-[12px] text-[#B45309]">{reason}</p>}
@@ -275,7 +275,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                   onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
                   className={`h-8 max-md:h-11 ${single ? 'flex-1 min-w-0' : 'w-[168px] max-md:w-full max-md:flex-none'} rounded-[7px] border bg-white px-2.5 inline-flex items-center gap-2 text-left ${menu?.idx === i ? 'border-[#B9C7B6] ring-[3px] ring-primary/10' : 'border-[#E7E8E6] hover:bg-[#F7F7F5]'}`}>
                   <span className="text-[#515152] flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
-                  <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-[#8A8A90]'}`}>{t.paymentMode ? label : 'Choose method'}</span>
+                  <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
                   <Icon name="ChevronDown" size={13} className="flex-none opacity-60" />
                 </button>
                 {single ? (
@@ -287,7 +287,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                       <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
                         <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
                         <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => update(i, { qrConfirmed: null })}
-                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
+                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
                       </span>
                     ) : (
                       <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpen === i} onClick={() => setQrOpen(qrOpen === i ? null : i)}
@@ -304,14 +304,14 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
                     ) : (
                       <AmountInput id={`${idPrefix}-amount-${i}`} aria-label={`Amount ${i + 1}`} value={t.amount} disabled={disabled || !t.paymentMode}
                         onChange={(v) => update(i, { amount: v })}
-                        className={`h-8 max-md:h-11 w-[120px] max-md:flex-1 rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 disabled:bg-[#FAFAF9] ${remaining < 0 && round2(t.amount) > 0 ? 'border-error' : 'border-[#E7E8E6]'}`} />
+                        className={`h-8 max-md:h-11 w-[120px] max-md:flex-1 rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 disabled:bg-[#FAFAF9] ${remaining < 0 && round2(t.amount) > 0 ? 'border-error' : 'border-[#E7E8E6]'}`} />
                     )}
                     <button type="button" aria-label={`Remove ${label || 'row'}`} onClick={() => drop(i)} disabled={disabled}
-                      className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
+                      className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
                   </>
                 )}
               </div>
-              {hint && <p className={`px-3 pb-2 -mt-1 text-xs ${hint.error ? 'text-error' : 'text-[#8A8A90]'}`}>{hint.text}</p>}
+              {hint && <p className={`px-3 pb-2 -mt-1 text-xs ${hint.error ? 'text-error' : 'text-text-tertiary'}`}>{hint.text}</p>}
               {qr && (single || (qrOpen === i && !received)) && (
                 <QrCard label={label} amount={single ? totalNum : t.amount} where={where} url={qr.url} usable={usable(t)} single={single}
                   onBroken={() => qrs.markBroken(t.paymentMode)} onPresent={() => setPresentIdx(i)} onConfirm={() => confirmRow(i)} />
@@ -321,7 +321,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
         })}
       </div>
       {rIdx >= 0 && (
-        <p className="mt-2 text-[12px] text-[#8A8A90] inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don&apos;t cover. Type in it to set it yourself.</span></p>
+        <p className="mt-2 text-[12px] text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don&apos;t cover. Type in it to set it yourself.</span></p>
       )}
       <div>
         <button type="button" onClick={addSplit} disabled={disabled} className="mt-2.5 max-md:min-h-11 text-primary font-medium text-[12.5px] inline-flex items-center gap-1.5 hover:underline">
@@ -330,8 +330,8 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
       </div>
       {!single && totalNum > 0 && (
         <div className="mt-3" data-testid="left-to-pay" aria-live="polite">
-          <div className="h-[3px] rounded-sm bg-[#F1F1EF] mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${remaining > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${Math.min(1, entered / totalNum) * 100}%` }} /></div>
-          <div className="flex justify-between text-[12px] text-[#8A8A90]">
+          <div className="h-[3px] rounded-xs bg-[#F1F1EF] mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${remaining > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${Math.min(1, entered / totalNum) * 100}%` }} /></div>
+          <div className="flex justify-between text-[12px] text-text-tertiary">
             <span className="tabular-nums">{entered > 0 ? `${fmt(Math.min(entered, totalNum))} of ${fmt(totalNum)} covered` : 'Nothing entered yet'}</span>
             {remaining > 0.001
               ? <span className="text-[#B45309] tabular-nums">{fmt(remaining)} left</span>

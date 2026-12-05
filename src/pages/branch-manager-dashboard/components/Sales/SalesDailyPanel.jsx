@@ -15,7 +15,7 @@ import { useRpcList } from './useRangeList';
 
 // Sales > Daily summary: one day, one RPC (get_sales_day). Left = what was sold (earned, = Business health); right = how it was paid (money in, = the Close card).
 // The day lives in the URL (?d=), never in the future. The previous day is fetched in idle time so the ‹ arrow is instant.
-const TH = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-[#FAFAF9] text-[#8A8A90]';
+const TH = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-[#FAFAF9] text-text-tertiary';
 const TD = 'h-[40px] border-b border-[#F1F1EF] text-[13px] tabular-nums';
 const Box = ({ title, aside, children }) => (
   <section className="border border-border rounded-xl overflow-hidden">
@@ -33,10 +33,10 @@ const DEFS = [
 
 // Phone: two-column rows (label | amount), no 4-column table.
 const PLine = ({ label, value, strong = false, tone = '', sub = '', head = false }) => (head
-  ? <p className="pt-3 pb-1 text-[12px] font-medium text-[#8A8A90]">{label}</p>
+  ? <p className="pt-3 pb-1 text-[12px] font-medium text-text-tertiary">{label}</p>
   : (
     <div className={`flex items-baseline justify-between gap-3 min-h-[40px] py-2 border-b border-[#F1F1EF] last:border-b-0 text-[13px] ${strong ? 'font-semibold bg-[#FAFAF9] -mx-4 px-4' : ''}`}>
-      <span className="min-w-0">{label}{sub && <span className="block text-[11.5px] font-normal text-[#8A8A90]">{sub}</span>}</span>
+      <span className="min-w-0">{label}{sub && <span className="block text-[11.5px] font-normal text-text-tertiary">{sub}</span>}</span>
       <span className={`tabular-nums whitespace-nowrap ${tone}`}>{value}</span>
     </div>
   ));
@@ -100,7 +100,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
       </div>
       <div className="no-print flex items-center gap-3 flex-wrap">
         <DateNavigator range={makeRange('day', day)} today={today} onChange={(r) => setDay(r.from)} dayOnly max={today} />
-        {closed && <span className="text-[12.5px] text-[#8A8A90]">Closed at {formatClockIso(closed.closedAt, use24h)}{closed.by ? ` by ${closed.by}` : ''}</span>}
+        {closed && <span className="text-[12.5px] text-text-tertiary">Closed at {formatClockIso(closed.closedAt, use24h)}{closed.by ? ` by ${closed.by}` : ''}</span>}
       </div>
 
       {closing && !isOverall && <div className="no-print mt-4"><DailyClosingPanel branchId={branchId} date={day} /></div>}
@@ -117,7 +117,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
                 <Link to={{ search: '?view=business-health' }} className="text-primary font-medium whitespace-nowrap no-print">Open Business health →</Link>
               </p>
               <details className="no-print mt-2 text-[12.5px] text-[#515152]">
-                <summary className="cursor-pointer text-[#8A8A90] w-fit">What do these numbers mean?</summary>
+                <summary className="cursor-pointer text-text-tertiary w-fit">What do these numbers mean?</summary>
                 <dl className="mt-2 grid grid-cols-[130px_1fr] gap-x-4 gap-y-1.5 leading-snug">
                   {DEFS.map(([k, v]) => <React.Fragment key={k}><dt className="font-semibold text-text-primary">{k}</dt><dd>{v}</dd></React.Fragment>)}
                 </dl>
@@ -127,8 +127,8 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
           {nothing && <EmptyBlock icon="Receipt" title={`Nothing sold on ${longDate(day)}`} hint="No sales, payments or refunds were recorded." action={day !== today ? { label: 'Go to today', run: () => setDay(today) } : null} />}
           {!nothing && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
-              <Box title="What you sold" aside={sold.hidden > 0 || showEmpty ? <button type="button" onClick={() => setShowEmpty((v) => !v)} className="no-print text-[12px] font-normal text-[#8A8A90] hover:text-text-primary">{showEmpty ? 'Hide empty lines' : `Show empty lines (${sold.hidden})`}</button> : null}>
-                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
+              <Box title="What you sold" aside={sold.hidden > 0 || showEmpty ? <button type="button" onClick={() => setShowEmpty((v) => !v)} className="no-print text-[12px] font-normal text-text-tertiary hover:text-text-primary">{showEmpty ? 'Hide empty lines' : `Show empty lines (${sold.hidden})`}</button> : null}>
+                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
                   <div className="px-4 pb-1" data-phone-sold>
                     {sold.rows.map((l) => <PLine key={l.key} label={`${l.label} · ${l.qty}`} value={amt(l.gross)} tone={l.empty ? 'text-[#B4B4BA]' : ''} />)}
                     {sold.refund > 0 && <PLine label={`Refunds on these sales${sold.refundQty ? ` · ${sold.refundQty}` : ''}`} value={`− ${amt(sold.refund)}`} tone="text-error" />}
@@ -151,7 +151,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
                       <tr><th colSpan={4} className={`${TH} text-left pl-4 pt-3 border-t border-border`}>Prepaid sold <span className="font-normal">· not sales until used</span></th></tr>
                       {sold.prepaidRows.map((l) => (
                         <tr key={l.key} data-line={l.key} className={l.empty ? 'text-[#B4B4BA]' : ''}>
-                          <td className={`${TD} pl-4`}>{l.label}{l.free_qty > 0 && <span className="text-[11.5px] text-[#8A8A90]"> ({l.free_qty} free, NPR 0)</span>}</td><td className={`${TD} text-right`}>{l.qty}</td><td className={`${TD} text-right`}>0</td><td className={`${TD} text-right pr-4`}>{amt(l.amount)}</td>
+                          <td className={`${TD} pl-4`}>{l.label}{l.free_qty > 0 && <span className="text-[11.5px] text-text-tertiary"> ({l.free_qty} free, NPR 0)</span>}</td><td className={`${TD} text-right`}>{l.qty}</td><td className={`${TD} text-right`}>0</td><td className={`${TD} text-right pr-4`}>{amt(l.amount)}</td>
                         </tr>
                       ))}
                       <tr className="bg-[#FAFAF9] font-semibold" data-line="prepaid-total"><td className={`${TD} pl-4 border-b-0`}>Prepaid sold</td><td className={`${TD} text-right border-b-0`}>{sold.prepaidQty}</td><td className={`${TD} text-right border-b-0`}>0</td><td className={`${TD} text-right pr-4 border-b-0`}>{amt(sold.prepaidTotal)}</td></tr>
@@ -160,35 +160,35 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
                 )}
               </Box>
 
-              <Box title="How it was paid" aside={<span className="text-[12px] font-normal text-[#8A8A90]">by method</span>}>
-                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
+              <Box title="How it was paid" aside={<span className="text-[12px] font-normal text-text-tertiary">by method</span>}>
+                {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
                   <div className="px-4 pb-1" data-phone-paid>
                     {methods.rows.length === 0 && <PLine label="No money taken." value="" />}
                     {methods.rows.map((r) => <PLine key={r.mode} label={r.label} sub={r.refunds ? `after − ${amt(r.refunds)} refunds` : ''} value={amt(r.net)} />)}
                     <PLine strong label="Money in" value={amt(methods.taken)} />
-                    <PLine label="Paid from prepaid" sub={split || 'not money in'} value={amt(data?.paid_from_prepaid?.total)} tone="text-[#8A8A90]" />
-                    <PLine label="Tips recorded" sub="staff's money, not in totals" value={amt(data?.tips?.amount)} tone="text-[#8A8A90]" />
-                    <p className="py-3 text-[12px] text-[#8A8A90]" data-cash-expected>Cash to have in the till: <b className="text-text-primary tabular-nums">{money(data?.cash_expected)}</b></p>
-                    {closed?.changed ? <p className="pb-3 text-[12px] text-[#8A8A90]">Changed after close: {signedAmt(closed.changed)}</p> : null}
+                    <PLine label="Paid from prepaid" sub={split || 'not money in'} value={amt(data?.paid_from_prepaid?.total)} tone="text-text-tertiary" />
+                    <PLine label="Tips recorded" sub="staff's money, not in totals" value={amt(data?.tips?.amount)} tone="text-text-tertiary" />
+                    <p className="py-3 text-[12px] text-text-tertiary" data-cash-expected>Cash to have in the till: <b className="text-text-primary tabular-nums">{money(data?.cash_expected)}</b></p>
+                    {closed?.changed ? <p className="pb-3 text-[12px] text-text-tertiary">Changed after close: {signedAmt(closed.changed)}</p> : null}
                   </div>
                 ) : (
                   <>
                     <table className="w-full border-collapse">
                       <thead><tr><th className={`${TH} text-left pl-4`}>Method</th><th className={`${TH} text-right`}>Collected</th><th className={`${TH} text-right`}>Refunds paid</th><th className={`${TH} text-right pr-4`}>Net</th></tr></thead>
                       <tbody>
-                        {methods.rows.length === 0 && <tr><td colSpan={4} className={`${TD} pl-4 text-[#8A8A90]`}>No money taken.</td></tr>}
+                        {methods.rows.length === 0 && <tr><td colSpan={4} className={`${TD} pl-4 text-text-tertiary`}>No money taken.</td></tr>}
                         {methods.rows.map((r) => (
                           <tr key={r.mode} data-method={r.mode}><td className={`${TD} pl-4`}>{r.label}</td><td className={`${TD} text-right`}>{amt(r.collected)}</td>
                             <td className={`${TD} text-right ${r.refunds ? 'text-error' : ''}`}>{r.refunds ? `− ${amt(r.refunds)}` : amt(0)}</td><td className={`${TD} text-right pr-4`}>{amt(r.net)}</td></tr>
                         ))}
                         <tr className="bg-[#FAFAF9] font-semibold" data-line="money-in"><td className={`${TD} pl-4`}>Money in</td><td className={`${TD} text-right`}>{amt(methods.moneyIn)}</td>
                           <td className={`${TD} text-right ${methods.refunds ? 'text-error' : ''}`}>{methods.refunds ? `− ${amt(methods.refunds)}` : amt(0)}</td><td className={`${TD} text-right pr-4`}>{amt(methods.taken)}</td></tr>
-                        <tr data-line="from-prepaid" className="text-[#515152]"><td className={`${TD} pl-4 h-[52px]`}>Paid from prepaid{split && <div className="text-[11.5px] text-[#8A8A90]">{split}</div>}</td><td className={`${TD} text-right`}>{amt(data?.paid_from_prepaid?.total)}</td><td className={TD} /><td className={`${TD} text-right pr-4 text-[#8A8A90]`}>not money in</td></tr>
-                        <tr data-line="tips" className="text-[#515152]"><td className={`${TD} pl-4 border-b-0`}>Tips recorded <span className="text-[11.5px] text-[#8A8A90]">(staff&apos;s money)</span></td><td className={`${TD} text-right border-b-0`}>{amt(data?.tips?.amount)}</td><td className={`${TD} border-b-0`} /><td className={`${TD} text-right pr-4 border-b-0 text-[#8A8A90]`}>not in totals</td></tr>
+                        <tr data-line="from-prepaid" className="text-[#515152]"><td className={`${TD} pl-4 h-[52px]`}>Paid from prepaid{split && <div className="text-[11.5px] text-text-tertiary">{split}</div>}</td><td className={`${TD} text-right`}>{amt(data?.paid_from_prepaid?.total)}</td><td className={TD} /><td className={`${TD} text-right pr-4 text-text-tertiary`}>not money in</td></tr>
+                        <tr data-line="tips" className="text-[#515152]"><td className={`${TD} pl-4 border-b-0`}>Tips recorded <span className="text-[11.5px] text-text-tertiary">(staff&apos;s money)</span></td><td className={`${TD} text-right border-b-0`}>{amt(data?.tips?.amount)}</td><td className={`${TD} border-b-0`} /><td className={`${TD} text-right pr-4 border-b-0 text-text-tertiary`}>not in totals</td></tr>
                       </tbody>
                     </table>
-                    <p className="px-4 py-3 border-t border-[#EEF0F1] text-[12px] text-[#8A8A90]" data-cash-expected>Cash to have in the till: <b className="text-text-primary tabular-nums">{money(data?.cash_expected)}</b> (+ tips handed in cash, if any)</p>
-                    {closed?.changed ? <p className="px-4 pb-3 text-[12px] text-[#8A8A90]">Changed after close: {signedAmt(closed.changed)}</p> : null}
+                    <p className="px-4 py-3 border-t border-[#EEF0F1] text-[12px] text-text-tertiary" data-cash-expected>Cash to have in the till: <b className="text-text-primary tabular-nums">{money(data?.cash_expected)}</b> (+ tips handed in cash, if any)</p>
+                    {closed?.changed ? <p className="px-4 pb-3 text-[12px] text-text-tertiary">Changed after close: {signedAmt(closed.changed)}</p> : null}
                   </>
                 )}
               </Box>

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, useLocation, useNavigationType } from 'react-router-dom';
 import { useAppScroller } from '../../../../components/ui/AppShell';
 import Icon from '../../../../components/AppIcon';
-import { getCustomerDirectoryPage, getCustomerDirectorySummary, fetchDuplicateCandidates } from '../../../../services/api';
+import { getCustomerDirectoryPage, getCustomerDirectoryScreen, fetchDuplicateCandidates } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
 import { formatPhoneGrouped } from '../../../../utils/phone';
@@ -51,7 +51,7 @@ const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' 
 const WIDTHS = { name: 'sm:w-[32%]', next: 'w-[24%] hidden sm:table-cell', last: 'w-[20%] hidden md:table-cell', visits: 'w-[72px] hidden md:table-cell', spent: 'w-[116px] hidden lg:table-cell', balance: 'w-[128px] hidden sm:table-cell' };
 const SortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
   <th scope="col" aria-sort={sort === id ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-    className={`h-[34px] text-[12px] ${WIDTHS[id] || ''} ${id === 'visits' || id === 'spent' ? 'pr-4' : 'pr-3'} font-medium whitespace-nowrap border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-[5] ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-right' : 'text-left'} ${sort === id ? 'text-text-primary' : 'text-[#8A8A90]'}`}>
+    className={`h-[34px] text-[12px] ${WIDTHS[id] || ''} ${id === 'visits' || id === 'spent' ? 'pr-4' : 'pr-3'} font-medium whitespace-nowrap border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-right' : 'text-left'} ${sort === id ? 'text-text-primary' : 'text-text-tertiary'}`}>
     <button type="button" onClick={() => onSort(id)} className={`inline-flex items-center gap-1 hover:text-text-primary ${right ? 'flex-row-reverse' : ''}`}>
       {label}{sort === id && <Icon name={dir === 'asc' ? 'ArrowUp' : 'ArrowDown'} size={12} />}
     </button>
@@ -160,45 +160,45 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     if (sc) sc.scrollTo({ top: sc.scrollTop + delta }); else window.scrollTo({ top: window.scrollY + delta });
   }, [getScrollEl, edge]);
 
-  // The numbers around the list are org-wide, so they load once (not per branch, page or filter) and again only after a change.
-  const loadSummary = useCallback(async () => {
-    const result = await getCustomerDirectorySummary();
-    if (result.error) setError(friendlyError(result.error, 'Failed to load customers.'));
-    else setSummary(result.data);
-  }, []);
-  useEffect(() => { loadSummary(); }, [loadSummary]);
-
   // One page per (tab, segment, filters, search, sort, page). A newer request supersedes an older one that is still in flight.
   const [therapistFilter, serviceFilter, lastFilter] = [filters.therapist, filters.service, filters.last];
   const reqRef = useRef(0);
-  const loadPage = useCallback(async () => {
+  // ZNLY-495: the first paint (and a reload after a change) is ONE request, getCustomerDirectoryScreen: page + org-wide summary,
+  // the directory scan running once. Later page / filter / sort changes only need the page (the summary is org-wide), so they call the page RPC.
+  const loadPage = useCallback(async (all = false) => {
     const id = ++reqRef.current;
+    const withSummary = all === true || !hasLoadedRef.current;
     if (!hasLoadedRef.current) setLoading(true); else setFetching(true);
     setError(null);
-    const result = await getCustomerDirectoryPage({
+    const args = {
       search: query, tab, segment, noMember, therapist: therapistFilter, service: serviceFilter, last: lastFilter, sort, dir,
       limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
-    });
+    };
+    const result = withSummary ? await getCustomerDirectoryScreen(args) : await getCustomerDirectoryPage(args);
     if (id !== reqRef.current) return;
     if (result.error) setError(friendlyError(result.error, 'Failed to load customers.'));
-    else setPageData(result.data);
+    else {
+      setPageData({ rows: result.data.rows, total: result.data.total, today: result.data.today });
+      if (withSummary) setSummary(result.data.summary);
+    }
     hasLoadedRef.current = true;
     setLoading(false);
     setFetching(false);
   }, [query, tab, segment, noMember, therapistFilter, serviceFilter, lastFilter, sort, dir, page]);
   useEffect(() => { loadPage(); }, [loadPage]);
-  const load = useCallback(() => { setPinned(null); loadSummary(); loadPage(); }, [loadSummary, loadPage]);
+  const load = useCallback(() => { setPinned(null); loadPage(true); }, [loadPage]);
 
-  // Possible-duplicates count (managers see only pairs touching their branch, same as the duplicates panel).
+  // Possible-duplicates count: its own small request, in parallel with the screen (migration 461 took it out of the RPC to keep that one fast). Manager / admin only
+  // (the RPC refuses anyone else); managers see only pairs touching their branch, same as the duplicates panel.
   useEffect(() => {
-    if (!profile?.org_id || !isMgrUp) return undefined;
+    if (!profile?.org_id || (role !== 'admin' && role !== 'manager')) return undefined;
     let off = false;
     fetchDuplicateCandidates(profile.org_id).then(({ data: rows }) => {
       if (off || !rows) return;
-      setDupCount(role === 'admin' || role === 'admin_viewer' ? rows.length : rows.filter((c) => c.branch_id_a === profile.branch_id || c.branch_id_b === profile.branch_id).length);
+      setDupCount(role === 'admin' ? rows.length : rows.filter((c) => c.branch_id_a === profile.branch_id || c.branch_id_b === profile.branch_id).length);
     });
     return () => { off = true; };
-  }, [profile?.org_id, profile?.branch_id, role, isMgrUp]);
+  }, [profile?.org_id, profile?.branch_id, role]);
 
   // Debounced search → URL; "/" focuses the search anywhere on the page.
   useEffect(() => {
@@ -354,7 +354,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const header = (
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <h1 className="text-[22px] font-semibold tracking-[-0.45px] flex items-baseline gap-2.5 text-text-primary">
-        Customers{total != null && <span className="text-[15px] text-[#8A8A90] font-medium tracking-normal tabular-nums">{total}</span>}
+        Customers{total != null && <span className="text-[15px] text-text-tertiary font-medium tracking-normal tabular-nums">{total}</span>}
       </h1>
       <div className="flex gap-2">
         {canExport && (
@@ -389,13 +389,13 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         return (
           <button key={s.id} type="button" aria-pressed={on} onClick={() => patchParams({ segment: on ? '' : s.id, page: 1 }, { push: true })}
             className={`text-left px-4 py-3 relative ${i > 0 ? 'lg:border-l border-border' : ''} ${i % 2 === 1 ? 'border-l lg:border-l' : ''} ${i >= 2 ? 'border-t lg:border-t-0' : ''} ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'}`}>
-            <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-[#8A8A90]'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
+            <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-text-tertiary'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
             <span className="flex items-baseline gap-2 mt-1">
               <b className="text-[20px] font-semibold tracking-[-0.4px] tabular-nums">{n ?? '—'}</b>
-              <span className="text-[12px] text-[#8A8A90] tabular-nums">{mix ? `${pct}%` : ''}</span>
+              <span className="text-[12px] text-text-tertiary tabular-nums">{mix ? `${pct}%` : ''}</span>
             </span>
-            <span className="block text-[11.5px] text-[#8A8A90] mt-0.5">{s.hint}</span>
-            <span className="block h-[3px] rounded-sm bg-[#F1F1EF] mt-2.5 overflow-hidden"><span className="block h-full rounded-sm" style={{ width: `${pct}%`, background: s.color }} /></span>
+            <span className="block text-[11.5px] text-text-tertiary mt-0.5">{s.hint}</span>
+            <span className="block h-[3px] rounded-xs bg-[#F1F1EF] mt-2.5 overflow-hidden"><span className="block h-full rounded-xs" style={{ width: `${pct}%`, background: s.color }} /></span>
             {on && <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-primary" />}
           </button>
         );
@@ -412,13 +412,13 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
             className={`h-[38px] flex items-center gap-[7px] text-[13px] font-medium relative whitespace-nowrap ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
             {v.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5]" />}
             {v.star && <StarIcon size={12} />}
-            {v.label}{counts && <span className="text-[#8A8A90] tabular-nums">{counts[v.id]}</span>}
-            {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded" />}
+            {v.label}{counts && <span className="text-text-tertiary tabular-nums">{counts[v.id]}</span>}
+            {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
           </button>
         );
       })}
       {isMgrUp && dupCount > 0 && (
-        <button type="button" onClick={onShowDuplicates} className="ml-auto h-[38px] flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-[#8A8A90] hover:text-text-primary">
+        <button type="button" onClick={onShowDuplicates} className="ml-auto h-[38px] flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-text-tertiary hover:text-text-primary">
           <Icon name="GitMerge" size={14} />{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
         </button>
       )}
@@ -427,10 +427,10 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
 
   const searchBox = (
     <div className="relative w-full sm:w-[320px]">
-        <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8A8A90]" />
+        <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
         <input ref={searchRef} value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search name, phone or email"
-          aria-label="Search customers" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-[#8A8A90] focus:outline-none focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-        <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-[#8A8A90] border border-border rounded px-[5px] py-px bg-white">/</kbd>
+          aria-label="Search customers" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
+        <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
       </div>
   );
   const chips = (
@@ -440,7 +440,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       {noMember && (
         <span className="h-7 rounded-full inline-flex items-center text-[12.5px] font-medium border border-border bg-[#FAFAF9] text-text-primary">
           <span className="pl-2.5 pr-2">No membership</span>
-          <button type="button" onClick={() => patchParams({ member: '', page: 1 })} aria-label="Clear No membership" className="h-full pr-2 -ml-1 text-[#8A8A90] hover:text-text-primary"><Icon name="X" size={12} /></button>
+          <button type="button" onClick={() => patchParams({ member: '', page: 1 })} aria-label="Clear No membership" className="h-full pr-2 -ml-1 text-text-tertiary hover:text-text-primary"><Icon name="X" size={12} /></button>
         </span>
       )}
       <FilterChip label="Last visit" value={filters.last} options={LAST_VISIT_OPTIONS} onChange={setFilter('last')} selectedLabel={LAST_VISIT_OPTIONS.find((o) => o.id === filters.last)?.label} />
@@ -472,7 +472,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   let body;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (error) {
     body = null;
@@ -485,14 +485,14 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           className={`group cursor-pointer ${c.id === openId ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'}`}>
           <td className={`h-14 border-b border-[#F1F1EF] pr-3 ${c.id === openId ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
             <div className="flex items-center gap-3 pl-2">
-              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-[11.5px] font-semibold grid place-items-center flex-shrink-0">{initials(c.fullName)}</div>
+              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-[11.5px] font-semibold grid place-items-center shrink-0">{initials(c.fullName)}</div>
               <div className="min-w-0">
                 <div className="font-medium text-[13.5px] tracking-[-0.1px] flex items-center gap-1.5 text-text-primary">
                   <span className="truncate">{c.fullName}</span>
                   {c.inSpa ? <InSpaTag /> : c.segment === 'new' && <span className="h-5 rounded-full px-[7px] text-[11.5px] font-medium inline-flex items-center bg-[#EEF3EC] text-primary">New</span>}
                   {c.vip && <StarIcon />}
                 </div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{formatPhoneGrouped(c.phone) || 'No phone'}</div>
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{formatPhoneGrouped(c.phone) || 'No phone'}</div>
                 <div className="sm:hidden text-[12.5px] text-[#515152] truncate">{next ? `${relativeDayLabel(next.date, today)} · ${next.time}` : 'No upcoming booking'}</div>
               </div>
             </div>
@@ -512,7 +512,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
                   <span className={atRisk ? 'text-[#B45309]' : ''}>{relativeDayLabel(c.lastVisit.date, today)}</span>
                   {atRisk && <span className="text-[#515152] font-normal"> · {monthsSince(c.lastVisit.date, today)} months</span>}
                 </div>
-                <div className="text-[12.5px] text-[#8A8A90] truncate max-w-[220px]">{c.lastVisit.service}</div>
+                <div className="text-[12.5px] text-text-tertiary truncate max-w-[220px]">{c.lastVisit.service}</div>
               </>
             ) : <span className="text-[13px] text-[#B4B4BA]">No visits yet</span>}
           </td>
@@ -526,7 +526,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
             </td>
           )}
           <td className="h-14 border-b border-[#F1F1EF] w-[88px] pl-3">
-            <div className="flex gap-1.5 justify-end items-center text-[#8A8A90] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+            <div className="flex gap-1.5 justify-end items-center text-text-tertiary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
               {!readOnly && <button type="button" onClick={(e) => { e.stopPropagation(); bookFor(c); }} className="h-[26px] px-[9px] border border-border rounded-md bg-white text-[12px] font-medium text-text-primary hover:bg-[#FAFAF9]">Book</button>}
               <Icon name="ChevronRight" size={15} />
             </div>
@@ -565,7 +565,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
                 {columns.visits && <SortHeader id="visits" label="Visits" right {...th} />}
                 {showSpent && <SortHeader id="spent" label="Spent" right {...th} />}
                 {columns.balance && <SortHeader id="balance" label="Balance" right {...th} />}
-                <th className={`h-[34px] w-[88px] border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-[5] ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} />
+                <th className={`h-[34px] w-[88px] border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} />
               </tr>
             </thead>
             <tbody className={fetching ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={fetching || undefined}>{body}</tbody>
@@ -575,14 +575,14 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           <div className="text-center py-16">
             <Icon name="Users" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
             <p className="text-[14px] font-medium text-text-primary">{emptyTitle}</p>
-            <p className="text-[13px] text-[#8A8A90] mt-1">{emptyHint}</p>
+            <p className="text-[13px] text-text-tertiary mt-1">{emptyHint}</p>
             {anyFilter && (
               <button type="button" onClick={() => { setFilters({ therapist: '', service: '', last: '' }); setSearchText(''); patchParams({ q: '', segment: '', member: '', page: 1 }); }} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear search and filters</button>
             )}
           </div>
         )}
       </div>
-      <div className="flex items-center justify-between h-[52px] text-[12.5px] text-[#8A8A90] border-t border-border">
+      <div className="flex items-center justify-between h-[52px] text-[12.5px] text-text-tertiary border-t border-border">
         <span className="tabular-nums">{filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}</span>
         <div className="flex gap-1.5">
           <button type="button" aria-label="Previous page" disabled={safePage <= 1} onClick={() => patchParams({ page: safePage - 1 })} className="w-7 h-7 border border-border rounded-md grid place-items-center disabled:opacity-40 hover:bg-[#FAFAF9]"><Icon name="ChevronLeft" size={14} /></button>

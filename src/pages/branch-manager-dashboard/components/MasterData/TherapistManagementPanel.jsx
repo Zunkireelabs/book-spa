@@ -45,11 +45,11 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
   return (
     <tr ref={setNodeRef} style={style} data-therapist-id={t.id} tabIndex={0} aria-selected={selected || undefined}
       onClick={() => onOpen(t.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(t.id); }}
-      className={`group cursor-pointer focus:outline-none ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
+      className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
       <td className={`${CELL} pr-0 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
         {sortable && !visitor && (
           <Tooltip label="Drag to change the Calendar order" className="contents"><button type="button" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`}
-            className="ml-1 p-1 rounded cursor-grab active:cursor-grabbing text-[#B4B4BA] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-text-primary">
+            className="ml-1 p-1 rounded-sm cursor-grab active:cursor-grabbing text-[#B4B4BA] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-text-primary">
             <Icon name="GripVertical" size={15} />
           </button></Tooltip>
         )}
@@ -60,45 +60,45 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
           <div className="min-w-0">
             <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
               <span className="truncate">{t.name}</span>
-              {!t.isServiceStaff && <span className="h-[18px] px-1.5 rounded bg-[#F1F1EF] text-[10px] font-semibold uppercase text-[#8A8A90] inline-flex items-center flex-shrink-0">Support</span>}
+              {!t.isServiceStaff && <span className="h-[18px] px-1.5 rounded-sm bg-[#F1F1EF] text-[10px] font-semibold uppercase text-text-tertiary inline-flex items-center shrink-0">Support</span>}
             </div>
-            <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">
+            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
               {visitor && t.transfer ? `From ${t.transfer.input.fromBranch || `another ${wordBranch()}`}` : (subLine(t) || '—')}{!cols.today && t.isActive ? ` · ${todayLabels(t).title}` : ''}
             </div>
           </div>
         </div>
       </td>
       {cols.branch && <td className={`${CELL} text-[13px] text-text-primary truncate`}>{branchName || '—'}</td>}
-      {cols.nowAt && <td className={`${CELL} text-[13px] truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-[#8A8A90]' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</td>}
-      {cols.today && <td className={CELL}>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-[13px] text-[#8A8A90]">Inactive</span>}</td>}
-      {cols.bookings && <td className={CELL}>{t.isActive ? <BookingsCell t={t} /> : <span className="text-[13px] text-[#8A8A90]">—</span>}</td>}
+      {cols.nowAt && <td className={`${CELL} text-[13px] truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-text-tertiary' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</td>}
+      {cols.today && <td className={CELL}>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-[13px] text-text-tertiary">Inactive</span>}</td>}
+      {cols.bookings && <td className={CELL}>{t.isActive ? <BookingsCell t={t} /> : <span className="text-[13px] text-text-tertiary">—</span>}</td>}
       {cols.services && (
         <td className={`${CELL} text-[13px] tabular-nums whitespace-nowrap`}>
-          {t.isServiceStaff ? <><b className="font-semibold">{t.serviceCount}</b> <span className="text-[#8A8A90]">of {cols.totalServices}</span></> : <span className="text-[#8A8A90]">—</span>}
+          {t.isServiceStaff ? <><b className="font-semibold">{t.serviceCount}</b> <span className="text-text-tertiary">of {cols.totalServices}</span></> : <span className="text-text-tertiary">—</span>}
         </td>
       )}
       {cols.commission && (
         <td className={`${CELL} text-[13px] tabular-nums`} data-commission>
           {!visitor && t.rates && t.rates.servicePct != null ? (
-            <><div className="font-medium">{t.rates.servicePct}%</div><div className="text-[12px] text-[#8A8A90]">{t.rates.productPct ? `${t.rates.productPct}% products` : '—'}</div></>
-          ) : <span className="text-[#8A8A90]">—</span>}
+            <><div className="font-medium">{t.rates.servicePct}%</div><div className="text-[12px] text-text-tertiary">{t.rates.productPct ? `${t.rates.productPct}% products` : '—'}</div></>
+          ) : <span className="text-text-tertiary">—</span>}
         </td>
       )}
-      {cols.phone && <td className={`${CELL} text-[13px] tabular-nums text-text-primary truncate`}>{t.phone || <span className="text-[#8A8A90]">—</span>}</td>}
+      {cols.phone && <td className={`${CELL} text-[13px] tabular-nums text-text-primary truncate`}>{t.phone || <span className="text-text-tertiary">—</span>}</td>}
       <td className={`${CELL} pr-2`} onClick={(e) => e.stopPropagation()}>
-        {visitor ? <span className="text-[12px] text-[#8A8A90]">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
-          : <span className={`text-[12px] ${t.isActive ? 'text-primary' : 'text-[#8A8A90]'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
+        {visitor ? <span className="text-[12px] text-text-tertiary">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
+          : <span className={`text-[12px] ${t.isActive ? 'text-primary' : 'text-text-tertiary'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
       </td>
       <td className={`${CELL} pr-1`} onClick={(e) => e.stopPropagation()}>
         <Menu title={`Actions for ${t.name}`} trigger={(open, toggle) => (
           <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.name}`} data-row-menu
-            className="w-7 h-7 rounded-md grid place-items-center text-[#8A8A90] hover:bg-black/[0.05] hover:text-text-primary"><Icon name="MoreHorizontal" size={16} /></button>)}>
+            className="w-7 h-7 rounded-md grid place-items-center text-text-tertiary hover:bg-black/5 hover:text-text-primary"><Icon name="MoreHorizontal" size={16} /></button>)}>
           {(close) => menuItems(t).map((it, i) => (it.divider
             ? <div key={`d${i}`} className="border-t border-border my-1" />
             : (
               <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button type="button" disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key}
                 className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2.5 disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}>
-                <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-[#8A8A90]'} />{it.label}
+                <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />{it.label}
               </button></Tooltip>)))}
         </Menu>
       </td>
@@ -110,7 +110,7 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
 const CannotDeleteDialog = ({ t, counts, staffLabel, onCancel, onSeeBookings, onDeactivate, busy }) => (
   <ModalShell closeOnEscape={false} onClose={onCancel} aria-labelledby="cannot-delete-title" className="max-w-[420px] p-6">
       <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-full bg-[#FEF3C7] grid place-items-center flex-shrink-0"><Icon name="AlertTriangle" size={20} className="text-[#B45309]" /></div>
+        <div className="w-10 h-10 rounded-full bg-[#FEF3C7] grid place-items-center shrink-0"><Icon name="AlertTriangle" size={20} className="text-[#B45309]" /></div>
         <div className="min-w-0">
           <h2 id="cannot-delete-title" className="text-[16px] font-semibold text-text-primary">{t.name} can't be deleted</h2>
           <p className="text-[13px] text-[#515152] mt-2 leading-relaxed">
@@ -120,9 +120,9 @@ const CannotDeleteDialog = ({ t, counts, staffLabel, onCancel, onSeeBookings, on
         </div>
       </div>
       <dl className="mt-4 border border-border rounded-lg text-[13px]">
-        <div className="flex justify-between px-3.5 h-[38px] items-center border-b border-[#F1F1EF]"><dt>Upcoming bookings</dt><dd className="tabular-nums font-medium">{counts.upcoming}{counts.upcoming > 0 && <span className="text-[#8A8A90] font-normal"> · stay on the calendar</span>}</dd></div>
+        <div className="flex justify-between px-3.5 h-[38px] items-center border-b border-[#F1F1EF]"><dt>Upcoming bookings</dt><dd className="tabular-nums font-medium">{counts.upcoming}{counts.upcoming > 0 && <span className="text-text-tertiary font-normal"> · stay on the calendar</span>}</dd></div>
         <div className="flex justify-between px-3.5 h-[38px] items-center border-b border-[#F1F1EF]"><dt>Past bookings</dt><dd className="tabular-nums font-medium">{counts.past}</dd></div>
-        <div className="px-3.5 py-2.5 text-[12.5px] text-[#8A8A90]">Their commission history stays in Payroll either way.</div>
+        <div className="px-3.5 py-2.5 text-[12.5px] text-text-tertiary">Their commission history stays in Payroll either way.</div>
       </dl>
       <div className="flex items-center justify-end gap-2 mt-5 flex-wrap">
         <button type="button" onClick={onCancel} disabled={busy} className="h-9 px-3.5 rounded-md border border-border text-[13px] font-medium hover:bg-[#FAFAF9]">Cancel</button>
@@ -350,7 +350,7 @@ const TherapistManagementPanel = ({
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 7 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>);
+    body = Array.from({ length: 7 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>);
   } else if (!error) {
     const rows = filtered.map((t) => (
       <Row key={t.id} t={t} cols={cols} rosterReadable={ov.rosterReadable !== false} selected={t.id === openId} sortable={sortable} canManage={canManage && !isOverall} busy={busy} menuItems={menuItems}
@@ -421,7 +421,7 @@ const TherapistManagementPanel = ({
             <tbody>{body}</tbody>
             {!loading && !error && visitors.length > 0 && (
               <tbody data-visiting-group>
-                <tr><td colSpan={colCount} className="h-9 pt-3 border-b border-[#F1F1EF] text-[11.5px] font-medium uppercase tracking-[.05em] text-[#8A8A90]">Visiting today · {visitors.length}</td></tr>
+                <tr><td colSpan={colCount} className="h-9 pt-3 border-b border-[#F1F1EF] text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary">Visiting today · {visitors.length}</td></tr>
                 {visitorRows}
               </tbody>
             )}
@@ -434,7 +434,7 @@ const TherapistManagementPanel = ({
           hint={active ? (canManage && !isOverall ? `Add the first ${staffLabel.toLowerCase()} with the button above.` : `${staffLabelPlural} appear here once a manager adds them.`) : 'Anyone you deactivate is kept here with their history.'} />
         : <EmptyBlock icon="Users" title={`No ${staffLabelPlural.toLowerCase()} match`} hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clearAll }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums">
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">
           {anyFilter ? `${filtered.length} of ${tabList.length}` : filtered.length} {(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()}
           {sortable && <span className="ml-1">· Drag a row's grip to change the order they appear on the Calendar.</span>}
           {active && !sortable && canManage && !isOverall && (anyFilter || sort !== 'calendar') && <span className="ml-1">· Reordering is available in Calendar order with no filters.</span>}

@@ -74,7 +74,7 @@ const CategoryFormPanel = ({ category, categories = [], onClose, onSaved }) => {
         <Field label="Description" id="cat-description">
           <textarea
             id="cat-description" value={form.description} onChange={(e) => set({ description: e.target.value })} rows={3} placeholder="Optional"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
           />
         </Field>
         <Field label="Calendar colour" id="cat-color" hint="Shown on the calendar when &quot;Colour calendar cards by category&quot; is on.">

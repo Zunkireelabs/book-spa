@@ -69,7 +69,7 @@ const Check = ({ on, disabled }) => (
   </span>
 );
 const SectionLabel = ({ children, hint }) => (
-  <div className="flex items-baseline justify-between text-[11px] font-medium text-[#8A8A90] tracking-[.04em] uppercase mb-2">
+  <div className="flex items-baseline justify-between text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase mb-2">
     <span>{children}</span>{hint && <span className="normal-case tracking-normal font-normal">{hint}</span>}
   </div>
 );
@@ -93,7 +93,7 @@ const MemberLine = ({ st, onToggle }) => {
   const { md, on } = st;
   if (md.kind === 'noRule') {
     return (
-      <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-[#8A8A90]" data-member-line="none">
+      <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-text-tertiary" data-member-line="none">
         <StarDot muted />No {md.tierName} discount on {md.label} services
       </div>
     );
@@ -104,10 +104,10 @@ const MemberLine = ({ st, onToggle }) => {
         <span className="mt-0.5"><StarDot /></span>
         <div className="flex-1 min-w-0">
           <div className="text-[13px] text-[#9A6B0B] truncate">{md.tierName} · {md.pct}% off {md.label.toLowerCase()}</div>
-          <div className="text-[11.5px] text-[#8A8A90]">{md.capped ? `Capped at NPR ${fmtN(md.amount)} (already paid NPR ${fmtN(md.paid)})` : 'Added automatically'}</div>
+          <div className="text-[11.5px] text-text-tertiary">{md.capped ? `Capped at NPR ${fmtN(md.amount)} (already paid NPR ${fmtN(md.paid)})` : 'Added automatically'}</div>
         </div>
         <span className="text-[13px] text-[#9A6B0B] tabular-nums whitespace-nowrap">−{fmtN(st.memberAmount)}</span>
-        <button type="button" onClick={() => onToggle(false)} className="text-[11.5px] text-[#8A8A90] underline underline-offset-2 hover:text-[#0E0D0C]" data-member-remove>Remove</button>
+        <button type="button" onClick={() => onToggle(false)} className="text-[11.5px] text-text-tertiary underline underline-offset-2 hover:text-[#0E0D0C]" data-member-remove>Remove</button>
       </div>
     );
   }
@@ -121,7 +121,7 @@ const MemberLine = ({ st, onToggle }) => {
     );
   }
   return (
-    <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-[#8A8A90]" data-member-line="off">
+    <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-text-tertiary" data-member-line="off">
       <StarDot muted /><span className="flex-1">Member discount removed</span>
       <button type="button" onClick={() => onToggle(true)} className="text-[12.5px] font-medium text-primary hover:underline" data-member-addback>Add back {md.pct}%</button>
     </div>
@@ -129,14 +129,14 @@ const MemberLine = ({ st, onToggle }) => {
 };
 
 const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText }) => (
-  <div className="flex items-center gap-2.5 min-h-[44px] border-b border-[#F1F1EF] last:border-b-0 py-1.5">
+  <div className="flex items-center gap-2.5 min-h-touch border-b border-[#F1F1EF] last:border-b-0 py-1.5">
     <span className="w-7 h-7 rounded-[7px] border border-[#E7E8E6] bg-white grid place-items-center text-[#515152] flex-none"><Icon name={icon} size={15} strokeWidth={1.6} /></span>
     <span className="flex-1 min-w-0">
       <span className="block font-medium text-[13px] text-[#0E0D0C] truncate">{title}</span>
-      <span className="block text-[12px] text-[#8A8A90] tabular-nums truncate">{sub}</span>
+      <span className="block text-[12px] text-text-tertiary tabular-nums truncate">{sub}</span>
     </span>
     {disabledText ? (
-      <span className="text-[11.5px] text-[#8A8A90] text-right max-w-[110px] leading-tight">{disabledText}</span>
+      <span className="text-[11.5px] text-text-tertiary text-right max-w-[110px] leading-tight">{disabledText}</span>
     ) : (
       <button
         type="button"
@@ -1341,7 +1341,7 @@ const PaymentModal = ({
     else pickMethod(item.value);
   };
 
-  const inputBase = 'h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums text-[#0E0D0C] focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
+  const inputBase = 'h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums text-[#0E0D0C] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
 
   // ───────────────────────── render ─────────────────────────
   const dueFraction = grandTotal > 0 ? Math.min(entered / grandTotal, 1) : 0;
@@ -1389,7 +1389,7 @@ const PaymentModal = ({
 
   const dialog = receipt ? (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Payment collected"
-      className="checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-[100dvh] max-md:rounded-none flex flex-col outline-none shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in">
+      className="checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in">
       {viewingBill ? (<>
         <div className="h-14 px-3 border-b border-[#E7E8E6] flex items-center gap-2 flex-none">
           <button type="button" onClick={() => setViewingBill(false)} className="h-9 max-md:h-11 pl-2 pr-3 rounded-[7px] text-[13px] font-medium inline-flex items-center gap-1 hover:bg-[#F7F7F5]" data-bill-back><Icon name="ChevronLeft" size={16} />Back</button>
@@ -1399,8 +1399,8 @@ const PaymentModal = ({
       </>) : (
       <div className="px-7 py-7 text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col justify-center">
         <div className="w-10 h-10 rounded-full bg-[#EEF3EC] text-primary grid place-items-center mx-auto"><Icon name="Check" size={20} strokeWidth={2.2} /></div>
-        <div className="mt-3.5 text-[12.5px] text-[#8A8A90]">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
-        <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-[#8A8A90] mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
+        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
+        <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
         <div className="text-[13px] text-[#515152] mt-0.5">
           {receipt.guestName && <>{receipt.guestName} · </>}
           {receiptStatus(receipt).due
@@ -1408,11 +1408,11 @@ const PaymentModal = ({
             : receiptStatus(receipt).text}
         </div>
         <div className="mt-5 border-t border-[#E7E8E6] text-left text-[13px] pb-1">
-          {receipt.products && <div className="pt-3 pb-1 text-[11px] font-medium text-[#8A8A90] tracking-[.04em] uppercase">{treatmentWord}</div>}
+          {receipt.products && <div className="pt-3 pb-1 text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase">{treatmentWord}</div>}
           {(receipt.hasMember || receipt.products) && (
             <div data-receipt-lines>
               {receipt.lines.map((l, i) => (
-                <div key={`l${i}`} className={`flex justify-between items-center h-9 border-b border-[#F1F1EF] ${l.member ? 'text-[#9A6B0B]' : l.sub ? 'text-[#8A8A90]' : 'text-[#515152]'}`}>
+                <div key={`l${i}`} className={`flex justify-between items-center h-9 border-b border-[#F1F1EF] ${l.member ? 'text-[#9A6B0B]' : l.sub ? 'text-text-tertiary' : 'text-[#515152]'}`}>
                   <span className="inline-flex items-center gap-1.5">{l.member && <Icon name="Star" size={11} className="fill-current" strokeWidth={0} />}{l.member ? l.label.replace(/^★ /, '') : l.label}</span>
                   <span className="tabular-nums">{l.amount < 0 ? `−${fmt(-l.amount)}` : fmt(l.amount)}</span>
                 </div>
@@ -1422,34 +1422,34 @@ const PaymentModal = ({
           )}
           {receipt.tenders.map((t, i) => (
             <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF]">
-              <span className="text-[#515152]">{t.label}{t.detail && <span className="text-[#8A8A90]"> · {t.detail}</span>}</span>
+              <span className="text-[#515152]">{t.label}{t.detail && <span className="text-text-tertiary"> · {t.detail}</span>}</span>
               <span className="tabular-nums">{fmt(t.amount)}</span>
             </div>
           ))}
           {receipt.products && (
             <div data-receipt-products>
-              <div className="pt-4 pb-1 text-[11px] font-medium text-[#8A8A90] tracking-[.04em] uppercase">Products</div>
+              <div className="pt-4 pb-1 text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase">Products</div>
               {receipt.products.lines.map((l, i) => (
                 <div key={`p${i}`} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-[#515152]">
-                  <span>{l.label} <span className="text-[#8A8A90]">× {l.qty}</span></span><span className="tabular-nums">{fmt(l.amount)}</span>
+                  <span>{l.label} <span className="text-text-tertiary">× {l.qty}</span></span><span className="tabular-nums">{fmt(l.amount)}</span>
                 </div>
               ))}
               {receipt.products.tenders.map((t, i) => (
-                <div key={`pt${i}`} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-[#8A8A90]"><span>{t.label}</span><span className="tabular-nums">{fmt(t.amount)}</span></div>
+                <div key={`pt${i}`} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{t.label}</span><span className="tabular-nums">{fmt(t.amount)}</span></div>
               ))}
               {(receipt.products.stockLine || receipt.products.creditLine) && (
                 <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#F7F7F5] px-3 py-2.5 text-[12.5px] text-[#515152]" data-receipt-stock>
-                  <Icon name="Package" size={13} className="mt-0.5 flex-none text-[#8A8A90]" />
+                  <Icon name="Package" size={13} className="mt-0.5 flex-none text-text-tertiary" />
                   <span>{receipt.products.stockLine} {receipt.products.creditLine}</span>
                 </div>
               )}
             </div>
           )}
           {receipt.tipTotal > 0 && (
-            <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-[#8A8A90]"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
+            <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
           )}
           {receipt.walletAfter.map((w, i) => (
-            <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] last:border-b-0 text-[#8A8A90]"><span>{w.label}</span><span className="tabular-nums">{fmt(w.amount)}</span></div>
+            <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] last:border-b-0 text-text-tertiary"><span>{w.label}</span><span className="tabular-nums">{fmt(w.amount)}</span></div>
           ))}
         </div>
       </div></div>)}
@@ -1458,17 +1458,17 @@ const PaymentModal = ({
         {whatsappUrl && !viewingBill && (
           <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="h-9 max-md:h-11 px-3.5 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#F7F7F5]"><Icon name="MessageCircle" size={15} strokeWidth={1.6} />WhatsApp</a>
         )}
-        <button type="button" autoFocus onClick={() => onClose?.({ paid: true })} className="ml-auto h-9 max-md:h-11 max-md:px-6 pl-4 pr-3 rounded-[7px] bg-primary text-white text-[13px] font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25)]">Done<kbd className="max-md:hidden text-[10.5px] px-1.5 rounded border border-white/25 bg-white/10 font-sans">↵</kbd></button>
+        <button type="button" autoFocus onClick={() => onClose?.({ paid: true })} className="ml-auto h-9 max-md:h-11 max-md:px-6 pl-4 pr-3 rounded-[7px] bg-primary text-white text-[13px] font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25)]">Done<kbd className="max-md:hidden text-[10.5px] px-1.5 rounded-sm border border-white/25 bg-white/10 font-sans">↵</kbd></button>
       </div>
     </div>
   ) : (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Checkout"
-      className={`checkout-dialog relative bg-white rounded-[14px] ${cp.available ? 'w-[960px]' : 'w-[900px]'} max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-[100dvh] max-md:rounded-none flex flex-col outline-none shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in text-[13px] text-[#0E0D0C]`}>
+      className={`checkout-dialog relative bg-white rounded-[14px] ${cp.available ? 'w-[960px]' : 'w-[900px]'} max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in text-[13px] text-[#0E0D0C]`}>
       {/* Header */}
       <div className="h-[60px] max-md:h-auto max-md:min-h-[60px] max-md:py-2 pl-6 pr-5 max-md:pl-4 max-md:pr-2 flex items-center gap-3 border-b border-[#E7E8E6] flex-none">
         <h2 className="text-[15px] font-semibold tracking-[-.2px]">Checkout</h2>
-        <span className="flex items-center gap-2 text-[#8A8A90] min-w-0 max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-0">
-          {guestName && <b className="font-medium text-[#515152] truncate max-md:whitespace-normal max-md:break-words">{guestName}</b>}
+        <span className="flex items-center gap-2 text-text-tertiary min-w-0 max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-0">
+          {guestName && <b className="font-medium text-[#515152] truncate max-md:whitespace-normal max-md:wrap-break-word">{guestName}</b>}
           <span className="whitespace-nowrap">· {bookingNumber}</span>
           {tierName && (
             <span className="inline-flex items-center gap-1 h-5 px-[7px] rounded-full bg-[#FBF3DF] text-[#9A6B0B] text-[11px] font-semibold">
@@ -1476,14 +1476,14 @@ const PaymentModal = ({
             </span>
           )}
         </span>
-        <kbd className="ml-auto max-[959px]:hidden text-[10.5px] font-medium text-[#8A8A90] border border-[#E7E8E6] rounded px-[5px] py-px bg-white font-sans">Esc</kbd>
-        <button type="button" onClick={requestClose} disabled={busy} aria-label="Close" className="max-[959px]:ml-auto w-[30px] h-[30px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:-mr-2 rounded-[7px] grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={16} /></button>
+        <kbd className="ml-auto max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-[#E7E8E6] rounded-sm px-[5px] py-px bg-white font-sans">Esc</kbd>
+        <button type="button" onClick={requestClose} disabled={busy} aria-label="Close" className="max-[959px]:ml-auto w-[30px] h-[30px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:-mr-2 rounded-[7px] grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={16} /></button>
       </div>
 
       {/* Phone: the number stays visible while the body scrolls */}
       <div className="md:hidden flex-none flex items-center justify-between gap-3 px-4 h-10 border-b border-[#E7E8E6] bg-white text-[13px] tabular-nums" data-testid="due-compact">
-        <span className="text-[#8A8A90]">Amount due <b className="font-semibold text-[#0E0D0C] text-[14px]">NPR {fmt(grandTotal)}</b></span>
-        <span className="text-[#8A8A90]">Left <b className={`font-semibold ${leftover > 0.001 ? 'text-[#B45309]' : 'text-[#0E0D0C]'}`}>{fmt(leftover)}</b></span>
+        <span className="text-text-tertiary">Amount due <b className="font-semibold text-[#0E0D0C] text-[14px]">NPR {fmt(grandTotal)}</b></span>
+        <span className="text-text-tertiary">Left <b className={`font-semibold ${leftover > 0.001 ? 'text-[#B45309]' : 'text-[#0E0D0C]'}`}>{fmt(leftover)}</b></span>
       </div>
 
       {/* Body */}
@@ -1498,20 +1498,20 @@ const PaymentModal = ({
             const mainBlock = (<>
           <div className={`flex items-center gap-2.5 h-[38px] ${visitList ? 'cursor-pointer' : ''}`} {...(visitList ? { role: 'checkbox', 'aria-checked': !mainOff, tabIndex: 0, onClick: () => onVisitToggle?.(mainBookingId), onKeyDown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onVisitToggle?.(mainBookingId); } }, 'data-visit-line': true } : {})}>
             <Check on={!mainOff} disabled={!visitList} />
-            <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-[#8A8A90] text-[12px]">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-[#8A8A90] text-[12px]"> · {bookingRowInfo.therapist.name}</small>}</span>
+            <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-[12px]">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-[12px]"> · {bookingRowInfo.therapist.name}</small>}</span>
             <span className="font-medium tabular-nums">{fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
           </div>
           {Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0
             && memberState[mainBookingId]?.md?.kind !== 'saved'
             && !(memberState[mainBookingId]?.md?.kind === 'better' && memberState[mainBookingId]?.on) && (
-            <div className="flex items-center h-[30px] text-[#8A8A90]">
+            <div className="flex items-center h-[30px] text-text-tertiary">
               <span className="flex-1 pl-6 truncate">Discount{memberCtx?.[mainBookingId]?.booking?.discountReason ? ` · ${memberCtx[mainBookingId].booking.discountReason}` : ''}</span>
               <span className="tabular-nums">−{fmt(Number(booking.discount_amount ?? booking.discountAmount))}</span>
             </div>
           )}
           <MemberLine st={memberState[mainBookingId]} onToggle={(v) => setMemberChoice(mainBookingId, v)} />
           {alreadyPaid > 0 && (
-            <div className="flex items-center h-[30px] text-[#8A8A90]"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span></div>
+            <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span></div>
           )}
 
             </>);
@@ -1527,7 +1527,7 @@ const PaymentModal = ({
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); }}
                     className="w-full flex items-center gap-2.5 h-[38px] border-t border-[#F1F1EF] text-left" data-visit-line>
                     <Check on={on} />
-                    <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-[#8A8A90] text-[12px]">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
+                    <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-[12px]">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
                     <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
                   </button>
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
@@ -1539,8 +1539,8 @@ const PaymentModal = ({
             <div key={w.bookingId} className="flex items-center gap-2.5 min-h-[38px] py-1 border-t border-[#F1F1EF] opacity-60" data-visit-line data-waiting>
               <Check on={false} disabled />
               <span className="flex-1 min-w-0">
-                <span className="block truncate">{w.name}<small className="text-[#8A8A90] text-[12px]">{[w.minutes ? ` · ${w.minutes} min` : '', w.staff ? ` · ${w.staff}` : ''].join('')}</small></span>
-                <small className="block text-[11px] text-[#8A8A90]">Waiting for confirmation – confirm it to pay</small>
+                <span className="block truncate">{w.name}<small className="text-text-tertiary text-[12px]">{[w.minutes ? ` · ${w.minutes} min` : '', w.staff ? ` · ${w.staff}` : ''].join('')}</small></span>
+                <small className="block text-[11px] text-text-tertiary">Waiting for confirmation – confirm it to pay</small>
               </span>
               <span className="tabular-nums font-medium text-[#515152]">{fmt(w.price)}</span>
             </div>
@@ -1560,7 +1560,7 @@ const PaymentModal = ({
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">
                       {earlier ? 'Earlier balance' : svcName(b)}
-                      <small className="text-[#8A8A90] text-[12px]"> · {earlier ? `${svcName(b)} · ${b.bookingNumber || ''}${d ? `, ${d}` : ''}` : `${b.bookingNumber || ''} · same group`}</small>
+                      <small className="text-text-tertiary text-[12px]"> · {earlier ? `${svcName(b)} · ${b.bookingNumber || ''}${d ? `, ${d}` : ''}` : `${b.bookingNumber || ''} · same group`}</small>
                     </span>
                     <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
                   </button>
@@ -1588,7 +1588,7 @@ const PaymentModal = ({
                 <>
                   <input type="text" inputMode="decimal" value={rewardAmount} onChange={(e) => setRewardAmount(e.target.value.replace(/[^0-9.]/g, ''))}
                     placeholder="Wallet credit, e.g. 500 (blank = org default)"
-                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
                   <Button type="button" variant="outline" size="sm" onClick={handleResolveReferralReward} loading={rewardSubmitting} disabled={rewardSubmitting}>Apply as wallet credit</Button>
                   {rewardError && <p className="text-xs text-error">{rewardError}</p>}
                 </>
@@ -1654,9 +1654,9 @@ const PaymentModal = ({
               })}
               {VOUCHER_ENABLED && (showVoucherSearch ? (
                 <div className="mt-2">
-                  <div className="flex items-center justify-between text-[12px] text-[#8A8A90] mb-1.5">
+                  <div className="flex items-center justify-between text-[12px] text-text-tertiary mb-1.5">
                     <span>Redeem a voucher code</span>
-                    <button type="button" aria-label="Close voucher search" onClick={() => setShowVoucherSearch(false)} className="w-5 h-5 max-[959px]:w-11 max-[959px]:h-11 rounded grid place-items-center hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
+                    <button type="button" aria-label="Close voucher search" onClick={() => setShowVoucherSearch(false)} className="w-5 h-5 max-[959px]:w-11 max-[959px]:h-11 rounded-sm grid place-items-center hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
                   </div>
                   <VoucherSearchInline onSelect={applyVoucherCode} />
                 </div>
@@ -1675,18 +1675,18 @@ const PaymentModal = ({
             {showTip ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[#8A8A90]"><Icon name="Heart" size={14} strokeWidth={1.6} /></span>
+                  <span className="text-text-tertiary"><Icon name="Heart" size={14} strokeWidth={1.6} /></span>
                   <div className="relative flex-1">
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[#B4B4BA]">NPR</span>
                     <AmountInput value={tip} onChange={setTip} placeholder="e.g. 200" aria-label="Tip amount"
-                      className="w-full h-8 rounded-[7px] border border-[#E7E8E6] bg-white pl-10 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                      className="w-full h-8 rounded-[7px] border border-[#E7E8E6] bg-white pl-10 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
                   </div>
                   <button type="button" aria-label="Remove tip" onClick={() => { setShowTip(false); setTip(''); setTipRecipients([{ key: nextTipRecipientKey(), receivedBy: '', amount: '' }]); }}
-                    className="w-6 h-6 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={14} /></button>
+                    className="w-6 h-6 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={14} /></button>
                 </div>
                 {Number(tip) > 0 && (
                   <div className="space-y-2 pl-6">
-                    <div className="flex items-center justify-between text-[12px] text-[#8A8A90]">
+                    <div className="flex items-center justify-between text-[12px] text-text-tertiary">
                       <span>Received by</span>
                       {tipRecipients.length > 1 && <span className="tabular-nums">{fmt(tipRecipientsTotal)} / {fmt(round2(Number(tip)))}</span>}
                     </div>
@@ -1698,10 +1698,10 @@ const PaymentModal = ({
                         </div>
                         {tipRecipients.length > 1 && (
                           <AmountInput value={r.amount} onChange={(v) => updateTipRecipient(r.key, { amount: v })} placeholder="0" aria-label="Recipient amount"
-                            className="w-20 h-8 rounded-[7px] border border-[#E7E8E6] bg-white px-2 text-right text-[13px] tabular-nums focus:outline-none focus:border-[#B9C7B6]" />
+                            className="w-20 h-8 rounded-[7px] border border-[#E7E8E6] bg-white px-2 text-right text-[13px] tabular-nums focus:outline-hidden focus:border-[#B9C7B6]" />
                         )}
                         {tipRecipients.length > 1 && (
-                          <button type="button" aria-label="Remove recipient" onClick={() => removeTipRecipient(r.key)} className="w-6 h-6 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
+                          <button type="button" aria-label="Remove recipient" onClick={() => removeTipRecipient(r.key)} className="w-6 h-6 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
                         )}
                       </div>
                     ))}
@@ -1720,20 +1720,20 @@ const PaymentModal = ({
         {/* Right: amount due + tenders */}
         <div className="min-w-0 min-[960px]:min-h-0 flex flex-col">
          <div className="px-6 max-md:px-4 pt-5 flex-none">
-          <div className="flex items-center justify-between gap-3 text-[12.5px] text-[#8A8A90]">
+          <div className="flex items-center justify-between gap-3 text-[12.5px] text-text-tertiary">
             <span>Amount due</span>
             {memberSavings > 0 && <span className="inline-flex items-center gap-1.5 text-[#9A6B0B]" data-member-saves><Icon name="Star" size={11} className="fill-current" strokeWidth={0} />Member saves NPR {fmt(memberSavings)}</span>}
           </div>
           <div className="text-[34px] leading-[1.1] font-semibold tracking-[-1.1px] mt-0.5 tabular-nums">
             {memberDeltaIncluded > 0 && <s className="text-[13px] font-normal text-[#B4B4BA] tracking-normal mr-2 align-middle" data-was>{fmt(round2(grandTotal + memberDeltaIncluded))}</s>}
-            <span className="text-[16px] font-medium text-[#8A8A90] tracking-normal mr-1.5">NPR</span>{fmt(grandTotal)}
+            <span className="text-[16px] font-medium text-text-tertiary tracking-normal mr-1.5">NPR</span>{fmt(grandTotal)}
           </div>
           {productsTotal > 0 && (
-            <div className="text-[12.5px] text-[#8A8A90] tabular-nums mt-0.5" data-due-split>{treatmentWord} <b className="font-medium text-[#515152]">{fmt(treatmentDue)}</b> · Products <b className="font-medium text-[#515152]">{fmt(productsTotal)}</b></div>
+            <div className="text-[12.5px] text-text-tertiary tabular-nums mt-0.5" data-due-split>{treatmentWord} <b className="font-medium text-[#515152]">{fmt(treatmentDue)}</b> · Products <b className="font-medium text-[#515152]">{fmt(productsTotal)}</b></div>
           )}
           <span className="sr-only" role="status" aria-live="polite">{productsTotal > 0 ? `Amount due NPR ${fmt(grandTotal)}: treatment ${fmt(treatmentDue)}, products ${fmt(productsTotal)}.` : ''}{busyFirst ? ` ${cp.busy[busyFirst].message}` : ''}</span>
-          <div className="h-[3px] rounded-sm bg-[#F1F1EF] mt-3.5 mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${leftover > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${dueFraction * 100}%` }} /></div>
-          <div className="flex justify-between text-[12px] text-[#8A8A90]">
+          <div className="h-[3px] rounded-xs bg-[#F1F1EF] mt-3.5 mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${leftover > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${dueFraction * 100}%` }} /></div>
+          <div className="flex justify-between text-[12px] text-text-tertiary">
             <span className="tabular-nums">{entered > 0 ? `${fmt(Math.min(entered, grandTotal))} of ${fmt(grandTotal)} covered` : 'Nothing entered yet'}</span>
             {leftover > 0.001
               ? <span className="text-[#B45309] tabular-nums">{fmt(leftover)} left</span>
@@ -1746,7 +1746,7 @@ const PaymentModal = ({
             <>
               <div className="mt-5 mb-2 text-[12.5px] text-[#515152]">How is the guest paying?</div>
               {/* Method picker: the org's configured methods. In single-payment mode it changes the one row's method. */}
-              <div className="flex bg-[#F4F4F2] rounded-[9px] p-[3px] gap-[3px] max-[959px]:overflow-x-auto max-[959px]:snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Payment method">
+              <div className="flex bg-[#F4F4F2] rounded-[9px] p-[3px] gap-[3px] max-[959px]:overflow-x-auto max-[959px]:snap-x scrollbar-none [&::-webkit-scrollbar]:hidden" role="group" aria-label="Payment method">
                 {topItems.map((item) => {
                   const on = itemIsActive(item);
                   const sub = on && item.subMethods?.length ? leafLabel(activeTender.paymentMode) : item.label;
@@ -1770,7 +1770,7 @@ const PaymentModal = ({
           ) : (
             <div className="mt-5 flex items-baseline justify-between text-[12px]">
               <span className="text-[13px] font-medium text-[#515152]">Payments</span>
-              <span className="text-[#8A8A90]">Each row is one method</span>
+              <span className="text-text-tertiary">Each row is one method</span>
             </div>
           )}
          </div>
@@ -1819,7 +1819,7 @@ const PaymentModal = ({
                           <span className="text-[#515152] flex-none"><Icon name={methodIcon(t.paymentMode)} size={16} strokeWidth={1.6} /></span>
                           <span className="flex-1 min-w-0">
                             <span className="block font-medium truncate">{label}</span>
-                            {hint && <span className={`block text-[12px] truncate tabular-nums ${over ? 'text-error' : 'text-[#8A8A90]'}`}>{hint}</span>}
+                            {hint && <span className={`block text-[12px] truncate tabular-nums ${over ? 'text-error' : 'text-text-tertiary'}`}>{hint}</span>}
                           </span>
                         </>
                       ) : (
@@ -1829,7 +1829,7 @@ const PaymentModal = ({
                             onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
                             className={`h-8 w-[168px] flex-none rounded-[7px] border bg-white px-2.5 inline-flex items-center gap-2 text-left ${menu?.idx === i ? 'border-[#B9C7B6] ring-[3px] ring-primary/10' : 'border-[#E7E8E6] hover:bg-[#F7F7F5]'}`}>
                             <span className="text-[#515152] flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
-                            <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-[#8A8A90]'}`}>{t.paymentMode ? label : 'Choose method'}</span>
+                            <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
                             <Icon name="ChevronDown" size={13} className="flex-none opacity-60" />
                           </button>
                           <span className="flex-1" />
@@ -1837,7 +1837,7 @@ const PaymentModal = ({
                             <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
                               <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
                               <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => updateTender(i, { qrConfirmed: null })}
-                                className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2] hover:text-[#0E0D0C]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
+                                className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] hover:text-[#0E0D0C]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
                             </span>
                           ) : (
                             <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpenIdx === i} onClick={() => setQrOpenIdx(qrOpenIdx === i ? null : i)}
@@ -1865,7 +1865,7 @@ const PaymentModal = ({
                       ))}
                       {(tenders.length > 1 || isSessionPackage) && (
                         <button type="button" aria-label={`Remove ${label}`} onClick={() => { if (isSessionPackage) { setTouched(true); undoPackage(); } else if (credit) { setTouched(true); removeCredit((x) => x === t); if (tenders.length - 1 <= 1) setRestOn(true); } else dropRow(i); }}
-                          className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
+                          className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
                       )}
                     </div>
                     {qrFor(t) && (singleMode || (qrOpenIdx === i && !(isQrConfirmed(t) && qrUsable(t)))) && renderQrCard(t, i)}
@@ -1876,7 +1876,7 @@ const PaymentModal = ({
           )}
 
           {restIdx >= 0 && (
-            <p className="mt-2 text-[12px] text-[#8A8A90] inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don't cover. Type in it to set it yourself.</span></p>
+            <p className="mt-2 text-[12px] text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don't cover. Type in it to set it yourself.</span></p>
           )}
 
           <div>
@@ -1889,7 +1889,7 @@ const PaymentModal = ({
 
           {productsTotal > 0 && tenders.some((t) => isTreatmentOnly(t.paymentMode)) && (
             <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#F7F7F5] px-3 py-2.5 text-[12.5px] text-[#515152]" data-testid="treatment-only-note">
-              <Icon name="Ticket" size={13} className="mt-0.5 flex-none text-[#8A8A90]" />
+              <Icon name="Ticket" size={13} className="mt-0.5 flex-none text-text-tertiary" />
               <span>Service vouchers and packages pay for {treatmentWordLower}s, never products. Cash, card, wallets and the membership wallet can pay for anything.</span>
             </div>
           )}
@@ -1934,7 +1934,7 @@ const PaymentModal = ({
                     onFocus={() => setShowSuggestions(true)}
                     onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
                     placeholder="Responsible person's name"
-                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
                   {showSuggestions && filteredSuggestions.length > 0 && (
                     <div className="absolute z-dropdown left-3 right-3 mt-1 bg-white border border-[#E7E8E6] rounded-lg shadow-spa-elevated max-h-44 overflow-y-auto">
                       {filteredSuggestions.map((name) => (
@@ -1951,7 +1951,7 @@ const PaymentModal = ({
           <div className="mt-4">
             {showNotes ? (
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Note about this payment" aria-label="Payment note" autoFocus
-                className="w-full rounded-[7px] border border-[#E7E8E6] bg-white px-3 py-2 text-[13px] placeholder:text-[#B4B4BA] focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 resize-none" />
+                className="w-full rounded-[7px] border border-[#E7E8E6] bg-white px-3 py-2 text-[13px] placeholder:text-[#B4B4BA] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 resize-none" />
             ) : (
               <button type="button" onClick={() => setShowNotes(true)} className="max-[959px]:min-h-11 text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:text-[#0E0D0C]"><Icon name="StickyNote" size={13} strokeWidth={1.6} />Add a note</button>
             )}
@@ -1971,8 +1971,8 @@ const PaymentModal = ({
             return (
               <div className="mt-2.5 relative rounded-[10px] border border-[#E7E8E6] bg-[#FAFAF9] px-3 py-2.5" data-testid="change-calc">
                 <button type="button" aria-label="Close change calculator" onClick={() => updateTender(cashIdx, { calc: false, received: '' })}
-                  className="absolute top-2 right-2 w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:top-0 max-[959px]:right-0 rounded-md grid place-items-center text-[#8A8A90] hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
-                <div className="text-[12px] text-[#8A8A90] pr-7">Cash to collect <b className="font-medium text-[#0E0D0C] tabular-nums">NPR {fmt(cashAmount)}</b></div>
+                  className="absolute top-2 right-2 w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:top-0 max-[959px]:right-0 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
+                <div className="text-[12px] text-text-tertiary pr-7">Cash to collect <b className="font-medium text-[#0E0D0C] tabular-nums">NPR {fmt(cashAmount)}</b></div>
                 <div className="mt-2 flex items-center gap-2 flex-wrap">
                   <span className="text-[#515152]">Guest handed over</span>
                   <div className="relative">
@@ -1980,7 +1980,7 @@ const PaymentModal = ({
                     <AmountInput value={cash.received || ''} aria-label="Cash received"
                       ref={(el) => { if (el && focusReceivedRef.current) { focusReceivedRef.current = false; el.focus(); } }}
                       onChange={(v) => updateTender(cashIdx, { received: v })}
-                      className="h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border border-[#E7E8E6] bg-white pl-9 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                      className="h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border border-[#E7E8E6] bg-white pl-9 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
                   </div>
                   {quickCashOptions(cashAmount).map((v) => (
                     <button key={v} type="button" onClick={() => updateTender(cashIdx, { received: String(v) })} aria-pressed={received === v}
@@ -1991,7 +1991,7 @@ const PaymentModal = ({
                 </div>
                 <div className="mt-2 min-h-[22px] flex items-center" aria-live="polite" data-testid="change-result">
                   {!(received > 0) ? (
-                    <span className="text-[12px] text-[#8A8A90]">Tap a note or type what the guest handed over</span>
+                    <span className="text-[12px] text-text-tertiary">Tap a note or type what the guest handed over</span>
                   ) : diff > 0.001 ? (
                     <span className="text-[#515152] max-md:flex max-md:w-full max-md:justify-between max-md:rounded-lg max-md:bg-[#E8F5EC] max-md:px-3 max-md:py-2 max-md:text-[#0B6B3A]">Give back <b className="text-[15px] font-semibold text-primary tabular-nums">NPR {fmt(diff)}</b></span>
                   ) : diff < -0.001 ? (
@@ -2005,15 +2005,15 @@ const PaymentModal = ({
           })()}
 
           </div>
-          {fade.top && <div aria-hidden className="pointer-events-none absolute left-0 right-0 top-0 h-6 bg-gradient-to-b from-white to-transparent" />}
-          {fade.bottom && <div aria-hidden className="pointer-events-none absolute left-0 right-0 bottom-0 h-8 bg-gradient-to-t from-white to-transparent" />}
+          {fade.top && <div aria-hidden className="pointer-events-none absolute left-0 right-0 top-0 h-6 bg-linear-to-b from-white to-transparent" />}
+          {fade.bottom && <div aria-hidden className="pointer-events-none absolute left-0 right-0 bottom-0 h-8 bg-linear-to-t from-white to-transparent" />}
          </div>
         </div>
       </div>
 
       {/* Footer */}
       <div className="min-h-[64px] pl-6 pr-5 py-2 flex items-center gap-3 border-t border-[#E7E8E6] flex-none flex-wrap max-md:flex-col max-md:items-stretch max-md:gap-2 max-md:px-4 max-md:pt-3 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-[0_-6px_16px_rgba(14,13,12,.04)]">
-        <span className="text-[#8A8A90] flex gap-4 tabular-nums max-md:justify-between max-md:order-1">
+        <span className="text-text-tertiary flex gap-4 tabular-nums max-md:justify-between max-md:order-1">
           <span>Total <b className="font-medium text-[#0E0D0C]">{fmt(grandTotal)}</b></span>
           <span>Entered <b className="font-medium text-[#0E0D0C]">{fmt(entered)}</b></span>
           <span>Left <b className="font-medium text-[#0E0D0C]">{fmt(leftover)}</b></span>
@@ -2025,9 +2025,9 @@ const PaymentModal = ({
             <button type="button" autoFocus onClick={requestClose} className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] px-4 rounded-[7px] bg-primary border border-primary text-white font-medium">Close</button>
           ) : (
           <Tooltip label={blockReason || undefined} className="contents"><button type="button" onClick={doSubmit} disabled={!canSubmit}
-            className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] max-md:justify-center max-md:text-[16px] max-md:rounded-[12px] pl-4 pr-3 rounded-[7px] bg-primary border border-primary text-white font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] disabled:opacity-45 disabled:cursor-not-allowed">
+            className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] max-md:justify-center max-md:text-[16px] max-md:spa-border-radius-lg pl-4 pr-3 rounded-[7px] bg-primary border border-primary text-white font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? 'Recording…' : primaryLabel}
-            {!busy && <kbd className="max-[959px]:hidden text-[10.5px] px-1.5 rounded border border-white/25 bg-white/10 font-sans">↵</kbd>}
+            {!busy && <kbd className="max-[959px]:hidden text-[10.5px] px-1.5 rounded-sm border border-white/25 bg-white/10 font-sans">↵</kbd>}
           </button></Tooltip>
           )}
         </div>
@@ -2089,10 +2089,10 @@ const PopoverList = ({ rect, groups, activeValue, onPick, onClose }) => {
       className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-64 overflow-y-auto text-[13px]">
       {groups.map((g, gi) => (
         <div key={gi}>
-          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-[#8A8A90]">{g.title}</div>}
+          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{g.title}</div>}
           {g.items.map((it) => (
             <button key={it.value} type="button" role="menuitem" onClick={() => onPick(it.value)}
-              className={`w-full flex items-center gap-2 px-2.5 h-9 rounded-md text-left hover:bg-[#F4F4F2] focus:bg-[#F4F4F2] focus:outline-none ${String(activeValue) === String(it.value) ? 'font-medium text-primary' : 'text-[#0E0D0C]'}`}>
+              className={`w-full flex items-center gap-2 px-2.5 h-9 rounded-md text-left hover:bg-[#F4F4F2] focus:bg-[#F4F4F2] focus:outline-hidden ${String(activeValue) === String(it.value) ? 'font-medium text-primary' : 'text-[#0E0D0C]'}`}>
               <Icon name={methodIcon(it.value)} size={14} strokeWidth={1.6} className="text-[#515152]" />
               <span className="flex-1 truncate">{it.label}</span>
               {String(activeValue) === String(it.value) && <Icon name="Check" size={13} strokeWidth={2.4} />}
@@ -2140,7 +2140,7 @@ const VoucherSearchInline = ({ onSelect }) => {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by voucher code, guest name, or phone..."
-          className="w-full h-10 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+          className="w-full h-10 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
         />
       </div>
       {searching && (
@@ -2159,7 +2159,7 @@ const VoucherSearchInline = ({ onSelect }) => {
                 <span className="block font-data font-data-medium text-xs text-text-primary truncate">{v.voucher_code}</span>
                 <span className="block font-caption text-[11px] text-text-tertiary truncate">{v.guest_name}</span>
               </span>
-              <span className="font-data font-data-medium text-sm text-primary flex-shrink-0 ml-2">
+              <span className="font-data font-data-medium text-sm text-primary shrink-0 ml-2">
                 {formatNPR(v.remaining_balance)}
               </span>
             </button>

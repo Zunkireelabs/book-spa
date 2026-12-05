@@ -95,7 +95,7 @@ const ProductDetailPanel = ({
               {p.proUse && <Tag>PRO USE</Tag>}
               {!p.isActive && <Tag>OFF SALE</Tag>}
             </div>
-            <p className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{sub || '—'}</p>
+            <p className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{sub || '—'}</p>
           </div>
         </div>
         {(act || sellable) && (
@@ -106,7 +106,7 @@ const ProductDetailPanel = ({
             {sellable && <button type="button" onClick={() => onAction('sell', { product: p })} className={act ? ghostBtn : primaryBtn} data-act="sell"><Icon name="ShoppingCart" size={14} />Sell</button>}
           </div>
         )}
-        {canManage && isOverall && <p className="text-[12.5px] text-[#8A8A90] mt-3">Choose a {wordBranch()} in the header to receive, move or sell.</p>}
+        {canManage && isOverall && <p className="text-[12.5px] text-text-tertiary mt-3">Choose a {wordBranch()} in the header to receive, move or sell.</p>}
       </div>
 
       <div className="px-5 py-[18px] flex flex-col gap-[18px]">
@@ -115,21 +115,21 @@ const ProductDetailPanel = ({
         <section>
           <div className={SECTION}>{multi ? 'Sizes' : 'Details'} · {stockWord}</div>
           <div className="border border-border rounded-[10px] overflow-hidden" data-sizes>
-            <div className="grid grid-cols-[1.3fr_.9fr_1fr_.6fr] gap-2 px-3 py-1.5 bg-background text-[11.5px] font-medium text-[#8A8A90]">
+            <div className="grid grid-cols-[1.3fr_.9fr_1fr_.6fr] gap-2 px-3 py-1.5 bg-background text-[11.5px] font-medium text-text-tertiary">
               <span>{multi ? (p.optionLabel || 'Size') : 'Item'}</span><span className="text-right">{p.trackStock ? 'In stock' : ''}</span><span className="text-right">Price</span><span className="text-right">{canCost ? 'Margin' : ''}</span>
             </div>
             {sizes.map((v) => (
               <div key={v.id} className="grid grid-cols-[1.3fr_.9fr_1fr_.6fr] gap-2 px-3 py-2 border-t border-[#F1F1EF] items-center text-[13px] tabular-nums" data-size-row={v.id}>
                 <div className="min-w-0">
                   <p className="font-medium text-text-primary truncate">{v.name || p.name}</p>
-                  {v.sku && <p className="text-[11.5px] text-[#8A8A90] font-data truncate">{v.sku}</p>}
+                  {v.sku && <p className="text-[11.5px] text-text-tertiary font-data truncate">{v.sku}</p>}
                 </div>
                 <div className="text-right">
                   {p.trackStock ? (
-                    <><b className={`font-semibold ${v.qty <= 0 ? 'text-[#991B1B]' : v.low != null && v.qty <= v.low ? 'text-[#B45309]' : ''}`}>{v.qty}</b>{v.low != null && <span className="text-[#8A8A90]"> low at {v.low}</span>}</>
-                  ) : <span className="text-[#8A8A90]">Not counted</span>}
+                    <><b className={`font-semibold ${v.qty <= 0 ? 'text-[#991B1B]' : v.low != null && v.qty <= v.low ? 'text-[#B45309]' : ''}`}>{v.qty}</b>{v.low != null && <span className="text-text-tertiary"> low at {v.low}</span>}</>
+                  ) : <span className="text-text-tertiary">Not counted</span>}
                 </div>
-                <div className="text-right whitespace-nowrap">{p.sellAtCheckout ? npr(v.price) : <span className="text-[#8A8A90]">Not sold</span>}</div>
+                <div className="text-right whitespace-nowrap">{p.sellAtCheckout ? npr(v.price) : <span className="text-text-tertiary">Not sold</span>}</div>
                 <div className="text-right">{canCost && p.sellAtCheckout ? marginRange([v.margin]) : ''}</div>
               </div>
             ))}
@@ -145,8 +145,8 @@ const ProductDetailPanel = ({
                 return (
                   <div key={b.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px] tabular-nums">
                     <span className="text-text-primary truncate">{b.name}{b.id === branchId && <HereTag />}</span>
-                    <span className="flex items-center gap-3 flex-shrink-0">
-                      {multi && <span className="text-[#8A8A90]">{per.join(' + ')}</span>}
+                    <span className="flex items-center gap-3 shrink-0">
+                      {multi && <span className="text-text-tertiary">{per.join(' + ')}</span>}
                       <b className="font-semibold w-8 text-right">{total}</b>
                     </span>
                   </div>
@@ -163,8 +163,8 @@ const ProductDetailPanel = ({
               <dl className="border border-border rounded-[10px] divide-y divide-[#F1F1EF] text-[13px] tabular-nums" data-money>
                 <div className="flex justify-between gap-3 px-3.5 py-2.5"><dt className="text-[#515152]">Average cost</dt><dd className="font-medium text-text-primary text-right">{sizes.map((v) => { const m = money[v.id]; const c = m?.avgCost > 0 ? m.avgCost : m?.costPrice; return c > 0 ? npr(c) : '—'; }).join(' · ')}</dd></div>
                 <div className="flex justify-between gap-3 px-3.5 py-2.5"><dt className="text-[#515152]">Stock value {isOverall ? '' : 'here'}, at cost</dt><dd className="font-medium text-text-primary text-right">
-                  {sizes.every((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) ? <span className="text-[#8A8A90] font-normal">cost unknown</span> : npr(sizes.reduce((n, v) => n + (money[v.id]?.stockValue || 0), 0))}
-                  {sizes.some((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) && !sizes.every((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) && <span className="block text-[11.5px] text-[#8A8A90] font-normal">some sizes have no cost yet</span>}
+                  {sizes.every((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) ? <span className="text-text-tertiary font-normal">cost unknown</span> : npr(sizes.reduce((n, v) => n + (money[v.id]?.stockValue || 0), 0))}
+                  {sizes.some((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) && !sizes.every((v) => money[v.id]?.stockValue == null && (money[v.id]?.stockHere || 0) > 0) && <span className="block text-[11.5px] text-text-tertiary font-normal">some sizes have no cost yet</span>}
                 </dd></div>
               </dl>
             )}
@@ -177,7 +177,7 @@ const ProductDetailPanel = ({
             {canManage && <button type="button" onClick={onSeeSales} className="normal-case tracking-normal text-[12px] font-normal text-[#515152] hover:text-text-primary hover:underline" data-see-sales>See all</button>}
           </div>
           {!sales ? <div className="h-[80px] rounded-[10px] bg-[#F1F1EF] animate-pulse" /> : sales.qty === 0 ? (
-            <p className="text-[13px] text-[#8A8A90] border border-border rounded-[10px] px-3.5 py-3" data-sales>{p.sellAtCheckout ? 'Nothing sold in the last 30 days.' : 'This item is not sold; it is used in the work.'}</p>
+            <p className="text-[13px] text-text-tertiary border border-border rounded-[10px] px-3.5 py-3" data-sales>{p.sellAtCheckout ? 'Nothing sold in the last 30 days.' : 'This item is not sold; it is used in the work.'}</p>
           ) : (
             <dl className="border border-border rounded-[10px] divide-y divide-[#F1F1EF] text-[13px] tabular-nums" data-sales>
               <div className="flex justify-between gap-3 px-3.5 py-2.5"><dt className="text-[#515152]">Sold</dt><dd className="font-medium text-text-primary">{sales.qty} · {npr(sales.amount)}</dd></div>
@@ -194,20 +194,20 @@ const ProductDetailPanel = ({
               <button type="button" onClick={onSeeAll} className="normal-case tracking-normal text-[12px] font-normal text-[#515152] hover:text-text-primary hover:underline" data-see-all>See all</button>
             </div>
             {moves === null ? <div className="h-[60px] rounded-[10px] bg-[#F1F1EF] animate-pulse" /> : moves.length === 0 ? (
-              <p className="text-[13px] text-[#8A8A90]">No stock movements yet.</p>
+              <p className="text-[13px] text-text-tertiary">No stock movements yet.</p>
             ) : (
               <ul className="flex flex-col" data-history>
                 {moves.map((m) => {
                   const tile = tileDate(nepalDate(m.createdAt));
                   return (
                     <li key={m.id} className="flex gap-3 items-start py-2" data-history-item>
-                      <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] flex-shrink-0">
+                      <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] shrink-0">
                         <b className="block text-[14px] font-semibold tabular-nums">{String(tile.day).padStart(2, '0')}</b>
-                        <span className="text-[9.5px] text-[#8A8A90] font-semibold uppercase">{tile.mon}</span>
+                        <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{tile.mon}</span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-medium text-text-primary">{reasonLabel(m.reason, { sessionLabel })} {Math.abs(m.delta)}{m.variantName ? ` · ${m.variantName}` : ''}</p>
-                        <p className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{detailOf(m)}{detailOf(m) ? ' · ' : ''}{m.qtyAfter} left</p>
+                        <p className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{detailOf(m)}{detailOf(m) ? ' · ' : ''}{m.qtyAfter} left</p>
                       </div>
                       <span className={`text-[13px] font-semibold tabular-nums whitespace-nowrap ${m.delta > 0 ? 'text-[#15803D]' : 'text-text-primary'}`}>{m.delta > 0 ? '+' : '−'} {Math.abs(m.delta)}</span>
                     </li>

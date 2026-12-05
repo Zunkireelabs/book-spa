@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import React from 'react';
-import { render, waitFor, act, cleanup } from '@testing-library/react';
+import { render, act, cleanup } from '@testing-library/react';
 import usePlatformNotice from './usePlatformNotice';
 
 const api = vi.hoisted(() => ({ listLiveNotices: vi.fn(), listMyDismissals: vi.fn(), dismissNotice: vi.fn(async () => {}) }));
@@ -35,7 +35,7 @@ describe('usePlatformNotice requests (ZNLY-454)', () => {
     api.listMyDismissals.mockResolvedValue([{ notice_id: 'n1' }]);
     const { result } = renderHook(() => usePlatformNotice(true, 'u1'));
     await settle();
-    await waitFor(() => expect(api.listMyDismissals).toHaveBeenCalledTimes(1));
+    expect(api.listMyDismissals).toHaveBeenCalledTimes(1);
     expect(result.current.notice).toBeNull();
   });
   it('shows an undismissed notice, and dismiss hides it at once and saves it', async () => {

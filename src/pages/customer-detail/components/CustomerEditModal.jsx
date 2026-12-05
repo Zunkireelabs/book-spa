@@ -220,7 +220,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                       type="date"
                       value={form.dateOfBirth || ''}
                       onChange={(e) => setForm(f => ({ ...f, dateOfBirth: e.target.value }))}
-                      className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast"
+                      className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast"
                     />
                   </div>
                 </div>
@@ -243,7 +243,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } }}
                       onBlur={addTag}
                       placeholder="Add tag..."
-                      className="flex-1 min-w-[100px] bg-transparent text-sm font-body text-text-primary focus:outline-none"
+                      className="flex-1 min-w-[100px] bg-transparent text-sm font-body text-text-primary focus:outline-hidden"
                     />
                   </div>
                   <p className="font-caption text-xs text-text-secondary">Press Enter or comma to add a tag</p>

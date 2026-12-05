@@ -34,7 +34,7 @@ const CustomerSlot = ({ slot, customer, branchId, onSelect, onClear }) => {
           <button
             type="button"
             onClick={onClear}
-            className="flex-shrink-0 text-text-tertiary hover:text-error spa-transition-fast"
+            className="shrink-0 text-text-tertiary hover:text-error spa-transition-fast"
             aria-label="Clear selection"
           >
             <Icon name="X" size={16} />
@@ -154,7 +154,7 @@ const ManualMergeCustomersPanel = ({ branchId, isOverall = false }) => {
         </p>
         {editWarning && (
           <div className="bg-warning/10 border border-warning/30 rounded-spa p-3 mt-4 text-left flex items-start space-x-2">
-            <Icon name="AlertTriangle" size={16} className="text-warning flex-shrink-0 mt-0.5" />
+            <Icon name="AlertTriangle" size={16} className="text-warning shrink-0 mt-0.5" />
             <p className="font-body text-xs text-warning">{editWarning}</p>
           </div>
         )}
@@ -251,7 +251,7 @@ const ManualMergeCustomersPanel = ({ branchId, isOverall = false }) => {
 
           {error && !confirming && (
             <div className="bg-error/5 border border-error/20 rounded-spa p-3 flex items-center space-x-2">
-              <Icon name="AlertCircle" size={16} className="text-error flex-shrink-0" />
+              <Icon name="AlertCircle" size={16} className="text-error shrink-0" />
               <p className="font-body text-sm text-error">{error}</p>
             </div>
           )}

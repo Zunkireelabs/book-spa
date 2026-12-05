@@ -52,7 +52,7 @@ export const TimeField = ({ time, onTimeChange, branchHours, ringClass = '', fie
           onBlur={() => { setTimeText(time ? clock(time) : ''); }}
           placeholder="--:--"
           autoComplete="off"
-          className="w-full h-9 pl-8 pr-2 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:bg-[#F4F4F6] disabled:text-text-secondary"
+          className="w-full h-9 pl-8 pr-2 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:bg-gray-100 disabled:text-text-secondary"
         />
         {timeOpen && (
           <div ref={(n) => { listRef.current = n; timeIntoView(n); }} className="absolute top-full left-0 mt-1 w-28 max-h-48 overflow-y-auto bg-surface border border-border rounded-spa shadow-spa-elevated z-dropdown">
@@ -100,7 +100,7 @@ const DateTimeRow = ({ date, time, onDateChange, onTimeChange, branchHours, time
           aria-haspopup="dialog"
           aria-expanded={dateOpen}
           aria-label="Date"
-          className="field-text w-full h-9 pl-8 pr-2 flex items-center text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa hover:bg-background focus:outline-none focus:ring-2 focus:ring-primary/30 text-left disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-surface"
+          className="field-text w-full h-9 pl-8 pr-2 flex items-center text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa hover:bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/30 text-left disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-surface"
         >
           <Icon name="Calendar" size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
           <span className="truncate">{formatDateChip(date)}</span>

@@ -14,8 +14,8 @@ const dayCount = (a, b) => Math.round((new Date(`${b}T00:00:00`) - new Date(`${a
 const Checklist = ({ items, selected, onToggle, empty, maxH }) => (
   <div className={`border border-border rounded-spa ${maxH} overflow-y-auto p-1`}>
     {items.length === 0 ? <p className="text-xs text-text-secondary px-2 py-1">{empty}</p> : items.map((it) => (
-      <label key={it.id} className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer hover:bg-background ${selected.includes(it.id) ? 'bg-primary/5' : ''}`}>
-        <input type="checkbox" checked={selected.includes(it.id)} onChange={(e) => onToggle(it.id, e.target.checked)} className="w-3.5 h-3.5 rounded text-primary" />
+      <label key={it.id} className={`flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-background ${selected.includes(it.id) ? 'bg-primary/5' : ''}`}>
+        <input type="checkbox" checked={selected.includes(it.id)} onChange={(e) => onToggle(it.id, e.target.checked)} className="w-3.5 h-3.5 rounded-sm text-primary" />
         <span className="text-[13px] text-text-primary">{it.name}</span>
       </label>
     ))}
@@ -126,7 +126,7 @@ const CampaignFormPanel = ({ campaign, services, categories, onClose, onSaved })
         <Field label="Message" id="cmp-message" hint="Optional banner text.">
           <textarea
             id="cmp-message" value={form.message} onChange={(e) => set({ message: e.target.value })} rows={2} placeholder="Celebrate with us — special prices for a limited time"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
           />
         </Field>
         <div id="cmp-dates" tabIndex={-1} className="space-y-1.5">

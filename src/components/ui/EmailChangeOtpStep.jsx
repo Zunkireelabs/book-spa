@@ -92,7 +92,7 @@ const EmailChangeOtpStep = ({ newEmail, onVerified, onBack }) => {
           }}
           placeholder="000000"
           disabled={isVerifying}
-          className="w-full h-10 px-3 mb-3 text-center text-base tracking-[0.4em] bg-surface border border-border rounded-spa text-text-primary placeholder:text-text-secondary placeholder:tracking-[0.4em] outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background"
+          className="w-full h-10 px-3 mb-3 text-center text-base tracking-[0.4em] bg-surface border border-border rounded-spa text-text-primary placeholder:text-text-secondary placeholder:tracking-[0.4em] outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background"
         />
 
         <div className="flex items-center gap-2">

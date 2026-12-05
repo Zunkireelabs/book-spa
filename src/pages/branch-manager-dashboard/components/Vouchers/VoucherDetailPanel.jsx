@@ -29,7 +29,7 @@ import { ExtendView, ContactView, CouponView } from './VoucherActionViews';
 import { wordBranch, wordBranchCap } from '../../../../utils/industryTerms';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
-const SECTION = 'text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] mb-2';
+const SECTION = 'text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2';
 const ghostBtn = 'max-md:min-h-11 h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 text-text-primary hover:bg-[#FAFAF9]';
 const primaryBtn = 'max-md:min-h-11 h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] hover:bg-primary/95';
 const SUB_VIEWS = ['claim', 'correct', 'extend', 'contact', 'coupon'];
@@ -296,7 +296,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
     <PanelShell width={width} variant="panel" title="Voucher" onClose={onClose} hideFooter headerExtra={menu.length ? <OverflowMenu items={menu} /> : null}>
       {!v && !loadError && (
         <div className="px-5 py-5 space-y-3" aria-busy="true" aria-label="Loading voucher">
-          <div className="flex items-center gap-3.5"><div className="w-11 h-11 rounded-full bg-[#F1F1EF] animate-pulse" /><div className="h-5 w-40 rounded bg-[#F1F1EF] animate-pulse" /></div>
+          <div className="flex items-center gap-3.5"><div className="w-11 h-11 rounded-full bg-[#F1F1EF] animate-pulse" /><div className="h-5 w-40 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>
           <div className="h-[160px] rounded-xl bg-[#F1F1EF] animate-pulse" />
           {[0, 1].map((i) => <div key={i} className="h-12 rounded-lg bg-[#F1F1EF] animate-pulse" />)}
         </div>
@@ -304,7 +304,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
       {loadError && (
         <div className="px-5 pt-5">
           <div role="alert" className="flex items-center gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2">
-            <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0" />
+            <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
             <p className="flex-1 text-[13px] text-error">{loadError}</p>
             <button type="button" onClick={loadData} className="text-[13px] font-body-medium text-error underline">Retry</button>
           </div>
@@ -322,7 +322,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                     : <span className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary truncate">{v.guestName}</span>}
                   <StatusPill status={status} config={STATUS} />
                 </div>
-                <p className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums truncate">{headSub}</p>
+                <p className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums truncate">{headSub}</p>
               </div>
             </div>
             {(canRedeem || canMarkUsed || headerRemind || v) && (
@@ -340,12 +340,12 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
           <div className="px-5 py-[18px] flex flex-col gap-[18px]">
             {notice && (
               <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success">
-                <Icon name="CheckCircle2" size={14} className="mt-0.5 flex-shrink-0" /><span>{notice}</span>
+                <Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span>
               </p>
             )}
             {v.needsCheck && (
               <div className="flex items-start gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-3 text-[13px]" data-needs-check>
-                <Icon name="AlertTriangle" size={15} className="text-[#4338CA] mt-0.5 flex-shrink-0" />
+                <Icon name="AlertTriangle" size={15} className="text-[#4338CA] mt-0.5 shrink-0" />
                 <p className="flex-1 text-[#3730A3]">Given free before the update. Check whether it was already used before anyone redeems it.</p>
                 {canManage && <button type="button" onClick={() => navigate('?view=vouchers&review=1')} className="text-[13px] font-semibold text-[#4338CA] hover:underline whitespace-nowrap">Check</button>}
               </div>
@@ -355,7 +355,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
 
             {match && !v.customerId && canManage && (
               <div className="flex items-center gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3.5 py-2.5 text-[13px]" data-match-banner>
-                <Icon name="Link" size={14} className="text-[#4F46E5] flex-shrink-0" />
+                <Icon name="Link" size={14} className="text-[#4F46E5] shrink-0" />
                 <p className="flex-1 min-w-0 text-[#3730A3] truncate">Same phone as {match.customerName}&apos;s profile</p>
                 <button type="button" disabled={linking} onClick={linkMatch} className="text-[13px] font-semibold text-[#4338CA] hover:underline disabled:opacity-50">{linking ? 'Linking…' : 'Link'}</button>
               </div>
@@ -365,39 +365,39 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
               <div className={SECTION}>People</div>
               <div className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-people>
                 <div className="flex items-center gap-3 px-3.5 py-2.5">
-                  <span className="w-[74px] text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.04em] flex-shrink-0">For</span>
+                  <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">For</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-medium text-text-primary truncate">{v.guestName}</p>
-                    <p className="text-[12.5px] text-[#8A8A90] tabular-nums truncate">{fPhone ? phoneText(fPhone) : (v.guestInfo || 'No phone yet')}{v.customerId && <> · <Link to={profileUrl} className="hover:underline">customer profile</Link></>}</p>
+                    <p className="text-[12.5px] text-text-tertiary tabular-nums truncate">{fPhone ? phoneText(fPhone) : (v.guestInfo || 'No phone yet')}{v.customerId && <> · <Link to={profileUrl} className="hover:underline">customer profile</Link></>}</p>
                   </div>
                   {forUrl ? <a href={forUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('for')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-for><Icon name="MessageSquare" size={13} />Remind</a>
                     : !fPhone && canManage ? <MiniButton icon={<Icon name="Plus" size={13} />} onClick={() => { setContactFocus('phone'); setView('contact'); }} data-add-phone>Add phone</MiniButton> : null}
                 </div>
                 {(v.buyerName || v.buyerCustomerId) && (
                   <div className="flex items-center gap-3 px-3.5 py-2.5">
-                    <span className="w-[74px] text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.04em] flex-shrink-0">Bought by</span>
+                    <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">Bought by</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-medium text-text-primary truncate">{v.buyerName}</p>
-                      <p className="text-[12.5px] text-[#8A8A90] tabular-nums truncate">{bPhone ? phoneText(bPhone) : 'No phone yet'}{buyerUrlProfile && <> · <Link to={buyerUrlProfile} className="hover:underline">customer profile</Link></>}</p>
+                      <p className="text-[12.5px] text-text-tertiary tabular-nums truncate">{bPhone ? phoneText(bPhone) : 'No phone yet'}{buyerUrlProfile && <> · <Link to={buyerUrlProfile} className="hover:underline">customer profile</Link></>}</p>
                     </div>
                     {buyerUrl && <a href={buyerUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('buyer')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-buyer><Icon name="MessageSquare" size={13} />Remind</a>}
                   </div>
                 )}
                 {used.length > 0 && (
                   <div className="flex items-center gap-3 px-3.5 py-2.5">
-                    <span className="w-[74px] text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.04em] flex-shrink-0">Used by</span>
+                    <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">Used by</span>
                     <div className="flex-1 min-w-0 space-y-1">
                       {used.map((u) => (
                         <div key={u.name}>
                           <p className="text-[13px] font-medium text-text-primary truncate">{u.name}</p>
-                          <p className="text-[12.5px] text-[#8A8A90] tabular-nums">{u.visits} visit{u.visits === 1 ? '' : 's'} · {longDate(u.last).replace(/ \d{4}$/, '')}</p>
+                          <p className="text-[12.5px] text-text-tertiary tabular-nums">{u.visits} visit{u.visits === 1 ? '' : 's'} · {longDate(u.last).replace(/ \d{4}$/, '')}</p>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
               </div>
-              <p className="text-[12.5px] text-[#8A8A90] mt-2">
+              <p className="text-[12.5px] text-text-tertiary mt-2">
                 Anyone with the code can use it.{!fPhone && bPhone ? ` Remind sends ${firstName(v.buyerName)} a message to pass on, until we have ${firstName(v.guestName)}'s number.` : ''}
               </p>
             </section>
@@ -423,13 +423,13 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                   const tile = tileDate(it.date);
                   return (
                     <li key={it.key} className="flex gap-3 items-start py-2" data-history-item>
-                      <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] flex-shrink-0">
+                      <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] shrink-0">
                         <b className="block text-[14px] font-semibold tabular-nums">{String(tile.day).padStart(2, '0')}</b>
-                        <span className="text-[9.5px] text-[#8A8A90] font-semibold uppercase">{tile.mon}</span>
+                        <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{tile.mon}</span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-medium text-text-primary">{it.title}</p>
-                        {it.sub && <p className="text-[12.5px] text-[#8A8A90] mt-0.5">{it.sub}</p>}
+                        {it.sub && <p className="text-[12.5px] text-text-tertiary mt-0.5">{it.sub}</p>}
                       </div>
                       <span className={`text-[13px] font-semibold tabular-nums whitespace-nowrap ${it.amount > 0 ? 'text-[#15803D]' : it.amount < 0 ? 'text-text-primary' : 'text-[#B4B4BA]'}`}>
                         {!it.amount ? '—' : `${it.amount > 0 ? '+' : '−'} ${Math.abs(it.amount).toLocaleString('en-IN')}`}
@@ -439,7 +439,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                 })}
               </ul>
             </section>
-            {v.remarks && <p className="text-[12.5px] text-[#8A8A90] whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {v.remarks}</p>}
+            {v.remarks && <p className="text-[12.5px] text-text-tertiary whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {v.remarks}</p>}
           </div>
         </>
       )}

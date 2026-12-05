@@ -774,7 +774,7 @@ const OperationalCalendar = ({ branchId }) => {
         <div role="status" className="fixed toast-bottom left-1/2 -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center gap-4 bg-success text-white">
           <Icon name="CheckCircle" size={16} />
           <span className="font-body font-body-medium text-sm">{assignedToast.msg}</span>
-          <button type="button" onClick={assignedToast.undo} className="min-h-[44px] -my-2 px-2 text-sm font-semibold underline">Undo</button>
+          <button type="button" onClick={assignedToast.undo} className="min-h-touch -my-2 px-2 text-sm font-semibold underline">Undo</button>
         </div>
       )}
 

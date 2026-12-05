@@ -11,7 +11,7 @@ import { isSettingsView } from 'pages/branch-manager-dashboard/components/Settin
  * (Pages that live inside an area — report pages, settings pages, tabs — are described by that area's own registry:
  * Reports/reportRegistry.js, Settings/settingsRegistry.js, Area/areaTabsRegistry.js.)
  *
- * item: { id, label (string | ({staffLabelPlural, productLabel}) => string), icon, view, roles, overallHidden?,
+ * item: { hideForRestricted?: hidden for restricted logins (ZNLY-495), id, label (string | ({staffLabelPlural, productLabel}) => string), icon, view, roles, overallHidden?,
  *         activeViews?: string[]   - the item is also active on these views (e.g. the other tabs of its area)
  *         isActiveView?: (view)=>bool - same, for areas that have their own registry (Reports, Settings) }
  */
@@ -32,7 +32,7 @@ export const NAV_SECTIONS = [
   { id: 'operations', label: 'Operations', items: [
     { id: 'bookings', label: 'Bookings', icon: 'ClipboardList', view: 'bookings', keywords: 'appointments', roles: ALL,
       activeViews: ['bookings', 'new-booking', 'check-booking', 'collect-payment', 'new-membership', 'new-voucher'] },
-    { id: 'customers', label: 'Customers', icon: 'Users', view: 'customers', keywords: 'clients guests', roles: STAFF_UP },
+    { id: 'customers', label: 'Customers', icon: 'Users', view: 'customers', keywords: 'clients guests', roles: STAFF_UP, hideForRestricted: true }, // ZNLY-495: a restricted login (own-only / no details / no prices) does not see Customers
   ] },
   { id: 'sales', label: 'Sales', items: [
     // ZNLY-476: one Sales item over Daily summary + All sales (tabs). Money pages = report-level access (the Reports area gate), money tabs hide from no-prices logins.
@@ -86,8 +86,8 @@ export const isNavItemActive = (item, view) =>
  */
 export const MAX_UNLABELLED = 4;
 
-export const getNav = ({ role, isOverall, staffLabelPlural, productLabel, roleAccess }) => {
-  const visible = (item) => item.roles.includes(role) && !(isOverall && item.overallHidden) && (!item.area || canOpenArea(role, item.area, roleAccess)); // ZNLY-411: an area the owner took away
+export const getNav = ({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted }) => {
+  const visible = (item) => item.roles.includes(role) && !(restricted && item.hideForRestricted) && !(isOverall && item.overallHidden) && (!item.area || canOpenArea(role, item.area, roleAccess)); // ZNLY-411: an area the owner took away
   const resolve = (item) => ({ ...item, label: typeof item.label === 'function' ? item.label({ staffLabelPlural, productLabel }) : item.label });
 
   const sections = NAV_SECTIONS

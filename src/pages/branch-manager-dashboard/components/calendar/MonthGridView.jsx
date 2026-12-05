@@ -90,7 +90,7 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
 
   return (
     <div className="h-full flex flex-col overflow-auto">
-      <div className="grid grid-cols-7 border-b border-border flex-shrink-0">
+      <div className="grid grid-cols-7 border-b border-border shrink-0">
         {WEEKDAY_LABELS.map(label => (
           <div key={label} className="px-3 py-2 text-center font-body font-body-medium text-xs sm:text-sm text-text-secondary">
             {label}
@@ -126,9 +126,9 @@ const MonthGridView = ({ currentDate, bookings = [], branchHours, hideSensitive,
                         role="button"
                         tabIndex={0}
                         onClick={(e) => { e.stopPropagation(); onBookingClick?.(b); }}
-                        className="flex items-center gap-1 px-1 py-0.5 rounded bg-background text-left hover:bg-primary/10 spa-transition-fast"
+                        className="flex items-center gap-1 px-1 py-0.5 rounded-sm bg-background text-left hover:bg-primary/10 spa-transition-fast"
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${STATUS_DOT[b.status] || 'bg-gray-400'}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_DOT[b.status] || 'bg-gray-400'}`} />
                         <span className="font-caption text-[10px] text-text-primary truncate">
                           {formatClockTime(b.startTime, use24h)} {hideSensitive ? '•••••' : (nameForList(b.customerName, b.customerPhone) || b.serviceName)}
                         </span>

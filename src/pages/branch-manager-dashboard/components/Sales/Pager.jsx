@@ -8,7 +8,7 @@ const Pager = ({ page, total, onPage, noun = 'rows' }) => {
   const first = (page - 1) * PAGE_SIZE + 1;
   const last = Math.min(total, page * PAGE_SIZE);
   return (
-    <div className="flex items-center justify-between gap-3 h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums" data-pager>
+    <div className="flex items-center justify-between gap-3 h-[52px] text-[12.5px] text-text-tertiary tabular-nums" data-pager>
       <span>Showing {first}–{last} of {total} {noun}{total > PAGE_SIZE ? ` · totals above cover all ${total}` : ''}</span>
       {total > PAGE_SIZE && (
         <span className="flex gap-2">

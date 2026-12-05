@@ -245,7 +245,7 @@ describe('AttendancePanel', () => {
     await waitFor(() => expect(screen.getByText('Asha')).toBeTruthy());
     fireEvent.click(screen.getAllByText('Check in')[0]);
     await waitFor(() => expect(screen.getByTestId('attendance-panel')).toBeTruthy());
-    expect(screen.getByPlaceholderText(/Felt unwell/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByPlaceholderText(/Felt unwell/)).toBeTruthy());
   });
 
   it('shows the closed-day banner on load and no action buttons', async () => {

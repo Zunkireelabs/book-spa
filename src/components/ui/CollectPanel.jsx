@@ -60,7 +60,7 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
             {(owed || []).map((o) => (
               <li key={o.bookingId}>
                 <label className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-background">
-                  <input type="checkbox" className="w-4 h-4 rounded text-primary" checked={ticked.has(o.bookingId)}
+                  <input type="checkbox" className="w-4 h-4 rounded-sm text-primary" checked={ticked.has(o.bookingId)}
                     onChange={(e) => setTicked((prev) => { const n = new Set(prev); if (e.target.checked) n.add(o.bookingId); else n.delete(o.bookingId); return n; })} />
                   <span className="min-w-0 flex-1 text-[13px]"><span className="font-medium">{shortDate(o.date)}</span><span className="text-[#515152]"> · {o.serviceName}</span></span>
                   <span className="text-[13px] tabular-nums font-medium">{npr(o.amountDue)}</span>

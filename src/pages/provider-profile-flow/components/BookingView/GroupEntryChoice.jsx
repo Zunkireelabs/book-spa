@@ -6,14 +6,14 @@ const OptionCard = ({ icon, title, subtitle, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    className="w-full flex items-center gap-4 p-5 border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] text-left transition-colors hover:border-[var(--zn-primary-soft)] hover:bg-[var(--zn-primary-tint)]"
+    className="w-full flex items-center gap-4 p-5 border border-(--zn-border) rounded-(--zn-radius-lg) text-left transition-colors hover:border-(--zn-primary-soft) hover:bg-(--zn-primary-tint)"
   >
-    <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-[var(--zn-primary-tint-strong)] text-[var(--zn-primary)]">
+    <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
       <Icon name={icon} size={22} />
     </div>
     <div className="min-w-0">
-      <p className="font-medium text-base text-[var(--zn-foreground)]">{title}</p>
-      <p className="text-sm text-[var(--zn-muted-foreground)]">{subtitle}</p>
+      <p className="font-medium text-base text-(--zn-foreground)">{title}</p>
+      <p className="text-sm text-(--zn-muted-foreground)">{subtitle}</p>
     </div>
   </button>
 );
@@ -48,16 +48,16 @@ const GroupEntryChoice = ({ onChooseSolo, onChooseGroup, onClose }) => {
         role="dialog"
         aria-modal="true"
         aria-label="Select an option"
-        className="relative w-full max-w-md bg-[var(--zn-card)] rounded-[var(--zn-radius-lg)] shadow-[0_4px_24px_rgba(35,33,29,0.18)] p-6"
+        className="relative w-full max-w-md bg-(--zn-card) rounded-(--zn-radius-lg) shadow-[0_4px_24px_rgba(35,33,29,0.18)] p-6"
       >
         <div className="flex items-center justify-between mb-6">
-          <h1 className="font-normal text-2xl text-[var(--zn-foreground)]">Select an option</h1>
+          <h1 className="font-normal text-2xl text-(--zn-foreground)">Select an option</h1>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-10 h-10 rounded-full border border-[var(--zn-border)] bg-[var(--zn-card)] flex items-center justify-center hover:border-[var(--zn-foreground)]/40"
+            className="w-10 h-10 rounded-full border border-(--zn-border) bg-(--zn-card) flex items-center justify-center hover:border-(--zn-foreground)/40"
           >
-            <Icon name="X" size={18} className="text-[var(--zn-foreground)]" />
+            <Icon name="X" size={18} className="text-(--zn-foreground)" />
           </button>
         </div>
 

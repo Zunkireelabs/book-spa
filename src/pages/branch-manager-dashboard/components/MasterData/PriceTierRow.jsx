@@ -50,7 +50,7 @@ const PriceTierRow = ({ therapistId }) => {
         </div>
       </div>
       {error && <p role="alert" className="mt-1.5 text-[12px] text-error">{error}</p>}
-      <p className="mt-1 text-[12px] text-[#8A8A90]">Sets what a service with tier prices costs when this person does it. Appointments already booked keep their price.</p>
+      <p className="mt-1 text-[12px] text-text-tertiary">Sets what a service with tier prices costs when this person does it. Appointments already booked keep their price.</p>
     </section>
   );
 };

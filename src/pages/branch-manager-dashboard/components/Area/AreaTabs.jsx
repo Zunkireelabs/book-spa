@@ -49,7 +49,7 @@ const AreaTabs = ({ area, view: rawView, children }) => {
   };
 
   const tabRow = tabs.length > 1 ? (
-    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-6" wrapperClassName="mt-2 -mb-[13px]">
+    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-6" wrapperClassName="mt-2 mb-[-13px]">
       {tabs.map((t) => {
         const active = t.view === view;
         return (
@@ -59,7 +59,7 @@ const AreaTabs = ({ area, view: rawView, children }) => {
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             to={{ search: `?view=${t.view}` }}
-            className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body font-body-medium text-sm focus:outline-none focus-visible:text-text-primary ${
+            className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body font-body-medium text-sm focus:outline-hidden focus-visible:text-text-primary ${
               active ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
             }`}
           >

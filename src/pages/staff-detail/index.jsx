@@ -12,16 +12,13 @@ import TransferFromCalendarModal from '../branch-manager-dashboard/components/ca
 import { useOrg } from '../../contexts/OrgContext';
 import { useIndustry } from '../../hooks/useIndustry';
 import {
-  fetchTherapistById,
   fetchTherapistsForManagement,
-  fetchTherapistWorkingHours,
+  getStaffProfileTabRaw,
   upsertTherapistWorkingHours,
   createTherapist,
   updateTherapist,
   uploadStaffPhoto,
-  fetchStaffCompensation,
   setStaffCompensation,
-  fetchRosterOverrides,
 } from '../../services/api';
 import * as profileApi from '../../services/therapistProfileApi';
 import { parsePhone } from '../../components/ui/CountryCodeSelect';
@@ -133,6 +130,7 @@ const StaffDetailPage = () => {
   const [overrides, setOverrides] = useState([]);
   const [overridesLoading, setOverridesLoading] = useState(false);
   const [overridesError, setOverridesError] = useState(null);
+  const loadEarningsRef = useRef(() => {});
   const [earnings, setEarnings] = useState(null);
   const [earningsLoading, setEarningsLoading] = useState(false);
   const [earningsError, setEarningsError] = useState(null);
@@ -164,15 +162,19 @@ const StaffDetailPage = () => {
   useEffect(() => { setVisitorHome(!!(isEdit && therapist?.branch_id && branchId && !isOverall && therapist.branch_id !== branchId)); }, [isEdit, therapist?.branch_id, branchId, isOverall]);
 
   // ── loading ───────────────────────────────────────────────────────────────
+  // ZNLY-495: everything the page draws on first paint comes from ONE request (get_staff_profile); each loader below picks its piece out of it (one shared read per person + day).
+  const profileRaw = useCallback(() => profileApi.loadStaffProfile({ therapistId: staffId, today, month: periodMonth, role }), [staffId, today, periodMonth, role]);
   useEffect(() => {
     if (!effectiveBranchId) { setAllPositionNames([]); return; }
     (async () => {
+      if (isEdit) { const pr = await profileRaw(); if (!pr.error) setAllPositionNames(profileApi.positionNamesFromRaw(pr.data)); return; }   // ZNLY-495: one request for the whole page
       const { data } = await fetchTherapistsForManagement(effectiveBranchId);
       const names = new Set();
       (data || []).forEach((t) => { if (t.position) t.position.split('/').forEach((p) => names.add(p.trim())); });
       setAllPositionNames(Array.from(names).sort());
     })();
-  }, [effectiveBranchId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveBranchId, isEdit, profileRaw]);
 
   const formFromRecord = (t) => {
     const { dial, national } = parsePhone(t.phone);
@@ -201,15 +203,16 @@ const StaffDetailPage = () => {
     if (!isEdit) return;
     if (therapistRef.current?.id !== staffId) setPageLoading(true);
     setLoadError(null);
-    const [therapistResult, hoursResult] = await Promise.all([fetchTherapistById(staffId), fetchTherapistWorkingHours(staffId)]);
-    if (therapistResult.error) {
-      setLoadError(therapistResult.error.message || 'Failed to load this team member.');
+    const pr = await profileRaw();
+    if (pr.error) {
+      setLoadError(pr.error.message || 'Failed to load this team member.');
       setPageLoading(false);
       return;
     }
-    const t = therapistResult.data;
+    const head = profileApi.profileHeadFromRaw(pr.data);
+    const t = head.therapist;
     const f = formFromRecord(t);
-    const hours = hoursResult.data || DEFAULT_WORKING_HOURS;
+    const hours = head.hours || DEFAULT_WORKING_HOURS;
     therapistRef.current = t;
     setTherapist(t);
     setForm(f);
@@ -218,23 +221,31 @@ const StaffDetailPage = () => {
     setPhotoPreview(t.photo_url || null);
     setSaved((s) => ({ ...s, form: f, hours }));
     setPageLoading(false);
-  }, [isEdit, staffId]);
+  }, [isEdit, staffId, profileRaw]);
 
   useEffect(() => { loadTherapist(); }, [loadTherapist]);
 
   const loadOverview = useCallback(async () => {
     if (!isEdit || !effectiveBranchId) return;
     setOverviewLoading(true); setOverviewError(null);
+    if (canSeePay) setEarningsLoading(true);
     // A visitor's home rows are not readable from here: ask the branch they are visiting (its shift call returns them too).
-    const r = await profileApi.fetchTherapistOverview({ therapistId: staffId, branchId: therapist?.visitingHere?.branchId || effectiveBranchId, today, role });
+    const visiting = therapist?.visitingHere?.branchId;
+    const pr = await profileRaw();
+    const r = pr.error ? { data: null, error: pr.error } : await profileApi.fetchTherapistOverview({ therapistId: staffId, branchId: visiting || effectiveBranchId, today, role, raw: pr.data });
     if (r.error) setOverviewError(r.error.message || 'Could not load the overview.'); else setOverview(r.data);
     setOverviewLoading(false);
-  }, [isEdit, staffId, effectiveBranchId, today, role, therapist?.visitingHere?.branchId]);
+    // ZNLY-495: the overview already ran this month's earnings chain for the same branch: reuse it (a visitor's, or a failed overview, reads on its own).
+    const er = r.data?.earningsResult;
+    if (canSeePay && !visiting && er) { if (er.error) setEarningsError(er.error.message || 'Could not load earnings.'); else { setEarnings(er.data); setEarningsError(null); } setEarningsLoading(false); }
+    else if (canSeePay) loadEarningsRef.current();
+  }, [isEdit, staffId, effectiveBranchId, today, role, canSeePay, therapist?.visitingHere?.branchId, profileRaw]);
 
   const loadMatrix = useCallback(async () => {
     if (!isEdit || !effectiveBranchId) return;
     setMatrixLoading(true); setMatrixError(null);
-    const r = await profileApi.fetchTherapistServiceMatrix({ therapistId: staffId, branchId: effectiveBranchId });
+    const tab = await getStaffProfileTabRaw({ therapistId: staffId, tab: 'services' });
+    const r = tab.error ? { data: null, error: tab.error } : await profileApi.fetchTherapistServiceMatrix({ therapistId: staffId, branchId: effectiveBranchId, raw: tab.data });
     if (r.error) setMatrixError(r.error.message || 'Could not load services.');
     else {
       setMatrix(r.data);
@@ -248,42 +259,42 @@ const StaffDetailPage = () => {
   const loadPay = useCallback(async () => {
     if (!isEdit || !canSeePay || !effectiveBranchId) return;
     setPayLoading(true); setPayError(null);
-    const r = await fetchStaffCompensation(effectiveBranchId);
+    const r = await profileRaw();
     if (r.error) setPayError(r.error.message || 'Could not load pay.');
     else {
-      const row = (r.data || []).find((x) => x.therapistId === staffId);
-      const p = row ? { monthlySalary: String(row.monthlySalary), commissionRate: String(row.commissionRate), productCommissionRate: String(row.productCommissionRate) } : EMPTY_PAY;
+      const p = profileApi.payRatesFromRaw(r.data) || EMPTY_PAY;
       setPay(p);
       setSaved((s) => ({ ...s, pay: p }));
     }
     setPayLoading(false);
-  }, [isEdit, canSeePay, effectiveBranchId, staffId]);
+  }, [isEdit, canSeePay, effectiveBranchId, profileRaw]);
 
   const loadOverrides = useCallback(async () => {
     if (!isEdit || !effectiveBranchId) return;
     setOverridesLoading(true); setOverridesError(null);
-    const end = new Date(`${today}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 90);
-    const r = await fetchRosterOverrides({ branchId: effectiveBranchId, startDate: today, endDate: end.toISOString().slice(0, 10) });
+    const r = await profileRaw();
     if (r.error) setOverridesError(r.error.message || 'Could not load date changes.');
-    else setOverrides([...r.data.values()].filter((o) => o.therapistId === staffId).sort((a, b) => a.date.localeCompare(b.date)));
+    else setOverrides(profileApi.overridesFromRaw(r.data, today));
     setOverridesLoading(false);
-  }, [isEdit, effectiveBranchId, staffId, today]);
+  }, [isEdit, effectiveBranchId, today, profileRaw]);
 
   const loadEarnings = useCallback(async () => {
     if (!isEdit || !canSeePay || !effectiveBranchId) return;
     setEarningsLoading(true); setEarningsError(null);
-    const r = await profileApi.fetchTherapistEarnings({ therapistId: staffId, branchId: effectiveBranchId, periodMonth, role });
+    const pr = await profileRaw();
+    const r = pr.error ? pr : await profileApi.fetchTherapistEarnings({ therapistId: staffId, branchId: effectiveBranchId, periodMonth, role, raw: pr.data });
     if (r.error) setEarningsError(r.error.message || 'Could not load earnings.'); else setEarnings(r.data);
     setEarningsLoading(false);
-  }, [isEdit, canSeePay, effectiveBranchId, staffId, periodMonth]);
+  }, [isEdit, canSeePay, effectiveBranchId, staffId, periodMonth, role, profileRaw]);
 
   const loadAttendance = useCallback(async () => {
     if (!isEdit) return;
     setAttendanceLoading(true); setAttendanceError(null);
-    const r = await profileApi.fetchTherapistAttendanceMonth({ therapistId: staffId, month: periodMonth });
+    const pr = await profileRaw();
+    const r = pr.error ? pr : await profileApi.fetchTherapistAttendanceMonth({ therapistId: staffId, month: periodMonth, raw: pr.data });
     if (r.error) setAttendanceError(r.error.message || 'Could not load attendance.'); else setAttendance(r.data);
     setAttendanceLoading(false);
-  }, [isEdit, staffId, periodMonth]);
+  }, [isEdit, staffId, periodMonth, profileRaw]);
 
   // Transfers: the open one drives the banner and Today's slot; the panel is the same docked panel as the calendar's.
   const [transfers, setTransfers] = useState([]);
@@ -291,24 +302,29 @@ const StaffDetailPage = () => {
   const [use24h] = useUse24h();
   const loadTransfers = useCallback(async () => {
     if (!isEdit) return;
-    const r = await profileApi.fetchTherapistTransfers({ therapistId: staffId });
+    const pr = await profileRaw();
+    const r = pr.error ? pr : await profileApi.fetchTherapistTransfers({ therapistId: staffId, raw: pr.data });
     if (!r.error) setTransfers(r.data || []);
-  }, [isEdit, staffId]);
+  }, [isEdit, staffId, profileRaw]);
 
   const loadActivity = useCallback(async () => {
     if (!isEdit || therapistRef.current?.visitingHere) return;   // a visitor's change log is the home branch's business (the RPC refuses it)
     setActivityLoading(true); setActivityError(null);
-    const r = await profileApi.fetchTherapistActivity({ therapistId: staffId, filter: activityFilter, limit: 50, role, labels: { branch: (locationLabel || 'branch').toLowerCase() }, use24h });
+    const f = activityFilter === 'pay' && !canSeePay ? 'none' : activityFilter;
+    const [pr, tab] = await Promise.all([profileRaw(), getStaffProfileTabRaw({ therapistId: staffId, tab: 'activity', args: { filter: f === 'none' ? 'all' : f, limit: 50 } })]);   // 'none' (Pay filter, no pay role) keeps today's empty feed: the helper drops it
+    const r = pr.error || tab.error ? { data: null, error: pr.error || tab.error }
+      : await profileApi.fetchTherapistActivity({ therapistId: staffId, filter: activityFilter, limit: 50, role, labels: { branch: (locationLabel || 'branch').toLowerCase() }, use24h, raw: tab.data, profileRaw: pr.data });
     if (r.error) setActivityError(r.error.message || 'Could not load activity.'); else setActivity(r.data);
     setActivityLoading(false);
-  }, [isEdit, staffId, activityFilter, role, locationLabel, use24h]);
+  }, [isEdit, staffId, activityFilter, role, locationLabel, use24h, profileRaw, canSeePay]);
 
   // Everything the header / menu needs loads once the record is here; heavier sections load when opened.
   useEffect(() => {
     if (!therapist) return;
     loadOverview(); loadMatrix(); loadPay(); loadOverrides();
   }, [therapist, loadOverview, loadMatrix, loadPay, loadOverrides]);
-  useEffect(() => { if (therapist) { loadEarnings(); loadAttendance(); } }, [therapist, loadEarnings, loadAttendance]);
+  loadEarningsRef.current = loadEarnings;
+  useEffect(() => { if (therapist) loadAttendance(); }, [therapist, loadAttendance]);
   useEffect(() => { if (therapist) loadActivity(); }, [therapist, loadActivity]);
   useEffect(() => { if (therapist) loadTransfers(); }, [therapist, loadTransfers]);
 
@@ -570,7 +586,7 @@ const StaffDetailPage = () => {
   const dotClass = !isEdit ? 'bg-[#C9C9CE]' : therapist?.is_active === false ? 'bg-[#C9C9CE]' : checkedIn ? 'bg-[#3E9A4E]' : 'bg-[#C9C9CE]';
 
   const Avatar = ({ size }) => (
-    <div className={`relative flex-shrink-0 rounded-full bg-gradient-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-16 h-16 text-xl' : 'w-[30px] h-[30px] text-xs'}`}>
+    <div className={`relative shrink-0 rounded-full bg-linear-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-16 h-16 text-xl' : 'w-[30px] h-[30px] text-xs'}`}>
       {savedPhoto ? <img src={savedPhoto} alt="" className="w-full h-full object-cover rounded-full" /> : initialsOf(form.name)}
       {isEdit && <i className={`absolute right-0 bottom-0 rounded-full ${dotClass} ${size === 'lg' ? 'w-3.5 h-3.5 right-0.5 bottom-0.5 ring-[3px] ring-white' : 'w-2 h-2 ring-2 ring-white'}`} />}
     </div>
@@ -578,7 +594,7 @@ const StaffDetailPage = () => {
   const StatusPill = () => statusText ? (
     <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${therapist?.is_active === false ? 'bg-background text-text-secondary border border-border' : 'bg-primary/10 text-primary'}`}>
       {(activeTemp || isVisitor) && therapist?.is_active !== false
-        ? <Icon name="ArrowRightLeft" size={11} className="flex-shrink-0" />
+        ? <Icon name="ArrowRightLeft" size={11} className="shrink-0" />
         : <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine && therapist?.is_active !== false ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />}{therapist?.is_active === false ? 'Inactive' : statusText}
     </span>
   ) : null;
@@ -727,7 +743,7 @@ const StaffDetailPage = () => {
               <div className="grid grid-cols-1 lg:grid-cols-[180px_minmax(0,1fr)] gap-x-12 border-t border-border pt-7">
                 <nav aria-label="Profile sections" className="hidden lg:block sticky top-20 self-start pl-3.5">
                   <span aria-hidden className="absolute left-0 top-1 bottom-1 w-px bg-border" />
-                  <span aria-hidden className="absolute left-0 top-0 w-0.5 h-5 rounded bg-text-primary transition-transform duration-300" style={{ transform: `translateY(${Math.max(0, sectionIds.indexOf(current)) * 28 + 4}px)` }} />
+                  <span aria-hidden className="absolute left-0 top-0 w-0.5 h-5 rounded-sm bg-text-primary transition-transform duration-300" style={{ transform: `translateY(${Math.max(0, sectionIds.indexOf(current)) * 28 + 4}px)` }} />
                   {visibleSections.map((s) => {
                     const label = s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label;
                     return (
@@ -749,7 +765,7 @@ const StaffDetailPage = () => {
                         isServiceStaff={form.isServiceStaff} attendanceRows={(attendance || []).map((r) => ({ ...r, status: r.status }))}
                         onOpenBooking={setOpenBooking} openCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} showCommission={canSeePay} transferToday={transferToday} />
                       {!form.isServiceStaff && (
-                        <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 flex-shrink-0" />
+                        <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" />
                           <span>{firstName || 'This person'} is support staff, so bookings, revenue and commission don't apply.{canEdit && <> <button type="button" onClick={() => requestEdit('profile', 'type')} className="text-primary font-medium hover:underline">Make bookable</button></>}</span>
                         </p>
                       )}

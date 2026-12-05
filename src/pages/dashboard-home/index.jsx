@@ -3,8 +3,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { useIndustry } from '../../hooks/useIndustry';
 import Icon from '../../components/AppIcon';
-import { supabase } from '../../lib/supabase';
-import { fetchDashboard, fetchSetupState } from '../../services/api';
+import { fetchDashboard, fetchSetupState, getDashboardScreen } from '../../services/api';
 import BranchView from './BranchView';
 import BusinessView from './BusinessView';
 import FrontDeskView from './FrontDeskView';
@@ -84,14 +83,20 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
     }
   };
 
+  // ZNLY-495: the branch hours and the first booking date come from get_dashboard_screen (one request; with the Needs when the Branch view is showing, which asks with the same
+  // arguments, so the page and the view share that one request). Front desk / My day ask for the hours and the date only.
   const [hours, setHours] = useState(null);
+  const [firstBooking, setFirstBooking] = useState(undefined); // undefined = not read yet; null = no booking yet
   useEffect(() => {
-    if (!branchId || isOverall) { setHours(null); return undefined; }
+    if (!branchId || isOverall) { setHours(null); setFirstBooking(undefined); return undefined; }
     let cancelled = false;
-    supabase.from('branches').select('open_time, close_time').eq('id', branchId).maybeSingle()
-      .then(({ data }) => { if (!cancelled) setHours(data ? { open: data.open_time, close: data.close_time } : null); });
+    getDashboardScreen({ branchIds: [branchId], date: now.today, withNeeds: view === 'branch' }).then(({ data }) => {
+      if (cancelled || !data) return;
+      setHours(data.hours ? { open: data.hours.open_time, close: data.hours.close_time } : null);
+      setFirstBooking(data.first_booking_date || null);
+    });
     return () => { cancelled = true; };
-  }, [branchId, isOverall]);
+  }, [branchId, isOverall, view, now.today]);
 
   const [dash, setDash] = useState(null);
   const [dashError, setDashError] = useState(false);
@@ -114,11 +119,11 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
   // New tenant (under two weeks of bookings): the Branch view shows a setup checklist and "—" instead of comparisons.
   const [setupState, setSetupState] = useState(null);
   useEffect(() => {
-    if (!branchId || isOverall) { setSetupState(null); return undefined; }
+    if (!branchId || isOverall || firstBooking === undefined) { setSetupState(null); return undefined; }
     let cancelled = false;
-    fetchSetupState({ branchId, today: now.today }).then(({ data }) => { if (!cancelled) setSetupState(data); });
+    fetchSetupState({ branchId, today: now.today, firstBookingDate: firstBooking }).then(({ data }) => { if (!cancelled) setSetupState(data); });
     return () => { cancelled = true; };
-  }, [branchId, isOverall]);
+  }, [branchId, isOverall, firstBooking]);
   const newTenant = !!setupState && isNewTenant(setupState.firstBookingDate, now.today);
   const setup = setupState?.counts ? setupSteps(setupState.counts, { staffLabel, roomLabel: locationLabelPlural || 'Rooms', enableRooms }) : null;
   const nowMin = Number(now.hm.slice(0, 2)) * 60 + Number(now.hm.slice(3, 5));
@@ -158,7 +163,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => pickView(v)}
-                className={`px-3 py-1.5 max-md:min-h-[44px] text-[12.5px] whitespace-nowrap rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-sm font-medium' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`px-3 py-1.5 max-md:min-h-touch text-[12.5px] whitespace-nowrap rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-xs font-medium' : 'text-gray-500 hover:text-gray-700'}`}
               >
                 {localizeBranch(VIEWS[v])}
               </button>

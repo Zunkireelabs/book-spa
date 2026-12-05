@@ -183,7 +183,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const WORDS = { wordBreak: 'keep-all', overflowWrap: 'normal' }; // whole words only; overflow ends in an ellipsis
   const CLAMP2 = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', ...WORDS };
   const nameCls = `font-body font-semibold ${phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
-  const timeCls = 'font-data text-[11px] text-text-secondary whitespace-nowrap flex-shrink-0';
+  const timeCls = 'font-data text-[11px] text-text-secondary whitespace-nowrap shrink-0';
 
   // ONE measuring pass per card (same cost class as before): widths of the 3 time forms, 4 name forms and the status word go to the
   // pure rules in calendarCardLayout.js, which return how much of each fits. Icon widths are fixed numbers (13 px glyphs).
@@ -249,13 +249,13 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const hiddenIcons = icons.slice(P.k);
   // Icons are always on line 1, top right (ZNLY-487). A lane card (phone, two side by side) shows the top icon as a corner badge instead.
   const iconGroup = icons.length > 0 && !lane ? (
-    <span className="ml-auto flex items-center gap-[5px] flex-shrink-0 text-[rgba(45,90,39,0.75)]">
+    <span className="ml-auto flex items-center gap-[5px] shrink-0 text-[rgba(45,90,39,0.75)]">
       {shownIcons.map((i) => <CardIcon key={i.key} icon={i} uid={uid} />)}
       {hiddenIcons.length > 0 && <MoreChip hidden={hiddenIcons} />}
     </span>
   ) : null;
   const laneBadge = lane && icons.length > 0 ? (
-    <span className="absolute top-[3px] right-[3px] z-[1] inline-flex text-[rgba(45,90,39,0.75)]">
+    <span className="absolute top-[3px] right-[3px] z-1 inline-flex text-[rgba(45,90,39,0.75)]">
       <CardIcon icon={icons[0]} uid={uid} size={11} label={icons.length > 1 ? `${iconWord(icons[0])} · ${alsoText(icons.slice(1))}` : undefined} wrap />
     </span>
   ) : null;
@@ -281,9 +281,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         cardRef.current = node;
         setNodeRef(node);
       }}
-      className={`group/card absolute left-0.5 right-0.5 rounded-spa overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
+      className={`group/card absolute left-0.5 right-0.5 rounded-spa overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-[3] shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_theme(colors.warning/40%)]' : ''}`}
+      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-3 shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_--theme(--color-warning/40%)]' : ''}`}
       data-booking-card="true"
       data-booking-key={booking.bookingId || booking.id}
       data-outside-hours={outsideHours ? 'true' : undefined}
@@ -348,19 +348,19 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
             </div>
           ) : (
             <>
-              <div ref={lineRef} className="flex items-center min-w-0 flex-shrink-0 leading-[1.3] pr-3"><span className={timeCls}>{timeOpts[2]}</span></div>
-              <div className={`${nameCls} leading-[1.25] truncate`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
+              <div ref={lineRef} className="flex items-center min-w-0 shrink-0 leading-[1.3] pr-3"><span className={timeCls}>{timeOpts[2]}</span></div>
+              <div className={`${nameCls} leading-tight truncate`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
             </>
           )
         ) : P.short1 ? (
           <>
-            <div ref={lineRef} className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
+            <div ref={lineRef} className="flex items-center gap-1 min-w-0 shrink-0 leading-[1.3]">
               <span className={timeCls}>{timeOpts[1]}</span>
               {tag && <span className="text-[11px] font-medium whitespace-nowrap truncate" style={{ color: tagColor, flex: '0 1 auto', minWidth: 14 }}>· {tag}</span>}
               <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[P.nameIdx]}</span>
               {iconGroup}
             </div>
-            <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">{serviceBitsOf(false)}</div>
+            <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate shrink-0">{serviceBitsOf(false)}</div>
           </>
         ) : tier === 'tiny' ? (
           <div ref={lineRef} className="flex items-center gap-1 min-w-0 leading-tight">
@@ -371,28 +371,28 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
           </div>
         ) : (
           <>
-            <div ref={lineRef} className="flex items-center gap-1 min-w-0 flex-shrink-0 leading-[1.3]">
+            <div ref={lineRef} className="flex items-center gap-1 min-w-0 shrink-0 leading-[1.3]">
               <span className={timeCls}>{timeOpts[P.timeIdx]}</span>
               {P.inline && <span className={`${nameCls} truncate min-w-0`} style={WORDS}>{nameOpts[0]}</span>}
               {iconGroup}
             </div>
             {tier === 'short' ? (
               P.inline ? (
-                <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate flex-shrink-0">{serviceBits}</div>
+                <div className="font-body text-[11px] text-text-secondary leading-[1.3] truncate shrink-0">{serviceBits}</div>
               ) : (
-                <div className={`${nameCls} leading-[1.3] truncate flex-shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
+                <div className={`${nameCls} leading-[1.3] truncate shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>
               )
             ) : (
               <>
-                {!P.inline && <div className={`${nameCls} leading-[1.3] truncate flex-shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>}
+                {!P.inline && <div className={`${nameCls} leading-[1.3] truncate shrink-0`} style={WORDS}>{nameOpts[P.nameIdx]}</div>}
                 {fullPlan.serviceLines > 0 && (
-                  <div className="font-body text-[12px] text-text-secondary leading-[1.3] overflow-hidden break-words flex-shrink-0 mt-px" style={{ maxHeight: `${fullPlan.serviceLines * LINE_PX.service}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: fullPlan.serviceLines, ...WORDS }}>
+                  <div className="font-body text-[12px] text-text-secondary leading-[1.3] overflow-hidden wrap-break-word shrink-0 mt-px" style={{ maxHeight: `${fullPlan.serviceLines * LINE_PX.service}px`, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: fullPlan.serviceLines, ...WORDS }}>
                     {serviceBits}
                   </div>
                 )}
-                {fullPlan.showRoom && <div className="font-body text-[11px] text-text-tertiary leading-tight truncate flex-shrink-0">{roomLine}</div>}
+                {fullPlan.showRoom && <div className="font-body text-[11px] text-text-tertiary leading-tight truncate shrink-0">{roomLine}</div>}
                 {/* invisible measurer: natural wrapped height of status words + service */}
-                <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-[11px] right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] break-words">{serviceBits}</div>
+                <div ref={svcMeasureRef} aria-hidden="true" className="absolute left-[11px] right-2 top-0 invisible pointer-events-none font-body text-[12px] leading-[1.3] wrap-break-word">{serviceBits}</div>
               </>
             )}
           </>
@@ -408,11 +408,11 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       {canExtendThis && (
         <>
           <div data-extend-grip role="separator" aria-label="Drag to make this longer" onPointerDown={startExtend} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
-            className="absolute left-0 right-0 -bottom-[3px] h-[9px] z-10 cursor-ns-resize touch-none flex items-end justify-center group/grip">
+            className="absolute left-0 right-0 bottom-[-3px] h-[9px] z-10 cursor-ns-resize touch-none flex items-end justify-center group/grip">
             <span className={`mb-[3px] h-[3px] w-6 rounded-full bg-text-secondary/60 transition-opacity ${extLen != null ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'}`} />
           </div>
           {extLen != null && (
-            <div data-extend-label className="absolute left-1 top-full mt-1 z-[10000] whitespace-nowrap px-1.5 py-0.5 rounded-spa bg-surface border border-border font-data text-[11px] text-text-primary shadow-spa-resting pointer-events-none">
+            <div data-extend-label className="absolute left-1 top-full mt-1 z-10000 whitespace-nowrap px-1.5 py-0.5 rounded-spa bg-surface border border-border font-data text-[11px] text-text-primary shadow-spa-resting pointer-events-none">
               {lengthLabel(formatClockTime(`${String(Math.floor((toMinutes(booking.startTime) + extLen) / 60) % 24).padStart(2, '0')}:${String((toMinutes(booking.startTime) + extLen) % 60).padStart(2, '0')}`, use24h), extLen, baseLen)}
             </div>
           )}

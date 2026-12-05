@@ -117,7 +117,7 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Country or code…"
-          className={`w-full pl-7 pr-2 text-sm border border-border bg-surface ${isPhone ? 'h-10 rounded-spa' : 'py-1.5 rounded'} text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-primary/30`}
+          className={`w-full pl-7 pr-2 text-sm border border-border bg-surface ${isPhone ? 'h-10 rounded-spa' : 'py-1.5 rounded-sm'} text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-1 focus:ring-primary/30`}
         />
       </div>
     </div>
@@ -140,7 +140,7 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
             <span className="text-base leading-none">{isoToFlag(c.iso)}</span>
             <span className="flex-1 truncate">{c.name}</span>
             <span className="text-text-secondary">{c.dial}</span>
-            {c.iso === selected.iso && <Icon name="Check" size={16} className="flex-shrink-0 text-primary" />}
+            {c.iso === selected.iso && <Icon name="Check" size={16} className="shrink-0 text-primary" />}
           </button>
   </React.Fragment>
         ))
@@ -155,7 +155,7 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
         type="button"
         onClick={toggle}
         disabled={disabled}
-        className="field-text inline-flex flex-shrink-0 items-center justify-center gap-1 w-[88px] h-full px-2 py-2 text-sm border border-r-0 border-border rounded-l-spa bg-background text-text-primary hover:bg-border/40 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50 spa-transition-fast"
+        className="field-text inline-flex shrink-0 items-center justify-center gap-1 w-[88px] h-full px-2 py-2 text-sm border border-r-0 border-border rounded-l-spa bg-background text-text-primary hover:bg-border/40 focus:outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50 spa-transition-fast"
       >
         <span className="text-base leading-none">{isoToFlag(selected.iso)}</span>
         <span className="font-body">{selected.dial}</span>

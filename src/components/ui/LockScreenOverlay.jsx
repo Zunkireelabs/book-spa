@@ -149,7 +149,7 @@ const LockScreenOverlay = () => {
             disabled={isVerifying}
             placeholder="Enter PIN"
             aria-describedby={error ? 'lock-pin-error' : undefined}
-            className={`w-full h-12 px-3.5 text-center text-lg tracking-[0.5em] font-data bg-surface border rounded-spa text-text-primary placeholder:text-text-secondary placeholder:tracking-normal placeholder:text-sm outline-none transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed ${
+            className={`w-full h-12 px-3.5 text-center text-lg tracking-[0.5em] font-data bg-surface border rounded-spa text-text-primary placeholder:text-text-secondary placeholder:tracking-normal placeholder:text-sm outline-hidden transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed ${
               error ? 'border-error' : 'border-border'
             }`}
           />

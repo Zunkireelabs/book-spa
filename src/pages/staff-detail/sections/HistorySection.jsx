@@ -30,11 +30,11 @@ const HistorySection = ({
             <div className="flex flex-wrap gap-1">
               {attendance.map((r) => {
                 const tone = attendanceTone(r);
-                return <Tooltip key={r.date} label={`${fmtDate(`${r.date}T12:00:00+05:45`)} · ${TONE_LABEL[tone] || 'Nothing recorded'}`} className="contents"><span className={`h-6 w-6 sm:w-7 rounded-sm ${TONE_CLASS[tone]}`} /></Tooltip>;
+                return <Tooltip key={r.date} label={`${fmtDate(`${r.date}T12:00:00+05:45`)} · ${TONE_LABEL[tone] || 'Nothing recorded'}`} className="contents"><span className={`h-6 w-6 sm:w-7 rounded-xs ${TONE_CLASS[tone]}`} /></Tooltip>;
               })}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
-              {Object.keys(TONE_CLASS).filter((t) => t !== 'none').map((t) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded-sm ${TONE_CLASS[t]}`} />{TONE_LABEL[t]}</span>)}
+              {Object.keys(TONE_CLASS).filter((t) => t !== 'none').map((t) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded-xs ${TONE_CLASS[t]}`} />{TONE_LABEL[t]}</span>)}
               <button type="button" onClick={openAttendance} className="ml-auto text-primary hover:underline">Open attendance</button>
             </div>
           </>
@@ -57,7 +57,7 @@ const HistorySection = ({
             <Card className="divide-y divide-border">
               {items.map((it) => (
                 <div key={it.id} className="flex items-center gap-3 px-4 py-3">
-                  <span className="w-8 h-8 rounded-full border border-border flex items-center justify-center flex-shrink-0 text-text-secondary"><Icon name={it.transfer && !it.transfer.state.startsWith('permanent') ? 'ArrowRightLeft' : (CAT_ICON[it.category] || 'Circle')} size={14} /></span>
+                  <span className="w-8 h-8 rounded-full border border-border flex items-center justify-center shrink-0 text-text-secondary"><Icon name={it.transfer && !it.transfer.state.startsWith('permanent') ? 'ArrowRightLeft' : (CAT_ICON[it.category] || 'Circle')} size={14} /></span>
                   {it.transfer ? (
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-text-primary flex flex-wrap items-center gap-2">{it.text}<TransferPill state={it.transfer.state}>{it.transfer.pill}</TransferPill></p>

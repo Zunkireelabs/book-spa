@@ -20,7 +20,7 @@ const CustomerReferralStats = ({ stats, onClick }) => {
         onClick={onClick}
         className="w-full text-left rounded-spa border border-border bg-surface px-4 py-3 flex items-center gap-3 hover:shadow-spa-resting spa-transition-fast"
       >
-        <div className="w-8 h-8 rounded-spa bg-primary/10 flex items-center justify-center flex-shrink-0">
+        <div className="w-8 h-8 rounded-spa bg-primary/10 flex items-center justify-center shrink-0">
           <Icon name="Users" size={15} className="text-primary" />
         </div>
         <div className="min-w-0 flex-1">
@@ -33,7 +33,7 @@ const CustomerReferralStats = ({ stats, onClick }) => {
             </p>
           )}
         </div>
-        <span className="font-data font-data-medium text-sm text-primary flex-shrink-0">
+        <span className="font-data font-data-medium text-sm text-primary shrink-0">
           {formatNPR(stats.totalCredited)}
         </span>
       </button>

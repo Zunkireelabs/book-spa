@@ -65,7 +65,7 @@ export const ExtendView = ({ voucher: v, today, onBack, onClose, onDone, width }
               <button key={c.id} type="button" aria-pressed={chip === c.id} onClick={() => { setChip(c.id); setDate(c.next(base)); }} className={chipCls(chip === c.id)} data-extend-chip={c.id}>{c.label}</button>
             ))}
           </div>
-          <p className="mt-2 text-[12.5px] text-[#8A8A90]">
+          <p className="mt-2 text-[12.5px] text-text-tertiary">
             Counted from {base === today ? 'today' : `the current expiry (${longDate(base)})`}. {firstName(v.guestName)} can use the {whatLeft} until {longDate(date)}.
           </p>
         </div>
@@ -73,7 +73,7 @@ export const ExtendView = ({ voucher: v, today, onBack, onClose, onDone, width }
           <TextInput id="vx-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Guest was ill in September" />
         </Field>
         <InfoRows rows={[['Valid until', <span key="v">{longDate(v.expiryDate)} → <b className="font-semibold">{longDate(date)}</b></span>], ['Value left', `${whatLeft} (unchanged)`]]} />
-        <p className="text-[12.5px] text-[#8A8A90]">Only admins can extend. It&apos;s saved in the voucher&apos;s history with your name and the reason.</p>
+        <p className="text-[12.5px] text-text-tertiary">Only admins can extend. It&apos;s saved in the voucher&apos;s history with your name and the reason.</p>
       </FormBody>
     </PanelShell>
   );
@@ -101,7 +101,7 @@ const PersonFields = ({ idPrefix, label, name, setName, linked, setLinked, dial,
     <PhoneField id={`${idPrefix}-phone`} ariaLabel={`${label} phone`} placeholder="9841234567" original={original}
       dial={dial} national={phone}
       onChange={({ dial: d, national }) => { if (d !== dial) setDial(d); else setPhone(national.slice(0, 15)); }}
-      inputClassName="flex-1 min-w-0 h-10 px-3 text-[13px] max-md:text-[16px] border border-border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary" />
+      inputClassName="flex-1 min-w-0 h-10 px-3 text-[13px] max-md:text-[16px] border border-border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
     {extra}
   </div>
 );
@@ -167,7 +167,7 @@ export const ContactView = ({ voucher: v, onBack, onClose, onDone, width, focus 
         <PersonFields idPrefix="vcf" label="For" name={name} setName={setName} linked={linked} setLinked={setLinked} dial={dial} setDial={setDial} phone={phone} setPhone={setPhone} original={gOrig} setOriginal={setGOrig} branchId={branchId}
           extra={!phoneDigits ? <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="Company or note (optional)" aria-label="Company or note" /> : null} />
         <PersonFields idPrefix="vcb" label="Bought by" name={bName} setName={setBName} linked={bLinked} setLinked={setBLinked} dial={bDial} setDial={setBDial} phone={bPhone} setPhone={setBPhone} original={bOrig} setOriginal={setBOrig} branchId={branchId} />
-        <p className="text-[12.5px] text-[#8A8A90]">Leave Bought by empty when the guest bought it for themselves. Changes are saved in the voucher&apos;s history.</p>
+        <p className="text-[12.5px] text-text-tertiary">Leave Bought by empty when the guest bought it for themselves. Changes are saved in the voucher&apos;s history.</p>
       </FormBody>
     </PanelShell>
   );
@@ -205,7 +205,7 @@ export const CouponView = ({ voucher: v, today, onBack, onClose, onDone, width }
         <TicketCard v={v} sub={`off one visit · for ${v.guestName}`} left={`${v.issueKind === 'free' ? 'Given' : 'Sold'} ${longDate(v.issuedDate)} · ${v.branchName}`}
           right={validLine(v, today).text} rightTone={d != null && d <= 30 ? 'amber' : ''} />
         <p className="flex items-start gap-2 text-[13px] text-[#515152]">
-          <Icon name="Info" size={14} className="mt-0.5 flex-shrink-0 text-[#8A8A90]" />
+          <Icon name="Info" size={14} className="mt-0.5 shrink-0 text-text-tertiary" />
           <span>Take the {Number(v.percentOff)}% off on the bill as a discount, then record it here so {shortName(v.guestName) || 'the guest'} can&apos;t use the coupon twice.</span>
         </p>
         <Field label="Booking number" id="vcu-booking" hint="Optional. The visit the coupon was used on.">
