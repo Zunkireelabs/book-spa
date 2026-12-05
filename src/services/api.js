@@ -6885,10 +6885,11 @@ const kathmanduInstant = (date, time) => (date && time ? `${date}T${String(time)
 // Per-day "unavailable" occurrences for transfer windows touching this branch in [startDate, endDate],
 // shaped like block occurrences so findBlockOverlap treats them the same (see utils/transferOccurrences.js).
 // Fail open: any error (including missing tables) -> { data: [], error }.
-export async function fetchTransferOccurrences(branchId, startDate, endDate) {
+// `raw` (ZNLY-495, get_calendar_screen): the same rows already read by the screen RPC; the occurrence rules below stay the only copy.
+export async function fetchTransferOccurrences(branchId, startDate, endDate, raw = null) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
-    const { data, error } = await supabase
+    const { data, error } = raw ? { data: raw.transfer_occurrence_rows, error: null } : await supabase
       .from('staff_transfers')
       .select('therapist_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, reverted, reverted_at, fromBranch:branches!staff_transfers_from_branch_id_fkey(name), toBranch:branches!staff_transfers_to_branch_id_fkey(name)')
       .or(`from_branch_id.eq.${resolvedBranchId},to_branch_id.eq.${resolvedBranchId}`)
@@ -7131,12 +7132,14 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
 
     const staticKey = [resolvedBranchId, startDate, endDate, profile.id, vis.ownBookingsOnly, vis.canViewCustomerDetails, vis.canViewPrices, vis.therapistId].join('|');
     const reused = opts.reuseStatic ? getCalendarStatic(staticKey) : null;
+    // ZNLY-495: the rows get_calendar_screen already read; every rule below still runs here, unchanged. A LIGHT payload (bookings only) needs the saved static copy; without it, read the old way.
+    const raw = opts.raw && (reused || opts.raw.branch) ? opts.raw : null;
 
     // ONE round trip for everything the grid needs. None of these reads depends on another: the bookings query needs only the branch id
     // and the visibility flags resolved above (so staff-own / restricted visibility applies exactly as before), the transfer reads need only
     // the branch and range (the merge with the therapist list happens in memory below). This used to be five hops in a row
     // (branch hours, then therapists/rooms, then transfers, then bookings), each a full network round trip on prod.
-    const bookingsPromise = (async () => {
+    const bookingsPromise = raw ? Promise.resolve({ data: raw.bookings, error: null }) : (async () => {
       // Money and customer-contact columns are left out of the select entirely
       // when withheld, rather than fetched and blanked after — once a column
       // never leaves the database, there's nothing for devtools to recover.
@@ -7174,13 +7177,17 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
 
       return bookingsQuery;
     })();
-    const transferRowsPromise = reused ? null : fetchCalendarTransferRows(resolvedBranchId, startDate, endDate);
+    const transferRowsPromise = reused ? null : raw
+      ? Promise.resolve([{ data: raw.transfers_out, error: null }, { data: raw.transfers_in, error: null }, { data: raw.transfers_scheduled, error: null }])
+      : fetchCalendarTransferRows(resolvedBranchId, startDate, endDate);
 
     // Branch hours + timezone, therapists and rooms for this branch; transfer windows (staff away / visiting / scheduled)
     // are layered on by applyCalendarTransfers below.
     const [
       branchResult, therapistsResult, roomsResult, checkedOutResult, bookingsResult,
-    ] = reused ? [null, null, null, null, await bookingsPromise] : await Promise.all([
+    ] = reused ? [null, null, null, null, await bookingsPromise] : raw ? [
+      { data: raw.branch, error: null }, { data: raw.therapists, error: null }, { data: raw.rooms, error: null }, { data: raw.checked_out, error: null }, await bookingsPromise,
+    ] : await Promise.all([
       supabase
         .from('branches')
         .select('open_time, close_time, timezone')
@@ -7282,7 +7289,7 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
     // calendar still loads. Started now so they run concurrently with the New-tag query below.
     //  * customer notes: customers.notes for every customer in range (one query)
     //  * previous due: the payment modal's "Previous due" figure, for every visible booking (two queries total)
-    const customerNotesPromise = failOpenAfter((async () => {
+    const customerNotesPromise = raw ? Promise.resolve(raw.customer_notes || {}) : failOpenAfter((async () => {
       if (bookingCustomerIds.length === 0) return {};
       try {
         const rows = await inChunks(bookingCustomerIds, (ids) => supabase.from('customers').select('id, notes').in('id', ids));
@@ -7344,7 +7351,9 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
     // "New" tag lookup. Cosmetic only: on error or timeout the calendar still renders and no customer-linked
     // booking is tagged New (safer than mislabelling a returning customer as new).
     let historyFailed = false;
-    if (bookingCustomerIds.length > 0) {
+    if (raw) {
+      Object.assign(firstBookingIdByCustomer, raw.first_booking || {});
+    } else if (bookingCustomerIds.length > 0) {
       // Rows after endDate can't change whether a booking in this range is a customer's first. Paged because
       // PostgREST caps a response at 1000 rows; id breaks date/time ties so pages are stable. Chunks hold disjoint
       // customers and each is already in (date, start_time, id) order.
@@ -7483,6 +7492,29 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
     };
   } catch (error) {
     console.error('[API] getCalendarBookings error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ZNLY-495 (migration 463): everything the Calendar needs for a first paint, in ONE request (raw rows in the shape of the old reads; the transforms stay in the
+// functions above, each taking the rows as `raw`). `light` = only the bookings + the customer notes + the New-tag ids (a refresh after a booking change).
+// One createSharedRead per argument set (30 s; a StrictMode double effect makes one request); any write on the write bus drops them, `fresh` skips the cache.
+const calendarScreenReads = new Map();
+onWrite(() => calendarScreenReads.clear());
+export async function getCalendarScreenRaw(branchId, startDate, endDate, { light = false, fresh = false } = {}) {
+  try {
+    const args = { p_branch_id: resolveBranchId(branchId), p_from: startDate, p_to: endDate, p_light: !!light };
+    const key = JSON.stringify(args);
+    let read = calendarScreenReads.get(key);
+    if (read && fresh) read.invalidate();
+    if (!read) {
+      if (calendarScreenReads.size >= 30) calendarScreenReads.delete(calendarScreenReads.keys().next().value);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_calendar_screen', args); if (error) throw error; return data; }, 30000);
+      calendarScreenReads.set(key, read);
+    }
+    return { data: await read(), error: null };
+  } catch (error) {
+    console.error('[API] getCalendarScreenRaw error:', error.message);
     return { data: null, error };
   }
 }
@@ -10181,11 +10213,12 @@ export async function fetchBlockById(blockId) {
 // [startDate, endDate], expands them client-side via expandBlockOccurrences, and returns
 // flat { ...occurrence, blockId, therapistId, roomId, description, preventOnlineBooking }
 // rows ready for the calendar to render/gate against.
-export async function fetchBlocksForRange(branchId, startDate, endDate) {
+// `raw` (ZNLY-495, get_calendar_screen): { blocks, block_exceptions } already read by the screen RPC; the recurrence expansion below stays the only copy.
+export async function fetchBlocksForRange(branchId, startDate, endDate, raw = null) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
 
-    const { data: rows, error } = await supabase
+    const { data: rows, error } = raw ? { data: raw.blocks, error: null } : await supabase
       .from('manual_blocks')
       .select('*')
       .eq('branch_id', resolvedBranchId)
@@ -10199,7 +10232,7 @@ export async function fetchBlocksForRange(branchId, startDate, endDate) {
 
     let exceptionsBySeriesId = {};
     if (seriesIds.length > 0) {
-      const { data: exceptions, error: excError } = await supabase
+      const { data: exceptions, error: excError } = raw ? { data: raw.block_exceptions, error: null } : await supabase
         .from('manual_block_exceptions')
         .select('series_id, exception_date')
         .in('series_id', seriesIds);
@@ -13181,7 +13214,8 @@ function formatTimeKathmandu(isoTimestamp) {
  * Fetch attendance for all active therapists for a specific branch + date.
  * Therapists without a record get status = null.
  */
-export async function fetchAttendance({ branchId, date }) {
+// `raw` (ZNLY-495, get_calendar_screen): { attendance_staff, attendance } already read by the screen RPC for that day; the merge below stays the only copy.
+export async function fetchAttendance({ branchId, date, raw = null }) {
   try {
     if (!branchId) {
       return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
@@ -13203,7 +13237,9 @@ export async function fetchAttendance({ branchId, date }) {
       .from('therapist_attendance')
       .select('therapist_id, status, check_in_time, check_out_time, notes, off_start, off_end, worked_at_branch_id')
       .eq('date', targetDate);
-    const [therapistsResult, attendanceResult] = await Promise.all([therapistsQuery, attendanceQuery]);
+    const [therapistsResult, attendanceResult] = raw
+      ? [{ data: raw.attendance_staff, error: null }, { data: raw.attendance, error: null }]
+      : await Promise.all([therapistsQuery, attendanceQuery]);
     if (therapistsResult.error) throw therapistsResult.error;
     if (attendanceResult.error) throw attendanceResult.error;
 
