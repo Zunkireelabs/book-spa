@@ -6,7 +6,7 @@ import { reportSystemError } from '../../utils/errorGuide';
 // Both render a card model from utils/errorGuide.describeError(). Fix buttons only FILL or OPEN something (the parent maps
 // action.intent); nothing here saves. No thumbs / snooze: this is a hard fact, not a suggestion.
 
-const miniBtn = 'min-h-[44px] sm:min-h-0 sm:py-1.5 px-3 rounded-[8px] border text-[12.5px] font-medium whitespace-nowrap';
+const miniBtn = 'min-h-touch sm:min-h-0 sm:py-1.5 px-3 rounded-[8px] border text-[12.5px] font-medium whitespace-nowrap';
 
 export const GuideCard = ({ card, onAction, className = '' }) => {
   const [open, setOpen] = useState(false);
@@ -16,7 +16,7 @@ export const GuideCard = ({ card, onAction, className = '' }) => {
     <div role="alert" data-guide-card={card.code} className={`flex gap-[9px] rounded-[8px] border border-[#F2D9A6] bg-[#FFFBF2] px-3 py-2.5 ${className}`}>
       <span aria-hidden="true" className="text-accent text-[15px] leading-5">✦</span>
       <div className="min-w-0 flex-1">
-        <p className="text-[13.5px] leading-5 text-[#3A3A40]"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
+        <p className="text-[13.5px] leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
         {(actions.length > 0 || card.why) && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {actions.map((a, i) => (
@@ -26,14 +26,14 @@ export const GuideCard = ({ card, onAction, className = '' }) => {
               </button>
             ))}
             {card.why && (
-              <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-[12px] font-medium text-[#515152] min-h-[44px] sm:min-h-0 px-1">
+              <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-[12px] font-medium text-[#515152] min-h-touch sm:min-h-0 px-1">
                 Why? {open ? '▴' : '▾'}
               </button>
             )}
           </div>
         )}
         {open && card.why && (
-          <div className="mt-2 rounded-[8px] border border-border bg-background px-2.5 py-2 text-[12px] leading-[1.6] text-[#3A3A40]">{card.why}</div>
+          <div className="mt-2 rounded-[8px] border border-border bg-background px-2.5 py-2 text-[12px] leading-[1.6] text-gray-700">{card.why}</div>
         )}
       </div>
     </div>
@@ -51,8 +51,8 @@ export const SystemErrorCard = ({ card, onAction, className = '', area }) => {
   if (!card) return null;
   const actions = card.actions || [];
   return (
-    <div role="alert" data-system-error={card.code} className={`rounded-[8px] border border-border bg-[#F4F4F6] px-3 py-2.5 ${className}`}>
-      <p className="text-[13.5px] leading-5 text-[#3A3A40]"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
+    <div role="alert" data-system-error={card.code} className={`rounded-[8px] border border-border bg-gray-100 px-3 py-2.5 ${className}`}>
+      <p className="text-[13.5px] leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
       {actions.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {actions.map((a) => (
@@ -61,7 +61,7 @@ export const SystemErrorCard = ({ card, onAction, className = '', area }) => {
           ))}
         </div>
       )}
-      {card.ref && <div data-error-ref className="mt-2 text-[11px] text-[#8A8A90]">Ref: {card.ref}</div>}
+      {card.ref && <div data-error-ref className="mt-2 text-[11px] text-text-tertiary">Ref: {card.ref}</div>}
     </div>
   );
 };
@@ -83,7 +83,7 @@ export const InlineError = ({ error, onAction, area, className = '' }) => {
   if (typeof error === 'string') {
     return (
       <div className={`flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-error/10 border border-error/20 ${className}`}>
-        <Icon name="AlertTriangle" size={14} className="text-error flex-shrink-0" />
+        <Icon name="AlertTriangle" size={14} className="text-error shrink-0" />
         <span className="font-body font-body-normal text-xs text-error">{error}</span>
       </div>
     );
@@ -100,7 +100,7 @@ export const GuideNotice = ({ notice, onClose, onAction, can }) => {
     <div className="fixed left-1/2 top-4 z-toast w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 shadow-spa-elevated rounded-[8px] bg-surface" data-guide-notice>
       <div className="relative">
         <ErrorGuide card={card} onAction={onAction} area={notice.area} />
-        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-1 top-1 grid h-8 w-8 place-items-center text-[#8A8A90]">✕</button>
+        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-1 top-1 grid h-8 w-8 place-items-center text-text-tertiary">✕</button>
       </div>
     </div>
   );

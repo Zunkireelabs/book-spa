@@ -1,0 +1,498 @@
+{
+ "build": "40e72cdf",
+ "settleMs": 2500,
+ "roles": {
+  "admin": {
+   "base": "http://127.0.0.1:4511",
+   "profile": "bookx-pe-4511",
+   "org": "nuad-thai-spa"
+  },
+  "staff": {
+   "base": "http://127.0.0.1:4031",
+   "profile": "bookx-437-staff",
+   "org": "nuad-thai-spa"
+  }
+ },
+ "interactions": [
+  {
+   "name": "booking_panel_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]",
+    "text": "NPR"
+   }
+  },
+  {
+   "name": "panel_tab_therapists",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Therapists"
+    ]
+   },
+   "ready": {
+    "sel": "button[aria-expanded]",
+    "text": "assigned"
+   }
+  },
+  {
+   "name": "panel_tab_discount",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Discount"
+    ]
+   },
+   "ready": {
+    "sel": "h3",
+    "text": "Apply Discount"
+   }
+  },
+  {
+   "name": "panel_tab_payment",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Payment"
+    ]
+   },
+   "ready": {
+    "sel": "h3",
+    "text": "Payment Status"
+   }
+  },
+  {
+   "name": "panel_staff_picker",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "find": [
+      "tab",
+      "Therapists"
+     ]
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "act": {
+    "find": [
+     "button",
+     "ASSIGNED"
+    ]
+   },
+   "ready": {
+    "sel": "h3",
+    "text": "Therapist for"
+   }
+  },
+  {
+   "name": "new_booking_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "find": [
+     "button",
+     "New booking"
+    ]
+   },
+   "ready": {
+    "sel": "h3",
+    "text": "New booking"
+   }
+  },
+  {
+   "name": "customer_picker_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "find": [
+      "button",
+      "New booking"
+     ]
+    },
+    {
+     "wait": 1200
+    }
+   ],
+   "act": {
+    "findText": "＋ Pick a customer"
+   },
+   "ready": {
+    "sel": "input[placeholder^=\"Search name or phone\"]"
+   }
+  },
+  {
+   "name": "customer_search_type",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "find": [
+      "button",
+      "New booking"
+     ]
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "findText": "＋ Pick a customer"
+    },
+    {
+     "wait": 1000
+    }
+   ],
+   "act": {
+    "type": [
+     "input[placeholder^=\"Search name or phone\"]",
+     "qc4"
+    ]
+   },
+   "ready": null,
+   "settleMs": 3000
+  },
+  {
+   "name": "service_picker_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "find": [
+      "button",
+      "New booking"
+     ]
+    },
+    {
+     "wait": 1200
+    }
+   ],
+   "act": {
+    "findText": "＋ Pick a service"
+   },
+   "ready": null
+  },
+  {
+   "name": "checkout_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "find": [
+      "tab",
+      "Payment"
+     ]
+    },
+    {
+     "wait": 1200
+    }
+   ],
+   "act": {
+    "find": [
+     "button",
+     "Collect payment"
+    ]
+   },
+   "ready": {
+    "sel": "h2",
+    "text": "Checkout"
+   }
+  },
+  {
+   "name": "checkout_products_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "find": [
+      "tab",
+      "Payment"
+     ]
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "find": [
+      "button",
+      "Collect payment"
+     ]
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "find": [
+     "button",
+     "Add a product"
+    ]
+   },
+   "ready": null
+  },
+  {
+   "name": "checkout_tip_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "find": [
+      "tab",
+      "Payment"
+     ]
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "find": [
+      "button",
+      "Collect payment"
+     ]
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "find": [
+     "button",
+     "Add a tip"
+    ]
+   },
+   "ready": null
+  },
+  {
+   "name": "customer_panel_open",
+   "url": "/{org}/dashboard?view=customers",
+   "setup": [],
+   "act": {
+    "click": "tbody tr[data-customer-id]"
+   },
+   "ready": null
+  },
+  {
+   "name": "customers_search_type",
+   "url": "/{org}/dashboard?view=customers",
+   "setup": [],
+   "act": {
+    "type": [
+     "input[placeholder^=\"Search name, phone or email\"]",
+     "qc4"
+    ]
+   },
+   "ready": null,
+   "settleMs": 3000
+  },
+  {
+   "name": "command_palette_search",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "find": [
+      "button",
+      "Search"
+     ]
+    },
+    {
+     "wait": 800
+    }
+   ],
+   "act": {
+    "type": [
+     "input[placeholder^=\"Search pages, customers\"]",
+     "qc4"
+    ]
+   },
+   "ready": null,
+   "settleMs": 3000
+  },
+  {
+   "name": "waitlist_open",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [],
+   "act": {
+    "find": [
+     "button",
+     "aitlist"
+    ]
+   },
+   "ready": null
+  },
+  {
+   "name": "staff_profile_open",
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [],
+   "act": {
+    "eval": "history.pushState({}, '', '/nuad-thai-spa/staff/d0000000-0000-0000-0000-000000000001'); window.dispatchEvent(new PopStateEvent('popstate'))"
+   },
+   "ready": {
+    "sel": "h1",
+    "text": "Asha Smoke"
+   },
+   "budget": {
+    "reqs": 3
+   }
+  }
+ ]
+}

@@ -9,7 +9,7 @@ import Floor from './Floor';
 import SetupChecklist from './SetupChecklist';
 import { useCanOpenView } from 'hooks/useAccess';
 import { DashPanels } from './DashboardPanels';
-import { fetchNeeds, updateBookingStatus } from '../../services/api';
+import { getDashboardScreen, updateBookingStatus } from '../../services/api';
 import { supabase } from '../../lib/supabase';
 import { confirmPendingBooking } from '../../lib/confirmBooking';
 import { useToast } from '../branch-manager-dashboard/components/Area/listKit';
@@ -39,7 +39,7 @@ const WeekStrip = ({ week }) => (
       const low = pct != null && pct < 45;
       return (
         <div key={d.date} className="text-center">
-          <div className="h-16 bg-gray-50 rounded relative flex items-end overflow-hidden">
+          <div className="h-16 bg-gray-50 rounded-sm relative flex items-end overflow-hidden">
             <div className={`w-full ${low ? 'bg-accent' : 'bg-primary/70'}`} style={{ height: `${Math.min(100, pct || 0)}%` }} />
           </div>
           <div className="text-xs font-medium text-gray-900 mt-1">{pct == null ? '—' : `${pct}%`}</div>
@@ -56,7 +56,7 @@ const WeekStrip = ({ week }) => (
 const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLabel, staffLabelPlural, highlight, onReload, dataError = false, newTenant = false, setup = null, nowHm = null, onOpenMyDay }) => {
   const [, setSearchParams] = useSearchParams();
   const [panel, setPanel] = useState(null); // { type: 'booking', id } | { type: 'create', slot } | { type: 'collect', booking }
-  const [needs, setNeeds] = useState(null); // null = still loading (never shown as 0 / "nothing left") // every booking that needs someone, tagged with its kind (lib/dashboardNeeds)
+  const [needs, setNeeds] = useState(null); // null = still loading (never shown as 0 / "nothing left"). get_dashboard_screen's needs: exact counts + the first rows of each kind (lib/dashboardNeeds is the rule's JS twin)
   const [needsError, setNeedsError] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const { notify, toastNode } = useToast();
@@ -65,13 +65,14 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const canAct = role === 'manager' || role === 'admin';
   const canMoney = data?.money != null;
 
-  const loadNeeds = useCallback(async () => {
+  // ZNLY-495: one request (shared with the Dashboard page's own call for the hours); counts are exact, the lists show the first rows of each kind ("N more" below them).
+  const loadNeeds = useCallback(async ({ fresh = true } = {}) => {
     if (!branchId) return;
-    const { data: rows, error } = await fetchNeeds({ branchIds: [branchId], date: today });
+    const { data: screen, error } = await getDashboardScreen({ branchIds: [branchId], date: today, fresh });
     setNeedsError(!!error);
-    if (!error) setNeeds(rows);
+    if (!error) setNeeds(screen.needs || { total: 0, counts: {}, rows: [] });
   }, [branchId, today]);
-  useEffect(() => { loadNeeds(); }, [loadNeeds]);
+  useEffect(() => { loadNeeds({ fresh: false }); }, [loadNeeds]);
 
   // Another device (or a colleague) changing a booking of this branch updates the Needs list here without a reload: one debounced
   // refetch per burst of events, only while this view is mounted (the channel is dropped on unmount / branch change).
@@ -127,11 +128,17 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const badNeeds = dataError || needsError; // or the needs rows failed
   const rowName = (b) => b.customer_name || b.booking_number;
 
-  const owed = ofKind(needs, 'owed');
-  const unconfirmed = ofKind(needs, 'unconfirmed');
-  const unassigned = ofKind(needs, 'unassigned');
-  const notClosed = ofKind(needs, 'not_closed');
-  const oldestOpen = notClosed.map((b) => b.date).sort()[0];
+  const needRows = needs?.rows || [];
+  const owed = ofKind(needRows, 'owed');
+  const unconfirmed = ofKind(needRows, 'unconfirmed');
+  const unassigned = ofKind(needRows, 'unassigned');
+  const counts = needs?.counts || {};
+  const notClosedCount = counts.not_closed || 0;
+  const oldestOpen = needs?.oldest_not_closed;
+  // Exact counts, capped lists: what is not listed is said ("N more"), never dropped.
+  const moreRow = (key, kind, listed) => (counts[kind] || 0) > listed.length && (
+    <p key={`m${key}`} className="text-xs text-gray-500 pl-1 pb-1" data-more={kind}>+ {(counts[kind] || 0) - listed.length} more · <button type="button" className="underline" onClick={() => go('bookings')}>open Bookings</button></p>
+  );
   const unpaidRows = owed.map((b) => (
     <Row key={`p${b.id}`} icon="HandCoins" tone="text-error" title={`Collect ${npr(b.amount_due)} · ${rowName(b)}`} sub={[`Completed ${b.date === today ? clock12(b.start_time) : shortDay(b.date)}`, paidNote(b) || 'not paid'].join(' · ')}
       actions={canAct && <Button size="sm" variant="primary" onClick={() => setPanel({ type: 'collect', booking: b })}>Collect</Button>} />
@@ -146,17 +153,17 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   ));
 
   const discounts = canAct && <PendingDiscountsPanel branchId={branchId} highlightBookingId={highlight} />;
-  const notClosedRow = notClosed.length > 0 && (
-    <Row icon="History" tone="text-warning" title={`${plural(notClosed.length, 'booking')} never closed`} sub={`oldest ${shortDay(oldestOpen)}`} actions={<Button size="sm" variant="outline" onClick={() => go('bookings')}>Open</Button>} />
+  const notClosedRow = notClosedCount > 0 && (
+    <Row icon="History" tone="text-warning" title={`${plural(notClosedCount, 'booking')} never closed`} sub={`oldest ${shortDay(oldestOpen)}`} actions={<Button size="sm" variant="outline" onClick={() => go('bookings')}>Open</Button>} />
   );
   const needsLoading = needs === null && !needsError;
-  const needCount = needs ? needs.length : 0; // the one rule: every kind, so Live, Close and Business show the same total
+  const needCount = needs ? needs.total : 0; // the one rule: every kind, so Live, Close and Business show the same total
 
   const needsCard = (
     <Card icon="Inbox" title="Needs action" count={needCount} error={badNeeds} onRetry={refresh} loading={needsLoading}>
       {needCount === 0 && <p className="text-sm text-gray-500">Nothing needs you right now ✓</p>}
       {discounts}
-      {unpaidRows}{unconfirmedRows}{unassignedRows}{notClosedRow}
+      {unpaidRows}{moreRow('p', 'owed', owed)}{unconfirmedRows}{moreRow('c', 'unconfirmed', unconfirmed)}{unassignedRows}{moreRow('a', 'unassigned', unassigned)}{notClosedRow}
     </Card>
   );
   const suggestions = (

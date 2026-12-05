@@ -43,7 +43,7 @@ const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disab
   if (previewUrl) {
     return (
       <div id={id} className={`flex items-center gap-3 border rounded-spa p-2.5 ${error ? 'border-error' : 'border-border'}`}>
-        <div className="w-16 h-16 rounded-spa overflow-hidden border border-border bg-background flex-shrink-0">
+        <div className="w-16 h-16 rounded-spa overflow-hidden border border-border bg-background shrink-0">
           <img src={previewUrl} alt="Product preview" className="w-full h-full object-cover" />
         </div>
         <div className="flex items-center gap-3 text-[13px] font-body-medium">
@@ -67,7 +67,7 @@ const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disab
       onDragOver={(e) => { e.preventDefault(); if (!disabled) setOver(true); }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) handleFile(e.dataTransfer?.files?.[0]); }}
-      className={`flex flex-col items-center justify-center gap-1 h-24 border border-dashed rounded-spa cursor-pointer text-center spa-transition-fast focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+      className={`flex flex-col items-center justify-center gap-1 h-24 border border-dashed rounded-spa cursor-pointer text-center spa-transition-fast focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 ${
         error ? 'border-error' : over ? 'border-primary bg-primary/5' : 'border-border hover:border-text-tertiary hover:bg-background'
       }`}
     >

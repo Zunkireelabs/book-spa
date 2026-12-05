@@ -20,11 +20,12 @@ const CustomerLoginForm = () => {
   // case where this page loads while already signed in). handleSubmit does
   // NOT navigate itself, to avoid a second, racing navigation.
   useEffect(() => {
-    if (customer && customerProfile && !hasRedirected.current) {
+    // The profile must belong to this org: a login from another business has to stay on this page.
+    if (customer && customerProfile && orgId && String(customerProfile.org_id) === String(orgId) && !hasRedirected.current) {
       hasRedirected.current = true;
       navigate(`/${orgSlug}/account`, { replace: true });
     }
-  }, [customer, customerProfile, orgSlug, navigate]);
+  }, [customer, customerProfile, orgId, orgSlug, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -94,7 +95,7 @@ const CustomerLoginForm = () => {
             }}
             placeholder="Enter your email address"
             disabled={isLoading}
-            className={`w-full px-3.5 py-3 text-sm bg-surface border rounded-[10px] text-text-primary placeholder:text-text-secondary outline-none transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed ${
+            className={`w-full px-3.5 py-3 text-sm bg-surface border rounded-[10px] text-text-primary placeholder:text-text-secondary outline-hidden transition-all duration-150 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-background disabled:cursor-not-allowed ${
               error ? 'border-error' : 'border-border'
             }`}
           />

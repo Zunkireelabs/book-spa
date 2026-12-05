@@ -3,7 +3,7 @@
 // admin and admin_viewer (Payroll's rule: admin edits, admin_viewer reads; managers and staff NEVER see pay); for everyone else they
 // are null (and RLS / get_therapist_activity enforce it a second time on the server).
 import { supabase } from '../lib/supabase';
-import { computeProductCommissionBase, fetchClosedDateRanges, fetchHomePayrollBookings, invalidateServiceTherapistRows } from './api';
+import { getStaffProfileRaw, computeProductCommissionBase, fetchClosedDateRanges, closedDateRangesFromRows, fetchHomePayrollBookings, invalidateServiceTherapistRows, shapeWorkingHours, shapeRosterOverride } from './api';
 import { payrollMonthBounds, tallyBookingEarnings, computeCommissionParts, totalCommissionEarned } from './payrollCalc';
 import { dbDowOfDate, effectiveHoursForDate, hoursFromShiftRow, timeToMinutes, DB_DOW_LABELS } from '../utils/staffDay';
 import { nextWorkingDay, isClosedDate } from '../utils/todayStatusLine';
@@ -208,46 +208,96 @@ export function buildActivityItems(rows = [], labels = {}) {
   return items.sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 
+// ------------------------------------------------------------------ one-request path (ZNLY-495 step 6)
+// get_staff_profile returns RAW rows in the old PostgREST shapes; these pick the page's pieces out of it with the same shaping the old reads used.
+
+/** The profile payload, or an error shaped like fetchTherapistById's. NULL from the server = not allowed / not found / other org. */
+export async function loadStaffProfile({ therapistId, today, month, role, fresh = false }) {
+  if (!therapistId) return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
+  if (!['manager', 'admin', 'admin_viewer'].includes(role)) return { data: null, error: { code: 'UNAUTHORIZED', message: 'Insufficient permissions.' } };
+  const r = await getStaffProfileRaw({ therapistId, today, month, fresh });
+  if (r.error) return r;
+  if (!r.data) {
+    return { data: null, error: role === 'manager' ? { code: 'UNAUTHORIZED', message: `Cannot view therapists outside your ${wordBranch()}.` } : { code: 'NOT_FOUND', message: 'Therapist not found.' } };
+  }
+  return r;
+}
+
+/** { therapist (with visitingHere for a manager's visitor), hours (the seven-day editor shape) } */
+export function profileHeadFromRaw(raw) {
+  return { therapist: raw.visiting ? { ...raw.therapist, visitingHere: raw.visiting } : raw.therapist, hours: shapeWorkingHours(raw.working_hours) };
+}
+
+/** What fetchStaffCompensation + the page turned into the Pay form: strings, or null when this person is not an active member of the branch (or the role has no pay form). */
+export function payRatesFromRaw(raw) {
+  const c = raw.compensation;
+  if (!c || !c.listed) return null;
+  return { monthlySalary: String(c.monthly_salary != null ? Number(c.monthly_salary) : 0), commissionRate: String(c.commission_rate != null ? Number(c.commission_rate) : 0), productCommissionRate: String(c.product_commission_rate != null ? Number(c.product_commission_rate) : 0) };
+}
+
+/** The date changes list: this branch's overrides of this person from today to +90 days, oldest first. */
+export function overridesFromRaw(raw, today) {
+  const end = addDays(today, 90);
+  return (raw.overrides || []).filter((o) => o.branch_id === raw.therapist.branch_id && o.override_date >= today && o.override_date <= end)
+    .map(shapeRosterOverride).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Position names of everyone at the branch, sorted (the Position picker's suggestions). */
+export function positionNamesFromRaw(raw) {
+  const names = new Set();
+  (raw.branch_positions || []).forEach((p) => p.split('/').forEach((x) => names.add(x.trim())));
+  return Array.from(names).sort();
+}
+
 // ------------------------------------------------------------------ queries
 
 /**
  * This month's earnings for ONE person, computed with the Payroll helpers over the same inputs generatePayroll reads.
  * Returns { data, error }. data is null-filled for roles that may not see pay.
  */
-export async function fetchTherapistEarnings({ therapistId, branchId, periodMonth, role }) {
+// `raw` = the get_staff_profile payload (ZNLY-495): its `pay` block holds the same raw inputs these reads return, so nothing is requested again and ALL the
+// arithmetic below still runs in the shared Payroll helpers. `pay` is null for everyone but admin: that person gets today's error (admin_viewer's earnings call
+// has always been refused by payroll_home_bookings; whether it should see pay is ZNLY-510).
+export async function fetchTherapistEarnings({ therapistId, branchId, periodMonth, role, raw = null }) {
   try {
     if (!canSeePay(role)) return { data: null, error: null }; // role is required: no role, no pay data
     const { firstDay, lastDay } = payrollMonthBounds(periodMonth);
+    const inputs = raw ? raw.pay : null;
+    if (raw && !inputs) throw new Error('payroll_home_bookings: not allowed for this branch');
 
     // The branch's active staff, as Payroll sees them (names drive the referral match).
-    const [staffRes, compRes, runItemRes] = await Promise.all([
-      supabase.from('therapists').select('id, name').eq('is_active', true).eq('branch_id', branchId),
-      supabase.from('staff_compensation').select('monthly_salary, commission_rate, product_commission_rate').eq('therapist_id', therapistId).maybeSingle(),
-      supabase.from('payroll_items')
-        .select('net_pay, payroll_runs!inner(period_month, status, branch_id)')
-        .eq('therapist_id', therapistId).order('created_at', { ascending: false }).limit(5),
-    ]);
-    for (const r of [staffRes, compRes, runItemRes]) if (r.error) throw r.error;
-
-    let staff = staffRes.data || [];
-    if (!staff.some((t) => t.id === therapistId)) {
-      const { data: me, error } = await supabase.from('therapists').select('id, name').eq('id', therapistId).single();
-      if (error) throw error;
-      staff = [...staff, me];
+    let staff; let comp; let runItems; let homeBookings;
+    if (inputs) {
+      ({ staff, comp, run_items: runItems, home_bookings: homeBookings } = inputs);
+    } else {
+      const [staffRes, compRes, runItemRes] = await Promise.all([
+        supabase.from('therapists').select('id, name').eq('is_active', true).eq('branch_id', branchId),
+        supabase.from('staff_compensation').select('monthly_salary, commission_rate, product_commission_rate').eq('therapist_id', therapistId).maybeSingle(),
+        supabase.from('payroll_items')
+          .select('net_pay, payroll_runs!inner(period_month, status, branch_id)')
+          .eq('therapist_id', therapistId).order('created_at', { ascending: false }).limit(5),
+      ]);
+      for (const r of [staffRes, compRes, runItemRes]) if (r.error) throw r.error;
+      staff = staffRes.data || []; comp = compRes.data; runItems = runItemRes.data;
+      if (!staff.some((t) => t.id === therapistId)) {
+        const { data: me, error } = await supabase.from('therapists').select('id, name').eq('id', therapistId).single();
+        if (error) throw error;
+        staff = [...staff, me];
+      }
+      // Same rule as Payroll (ZNLY-125): bookings whose therapist's home on the booking's date was this branch, wherever they happened.
+      homeBookings = await fetchHomePayrollBookings({ branchId, firstDay, lastDay });
     }
-    // Same rule as Payroll (ZNLY-125): bookings whose therapist's home on the booking's date was this branch, wherever they happened.
-    const homeBookings = await fetchHomePayrollBookings({ branchId, firstDay, lastDay });
     const { serviceRevenueMap, referralCommissionMap } = tallyBookingEarnings({ bookings: homeBookings, therapists: staff });
-    const productPay = await computeProductCommissionBase({ branchId, periodMonth, therapistIds: [therapistId] });
+    const productPay = await computeProductCommissionBase({ branchId, periodMonth, therapistIds: [therapistId], inputs: inputs ? { homeSales: inputs.product_sales, finalizedRuns: inputs.finalized_runs } : null });
     const parts = computeCommissionParts({
-      comp: compRes.data,
+      comp,
       serviceRev: serviceRevenueMap[therapistId] || 0,
       refCommission: referralCommissionMap[therapistId] || 0,
       productRev: productPay.earned[therapistId] || 0,
       productRefunded: productPay.refunded[therapistId] || 0,
     });
 
-    const runs = (runItemRes.data || []).filter((i) => i.payroll_runs).sort((a, b) => (a.payroll_runs.period_month < b.payroll_runs.period_month ? 1 : -1));
+    const runs = (runItems || []).filter((i) => i.payroll_runs).sort((a, b) => (a.payroll_runs.period_month < b.payroll_runs.period_month ? 1 : -1));
     const last = runs[0];
     return {
       data: {
@@ -279,12 +329,16 @@ async function fetchHoursInputs({ therapistId, from, to }) {
   ]);
   if (whRes.error) throw whRes.error;
   if (ovRes.error) throw ovRes.error;
-  const weekly = (whRes.data || []).map((r) => ({
+  return shapeHoursInputs(whRes.data, ovRes.data);
+}
+
+function shapeHoursInputs(whRows, ovRows) {
+  const weekly = (whRows || []).map((r) => ({
     dayOfWeek: r.day_of_week, startTime: hm(r.start_time), endTime: hm(r.end_time), isDayOff: !!r.is_day_off,
     breaks: [...(r.therapist_working_hours_breaks || [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
       .map((b) => ({ name: b.name, startTime: hm(b.start_time), endTime: hm(b.end_time) })),
   }));
-  const overrides = (ovRes.data || []).map((r) => ({ date: r.override_date, startTime: hm(r.start_time), endTime: hm(r.end_time), isDayOff: !!r.is_day_off }));
+  const overrides = (ovRows || []).map((r) => ({ date: r.override_date, startTime: hm(r.start_time), endTime: hm(r.end_time), isDayOff: !!r.is_day_off }));
   return { weekly, overrides };
 }
 
@@ -302,10 +356,14 @@ export async function fetchTherapistSlices({ therapistId, from, to }) {
     supabase.from('booking_combo_items').select(`bookings!inner(${cols})`).eq('therapist_id', therapistId).gte('bookings.date', from).lte('bookings.date', to).not('bookings.status', 'in', notDone),
   ]);
   for (const r of [prim, bt, ci]) if (r.error) throw r.error;
+  const rows = [...(prim.data || []), ...(bt.data || []).map((r) => r.bookings), ...(ci.data || []).map((r) => r.bookings)];
+  return slicesFromRows(rows, therapistId);
+}
+
+/** Booking rows (with their booking_therapists / booking_combo_items embeds) -> one slice per card for this person. Shared with get_staff_profile (ZNLY-495). */
+export function slicesFromRows(rows, therapistId) {
   const byId = new Map();
-  (prim.data || []).forEach((b) => byId.set(b.id, b));
-  (bt.data || []).forEach((r) => r.bookings && byId.set(r.bookings.id, r.bookings));
-  (ci.data || []).forEach((r) => r.bookings && byId.set(r.bookings.id, r.bookings));
+  rows.forEach((b) => b && byId.set(b.id, b));
   const slices = [];
   for (const b of byId.values()) {
     const combo = b.booking_combo_items || [];
@@ -331,7 +389,7 @@ const runningTotal = (dates, days) => {
  * Overview tab: month-to-date tiles, today's bookings, most-booked services, this week.
  * Bookings = this person's (primary therapist) bookings that aren't Cancelled / No Show. Revenue = Completed + paid, like Payroll.
  */
-export async function fetchTherapistOverview({ therapistId, branchId, today, role }) {
+export async function fetchTherapistOverview({ therapistId, branchId, today, role, raw = null }) {
   try {
     const todayStr = today || nepalNow().today;
     const ym = todayStr.slice(0, 7);
@@ -342,7 +400,13 @@ export async function fetchTherapistOverview({ therapistId, branchId, today, rol
     const week = weekDates(todayStr);
 
     const lookAheadEnd = [week[6], addDays(todayStr, 8)].sort().pop(); // +8: "back Tue 09:00" looks a week ahead
-    const [slicesRes, revRes, attRes, hours, earnings, shiftsRes, closedRes] = await Promise.all([
+    // ZNLY-495: with `raw` (get_staff_profile) every input below is already here: the same rows, read once.
+    const [slicesRes, revRes, attRes, hours, earnings, shiftsRes, closedRes] = raw ? [
+      slicesFromRows(raw.slices, therapistId), { data: raw.revenue_rows }, { data: raw.attendance },
+      shapeHoursInputs(raw.working_hours, (raw.overrides || []).filter((o) => o.override_date >= (monthStart < week[0] ? monthStart : week[0]) && o.override_date <= (week[6] > todayStr ? week[6] : todayStr))),
+      canSeePay(role) ? await fetchTherapistEarnings({ therapistId, branchId, periodMonth: ym, role, raw }) : { data: null },
+      { data: raw.shifts }, { data: closedDateRangesFromRows(raw.closed) },
+    ] : await Promise.all([
       fetchTherapistSlices({ therapistId, from: `${lastYm}-01`, to: todayStr }),
       // Revenue is the PRIMARY therapist's Completed + paid bookings, exactly what Payroll attributes to them.
       supabase.from('bookings').select('final_amount, date').eq('therapist_id', therapistId).eq('status', 'Completed').eq('payment_status', 'paid')
@@ -401,6 +465,7 @@ export async function fetchTherapistOverview({ therapistId, branchId, today, rol
           lastMonth: runningTotal(lastMonthSame.map((b) => b.date), dayNo),
         },
         branchClosedToday: isClosedDate(closedRes.data, todayStr),
+        earningsResult: canSeePay(role) ? earnings : null, // ZNLY-495: the Pay section reuses this month's result instead of running the same chain again
         nextWork: nextWorkingDay(todayStr, (d) => hoursFromShiftRow((shiftsRes.data || []).find((x) => x.therapist_id === therapistId && x.shift_date === d))),
         week: week.map((date) => {
           const h = hoursFromShiftRow((shiftsRes.data || []).find((r) => r.therapist_id === therapistId && r.shift_date === date));
@@ -416,10 +481,16 @@ export async function fetchTherapistOverview({ therapistId, branchId, today, rol
 }
 
 /** Attendance strip for a month ('YYYY-MM'): one status per calendar day. */
-export async function fetchTherapistAttendanceMonth({ therapistId, month }) {
+export async function fetchTherapistAttendanceMonth({ therapistId, month, raw = null }) {
   try {
     const { firstDay, lastDay, daysInMonth } = payrollMonthBounds(month);
-    const [attRes, hours] = await Promise.all([
+    // ZNLY-495: get_staff_profile already carries this month's attendance + hours inputs (it reads from the first of the month); another month reads on its own.
+    const fromRaw = raw && raw.month === month;
+    const inMonth = (d) => d >= firstDay && d <= lastDay;
+    const [attRes, hours] = fromRaw ? [
+      { data: (raw.attendance || []).filter((r) => inMonth(r.date)) },
+      shapeHoursInputs(raw.working_hours, (raw.overrides || []).filter((o) => inMonth(o.override_date))),
+    ] : await Promise.all([
       supabase.from('therapist_attendance').select('date, status, check_in_time').eq('therapist_id', therapistId).gte('date', firstDay).lte('date', lastDay),
       fetchHoursInputs({ therapistId, from: firstDay, to: lastDay }),
     ]);
@@ -446,10 +517,13 @@ export async function fetchTherapistAttendanceMonth({ therapistId, month }) {
  * "Open to everyone" = no therapist AT THIS BRANCH has a service_therapists row for it (same rule as fetchServicesForTherapist);
  * those show ticked and can't be unticked here.
  */
-export async function fetchTherapistServiceMatrix({ therapistId, branchId }) {
+export async function fetchTherapistServiceMatrix({ therapistId, branchId, raw = null }) {
   try {
     const since = addDays(nepalNow().today, -90);
-    const [svcRes, catRes, eligRes, bookRes] = await Promise.all([
+    // ZNLY-495: `raw` = get_staff_profile_tab('services'): the 90-day counts come grouped from SQL (one row per service instead of one row per booking).
+    const [svcRes, catRes, eligRes, bookRes] = raw ? [
+      { data: raw.services }, { data: raw.categories }, { data: raw.eligibility }, { data: [] },
+    ] : await Promise.all([
       supabase.from('services').select('id, name, duration_minutes, price_npr, category, is_active').eq('is_active', true).order('name'),
       supabase.from('service_categories').select('id, name, display_order').eq('is_active', true).order('display_order').order('name'),
       supabase.from('service_therapists').select('service_id, therapist_id, therapists!inner(branch_id)').eq('therapists.branch_id', branchId),
@@ -460,6 +534,7 @@ export async function fetchTherapistServiceMatrix({ therapistId, branchId }) {
     for (const r of eligRes.data || []) { restricted.add(r.service_id); if (r.therapist_id === therapistId) mine.add(r.service_id); }
     const booked = new Map();
     for (const r of bookRes.data || []) booked.set(r.service_id, (booked.get(r.service_id) || 0) + 1);
+    for (const r of raw?.booked_90d || []) booked.set(r.service_id, Number(r.n));
 
     const byCat = new Map();
     for (const s of svcRes.data || []) {
@@ -528,9 +603,9 @@ export async function saveTherapistServices({ therapistId, serviceIds }) {
  * Every staff_transfers row for ONE person (read-only), as describeTransfer() inputs. The History feed RPC only carries a
  * few columns of each transfer, so the profile reads the rest (window, applied/reverted) here.
  */
-export async function fetchTherapistTransfers({ therapistId }) {
+export async function fetchTherapistTransfers({ therapistId, raw = null }) {
   try {
-    const { data, error } = await supabase
+    const { data, error } = raw ? { data: raw.transfers, error: null } : await supabase
       .from('staff_transfers')
       .select(`id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, applied, reverted, reverted_at, is_permanent, is_return_leg, note, transferred_at,
         fromBranch:branches!staff_transfers_from_branch_id_fkey(name), toBranch:branches!staff_transfers_to_branch_id_fkey(name)`)
@@ -573,10 +648,11 @@ export function enrichTransferItems(items = [], transfers = [], { labels = {}, u
   return out.sort((a, b) => new Date(b.sortAt || b.at) - new Date(a.sortAt || a.at));
 }
 
-export async function fetchTherapistActivity({ therapistId, filter = 'all', limit = 50, role, labels, use24h }) {
+// raw = get_staff_profile_tab('activity') for this filter; profileRaw = get_staff_profile (its transfers rows replace the extra transfers read) (ZNLY-495).
+export async function fetchTherapistActivity({ therapistId, filter = 'all', limit = 50, role, labels, use24h, raw = null, profileRaw = null }) {
   try {
     const f = filter === 'pay' && !canSeePay(role) ? 'none' : filter;
-    const [feedRes, sinceRes] = await Promise.all([
+    const [feedRes, sinceRes] = raw ? [{ data: f === 'none' ? [] : raw.feed }, { data: raw.since }] : await Promise.all([
       f === 'none' ? Promise.resolve({ data: [] }) : supabase.rpc('get_therapist_activity', { p_therapist_id: therapistId, p_filter: f, p_limit: limit }),
       supabase.rpc('therapist_history_since'),
     ]);
@@ -584,7 +660,7 @@ export async function fetchTherapistActivity({ therapistId, filter = 'all', limi
     const rows = (feedRes.data || []).filter((r) => canSeePay(role) || r.category !== 'pay');
     const items = buildActivityItems(rows, labels);
     const hasTransfers = items.some((i) => i.category === 'transfers');
-    const tr = hasTransfers ? await fetchTherapistTransfers({ therapistId }) : { data: [] };
+    const tr = hasTransfers ? await fetchTherapistTransfers({ therapistId, raw: profileRaw }) : { data: [] };
     return { data: { items: tr.data ? enrichTransferItems(items, tr.data, { labels, use24h }) : items, since: sinceRes.error ? null : (sinceRes.data || null) }, error: null };
   } catch (error) {
     console.error('[API] fetchTherapistActivity error:', error.message);

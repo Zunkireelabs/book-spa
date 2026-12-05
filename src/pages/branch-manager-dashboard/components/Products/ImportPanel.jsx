@@ -88,16 +88,16 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
             onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); readFile(e.dataTransfer.files?.[0]); }}
             className={`rounded-xl border border-dashed px-5 py-9 text-center ${over ? 'border-primary bg-[#F2F6F0]' : 'border-[#D3D5D0]'}`}>
-            <Icon name="Upload" size={24} className="text-[#8A8A90] mx-auto mb-2" />
+            <Icon name="Upload" size={24} className="text-text-tertiary mx-auto mb-2" />
             <p className="text-[13.5px] font-medium text-text-primary">Drop a CSV or Excel file here</p>
             <button type="button" onClick={() => inputRef.current?.click()} className="mt-2 text-[13px] font-medium text-primary hover:underline" data-choose-file>or choose a file</button>
           </div>
         ) : (
           <div className="flex items-center gap-3 border border-border rounded-[10px] px-3.5 py-3">
-            <Icon name="FileText" size={18} className="text-[#8A8A90] flex-shrink-0" />
+            <Icon name="FileText" size={18} className="text-text-tertiary shrink-0" />
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-medium text-text-primary truncate">{file.name}</p>
-              <p className="text-[12.5px] text-[#8A8A90]">{sheet ? `${sheet.rows.length} rows` : 'Reading…'}</p>
+              <p className="text-[12.5px] text-text-tertiary">{sheet ? `${sheet.rows.length} rows` : 'Reading…'}</p>
             </div>
             <button type="button" onClick={() => inputRef.current?.click()} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium hover:bg-[#FAFAF9]">Change file</button>
           </div>
@@ -106,7 +106,7 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
 
         {sheet && sheet.problems.length > 0 && (
           <div role="alert" className="flex items-start gap-2 rounded-[10px] border border-[#F3D9A4] bg-[#FFFBEB] px-3.5 py-3 text-[13px] text-[#92400E]">
-            <Icon name="AlertTriangle" size={15} className="mt-0.5 flex-shrink-0" /><div>{sheet.problems.map((p) => <p key={p}>{p}</p>)}</div>
+            <Icon name="AlertTriangle" size={15} className="mt-0.5 shrink-0" /><div>{sheet.problems.map((p) => <p key={p}>{p}</p>)}</div>
           </div>
         )}
 
@@ -114,7 +114,7 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
           <>
             <dl className="border border-border rounded-[10px] divide-y divide-[#F1F1EF] text-[13px] tabular-nums" data-import-summary>
               <div className="flex justify-between px-3.5 py-2.5"><dt>New products or sizes</dt><dd className="font-medium">{preview.new}</dd></div>
-              <div className="flex justify-between px-3.5 py-2.5"><dt>Updates <span className="text-[#8A8A90]">matched by SKU, then name + size</span></dt><dd className="font-medium">{preview.updated}</dd></div>
+              <div className="flex justify-between px-3.5 py-2.5"><dt>Updates <span className="text-text-tertiary">matched by SKU, then name + size</span></dt><dd className="font-medium">{preview.updated}</dd></div>
               <div className="flex justify-between px-3.5 py-2.5"><dt className={errors.length ? 'text-[#991B1B]' : ''}>Need fixing</dt><dd className={`font-medium ${errors.length ? 'text-[#991B1B]' : ''}`}>{errors.length}</dd></div>
             </dl>
             {errors.length > 0 && (
@@ -135,7 +135,7 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
               </p>
             )}
             {preview.stock_ignored > (preview.stock_ignored_untracked || []).length && (
-              <p className="text-[12.5px] text-[#8A8A90]" data-stock-ignored>Rows that update an existing size keep their stock. Updates never change stock; use Receive or Set the real count for those.</p>
+              <p className="text-[12.5px] text-text-tertiary" data-stock-ignored>Rows that update an existing size keep their stock. Updates never change stock; use Receive or Set the real count for those.</p>
             )}
           </>
         )}
@@ -143,7 +143,7 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
         <Field label="Opening stock goes to" id="imp-branch" hint="Only for new products or sizes. It is saved as “Opening stock” in the stock history.">
           <CustomSelect value={branch} onChange={setBranch} placeholder={`Select ${wordBranch()}`} options={branches.map((b) => ({ value: b.id, label: b.name }))} />
         </Field>
-        <p className="text-[12.5px] text-[#8A8A90]">
+        <p className="text-[12.5px] text-text-tertiary">
           Columns: {IMPORT_COLUMNS.map((c) => IMPORT_HEADINGS[c].toLowerCase()).join(', ')}. Suppliers and categories must already exist.{' '}
           <button type="button" onClick={downloadTemplate} className="font-medium text-primary hover:underline" data-template>Download the template</button>. Export gives the same columns, so you can edit in Excel and import back.
         </p>

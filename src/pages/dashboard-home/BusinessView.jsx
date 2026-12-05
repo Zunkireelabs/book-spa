@@ -4,8 +4,8 @@ import React, { useEffect, useState } from 'react';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { Card, GroupBand, Row, SuggestionsCard, npr, sharePct, pctChange, plural, shortDay, weekdayName } from './dashKit';
-import { approveDiscount, fetchNeeds, rejectDiscount } from '../../services/api';
-import { adminDiscounts, groupNeeds, summarizeWaiting } from '../../lib/dashboardNeeds';
+import { approveDiscount, getDashboardScreen, rejectDiscount } from '../../services/api';
+import { waitingFromScreen } from '../../lib/dashboardNeeds';
 import { friendlyError } from '../../utils/friendlyError';
 import { wordBranch, wordBranchCap, wordBranches, wordBranchesCap } from '../../utils/industryTerms';
 import { formatClockIsoNow } from '../../utils/clockTime';
@@ -30,17 +30,17 @@ const Change = ({ pct }) => (pct == null ? <span className="text-gray-400">—</
 const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, onReload }) => {
   const loc = wordBranch(); // the app's own word for a site; useIndustry's locationLabel means rooms here
   const locs = wordBranches();
-  const [groups, setGroups] = useState(null); // null = still loading
+  const [needs, setNeeds] = useState(null); // null = still loading. get_dashboard_screen's needs for every branch: exact counts, per-branch totals, waiting aggregates, the pending discounts
   const [needsError, setNeedsError] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [message, setMessage] = useState(null);
-  const load = async () => {
+  const load = async (fresh = true) => {
     if (!branchIds?.length) return;
-    const { data: items, error } = await fetchNeeds({ branchIds, date: today });
+    const { data: screen, error } = await getDashboardScreen({ branchIds, date: today, fresh: fresh === true });
     setNeedsError(!!error);
-    if (!error) setGroups(groupNeeds(items));
+    if (!error) setNeeds(screen.needs || { total: 0, by_branch: [], waiting: [], discounts: [] });
   };
-  useEffect(() => { load(); }, [branchIds?.join(','), today]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(false); }, [branchIds?.join(','), today]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     window.addEventListener('pending-approvals-changed', load);
     return () => window.removeEventListener('pending-approvals-changed', load);
@@ -61,11 +61,11 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
   const canAct = role === 'admin';
   const rows = data?.branches || [];
   const weekday = weekdayName(today);
-  const needsLoading = groups === null && !needsError;
-  const discounts = adminDiscounts(groups || []);
-  const waiting = summarizeWaiting(groups || []);
-  const needCount = (groups || []).reduce((n, g) => n + g.total, 0);
-  const needsOf = (id) => (groups || []).find((g) => g.branch_id === id)?.total || 0;
+  const needsLoading = needs === null && !needsError;
+  const discounts = needs?.discounts || []; // the admin's own rows, longest wait first (the server's order)
+  const waiting = waitingFromScreen(needs);
+  const needCount = needs?.total || 0;
+  const needsOf = (id) => (needs?.by_branch || []).find((g) => g.branch_id === id)?.total || 0;
 
   const change = pctChange(pulse.revenue, pulse.revenue_prev);
   const behind = rows.map((r) => ({ name: r.name, pct: pctChange(r.revenue, r.revenue_prev) })).filter((r) => r.pct != null && r.pct < 0).sort((a, b) => a.pct - b.pct)[0];
@@ -78,7 +78,7 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
       ) : (
         <>
           <div className="flex items-start gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3.5 text-sm text-gray-700 leading-relaxed">
-            <Icon name="Activity" size={16} className="text-gray-500 mt-0.5 flex-shrink-0" />
+            <Icon name="Activity" size={16} className="text-gray-500 mt-0.5 shrink-0" />
             <div>
               <b>{plural(pulse.bookings || 0, 'booking')}</b> across {plural(rows.length, loc, locs)}
               {canMoney && <>{sep}<b>{npr(pulse.revenue)}</b> taken{change != null && change !== 0 && <> <span className={change > 0 ? 'text-primary font-medium' : 'text-error font-medium'}>{change > 0 ? '+' : '−'}{Math.abs(change)}%</span> vs last {weekday.slice(0, 3)}</>}</>}
@@ -105,7 +105,7 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
                       const n = needsOf(r.branch_id);
                       return (
                         <tr key={r.branch_id} tabIndex={0} onClick={() => onOpenBranch(r.branch_id)} onKeyDown={(e) => { if (e.key === 'Enter') onOpenBranch(r.branch_id); }}
-                          className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-gray-50 focus:outline-none focus-visible:bg-gray-50">
+                          className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-gray-50 focus:outline-hidden focus-visible:bg-gray-50">
                           <td className="px-3.5 py-2.5"><div className="font-semibold text-gray-900">{r.name}</div>{r.manager && <div className="text-[11px] text-gray-500">Manager {r.manager}</div>}</td>
                           <td className="px-3.5 py-2.5 text-right font-data text-[12.5px] whitespace-nowrap">{r.busy_now} of {r.working} busy</td>
                           <td className="px-3.5 py-2.5 text-right font-data text-[12.5px]">{dayProgress(r).finished} / {dayProgress(r).total}</td>

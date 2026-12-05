@@ -24,7 +24,7 @@ export const waitingNote = (n) => `${n} service${n === 1 ? ' is' : 's are'} wait
 
 const Chip = ({ status }) => {
   const [label, cls] = CHIP[status] || [status, 'bg-gray-100 text-gray-500'];
-  return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium flex-shrink-0 ${cls}`}>{label}</span>;
+  return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${cls}`}>{label}</span>;
 };
 
 const RowMain = ({ r, compact, use24h }) => {
@@ -38,7 +38,7 @@ const RowMain = ({ r, compact, use24h }) => {
   );
 };
 
-const Bar = ({ cls }) => <div className={`bg-gray-100 rounded ${cls}`} />;
+const Bar = ({ cls }) => <div className={`bg-gray-100 rounded-sm ${cls}`} />;
 const BlockSkeleton = ({ dateLabel }) => (
   <section className="rounded-spa-lg border border-border bg-surface mb-5 animate-pulse" data-booking-block data-loading="true" aria-busy="true" aria-label="This booking">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 min-h-11 py-1.5 border-b border-border">
@@ -113,9 +113,9 @@ const BookingServicesBlock = ({
                   <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
                     aria-current={here ? 'true' : undefined}
                     className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
-                    {here && block.rows.length > 1 && <span className="w-1.5 h-6 rounded-full bg-primary flex-shrink-0" aria-hidden="true" />}
+                    {here && block.rows.length > 1 && <span className="w-1.5 h-6 rounded-full bg-primary shrink-0" aria-hidden="true" />}
                     <RowMain r={r} compact={mode === 'strip'} use24h={use24h} />
-                    {canViewPrices && <span className={`text-[13px] tabular-nums flex-shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                    {canViewPrices && <span className={`text-[13px] tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
                     <Chip status={r.status} />
                   </button>
                 </div>
@@ -133,10 +133,10 @@ const BookingServicesBlock = ({
                     <div className="flex items-center gap-2">
                       <span className="text-[12px] text-text-secondary mr-1">Length</span>
                       <button type="button" disabled={len.busy || len.extra === 0} onClick={() => len.change(-5)} aria-label={`5 minutes shorter for ${r.name}`}
-                        className="min-w-[44px] min-h-[44px] px-3 rounded-spa border border-border text-[13px] font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">−5</button>
+                        className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-[13px] font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">−5</button>
                       <span className="text-[13px] font-medium text-text-primary tabular-nums min-w-[64px] text-center" data-length-line>{len.minutes} min{len.extra > 0 ? ` (+${len.extra})` : ''}</span>
                       <button type="button" disabled={len.busy} onClick={() => len.change(5)} aria-label={`5 minutes longer for ${r.name}`}
-                        className="min-w-[44px] min-h-[44px] px-3 rounded-spa border border-border text-[13px] font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">+5</button>
+                        className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-[13px] font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">+5</button>
                     </div>
                     <p className="mt-0.5 text-[12px] text-text-tertiary">The price stays the same.</p>
                     {len.error && <p role="alert" className="mt-1 text-[12px] text-error">{len.error}</p>}

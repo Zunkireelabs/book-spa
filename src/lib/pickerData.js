@@ -5,7 +5,7 @@
 //  - a write (seen by lib/dedupeFetch -> writeBus) refreshes the lists it can change; any rpc write marks everything stale;
 //  - memory only: never written to disk (customer names / phones must not outlive the session); sign-out / user change clears it (onInvalidateAll).
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { onWrite } from './writeBus';
+import { onWrite, READ_RPC } from './writeBus';
 import { onInvalidateAll } from './sharedRead';
 import { isReadingViaSafeViews } from './restrictedReads';
 import { useOptionalAuth } from '../contexts/AuthContext';
@@ -22,13 +22,13 @@ export const LOADERS = {
   services: (b) => fetchServices(b).then(unwrap),
   customers: (b, onPartial) => fetchCustomersLightweight(b, { onPartial }).then(unwrap),
   recent: (b) => fetchRecentCustomerIds(b, RECENT_SHOWN).then(unwrap),
-  eligibility: () => fetchServiceStaffIndex().then(unwrap),
+  eligibility: (b) => fetchServiceStaffIndex(b || null).then(unwrap), // ZNLY-490: a branch = that branch's rows only; no branch (Overall view) = the whole org, as before
   // ZNLY-320 extras the service picker needs (MOST BOOKED counts, category order, tier prices). A failure of any one = empty for it: no group, no error on screen.
   serviceExtras: (b) => Promise.all([fetchServiceBookingCounts(b), fetchServiceCategoryOrder(), fetchServiceMinTierPrices()])
     .then(([c, o, t]) => ({ counts: c?.data || [], categoryOrder: o?.data || {}, tiers: t?.data || {} })),
 };
-// eligibility is org-wide (not per branch); everything else is per branch.
-const scopedBranch = (kind, branchId) => (kind === 'eligibility' ? '' : branchId || '');
+// every list is per branch (ZNLY-490: staff eligibility too, one branch's rows; '' = the whole org when there is no branch).
+const scopedBranch = (kind, branchId) => branchId || '';
 
 export const scopeOf = (userId, kind, branchId) => `${userId || 'anon'}|${scopedBranch(kind, branchId)}|${isReadingViaSafeViews() ? 1 : 0}`;
 const keyOf = (kind, scope) => `${kind}|${scope}`;
@@ -63,15 +63,16 @@ function refresh(e, { force = false } = {}) {
   return run;
 }
 
-/** Warm one list (idle preload / hover). Never throws. */
+/** Warm one list (idle preload / hover). Never throws; resolves when the read ends. */
 export function preloadPicker(kind, userId, branchId) {
-  if (!userId || (kind !== 'eligibility' && !branchId)) return;
-  refresh(entryFor(kind, scopeOf(userId, kind, branchId), branchId)).catch(() => {});
+  if (!userId || (kind !== 'eligibility' && !branchId)) return Promise.resolve();
+  return refresh(entryFor(kind, scopeOf(userId, kind, branchId), branchId)).catch(() => {});
 }
 
 /** Preload everything the booking pickers need for this user + branch. */
+/** Resolves when every list has landed (or failed). */
 export function preloadPickers(userId, branchId) {
-  ['services', 'serviceExtras', 'customers', 'recent', 'eligibility'].forEach((kind) => preloadPicker(kind, userId, branchId));
+  return Promise.all(['services', 'serviceExtras', 'customers', 'recent', 'eligibility'].map((kind) => preloadPicker(kind, userId, branchId)));
 }
 
 // Sign-out / user change: forget every list. A mounted picker keeps its (now empty) entry and reads again; the rest are dropped.
@@ -84,7 +85,7 @@ export function clearPickerData() {
 onInvalidateAll(clearPickerData);
 
 // ---- write invalidation -------------------------------------------------------------------------------------------
-const READ_RPC = /^(get_|list_|search_|check_|has_|is_|public_(get|check|find|lookup|search)_|service_(price|booking|min)_|therapist_shifts_for_range|therapists_at_branch|visiting_attendance_today|reports_pin_status|voucher_customer_matches|day_unfinished_bookings|attendance_(gaps|day_status)|customer_(directory|duplicate)_|product_(sales_summary|money)|payroll_|bill_send_state|availability_(rollout|affected)_)/;
+// READ_RPC (the read RPC names that are not writes) lives in lib/writeBus, shared with the screen reads in services/api.
 const KIND_BY_TABLE = [
   [/^customers?(_|$)|^memberships?$|^membership_/, ['customers']],
   [/^bookings?(_|$)/, ['recent']],

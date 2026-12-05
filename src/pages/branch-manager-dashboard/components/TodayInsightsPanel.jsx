@@ -64,9 +64,9 @@ const TodayInsightsPanel = ({ branchId, period, showVouchers = true, showProduct
   if (loading) {
     return (
       <div className="bg-surface border border-border rounded-spa-lg shadow-spa-resting p-4 sm:p-5 animate-pulse space-y-4">
-        <div className="h-4 bg-gray-100 rounded w-32" />
-        <div className="h-8 bg-gray-100 rounded w-48" />
-        <div className="h-3 bg-gray-100 rounded w-full" />
+        <div className="h-4 bg-gray-100 rounded-sm w-32" />
+        <div className="h-8 bg-gray-100 rounded-sm w-48" />
+        <div className="h-3 bg-gray-100 rounded-sm w-full" />
       </div>
     );
   }
@@ -75,7 +75,7 @@ const TodayInsightsPanel = ({ branchId, period, showVouchers = true, showProduct
     return (
       <div className="bg-red-50 border border-red-200 rounded-spa-lg p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
         <div className="flex items-center gap-2">
-          <Icon name="AlertCircle" size={18} className="text-red-600 flex-shrink-0" />
+          <Icon name="AlertCircle" size={18} className="text-red-600 shrink-0" />
           <p className="text-xs sm:text-sm text-red-600">{error}</p>
         </div>
         <button onClick={loadInsights} className="sm:ml-auto text-xs sm:text-sm font-medium text-red-600 underline self-start sm:self-auto">

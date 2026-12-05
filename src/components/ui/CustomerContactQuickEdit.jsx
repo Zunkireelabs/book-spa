@@ -84,7 +84,7 @@ const CustomerContactQuickEdit = ({ customerId, email, phone, onSaved }) => {
           value={emailInput}
           onChange={(e) => setEmailInput(e.target.value)}
           placeholder="customer@example.com"
-          className="w-full h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+          className="w-full h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
         />
       </div>
       <div>
@@ -94,7 +94,7 @@ const CustomerContactQuickEdit = ({ customerId, email, phone, onSaved }) => {
 
       {error && (
         <div className="bg-error/5 border border-error/20 rounded-spa px-2.5 py-1.5 flex items-start space-x-1.5">
-          <Icon name="AlertCircle" size={12} className="text-error flex-shrink-0 mt-0.5" />
+          <Icon name="AlertCircle" size={12} className="text-error shrink-0 mt-0.5" />
           <p className="font-body text-xs text-error">{error}</p>
         </div>
       )}

@@ -189,13 +189,13 @@ const LocationDetailPage = () => {
       <div className={`${sidebarCollapsed ? 'lg:ml-16' : 'lg:ml-60'} lg:mb-0 mb-16 spa-transition-slow`}>
         <div className="sticky top-0 z-header bg-surface border-b border-border px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 min-w-0 text-[13px] font-body">
-            <button type="button" onClick={goBack} className="text-primary hover:underline h-9 max-lg:h-11 px-1 flex items-center gap-1 flex-shrink-0">
+            <button type="button" onClick={goBack} className="text-primary hover:underline h-9 max-lg:h-11 px-1 flex items-center gap-1 shrink-0">
               <Icon name="ChevronLeft" size={16} />Locations
             </button>
-            <Icon name="ChevronRight" size={14} className="text-text-tertiary flex-shrink-0" />
+            <Icon name="ChevronRight" size={14} className="text-text-tertiary shrink-0" />
             <h1 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{pageTitle}</h1>
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button type="button" onClick={goBack} disabled={saving} className="h-9 max-lg:h-11 px-3.5 rounded-spa border border-border text-[13px] font-body-medium text-text-primary hover:bg-background disabled:opacity-50">Cancel</button>
             <button type="button" onClick={handleSave} disabled={saving || pageLoading || !!loadError} className="h-9 max-lg:h-11 px-4 rounded-spa bg-primary text-white text-[13px] font-body-medium hover:bg-primary/90 disabled:opacity-50">
               {saving ? 'Saving…' : 'Save'}

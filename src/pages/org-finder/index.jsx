@@ -78,7 +78,7 @@ const OrgFinder = () => {
           }}
           placeholder="e.g., your-business"
           disabled={isLoading}
-          className="mb-3 block h-12 w-full rounded-[10px] border border-[#dcdcdc] bg-white px-3.5 text-[15px] text-[#111] outline-none placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]"
+          className="mb-3 block h-12 w-full rounded-[10px] border border-[#dcdcdc] bg-white px-3.5 text-[15px] text-[#111] outline-hidden placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]"
         />
         <button
           type="submit"

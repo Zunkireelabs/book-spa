@@ -11,7 +11,7 @@ import { useClock } from '../../hooks/useUse24h';
 // ZNLY-327: the booking-panel header line for a walk-in that has no client yet: "＋ Add client · No customer profile yet".
 // "＋ Add client" opens the shared customer list WITHOUT the Walk-in row. Pick an existing customer: linked at once. New customer: name + a valid
 // phone (same validator as New booking), then linked. The booking stays a walk-in (history). `openSignal` opens the list from outside (Payment tab).
-const FIELD = 'w-full h-9 px-2.5 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 min-w-0';
+const FIELD = 'w-full h-9 px-2.5 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/15 min-w-0';
 
 const WalkInClientLine = ({ booking, canAdd, openSignal = 0, onLinked }) => {
   const clock = useClock();
@@ -49,7 +49,7 @@ const WalkInClientLine = ({ booking, canAdd, openSignal = 0, onLinked }) => {
             renderTrigger={({ open, toggle, btnRef }) => (
               <button ref={btnRef} type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} data-add-client
                 className="relative inline-flex items-center gap-1 h-7 text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-1 before:-inset-y-2">
-                <Icon name="Plus" size={13} className="flex-shrink-0" />Add client
+                <Icon name="Plus" size={13} className="shrink-0" />Add client
               </button>)} />
         )}
         <span className="inline-flex items-center h-7">No customer profile yet</span>

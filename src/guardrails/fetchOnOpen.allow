@@ -1,0 +1,12 @@
+# G1 allowlist: today's fetch-on-open offenders (path#Nth in file). May only shrink; steps 8-14 remove them.
+components/ui/BookingActionModal.jsx#1
+components/ui/BookingActionModal.jsx#2
+components/ui/BookingActionModal.jsx#3
+components/ui/BookingActionModal.jsx#4
+components/ui/BookingActionModal.jsx#5
+components/ui/BookingActionModal.jsx#6
+components/ui/BookingActionModal.jsx#7
+components/ui/PaymentModal.jsx#1
+pages/branch-manager-dashboard/components/Operations/AttendanceSidePanel.jsx#1
+pages/branch-manager-dashboard/components/calendar/AssignFlow.jsx#1
+pages/provider-profile-flow/index.jsx#1

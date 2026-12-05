@@ -25,9 +25,9 @@ INSERT INTO bookings (id, branch_id, room_id, service_id, service_duration_snaps
 SELECT ('23500000-0000-0000-0000-0000000b000' || n)::uuid, '23500000-0000-0000-0000-0000000000a1', '23500000-0000-0000-0000-0000000e0001', '23500000-0000-0000-0000-0000000f0001', (SELECT zsv.duration_minutes FROM services zsv WHERE zsv.id = ('23500000-0000-0000-0000-0000000f0001')::uuid), (SELECT zsv.price_npr FROM services zsv WHERE zsv.id = ('23500000-0000-0000-0000-0000000f0001')::uuid), 'ZZ235 Massage',
        ('23500000-0000-0000-0000-0000000c000' || n)::uuid, (ARRAY['Anisha Thakuri','Bikash Gurung','Chandra Lama'])[n], '+977980100000' || n,
        (CASE WHEN n = 2 THEN '23500000-0000-0000-0000-0000000a0002' ELSE '23500000-0000-0000-0000-0000000a0001' END)::uuid,
-       current_date + n, '11:00', '12:00', ((current_date + n) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + n) + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
+       d.d + n - 1, '11:00', '12:00', ((d.d + n - 1) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((d.d + n - 1) + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
        1000, 1000, '23500000-0000-0000-0000-000000000105', 'Confirmed'::booking_status
-FROM generate_series(1, 3) n;
+FROM generate_series(1, 3) n, (SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date AS d) d;  -- Nepal date, as the status guard (migration 403) reads it: booking 1 = today (R15 starts it), 2 and 3 stay in the future (ZNLY-496)
 INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) SELECT id, 500, 'Cash', '23500000-0000-0000-0000-000000000105' FROM bookings WHERE branch_id = '23500000-0000-0000-0000-0000000000a1';
 INSERT INTO booking_tips (booking_id, amount, recorded_by) SELECT id, 50, '23500000-0000-0000-0000-000000000105' FROM bookings WHERE branch_id = '23500000-0000-0000-0000-0000000000a1';
 INSERT INTO notifications (user_id, type, title, body, booking_id, category) VALUES

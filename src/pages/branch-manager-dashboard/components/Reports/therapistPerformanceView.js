@@ -14,7 +14,7 @@ export const WEIGHTS = { sales: 40, completion: 25, attendance: 20, busy: 15 };
 export const TIERS = [
   { min: 85, id: 'top', label: 'Top performer', cls: 'bg-primary/10 text-primary' },
   { min: 70, id: 'strong', label: 'Strong', cls: 'bg-blue-500/10 text-blue-600' },
-  { min: 55, id: 'average', label: 'Average', cls: 'bg-black/[0.05] text-text-secondary' },
+  { min: 55, id: 'average', label: 'Average', cls: 'bg-black/5 text-text-secondary' },
   { min: 0, id: 'support', label: 'Needs support', cls: 'bg-warning/10 text-warning' },
 ];
 export const tierOf = (score) => TIERS.find((t) => score >= t.min) || TIERS[TIERS.length - 1];

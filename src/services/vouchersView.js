@@ -46,7 +46,7 @@ export const STATUS = {
   check: { label: 'Needs a check', dot: '#6366F1', pill: 'bg-[#EEF2FF] text-[#4338CA]' },
   soon: { label: 'Expiring soon', dot: '#F59E0B', pill: 'bg-[#FEF3C7] text-[#92400E]' },
   part: { label: 'Part used', dot: '#E7B93E', pill: 'bg-[#FBF3DF] text-[#9A6B0B]' },
-  unused: { label: 'Not used yet', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  unused: { label: 'Not used yet', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-primary' },
   expired: { label: 'Expired', dot: '#DC2626', pill: 'bg-[#FEF2F2] text-[#991B1B]' },
   usedUp: { label: 'Used up', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
   used: { label: 'Used', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
@@ -345,7 +345,7 @@ export const KINDS = {
   free: { label: 'Given free', tag: 'bg-[#FDF2F8] text-[#BE185D]' },
   redeemed: { label: 'Redeemed', tag: 'bg-[#F1F1EF] text-[#4A4A4F]' },
   coupon: { label: 'Coupon used', tag: 'bg-[#EEF2FF] text-[#4338CA]' },
-  extended: { label: 'Extended', tag: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  extended: { label: 'Extended', tag: 'bg-[#EEF3EC] text-primary' },
   checked: { label: 'Checked', tag: 'bg-[#EEF2FF] text-[#4338CA]' },
   corrected: { label: 'Corrected', tag: 'bg-[#FEF3C7] text-[#92400E]' },
 };

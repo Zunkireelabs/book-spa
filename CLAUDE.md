@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Project**: Zenly — Multi-tenant Booking Web App
 **Type**: React 18 + Vite SPA with Supabase backend
-**Tech Stack**: React 18, Vite 5 (`vite.config.mjs`), Tailwind CSS 3, Supabase (Postgres, Auth, RLS, Realtime), Lucide Icons
+**Tech Stack**: React 18, Vite 7 (`vite.config.mjs`), Tailwind CSS 4 (`@tailwindcss/vite`), Supabase (Postgres, Auth, RLS, Realtime), Lucide Icons
 **Key Libraries**: date-fns (date handling), Recharts (charts), @dnd-kit (drag-and-drop), in-house calendar (@dnd-kit-based day/4-day grid), posthog-js (analytics — prod only)
 
 ---
@@ -285,7 +285,9 @@ Thin PostHog wrapper — every export (`init / identify / reset / capture / setG
 
 ---
 
-## Design System Tokens (tailwind.config.js)
+## Design System Tokens (`@theme` in src/styles/tailwind.css)
+
+Tokens live in the `@theme` block (Tailwind 4, no tailwind.config.js); z-index tokens are `--z-index-*` there. The same file keeps v3-compat rules on purpose (hover on touch, v3 space-x/y gaps, fixed line-heights, th/td padding): removing them moved 6 screens by about 10px. CSS budget 32,000 B gz (ZNLY-502).
 
 ### Colors
 | Token | Value | Usage |

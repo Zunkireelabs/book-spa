@@ -97,21 +97,21 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
         showSummary={false}
       />
 
-      <div className="bg-[var(--zn-card)] border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] p-5 space-y-4">
-        <h3 className="font-medium text-base text-[var(--zn-foreground)]">Your group</h3>
+      <div className="bg-(--zn-card) border border-(--zn-border) rounded-(--zn-radius-lg) p-5 space-y-4">
+        <h3 className="font-medium text-base text-(--zn-foreground)">Your group</h3>
 
         {people.map((person) => (
           <div key={person.id} className={person.isLead ? 'flex items-center justify-between gap-3' : 'space-y-2.5'}>
             {person.isLead ? (
               <>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-[var(--zn-foreground)]">
+                  <p className="text-sm font-medium text-(--zn-foreground)">
                     {leadContact.firstName || 'Me'} {leadContact.lastName}
                   </p>
-                  <p className="text-xs text-[var(--zn-muted-foreground)] truncate">{person.service?.name}</p>
+                  <p className="text-xs text-(--zn-muted-foreground) truncate">{person.service?.name}</p>
                 </div>
                 {labelFor(person.id) != null && (
-                  <span className="text-sm text-[var(--zn-foreground)] shrink-0 font-mono">
+                  <span className="text-sm text-(--zn-foreground) shrink-0 font-mono">
                     {labelFor(person.id)}
                   </span>
                 )}
@@ -119,14 +119,14 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
             ) : (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs font-medium text-[var(--zn-muted-foreground)]">{person.label}</p>
+                  <p className="text-xs font-medium text-(--zn-muted-foreground)">{person.label}</p>
                   {labelFor(person.id) != null && (
-                    <span className="text-sm text-[var(--zn-foreground)] shrink-0 font-mono">
+                    <span className="text-sm text-(--zn-foreground) shrink-0 font-mono">
                       {labelFor(person.id)}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[var(--zn-muted-foreground)] truncate -mt-1.5">{person.service?.name}</p>
+                <p className="text-xs text-(--zn-muted-foreground) truncate -mt-1.5">{person.service?.name}</p>
 
                 <button
                   type="button"
@@ -140,7 +140,7 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
                       : `Add ${person.label.toLowerCase()}'s information`}
                   </span>
                   {!expandedGuestIds.has(person.id) && !isGuestFilled(person) && (
-                    <span className="text-[var(--zn-muted-foreground)] font-normal">
+                    <span className="text-(--zn-muted-foreground) font-normal">
                       (optional — defaults to {leadContact.firstName || 'your'} details)
                     </span>
                   )}
@@ -180,10 +180,10 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
                           key={option.value}
                           type="button"
                           onClick={() => onGuestFieldChange(person.id, 'gender', person.gender === option.value ? '' : option.value)}
-                          className={`py-1.5 rounded-[var(--zn-radius)] border text-xs font-medium spa-transition-fast ${
+                          className={`py-1.5 rounded-(--zn-radius) border text-xs font-medium spa-transition-fast ${
                             person.gender === option.value
                               ? 'border-primary bg-primary/5 text-primary'
-                              : 'border-[var(--zn-border)] text-[var(--zn-muted-foreground)] hover:border-primary/50'
+                              : 'border-(--zn-border) text-(--zn-muted-foreground) hover:border-primary/50'
                           }`}
                         >
                           {option.label}
@@ -203,14 +203,14 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
           </div>
         ))}
 
-        <div className="pt-3 border-t border-[var(--zn-border)] flex items-center justify-between">
-          <span className="font-medium text-sm text-[var(--zn-foreground)]">Total</span>
-          <span className="font-semibold text-base text-[var(--zn-foreground)] font-mono">{totalLabel}</span>
+        <div className="pt-3 border-t border-(--zn-border) flex items-center justify-between">
+          <span className="font-medium text-sm text-(--zn-foreground)">Total</span>
+          <span className="font-semibold text-base text-(--zn-foreground) font-mono">{totalLabel}</span>
         </div>
       </div>
 
       {submitError && (
-        <div className="flex items-center gap-2 px-4 py-3 bg-error/5 border border-error/20 rounded-[var(--zn-radius-lg)] text-sm text-[var(--zn-foreground)]">
+        <div className="flex items-center gap-2 px-4 py-3 bg-error/5 border border-error/20 rounded-(--zn-radius-lg) text-sm text-(--zn-foreground)">
           <Icon name="AlertCircle" size={16} className="text-error shrink-0" />
           <span>{submitError}</span>
         </div>

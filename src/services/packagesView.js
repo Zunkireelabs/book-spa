@@ -31,7 +31,7 @@ export const DISPLAY_STATUS = {
   endsSoon: { label: 'Ends soon', dot: '#F59E0B', pill: 'bg-[#FEF3C7] text-[#92400E]' },
   lastSession: { label: 'Last session', dot: '#E7B93E', pill: 'bg-[#FBF3DF] text-[#9A6B0B]' },
   notStarted: { label: 'Not started', dot: '#3B82F6', pill: 'bg-[#EFF6FF] text-[#1D4ED8]' },
-  active: { label: 'Active', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-[#2D5A27]' },
+  active: { label: 'Active', dot: '#3E7A35', pill: 'bg-[#EEF3EC] text-primary' },
 };
 export function displayStatus(p, today) {
   if (isExpired(p, today)) return 'expired';

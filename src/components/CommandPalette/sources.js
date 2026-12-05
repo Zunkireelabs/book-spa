@@ -35,8 +35,8 @@ const rank = (items, query) => items
 const viewHref = (basePath, view, extra = '') => `${basePath}?view=${view}${extra}`;
 
 // ── Pages + Actions (from the registries, already role / flag / Overall filtered) ─────────────────────────────────────
-export const buildPages = ({ hidePrices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, roleAccess }) => {
-  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess });
+export const buildPages = ({ hidePrices, restricted, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, roleAccess }) => {
+  const nav = getNav({ role, isOverall, staffLabelPlural, productLabel, roleAccess, restricted });
   const pages = [];
   const seenViews = new Set();
   const add = (item) => { if (!seenViews.has(item.view)) { seenViews.add(item.view); pages.push(item); } };
@@ -79,8 +79,8 @@ export const matchLocal = (query, ctx) => {
 // ── Remote groups ─────────────────────────────────────────────────────────────────────────────────────────────────────
 // Customers: managers / admins only, and only with a concrete branch (the lookup resolves that branch's org). A bounded server-side
 // search (limit 5), same table and RLS as the Customers panel.
-export const searchCustomerRows = async (query, { role, isOverall, branchId, basePath }) => {
-  if (!STAFF_UP.includes(role) || isOverall || !branchId) return [];
+export const searchCustomerRows = async (query, { role, restricted, isOverall, branchId, basePath }) => {
+  if (restricted || !STAFF_UP.includes(role) || isOverall || !branchId) return [];
   const r = await searchCustomers(branchId, query, 5);
   if (r.error) throw r.error;
   return (r.data || []).map((c) => ({ key: `customer:${c.id}`, kind: 'customer', label: c.full_name || 'Unnamed', secondary: c.phone || '', icon: 'User', href: viewHref(basePath, 'customers', `&customer=${c.id}`) }));

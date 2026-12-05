@@ -112,7 +112,7 @@ const TherapistPositionsPanel = ({ therapists, customPositions, onCustomChange, 
               {names.map((pos) => {
                 const count = holders(pos).length;
                 return (
-                  <li key={pos} className="flex items-center gap-3 px-3 py-2 min-h-[44px]">
+                  <li key={pos} className="flex items-center gap-3 px-3 py-2 min-h-touch">
                     <div className="flex-1 min-w-0">
                       {editing === pos ? (
                         <>

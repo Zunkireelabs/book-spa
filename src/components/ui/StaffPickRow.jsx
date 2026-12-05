@@ -27,7 +27,7 @@ const StaffPickRow = ({ id = null, name = '', people = null, max = 1, statusLine
   const tone = shownProblem ? 'border-amber-300 bg-amber-50' : empty ? 'border-dashed border-border bg-surface' : 'border-border bg-surface';
   return (
     <PickShell tone={tone} title={title} renderPicker={renderPicker} onOpenPhone={onOpenPhone} disabled={disabled}
-      sheetFooter={multi ? (close) => <button type="button" onClick={close} className="w-full min-h-[44px] rounded-spa bg-primary text-white text-sm font-semibold">Done</button> : undefined}
+      sheetFooter={multi ? (close) => <button type="button" onClick={close} className="w-full min-h-touch rounded-spa bg-primary text-white text-sm font-semibold">Done</button> : undefined}
       belowRow={(open) => (open ? null : (
         <>
           {wasHint && <p className="mt-1.5 px-0.5 text-xs text-text-secondary">{wasHint}</p>}
@@ -38,7 +38,7 @@ const StaffPickRow = ({ id = null, name = '', people = null, max = 1, statusLine
         <span className="flex-1 text-sm text-text-secondary">＋ {emptyLabel}</span>
       ) : (
         <>
-          <span className="flex flex-shrink-0">
+          <span className="flex shrink-0">
             {picks.map((p, i) => (
               <span key={p.id || i} aria-hidden="true" className={`w-7 h-7 rounded-full text-white flex items-center justify-center text-[11px] font-semibold ${i > 0 ? '-ml-2 ring-2 ring-surface' : ''}`} style={{ background: avatarColor(p.id) }}>{initials(p.name)}</span>
             ))}
@@ -46,12 +46,12 @@ const StaffPickRow = ({ id = null, name = '', people = null, max = 1, statusLine
           <span className="flex-1 min-w-0">
             <span className="flex items-center gap-1.5 min-w-0">
               <span className="truncate text-sm font-body-medium text-text-primary">{picks.map((p) => p.name).join(', ')}</span>
-              {isSaved && <span className="flex-shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-success/10 text-success">Assigned</span>}
+              {isSaved && <span className="shrink-0 px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase bg-success/10 text-success">Assigned</span>}
             </span>
             {(shownProblem || shownLine) && <span className={`block truncate text-xs ${shownProblem ? 'text-amber-800' : 'text-text-secondary'}`}>{shownProblem || shownLine}</span>}
           </span>
           {pill && !shownProblem && (
-            <span className={`flex-shrink-0 whitespace-nowrap text-[11.5px] rounded-full px-2 py-0.5 ${pill === 'free' ? 'bg-success/10 text-success' : 'bg-amber-100 text-amber-800'}`}>{pill === 'free' ? 'Free' : 'Busy'}</span>
+            <span className={`shrink-0 whitespace-nowrap text-[11.5px] rounded-full px-2 py-0.5 ${pill === 'free' ? 'bg-success/10 text-success' : 'bg-amber-100 text-amber-800'}`}>{pill === 'free' ? 'Free' : 'Busy'}</span>
           )}
         </>
       )}

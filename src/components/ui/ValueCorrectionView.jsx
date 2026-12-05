@@ -59,7 +59,7 @@ const ValueCorrectionView = ({ title, label, currentLabel, kind = 'number', warn
       primary={{ label: busy ? 'Applying…' : 'Apply correction', onClick: submit, disabled: !!disabledReason, loading: busy }}
     >
       <FormBody>
-        <p className="flex items-start gap-2 text-[13px] text-text-secondary"><Icon name="AlertTriangle" size={14} className="text-warning mt-0.5 flex-shrink-0" /><span>{warning}</span></p>
+        <p className="flex items-start gap-2 text-[13px] text-text-secondary"><Icon name="AlertTriangle" size={14} className="text-warning mt-0.5 shrink-0" /><span>{warning}</span></p>
         <InlineError message={serverError} />
         <Field label={label} required id="corr-value" error={errors.value} hint={`Currently: ${currentLabel}`}>
           {kind === 'integer' ? (
@@ -71,7 +71,7 @@ const ValueCorrectionView = ({ title, label, currentLabel, kind = 'number', warn
         <Field label="Reason" required id="corr-reason" error={errors.reason} hint={`At least ${REASON_MIN} characters. Explain what was wrong and why this figure is correct.`}>
           <textarea
             {...controlA11y('corr-reason', errors.reason)} value={reason} onChange={(e) => setReason(e.target.value)} rows={3}
-            className={`w-full px-3 py-2 text-[13px] border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y ${errors.reason ? 'border-error' : 'border-border'}`}
+            className={`w-full px-3 py-2 text-[13px] border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y ${errors.reason ? 'border-error' : 'border-border'}`}
           />
         </Field>
         {rows && <InfoRows rows={rows} />}

@@ -17,7 +17,7 @@ const Row = ({ r }) => (
       <p className="text-sm font-medium text-text-primary truncate">{r.name}</p>
       <p className="text-xs text-text-secondary truncate">{r.sub}</p>
     </div>
-    {r.price != null && <span className="font-data text-sm text-text-primary tabular-nums flex-shrink-0">{money(r.price)}</span>}
+    {r.price != null && <span className="font-data text-sm text-text-primary tabular-nums shrink-0">{money(r.price)}</span>}
   </div>
 );
 
@@ -68,7 +68,7 @@ const VisitStatusDialog = ({ kind = 'cancel', preview, reasonOptions, onConfirm,
             <div>
               <label htmlFor="visit-noshow-note" className="block text-sm font-medium text-text-primary mb-1.5">Note <span className="text-text-tertiary font-normal">(optional)</span></label>
               <input id="visit-noshow-note" type="text" value={custom} onChange={(e) => setCustom(e.target.value)} disabled={isSubmitting} placeholder="e.g. Didn't arrive and didn't call"
-                className="w-full h-10 px-3 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                className="w-full h-10 px-3 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40" />
             </div>
           ) : (
             <div className="space-y-3">
@@ -78,13 +78,13 @@ const VisitStatusDialog = ({ kind = 'cancel', preview, reasonOptions, onConfirm,
               </div>
               {isOthers && (
                 <textarea value={custom} onChange={(e) => setCustom(e.target.value)} rows={3} placeholder="Explain why..." disabled={isSubmitting}
-                  className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                  className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40" />
               )}
             </div>
           ))}
           {error && (
             <div role="alert" className="flex items-start gap-2 bg-error/5 border border-error/20 rounded-spa p-3">
-              <Icon name="AlertCircle" size={16} className="text-error flex-shrink-0 mt-0.5" />
+              <Icon name="AlertCircle" size={16} className="text-error shrink-0 mt-0.5" />
               <p className="text-sm text-error">{error}</p>
             </div>
           )}

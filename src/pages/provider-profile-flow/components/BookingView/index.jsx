@@ -130,7 +130,7 @@ const BookingView = ({
   // push/pop in the parent). The review screen's own "Edit" control (inside ConfirmStep
   // -> BookingConfirmation) is independent of this and still works unchanged.
   return (
-    <div className="zn-scope min-h-screen bg-[var(--zn-background)]" style={{ paddingTop: 'var(--customer-header-h, 64px)' }}>
+    <div className="zn-scope min-h-screen bg-(--zn-background)" style={{ paddingTop: 'var(--customer-header-h, 64px)' }}>
       <CustomerHeader branch={selectedBranch} containerClassName="relative max-w-7xl mx-auto px-4 sm:px-6" />
 
       {confirmingClose && (
@@ -142,13 +142,13 @@ const BookingView = ({
           <button
             type="button"
             onClick={() => setConfirmingClose(true)}
-            className="text-sm text-[var(--zn-muted-foreground)] hover:text-[var(--zn-foreground)] underline transition-colors"
+            className="text-sm text-(--zn-muted-foreground) hover:text-(--zn-foreground) underline transition-colors"
           >
             Services
           </button>
           {steps.map((s, i) => (
             <React.Fragment key={s.key}>
-              <Icon name="ChevronRight" size={14} className="text-[var(--zn-muted-foreground)]" />
+              <Icon name="ChevronRight" size={14} className="text-(--zn-muted-foreground)" />
               <button
                 type="button"
                 disabled={i >= stepIndex}
@@ -156,10 +156,10 @@ const BookingView = ({
                 aria-current={i === stepIndex ? 'step' : undefined}
                 className={`text-sm transition-colors ${
                   i === stepIndex
-                    ? 'font-semibold text-[var(--zn-foreground)]'
+                    ? 'font-semibold text-(--zn-foreground)'
                     : i < stepIndex
-                      ? 'text-[var(--zn-muted-foreground)] hover:text-[var(--zn-foreground)] underline'
-                      : 'text-[var(--zn-muted-foreground)]/50 cursor-default'
+                      ? 'text-(--zn-muted-foreground) hover:text-(--zn-foreground) underline'
+                      : 'text-(--zn-muted-foreground)/50 cursor-default'
                 }`}
               >
                 {s.label}
@@ -168,7 +168,7 @@ const BookingView = ({
           ))}
         </nav>
 
-        <h1 className="font-normal text-[32px] sm:text-[40px] tracking-[-0.01em] text-[var(--zn-foreground)] mt-4 mb-6">
+        <h1 className="font-normal text-[32px] sm:text-[40px] tracking-[-0.01em] text-(--zn-foreground) mt-4 mb-6">
           {pageTitle}
         </h1>
 
@@ -240,15 +240,15 @@ const BookingView = ({
       {/* The summary card's Continue is desktop-only; on mobile the card sits below the
           step content, so the action is repeated here to stay reachable without scrolling. */}
       {!onReview && (
-        <div className="lg:hidden fixed bottom-0 inset-x-0 z-sticky-filter border-t border-[var(--zn-border)] bg-[var(--zn-card)] px-4 py-3">
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-sticky-filter border-t border-(--zn-border) bg-(--zn-card) px-4 py-3">
           <Button
             variant="primary"
             onClick={handleContinue}
             disabled={!canContinue[currentStep]}
-            className={`w-full justify-center rounded-[var(--zn-radius-md)] border-0 ${
+            className={`w-full justify-center rounded-(--zn-radius-md) border-0 ${
               !canContinue[currentStep]
-                ? 'bg-[var(--zn-muted)] text-[var(--zn-muted-foreground)]'
-                : 'bg-[var(--zn-primary)] hover:bg-[var(--zn-primary-hover)] text-[var(--zn-primary-foreground)]'
+                ? 'bg-(--zn-muted) text-(--zn-muted-foreground)'
+                : 'bg-(--zn-primary) hover:bg-(--zn-primary-hover) text-(--zn-primary-foreground)'
             }`}
           >
             {continueLabel}

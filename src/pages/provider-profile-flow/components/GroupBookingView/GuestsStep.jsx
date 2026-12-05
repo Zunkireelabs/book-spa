@@ -7,17 +7,17 @@ const PersonRow = ({ person, isActive, onSelect }) => (
   <button
     type="button"
     onClick={onSelect}
-    className={`w-full flex items-center justify-between gap-3 p-3 border rounded-[var(--zn-radius-lg)] text-left transition-colors ${
-      isActive ? 'border-[var(--zn-primary)] bg-[var(--zn-primary-tint)]' : 'border-[var(--zn-border)] hover:border-[var(--zn-primary-soft)]'
+    className={`w-full flex items-center justify-between gap-3 p-3 border rounded-(--zn-radius-lg) text-left transition-colors ${
+      isActive ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
     }`}
   >
     <div className="min-w-0">
-      <p className="font-medium text-sm text-[var(--zn-foreground)]">{person.label}</p>
-      <p className="text-xs text-[var(--zn-muted-foreground)] truncate">
+      <p className="font-medium text-sm text-(--zn-foreground)">{person.label}</p>
+      <p className="text-xs text-(--zn-muted-foreground) truncate">
         {person.service ? person.service.name : 'No services selected'}
       </p>
     </div>
-    <Icon name="ChevronRight" size={16} className="text-[var(--zn-muted-foreground)] shrink-0" />
+    <Icon name="ChevronRight" size={16} className="text-(--zn-muted-foreground) shrink-0" />
   </button>
 );
 
@@ -43,7 +43,7 @@ const GuestsStep = ({ people, services, activeGuestId, onSelectActiveGuest, onSe
                 type="button"
                 onClick={() => onRemoveGuest(person.id)}
                 aria-label={`Remove ${person.label}`}
-                className="w-9 h-9 shrink-0 rounded-full border border-[var(--zn-border)] flex items-center justify-center hover:border-error hover:text-error text-[var(--zn-muted-foreground)]"
+                className="w-9 h-9 shrink-0 rounded-full border border-(--zn-border) flex items-center justify-center hover:border-error hover:text-error text-(--zn-muted-foreground)"
               >
                 <Icon name="X" size={14} />
               </button>
@@ -57,19 +57,19 @@ const GuestsStep = ({ people, services, activeGuestId, onSelectActiveGuest, onSe
           type="button"
           onClick={onAddGuest}
           disabled={atMax}
-          className="w-full flex items-center justify-center gap-2 p-3 border border-dashed border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] text-sm font-medium text-[var(--zn-primary)] hover:bg-[var(--zn-primary-tint)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+          className="w-full flex items-center justify-center gap-2 p-3 border border-dashed border-(--zn-border) rounded-(--zn-radius-lg) text-sm font-medium text-(--zn-primary) hover:bg-(--zn-primary-tint) disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
         >
           <Icon name="Plus" size={16} />
           Add guest
         </button>
-        <p className="mt-2 text-xs text-center text-[var(--zn-muted-foreground)]">
+        <p className="mt-2 text-xs text-center text-(--zn-muted-foreground)">
           Book a group appointment for up to {maxGroupSize} guest{maxGroupSize === 1 ? '' : 's'}
         </p>
       </div>
 
       {activePerson && (
-        <div className="pt-4 border-t border-[var(--zn-border)]">
-          <h2 className="font-medium text-base text-[var(--zn-foreground)] mb-3">
+        <div className="pt-4 border-t border-(--zn-border)">
+          <h2 className="font-medium text-base text-(--zn-foreground) mb-3">
             Choose a service for {activePerson.label}
           </h2>
           {/* GroupBookingView now renders the same real, fixed CustomerHeader the

@@ -45,7 +45,7 @@ const ExtraRow = ({
   const hideChip = !!(staffText || locked || refusedHere);   // a refusal that is not about staff (day closed...) must not sit next to a green "Free"
   const staffShows = !!(svc && needsStaff && r.therapistId && staffText);   // the staff card itself carries the reason, so it never says "Free" next to it
   return (
-    <div data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-row-problem={shown ? 'true' : undefined} className={`rounded-spa-lg border ${locked ? 'bg-[#F4F4F6] opacity-90' : 'bg-background'} p-3 space-y-2.5 ${!shown ? 'border-border' : overridable ? 'border-amber-300 ring-2 ring-amber-200' : 'border-error ring-2 ring-error/20'}`}>
+    <div data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-row-problem={shown ? 'true' : undefined} className={`rounded-spa-lg border ${locked ? 'bg-gray-100 opacity-90' : 'bg-background'} p-3 space-y-2.5 ${!shown ? 'border-border' : overridable ? 'border-amber-300 ring-2 ring-amber-200' : 'border-error ring-2 ring-error/20'}`}>
       {locked && solo && <p className="flex items-center gap-1 text-xs text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</p>}
       {(!solo || offset > 0) && (
         <div className="flex items-center justify-between">

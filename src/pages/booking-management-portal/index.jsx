@@ -1,6 +1,5 @@
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState } from 'react';
-import { Helmet } from 'react-helmet';
 import CustomerHeader from '../../components/ui/CustomerHeader';
 import BrandMark from '../../components/ui/BrandMark';
 import BookingSearch from './components/BookingSearch';
@@ -120,10 +119,8 @@ const BookingManagementPortal = () => {
 
   return (
     <>
-      <Helmet>
-        <title>Booking Management Portal - Zennly</title>
-        <meta name="description" content="Manage your bookings - reschedule, cancel, or view booking history at Zennly Nepal" />
-      </Helmet>
+      <title>Booking Management Portal - Zennly</title>
+      <meta name="description" content="Manage your bookings - reschedule, cancel, or view booking history at Zennly Nepal" />
 
       <div className="min-h-screen bg-background">
         <CustomerHeader />
@@ -138,7 +135,7 @@ const BookingManagementPortal = () => {
               </span>
               <button
                 onClick={() => setNotification(null)}
-                className="p-1 rounded hover:bg-black/10 spa-transition-fast"
+                className="p-1 rounded-sm hover:bg-black/10 spa-transition-fast"
               >
                 <Icon name="X" size={14} />
               </button>

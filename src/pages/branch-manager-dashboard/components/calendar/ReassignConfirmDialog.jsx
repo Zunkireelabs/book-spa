@@ -90,7 +90,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
         <label className="block mb-1">
           <span className="font-body text-xs font-medium text-text-primary">Reason</span>
           <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Rojina is off sick today" maxLength={300}
-            className="mt-1 w-full h-11 px-3 bg-surface border border-border rounded-spa text-sm focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary" />
+            className="mt-1 w-full h-11 px-3 bg-surface border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary" />
         </label>
       )}
       {overlap && <p data-overlap-note className="font-body text-xs text-amber-800 mb-3">{overlap}</p>}

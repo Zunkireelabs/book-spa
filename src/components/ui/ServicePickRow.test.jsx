@@ -22,7 +22,7 @@ describe('ServicePickRow empty look (ZNLY-322)', () => {
     expect(screen.getByRole('button').className).toContain('border-dashed');
     expect(screen.getByText(/Pick a service/).className).toContain('text-text-secondary');
   });
-  it('invalid + empty: red ring and the reason line; picked: none', () => {
+  it('invalid + empty: red ring-3 and the reason line; picked: none', () => {
     const { rerender } = render(<ServicePickRow required invalid services={svcs} value="" onChange={() => {}} />);
     expect(screen.getByRole('alert').textContent).toBe('Pick a service');
     expect(screen.getByRole('button').className).toContain('border-error');

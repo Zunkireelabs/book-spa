@@ -38,7 +38,7 @@ const ListFieldEditor = ({ label, placeholder, items, onChange }) => {
             <button
               type="button"
               onClick={() => removeItem(index)}
-              className="p-1.5 rounded hover:bg-error/10 text-text-secondary hover:text-error"
+              className="p-1.5 rounded-sm hover:bg-error/10 text-text-secondary hover:text-error"
               aria-label={`Remove ${item}`}
             >
               <Icon name="X" size={14} />
@@ -52,7 +52,7 @@ const ListFieldEditor = ({ label, placeholder, items, onChange }) => {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } }}
             placeholder={placeholder}
-            className="flex-1 px-3 py-1.5 border border-border rounded-spa text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+            className="flex-1 px-3 py-1.5 border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
           />
           <Button variant="outline" size="sm" iconName="Plus" iconSize={14} onClick={addItem}>
             Add
@@ -91,7 +91,7 @@ const BrandingImageField = ({ label, hint, preview, onFileSelected, onRemove, up
       <div className="mt-1.5">
         {preview ? (
           <div className="flex items-start gap-3">
-            <div className="relative w-32 h-20 rounded-spa overflow-hidden border border-border flex-shrink-0 bg-background">
+            <div className="relative w-32 h-20 rounded-spa overflow-hidden border border-border shrink-0 bg-background">
               <img src={preview} alt={`${label} preview`} className="w-full h-full object-cover" />
             </div>
             <div className="flex flex-col gap-2">
@@ -273,7 +273,7 @@ const ProviderProfilePanel = () => {
           onChange={(e) => setAbout(e.target.value)}
           rows={4}
           placeholder="A short description shown on the Overview tab of the booking page."
-          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
         />
         <Button variant="outline" size="sm" loading={saving === 'about'} onClick={() => saveSetting('about', about)}>
           Save About
@@ -298,7 +298,7 @@ const ProviderProfilePanel = () => {
           onChange={(e) => setCancellationPolicy(e.target.value)}
           rows={4}
           placeholder="Shown on the Policies tab of the booking page."
-          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
         />
         <Button
           variant="outline"

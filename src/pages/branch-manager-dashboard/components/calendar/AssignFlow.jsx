@@ -18,7 +18,7 @@ import { buildAssignList, clock12, durationLabel, listSummary, dayTag, firstGrou
 // Saves through the existing assignTherapist() + availability guard; the caller owns the toast / Undo / scroll.
 
 const PHONE = '(max-width: 767px)';
-const TAG = 'inline-flex items-center flex-shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-bold uppercase';
+const TAG = 'inline-flex items-center shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase';
 const SECTION = 'px-4 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-text-tertiary';
 
 // Free / Busy / Off for ONE day. The calendar's own data when that day is the one on screen, otherwise that day's bookings,
@@ -137,7 +137,7 @@ const AssignFlow = ({
   // ── bodies ──
   const Row = ({ it, upcoming }) => (
     <button type="button" onClick={() => choose(it)} className="w-full flex items-center gap-3 px-4 py-3 min-h-[56px] border-t border-border text-left hover:bg-background spa-transition-fast">
-      <span className="w-14 flex-shrink-0 font-body text-[13px] font-semibold text-text-primary leading-tight">
+      <span className="w-14 shrink-0 font-body text-[13px] font-semibold text-text-primary leading-tight">
         {upcoming ? dayTag(it.date) : clock12(it.start).replace(/(am|pm)$/, '')}
         <span className="block text-[11px] font-normal text-text-secondary">{upcoming ? clock12(it.start) : clock12(it.start).slice(-2)}</span>
       </span>
@@ -149,7 +149,7 @@ const AssignFlow = ({
         </span>
         <span className="block truncate text-xs text-text-secondary">{[it.service, upcoming ? durationLabel(it.minutes) : durationLabel(it.minutes)].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="flex-shrink-0 text-xs font-semibold text-primary border border-primary/30 rounded-full px-3 py-1.5">Assign</span>
+      <span className="shrink-0 text-xs font-semibold text-primary border border-primary/30 rounded-full px-3 py-1.5">Assign</span>
     </button>
   );
 
@@ -171,9 +171,9 @@ const AssignFlow = ({
     const until = item.end ? ` · until ${clock12(item.end)}` : '';
     body = (
       <div className="px-4 pb-4">
-        <button type="button" onClick={backToList} className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{backLabel}</button>
+        <button type="button" onClick={backToList} className="inline-flex items-center gap-1 min-h-touch -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{backLabel}</button>
         <div className="flex gap-3 rounded-spa bg-background border border-border p-3 mb-2">
-          <span className="w-12 flex-shrink-0 text-[13px] font-semibold text-text-primary leading-tight">{clock12(item.start)}{item.date !== nepalNow().today && <span className="block text-[11px] font-normal text-text-secondary">{dayTag(item.date)}</span>}</span>
+          <span className="w-12 shrink-0 text-[13px] font-semibold text-text-primary leading-tight">{clock12(item.start)}{item.date !== nepalNow().today && <span className="block text-[11px] font-normal text-text-secondary">{dayTag(item.date)}</span>}</span>
           <span className="min-w-0"><span className="flex items-center gap-1.5 min-w-0"><span className="font-body-medium text-sm text-text-primary truncate">{item.customer}</span>{item.late && <span className={`${TAG} bg-error/10 text-error`}>Late</span>}{item.online && <span className={`${TAG} bg-primary/10 text-primary`}>Online</span>}</span><span className="block text-xs text-text-secondary">{[item.service, durationLabel(item.minutes)].filter(Boolean).join(' · ')}{until}</span></span>
         </div>
         {ctx.failed ? <p className="py-6 text-sm text-error">Could not load that day. Go back and try again.</p>
@@ -236,27 +236,27 @@ const AssignFlow = ({
       <div className="flex items-center gap-3 w-full">
         <span className={`flex-1 text-xs ${saveError ? 'text-error' : 'text-text-secondary'}`}>{saveError || (incomplete ? need : `${picked.length} picked`)}</span>
         <button type="button" disabled={incomplete || saving || !ctx.ready} onClick={() => (hasRooms ? setStep('room') : save())}
-          className="min-h-[44px] px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : hasRooms ? `Next: ${locationLabel.toLowerCase()}` : 'Assign'}</button>
+          className="min-h-touch px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : hasRooms ? `Next: ${locationLabel.toLowerCase()}` : 'Assign'}</button>
       </div>
     );
   } else if (step === 'room' && item) {
     title = `Choose a ${locationLabel.toLowerCase()}`;
     const roomRow = (id, name) => (
-      <label key={id || 'none'} className={`flex items-center gap-3 min-h-[44px] px-3 py-1.5 border-t border-border first:border-t-0 cursor-pointer ${roomId === id ? 'bg-primary/5' : 'hover:bg-background'}`}>
+      <label key={id || 'none'} className={`flex items-center gap-3 min-h-touch px-3 py-1.5 border-t border-border first:border-t-0 cursor-pointer ${roomId === id ? 'bg-primary/5' : 'hover:bg-background'}`}>
         <input type="radio" name="assign-room" checked={roomId === id} onChange={() => setRoomId(id)} className="w-5 h-5 text-primary focus:ring-primary" />
         <span className={`flex-1 truncate text-sm ${id ? 'font-body-medium text-text-primary' : 'text-text-secondary'}`}>{name}{item.roomId === id && id ? <span className={`ml-2 ${TAG} bg-success/10 text-success`}>Allocated</span> : null}</span>
       </label>
     );
     body = (
       <div className="px-4 pb-4">
-        <button type="button" onClick={() => { setStep('staff'); setSaveError(null); }} className="inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{item.isCouple ? staffLabelPlural : staffLabel}: {picked.map(nameOf).join(', ')}</button>
+        <button type="button" onClick={() => { setStep('staff'); setSaveError(null); }} className="inline-flex items-center gap-1 min-h-touch -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{item.isCouple ? staffLabelPlural : staffLabel}: {picked.map(nameOf).join(', ')}</button>
         <div className="mt-1 border border-border rounded-spa overflow-hidden">{roomRow('', `No ${locationLabel.toLowerCase()} assigned`)}{rooms.map((r) => roomRow(r.id, r.name))}</div>
       </div>
     );
     footer = (
       <div className="flex items-center gap-3 w-full">
         <span className={`flex-1 text-xs ${saveError ? 'text-error' : 'text-text-secondary'}`}>{saveError || ''}</span>
-        <button type="button" disabled={saving} onClick={save} className="min-h-[44px] px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : 'Assign'}</button>
+        <button type="button" disabled={saving} onClick={save} className="min-h-touch px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : 'Assign'}</button>
       </div>
     );
   }

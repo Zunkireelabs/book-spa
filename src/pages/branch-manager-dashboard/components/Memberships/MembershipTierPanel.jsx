@@ -141,7 +141,7 @@ const MembershipTierPanel = ({ tier = null, tiers = [], onClose, onSaved }) => {
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-text-tertiary pointer-events-none">%</span>
                 </div>
                 <button type="button" aria-label={`Remove ${catLabel(r.category)} discount`} onClick={() => setForm((f) => ({ ...f, rules: f.rules.filter((_, j) => j !== i) }))}
-                  className="w-9 h-9 grid place-items-center rounded-spa text-text-tertiary hover:bg-black/[0.05] hover:text-text-primary"><Icon name="X" size={15} /></button>
+                  className="w-9 h-9 grid place-items-center rounded-spa text-text-tertiary hover:bg-black/5 hover:text-text-primary"><Icon name="X" size={15} /></button>
               </div>
             ))}
           </div>

@@ -4,7 +4,7 @@ import { arrangeAssignees, STICKY_SEARCH_MIN } from '../../utils/assignList';
 import { arrangeByTime, eligibleFor, offDayLabel, offReasonFor, staffDayRanges, rangeClock, clockAmPm, clockShort, pillRange } from '../../utils/staffFit';
 import { avatarColor } from '../../pages/branch-manager-dashboard/components/calendar/phoneCalendarLayout';
 import { usePickerList } from '../../lib/pickerData';
-import { useActiveBranchId } from '../../contexts/BranchContext';
+import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext';
 import { nepalNow } from '../../utils/customerDirectory';
 import { dayTag } from '../../utils/unassignedList';
@@ -21,13 +21,14 @@ import { dayTag } from '../../utils/unassignedList';
 // ZNLY-474: the staff lists are small; they come from the shared picker store (ready before open, refreshed after an edit), not a per-session promise.
 // ZNLY-418: the branch-aware index, see staffFit.eligibleFor.
 export function useServiceEligibility(enabled) {
-  return usePickerList('eligibility', null, enabled).data;
+  const branchId = useActiveBranchId();
+  return usePickerList('eligibility', branchId && branchId !== OVERALL_BRANCH_ID ? branchId : null, enabled).data; // ZNLY-490: the active branch's list rows only (Overall: the org's)
 }
 
 const toMin = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
-const TAG = 'inline-flex items-center flex-shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-bold uppercase';
+const TAG = 'inline-flex items-center shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase';
 const SECTION = 'px-4 pt-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-tertiary';
-const PILL = 'flex-shrink-0 whitespace-nowrap text-[11.5px] rounded-full px-2.5 py-0.5';
+const PILL = 'shrink-0 whitespace-nowrap text-[11.5px] rounded-full px-2.5 py-0.5';
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 const StaffPicker = ({
@@ -89,7 +90,7 @@ const StaffPicker = ({
     return (
       <label key={p.id} className={`flex items-center gap-3 min-h-[56px] px-4 py-2 border-t border-border first:border-t-0 spa-transition-fast ${locked && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'} ${dim ? 'opacity-50' : ''} ${isSelected ? 'bg-primary/5' : locked ? '' : 'hover:bg-background'}`}>
         <input type={single ? 'radio' : 'checkbox'} name={single ? groupName : undefined} value={p.id} className="sr-only" checked={isSelected} disabled={locked} onChange={() => toggle(p.id)} />
-        <span aria-hidden="true" className="w-8 h-8 flex-shrink-0 rounded-full text-white flex items-center justify-center text-[11px] font-semibold" style={{ background: extra.off ? '#D1D5DB' : avatarColor(p.id) }}>{initials(p.name)}</span>
+        <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full text-white flex items-center justify-center text-[11px] font-semibold" style={{ background: extra.off ? '#D1D5DB' : avatarColor(p.id) }}>{initials(p.name)}</span>
         <span className="flex-1 min-w-0">
           <span className="flex items-center gap-1.5 min-w-0">
             <span className="truncate font-body text-[15px] text-text-primary">{p.name}</span>
@@ -100,11 +101,11 @@ const StaffPicker = ({
         </span>
         {pill && <span className={`${PILL} ${pill.cls}`}>{pill.text}</span>}
         {!single && finite ? (
-          <span aria-hidden="true" className={`w-5 h-5 flex-shrink-0 rounded flex items-center justify-center text-[11px] font-bold ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected ? order : ''}</span>
+          <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-sm flex items-center justify-center text-[11px] font-bold ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected ? order : ''}</span>
         ) : !single ? (
-          <span aria-hidden="true" className={`w-5 h-5 flex-shrink-0 rounded flex items-center justify-center ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected && <Icon name="Check" size={13} />}</span>
+          <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-sm flex items-center justify-center ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected && <Icon name="Check" size={13} />}</span>
         ) : (
-          <span aria-hidden="true" className={`w-[22px] h-[22px] flex-shrink-0 rounded-full flex items-center justify-center ${isSelected ? 'bg-primary' : 'border-2 border-border bg-surface'}`}>{isSelected && <span className="w-2 h-2 rounded-full bg-white" />}</span>
+          <span aria-hidden="true" className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center ${isSelected ? 'bg-primary' : 'border-2 border-border bg-surface'}`}>{isSelected && <span className="w-2 h-2 rounded-full bg-white" />}</span>
         )}
       </label>
     );
@@ -166,7 +167,7 @@ const StaffPicker = ({
           <>
             <div className={`relative ${header ? 'px-3' : 'mt-2'}`}>
               <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${staffPluralLower}...`}
-                className="w-full h-11 px-4 bg-surface border border-border rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary" />
+                className="w-full h-11 px-4 bg-surface border border-border rounded-xl text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary" />
             </div>
             {!header && !single && (
               <>
@@ -191,7 +192,7 @@ const StaffPicker = ({
 const NoMatch = ({ query, staffPluralLower, onClear }) => (
   <div className="py-5 px-3 text-center text-sm text-text-secondary">
     No {staffPluralLower} match &ldquo;{query.trim()}&rdquo;.
-    <button type="button" onClick={onClear} className="block mx-auto mt-1 min-h-[44px] px-3 text-sm font-medium text-primary hover:underline">Clear search</button>
+    <button type="button" onClick={onClear} className="block mx-auto mt-1 min-h-touch px-3 text-sm font-medium text-primary hover:underline">Clear search</button>
   </div>
 );
 

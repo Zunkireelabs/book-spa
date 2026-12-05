@@ -4,7 +4,7 @@ import CustomerHeader from '../../components/ui/CustomerHeader';
 import Button from '../../components/ui/Button';
 import Icon from '../../components/AppIcon';
 import { useTenant } from '../../contexts/TenantContext';
-import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
+import { useCustomerAuth, profileForOrg } from '../../contexts/CustomerAuthContext';
 import { fetchBranchesByOrgId, fetchBookableServicesByOrgSlug, fetchBookableTherapists } from '../../services/api';
 import { useResolvedServicePricing } from '../../hooks/useCustomerServicePricing';
 import { splitE164 } from '../../utils/phone';
@@ -40,7 +40,7 @@ const ProviderProfileFlow = () => {
     enableStaffRatings,
     enableGroupBooking,
   } = useTenant();
-  const { customerProfile } = useCustomerAuth();
+  const customerProfile = profileForOrg(useCustomerAuth().customerProfile, orgId);
 
   // Single source of truth for whether group booking is offered: the build-time kill
   // switch AND the per-org admin toggle must both be on. Combined once here rather than
@@ -379,10 +379,10 @@ const ProviderProfileFlow = () => {
 
   if (tenantError) {
     return (
-      <div className="zn-scope min-h-screen bg-[var(--zn-background)] flex items-center justify-center">
+      <div className="zn-scope min-h-screen bg-(--zn-background) flex items-center justify-center">
         <div className="text-center p-8">
           <Icon name="AlertCircle" size={48} className="text-error mx-auto mb-4" />
-          <h1 className="font-normal text-2xl text-[var(--zn-foreground)]">We couldn't find that business</h1>
+          <h1 className="font-normal text-2xl text-(--zn-foreground)">We couldn't find that business</h1>
         </div>
       </div>
     );
@@ -390,8 +390,8 @@ const ProviderProfileFlow = () => {
 
   if (tenantLoading) {
     return (
-      <div className="zn-scope min-h-screen bg-[var(--zn-background)] flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-2 border-[var(--zn-primary)] border-t-transparent rounded-full" />
+      <div className="zn-scope min-h-screen bg-(--zn-background) flex items-center justify-center">
+        <div className="animate-spin w-8 h-8 border-2 border-(--zn-primary) border-t-transparent rounded-full" />
       </div>
     );
   }
@@ -466,10 +466,10 @@ const ProviderProfileFlow = () => {
 
   if (branchesLoaded && branches.length === 0) {
     return (
-      <div className="zn-scope min-h-screen bg-[var(--zn-background)] flex items-center justify-center">
+      <div className="zn-scope min-h-screen bg-(--zn-background) flex items-center justify-center">
         <div className="text-center p-8">
           <Icon name="AlertCircle" size={48} className="text-error mx-auto mb-4" />
-          <h1 className="font-normal text-2xl text-[var(--zn-foreground)]">No locations available right now</h1>
+          <h1 className="font-normal text-2xl text-(--zn-foreground)">No locations available right now</h1>
         </div>
       </div>
     );
@@ -488,7 +488,7 @@ const ProviderProfileFlow = () => {
             every environment (confirmed: the hero photo is loaded, but zero of its
             color shows through a blurred scrim) — blurring the background content
             itself instead works everywhere, no backdrop compositing required. */}
-        <div className={entryChoiceOpen ? 'blur-sm pointer-events-none transition-[filter] duration-200' : 'transition-[filter] duration-200'}>
+        <div className={entryChoiceOpen ? 'blur-xs pointer-events-none transition-[filter] duration-200' : 'transition-[filter] duration-200'}>
           <BranchGate
             orgName={orgName}
             heroImageUrl={heroImageUrl}
@@ -504,7 +504,7 @@ const ProviderProfileFlow = () => {
 
   return (
     <div
-      className={`zn-scope min-h-screen bg-[var(--zn-background)] transition-[filter] duration-200 ${entryChoiceOpen ? 'blur-sm pointer-events-none' : ''}`}
+      className={`zn-scope min-h-screen bg-(--zn-background) transition-[filter] duration-200 ${entryChoiceOpen ? 'blur-xs pointer-events-none' : ''}`}
       style={{ paddingTop: 'var(--customer-header-h, 64px)' }}
     >
       {entryChoiceModal}

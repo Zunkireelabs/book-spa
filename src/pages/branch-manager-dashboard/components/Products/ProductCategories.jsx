@@ -130,7 +130,7 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
       ) : (
         <ul className="border border-border rounded-spa divide-y divide-border">
           {categories.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 px-3 py-2 min-h-[44px]">
+            <li key={c.id} className="flex items-center gap-3 px-3 py-2 min-h-touch">
               <div className="flex-1 min-w-0">
                 {editingId === c.id ? (
                   <>
@@ -162,7 +162,7 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
                 disabled={readOnly}
                 aria-label={`${c.is_active ? 'Deactivate' : 'Activate'} ${c.name}`}
                 onClick={() => handleToggle(c)}
-                className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${c.is_active ? 'bg-primary' : 'bg-border'}`}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${c.is_active ? 'bg-primary' : 'bg-border'}`}
               >
                 <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${c.is_active ? 'translate-x-4' : 'translate-x-1'}`} />
               </button>

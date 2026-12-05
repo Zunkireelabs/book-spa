@@ -115,3 +115,16 @@ export function adminDiscounts(groups) {
   return (groups || []).flatMap((g) => g.items.filter((i) => i.kind === 'discount').map((i) => ({ ...i, branch_id: g.branch_id, branch_name: g.branch_name })))
     .sort((a, b) => b.wait_min - a.wait_min);
 }
+
+// ── get_dashboard_screen (migration 464) → the shapes the views already use ──────────────────────────────────────────────────
+/** Business "Waiting at branches" rows from the server's per-branch / per-kind aggregates: the same rows, in the same order, as summarizeWaiting(groupNeeds(items)). */
+export function waitingFromScreen(needs) {
+  const order = new Map((needs?.by_branch || []).map((b, i) => [b.branch_id, i])); // groupNeeds order: most first, then by name (the server sorts the same way)
+  const kinds = ['owed', 'not_closed', 'unconfirmed', 'unassigned'];
+  return [...(needs?.waiting || [])]
+    .sort((a, b) => (order.get(a.branch_id) - order.get(b.branch_id)) || (kinds.indexOf(a.kind) - kinds.indexOf(b.kind)))
+    .map((w) => ({
+      branch_id: w.branch_id, branch_name: w.branch_name, kind: w.kind, count: w.count, amount: w.kind === 'owed' ? Number(w.amount) : null,
+      oldest_date: w.oldest_date || null, since: w.since_ms == null ? null : Number(w.since_ms), items: [{ wait_min: w.max_wait_min }], // the row only needs the longest wait
+    }));
+}

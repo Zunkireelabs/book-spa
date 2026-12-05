@@ -19,7 +19,7 @@ function to24h(hour12, minute, period) {
   return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-const boxClass = 'w-10 px-1.5 py-1.5 border border-border rounded-spa bg-surface font-data text-sm text-center text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30';
+const boxClass = 'w-10 px-1.5 py-1.5 border border-border rounded-spa bg-surface font-data text-sm text-center text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30';
 
 const TimeBoxInput = ({ value, onChange, className = '' }) => {
   const parsed = parse24h(value);

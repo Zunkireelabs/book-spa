@@ -192,7 +192,7 @@ export default function PlatformNotices() {
           <ul className="md:hidden space-y-3" aria-label="Notices">
             {rows.map((n) => (
               <li key={n.id} className="bg-surface rounded-spa-lg shadow-spa-resting border border-border p-3 space-y-2 font-body text-[13px]">
-                <div className="flex items-start justify-between gap-2"><div className="font-medium text-text-primary break-words min-w-0">{n.message}</div><StatusChip n={n} /></div>
+                <div className="flex items-start justify-between gap-2"><div className="font-medium text-text-primary wrap-break-word min-w-0">{n.message}</div><StatusChip n={n} /></div>
                 <div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div>
                 <div className="text-[12.5px]"><div>Starts {fmtNepal(n.starts_at)}</div><div>Ends {fmtNepal(n.ends_at)}</div><div className="text-text-secondary">{distance(n)}</div></div>
                 <div className="flex flex-wrap gap-2 pt-1"><RowButtons n={n} /></div>

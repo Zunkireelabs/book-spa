@@ -111,7 +111,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
 
       <div className="flex flex-wrap gap-3">
         {photos.map((p) => (
-          <div key={p.id} className="relative group w-28 h-40 flex-shrink-0 rounded-spa overflow-hidden border border-border">
+          <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
             <img src={p.photo_url} alt="" className="w-full h-full object-cover" />
             <Tooltip label="Remove photo" className="contents"><button aria-label="Remove photo"
               type="button"
@@ -124,7 +124,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           </div>
         ))}
 
-        <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 flex-shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
+        <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
           <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
           <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleUpload} disabled={uploading} className="hidden" />

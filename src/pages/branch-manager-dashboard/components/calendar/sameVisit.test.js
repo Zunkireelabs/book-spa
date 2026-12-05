@@ -8,7 +8,7 @@ const idx = buildVisitIndex(day);
 const levels = (active) => Object.fromEntries(day.map((b) => [b.bookingId, highlightLevel(idx, active, b)]));
 
 describe('same visit / same client highlight (ZNLY-281, ZNLY-402)', () => {
-  it('the faint outline switch is on by default', () => { expect(SHOW_CLIENT_OTHER_VISITS).toBe(true); });
+  it('the faint outline-solid switch is on by default', () => { expect(SHOW_CLIENT_OTHER_VISITS).toBe(true); });
   it('active booking in a visit: the visit (incl. its cancelled row) is strong, her other visit is faint, others nothing', () => {
     expect(levels(day[0])).toEqual({ a: 'visit', b: 'visit', c: 'client', d: null, w: null, x: 'visit' });
   });

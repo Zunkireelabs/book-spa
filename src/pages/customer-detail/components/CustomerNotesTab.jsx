@@ -38,7 +38,7 @@ const CustomerNotesTab = ({ customer, onSaved }) => {
         onChange={(e) => { setNotes(e.target.value); setSaved(false); }}
         placeholder="Add a note about this customer..."
         rows={6}
-        className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast resize-none"
+        className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast resize-none"
       />
       <div className="flex items-center gap-3">
         <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>

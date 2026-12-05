@@ -144,14 +144,14 @@ const ClosedDatesPanel = ({ branchId }) => {
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="flex-shrink-0" />
+          <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto flex-shrink-0"><Icon name="X" size={14} /></button>
+          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
         </div>
       )}
 
       <div className="flex items-start gap-2.5 p-3 bg-background border border-border rounded-spa">
-        <Icon name="Info" size={15} className="text-text-secondary flex-shrink-0 mt-0.5" />
+        <Icon name="Info" size={15} className="text-text-secondary shrink-0 mt-0.5" />
         <p className="font-body text-xs text-text-secondary">Online bookings can't be placed during closed dates.</p>
       </div>
 
@@ -177,7 +177,7 @@ const ClosedDatesPanel = ({ branchId }) => {
               }`}
               style={{ animationDelay: `${Math.min(i, 8) * 40}ms`, transition: 'opacity 180ms ease, transform 180ms ease, box-shadow 150ms ease' }}
             >
-              <div className="flex-shrink-0 w-12 h-12 rounded-full bg-slate-700 text-white flex items-center justify-center">
+              <div className="shrink-0 w-12 h-12 rounded-full bg-slate-700 text-white flex items-center justify-center">
                 <Icon name="Lock" size={18} />
               </div>
               <div className="flex-1 min-w-0">
@@ -214,20 +214,20 @@ const ClosedDatesPanel = ({ branchId }) => {
               <h4 className="font-accent text-2xl text-text-primary">
                 {editingId ? 'Edit closed date' : 'Add closed date'}
               </h4>
-              <button onClick={closeModal} className="p-1.5 rounded hover:bg-background spa-transition-fast">
+              <button onClick={closeModal} className="p-1.5 rounded-sm hover:bg-background spa-transition-fast">
                 <Icon name="X" size={20} className="text-text-secondary" />
               </button>
             </div>
 
             <div className="px-7 py-6 space-y-5">
               <div className="flex items-start gap-3 p-3.5 bg-background border border-border rounded-spa">
-                <Icon name="Info" size={17} className="text-text-secondary flex-shrink-0 mt-0.5" />
+                <Icon name="Info" size={17} className="text-text-secondary shrink-0 mt-0.5" />
                 <p className="font-body text-sm text-text-secondary">Online bookings can't be placed during closed dates.</p>
               </div>
 
               {formError && (
                 <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-                  <Icon name="AlertCircle" size={16} className="flex-shrink-0" />
+                  <Icon name="AlertCircle" size={16} className="shrink-0" />
                   <span>{formError}</span>
                 </div>
               )}
@@ -241,7 +241,7 @@ const ClosedDatesPanel = ({ branchId }) => {
                     type="date"
                     value={startDate}
                     onChange={(e) => { setStartDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value); }}
-                    className="w-full h-12 px-3.5 text-base border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    className="w-full h-12 px-3.5 text-base border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -253,7 +253,7 @@ const ClosedDatesPanel = ({ branchId }) => {
                     value={endDate}
                     min={startDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full h-12 px-3.5 text-base border border-border rounded-spa bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                    className="w-full h-12 px-3.5 text-base border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                   />
                 </div>
               </div>
@@ -267,7 +267,7 @@ const ClosedDatesPanel = ({ branchId }) => {
                   onChange={(e) => setDescription(e.target.value)}
                   rows={4}
                   placeholder="e.g. Dashain holiday, deep cleaning..."
-                  className="w-full px-3.5 py-3 text-base border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
+                  className="w-full px-3.5 py-3 text-base border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
                 />
               </div>
             </div>

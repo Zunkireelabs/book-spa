@@ -291,12 +291,12 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
         {selectedTier && depositNum > 0 && (
           meetsThreshold ? (
             <p className="flex items-start gap-2 text-[13px] text-success" aria-live="polite">
-              <Icon name="Check" size={14} className="mt-0.5 flex-shrink-0" />
+              <Icon name="Check" size={14} className="mt-0.5 shrink-0" />
               <span>{activationDate && activationDate < today ? `Activates ${longDate(new Date(`${activationDate}T00:00:00`))}` : 'Activates today'} · valid until {longDate(validUntil)}</span>
             </p>
           ) : (
             <p className="flex items-start gap-2 text-[13px] text-warning" aria-live="polite">
-              <Icon name="Clock" size={14} className="mt-0.5 flex-shrink-0" />
+              <Icon name="Clock" size={14} className="mt-0.5 shrink-0" />
               <span>Starts as pending — {formatNPR(Math.max(0, advance - depositNum))} more to activate</span>
             </p>
           )
@@ -323,7 +323,7 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
               onChange={(e) => setNotes(e.target.value)}
               rows={3}
               placeholder="Anything to remember for this member…"
-              className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
+              className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
             />
           </Field>
         ) : (

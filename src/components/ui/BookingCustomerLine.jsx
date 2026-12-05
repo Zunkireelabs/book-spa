@@ -12,7 +12,7 @@ const MONTH_OPTIONS = MONTH_NAMES.map((n, i) => ({ value: String(i + 1), label: 
 // One compact size on every screen; phones only get an invisible 44px tap area (the ::before).
 const CHIP = "relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[12.5px] font-medium border before:content-[''] before:absolute before:-inset-x-1 before:-inset-y-2 cursor-pointer";
 const BTN = "relative inline-flex items-center justify-center h-9 px-3 rounded-spa text-[13px] font-medium border before:content-[''] before:absolute before:-inset-1 disabled:opacity-60";
-const FIELD = 'w-full h-9 px-2.5 rounded-spa border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 min-w-0';
+const FIELD = 'w-full h-9 px-2.5 rounded-spa border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/15 min-w-0';
 
 // Panel header subline (customer facts only): phone · birthday chip, plus the inline Birthday editor.
 // Restricted viewers never reach this component's data: nothing is rendered and no DOB is fetched.
@@ -63,7 +63,7 @@ const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
     </button></Tooltip>
   ) : canEdit ? (
     <button type="button" onClick={open} className={`${CHIP} bg-surface text-text-secondary border-dashed border-[#C9CBCE] hover:border-primary hover:text-primary`}>
-      <Icon name="Cake" size={14} className="flex-shrink-0" />Add date of birth
+      <Icon name="Cake" size={14} className="shrink-0" />Add date of birth
     </button>
   ) : null;
 
@@ -73,7 +73,7 @@ const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0 text-[13px] text-text-secondary">
         {phone && (
           <span className="inline-flex items-center gap-1 h-7 leading-none">
-            <Icon name="Phone" size={13} className="text-text-tertiary flex-shrink-0" />
+            <Icon name="Phone" size={13} className="text-text-tertiary shrink-0" />
             <a href={`tel:${String(booking.customerPhone).replace(/\s/g, '')}`} className="text-primary font-medium hover:underline tabular-nums whitespace-nowrap">{phone}</a>
           </span>
         )}
@@ -94,7 +94,7 @@ const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
               className={`${FIELD} ${bad ? 'border-error' : 'border-border'}`} />
           </div>
           {error && (
-            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-error"><Icon name="AlertCircle" size={13} className="flex-shrink-0" />{error}</p>
+            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-error"><Icon name="AlertCircle" size={13} className="shrink-0" />{error}</p>
           )}
           <div className="flex gap-2 mt-2.5">
             <button type="button" onClick={save} disabled={saving} className={`${BTN} bg-primary border-primary text-white`}>{saving ? 'Saving…' : 'Save'}</button>

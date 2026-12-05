@@ -27,7 +27,7 @@ const friendlyError = (message) => {
 };
 
 const FieldLabel = ({ children }) => (
-  <span className="block mb-2 text-xs font-body font-body-medium uppercase tracking-[0.05em] text-text-secondary">{children}</span>
+  <span className="block mb-2 text-xs font-body font-body-medium uppercase tracking-wider text-text-secondary">{children}</span>
 );
 
 const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {

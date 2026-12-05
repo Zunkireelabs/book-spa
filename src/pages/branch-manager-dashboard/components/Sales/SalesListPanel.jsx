@@ -86,7 +86,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 8 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>);
+    body = Array.from({ length: 8 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>);
   } else if (!error) {
     body = rows.map((r) => {
       const w = whenLabel(r.sold_at, today);
@@ -94,12 +94,12 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
       const open = target ? () => onOpen(target) : undefined;
       return (
         <tr key={r.sale_key} data-sale-id={r.sale_key} data-kind={r.kind} tabIndex={target ? 0 : undefined} onClick={open} onKeyDown={(e) => { if (open && e.key === 'Enter') open(); }}
-          className={`${target ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-none focus-visible:bg-[#FAFAF9]' : ''}`}>
+          className={`${target ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}`}>
           <td className={`${cell} pl-2`}>
             <div className="text-[13px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</div>
-            <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate"><span className="font-data">{r.sale_no}</span>{!showWhen ? ` · ${w.day} ${w.time}` : ''}{!showWhat ? ` · ${r.status}` : ''}</div>
+            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate"><span className="font-data">{r.sale_no}</span>{!showWhen ? ` · ${w.day} ${w.time}` : ''}{!showWhat ? ` · ${r.status}` : ''}</div>
           </td>
-          {showWhen && <td className={cell}><div className="text-[13px] text-text-primary whitespace-nowrap">{w.day}</div><div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums">{w.time}</div></td>}
+          {showWhen && <td className={cell}><div className="text-[13px] text-text-primary whitespace-nowrap">{w.day}</div><div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{w.time}</div></td>}
           {showWhat && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{saleWhat(r)}</td>}
           {showWhat && <td className={cell}><StatusPill status={r.status} config={SALE_STATUS} /></td>}
           {showBranch && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{r.branch_name}</td>}
@@ -115,14 +115,14 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
   // Phone: each sale is a card (customer + gross on top; sale # · time + status below).
   const phoneList = (
     <div className={fetching && !loading ? 'opacity-60 transition-opacity' : ''} data-phone-list>
-      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
+      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
         const w = whenLabel(r.sold_at, today);
         const target = rowTarget(r.kind, r.ref_id);
         return (
           <div key={r.sale_key} data-sale-id={r.sale_key} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
             className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
             <div className="flex items-baseline justify-between gap-3"><span className="text-[14px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span><b className="text-[14px] tabular-nums whitespace-nowrap">{amt(r.gross)}</b></div>
-            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-[#8A8A90]"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
+            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-text-tertiary"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
           </div>
         );
       })}
@@ -179,7 +179,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
         ? <EmptyBlock icon="Receipt" title="No sales match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clear }} />
         : <EmptyBlock icon="Receipt" title="Nothing sold in this period" hint="Completed bills, fees kept, products and prepaid sold show up here." />)}
       {!loading && !error && <Pager page={page} total={totals?.count || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="sales" />}
-      <p className="text-[12.5px] text-[#8A8A90] leading-relaxed">
+      <p className="text-[12.5px] text-text-tertiary leading-relaxed">
         Click a row: a bill opens the booking, a voucher, package or member opens its own page. Open and upcoming bookings are not here (not sales yet): see Bookings and Money owed.
       </p>
     </div>

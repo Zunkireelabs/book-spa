@@ -5,10 +5,10 @@ import ProfessionalProfileModal from './ProfessionalProfileModal';
 const TEAM_PREVIEW = 4;
 
 const SkeletonCard = () => (
-  <div className="p-3 border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] animate-pulse flex flex-col items-center gap-2">
-    <div className="w-12 h-12 rounded-full bg-[var(--zn-muted)]" />
-    <div className="h-3 w-16 bg-[var(--zn-muted)] rounded" />
-    <div className="h-2.5 w-12 bg-[var(--zn-muted)] rounded" />
+  <div className="p-3 border border-(--zn-border) rounded-(--zn-radius-lg) animate-pulse flex flex-col items-center gap-2">
+    <div className="w-12 h-12 rounded-full bg-(--zn-muted)" />
+    <div className="h-3 w-16 bg-(--zn-muted) rounded-sm" />
+    <div className="h-2.5 w-12 bg-(--zn-muted) rounded-sm" />
   </div>
 );
 
@@ -36,12 +36,12 @@ const TeamSection = ({ therapists, loading, enableStaffRatings, selectedProfessi
   return (
     <div className="py-8">
       <div className="flex items-baseline justify-between mb-4">
-        <h2 className="font-normal text-[28px] tracking-[-0.01em] text-[var(--zn-foreground)]">Team</h2>
+        <h2 className="font-normal text-[28px] tracking-[-0.01em] text-(--zn-foreground)">Team</h2>
         {therapists.length > TEAM_PREVIEW && !showAll && (
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="text-sm underline text-[var(--zn-primary)] hover:text-[var(--zn-primary-hover)]"
+            className="text-sm underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
           >
             See all
           </button>
@@ -57,8 +57,8 @@ const TeamSection = ({ therapists, loading, enableStaffRatings, selectedProfessi
             return (
               <div
                 key={t.id}
-                className={`p-3 border rounded-[var(--zn-radius-lg)] transition-colors flex flex-col items-center text-center gap-1 ${
-                  selected ? 'border-[var(--zn-primary)] bg-[var(--zn-primary-tint)]' : 'border-[var(--zn-border)] hover:border-[var(--zn-primary-soft)]'
+                className={`p-3 border rounded-(--zn-radius-lg) transition-colors flex flex-col items-center text-center gap-1 ${
+                  selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
                 }`}
               >
                 <button
@@ -70,15 +70,15 @@ const TeamSection = ({ therapists, loading, enableStaffRatings, selectedProfessi
                 >
                   <RatedAvatar therapist={t} enableStaffRatings={enableStaffRatings} />
                   <div className="min-w-0">
-                    <p className="font-medium text-sm text-[var(--zn-foreground)] truncate">{t.name}</p>
-                    <p className="text-xs text-[var(--zn-muted-foreground)] truncate">{t.position || 'Staff'}</p>
+                    <p className="font-medium text-sm text-(--zn-foreground) truncate">{t.name}</p>
+                    <p className="text-xs text-(--zn-muted-foreground) truncate">{t.position || 'Staff'}</p>
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setProfileTherapist(t)}
-                  className="text-xs underline text-[var(--zn-primary)] hover:text-[var(--zn-primary-hover)]"
+                  className="text-xs underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
                 >
                   View profile
                 </button>

@@ -130,7 +130,7 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
             <span className="inline-flex items-center gap-1 text-[12.5px] text-primary whitespace-nowrap"><Icon name="Check" size={13} />Applied</span>
           </div>
           <p className="text-[12.5px] text-[#92600A]">{b.approvedByName ? `Applied by ${b.approvedByName}${b.updatedAt ? ` · ${whenShort(b.updatedAt)}` : ''}` : 'Applied'}</p>
-          <button type="button" disabled={busy} onClick={onDecline} className="mt-2 text-[12px] text-[#8A8A90] underline underline-offset-2 hover:text-text-primary" data-member-remove>Remove</button>
+          <button type="button" disabled={busy} onClick={onDecline} className="mt-2 text-[12px] text-text-tertiary underline underline-offset-2 hover:text-text-primary" data-member-remove>Remove</button>
         </div>
       </div>
     );
@@ -140,7 +140,7 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
         {star(true)}
         <div className="flex-1 min-w-0">
           <p className="text-[13.5px] font-medium text-text-primary">Member discount not applied this visit</p>
-          <p className="text-[12.5px] text-[#8A8A90]">{title}</p>
+          <p className="text-[12.5px] text-text-tertiary">{title}</p>
         </div>
         <button type="button" disabled={busy} onClick={onApply} className={`${btn} border-[#E7C766] bg-white text-[#7A5608] hover:bg-[#FFF6DD]`} data-member-apply>Apply {md.pct}%</button>
       </div>
@@ -155,7 +155,7 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
           <p className="text-[12.5px] text-[#92600A]">{better ? `Replaces the current discount and saves the guest NPR ${fmtNpr(md.extra)} more. They never add up.` : 'Comes off automatically when the guest pays.'}</p>
           <div className="flex items-center gap-3 mt-3">
             <button type="button" disabled={busy} onClick={onApply} className={`${btn} border-[#E7C766] bg-white text-[#7A5608] hover:bg-[#FFF6DD]`} data-member-apply>{better ? `Apply ${md.pct}% instead` : 'Apply now'}</button>
-            {!better && <button type="button" disabled={busy} onClick={onDecline} className="text-[12.5px] text-[#8A8A90] underline underline-offset-2 hover:text-text-primary" data-member-decline>Don&apos;t apply for this visit</button>}
+            {!better && <button type="button" disabled={busy} onClick={onDecline} className="text-[12.5px] text-text-tertiary underline underline-offset-2 hover:text-text-primary" data-member-decline>Don&apos;t apply for this visit</button>}
           </div>
         </div>
       </div>
@@ -173,7 +173,7 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
     <>
       {card}
       <div>
-        <p className="text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] mb-2">Price</p>
+        <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Price</p>
         <div className="border border-border rounded-lg text-[13px]" data-member-price>
           {rows.map(([k, v, gold], i) => (
             <div key={i} className={`flex items-center gap-3 px-3.5 py-2.5 ${i ? 'border-t border-[#F1F1EF]' : ''} ${gold ? 'text-[#9A6B0B]' : 'text-[#515152]'}`}>
@@ -255,7 +255,7 @@ const RestrictedNotes = ({ bookingId, value, onSaved }) => {
     <div className="space-y-1.5" data-restricted-notes>
       <label className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary">Notes</label>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Add a note for this booking…"
-        className="w-full px-3 py-2 border border-border rounded-spa text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30" />
+        className="w-full px-3 py-2 border border-border rounded-spa text-sm resize-none focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
       <div className="flex items-center gap-3">
         <button type="button" onClick={save} disabled={busy || text === (value || '')} className="px-3 py-1.5 rounded-spa bg-primary text-white text-sm disabled:opacity-40">{busy ? 'Saving…' : 'Save note'}</button>
         {err && <span className="text-xs text-error">{err}</span>}
@@ -1371,13 +1371,13 @@ const BookingActionModal = ({
             <div className="border-b border-border">
               <div className="flex items-center justify-between gap-1 pl-5 pr-2">
                 <h3 id="booking-panel-title" className="min-w-0 truncate font-heading font-heading-semibold text-[16px] text-text-primary">{pv.customerName || 'Booking'}</h3>
-                <div className="flex items-center flex-shrink-0">
+                <div className="flex items-center shrink-0">
                   <SheetExpandButton full={detent === 'full'} onToggle={() => changeDetent(detent === 'full' ? 'half' : 'full')} />
                   <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast"><Icon name="X" size={18} /></button>
                 </div>
               </div>
               <div className="flex items-center gap-3 px-5 pb-2 -mt-1 min-h-[28px]">
-                {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize flex-shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
+                {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
               </div>
             </div>
           )}
@@ -1387,7 +1387,7 @@ const BookingActionModal = ({
               <p className="text-[13px] text-text-primary">{pv.serviceName || pv.service || ''}</p>
               <p className="text-[13px] text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
             </div>
-            {[0, 1].map((i) => (<div key={i} className="space-y-2 animate-pulse"><div className="h-3 w-24 bg-gray-100 rounded" /><div className="h-4 w-full bg-gray-100 rounded" /></div>))}
+            {[0, 1].map((i) => (<div key={i} className="space-y-2 animate-pulse"><div className="h-3 w-24 bg-gray-100 rounded-sm" /><div className="h-4 w-full bg-gray-100 rounded-sm" /></div>))}
           </div>
         </DetentSheet>
       );
@@ -1401,7 +1401,7 @@ const BookingActionModal = ({
         title={(
           <span className="flex items-center gap-2 min-w-0">
             <span className="truncate">{pv.customerName || 'Booking'}</span>
-            {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize flex-shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
+            {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
           </span>
         )}
       >
@@ -1412,9 +1412,9 @@ const BookingActionModal = ({
           </div>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="space-y-2 animate-pulse">
-              <div className="h-3 w-24 bg-gray-100 rounded" />
-              <div className="h-4 w-full bg-gray-100 rounded" />
-              <div className="h-4 w-2/3 bg-gray-100 rounded" />
+              <div className="h-3 w-24 bg-gray-100 rounded-sm" />
+              <div className="h-4 w-full bg-gray-100 rounded-sm" />
+              <div className="h-4 w-2/3 bg-gray-100 rounded-sm" />
             </div>
           ))}
         </div>
@@ -1677,7 +1677,7 @@ const BookingActionModal = ({
   const panelTitle = (
     <span className="flex items-center gap-2 min-w-0">
       <span className="truncate">{booking.customerName}</span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize flex-shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
+      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
         {booking.status.replace('-', ' ')}
       </span>
     </span>
@@ -1695,7 +1695,7 @@ const BookingActionModal = ({
   const walkInNoClient = !!booking.isWalkIn && !booking.customerId;
   // Add client changes no money, so it follows the API's own lifecycle rule (a closed day, Cancelled and No Show refuse); a paid, in-progress or Completed booking may still get one.
   const canAddClient = !restricted && !isViewer && !isLocked && booking.status !== 'Cancelled' && booking.status !== 'No Show';
-  const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium flex-shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
+  const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
   const customerLine = walkInNoClient
     ? <WalkInClientLine booking={booking} canAdd={canAddClient} openSignal={addClientSignal} onLinked={() => onRefreshBooking?.(booking.bookingId)} />
     : <BookingCustomerLine booking={booking} restricted={restricted} canEdit={!isViewer} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
@@ -1705,19 +1705,19 @@ const BookingActionModal = ({
         <div className="min-w-0 flex items-center gap-2">
         <h3 id="booking-panel-title" className="font-heading font-heading-semibold text-[15px] text-text-primary min-w-0 flex items-center gap-2">
           <span className="truncate">{booking.customerName}</span>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium flex-shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
             {booking.status.replace('-', ' ')}
           </span>
           {walkInTag}
         </h3>
         {!restricted && booking.customerId && (
           <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); })}
-            className="relative flex-shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-1 before:-inset-y-3">
+            className="relative shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-1 before:-inset-y-3">
             View profile
           </button>
         )}
         </div>
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {canEditDetails && (
             <Tooltip label="Edit booking details" className="contents"><button type="button" onClick={openEdit} aria-label="Edit booking details"
               className="w-8 h-8 max-lg:w-11 max-lg:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background hover:text-primary spa-transition-fast">
@@ -1740,7 +1740,7 @@ const BookingActionModal = ({
     <div className="border-b border-border">
       <div className="flex items-center justify-between gap-1 pl-5 pr-2">
         <h3 id="booking-panel-title" className="min-w-0 truncate font-heading font-heading-semibold text-[16px] text-text-primary">{booking.customerName}</h3>
-        <div className="flex items-center flex-shrink-0">
+        <div className="flex items-center shrink-0">
           {canEditDetails && (
             <button type="button" onClick={openEdit} aria-label="Edit booking details"
               className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background hover:text-primary spa-transition-fast">
@@ -1755,13 +1755,13 @@ const BookingActionModal = ({
         </div>
       </div>
       <div className="flex items-center gap-3 px-5 pb-2 -mt-1">
-        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium flex-shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
+        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
           {booking.status.replace('-', ' ')}
         </span>
         {walkInTag}
         {!restricted && booking.customerId && (
           <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); })}
-            className="relative flex-shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-2 before:-inset-y-3">
+            className="relative shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-2 before:-inset-y-3">
             View profile
           </button>
         )}
@@ -1899,12 +1899,12 @@ const BookingActionModal = ({
               key={it.key}
               type="button"
               onClick={it.run}
-              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast flex-shrink-0"
+              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0"
             >
               {it.label}
             </button>
           ))}
-          <div className="relative flex-shrink-0" ref={moreRef}>
+          <div className="relative shrink-0" ref={moreRef}>
             <button
               type="button"
               aria-label="More actions"
@@ -1976,13 +1976,13 @@ const BookingActionModal = ({
   const tabsNode = (
     <>
           {/* Tabs - Horizontal scroll on mobile with padding for last item visibility */}
-          <div className={isPanel ? 'border-b border-border flex-shrink-0 sticky top-0 z-10 bg-surface' : 'border-b border-border flex-shrink-0'}>
+          <div className={isPanel ? 'border-b border-border shrink-0 sticky top-0 z-10 bg-surface' : 'border-b border-border shrink-0'}>
             <nav className={`flex overflow-x-auto scrollbar-hide gap-1 sm:gap-6 ${isPanel ? 'pl-3' : 'pl-4 sm:pl-6'}`}>
               {tabs.map((tab, index) => (
                 <button
                   key={tab.id}
                   onClick={() => goTab(tab.id)}
-                  className={`flex items-center gap-1.5 sm:gap-2 py-3 sm:py-4 px-3 sm:px-1 border-b-2 spa-transition-fast whitespace-nowrap flex-shrink-0 min-h-[44px] ${
+                  className={`flex items-center gap-1.5 sm:gap-2 py-3 sm:py-4 px-3 sm:px-1 border-b-2 spa-transition-fast whitespace-nowrap shrink-0 min-h-touch ${
                     index === tabs.length - 1 ? 'mr-4 sm:mr-6' : ''
                   } ${
                     activeTab === tab.id
@@ -2060,7 +2060,7 @@ const BookingActionModal = ({
 
                 {correctionError && !correctionConfirming && (
                   <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-                    <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0 mt-0.5" />
+                    <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
                     <p className="font-body text-xs text-error">{correctionError}</p>
                   </div>
                 )}
@@ -2119,7 +2119,7 @@ const BookingActionModal = ({
                                   return next;
                                 });
                               }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded"
+                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm"
                             />
                             <div className="flex-1 min-w-0">
                               <div className="font-body text-sm text-text-primary">{rb.service?.name || 'Service'}</div>
@@ -2128,12 +2128,12 @@ const BookingActionModal = ({
                                 {Number(rb.discount_amount) > 0 && ` · discount -NPR ${Number(rb.discount_amount).toLocaleString('en-IN')}`}
                               </div>
                             </div>
-                            <span className="font-data text-sm text-text-primary flex-shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
+                            <span className="font-data text-sm text-text-primary shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
                               <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
                                 type="button"
                                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(rb.id); }}
-                                className="flex-shrink-0 p-1 rounded hover:bg-background text-text-secondary hover:text-primary"
+                                className="shrink-0 p-1 rounded-sm hover:bg-background text-text-secondary hover:text-primary"
                               >
                                 <Icon name="ChevronRight" size={16} />
                               </button></Tooltip>
@@ -2161,7 +2161,7 @@ const BookingActionModal = ({
                             <div className="font-body text-sm text-text-primary">{gb.service?.name || 'Service'}</div>
                             <div className="font-caption text-xs text-text-secondary">#{gb.booking_number}</div>
                           </div>
-                          <span className="font-data text-sm text-success flex-shrink-0">
+                          <span className="font-data text-sm text-success shrink-0">
                             NPR {Number(gb.final_amount || 0).toLocaleString('en-IN')} · Paid
                           </span>
                         </div>
@@ -2204,11 +2204,11 @@ const BookingActionModal = ({
                       {/* The only route past this lock. Admin-only, and every use is
                           recorded in audit_logs with a mandatory reason. */}
                       {userRole === 'admin' && !showAdminCorrection && (
-                        <div className="ml-auto flex flex-col items-end gap-0.5 flex-shrink-0">
+                        <div className="ml-auto flex flex-col items-end gap-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={openCorrection}
-                          className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa border border-warning/40 text-warning hover:bg-warning/10 spa-transition-fast font-body font-body-medium text-[11px] flex-shrink-0"
+                          className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa border border-warning/40 text-warning hover:bg-warning/10 spa-transition-fast font-body font-body-medium text-[11px] shrink-0"
                         >
                           <Icon name="Wrench" size={12} />
                           <span>Correct as admin</span>
@@ -2235,7 +2235,7 @@ const BookingActionModal = ({
                         />
                       </div>
                     ) : (
-                      <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-caption font-caption-normal capitalize ${STATUS_STYLES[booking.status] || 'bg-gray-100 text-gray-500'}`}>
+                      <span className={`inline-flex items-center px-2 py-1 rounded-sm text-xs font-caption font-caption-normal capitalize ${STATUS_STYLES[booking.status] || 'bg-gray-100 text-gray-500'}`}>
                         {booking.status.replace('-', ' ')}
                       </span>
                     )}
@@ -2261,7 +2261,7 @@ const BookingActionModal = ({
                               </Button></Tooltip>
                             )}
                             <Tooltip label={noShowBlocked ? (futureBlock || "Available after the booking's scheduled time") : undefined} className="contents"><Button
-                              variant={needsConfirm ? 'outline' : 'primary'}
+                              variant={needsConfirm ? 'outline-solid' : 'primary'}
                               size="sm"
                               className="min-h-[40px] sm:min-h-0 sm:h-auto"
                               onClick={() => needsConfirm ? setPendingStatus(status) : handleStatusUpdate(status)}
@@ -2300,7 +2300,7 @@ const BookingActionModal = ({
 
                       {!restricted && booking.customerEmail && (
                         <div className="group flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                          <Icon name="Mail" size={14} className="text-text-tertiary flex-shrink-0" />
+                          <Icon name="Mail" size={14} className="text-text-tertiary shrink-0" />
                           <span className="break-all">{booking.customerEmail}</span>
                           {copyBtn(booking.customerEmail, 'Copy email')}
                         </div>
@@ -2482,9 +2482,9 @@ const BookingActionModal = ({
                               <div className="mt-1.5" data-length-controls>
                                 <div className="flex items-center gap-2">
                                   <button type="button" onClick={() => changeLength(-CAL_STEP_MIN)} disabled={lengthBusy || lengthExtra === 0} aria-label="5 minutes shorter"
-                                    className="min-w-[44px] min-h-[44px] px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">−5</button>
+                                    className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">−5</button>
                                   <button type="button" onClick={() => changeLength(CAL_STEP_MIN)} disabled={lengthBusy} aria-label="5 minutes longer"
-                                    className="min-w-[44px] min-h-[44px] px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">+5</button>
+                                    className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">+5</button>
                                 </div>
                                 <p className="mt-1 text-xs text-text-tertiary">The price stays the same.</p>
                                 {lengthError?.id === booking.bookingId && <p role="alert" className="mt-1 text-xs text-error">{lengthError.text}</p>}
@@ -2704,7 +2704,7 @@ const BookingActionModal = ({
                           {customerReferral.rewardAmount > 0 ? ` — NPR ${customerReferral.rewardAmount.toLocaleString('en-IN')}` : ''}
                         </p>
                       </div>
-                      <span className={`flex-shrink-0 px-2 py-0.5 rounded-full text-[11px] font-caption font-caption-medium ${
+                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-caption font-caption-medium ${
                         customerReferral.rewardStatus === 'credited' ? 'bg-success/10 text-success' : 'bg-amber-100 text-amber-800'
                       }`}>
                         {customerReferral.rewardStatus === 'credited' ? 'Credited' : 'Pending'}
@@ -2721,7 +2721,7 @@ const BookingActionModal = ({
                           onWheel={(e) => e.target.blur()}
                           onChange={(e) => setRewardAmount(e.target.value)}
                           placeholder="e.g. 500 (leave blank for the org default)"
-                          className="w-full h-10 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                          className="w-full h-10 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary"
                         />
                         {rewardError && (
                           <p className="font-caption text-xs text-error">{rewardError}</p>
@@ -2869,7 +2869,7 @@ const BookingActionModal = ({
                     </div>
 
                     <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-accent/5 border border-accent/20">
-                      <Icon name="Info" size={14} className="text-accent flex-shrink-0" />
+                      <Icon name="Info" size={14} className="text-accent shrink-0" />
                       <span className="font-caption font-caption-normal text-xs text-accent">
                         Your role ({userRole}) allows up to {discountLimitLabel} discount.
                       </span>
@@ -2927,7 +2927,7 @@ const BookingActionModal = ({
                               ? <span className="text-success font-body-medium">Applied — reason is captured when you click Save.</span>
                               : 'Not applied yet — click Apply to stage this discount.'}
                           </span>
-                          <div className="flex items-center gap-2 flex-shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             {applied && (
                               <button
                                 type="button"
@@ -2952,7 +2952,7 @@ const BookingActionModal = ({
                   </>
                 ) : !canDiscount ? (
                   <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-gray-50 border border-gray-200">
-                    <Icon name="Lock" size={16} className="text-gray-500 flex-shrink-0" />
+                    <Icon name="Lock" size={16} className="text-gray-500 shrink-0" />
                     <span className="font-body font-body-medium text-xs text-gray-600">
                       {booking.paymentStatus === 'paid'
                         ? 'Cannot modify discount on a paid booking.'
@@ -2973,17 +2973,17 @@ const BookingActionModal = ({
                         )}
                         <div className="border-t border-border pt-4">
                           <button type="button" onClick={() => setShowManualDiscount((v) => !v)} className="w-full flex items-start gap-2.5 text-left group" aria-expanded={showManualDiscount} data-manual-toggle>
-                            <Icon name={showManualDiscount ? 'Minus' : 'Plus'} size={14} className="mt-0.5 text-[#8A8A90]" />
+                            <Icon name={showManualDiscount ? 'Minus' : 'Plus'} size={14} className="mt-0.5 text-text-tertiary" />
                             <span>
                               <span className="block text-[13px] text-text-primary group-hover:underline">Give a different discount instead</span>
-                              <span className="block text-[12px] text-[#8A8A90]">Replaces the member discount. They never add up.</span>
+                              <span className="block text-[12px] text-text-tertiary">Replaces the member discount. They never add up.</span>
                             </span>
                           </button>
                         </div>
                       </>
                     )}
                     {memberMd?.kind === 'noRule' && (
-                      <p className="flex items-center gap-2 text-[12.5px] text-[#8A8A90]" data-member-card="none"><Icon name="Star" size={12} className="fill-current text-[#B4B4BA]" strokeWidth={0} />No {memberMd.tierName} discount on {memberMd.label} services</p>
+                      <p className="flex items-center gap-2 text-[12.5px] text-text-tertiary" data-member-card="none"><Icon name="Star" size={12} className="fill-current text-[#B4B4BA]" strokeWidth={0} />No {memberMd.tierName} discount on {memberMd.label} services</p>
                     )}
                     {(!memberCardOn || showManualDiscount) && (<>
                     {!legacyGroups ? (
@@ -3003,7 +3003,7 @@ const BookingActionModal = ({
                       />
                     ) : (<>
                     {/* All bookings pricing summary */}
-                    <p className="text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] -mb-2 sm:-mb-4">Price</p>
+                    <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider -mb-2 sm:-mb-4">Price</p>
                     <div className="bg-surface border border-border rounded-lg p-3 sm:p-4 space-y-2">
                       {(() => {
                         const base = booking.baseAmount || 0;
@@ -3059,7 +3059,7 @@ const BookingActionModal = ({
                                       });
                                       if (!e.target.checked) clearRowOverride(booking.bookingId);
                                     }}
-                                    className="text-primary focus:ring-primary w-3.5 h-3.5 rounded mt-0.5"
+                                    className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
                                   />
                                   <div className="flex-1 min-w-0">
                                     <span className="font-body font-body-medium text-xs text-text-primary">{booking.service}</span>
@@ -3135,7 +3135,7 @@ const BookingActionModal = ({
                                             });
                                             if (!e.target.checked) clearRowOverride(rb.id);
                                           }}
-                                          className="text-primary focus:ring-primary w-3.5 h-3.5 rounded mt-0.5"
+                                          className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
                                         />
                                         <div className="flex-1 min-w-0">
                                           <div className="flex items-center justify-between">
@@ -3297,8 +3297,8 @@ const BookingActionModal = ({
                     </div>
 
                     {/* Role limit */}
-                    <p className="flex items-start gap-2 text-[12px] text-[#8A8A90]" data-limit-note>
-                      <Icon name="Info" size={13} className="mt-0.5 flex-shrink-0" />
+                    <p className="flex items-start gap-2 text-[12px] text-text-tertiary" data-limit-note>
+                      <Icon name="Info" size={13} className="mt-0.5 shrink-0" />
                       <span>You ({userRole}) can give up to {discountLimitLabel}.{discountMaxPercent < 100 && staffCanRequestDiscountApproval ? ' More than your limit goes to a manager for approval.' : ''}{memberCardOn ? ' This replaces the member discount.' : ''}</span>
                     </p>
 
@@ -3359,19 +3359,19 @@ const BookingActionModal = ({
                     )}
                     {discountSuccess === 'approved' && (
                       <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                        <Icon name="CheckCircle" size={14} className="text-success flex-shrink-0" />
+                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
                         <span className="font-body font-body-normal text-xs text-success">Discount applied successfully.</span>
                       </div>
                     )}
                     {discountSuccess === 'removed' && (
                       <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                        <Icon name="CheckCircle" size={14} className="text-success flex-shrink-0" />
+                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
                         <span className="font-body font-body-normal text-xs text-success">Discount removed successfully.</span>
                       </div>
                     )}
                     {discountSuccess === 'pending' && (
                       <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-amber-50 border border-amber-200">
-                        <Icon name="Clock" size={14} className="text-amber-600 flex-shrink-0" />
+                        <Icon name="Clock" size={14} className="text-amber-600 shrink-0" />
                         <span className="font-body font-body-normal text-xs text-amber-700">Discount request sent for approval.</span>
                       </div>
                     )}
@@ -3389,7 +3389,7 @@ const BookingActionModal = ({
                       }
                       iconName={discountExceedsLimit ? 'Send' : 'Percent'}
                       iconPosition="left"
-                      className="w-full sm:w-auto min-h-[44px]"
+                      className="w-full sm:w-auto min-h-touch"
                     >
                       {discountExceedsLimit
                         ? 'Send Discount Request'
@@ -3441,7 +3441,7 @@ const BookingActionModal = ({
                             <p className={`text-[13px] ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
                             {(r.dead || (r.paid >= r.final && r.final > 0)) && <p className="text-[11px] text-text-secondary">{r.dead ? 'Cancelled' : 'Paid'}</p>}
                           </div>
-                          <span className={`font-data text-sm tabular-nums flex-shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>NPR {r.base.toLocaleString('en-IN')}</span>
+                          <span className={`font-data text-sm tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>NPR {r.base.toLocaleString('en-IN')}</span>
                         </div>
                         {!r.dead && r.discount > 0 && (
                           <div className="flex items-center justify-between pl-3 mt-0.5">
@@ -3524,7 +3524,7 @@ const BookingActionModal = ({
                         p.id ? (
                           showAdminCorrection ? (
                             <div key={p.id} className="flex items-center justify-between pl-2 py-1 gap-2">
-                              <div className="w-28 flex-shrink-0">
+                              <div className="w-28 shrink-0">
                                 <PaymentMethodSelector
                                   value={correctionPaymentModes[p.id] ?? p.paymentMode}
                                   onChange={(v) => setCorrectionPaymentMode(p.id, v)}
@@ -3541,7 +3541,7 @@ const BookingActionModal = ({
                                 className="w-24 h-9 px-2 text-[11px] border border-border rounded-spa bg-surface text-text-primary"
                               />
                               {Object.prototype.hasOwnProperty.call(correctionPaymentChanged, p.id) && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium flex-shrink-0">changed</span>
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium shrink-0">changed</span>
                               )}
                             </div>
                           ) : (
@@ -3553,7 +3553,7 @@ const BookingActionModal = ({
                                   <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
                                     type="button"
                                     onClick={() => setCorrectingPayment(p)}
-                                    className="p-0.5 rounded hover:bg-background text-text-tertiary hover:text-primary"
+                                    className="p-0.5 rounded-sm hover:bg-background text-text-tertiary hover:text-primary"
                                   >
                                     <Icon name="Pencil" size={11} />
                                   </button></Tooltip>
@@ -3594,7 +3594,7 @@ const BookingActionModal = ({
                 {/* Pending bookings aren't payable yet — guide staff to confirm/complete first */}
                 {!canPay && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !isLocked && (
                   <div className="flex items-start space-x-2 px-3 py-2.5 rounded-spa bg-warning/5 border border-warning/20">
-                    <Icon name="Info" size={14} className="text-warning flex-shrink-0 mt-0.5" />
+                    <Icon name="Info" size={14} className="text-warning shrink-0 mt-0.5" />
                     <span className="font-body font-body-normal text-xs sm:text-sm text-warning">
                       Confirm or complete this booking before recording payment.
                     </span>
@@ -3625,7 +3625,7 @@ const BookingActionModal = ({
                                   return next;
                                 });
                               }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded"
+                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm"
                             />
                             <div className="flex-1 min-w-0">
                               <div className="font-body text-sm text-text-primary">{pb.serviceName}</div>
@@ -3633,12 +3633,12 @@ const BookingActionModal = ({
                                 #{pb.bookingNumber} · {isPanel && pb.date && !Number.isNaN(new Date(`${pb.date}T00:00:00`).getTime()) ? new Date(`${pb.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : pb.date}
                               </div>
                             </div>
-                            <span className="font-data text-sm text-warning flex-shrink-0">NPR {Number(pb.amountDue).toLocaleString('en-IN')}</span>
+                            <span className="font-data text-sm text-warning shrink-0">NPR {Number(pb.amountDue).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
                               <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
                                 type="button"
                                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(pb.bookingId); }}
-                                className="flex-shrink-0 p-1 rounded hover:bg-background text-text-secondary hover:text-warning"
+                                className="shrink-0 p-1 rounded-sm hover:bg-background text-text-secondary hover:text-warning"
                               >
                                 <Icon name="ChevronRight" size={16} />
                               </button></Tooltip>
@@ -3701,7 +3701,7 @@ const BookingActionModal = ({
                     onClick={() => setShowPaymentModal(true)}
                     iconName="CreditCard"
                     iconPosition="left"
-                    className={`w-full min-h-[44px] `}
+                    className={`w-full min-h-touch `}
                   >
                     Collect payment
                   </Button>
@@ -3710,7 +3710,7 @@ const BookingActionModal = ({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
                       <div className="flex items-center space-x-2">
-                        <Icon name="CheckCircle" size={14} className="text-success flex-shrink-0" />
+                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
                         <span className="font-body font-body-normal text-xs sm:text-sm text-success">Payment has been recorded.</span>
                       </div>
                       {canViewCustomerDetails && <BillActions bookingId={booking.bookingId} up />}
@@ -3718,7 +3718,7 @@ const BookingActionModal = ({
                     {(booking.payments || []).map((p) => (
                       p.id && showAdminCorrection ? (
                         <div key={p.id} className="flex items-center justify-between px-3 py-1.5 gap-2">
-                          <div className="w-28 flex-shrink-0">
+                          <div className="w-28 shrink-0">
                             <PaymentMethodSelector
                               value={correctionPaymentModes[p.id] ?? p.paymentMode}
                               onChange={(v) => setCorrectionPaymentMode(p.id, v)}
@@ -3735,7 +3735,7 @@ const BookingActionModal = ({
                             className="w-24 h-9 px-2 text-xs border border-border rounded-spa bg-surface text-text-primary"
                           />
                           {Object.prototype.hasOwnProperty.call(correctionPaymentChanged, p.id) && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium flex-shrink-0">changed</span>
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium shrink-0">changed</span>
                           )}
                         </div>
                       ) : (
@@ -3747,7 +3747,7 @@ const BookingActionModal = ({
                                 <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
                                   type="button"
                                   onClick={() => setCorrectingPayment(p)}
-                                  className="p-1 rounded hover:bg-background text-text-secondary hover:text-primary"
+                                  className="p-1 rounded-sm hover:bg-background text-text-secondary hover:text-primary"
                                 >
                                   <Icon name="Pencil" size={12} />
                                 </button></Tooltip>
@@ -3905,7 +3905,7 @@ const BookingActionModal = ({
       {showAdminCorrection && correctionConfirming && (
         <ModalShell closeOnEscape={false} onClose={() => setCorrectionConfirming(null)} className="max-w-sm p-5 space-y-4" onClick={(e) => { if (e.target === e.currentTarget && !correctionSubmitting) setCorrectionConfirming(null); }}>
             <div className="flex items-start space-x-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${correctionConfirming === 'discard' ? 'bg-error/10' : 'bg-warning/10'}`}>
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${correctionConfirming === 'discard' ? 'bg-error/10' : 'bg-warning/10'}`}>
                 <Icon name={correctionConfirming === 'discard' ? 'AlertTriangle' : 'ShieldAlert'} size={18} className={correctionConfirming === 'discard' ? 'text-error' : 'text-warning'} />
               </div>
               <div>
@@ -3948,7 +3948,7 @@ const BookingActionModal = ({
 
             {correctionError && (
               <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
-                <Icon name="AlertCircle" size={14} className="text-error flex-shrink-0 mt-0.5" />
+                <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
                 <p className="font-body text-xs text-error">{correctionError}</p>
               </div>
             )}
@@ -4102,9 +4102,9 @@ const BookingActionModal = ({
     <>
       <ModalShell sheet closeOnEscape={false} onClose={onClose} aria-labelledby="booking-modal-title" className="sm:max-w-2xl h-[85vh] sm:h-auto sm:max-h-[90vh] max-sm:rounded-t-2xl max-sm:rounded-b-none overflow-hidden flex flex-col">
           {/* Header - Responsive padding */}
-          <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border flex-shrink-0">
+          <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border shrink-0">
             <div className="flex items-center space-x-3 min-w-0">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary/10 rounded-lg flex items-center justify-center flex-shrink-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary/10 rounded-lg flex items-center justify-center shrink-0">
                 <Icon name="Calendar" size={18} className="text-primary sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
@@ -4114,7 +4114,7 @@ const BookingActionModal = ({
                 <p className="font-caption font-caption-normal text-xs sm:text-sm text-text-secondary truncate flex items-center gap-1.5">
                   <span className="truncate">{booking.id} — {booking.customerName}</span>
                   {isFirstBooking && (
-                    <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-caption font-caption-medium bg-success/10 text-success flex-shrink-0">
+                    <span className="inline-flex px-1.5 py-0.5 rounded-sm text-[10px] font-caption font-caption-medium bg-success/10 text-success shrink-0">
                       New
                     </span>
                   )}
@@ -4123,7 +4123,7 @@ const BookingActionModal = ({
             </div>
             <button
               onClick={onClose}
-              className="p-2 rounded-spa hover:bg-background spa-transition-fast min-h-[44px] min-w-[44px] flex items-center justify-center flex-shrink-0"
+              className="p-2 rounded-spa hover:bg-background spa-transition-fast min-h-touch min-w-touch flex items-center justify-center shrink-0"
             >
               <Icon name="X" size={20} className="text-text-secondary" />
             </button>
@@ -4133,7 +4133,7 @@ const BookingActionModal = ({
           {contentNode}
           {/* Footer - Responsive with safe area padding for iOS */}
           {showAdminCorrection ? (
-          <div className="flex items-center justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border flex-shrink-0">
+          <div className="flex items-center justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border shrink-0">
             <span className="font-caption text-[11px] text-text-tertiary">
               {correctionMode === 'correct'
                 ? [
@@ -4143,7 +4143,7 @@ const BookingActionModal = ({
                 : ''}
             </span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={requestCorrectionClose} disabled={correctionSubmitting} className="min-h-[44px] sm:min-h-0">
+              <Button variant="outline" onClick={requestCorrectionClose} disabled={correctionSubmitting} className="min-h-touch sm:min-h-0">
                 Discard
               </Button>
               <button
@@ -4164,7 +4164,7 @@ const BookingActionModal = ({
             </div>
           </div>
           ) : (
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border flex-shrink-0">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border shrink-0">
             {/* Left side — Add another service / Rebook */}
             {!isEditing && !showExtendPanel && !isViewer && onAddServiceStart ? (
               <div className="flex items-stretch gap-2">
@@ -4205,7 +4205,7 @@ const BookingActionModal = ({
             <div className="flex items-center gap-2">
               {isEditing && activeTab === 'details' ? (
                 <>
-                  <Button variant="outline" onClick={cancelEditing} className="min-h-[44px] sm:min-h-0">
+                  <Button variant="outline" onClick={cancelEditing} className="min-h-touch sm:min-h-0">
                     Cancel
                   </Button>
                   <Button
@@ -4213,14 +4213,14 @@ const BookingActionModal = ({
                     onClick={handleSaveEdit}
                     loading={isLoading}
                     disabled={!!editBlockMsg}
-                    className="min-h-[44px] sm:min-h-0"
+                    className="min-h-touch sm:min-h-0"
                   >
                     Save Changes
                   </Button>
                 </>
               ) : (
                 <>
-                  <Button variant="outline" onClick={showAdminCorrection ? requestCorrectionClose : onClose} className="min-h-[44px] sm:min-h-0">
+                  <Button variant="outline" onClick={showAdminCorrection ? requestCorrectionClose : onClose} className="min-h-touch sm:min-h-0">
                     Close
                   </Button>
                   {activeTab === 'assign' && block.rows.some(multiStaffEditable) && (
@@ -4229,7 +4229,7 @@ const BookingActionModal = ({
                       onClick={handleAssignAll}
                       loading={isLoading}
                       disabled={!multiStaffChanged.length || multiStaffIncomplete}
-                      className="min-h-[44px] sm:min-h-0"
+                      className="min-h-touch sm:min-h-0"
                     >
                       Save Assignment
                     </Button>

@@ -238,7 +238,7 @@ const CategoryManagementPanel = () => {
                         {c.is_active ? 'Active' : 'Inactive'}
                       </span>
                       {c.offer_enabled && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-caption bg-warning/10 text-warning">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption bg-warning/10 text-warning">
                           −{c.offer_percent}% (category)
                         </span>
                       )}
@@ -248,13 +248,13 @@ const CategoryManagementPanel = () => {
                     <div className="flex items-center justify-end gap-2">
                       <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                         onClick={() => setPanel({ category: c })}
-                        className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
+                        className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
                       >
                         <Icon name="Pencil" size={16} />
                       </button></Tooltip>
                       <Tooltip label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'} className="contents"><button aria-label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'}
                         onClick={() => setConfirmDelete(c)}
-                        className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
+                        className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
                         disabled={c.service_count > 0}
                       >
                         <Icon name="Trash2" size={16} className={c.service_count > 0 ? 'opacity-30' : ''} />

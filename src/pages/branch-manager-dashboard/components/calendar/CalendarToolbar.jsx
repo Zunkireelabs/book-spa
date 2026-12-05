@@ -114,7 +114,7 @@ const CalendarToolbar = ({
     <div className="flex items-center p-0.5 bg-background border border-border rounded-spa">
       {options.map((o) => (
         <button key={o.key} type="button" onClick={() => onChange(o.key)} aria-pressed={value === o.key}
-          className={`px-2.5 h-7 text-xs font-body font-body-medium rounded spa-transition-fast ${value === o.key ? 'bg-surface text-primary shadow-spa-resting' : 'text-text-secondary hover:text-text-primary'}`}>{o.label}</button>
+          className={`px-2.5 h-7 text-xs font-body font-body-medium rounded-sm spa-transition-fast ${value === o.key ? 'bg-surface text-primary shadow-spa-resting' : 'text-text-secondary hover:text-text-primary'}`}>{o.label}</button>
       ))}
     </div>
   );
@@ -136,7 +136,7 @@ const CalendarToolbar = ({
       zoomScale={zoomScale} onZoomChange={onZoomChange} minZoom={minZoom} maxZoom={maxZoom}
       use24h={use24h} setUse24h={setUse24h} hideSensitive={hideSensitive} setHideSensitive={setHideSensitive}
     />
-    <div className="max-md:hidden flex items-center gap-2 px-4 h-[52px] border-b border-border bg-surface flex-shrink-0 overflow-x-clip">
+    <div className="max-md:hidden flex items-center gap-2 px-4 h-[52px] border-b border-border bg-surface shrink-0 overflow-x-clip">
       {/* Left */}
       <div className="flex items-center gap-1.5 min-w-0">
         <Tooltip label="Today (T)" className="contents"><button onClick={goToday} aria-keyshortcuts="t" className={btn}>Today</button></Tooltip>
@@ -176,8 +176,8 @@ const CalendarToolbar = ({
             </button></Tooltip>
             {open === 'filter' && (
               <div className="absolute left-0 top-full mt-1 w-64 [--panel-gap:120px] panel-fit panel-fit-nav flex flex-col bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown">
-                <label className="flex items-center gap-2 px-3 min-h-[36px] border-b border-border cursor-pointer hover:bg-background flex-shrink-0">
-                  <input type="checkbox" checked={showServiceOnly} onChange={(e) => setShowServiceOnly(e.target.checked)} className="text-primary focus:ring-primary w-3.5 h-3.5 rounded" />
+                <label className="flex items-center gap-2 px-3 min-h-[36px] border-b border-border cursor-pointer hover:bg-background shrink-0">
+                  <input type="checkbox" checked={showServiceOnly} onChange={(e) => setShowServiceOnly(e.target.checked)} className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm" />
                   <span className="text-[13px] text-text-primary">Show only service staff</span>
                 </label>
                 <div className="flex-1 min-h-0 overflow-y-auto">
@@ -187,7 +187,7 @@ const CalendarToolbar = ({
                       {staffOptions.length > 8 && (
                         <div className="px-3 pb-1.5">
                           <input type="search" value={teamQuery} onChange={(e) => setTeamQuery(e.target.value)} placeholder={`Search ${(staffLabelPlural || 'staff').toLowerCase()}`} aria-label="Search team"
-                            className="w-full h-8 px-2.5 text-[13px] border border-border rounded-spa bg-background focus:outline-none focus:border-primary" />
+                            className="w-full h-8 px-2.5 text-[13px] border border-border rounded-spa bg-background focus:outline-hidden focus:border-primary" />
                         </div>
                       )}
                       <div className="px-1.5 pb-1.5 space-y-0.5">
@@ -195,9 +195,9 @@ const CalendarToolbar = ({
                           const on = !hiddenStaffIds.includes(p.id);
                           const locked = isLastTicked(hiddenStaffIds, p.id, teamUniverse);
                           return (
-                            <Tooltip key={p.id} label={locked ? 'At least one stays on' : undefined} className="contents"><label className={`flex items-center gap-2 px-2 min-h-[36px] rounded ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-background'}`}>
-                              <input type="checkbox" checked={on} disabled={locked} onChange={() => setHiddenStaffIds((prev) => toggleStaff(prev, p.id, teamUniverse))} className="text-primary focus:ring-primary w-3.5 h-3.5 rounded" />
-                              <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-[10px] font-medium flex-shrink-0">{staffInitials(p.name)}</span>
+                            <Tooltip key={p.id} label={locked ? 'At least one stays on' : undefined} className="contents"><label className={`flex items-center gap-2 px-2 min-h-[36px] rounded-sm ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-background'}`}>
+                              <input type="checkbox" checked={on} disabled={locked} onChange={() => setHiddenStaffIds((prev) => toggleStaff(prev, p.id, teamUniverse))} className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm" />
+                              <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-[10px] font-medium shrink-0">{staffInitials(p.name)}</span>
                               <span className="text-[13px] text-text-primary truncate">{p.name}</span>
                             </label></Tooltip>
                           );
@@ -211,10 +211,10 @@ const CalendarToolbar = ({
                       <div className={`${heading} border-t border-border`}>Position</div>
                       <div className="px-1.5 pb-1.5 space-y-0.5">
                         {calendarPositionOptions.map((pos) => (
-                          <label key={pos} className={`flex items-center gap-2 px-2 min-h-[34px] rounded cursor-pointer hover:bg-background ${selectedPositions.includes(pos) ? 'bg-background' : ''}`}>
+                          <label key={pos} className={`flex items-center gap-2 px-2 min-h-[34px] rounded-sm cursor-pointer hover:bg-background ${selectedPositions.includes(pos) ? 'bg-background' : ''}`}>
                             <input type="checkbox" checked={selectedPositions.includes(pos)}
                               onChange={(e) => setSelectedPositions((prev) => (e.target.checked ? [...prev, pos] : prev.filter((p) => p !== pos)))}
-                              className="text-primary focus:ring-primary w-3.5 h-3.5 rounded" />
+                              className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm" />
                             <span className="text-[13px] text-text-primary">{pos}</span>
                           </label>
                         ))}
@@ -222,8 +222,8 @@ const CalendarToolbar = ({
                     </>
                   )}
                 </div>
-                {filterActive && <div className="p-1.5 border-t border-border flex-shrink-0">
-                  <button onClick={clearFilter} className="w-full text-left px-2 min-h-[32px] text-[13px] text-primary hover:bg-primary/5 rounded">Select all</button>
+                {filterActive && <div className="p-1.5 border-t border-border shrink-0">
+                  <button onClick={clearFilter} className="w-full text-left px-2 min-h-[32px] text-[13px] text-primary hover:bg-primary/5 rounded-sm">Select all</button>
                 </div>}
               </div>
             )}
@@ -282,7 +282,7 @@ const CalendarToolbar = ({
                       <div className="flex items-center p-0.5 bg-background border border-border rounded-spa">
                         {[{ key: 'therapist', label: staffLabel }, { key: 'room', label: locationLabel }].map((m) => (
                           <button key={m.key} type="button" aria-pressed={columnMode === m.key} onClick={() => (onGroupByChange || setColumnMode)(m.key)}
-                            className={`flex-1 h-8 text-[13px] font-body font-body-medium rounded spa-transition-fast ${columnMode === m.key ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'}`}>{m.label}</button>
+                            className={`flex-1 h-8 text-[13px] font-body font-body-medium rounded-sm spa-transition-fast ${columnMode === m.key ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'}`}>{m.label}</button>
                         ))}
                       </div>
                     </div>
@@ -302,7 +302,7 @@ const CalendarToolbar = ({
                     <span className="text-[13px] text-text-primary">Zoom</span>
                     <div className="flex items-center border border-border rounded-spa bg-background overflow-hidden">
                       <Tooltip label="Zoom out" className="contents"><button type="button" onClick={() => onZoomChange(zoomScale - ZOOM_STEP)} disabled={zoomScale <= minZoom} aria-label="Zoom out" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomOut" size={14} /></button></Tooltip>
-                      <span className="px-2 h-8 flex items-center text-[11px] font-data text-text-secondary border-x border-border min-w-[44px] justify-center">{Math.round(zoomScale * 100)}%</span>
+                      <span className="px-2 h-8 flex items-center text-[11px] font-data text-text-secondary border-x border-border min-w-touch justify-center">{Math.round(zoomScale * 100)}%</span>
                       <Tooltip label="Zoom in" className="contents"><button type="button" onClick={() => onZoomChange(zoomScale + ZOOM_STEP)} disabled={zoomScale >= maxZoom} aria-label="Zoom in" className="flex items-center justify-center w-8 h-8 text-text-secondary hover:bg-surface hover:text-text-primary disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast"><Icon name="ZoomIn" size={14} /></button></Tooltip>
                     </div>
                   </div>
@@ -336,7 +336,7 @@ const CalendarToolbar = ({
                       <div className="px-3 pb-2 space-y-1">
                         {awayList.map((a) => (
                           <div key={a.id} className="flex items-center gap-1.5 text-[13px] text-text-secondary pl-6">
-                            <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
                             <span className="truncate text-text-primary">{a.name}</span>
                             <span className="ml-auto text-text-tertiary">{a.status === 'Absent' ? 'Absent' : 'On leave'}</span>
                           </div>

@@ -10,27 +10,27 @@ const PREVIEW_COUNT = 5;
 const ServiceCard = ({ service, isSelected, onClick }) => (
   <div
     onClick={onClick}
-    className={`flex items-center gap-3 p-3 border rounded-[var(--zn-radius-lg)] cursor-pointer transition-colors ${
-      isSelected ? 'border-[var(--zn-primary)] bg-[var(--zn-primary-tint)]' : 'border-[var(--zn-border)] hover:border-[var(--zn-primary-soft)]'
+    className={`flex items-center gap-3 p-3 border rounded-(--zn-radius-lg) cursor-pointer transition-colors ${
+      isSelected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
     }`}
   >
     <div
       className={`w-5 h-5 rounded shrink-0 flex items-center justify-center border-2 ${
-        isSelected ? 'bg-[var(--zn-primary)] border-[var(--zn-primary)]' : 'border-[var(--zn-border)]'
+        isSelected ? 'bg-(--zn-primary) border-(--zn-primary)' : 'border-(--zn-border)'
       }`}
     >
       {isSelected && <Icon name="Check" size={13} className="text-white" />}
     </div>
     <div className="flex-1 min-w-0">
-      <p className="font-medium text-sm text-[var(--zn-foreground)]">{service.name}</p>
-      <p className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)] flex items-center gap-1 mt-1">
+      <p className="font-medium text-sm text-(--zn-foreground)">{service.name}</p>
+      <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground) flex items-center gap-1 mt-1">
         <Icon name="Clock" size={12} /> {service.duration_minutes} min
       </p>
       {service.description && (
-        <p className="text-sm text-[var(--zn-muted-foreground)] mt-2 font-normal normal-case tracking-normal">{service.description}</p>
+        <p className="text-sm text-(--zn-muted-foreground) mt-2 font-normal normal-case tracking-normal">{service.description}</p>
       )}
     </div>
-    <span className="font-['Space_Mono'] tabular-nums text-sm text-[var(--zn-foreground)] shrink-0">
+    <span className="font-['Space_Mono'] tabular-nums text-sm text-(--zn-foreground) shrink-0">
       {servicePriceLabel(service)}
     </span>
   </div>
@@ -45,7 +45,7 @@ const ServiceCard = ({ service, isSelected, onClick }) => (
 // scroll-spy over a filtered subset is meaningless.
 //
 // Sticky offset is tuned for THIS page's header, not the booking view's: CustomerHeader
-// is fixed here, so the sticky search+pill block sits at top-[var(--customer-header-h)]
+// is fixed here, so the sticky search+pill block sits at top-(--customer-header-h)
 // instead of top-0, and useScrollSpy's offset/scrollMarginTop account for header + the
 // taller (search + pills) sticky block together.
 //
@@ -105,12 +105,12 @@ const ServicesSection = ({
 
   return (
     <div className="py-8">
-      <h2 className="font-normal text-[28px] tracking-[-0.01em] text-[var(--zn-foreground)] mb-4">Services</h2>
+      <h2 className="font-normal text-[28px] tracking-[-0.01em] text-(--zn-foreground) mb-4">Services</h2>
 
       {!expanded ? (
         <>
           {preview.length === 0 ? (
-            <p className="text-sm text-[var(--zn-muted-foreground)]">No services available.</p>
+            <p className="text-sm text-(--zn-muted-foreground)">No services available.</p>
           ) : (
             <div className="space-y-3">
               {preview.map((service) => (
@@ -128,7 +128,7 @@ const ServicesSection = ({
             <button
               type="button"
               onClick={() => setExpanded(true)}
-              className="mt-4 px-5 py-2.5 rounded-[var(--zn-radius-full)] border border-[var(--zn-border)] text-sm font-medium text-[var(--zn-foreground)] hover:border-[var(--zn-foreground)]/40 transition-colors"
+              className="mt-4 px-5 py-2.5 rounded-(--zn-radius-full) border border-(--zn-border) text-sm font-medium text-(--zn-foreground) hover:border-(--zn-foreground)/40 transition-colors"
             >
               See all {services.length} services
             </button>
@@ -136,29 +136,29 @@ const ServicesSection = ({
         </>
       ) : (
         <>
-          <div style={{ top: stickyTop }} className="sticky z-sticky-filter bg-[var(--zn-background)] pt-1 pb-4 mb-1 border-b border-[var(--zn-border)] space-y-3">
+          <div style={{ top: stickyTop }} className="sticky z-sticky-filter bg-(--zn-background) pt-1 pb-4 mb-1 border-b border-(--zn-border) space-y-3">
             <div className="relative">
-              <Icon name="Search" size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--zn-muted-foreground)]" />
+              <Icon name="Search" size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-(--zn-muted-foreground)" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search services"
-                className="w-full pl-9 pr-3 py-2 text-sm rounded-[var(--zn-radius-md)] border border-[var(--zn-border)] bg-[var(--zn-background)] text-[var(--zn-foreground)] placeholder:text-[var(--zn-muted-foreground)] focus:outline-none focus:border-[var(--zn-primary)]"
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-(--zn-radius-md) border border-(--zn-border) bg-(--zn-background) text-(--zn-foreground) placeholder:text-(--zn-muted-foreground) focus:outline-hidden focus:border-(--zn-primary)"
               />
             </div>
 
             {!searching && groups.length > 1 && (
-              <div ref={barRef} className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div ref={barRef} className="flex gap-2 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
                 {groups.map((group) => (
                   <button
                     key={group.name}
                     ref={registerPill(group.name)}
                     onClick={() => scrollTo(group.name)}
-                    className={`shrink-0 px-4 py-1.5 rounded-[var(--zn-radius-full)] border text-sm font-medium transition-colors ${
+                    className={`shrink-0 px-4 py-1.5 rounded-(--zn-radius-full) border text-sm font-medium transition-colors ${
                       activeId === group.name
-                        ? 'bg-[var(--zn-foreground)] text-[var(--zn-background)] border-[var(--zn-foreground)]'
-                        : 'border-[var(--zn-border-soft)] text-[var(--zn-muted-foreground)] hover:border-[var(--zn-border-hover)]'
+                        ? 'bg-(--zn-foreground) text-(--zn-background) border-(--zn-foreground)'
+                        : 'border-(--zn-border-soft) text-(--zn-muted-foreground) hover:border-(--zn-border-hover)'
                     }`}
                   >
                     {group.name}
@@ -169,10 +169,10 @@ const ServicesSection = ({
           </div>
 
           {services.length === 0 ? (
-            <p className="text-sm text-[var(--zn-muted-foreground)]">No services available.</p>
+            <p className="text-sm text-(--zn-muted-foreground)">No services available.</p>
           ) : searching ? (
             filtered.length === 0 ? (
-              <p className="text-sm text-[var(--zn-muted-foreground)]">No services match "{search.trim()}".</p>
+              <p className="text-sm text-(--zn-muted-foreground)">No services match "{search.trim()}".</p>
             ) : (
               <div className="space-y-3">
                 {filtered.map((service) => (
@@ -194,7 +194,7 @@ const ServicesSection = ({
                   style={{ scrollMarginTop: 'calc(var(--customer-header-h, 64px) + 120px)' }}
                   className="space-y-3"
                 >
-                  <h3 className="font-['Inter'] text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--zn-muted-foreground)]">
+                  <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground)">
                     {group.name}
                   </h3>
                   {group.services.map((service) => (

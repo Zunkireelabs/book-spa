@@ -40,17 +40,20 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
   let navStart = 0;
   let cold = true;          // true until the first screen_ready or an explicit markNavigation()
   let screen = null;
-  let watcher = null;       // { screen, props, startedAt, timer, done }
+  let watcher = null;       // { screen, props, startedAt, timer, done, fired }
+  let background = false;   // ZNLY-490: the picker preload is running: its requests are not the screen's (not counted, not waited for)
+  const waiters = new Set(); // whenSettled() callers, re-checked when a screen fires or the network goes quiet
 
   const out = (event, props) => { if (SAMPLE_RATE < 1 && Math.random() >= SAMPLE_RATE) return; emit?.(event, props); };
 
   // readyAt: when the screen's data landed (the last request's end for the network basis; now for a screen flag)
   const fire = (timedOut = false, readyAt = now()) => {
     const w = watcher; if (!w || w.done) return;
-    w.done = true; clearTimer(w.timer); clearTimer(w.maxTimer);
+    w.done = true; w.fired = true; clearTimer(w.timer); clearTimer(w.maxTimer);
     const ms = Math.max(0, Math.round(readyAt - (cold ? 0 : Math.max(navStart, 0))));
     out('screen_ready', { screen: w.screen, ms, cold, request_count: requestsSinceNav, connection: connection(), ready_basis: w.explicit ? 'screen_flag' : 'network_settled', ...(timedOut ? { timed_out: true } : {}), ...(typeof w.props === 'function' ? w.props() : w.props) });
     cold = false;
+    waiters.forEach((f) => f());
   };
   // Armed when the screen starts and again whenever the last in-flight request lands; no polling.
   const check = () => {
@@ -63,13 +66,16 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
     /** Wrap fetch: counts requests, reports the slow ones. */
     trackFetch(baseFetch) {
       return (input, init) => {
+        // preload reads (GET) are invisible to screen_ready and the request count; a write (a save) during the preload still counts
+        // shortcut: a user GET during the preload is skipped too (the preload only reads); upgrade to a per-request header if that gap matters
+        if (background && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') return baseFetch(input, init);
         const url = typeof input === 'string' ? input : input?.url ?? String(input);
         const startedAt = now();
         inflight++; requestsSinceNav++; lastActivity = startedAt;
         const finish = (ok) => {
           inflight = Math.max(0, inflight - 1);
           const t = now(); lastActivity = t;
-          if (inflight === 0) arm();
+          if (inflight === 0) { arm(); waiters.forEach((f) => f()); }
           const ms = Math.round(t - startedAt);
           if (ms > SLOW_MS) {
             const props = { path: normalizePath(url), ms, first_burst: startedAt < FIRST_BURST_MS + (cold ? 0 : navStart), ok, screen, cold, connection: connection() };
@@ -85,6 +91,25 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
     /** A new navigation (view switch, successful sign-in): screens measure from here, and the request counter restarts. */
     markNavigation() { navStart = now(); cold = false; requestsSinceNav = 0; },
     setScreen(name) { screen = name; },
+    /** ZNLY-490: true while the picker preload runs; a new screen (watchScreen) switches it off so its own requests count again. */
+    setBackground(on) { background = !!on; },
+    /**
+     * Call `cb` once the screen has settled: the current screen's screen_ready has fired (or `maxWaitMs` passed, for a screen with no probe)
+     * AND no request has been in flight for `quietMs`. Event-driven (no polling). Returns cancel().
+     */
+    whenSettled(cb, { quietMs = 500, maxWaitMs = 8000 } = {}) {
+      let done = false; let timer = null; let deadline = false;
+      const stop = () => { done = true; waiters.delete(step); clearTimer(timer); clearTimer(dl); };
+      function step() {
+        if (done) return;
+        clearTimer(timer);
+        if (!(deadline || watcher?.fired) || inflight > 0) return;
+        timer = setTimer(() => { if (done) return; if (inflight === 0 && now() - lastActivity >= quietMs) { stop(); cb(); } else step(); }, quietMs);
+      }
+      const dl = setTimer(() => { deadline = true; step(); }, maxWaitMs);
+      waiters.add(step); step();
+      return stop;
+    },
     /**
      * Start timing a screen. `props` (or a function returning them, read when the event fires) are added to the event.
      * Network-settled basis by default; { explicit: true } + setReady(true) lets a screen use its own "first data is on screen" flag.
@@ -92,8 +117,9 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
      */
     watchScreen(name, props = {}, { explicit = false } = {}) {
       if (watcher && !watcher.done) { clearTimer(watcher.timer); clearTimer(watcher.maxTimer); watcher.done = true; }
+      background = false;
       screen = name;
-      const w = watcher = { screen: name, props, explicit, explicitPending: explicit, done: false, timer: null, maxTimer: null };
+      const w = watcher = { screen: name, props, explicit, explicitPending: explicit, done: false, fired: false, timer: null, maxTimer: null };
       lastActivity = Math.max(lastActivity, now());
       arm();
       w.maxTimer = setTimer(() => fire(true), MAX_WAIT_MS);

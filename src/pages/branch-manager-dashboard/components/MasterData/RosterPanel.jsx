@@ -168,7 +168,7 @@ const RosterPanel = ({ branchId }) => {
     setMonth(d.getMonth() + 1);
     setYear(d.getFullYear());
   };
-  const arrow = 'w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-spa border border-border bg-surface text-text-secondary hover:border-primary hover:text-primary spa-transition-fast';
+  const arrow = 'w-9 h-9 shrink-0 flex items-center justify-center rounded-spa border border-border bg-surface text-text-secondary hover:border-primary hover:text-primary spa-transition-fast';
 
   return (
     <div className="space-y-5">
@@ -178,9 +178,9 @@ const RosterPanel = ({ branchId }) => {
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="flex-shrink-0" />
+          <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto flex-shrink-0"><Icon name="X" size={14} /></button>
+          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
         </div>
       )}
 
@@ -291,7 +291,7 @@ const RosterPanel = ({ branchId }) => {
                     <td className="sticky left-0 z-sticky-filter bg-surface border-r border-b border-border px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         <div className="w-8 h-8 rounded-full bg-background animate-pulse" />
-                        <div className="h-3 w-24 rounded bg-background animate-pulse" />
+                        <div className="h-3 w-24 rounded-sm bg-background animate-pulse" />
                       </div>
                     </td>
                     {days.map(d => (
@@ -313,7 +313,7 @@ const RosterPanel = ({ branchId }) => {
                   <tr key={t.id} className="group/row">
                     <td className="sticky left-0 z-sticky-filter bg-surface border-r border-b border-border px-4 py-2.5 align-middle">
                       <div className="flex items-center gap-2.5">
-                        <div className={`flex-shrink-0 w-8 h-8 rounded-full ${avatarColor(t.name)} text-white flex items-center justify-center font-body font-body-semibold text-xs`}>
+                        <div className={`shrink-0 w-8 h-8 rounded-full ${avatarColor(t.name)} text-white flex items-center justify-center font-body font-body-semibold text-xs`}>
                           {initials(t.name)}
                         </div>
                         <div className="min-w-0">
@@ -371,7 +371,7 @@ const RosterPanel = ({ branchId }) => {
                             {kind === 'usual' && brk.length > 0 && (
                               <Tooltip label={brk.map((b) => `${b.name || 'Break'} ${b.startTime}–${b.endTime}`).join(', ')} className="contents"><span
                                 data-testid="roster-cell-breaks"
-                                className="inline-flex items-center rounded px-1 font-data text-[9px] leading-4 whitespace-nowrap"
+                                className="inline-flex items-center rounded-sm px-1 font-data text-[9px] leading-4 whitespace-nowrap"
                                 style={{ background: SHADE_STYLES.break.solid, color: SHADE_STYLES.break.color }}
                               >
                                 {brk.length === 1 ? `${brk[0].name ? `${brk[0].name} ` : ''}${brk[0].startTime}–${brk[0].endTime}` : `${brk.length} breaks`}

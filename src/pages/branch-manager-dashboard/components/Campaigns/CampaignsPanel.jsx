@@ -152,7 +152,7 @@ const CampaignsPanel = () => {
                       {linkedCount === 0 && '—'}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-caption ${status.className}`}>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption ${status.className}`}>
                         {status.label}
                       </span>
                     </td>
@@ -160,13 +160,13 @@ const CampaignsPanel = () => {
                       <div className="flex items-center justify-end gap-2">
                         <Tooltip label="Edit" className="contents"><button aria-label="Edit"
                           onClick={() => setPanel({ campaign: c })}
-                          className="p-1.5 rounded hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
+                          className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
                         >
                           <Icon name="Pencil" size={16} />
                         </button></Tooltip>
                         <Tooltip label="Delete" className="contents"><button aria-label="Delete"
                           onClick={() => setConfirmDelete(c)}
-                          className="p-1.5 rounded hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
+                          className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
                         >
                           <Icon name="Trash2" size={16} />
                         </button></Tooltip>

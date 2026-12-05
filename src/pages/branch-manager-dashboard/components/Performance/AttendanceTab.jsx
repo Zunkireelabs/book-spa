@@ -10,7 +10,7 @@ import Tooltip from 'components/ui/Tooltip';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HATCH = { backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 4px, rgba(0,0,0,0.07) 4px 5px)' };
-const TONE = { ok: 'bg-primary/10 text-primary', warn: 'bg-warning/10 text-warning', blue: 'bg-blue-500/10 text-blue-600', plain: 'bg-black/[0.06] text-text-secondary' };
+const TONE = { ok: 'bg-primary/10 text-primary', warn: 'bg-warning/10 text-warning', blue: 'bg-blue-500/10 text-blue-600', plain: 'bg-black/6 text-text-secondary' };
 const weekdayOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
 const prettyDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${shortDate(iso)}`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -28,7 +28,7 @@ const Tile = ({ icon, label, value, unit, sub }) => (
     <div className="mt-1 text-[11.5px] text-text-tertiary leading-snug">{sub}</div>
   </div>
 );
-const Chip = ({ tone, children }) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${TONE[tone]}`}>{children}</span>;
+const Chip = ({ tone, children }) => <span className={`inline-flex rounded-sm px-1.5 py-0.5 text-[11px] font-medium ${TONE[tone]}`}>{children}</span>;
 
 // One calendar square: colour = what happened; the label under the number says it in words (colour is never the only cue).
 function squareOf(d) {
@@ -42,7 +42,7 @@ function squareOf(d) {
     case 'notRostered': return { cls: 'border border-border text-text-tertiary', label: d.reason === 'no shift' ? 'off' : 'blocked', style: HATCH };
     case 'today': return { cls: 'border border-dashed border-primary text-text-secondary', label: 'today' };
     case 'future': return { cls: 'border border-dashed border-border text-text-tertiary opacity-40', label: '' };
-    default: return { cls: 'border border-dashed border-border bg-black/[0.02] text-text-tertiary', label: '' };
+    default: return { cls: 'border border-dashed border-border bg-black/2 text-text-tertiary', label: '' };
   }
 }
 
@@ -62,7 +62,7 @@ function MonthGrid({ days, year, month, markLink = null }) {
           const linkTip = d.kind === 'noCheckin' ? `Add clock times for ${shortDate(d.date)}` : `Mark attendance for ${shortDate(d.date)}`;
           return (
             <Tooltip key={d.date} label={link ? linkTip : tip} className="contents"><div aria-label={link ? linkTip : tip} style={sq.style} onClick={link || undefined} role={link ? 'link' : undefined}
-              className={`rounded-md h-9 sm:h-10 flex flex-col items-center justify-center leading-none ${sq.cls} ${link ? 'cursor-pointer hover:bg-black/[0.06]' : ''}`}>
+              className={`rounded-md h-9 sm:h-10 flex flex-col items-center justify-center leading-none ${sq.cls} ${link ? 'cursor-pointer hover:bg-black/6' : ''}`}>
               <span className="font-data tabular-nums text-[11px]">{Number(d.date.slice(8))}</span>
               {sq.label && <span className="hidden sm:block text-[9px] mt-0.5 opacity-90">{sq.label}</span>}
             </div></Tooltip>
@@ -100,7 +100,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
   if (ov.error || !att) {
     return (
       <div className="bg-warning/10 border border-warning/30 rounded-spa p-4 flex items-center gap-3">
-        <Icon name="AlertCircle" size={18} className="text-warning flex-shrink-0" />
+        <Icon name="AlertCircle" size={18} className="text-warning shrink-0" />
         <p className="font-body text-sm text-text-primary">{ov.error || 'Failed to load attendance.'}</p>
         <button onClick={onRetry} className="ml-auto font-body font-body-medium text-sm text-primary underline">Retry</button>
       </div>
@@ -160,7 +160,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
           <span className="flex-1 min-w-[200px]">{offMode
             ? (t.clockDays === 0 ? 'No clock times are recorded yet, so Clocked in and On time have nothing to show.' : `Clock times exist for only ${t.clockDays} of ${t.rosteredSoFar} days, so Clocked in and On time describe ${t.clockDays === 1 ? 'that 1 day' : `those ${t.clockDays} days`}.`)
             : <>{hasMarked ? `The other ${t.notMarked} rostered days have no attendance, so this tab can say little about ${period}.` : `No attendance is marked yet, so this tab can say little about ${period}.`} Marking them in Attendance would fill in the picture.</>}</span>
-          {markLink && <button type="button" onClick={markLink(oldest(offMode ? 'noCheckin' : 'notMarked'))} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-spa border border-border bg-surface text-[12px] font-body-medium text-text-primary hover:bg-black/[0.03]"><Icon name="Calendar" size={13} />{offMode ? 'Add clock times' : 'Mark attendance'}</button>}
+          {markLink && <button type="button" onClick={markLink(oldest(offMode ? 'noCheckin' : 'notMarked'))} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-spa border border-border bg-surface text-[12px] font-body-medium text-text-primary hover:bg-black/3"><Icon name="Calendar" size={13} />{offMode ? 'Add clock times' : 'Mark attendance'}</button>}
         </div>
       )}
 
@@ -176,13 +176,13 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
       <Card title={months.length === 1 ? `${MONTHS[months[0].month]} at a glance` : `${period} at a glance`} aside={`one square per day · ${shiftText}`}>
         {months.map((m) => <MonthGrid key={m.key} days={m.days} year={m.year} month={m.month} markLink={markLink} />)}
         <div className="px-4 pb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-text-tertiary">
-          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-primary" />Present</span>
-          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-warning" />Present, but late or left early</span>
-          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm border-2 border-warning" />Absent</span>
-          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-blue-500" />Leave or day off</span>
-          {offMode && <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-success/25" />Present, no check-in</span>}
-          {!offMode && <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm border border-dashed border-text-tertiary" />Not marked</span>}
-          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm border border-border" style={HATCH} />Not rostered (tap or hover for why)</span>
+          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-primary" />Present</span>
+          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-warning" />Present, but late or left early</span>
+          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs border-2 border-warning" />Absent</span>
+          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-blue-500" />Leave or day off</span>
+          {offMode && <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-success/25" />Present, no check-in</span>}
+          {!offMode && <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs border border-dashed border-text-tertiary" />Not marked</span>}
+          <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs border border-border" style={HATCH} />Not rostered (tap or hover for why)</span>
         </div>
       </Card>
 
@@ -191,7 +191,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
           <>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-[12.5px]">
-                <thead><tr className="text-[11.5px] text-text-tertiary border-y border-border/70 bg-black/[0.02]">
+                <thead><tr className="text-[11.5px] text-text-tertiary border-y border-border/70 bg-black/2">
                   <th className="text-left font-medium py-1.5 pl-4 pr-2">Date</th><th className="text-right font-medium py-1.5 px-2">Shift</th><th className="text-right font-medium py-1.5 px-2">In</th><th className="text-right font-medium py-1.5 px-2">Out</th><th className="text-right font-medium py-1.5 px-2">Worked</th><th className="text-left font-medium py-1.5 pl-4 pr-4">What happened</th>
                 </tr></thead>
                 <tbody>
@@ -208,7 +208,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
                       </tr>
                     );
                   })}
-                  <tr className="bg-black/[0.02] font-medium">
+                  <tr className="bg-black/2 font-medium">
                     <td className="py-2 pl-4 pr-2" colSpan={4}>Clocked in</td>
                     <td className="py-2 px-2 text-right font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</td>
                     <td className="py-2 pl-4 pr-4 text-[11.5px] font-normal text-text-tertiary">{t.clockDays ? `from the ${plural(t.clockDays, 'day')} with clock times` : 'no day has both clock times'}</td>
@@ -227,7 +227,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
                   </div>
                 );
               })}
-              <div className="px-4 py-2.5 flex justify-between text-[13px] font-medium bg-black/[0.02]"><span>Clocked in</span><span className="font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</span></div>
+              <div className="px-4 py-2.5 flex justify-between text-[13px] font-medium bg-black/2"><span>Clocked in</span><span className="font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</span></div>
             </div>
           </>
         )}

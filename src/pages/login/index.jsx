@@ -2,10 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useTenant } from '../../contexts/TenantContext';
 import LoginForm from './components/LoginForm';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
+import { warmPostLoginChunks } from '../../lib/warmPostLogin';
 
 const StaffLoginAuthentication = () => {
   const { organization } = useTenant();
   const [dbStatus, setDbStatus] = useState('checking');
+
+  // Warm the post-login code only once the visitor interacts with the form (ZNLY-508), never at idle: that cost login LCP.
+  useEffect(() => warmPostLoginChunks(), []);
 
   // Check Supabase connection status
   useEffect(() => {

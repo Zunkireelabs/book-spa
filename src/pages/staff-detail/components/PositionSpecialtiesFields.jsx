@@ -33,7 +33,7 @@ const PositionSpecialtiesFields = ({ formData, setFormData, allPositionNames, sh
               value={positionSearchQuery}
               onChange={(e) => setPositionSearchQuery(e.target.value)}
               placeholder="Search positions..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary spa-transition-fast"
+              className="w-full pl-9 pr-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary spa-transition-fast"
             />
           </div>
         )}
@@ -46,17 +46,17 @@ const PositionSpecialtiesFields = ({ formData, setFormData, allPositionNames, sh
             filteredPositions.map(pos => {
               const checked = selectedPosition === pos;
               return (
-                <label key={pos} className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded cursor-pointer hover:bg-primary/5 ${checked ? 'bg-primary/5' : ''}`}>
+                <label key={pos} className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-primary/5 ${checked ? 'bg-primary/5' : ''}`}>
                   <span className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => selectPosition(pos)}
-                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded"
+                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm"
                     />
                     <span className="font-body text-sm text-text-primary">{pos}</span>
                   </span>
-                  {checked && <Icon name="Check" size={14} className="text-primary flex-shrink-0" />}
+                  {checked && <Icon name="Check" size={14} className="text-primary shrink-0" />}
                 </label>
               );
             })

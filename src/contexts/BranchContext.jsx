@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
-import { fetchAllBranches, fetchManagerBranches, OVERALL_BRANCH_ID } from '../services/api';
+import { OVERALL_BRANCH_ID } from '../lib/branchIds';
+const api = () => import('../services/api'); // lazy: keeps the 14k-line API module out of the entry bundle (ZNLY-508)
+
 
 export { OVERALL_BRANCH_ID };
 
@@ -64,7 +66,7 @@ export const BranchProvider = ({ children }) => {
 
   const loadAdminBranches = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
-    const result = await fetchAllBranches();
+    const result = await (await api()).fetchAllBranches();
     const allBranches = result.data || [];
     if (allBranches.length === 0) {
       console.warn('[BranchContext] fetchAllBranches returned no branches');
@@ -119,7 +121,7 @@ export const BranchProvider = ({ children }) => {
 
   const loadManagerBranches = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
-    const result = await fetchManagerBranches();
+    const result = await (await api()).fetchManagerBranches();
     const accessible = result.data || [];
     setBranches(accessible);
 

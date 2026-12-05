@@ -49,7 +49,7 @@ const CustomerHeader = ({ loading, data, readOnly, isAdmin, showMessages, onBack
       <div className="flex items-center justify-between gap-3">
         <button type="button" onClick={onBack} className="text-sm text-text-secondary hover:text-primary">← Customers</button>
         <div className="flex items-center gap-2">
-          {!readOnly && <button type="button" onClick={onNewBooking} disabled={!c} className={`${btn} hidden sm:inline-flex !bg-primary !border-primary !text-white hover:!bg-primary/95`}><Icon name="Plus" size={15} />New booking</button>}
+          {!readOnly && <button type="button" onClick={onNewBooking} disabled={!c} className={`${btn} hidden sm:inline-flex bg-primary! border-primary! text-white! hover:bg-primary/95!`}><Icon name="Plus" size={15} />New booking</button>}
           <button type="button" onClick={onEdit} disabled={!c} className={`${btn} hidden sm:inline-flex`}>Edit</button>
           {showMessages && (
             <span className="hidden sm:block">
@@ -70,17 +70,17 @@ const CustomerHeader = ({ loading, data, readOnly, isAdmin, showMessages, onBack
           </Dropdown>
         </div>
       </div>
-      {!readOnly && <button type="button" onClick={onNewBooking} disabled={!c} className={`${btn} sm:hidden w-full justify-center !bg-primary !border-primary !text-white hover:!bg-primary/95`}><Icon name="Plus" size={15} />New booking</button>}
+      {!readOnly && <button type="button" onClick={onNewBooking} disabled={!c} className={`${btn} sm:hidden w-full justify-center bg-primary! border-primary! text-white! hover:bg-primary/95!`}><Icon name="Plus" size={15} />New booking</button>}
 
       {!c && loading && (
         <div className="flex gap-4 items-center animate-pulse" aria-hidden="true">
-          <div className="w-16 h-16 rounded-full bg-border flex-shrink-0" />
-          <div className="flex flex-col gap-2"><div className="h-6 w-48 rounded bg-border" /><div className="h-4 w-64 max-w-full rounded bg-border" /></div>
+          <div className="w-16 h-16 rounded-full bg-border shrink-0" />
+          <div className="flex flex-col gap-2"><div className="h-6 w-48 rounded-sm bg-border" /><div className="h-4 w-64 max-w-full rounded-sm bg-border" /></div>
         </div>
       )}
       {c && (
         <div className="flex gap-4 items-center">
-          <div className="w-16 h-16 rounded-full bg-primary/10 text-primary text-xl font-semibold grid place-items-center flex-shrink-0 overflow-hidden">{photoUrl ? <img src={photoUrl} alt="" className="w-full h-full object-cover" /> : initials(c.fullName)}</div>
+          <div className="w-16 h-16 rounded-full bg-primary/10 text-primary text-xl font-semibold grid place-items-center shrink-0 overflow-hidden">{photoUrl ? <img src={photoUrl} alt="" className="w-full h-full object-cover" /> : initials(c.fullName)}</div>
           <div className="min-w-0 flex flex-col gap-1.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-semibold tracking-tight text-text-primary">{c.fullName}</h1>

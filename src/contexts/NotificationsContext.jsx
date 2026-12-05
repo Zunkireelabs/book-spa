@@ -3,10 +3,16 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { isReadingViaSafeViews } from '../lib/restrictedReads';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import {
-  fetchNotifications, fetchUnreadNotificationCount, fetchNotificationPrefs, markNotificationRead, markAllNotificationsRead,
-  markNotificationUnread, saveNotificationPref, saveNotificationSettings,
-} from '../services/api';
+// Lazy wrappers: keep the 14k-line API module out of the entry bundle (ZNLY-508).
+const lazyApi = (name) => (...args) => import('../services/api').then((m) => m[name](...args));
+const fetchNotifications = lazyApi('fetchNotifications');
+const fetchUnreadNotificationCount = lazyApi('fetchUnreadNotificationCount');
+const fetchNotificationPrefs = lazyApi('fetchNotificationPrefs');
+const markNotificationRead = lazyApi('markNotificationRead');
+const markAllNotificationsRead = lazyApi('markAllNotificationsRead');
+const markNotificationUnread = lazyApi('markNotificationUnread');
+const saveNotificationPref = lazyApi('saveNotificationPref');
+const saveNotificationSettings = lazyApi('saveNotificationSettings');
 import { useAuth } from './AuthContext';
 import { useBranch } from './BranchContext';
 import { useOrg } from './OrgContext';
@@ -284,7 +290,7 @@ export const NotificationsProvider = ({ children }) => {
 
   const unreadCount = unreadTotal;
 
-  // Tab title: "(N) " + whatever title the page sets (Helmet changes it, so watch <title>).
+  // Tab title: "(N) " + whatever title the page sets (the page's <title> changes it, so watch <title>).
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const apply = () => {

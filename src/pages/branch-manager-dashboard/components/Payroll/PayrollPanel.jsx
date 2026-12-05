@@ -47,9 +47,9 @@ function buildMonthOptions() {
 }
 
 const MONTH_OPTIONS = buildMonthOptions();
-const NEW_TAG = <span className="ml-1.5 text-[9.5px] font-semibold tracking-[.04em] text-primary bg-[#EEF3EC] rounded px-1 py-px align-middle">NEW</span>;
+const NEW_TAG = <span className="ml-1.5 text-[9.5px] font-semibold tracking-[.04em] text-primary bg-[#EEF3EC] rounded-sm px-1 py-px align-middle">NEW</span>;
 const th = thClass(false);
-const rateInput = 'w-[72px] h-8 rounded-md border border-border bg-white px-2 text-right text-[13px] tabular-nums focus:outline-none focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
+const rateInput = 'w-[72px] h-8 rounded-md border border-border bg-white px-2 text-right text-[13px] tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
 
 // ── Pay rates ────────────────────────────────────────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ const CompensationPanel = ({ branchId, readOnly = false }) => {
             </tr>
           </thead>
           <tbody>
-            {staff === null && Array.from({ length: 4 }).map((_, i) => <tr key={i}><td colSpan={5} className="h-[52px] border-b border-[#F1F1EF]"><div className="h-7 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>)}
+            {staff === null && Array.from({ length: 4 }).map((_, i) => <tr key={i}><td colSpan={5} className="h-[52px] border-b border-[#F1F1EF]"><div className="h-7 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>)}
             {(staff || []).map((s) => {
               const on = editing === s.therapistId;
               return (
@@ -121,7 +121,7 @@ const CompensationPanel = ({ branchId, readOnly = false }) => {
                       <Avatar name={s.name} size={28} />
                       <div className="min-w-0">
                         <div className="text-[13.5px] font-medium text-text-primary truncate">{s.name}</div>
-                        {s.position && <div className="text-[12px] text-[#8A8A90] truncate">{s.position}</div>}
+                        {s.position && <div className="text-[12px] text-text-tertiary truncate">{s.position}</div>}
                       </div>
                     </div>
                   </td>
@@ -133,7 +133,7 @@ const CompensationPanel = ({ branchId, readOnly = false }) => {
                       <td className="h-[52px] border-b border-[#F1F1EF] pr-1">
                         <div className="flex items-center gap-1.5 justify-end">
                           <button type="button" onClick={() => saveEdit(s.therapistId)} disabled={saving} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium disabled:opacity-50" data-save-rate>{saving ? '…' : 'Save'}</button>
-                          <button type="button" onClick={cancelEdit} aria-label="Cancel" className="w-8 h-8 grid place-items-center rounded-md text-[#8A8A90] hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
+                          <button type="button" onClick={cancelEdit} aria-label="Cancel" className="w-8 h-8 grid place-items-center rounded-md text-text-tertiary hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
                         </div>
                       </td>
                     </>
@@ -154,7 +154,7 @@ const CompensationPanel = ({ branchId, readOnly = false }) => {
         </table>
       )}
       {staff && staff.length === 0 && !loadError && <EmptyBlock icon="Users" title={`No active ${teamMemberLower()}s`} hint="Add people under Team first." />}
-      <p className="mt-4 text-[12.5px] text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 max-w-[640px] flex gap-2"><Icon name="Info" size={14} className="mt-0.5 flex-none text-[#8A8A90]" /><span>Product commission is a share of what the {teamMemberLower()} <b className="font-medium">sold</b>, after refunds, for products marked <b className="font-medium">Earns commission</b>. It is separate from treatment commission, which stays as it is today.</span></p>
+      <p className="mt-4 text-[12.5px] text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 max-w-[640px] flex gap-2"><Icon name="Info" size={14} className="mt-0.5 flex-none text-text-tertiary" /><span>Product commission is a share of what the {teamMemberLower()} <b className="font-medium">sold</b>, after refunds, for products marked <b className="font-medium">Earns commission</b>. It is separate from treatment commission, which stays as it is today.</span></p>
     </div>
   );
 };
@@ -177,10 +177,10 @@ const ProductSalesDrill = ({ item, branchId, periodMonth, onClose }) => {
   const row = (s, note) => (
     <li key={s.id} className="flex items-center gap-3 px-3.5 py-2.5 text-[13px] tabular-nums">
       <div className="min-w-0 flex-1">
-        <p className={`truncate ${s.refundedAt ? 'line-through text-[#8A8A90]' : 'text-text-primary font-medium'}`}>{s.name} × {s.quantity}</p>
-        <p className="text-[12px] text-[#8A8A90]">{shortDate(s.createdAt, periodMonth)}{s.refundedAt ? ' · refunded' : ''}{!s.earns ? ' · does not earn commission' : ''}{note ? ` · ${note}` : ''}</p>
+        <p className={`truncate ${s.refundedAt ? 'line-through text-text-tertiary' : 'text-text-primary font-medium'}`}>{s.name} × {s.quantity}</p>
+        <p className="text-[12px] text-text-tertiary">{shortDate(s.createdAt, periodMonth)}{s.refundedAt ? ' · refunded' : ''}{!s.earns ? ' · does not earn commission' : ''}{note ? ` · ${note}` : ''}</p>
       </div>
-      <span className={s.refundedAt ? 'text-[#8A8A90]' : 'font-medium'}>{fmt(s.amount)}</span>
+      <span className={s.refundedAt ? 'text-text-tertiary' : 'font-medium'}>{fmt(s.amount)}</span>
     </li>
   );
   return (
@@ -197,12 +197,12 @@ const ProductSalesDrill = ({ item, branchId, periodMonth, onClose }) => {
               {item.productCommissionDeduction > 0 && <div className="flex justify-between px-3.5 py-2.5"><dt className="text-[#515152]">Refunds of earlier months</dt><dd className="font-medium text-error">−{formatNPR(item.productCommissionDeduction)}</dd></div>}
             </dl>
             <div>
-              <p className="text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] mb-2">Credited in {formatMonth(`${periodMonth}-01`)}</p>
-              {credited.length === 0 ? <p className="text-[13px] text-[#8A8A90]">No product sales credited this month.</p> : <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-credited>{credited.map((s) => row(s))}</ul>}
+              <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Credited in {formatMonth(`${periodMonth}-01`)}</p>
+              {credited.length === 0 ? <p className="text-[13px] text-text-tertiary">No product sales credited this month.</p> : <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-credited>{credited.map((s) => row(s))}</ul>}
             </div>
             {earlier.length > 0 && (
               <div>
-                <p className="text-[11.5px] text-[#8A8A90] font-medium uppercase tracking-[.05em] mb-2">Refunds of earlier months</p>
+                <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Refunds of earlier months</p>
                 <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-earlier>{earlier.map((s) => row(s, 'taken off this run if it was already paid'))}</ul>
               </div>
             )}
@@ -317,7 +317,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
 
       {showFinalizeConfirm && (
         <div className="mt-3 flex items-start gap-3 p-4 bg-[#FEF7E8] border border-[#F3E2B8] rounded-[10px]">
-          <Icon name="AlertTriangle" size={18} className="text-[#B45309] flex-shrink-0 mt-0.5" />
+          <Icon name="AlertTriangle" size={18} className="text-[#B45309] shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="text-[13px] font-medium text-text-primary">Finalize payroll for {formatMonth(`${selectedMonth}-01`)}?</p>
             <p className="text-xs text-[#515152] mt-0.5">Once finalized this run is permanently locked and cannot be regenerated or edited. A product refund after this point is taken off the next run.</p>
@@ -332,12 +332,12 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
       {error && <ErrorBlock error={error} onRetry={() => loadRun(selectedMonth)} />}
 
       {loading ? (
-        <div className="mt-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-[52px] rounded bg-[#F1F1EF] animate-pulse" />)}</div>
+        <div className="mt-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-[52px] rounded-sm bg-[#F1F1EF] animate-pulse" />)}</div>
       ) : !runData ? (
         <EmptyBlock icon="FileText" title="No pay run for this month yet" hint={readOnly ? '' : 'Pick a month and press Generate.'} />
       ) : (
         <div className="overflow-x-auto mt-3">
-          {split?.visitorLine && <p className="text-[12px] text-[#8A8A90] mb-2">{split.visitorLine}</p>}
+          {split?.visitorLine && <p className="text-[12px] text-text-tertiary mb-2">{split.visitorLine}</p>}
           <table className="w-full border-collapse min-w-[980px]">
             <thead>
               <tr>
@@ -362,7 +362,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
                       <div className="flex items-center gap-3 min-w-0"><Avatar name={item.therapistName} size={28} /><span className="text-[13.5px] font-medium text-text-primary truncate">{item.therapistName}</span></div>
                     </td>
                     <td className={num}>{fmt(item.monthlySalary)}</td>
-                    <td className={`${num} text-[#8A8A90]`}>
+                    <td className={`${num} text-text-tertiary`}>
                       {item.presentDays}/{item.absentDays}/{item.halfDays}/{item.leaveDays}
                       {item.unpaidLeaveDays > 0 && <Tooltip label={`${item.unpaidLeaveDays} leave day(s) beyond the paid cap (${SICK_LEAVE_CAP} sick / ${ANNUAL_LEAVE_CAP} annual per year), deducted like Absent`} className="contents"><span className="ml-1 text-[11px] text-error font-medium">({item.unpaidLeaveDays} unpaid)</span></Tooltip>}
                     </td>
@@ -370,7 +370,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
                     <td className={`${num} text-[#515152]`}>
                       {item.serviceRevenue > 0 ? fmt(item.serviceRevenue) : '—'}
                       {split?.byTherapist?.[item.therapistId]?.lentTotal > 0 && (
-                        <div className="text-[11px] text-[#8A8A90]">
+                        <div className="text-[11px] text-text-tertiary">
                           At home {fmt(split.byTherapist[item.therapistId].atHome)}
                           {Object.values(split.byTherapist[item.therapistId].lent).map((l) => ` · at ${l.branchName} (lent) ${fmt(l.revenue)}`).join('')}
                         </div>
@@ -400,7 +400,7 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
 
       {runData && (
         <p className="mt-3 text-[12.5px] text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 flex gap-2">
-          <Icon name="Package" size={14} className="mt-0.5 flex-none text-[#8A8A90]" />
+          <Icon name="Package" size={14} className="mt-0.5 flex-none text-text-tertiary" />
           <span>
             Products sold = product sales credited to that person in {formatMonth(`${selectedMonth}-01`)}, minus refunds. Click a number to see the sales behind it. A refund after the run is finalised shows as a deduction in the next run.{' '}
             {isFinalized ? `Finalized on ${new Date(runData.run.finalizedAt).toLocaleDateString('en-GB')}.` : `Draft, generated ${new Date(runData.run.generatedAt).toLocaleDateString('en-GB')}; you can regenerate until it is finalized.`}{' '}
@@ -440,14 +440,14 @@ const PayrollPanel = ({ branchId, isOverall, readOnly = false }) => {
   return (
     <div className="pb-6">
       <h1 className="text-[20px] font-semibold tracking-[-0.45px] text-text-primary">Payroll</h1>
-      <p className="text-[13px] text-[#8A8A90] mt-[3px]">{branchName ? `${branchName} · ` : ''}{readOnly ? 'monthly pay for your team (view only)' : 'monthly pay for your team'}</p>
+      <p className="text-[13px] text-text-tertiary mt-[3px]">{branchName ? `${branchName} · ` : ''}{readOnly ? 'monthly pay for your team (view only)' : 'monthly pay for your team'}</p>
       <div role="tablist" aria-label="Payroll" className="mt-[14px] flex items-center gap-[22px] border-b border-border">
         {TABS.map((t) => {
           const on = activeTab === t.id;
           return (
             <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => setActiveTab(t.id)}
               className={`h-[38px] text-[13px] font-medium relative whitespace-nowrap ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-              {t.label}{on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded" />}
+              {t.label}{on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
             </button>
           );
         })}

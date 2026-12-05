@@ -221,8 +221,8 @@ export const WaitlistEntryForm = ({ initial, services, therapists, branchId, sta
   );
 };
 
-const ICON_BTN = 'w-[34px] h-9 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background hover:text-text-primary spa-transition-fast flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed';
-const PHONE_BTN = 'w-11 h-11 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background flex-shrink-0';
+const ICON_BTN = 'w-[34px] h-9 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background hover:text-text-primary spa-transition-fast shrink-0 disabled:opacity-40 disabled:cursor-not-allowed';
+const PHONE_BTN = 'w-11 h-11 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background shrink-0';
 
 const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phone, onBookIn, onEdit, onRemove }) => {
   const clock = useClock();
@@ -258,7 +258,7 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
         <span className="text-xs text-text-secondary whitespace-nowrap">Added {added.replace(/^about /, '')}</span>
       </div>
       <div className="flex items-center gap-1.5 text-[12.5px] text-text-secondary">
-        <span className="w-1.5 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: colorForService(entry.service_id) }} />
+        <span className="w-1.5 h-4 rounded-full shrink-0" style={{ backgroundColor: colorForService(entry.service_id) }} />
         <span className="truncate">{entry.service?.name || 'Any service'}</span>
       </div>
       <p className="text-xs text-text-secondary">{detail}</p>
@@ -431,7 +431,7 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
 
   const sheet = (
     <SidePanel isOpen={sheetOpen} title={`Waitlist · ${wl.entries.length} waiting`} onClose={onCloseSheet}>
-      <div className="flex flex-col h-full -mx-0 pt-3">
+      <div className="flex flex-col h-full mx-0 pt-3">
         <WaitlistList {...listProps} compactHeader />
       </div>
     </SidePanel>
@@ -443,7 +443,7 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
         <Tooltip label="Show waitlist" className="contents"><button
           type="button"
           onClick={onToggleCollapse}
-          className="max-lg:hidden flex-shrink-0 w-9 border-l border-border bg-background hover:bg-primary/5 flex flex-col items-center justify-start pt-4 gap-2 text-text-secondary"
+          className="max-lg:hidden shrink-0 w-9 border-l border-border bg-background hover:bg-primary/5 flex flex-col items-center justify-start pt-4 gap-2 text-text-secondary"
           aria-label={`Show waitlist, ${wl.entries.length} waiting`}
         >
           <Icon name="ListPlus" size={16} />
@@ -459,7 +459,7 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
 
   return (
     <>
-      <aside aria-label="Waitlist" className="max-lg:hidden flex-shrink-0 w-[340px] border-l border-border bg-surface flex flex-col h-full">
+      <aside aria-label="Waitlist" className="max-lg:hidden shrink-0 w-[340px] border-l border-border bg-surface flex flex-col h-full">
         <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2.5">
           <div>
             <b className="font-heading font-heading-semibold text-sm text-text-primary">Waitlist</b>

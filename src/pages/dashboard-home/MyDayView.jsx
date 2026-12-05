@@ -94,13 +94,13 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
           <div className="-mx-4 -my-4">
             {timeline.map((it) => it.b ? (
               <div key={it.b.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-100 last:border-0">
-                <span className="font-data text-xs text-gray-600 w-[62px] flex-shrink-0">{clock12(it.b.start)}</span>
+                <span className="font-data text-xs text-gray-600 w-[62px] shrink-0">{clock12(it.b.start)}</span>
                 <div className="min-w-0 flex-1 text-sm font-medium text-gray-900 truncate">{[nameWithTailDigits(it.b.customer, it.b.customer_tail) || it.b.number, it.b.service].filter(Boolean).join(' · ')}</div>
                 <span className={`text-[11px] font-medium rounded-full px-2 py-0.5 ${chip(it.b)[1]}`}>{chip(it.b)[0]}</span>
               </div>
             ) : (
               <div key={`g${it.at}`} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-100 last:border-0">
-                <span className="font-data text-xs text-gray-600 w-[62px] flex-shrink-0">{fmtClock(it.gap.from_min)}</span>
+                <span className="font-data text-xs text-gray-600 w-[62px] shrink-0">{fmtClock(it.gap.from_min)}</span>
                 <div className="min-w-0 flex-1 text-sm text-gray-400">—</div>
                 <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-gray-100 text-gray-500">Free</span>
               </div>
@@ -123,7 +123,7 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
         handlers={{ booking: (id) => setPanel({ type: 'booking', id }) }} />
 
       <div className="flex gap-2">
-        <Button className="flex-1" variant={open ? 'outline' : 'primary'} iconName={open ? 'LogOut' : 'LogIn'} disabled={busy || punchError || punches == null} onClick={toggle}>
+        <Button className="flex-1" variant={open ? 'outline-solid' : 'primary'} iconName={open ? 'LogOut' : 'LogIn'} disabled={busy || punchError || punches == null} onClick={toggle}>
           {open ? 'Check out' : 'Check in'}
         </Button>
         <Tooltip label="Leave requests aren't available yet" className="contents"><Button className="flex-1" variant="outline" iconName="CalendarOff" disabled>Request leave</Button></Tooltip>

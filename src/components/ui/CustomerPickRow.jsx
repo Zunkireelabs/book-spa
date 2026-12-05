@@ -9,7 +9,7 @@ import { formatPhoneGrouped } from '../../utils/phone';
 // Leading circle (mockup scenes 3-4): ＋ tinted = new customer, 🚶 amber = walk-in, initial on green = a customer.
 const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
 const Avatar = ({ type, name }) => (
-  <span aria-hidden="true" className={`w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm font-semibold ${type === 'walkin' ? 'bg-warning/15 text-warning' : type === 'new' ? 'bg-primary/10 text-primary' : 'bg-primary/10 text-primary'}`}>
+  <span aria-hidden="true" className={`w-8 h-8 rounded-full shrink-0 flex items-center justify-center text-sm font-semibold ${type === 'walkin' ? 'bg-warning/15 text-warning' : type === 'new' ? 'bg-primary/10 text-primary' : 'bg-primary/10 text-primary'}`}>
     {type === 'walkin' ? '🚶' : type === 'new' ? '＋' : initial(name)}
   </span>
 );
@@ -77,7 +77,7 @@ const Row = ({ id, label, sub, checked, onChange, avatar }) => (
         <span className="block truncate text-sm text-text-primary">{label}</span>
         {sub && <span className="block truncate text-xs text-text-secondary">{sub}</span>}
       </span>
-      {checked && <Icon name="Check" size={16} className="flex-shrink-0 text-primary" />}
+      {checked && <Icon name="Check" size={16} className="shrink-0 text-primary" />}
     </button>
   );
 
@@ -104,7 +104,7 @@ const CustomerList = ({ kind, customers, ready = true, branchId = null, recent, 
       </div>
       <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
         <input ref={inputRef} type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone…" aria-label="Search customers"
-          className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20" />
+          className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20" />
       </div>
       <Row id="new" avatar={<Avatar type="new" />} label="New customer" sub={searching ? `Add “${q.trim()}” as a new customer` : 'Name and phone'} checked={kind === 'new'} onChange={() => onPick({ kind: 'new', seed: q.trim() })} />
       {showWalkIn && <Row id="walkin" avatar={<Avatar type="walkin" />} label="Walk-in" sub="No customer profile" checked={kind === 'walkin'} onChange={() => onPick({ kind: 'walkin' })} />}

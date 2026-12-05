@@ -62,7 +62,7 @@ const Segmented = ({ options, value, onChange, full }) => (
   <div className={`flex items-center p-0.5 bg-background border border-border rounded-spa ${full ? 'w-full [&>button]:flex-1' : ''}`}>
     {options.map((o) => (
       <button key={o.key} type="button" onClick={() => onChange(o.key)} aria-pressed={value === o.key}
-        className={`min-h-[40px] px-3 text-[13px] font-body font-body-medium rounded-[6px] spa-transition-fast ${value === o.key ? 'bg-surface text-primary shadow-spa-resting' : 'text-text-secondary'}`}>
+        className={`min-h-[40px] px-3 text-[13px] font-body font-body-medium rounded-spa spa-transition-fast ${value === o.key ? 'bg-surface text-primary shadow-spa-resting' : 'text-text-secondary'}`}>
         {o.label}
       </button>
     ))}
@@ -98,10 +98,10 @@ const CalendarMobileHeader = ({
   const tool = (fn) => () => { closeAll(); fn?.(); };
   const jump = (j) => setCurrentDate(j.unit === 'week' ? addDays(currentDate, j.amount * 7) : addMonths(currentDate, j.amount));
   const step = (sign) => setCurrentDate(viewMode === 'month' ? addMonths(currentDate, sign) : addDays(currentDate, sign * (STEP_DAYS[viewMode] || 1)));
-  const hdrBtn = 'h-11 min-w-[44px] flex items-center justify-center border border-border rounded-spa bg-surface text-text-primary hover:bg-background spa-transition-fast relative';
+  const hdrBtn = 'h-11 min-w-touch flex items-center justify-center border border-border rounded-spa bg-surface text-text-primary hover:bg-background spa-transition-fast relative';
 
   return (
-    <div className="md:hidden flex items-center gap-1.5 h-[52px] px-3 border-b border-border bg-surface flex-shrink-0">
+    <div className="md:hidden flex items-center gap-1.5 h-[52px] px-3 border-b border-border bg-surface shrink-0">
       <button
         type="button"
         onClick={() => setSheet('date')}
@@ -114,7 +114,7 @@ const CalendarMobileHeader = ({
         className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left font-heading font-heading-semibold text-[16px] text-text-primary"
       >
         <PhoneTitle dateStr={currentDate} viewMode={viewMode} />
-        <Icon name="ChevronDown" size={14} className="text-text-secondary flex-shrink-0" />
+        <Icon name="ChevronDown" size={14} className="text-text-secondary shrink-0" />
       </button>
       <button type="button" onClick={goToday} className="h-11 px-3 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast">Today</button>
       {onOpenWaitlist && (
@@ -217,7 +217,7 @@ const CalendarMobileHeader = ({
           <SheetSection title={staffLabelPlural}>
             {staffOptions.length > 8 && (
               <input type="search" value={teamQuery} onChange={(e) => setTeamQuery(e.target.value)} placeholder={`Search ${staffLabelPlural.toLowerCase()}`} aria-label="Search team"
-                className="w-full h-11 mb-1 px-3 text-[15px] border border-border rounded-spa bg-background focus:outline-none focus:border-primary" />
+                className="w-full h-11 mb-1 px-3 text-[15px] border border-border rounded-spa bg-background focus:outline-hidden focus:border-primary" />
             )}
             {shownStaff.map((p) => {
               const on = !hiddenStaffIds.includes(p.id);
@@ -225,8 +225,8 @@ const CalendarMobileHeader = ({
               return (
                 <Tooltip key={p.id} label={locked ? 'At least one stays on' : undefined} className="contents"><button type="button" role="checkbox" aria-checked={on} disabled={locked}
                   onClick={() => setHiddenStaffIds((prev) => toggleStaff(prev, p.id, teamUniverse))}
-                  className={`w-full min-h-[44px] flex items-center gap-3 py-1.5 ${locked ? 'opacity-60 cursor-not-allowed' : 'hover:bg-background'}`}>
-                  <span className={`w-5 h-5 rounded flex items-center justify-center border ${on ? 'bg-primary border-primary text-white' : 'border-border'}`}>{on && <Icon name="Check" size={14} />}</span>
+                  className={`w-full min-h-touch flex items-center gap-3 py-1.5 ${locked ? 'opacity-60 cursor-not-allowed' : 'hover:bg-background'}`}>
+                  <span className={`w-5 h-5 rounded-sm flex items-center justify-center border ${on ? 'bg-primary border-primary text-white' : 'border-border'}`}>{on && <Icon name="Check" size={14} />}</span>
                   <span className="w-7 h-7 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center text-[11px] font-medium">{staffInitials(p.name)}</span>
                   <span className="text-[15px] text-text-primary truncate">{p.name}</span>
                 </button></Tooltip>
@@ -241,8 +241,8 @@ const CalendarMobileHeader = ({
               return (
                 <button key={pos} type="button" role="checkbox" aria-checked={on}
                   onClick={() => setSelectedPositions((prev) => (on ? prev.filter((p) => p !== pos) : [...prev, pos]))}
-                  className="w-full min-h-[44px] flex items-center gap-3 py-1.5 hover:bg-background">
-                  <span className={`w-5 h-5 rounded flex items-center justify-center border ${on ? 'bg-primary border-primary text-white' : 'border-border'}`}>{on && <Icon name="Check" size={14} />}</span>
+                  className="w-full min-h-touch flex items-center gap-3 py-1.5 hover:bg-background">
+                  <span className={`w-5 h-5 rounded-sm flex items-center justify-center border ${on ? 'bg-primary border-primary text-white' : 'border-border'}`}>{on && <Icon name="Check" size={14} />}</span>
                   <span className="text-[15px] text-text-primary">{pos}</span>
                 </button>
               );
@@ -264,8 +264,8 @@ const CalendarMobileHeader = ({
       <BottomSheet isOpen={sheet === 'views' && sub === 'away'} title="Away today" onBack={() => setSub(null)} onClose={() => setSub(null)}>
         <SheetSection>
           {awayList.map((a) => (
-            <div key={a.id} className="min-h-[44px] flex items-center gap-3 py-1.5">
-              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
+            <div key={a.id} className="min-h-touch flex items-center gap-3 py-1.5">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${a.status === 'Absent' ? 'bg-error' : 'bg-warning'}`} />
               <span className="flex-1 text-[15px] text-text-primary truncate">{a.name}</span>
               <span className="text-[13px] text-text-tertiary">{a.status === 'Absent' ? 'Absent' : 'On leave'}</span>
             </div>

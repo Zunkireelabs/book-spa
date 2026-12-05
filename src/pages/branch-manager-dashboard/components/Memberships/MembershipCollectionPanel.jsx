@@ -85,7 +85,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
   let body = null;
   if (loading) {
     body = Array.from({ length: 3 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = visible.map((t) => {
@@ -95,19 +95,19 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
       return (
         <tr key={t.id} data-tier-id={t.id} data-on-sale={on ? '1' : '0'} tabIndex={isAdmin ? 0 : undefined}
           onClick={isAdmin ? () => setEditing(t) : undefined} onKeyDown={isAdmin ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setEditing(t); } : undefined}
-          className={`group ${isAdmin ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-none focus-visible:bg-[#FAFAF9]' : ''}`}>
+          className={`group ${isAdmin ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}`}>
           <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
             <div className={`pl-2 min-w-0 ${fade}`}>
               <TierPill name={t.name} gold={t.id === gold} />
-              <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{isSm ? `Card numbers ${t.code_prefix || '—'}-0001…` : `${npr(t.advance_amount)} · ${validityLabel(t.validity_days)}`}</div>
+              <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{isSm ? `Card numbers ${t.code_prefix || '—'}-0001…` : `${npr(t.advance_amount)} · ${validityLabel(t.validity_days)}`}</div>
             </div>
           </td>
           {showPays && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-semibold tabular-nums whitespace-nowrap"><span className={fade}>{npr(t.advance_amount)}</span></td>}
           {showDiscounts && (
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3 py-2">
               <div className={fade}>
-                {discountChips(t.discount_rules).length ? <DiscountChips rules={t.discount_rules} size="sm" /> : <span className="text-[12.5px] text-[#8A8A90]">No discounts</span>}
-                <div className="text-[12.5px] text-[#8A8A90] mt-1">+ a birthday gift each year</div>
+                {discountChips(t.discount_rules).length ? <DiscountChips rules={t.discount_rules} size="sm" /> : <span className="text-[12.5px] text-text-tertiary">No discounts</span>}
+                <div className="text-[12.5px] text-text-tertiary mt-1">+ a birthday gift each year</div>
               </div>
             </td>
           )}
@@ -116,7 +116,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className={fade} data-members>
                 <div className="text-[13px] font-medium tabular-nums">{s.active} active</div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums">{s.total} in total</div>
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{s.total} in total</div>
               </div>
             </td>
           )}
@@ -124,20 +124,20 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
             <td className="h-[58px] border-b border-[#F1F1EF] pr-4 text-right">
               <div className={fade} data-held>
                 <div className="text-[13px] font-semibold tabular-nums whitespace-nowrap">{npr(s.held)}</div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums whitespace-nowrap">of {npr(s.collected)} collected</div>
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums whitespace-nowrap">of {npr(s.collected)} collected</div>
               </div>
             </td>
           )}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
             {isAdmin
               ? <RowSwitch checked={on} busy={busyId === t.id} label={`${t.name} on sale`} onChange={(next) => toggle(t, next)} />
-              : <span className={`text-[12.5px] ${on ? 'text-text-primary' : 'text-[#8A8A90]'}`}>{on ? 'On sale' : 'Hidden'}</span>}
+              : <span className={`text-[12.5px] ${on ? 'text-text-primary' : 'text-text-tertiary'}`}>{on ? 'On sale' : 'Hidden'}</span>}
           </td>
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
+            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {isSm && (on
                 ? (!readOnly && <MiniButton primary data-row-action="Enroll" onClick={(e) => { e.stopPropagation(); onEnroll(t.id); }}>Enroll</MiniButton>)
-                : <span className="h-5 px-[7px] rounded-full text-[11.5px] font-medium inline-flex items-center bg-white text-[#8A8A90] shadow-[inset_0_0_0_1px_#E7E8E6] whitespace-nowrap">Hidden from sale</span>)}
+                : <span className="h-5 px-[7px] rounded-full text-[11.5px] font-medium inline-flex items-center bg-white text-text-tertiary shadow-[inset_0_0_0_1px_#E7E8E6] whitespace-nowrap">Hidden from sale</span>)}
               {isAdmin && <Icon name="ChevronRight" size={15} />}
             </div>
           </td>
@@ -191,7 +191,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
         ? <EmptyBlock icon="CreditCard" title="No tiers yet" hint={isAdmin ? 'Create a tier, then enroll members on it.' : 'An admin can add membership tiers.'} action={isAdmin ? { label: 'New tier', run: () => setEditing('new') } : null} />
         : <EmptyBlock icon="CreditCard" title="No tiers match" hint="Try a different search." action={{ label: 'Clear search', run: () => setSearchText('') }} />)}
       {!loading && !error && visible.length > 0 && (
-        <p className="text-[12.5px] text-[#8A8A90] mt-3.5" data-footnote>
+        <p className="text-[12.5px] text-text-tertiary mt-3.5" data-footnote>
           Member discounts are applied automatically at checkout, and filled in when you sell a voucher. A change counts from the next checkout. Turning a tier off stops new enrolments; current members keep their wallet and discounts.
         </p>
       )}

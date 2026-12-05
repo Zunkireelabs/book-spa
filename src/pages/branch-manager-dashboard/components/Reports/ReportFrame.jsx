@@ -12,7 +12,7 @@ import { REPORT_PERIODS, getReportRange } from 'utils/reportPeriod';
 const TONE = {
   good: 'bg-primary/10 text-primary',
   bad: 'bg-error/10 text-error',
-  flat: 'bg-black/[0.05] text-text-secondary',
+  flat: 'bg-black/5 text-text-secondary',
 };
 
 export const DeltaChip = ({ delta }) => (delta
@@ -64,16 +64,16 @@ export const InsightList = ({ insights, canOpen, onOpen }) => {
       {insights.map((i) => (
         <div key={i.rule} className="border-b border-border last:border-b-0">
           <div className="px-4 py-3 flex flex-col sm:flex-row gap-2 sm:gap-3 text-[13px] leading-relaxed">
-            <span className="text-accent flex-shrink-0">✦</span>
+            <span className="text-accent shrink-0">✦</span>
             <div className="flex-1 min-w-0 text-text-secondary">
               <b className="text-text-primary font-semibold">{i.headline}</b>{i.detail}{' '}
               <span className="text-[10.5px] bg-accent/10 text-[#8a6a10] rounded-full px-1.5 font-semibold">Suggestion</span>
             </div>
-            <div className="flex gap-1.5 items-start flex-shrink-0 print:hidden">
-              <button type="button" onClick={() => setOpen(open === i.rule ? null : i.rule)} aria-expanded={open === i.rule} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03]">Why?</button>
-              {i.onAct && <button type="button" onClick={i.onAct} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03]">{i.actLabel}</button>}
+            <div className="flex gap-1.5 items-start shrink-0 print:hidden">
+              <button type="button" onClick={() => setOpen(open === i.rule ? null : i.rule)} aria-expanded={open === i.rule} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Why?</button>
+              {i.onAct && <button type="button" onClick={i.onAct} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">{i.actLabel}</button>}
               {i.view && canOpen(i.view) && (
-                <button type="button" onClick={() => onOpen(i.view)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/[0.03]">Open report</button>
+                <button type="button" onClick={() => onOpen(i.view)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Open report</button>
               )}
             </div>
           </div>
@@ -134,16 +134,16 @@ const ReportFrame = ({
         <div className="ml-auto flex flex-wrap items-center gap-2 print:hidden">
           {periodSlot || (range && <PeriodPicker periodId={periodId} range={range} onPeriod={onPeriod} onCustom={onCustom} />)}
           {onToggleFav && (
-            <button type="button" onClick={onToggleFav} aria-pressed={isFavourite} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/[0.03]">
+            <button type="button" onClick={onToggleFav} aria-pressed={isFavourite} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
               <Icon name="Star" size={14} fill={isFavourite ? 'currentColor' : 'none'} className={isFavourite ? 'text-warning' : ''} /> Favourite
             </button>
           )}
           {onExport && (
             <>
-              <button type="button" onClick={onExport} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/[0.03]">
+              <button type="button" onClick={onExport} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
                 <Icon name="Download" size={14} /> Export CSV
               </button>
-              <button type="button" onClick={() => window.print()} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/[0.03]">
+              <button type="button" onClick={() => window.print()} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
                 <Icon name="Printer" size={14} /> Print
               </button>
             </>

@@ -266,7 +266,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
         onClose={() => onIssued(issued)}
         footerOverride={(
           <div className="flex items-center justify-end gap-3">
-            <button type="button" onClick={issueAnother} className="h-9 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/[0.04] rounded-spa spa-transition-fast whitespace-nowrap">Issue another</button>
+            <button type="button" onClick={issueAnother} className="h-9 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">Issue another</button>
             <button type="button" onClick={() => onIssued(issued)} className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 transition-colors whitespace-nowrap">Done</button>
           </div>
         )}
@@ -350,7 +350,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
             <div className="border border-border rounded-spa p-3 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="font-heading font-heading-semibold text-[13px] text-text-primary">New package type</h4>
-                <button type="button" aria-label="Close new type" onClick={() => { setShowNewType(false); setNewType(EMPTY_NEW_TYPE); setNewTypeErrors({}); }} className="p-1 rounded-spa hover:bg-black/[0.05] text-text-secondary">
+                <button type="button" aria-label="Close new type" onClick={() => { setShowNewType(false); setNewType(EMPTY_NEW_TYPE); setNewTypeErrors({}); }} className="p-1 rounded-spa hover:bg-black/5 text-text-secondary">
                   <Icon name="X" size={14} />
                 </button>
               </div>
@@ -427,7 +427,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
 
           {showRemarks ? (
             <Field label="Remarks">
-              <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} placeholder="Anything to remember for this package…" className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
+              <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} placeholder="Anything to remember for this package…" className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
             </Field>
           ) : (
             <button type="button" onClick={() => setShowRemarks(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add remarks</button>

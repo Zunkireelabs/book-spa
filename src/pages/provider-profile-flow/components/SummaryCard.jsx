@@ -20,12 +20,12 @@ export const VenueThumb = ({ orgName, logoUrl, heroImageUrl }) => {
         src={src}
         alt={orgName}
         onError={() => setFailed(true)}
-        className={`w-16 h-16 rounded-[var(--zn-radius-md)] shrink-0 ${fitClass}`}
+        className={`w-16 h-16 rounded-(--zn-radius-md) shrink-0 ${fitClass}`}
       />
     );
   }
   return (
-    <div className="w-16 h-16 rounded-[var(--zn-radius-md)] shrink-0 flex items-center justify-center bg-[var(--zn-primary-tint-strong)] text-[var(--zn-primary)]">
+    <div className="w-16 h-16 rounded-(--zn-radius-md) shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
       <Icon name="Sparkles" size={22} />
     </div>
   );
@@ -64,33 +64,33 @@ const SummaryCard = ({
   return (
     <div
       style={{ top: stickyTop, '--zn-summary-top': stickyTop }}
-      className="lg:sticky bg-[var(--zn-card)] border border-[var(--zn-border)] rounded-[var(--zn-radius-lg)] shadow-[0_1px_3px_rgba(35,33,29,0.08)] p-5 h-fit lg:max-h-[calc(100vh-var(--zn-summary-top,1.5rem)-1.5rem)] lg:overflow-y-auto"
+      className="lg:sticky bg-(--zn-card) border border-(--zn-border) rounded-(--zn-radius-lg) shadow-[0_1px_3px_rgba(35,33,29,0.08)] p-5 h-fit lg:max-h-[calc(100vh-var(--zn-summary-top,1.5rem)-1.5rem)] lg:overflow-y-auto"
     >
       <div className="flex items-start gap-3">
         <VenueThumb orgName={orgName} logoUrl={logoUrl} heroImageUrl={heroImageUrl} />
         {!logoUrl && (
           <div className="min-w-0">
-            <p className="font-medium text-base text-[var(--zn-foreground)] truncate">{orgName}</p>
+            <p className="font-medium text-base text-(--zn-foreground) truncate">{orgName}</p>
           </div>
         )}
       </div>
 
-      <div className="mt-5 pt-5 border-t border-[var(--zn-border)]">
+      <div className="mt-5 pt-5 border-t border-(--zn-border)">
         {selectedServices.length === 0 ? (
-          <p className="text-sm text-[var(--zn-muted-foreground)]">No services selected yet.</p>
+          <p className="text-sm text-(--zn-muted-foreground)">No services selected yet.</p>
         ) : (
           <div className="space-y-3">
             {selectedServices.map((service) => (
               <div key={service.id}>
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="font-medium text-sm text-[var(--zn-foreground)]">{service.name}</p>
+                  <p className="font-medium text-sm text-(--zn-foreground)">{service.name}</p>
                   {labelFor(service) != null && (
-                    <p className="font-['Space_Mono'] tabular-nums text-sm text-[var(--zn-foreground)] shrink-0">
+                    <p className="font-['Space_Mono'] tabular-nums text-sm text-(--zn-foreground) shrink-0">
                       {labelFor(service)}
                     </p>
                   )}
                 </div>
-                <p className="text-sm text-[var(--zn-muted-foreground)] mt-0.5">
+                <p className="text-sm text-(--zn-muted-foreground) mt-0.5">
                   {service.duration_minutes} min{withWhom ? ` with ${withWhom}` : ''}
                 </p>
               </div>
@@ -99,16 +99,16 @@ const SummaryCard = ({
         )}
       </div>
 
-      <div className="mt-5 pt-5 border-t border-[var(--zn-border)] flex items-baseline justify-between gap-3">
+      <div className="mt-5 pt-5 border-t border-(--zn-border) flex items-baseline justify-between gap-3">
         <div>
-          <p className="font-medium text-base text-[var(--zn-foreground)]">Total</p>
+          <p className="font-medium text-base text-(--zn-foreground)">Total</p>
           {selectedServices.length > 1 && (
-            <p className="text-xs text-[var(--zn-muted-foreground)] mt-0.5">
+            <p className="text-xs text-(--zn-muted-foreground) mt-0.5">
               {selectedServices.length} services · {totalMinutes} min
             </p>
           )}
         </div>
-        <p className="font-['Space_Mono'] tabular-nums text-lg font-semibold text-[var(--zn-foreground)]">
+        <p className="font-['Space_Mono'] tabular-nums text-lg font-semibold text-(--zn-foreground)">
           {totalLabel}
         </p>
       </div>
@@ -118,10 +118,10 @@ const SummaryCard = ({
           variant="primary"
           onClick={onContinue}
           disabled={disabled}
-          className={`hidden lg:flex w-full justify-center mt-6 rounded-[var(--zn-radius-md)] border-0 ${
+          className={`hidden lg:flex w-full justify-center mt-6 rounded-(--zn-radius-md) border-0 ${
             disabled
-              ? 'bg-[var(--zn-muted)] text-[var(--zn-muted-foreground)]'
-              : 'bg-[var(--zn-primary)] hover:bg-[var(--zn-primary-hover)] text-[var(--zn-primary-foreground)]'
+              ? 'bg-(--zn-muted) text-(--zn-muted-foreground)'
+              : 'bg-(--zn-primary) hover:bg-(--zn-primary-hover) text-(--zn-primary-foreground)'
           }`}
         >
           {continueLabel}

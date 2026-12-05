@@ -27,7 +27,7 @@ const BusyCell = ({ busy }) => (busy == null
   ? <span className="text-text-tertiary font-body">No hours set</span>
   : (
     <span className="inline-flex items-center gap-1.5">
-      <span className="inline-block w-8 h-[5px] rounded-full bg-black/[0.06] overflow-hidden"><i className={`block h-full ${busy < BUSY_LOW ? 'bg-accent' : 'bg-primary'}`} style={{ width: `${Math.min(100, busy * 100)}%` }} /></span>
+      <span className="inline-block w-8 h-[5px] rounded-full bg-black/6 overflow-hidden"><i className={`block h-full ${busy < BUSY_LOW ? 'bg-accent' : 'bg-primary'}`} style={{ width: `${Math.min(100, busy * 100)}%` }} /></span>
       <span className={busy < BUSY_LOW ? 'text-warning font-semibold' : ''}>{pctText(busy)}</span>
     </span>
   ));
@@ -35,7 +35,7 @@ const BusyCell = ({ busy }) => (busy == null
 const Person = ({ r, withRank = true, lentTo = null }) => (
   <div className="flex items-center gap-2.5 font-body text-left">
     {withRank && <span className="w-4 text-text-tertiary text-[12px]">{r.rank}</span>}
-    <span className="w-[26px] h-[26px] rounded-full bg-black/[0.05] text-text-secondary text-[10.5px] font-semibold flex items-center justify-center flex-shrink-0">{initials(r.name)}</span>
+    <span className="w-[26px] h-[26px] rounded-full bg-black/5 text-text-secondary text-[10.5px] font-semibold flex items-center justify-center shrink-0">{initials(r.name)}</span>
     <div className="min-w-0 max-w-[130px]"><div className="text-[12.5px] text-text-primary truncate">{r.name}</div><div className="text-[11px] text-text-tertiary truncate">{lentTo && r.branch_id !== lentTo ? `from ${r.branch_name}` : r.branch_name}</div></div>
   </div>
 );
@@ -99,7 +99,7 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
     <div className="relative max-w-xs w-full">
       <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
       <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${staffLabel.toLowerCase()} by name`} aria-label={`Search ${staffLabel.toLowerCase()} by name`}
-        className="w-full h-9 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+        className="w-full h-9 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
     </div>
   );
   const noMatch = <p className="px-4 py-8 text-center text-sm text-text-secondary">No {staffLabel.toLowerCase()} matches “{search.trim()}”.</p>;
@@ -120,7 +120,7 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
         </tr></thead>
         <tbody>
           {visibleRows.map((r) => (
-            <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/[0.02]">
+            <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
               <td className="px-2 py-2.5 border-b border-border"><Person r={r} /></td>
               <td className={td}><b>{r.score}</b><TierPill tier={r.tier} /></td>
               <td className={td}>{pctText(r.attendance) ?? '—'}</td>
@@ -167,7 +167,7 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/[0.02]">
+                  <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
                     <td className="px-2 py-2.5 border-b border-border"><Person r={r} lentTo={b.branch_id} /></td>
                     <td className={td}><b>{r.score}</b><TierPill tier={r.tier} /></td><td className={td}>{num(r.service_sales)}</td><td className={td}>{num(r.completed)}</td>
                     <td className={td}><BusyCell busy={r.busy} /></td><td className={td}>{r.bookings > 0 ? pct1(r.noShowRate) : '—'}</td>
@@ -197,7 +197,7 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
             const v = (r.sales_by_week || []).map(Number);
             const best = v.length ? Math.max(...v) : 0;
             return (
-              <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/[0.02]">
+              <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
                 <td className="px-3 py-2.5 border-b border-border"><Person r={r} withRank={false} /></td>
                 <td className="px-3 py-2.5 border-b border-border"><Spark values={v} /></td>
                 <td className={td}>{num(r.service_sales)}</td><td className={td}>{num(best)}</td>

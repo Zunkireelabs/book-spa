@@ -137,29 +137,29 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 px-4 py-2 bg-[var(--zn-primary-tint)] border border-[var(--zn-primary-soft)] rounded-[var(--zn-radius-lg)] text-sm">
-        <Icon name="Clock" size={14} className="text-[var(--zn-primary)]" />
-        <span className="text-[var(--zn-muted-foreground)]">
+      <div className="flex items-center gap-2 px-4 py-2 bg-(--zn-primary-tint) border border-(--zn-primary-soft) rounded-(--zn-radius-lg) text-sm">
+        <Icon name="Clock" size={14} className="text-(--zn-primary)" />
+        <span className="text-(--zn-muted-foreground)">
           Showing a time that works for all {people.length} {people.length === 1 ? 'person' : 'people'} in your group.
         </span>
       </div>
 
       {therapistWindowError && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2 bg-error/5 border border-error/20 rounded-[var(--zn-radius-lg)] text-sm">
-          <span className="text-[var(--zn-muted-foreground)]">
+        <div className="flex items-center justify-between gap-3 px-4 py-2 bg-error/5 border border-error/20 rounded-(--zn-radius-lg) text-sm">
+          <span className="text-(--zn-muted-foreground)">
             Could not load availability. No slots are shown until this is retried.
           </span>
           <button
             onClick={loadTherapistWindow}
-            className="font-medium text-[var(--zn-primary)] hover:text-[var(--zn-primary-hover)] shrink-0"
+            className="font-medium text-(--zn-primary) hover:text-(--zn-primary-hover) shrink-0"
           >
             Retry
           </button>
         </div>
       )}
 
-      <div className="@container bg-[var(--zn-card)] rounded-[var(--zn-radius-lg)] border border-[var(--zn-border)] p-6">
-        <h3 className="font-medium text-lg text-[var(--zn-foreground)] mb-4">Select date</h3>
+      <div className="@container bg-(--zn-card) rounded-(--zn-radius-lg) border border-(--zn-border) p-6">
+        <h3 className="font-medium text-lg text-(--zn-foreground) mb-4">Select date</h3>
         <div className="grid grid-cols-4 @2xl:grid-cols-7 gap-2">
           {dates.map((date) => {
             const isClosed = closedDatesSet.has(date.fullDate);
@@ -170,14 +170,14 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
                 key={date.fullDate}
                 onClick={() => !isClosed && handleDateSelect(date.fullDate)}
                 disabled={isClosed}
-                className={`relative flex flex-col items-center py-2 px-1 rounded-[var(--zn-radius-md)] transition-colors ${
+                className={`relative flex flex-col items-center py-2 px-1 rounded-(--zn-radius-md) transition-colors ${
                   isClosed
-                    ? 'bg-[var(--zn-background)] border border-[var(--zn-border)] text-[var(--zn-muted-foreground)]/50 cursor-not-allowed opacity-70'
+                    ? 'bg-(--zn-background) border border-(--zn-border) text-(--zn-muted-foreground)/50 cursor-not-allowed opacity-70'
                     : isSelected
-                      ? 'bg-[var(--zn-primary)] text-[var(--zn-primary-foreground)]'
+                      ? 'bg-(--zn-primary) text-(--zn-primary-foreground)'
                       : isFull
-                        ? 'bg-error/5 border border-error/20 text-[var(--zn-muted-foreground)]'
-                        : 'hover:bg-[var(--zn-background)] text-[var(--zn-muted-foreground)] hover:text-[var(--zn-foreground)]'
+                        ? 'bg-error/5 border border-error/20 text-(--zn-muted-foreground)'
+                        : 'hover:bg-(--zn-background) text-(--zn-muted-foreground) hover:text-(--zn-foreground)'
                 }`}
               >
                 <span className="text-[10px] mb-0.5">{date.dayName}</span>
@@ -190,12 +190,12 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
       </div>
 
       {selectedDate && (
-        <div className="@container bg-[var(--zn-card)] rounded-[var(--zn-radius-lg)] border border-[var(--zn-border)] p-6">
-          <h3 className="font-medium text-lg text-[var(--zn-foreground)] mb-4">Available time slots</h3>
+        <div className="@container bg-(--zn-card) rounded-(--zn-radius-lg) border border-(--zn-border) p-6">
+          <h3 className="font-medium text-lg text-(--zn-foreground) mb-4">Available time slots</h3>
           {loadingSlots || stillLoadingTherapistWindow ? (
             <div className="text-center py-8">
-              <div className="animate-spin w-8 h-8 border-2 border-[var(--zn-primary)] border-t-transparent rounded-full mx-auto mb-4" />
-              <p className="text-sm text-[var(--zn-muted-foreground)]">Checking availability…</p>
+              <div className="animate-spin w-8 h-8 border-2 border-(--zn-primary) border-t-transparent rounded-full mx-auto mb-4" />
+              <p className="text-sm text-(--zn-muted-foreground)">Checking availability…</p>
             </div>
           ) : (
             <div className="grid grid-cols-4 @sm:grid-cols-6 @2xl:grid-cols-8 gap-2">
@@ -204,16 +204,16 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
                   key={slot.time24}
                   onClick={() => slot.isAvailable && handleTimeSelect(slot.time24)}
                   disabled={!slot.isAvailable}
-                  className={`aspect-[5/4] flex flex-col items-center justify-center py-2 px-1 rounded-[var(--zn-radius-md)] transition-colors ${
+                  className={`aspect-5/4 flex flex-col items-center justify-center py-2 px-1 rounded-(--zn-radius-md) transition-colors ${
                     !slot.isAvailable
-                      ? 'opacity-50 cursor-not-allowed bg-[var(--zn-background)] text-[var(--zn-muted-foreground)]'
+                      ? 'opacity-50 cursor-not-allowed bg-(--zn-background) text-(--zn-muted-foreground)'
                       : selectedDateTime.time === slot.time24
-                        ? 'bg-[var(--zn-primary)] text-[var(--zn-primary-foreground)]'
-                        : 'hover:bg-[var(--zn-background)] text-[var(--zn-muted-foreground)] hover:text-[var(--zn-foreground)] border border-[var(--zn-border)]'
+                        ? 'bg-(--zn-primary) text-(--zn-primary-foreground)'
+                        : 'hover:bg-(--zn-background) text-(--zn-muted-foreground) hover:text-(--zn-foreground) border border-(--zn-border)'
                   }`}
                 >
                   <span className="text-xs">{slot.time12}</span>
-                  {slot.isPast && <span className="text-[10px] text-[var(--zn-muted-foreground)]">Past</span>}
+                  {slot.isPast && <span className="text-[10px] text-(--zn-muted-foreground)">Past</span>}
                 </button>
               ))}
             </div>
@@ -222,10 +222,10 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
           {!loadingSlots && !stillLoadingTherapistWindow && !therapistWindowError && timeSlots.filter((s) => s.isAvailable).length === 0 && (
             <div className="text-center py-8">
               <Icon name="CalendarX" size={48} className="text-error/60 mx-auto mb-4" />
-              <p className="text-[var(--zn-foreground)] font-medium">
+              <p className="text-(--zn-foreground) font-medium">
                 No shared time works for everyone on this date.
               </p>
-              <p className="text-sm text-[var(--zn-muted-foreground)] mt-2">Try a different date.</p>
+              <p className="text-sm text-(--zn-muted-foreground) mt-2">Try a different date.</p>
             </div>
           )}
         </div>

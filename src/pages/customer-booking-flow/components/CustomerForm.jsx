@@ -295,7 +295,7 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
 
         {matchedCustomer && (
           <div className="mb-6 flex items-start gap-3 rounded-spa-lg border border-primary/30 bg-primary/5 p-4">
-            <Icon name="UserCheck" size={18} className="text-primary flex-shrink-0 mt-0.5" />
+            <Icon name="UserCheck" size={18} className="text-primary shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
               <p className="font-body font-body-medium text-sm text-text-primary">
                 We found your info — use it?
@@ -336,7 +336,7 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
               onChange={handleInputChange}
               onBlur={handleBlur}
               placeholder="Enter your first name"
-              className={`!text-xs ${errors.firstName ? 'border-error' : ''}`}
+              className={`text-xs! ${errors.firstName ? 'border-error' : ''}`}
             />
             {errors.firstName && (
               <p className="font-caption font-caption-normal text-xs text-error flex items-center space-x-1">
@@ -358,7 +358,7 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
               onChange={handleInputChange}
               onBlur={handleBlur}
               placeholder="Enter your last name"
-              className={`!text-xs ${errors.lastName ? 'border-error' : ''}`}
+              className={`text-xs! ${errors.lastName ? 'border-error' : ''}`}
             />
             {errors.lastName && (
               <p className="font-caption font-caption-normal text-xs text-error flex items-center space-x-1">
@@ -403,7 +403,7 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
               onChange={({ dial, national }) => (dial !== (customerInfo.phoneCountryCode || '+977')
                 ? onCustomerInfoChange({ ...customerInfo, phoneCountryCode: dial })
                 : handleInputChange({ target: { name: 'phone', value: national } }))}
-              inputClassName={`flex-1 min-w-0 px-3 py-2 text-base sm:text-sm border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary ${errors.phone ? 'border-error' : 'border-border'}`}
+              inputClassName={`flex-1 min-w-0 px-3 py-2 text-base sm:text-sm border rounded-r-spa rounded-l-none bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary ${errors.phone ? 'border-error' : 'border-border'}`}
             />
             {errors.phone && (
               <p className="font-caption font-caption-normal text-xs text-error flex items-center space-x-1">

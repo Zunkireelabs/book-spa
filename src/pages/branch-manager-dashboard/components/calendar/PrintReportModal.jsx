@@ -107,15 +107,15 @@ const PrintReportModal = ({ date, bookings = [], onClose, use24h = false }) => {
 
           <div className="space-y-2.5">
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={hideNotes} onChange={(e) => setHideNotes(e.target.checked)} className="w-4 h-4 text-primary rounded focus:ring-primary" />
+              <input type="checkbox" checked={hideNotes} onChange={(e) => setHideNotes(e.target.checked)} className="w-4 h-4 text-primary rounded-sm focus:ring-primary" />
               <span className="font-body text-sm text-text-primary">Don't show notes entered about the customer</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={addStaffNotesSpace} onChange={(e) => setAddStaffNotesSpace(e.target.checked)} className="w-4 h-4 text-primary rounded focus:ring-primary" />
+              <input type="checkbox" checked={addStaffNotesSpace} onChange={(e) => setAddStaffNotesSpace(e.target.checked)} className="w-4 h-4 text-primary rounded-sm focus:ring-primary" />
               <span className="font-body text-sm text-text-primary">Add a space for staff to write in their own notes</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={onePerPage} onChange={(e) => setOnePerPage(e.target.checked)} className="w-4 h-4 text-primary rounded focus:ring-primary" />
+              <input type="checkbox" checked={onePerPage} onChange={(e) => setOnePerPage(e.target.checked)} className="w-4 h-4 text-primary rounded-sm focus:ring-primary" />
               <span className="font-body text-sm text-text-primary">Print each appointment on its own page</span>
             </label>
           </div>

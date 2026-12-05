@@ -112,7 +112,7 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
   let body = null;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = filtered.map((r) => {
@@ -120,21 +120,21 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
       const k = KINDS[r.kind] || { label: 'Other', tag: 'bg-[#F3F4F6] text-[#4B5563]' };
       return (
         <tr key={r.id} data-activity-id={r.id} data-kind={r.kind} tabIndex={0} onClick={() => onOpen(r.voucherId)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(r.voucherId); }}
-          className="cursor-pointer hover:bg-[#FAFAF9] focus:outline-none focus-visible:bg-[#FAFAF9]">
+          className="cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]">
           {showWhen && (
             <td className="h-[58px] border-b border-[#F1F1EF] pl-2 pr-3">
               <div className="text-[13px] font-medium text-text-primary whitespace-nowrap">{w.day}</div>
-              {w.time && <div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums">{w.time}</div>}
+              {w.time && <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{w.time}</div>}
             </td>
           )}
           <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${showWhen ? '' : 'pl-2'}`}>
             <div className="text-[13px] font-medium text-text-primary truncate">{r.guestName}</div>
-            <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">{showWhen ? <span className="font-data">{r.code}</span> : `${w.day}${w.time ? ` ${w.time}` : ''} · ${k.label}`}</div>
+            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{showWhen ? <span className="font-data">{r.code}</span> : `${w.day}${w.time ? ` ${w.time}` : ''} · ${k.label}`}</div>
           </td>
           {isSm && (
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className="flex items-center gap-2 min-w-0">
-                <span className={`h-[20px] px-[7px] rounded-md text-[11.5px] font-medium inline-flex items-center whitespace-nowrap flex-shrink-0 ${k.tag}`} data-kind-tag>{k.label}</span>
+                <span className={`h-[20px] px-[7px] rounded-md text-[11.5px] font-medium inline-flex items-center whitespace-nowrap shrink-0 ${k.tag}`} data-kind-tag>{k.label}</span>
                 {isMd && <span className="text-[13px] text-[#515152] truncate">{r.detail}</span>}
               </div>
             </td>
@@ -191,9 +191,9 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
         ? <EmptyBlock icon="Ticket" title="No voucher activity in this period" hint="Vouchers sold, given, redeemed and extended show up here." action={rangeId !== 'all' ? { label: 'Show all time', run: () => patch({ r: 'all', from: '', to: '' }) } : null} />
         : <EmptyBlock icon="Ticket" title="Nothing matches" hint={anyFilter ? 'Try a different search or clear a filter.' : ''} action={{ label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', kind: '', br: '', by: '', voucher: '' }); } }} />)}
       {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-[#8A8A90] tabular-nums">{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</div>
       )}
-      <p className="text-[12.5px] text-[#8A8A90] leading-relaxed">
+      <p className="text-[12.5px] text-text-tertiary leading-relaxed">
         Amounts are voucher value, not money. Money taken shows on each sale (&quot;Paid …&quot;) and in the daily closing; a free voucher brings in nothing, and redeeming is never new income.
       </p>
     </div>

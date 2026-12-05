@@ -4,10 +4,11 @@
 export const PAGE = 1000;
 const WAVES = [1, 4, 8];
 
-export async function pageAllRows(buildQuery) {
+// waves: how many pages go out together at each step (default 1, 4, 8); a caller that knows its table is small passes fewer (e.g. [1, 1, 2]).
+export async function pageAllRows(buildQuery, waves = WAVES) {
   const rows = [];
   for (let from = 0, w = 0; ; w++) {
-    const size = WAVES[Math.min(w, WAVES.length - 1)];
+    const size = waves[Math.min(w, waves.length - 1)];
     const pages = await Promise.all(Array.from({ length: size }, (_, i) => buildQuery().range(from + i * PAGE, from + (i + 1) * PAGE - 1)));
     for (const { data, error } of pages) {
       if (error) throw error;

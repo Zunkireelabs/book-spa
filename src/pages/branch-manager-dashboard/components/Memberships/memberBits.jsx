@@ -6,7 +6,7 @@ import { discountChips } from '../../../../services/membershipsView';
 /** Tier pill: gold for the tier members pay most for, neutral for the rest. */
 export const TierPill = ({ name, gold = false }) => (
   <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap max-w-full ${gold ? 'bg-[#FBF3DF] text-[#9A6B0B]' : 'bg-[#F3F4F6] text-[#4B5563]'}`}>
-    <i className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: gold ? '#E7B93E' : '#9CA3AF' }} /><span className="truncate">{name || '—'}</span>
+    <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: gold ? '#E7B93E' : '#9CA3AF' }} /><span className="truncate">{name || '—'}</span>
   </span>
 );
 

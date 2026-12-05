@@ -13,9 +13,9 @@ const NeedsYouNow = ({ items, active, onPick, quietTail = false, tailText = 'Eve
       const on = active === it.id;
       const body = (
         <>
-          <i className="w-[7px] h-[7px] rounded-full flex-shrink-0" style={{ background: it.dot || DOT[it.id] }} />
+          <i className="w-[7px] h-[7px] rounded-full shrink-0" style={{ background: it.dot || DOT[it.id] }} />
           <span className="min-w-0 leading-snug">{it.text}</span>
-          <span className="h-[22px] px-2 flex-shrink-0 rounded-md bg-[#FAFAF9] text-primary text-[12px] font-semibold inline-flex items-center">{it.action}</span>
+          <span className="h-[22px] px-2 shrink-0 rounded-md bg-[#FAFAF9] text-primary text-[12px] font-semibold inline-flex items-center">{it.action}</span>
         </>
       );
       const cls = `min-h-[30px] py-0.5 max-w-full min-w-0 border rounded-lg inline-flex items-center gap-2 pl-2.5 pr-1.5 text-[12.5px] font-medium text-left bg-white hover:bg-[#FAFAF9] ${on ? 'border-primary shadow-[0_0_0_2px_rgba(45,90,39,.12)]' : 'border-border'}`;
@@ -25,7 +25,7 @@ const NeedsYouNow = ({ items, active, onPick, quietTail = false, tailText = 'Eve
         : <button key={it.id} type="button" onClick={() => onPick(on ? '' : it.id)} aria-pressed={on} className={cls} data-need={it.id}>{body}</button>;
     })}
     {/* quietTail: only the "Show everything" reset, no "on track" line (Packages). */}
-    {items.length > 0 && (active || !quietTail) && <span className="ml-auto text-[12px] text-[#8A8A90] whitespace-nowrap">{active ? <button type="button" onClick={() => onPick('')} className="underline hover:text-text-primary">Show everything</button> : tailText}</span>}
+    {items.length > 0 && (active || !quietTail) && <span className="ml-auto text-[12px] text-text-tertiary whitespace-nowrap">{active ? <button type="button" onClick={() => onPick('')} className="underline hover:text-text-primary">Show everything</button> : tailText}</span>}
   </div>
 );
 

@@ -1,6 +1,10 @@
 import React from 'react';
 import BrandMark from '../ui/BrandMark';
-import heroImage from 'assets/brand/auth-hero.jpg';
+import heroImage from 'assets/brand/auth-hero.webp';
+
+// An <img> under display:none still downloads. Inside <picture>, the hero is
+// only fetched when the <source> media matches (md, 768px); phones get a 1px gif.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 // Shared split-screen shell for the pre-login screens (/login, /:orgSlug/login).
 // Left: brand, title block, form (children), bottom line. Right: hero image,
@@ -27,11 +31,16 @@ const AuthSplitLayout = ({ title, subtitle, bottom, children }) => (
       </div>
 
       <div className="relative hidden min-h-[300px] overflow-hidden rounded-2xl md:block">
-        <img
-          src={heroImage}
-          alt=""
-          className="absolute inset-0 h-full w-full rounded-2xl object-cover object-[55%_center]"
-        />
+        <picture>
+          <source media="(min-width: 768px)" srcSet={heroImage} />
+          <img
+            src={BLANK}
+            alt=""
+            width="1600"
+            height="900"
+            className="absolute inset-0 h-full w-full rounded-2xl object-cover object-[55%_center]"
+          />
+        </picture>
       </div>
     </div>
 

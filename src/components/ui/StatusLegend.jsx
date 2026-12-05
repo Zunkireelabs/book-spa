@@ -1,9 +1,10 @@
 import React from 'react';
+import { BOOKING_STATUS_COLORS } from '../../utils/bookingStatusColors';
 
 const STATUS_ITEMS = [
   { key: 'pending', label: 'Pending', color: '#f59e0b' },
   { key: 'confirmed', label: 'Confirmed', color: '#3b82f6' },
-  { key: 'in-progress', label: 'In Progress', color: '#6366f1' },
+  { key: 'in-progress', label: 'In Progress', color: BOOKING_STATUS_COLORS['In-Progress'].bar },
   { key: 'completed', label: 'Completed', color: '#22c55e' },
   { key: 'cancelled', label: 'Cancelled', color: '#991b1b' },
   { key: 'no show', label: 'No Show', color: '#6b7280' },
@@ -23,7 +24,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {STATUS_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm"
+            className="inline-block w-2.5 h-2.5 rounded-xs"
             style={{ backgroundColor: item.color }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">
@@ -34,7 +35,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {showPayment && PAYMENT_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm border-2"
+            className="inline-block w-2.5 h-2.5 rounded-xs border-2"
             style={{ borderColor: item.borderColor, backgroundColor: 'transparent' }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">
@@ -45,7 +46,7 @@ const StatusLegend = ({ showPayment = false, showTransferBlocked = false, compac
       {showTransferBlocked && TRANSFER_ITEMS.map((item) => (
         <div key={item.key} className="flex items-center space-x-1.5">
           <span
-            className="inline-block w-2.5 h-2.5 rounded-sm"
+            className="inline-block w-2.5 h-2.5 rounded-xs"
             style={{ backgroundColor: item.color }}
           />
           <span className="font-caption font-caption-normal text-xs text-text-secondary">

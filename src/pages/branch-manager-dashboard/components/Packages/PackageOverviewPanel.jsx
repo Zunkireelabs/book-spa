@@ -107,7 +107,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   const showGuests = isLg;
   const showPrice = isSm;
   const colCount = 3 + (showSessions ? 1 : 0) + (showPrice ? 1 : 0) + (showPer ? 1 : 0) + (showValid ? 1 : 0) + (showGuests ? 1 : 0);
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-[#8A8A90] sticky z-[5]';
+  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5';
   const thTop = { top: stickyTop + blockH };
   const anyFilter = !!(query || service || show !== 'all');
 
@@ -126,7 +126,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   let body = null;
   if (loading) {
     body = Array.from({ length: 5 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
   } else if (!error) {
     body = visible.map((t) => {
@@ -137,25 +137,25 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
       return (
         <tr key={t.id} data-type-id={t.id} data-on-sale={on ? '1' : '0'} tabIndex={isAdmin ? 0 : undefined}
           onClick={isAdmin ? () => setEditing(t) : undefined} onKeyDown={isAdmin ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setEditing(t); } : undefined}
-          className={`group ${isAdmin ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-none focus-visible:bg-[#FAFAF9]' : ''}`}>
+          className={`group ${isAdmin ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}`}>
           <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
             <div className={`pl-2 min-w-0 ${fade}`}>
               <div className="font-medium text-[13px] text-text-primary truncate">{typeTitle(t)}</div>
-              <div className="text-[12.5px] text-[#8A8A90] mt-0.5 truncate">
+              <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
                 {isSm ? serviceLine(t) || '—' : [t.default_sessions != null ? `${t.default_sessions} sessions` : 'Open sessions', t.standard_price != null ? npr(t.standard_price) : 'Price set at sale'].join(' · ')}
               </div>
             </div>
           </td>
-          {showSessions && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums"><span className={fade}>{t.default_sessions ?? <span className="text-[#8A8A90] font-normal">Open</span>}</span></td>}
-          {showPrice && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums whitespace-nowrap"><span className={fade}>{t.standard_price != null ? npr(t.standard_price) : <span className="text-[#8A8A90] font-normal">Set at sale</span>}</span></td>}
+          {showSessions && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums"><span className={fade}>{t.default_sessions ?? <span className="text-text-tertiary font-normal">Open</span>}</span></td>}
+          {showPrice && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums whitespace-nowrap"><span className={fade}>{t.standard_price != null ? npr(t.standard_price) : <span className="text-text-tertiary font-normal">Set at sale</span>}</span></td>}
           {showPer && (
             <td className="h-[58px] border-b border-[#F1F1EF] pr-4 text-right">
               <div className={fade}>
                 <div className="text-[13px] font-medium tabular-nums whitespace-nowrap inline-flex items-center justify-end gap-2">
-                  {ps.per != null ? npr(ps.per) : <span className="text-[#8A8A90] font-normal">—</span>}
+                  {ps.per != null ? npr(ps.per) : <span className="text-text-tertiary font-normal">—</span>}
                   {ps.saves != null && <span className="h-5 px-[7px] rounded-full bg-[#EEF3EC] text-primary text-[11.5px] font-medium inline-flex items-center" data-saves>saves {ps.saves}%</span>}
                 </div>
-                {ps.per != null && ps.single != null && <div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums whitespace-nowrap">single visit {npr(ps.single)}</div>}
+                {ps.per != null && ps.single != null && <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums whitespace-nowrap">single visit {npr(ps.single)}</div>}
               </div>
             </td>
           )}
@@ -164,20 +164,20 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
             <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
               <div className={fade} data-guests>
                 <div className="text-[13px] font-medium tabular-nums">{u.active} active</div>
-                <div className="text-[12.5px] text-[#8A8A90] mt-0.5 tabular-nums">{u.sold} sold</div>
+                <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{u.sold} sold</div>
               </div>
             </td>
           )}
           <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
             {isAdmin
               ? <RowSwitch checked={on} busy={busyId === t.id} label={`${t.name} on sale`} onChange={(next) => toggle(t, next)} />
-              : <span className={`text-[12.5px] ${on ? 'text-text-primary' : 'text-[#8A8A90]'}`}>{on ? 'On sale' : 'Hidden'}</span>}
+              : <span className={`text-[12.5px] ${on ? 'text-text-primary' : 'text-text-tertiary'}`}>{on ? 'On sale' : 'Hidden'}</span>}
           </td>
           <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-[#8A8A90]">
+            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
               {isSm && (on
                 ? (!readOnly && <MiniButton primary data-row-action="Sell" onClick={(e) => { e.stopPropagation(); onSell({ typeId: t.id }); }}>Sell</MiniButton>)
-                : <span className="h-5 px-[7px] rounded-full text-[11.5px] font-medium inline-flex items-center bg-white text-[#8A8A90] shadow-[inset_0_0_0_1px_#E7E8E6] whitespace-nowrap">Hidden from sale</span>)}
+                : <span className="h-5 px-[7px] rounded-full text-[11.5px] font-medium inline-flex items-center bg-white text-text-tertiary shadow-[inset_0_0_0_1px_#E7E8E6] whitespace-nowrap">Hidden from sale</span>)}
               {isAdmin && <Icon name="ChevronRight" size={15} />}
             </div>
           </td>
@@ -239,20 +239,20 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
           {(types || []).length === 0 ? (
             <>
               <p className="text-[14px] font-medium text-text-primary">No package types yet</p>
-              <p className="text-[13px] text-[#8A8A90] mt-1">{isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.'}</p>
+              <p className="text-[13px] text-text-tertiary mt-1">{isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.'}</p>
               {isAdmin && <button type="button" onClick={() => setEditing('new')} className="mt-3 text-[13px] font-medium text-primary hover:underline">New package type</button>}
             </>
           ) : (
             <>
               <p className="text-[14px] font-medium text-text-primary">No package types match</p>
-              <p className="text-[13px] text-[#8A8A90] mt-1">Try a different search or clear a filter.</p>
+              <p className="text-[13px] text-text-tertiary mt-1">Try a different search or clear a filter.</p>
               {anyFilter && <button type="button" onClick={() => { setSearchText(''); patch({ q: '', sv: '', show: '' }); }} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear filters</button>}
             </>
           )}
         </div>
       )}
       {!loading && !error && visible.length > 0 && (
-        <p className="text-[12.5px] text-[#8A8A90] mt-3.5">Turning a package off hides it from &ldquo;Sell package&rdquo;. Guests who already bought it keep their sessions.</p>
+        <p className="text-[12.5px] text-text-tertiary mt-3.5">Turning a package off hides it from &ldquo;Sell package&rdquo;. Guests who already bought it keep their sessions.</p>
       )}
 
       {isAdmin && editing && (
