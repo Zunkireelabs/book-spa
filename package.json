@@ -27,6 +27,7 @@
         "build": "vite build",
         "serve": "vite preview",
         "test": "vitest run",
+        "perf": "node scripts/perf/harness/run.mjs scripts/perf/harness/interactions.json",
         "lint": "eslint ."
     },
     "browserslist": {

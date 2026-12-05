@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSharedRead, invalidateSharedReads } from './sharedRead';
+import { emitWrite } from './writeBus';
 
 describe('sharedRead', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -50,6 +51,19 @@ describe('sharedRead', () => {
     await expect(read()).resolves.toBe('new');
     rejectOld(new Error('late'));
     await Promise.resolve();
+    await read();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears on a real write by default, not on a read rpc or a GET', async () => {
+    const load = vi.fn(async () => 1);
+    const read = createSharedRead(load, 1000);
+    await read();
+    emitWrite('http://x/rest/v1/rpc/get_bookings_screen', 'POST');
+    emitWrite('http://x/rest/v1/bookings', 'GET');
+    await read();
+    expect(load).toHaveBeenCalledTimes(1);
+    emitWrite('http://x/rest/v1/bookings', 'PATCH');
     await read();
     expect(load).toHaveBeenCalledTimes(2);
   });
