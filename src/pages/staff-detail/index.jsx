@@ -133,6 +133,7 @@ const StaffDetailPage = () => {
   const [overrides, setOverrides] = useState([]);
   const [overridesLoading, setOverridesLoading] = useState(false);
   const [overridesError, setOverridesError] = useState(null);
+  const loadEarningsRef = useRef(() => {});
   const [earnings, setEarnings] = useState(null);
   const [earningsLoading, setEarningsLoading] = useState(false);
   const [earningsError, setEarningsError] = useState(null);
@@ -225,11 +226,17 @@ const StaffDetailPage = () => {
   const loadOverview = useCallback(async () => {
     if (!isEdit || !effectiveBranchId) return;
     setOverviewLoading(true); setOverviewError(null);
+    if (canSeePay) setEarningsLoading(true);
     // A visitor's home rows are not readable from here: ask the branch they are visiting (its shift call returns them too).
-    const r = await profileApi.fetchTherapistOverview({ therapistId: staffId, branchId: therapist?.visitingHere?.branchId || effectiveBranchId, today, role });
+    const visiting = therapist?.visitingHere?.branchId;
+    const r = await profileApi.fetchTherapistOverview({ therapistId: staffId, branchId: visiting || effectiveBranchId, today, role });
     if (r.error) setOverviewError(r.error.message || 'Could not load the overview.'); else setOverview(r.data);
     setOverviewLoading(false);
-  }, [isEdit, staffId, effectiveBranchId, today, role, therapist?.visitingHere?.branchId]);
+    // ZNLY-495: the overview already ran this month's earnings chain for the same branch: reuse it (a visitor's, or a failed overview, reads on its own).
+    const er = r.data?.earningsResult;
+    if (canSeePay && !visiting && er) { if (er.error) setEarningsError(er.error.message || 'Could not load earnings.'); else { setEarnings(er.data); setEarningsError(null); } setEarningsLoading(false); }
+    else if (canSeePay) loadEarningsRef.current();
+  }, [isEdit, staffId, effectiveBranchId, today, role, canSeePay, therapist?.visitingHere?.branchId]);
 
   const loadMatrix = useCallback(async () => {
     if (!isEdit || !effectiveBranchId) return;
@@ -308,7 +315,8 @@ const StaffDetailPage = () => {
     if (!therapist) return;
     loadOverview(); loadMatrix(); loadPay(); loadOverrides();
   }, [therapist, loadOverview, loadMatrix, loadPay, loadOverrides]);
-  useEffect(() => { if (therapist) { loadEarnings(); loadAttendance(); } }, [therapist, loadEarnings, loadAttendance]);
+  loadEarningsRef.current = loadEarnings;
+  useEffect(() => { if (therapist) loadAttendance(); }, [therapist, loadAttendance]);
   useEffect(() => { if (therapist) loadActivity(); }, [therapist, loadActivity]);
   useEffect(() => { if (therapist) loadTransfers(); }, [therapist, loadTransfers]);
 

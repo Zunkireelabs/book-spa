@@ -401,6 +401,7 @@ export async function fetchTherapistOverview({ therapistId, branchId, today, rol
           lastMonth: runningTotal(lastMonthSame.map((b) => b.date), dayNo),
         },
         branchClosedToday: isClosedDate(closedRes.data, todayStr),
+        earningsResult: canSeePay(role) ? earnings : null, // ZNLY-495: the Pay section reuses this month's result instead of running the same chain again
         nextWork: nextWorkingDay(todayStr, (d) => hoursFromShiftRow((shiftsRes.data || []).find((x) => x.therapist_id === therapistId && x.shift_date === d))),
         week: week.map((date) => {
           const h = hoursFromShiftRow((shiftsRes.data || []).find((r) => r.therapist_id === therapistId && r.shift_date === date));

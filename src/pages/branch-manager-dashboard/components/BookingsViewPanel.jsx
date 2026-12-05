@@ -8,11 +8,12 @@ import Icon from '../../../components/AppIcon';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
 import { Menu, FilterChip } from '../../../components/ui/ListToolbarKit';
 import { useAuth } from '../../../contexts/AuthContext';
+import { usePickerList } from '../../../lib/pickerData';
 import { viewerAccess } from '../../../services/dataMasking';
 import { useBranch } from '../../../contexts/BranchContext';
 import { supabase } from '../../../lib/supabase';
 import {
-  fetchBookingsForList, fetchBookingById, fetchServices, fetchTherapists, 
+  fetchBookingsForList, fetchBookingById, fetchTherapists, 
   fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchServiceEligibility, fetchRenderedVisitTherapists,
   updateBookingStatus, updateBookingDetails, fetchRooms, assignTherapist, recordPayment, recordTip, applyDiscount,
 } from '../../../services/api';
@@ -135,7 +136,7 @@ const BookingsViewPanel = ({ branchId }) => {
 
   // ── Data ────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const [rows, setRows] = useState([]);
-  const [services, setServices] = useState([]);
+  const services = usePickerList('services', branchId).data || EMPTY_LIST; // ZNLY-495: shared picker store, no fetch of its own
   const [therapists, setTherapists] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -161,11 +162,6 @@ const BookingsViewPanel = ({ branchId }) => {
 
   // A new calendar day while looking at "today" (no ?d=) re-keys the range, which refetches by itself.
 
-  useEffect(() => {
-    let alive = true;
-    fetchServices(branchId).then((r) => { if (alive && r.data) setServices(r.data); });
-    return () => { alive = false; };
-  }, [branchId]);
   const [rooms, setRooms] = useState([]);
   const [branchHours, setBranchHours] = useState(undefined);
   useEffect(() => {
@@ -853,5 +849,7 @@ const NowLine = ({ label, colSpan }) => (
     </td>
   </tr>
 );
+
+const EMPTY_LIST = [];
 
 export default BookingsViewPanel;
