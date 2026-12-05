@@ -46,7 +46,13 @@ import { toKathmanduParts } from '../branch-manager-dashboard/components/calenda
 import { formatClockTime } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
 import { Problem, Loading, Section, EditBar } from './sections/ui';
+import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
+
+// Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
+const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
+const LOAD_ERROR_COPY = "Couldn't load this team member. Please try again.";
+const SECTION_ERROR_COPY = "Couldn't load this section. Please try again.";
 
 const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
 const FORM_KEYS = Object.keys(EMPTY_FORM);
@@ -205,7 +211,7 @@ const StaffDetailPage = () => {
     setLoadError(null);
     const pr = await profileRaw();
     if (pr.error) {
-      setLoadError(pr.error.message || 'Failed to load this team member.');
+      setLoadError(shown(pr.error, LOAD_ERROR_COPY));
       setPageLoading(false);
       return;
     }
@@ -233,11 +239,11 @@ const StaffDetailPage = () => {
     const visiting = therapist?.visitingHere?.branchId;
     const pr = await profileRaw();
     const r = pr.error ? { data: null, error: pr.error } : await profileApi.fetchTherapistOverview({ therapistId: staffId, branchId: visiting || effectiveBranchId, today, role, raw: pr.data });
-    if (r.error) setOverviewError(r.error.message || 'Could not load the overview.'); else setOverview(r.data);
+    if (r.error) setOverviewError(shown(r.error, SECTION_ERROR_COPY)); else setOverview(r.data);
     setOverviewLoading(false);
     // ZNLY-495: the overview already ran this month's earnings chain for the same branch: reuse it (a visitor's, or a failed overview, reads on its own).
     const er = r.data?.earningsResult;
-    if (canSeePay && !visiting && er) { if (er.error) setEarningsError(er.error.message || 'Could not load earnings.'); else { setEarnings(er.data); setEarningsError(null); } setEarningsLoading(false); }
+    if (canSeePay && !visiting && er) { if (er.error) setEarningsError(shown(er.error, SECTION_ERROR_COPY)); else { setEarnings(er.data); setEarningsError(null); } setEarningsLoading(false); }
     else if (canSeePay) loadEarningsRef.current();
   }, [isEdit, staffId, effectiveBranchId, today, role, canSeePay, therapist?.visitingHere?.branchId, profileRaw]);
 
@@ -246,7 +252,7 @@ const StaffDetailPage = () => {
     setMatrixLoading(true); setMatrixError(null);
     const tab = await getStaffProfileTabRaw({ therapistId: staffId, tab: 'services' });
     const r = tab.error ? { data: null, error: tab.error } : await profileApi.fetchTherapistServiceMatrix({ therapistId: staffId, branchId: effectiveBranchId, raw: tab.data });
-    if (r.error) setMatrixError(r.error.message || 'Could not load services.');
+    if (r.error) setMatrixError(shown(r.error, SECTION_ERROR_COPY));
     else {
       setMatrix(r.data);
       const ids = r.data.categories.flatMap((c) => c.services.filter((s) => s.ticked && !s.openToAll).map((s) => s.id));
@@ -260,7 +266,7 @@ const StaffDetailPage = () => {
     if (!isEdit || !canSeePay || !effectiveBranchId) return;
     setPayLoading(true); setPayError(null);
     const r = await profileRaw();
-    if (r.error) setPayError(r.error.message || 'Could not load pay.');
+    if (r.error) setPayError(shown(r.error, SECTION_ERROR_COPY));
     else {
       const p = profileApi.payRatesFromRaw(r.data) || EMPTY_PAY;
       setPay(p);
@@ -273,7 +279,7 @@ const StaffDetailPage = () => {
     if (!isEdit || !effectiveBranchId) return;
     setOverridesLoading(true); setOverridesError(null);
     const r = await profileRaw();
-    if (r.error) setOverridesError(r.error.message || 'Could not load date changes.');
+    if (r.error) setOverridesError(shown(r.error, SECTION_ERROR_COPY));
     else setOverrides(profileApi.overridesFromRaw(r.data, today));
     setOverridesLoading(false);
   }, [isEdit, effectiveBranchId, today, profileRaw]);
@@ -283,7 +289,7 @@ const StaffDetailPage = () => {
     setEarningsLoading(true); setEarningsError(null);
     const pr = await profileRaw();
     const r = pr.error ? pr : await profileApi.fetchTherapistEarnings({ therapistId: staffId, branchId: effectiveBranchId, periodMonth, role, raw: pr.data });
-    if (r.error) setEarningsError(r.error.message || 'Could not load earnings.'); else setEarnings(r.data);
+    if (r.error) setEarningsError(shown(r.error, SECTION_ERROR_COPY)); else setEarnings(r.data);
     setEarningsLoading(false);
   }, [isEdit, canSeePay, effectiveBranchId, staffId, periodMonth, role, profileRaw]);
 
@@ -292,7 +298,7 @@ const StaffDetailPage = () => {
     setAttendanceLoading(true); setAttendanceError(null);
     const pr = await profileRaw();
     const r = pr.error ? pr : await profileApi.fetchTherapistAttendanceMonth({ therapistId: staffId, month: periodMonth, raw: pr.data });
-    if (r.error) setAttendanceError(r.error.message || 'Could not load attendance.'); else setAttendance(r.data);
+    if (r.error) setAttendanceError(shown(r.error, SECTION_ERROR_COPY)); else setAttendance(r.data);
     setAttendanceLoading(false);
   }, [isEdit, staffId, periodMonth, profileRaw]);
 
@@ -314,7 +320,7 @@ const StaffDetailPage = () => {
     const [pr, tab] = await Promise.all([profileRaw(), getStaffProfileTabRaw({ therapistId: staffId, tab: 'activity', args: { filter: f === 'none' ? 'all' : f, limit: 50 } })]);   // 'none' (Pay filter, no pay role) keeps today's empty feed: the helper drops it
     const r = pr.error || tab.error ? { data: null, error: pr.error || tab.error }
       : await profileApi.fetchTherapistActivity({ therapistId: staffId, filter: activityFilter, limit: 50, role, labels: { branch: (locationLabel || 'branch').toLowerCase() }, use24h, raw: tab.data, profileRaw: pr.data });
-    if (r.error) setActivityError(r.error.message || 'Could not load activity.'); else setActivity(r.data);
+    if (r.error) setActivityError(shown(r.error, SECTION_ERROR_COPY)); else setActivity(r.data);
     setActivityLoading(false);
   }, [isEdit, staffId, activityFilter, role, locationLabel, use24h, profileRaw, canSeePay]);
 
@@ -382,7 +388,7 @@ const StaffDetailPage = () => {
       setUploadingPhoto(true);
       const up = await uploadStaffPhoto(photoFile);
       setUploadingPhoto(false);
-      if (up.error) throw new Error(up.error.message || 'Failed to upload photo.');
+      if (up.error) throw new Error(shown(up.error));
       photoUrl = up.url;
     }
     const phoneIssue = phoneFieldProblem({ dial: form.countryCode, national: form.phone, original: form.originalPhone });
@@ -412,11 +418,11 @@ const StaffDetailPage = () => {
       if (id === 'profile') {
         if (!form.name.trim()) throw new Error(`${staffLabel} name is required.`);
         const updated = await updateTherapist({ therapistId: staffId, ...(await profilePayload()) });
-        if (updated.error) throw new Error(updated.error.message || 'Operation failed.');
+        if (updated.error) throw new Error(shown(updated.error));
         await loadTherapist(); loadOverview(); loadMatrix(); loadActivity();
       } else if (id === 'services') {
         const s = await profileApi.saveTherapistServices({ therapistId: staffId, serviceIds: [...ticked] });
-        if (s.error) throw new Error(s.error.message || 'Could not save services.');
+        if (s.error) throw new Error(shown(s.error));
         await loadMatrix(); loadActivity();
         if (s.data?.skipped?.length) throw new Error(`${s.data.skipped.length} service${s.data.skipped.length === 1 ? ' was' : 's were'} left ticked because ${firstName || 'this person'} is the only one assigned (unticking would open ${s.data.skipped.length === 1 ? 'it' : 'them'} to everyone)`);
       } else if (id === 'hours') {
@@ -430,11 +436,11 @@ const StaffDetailPage = () => {
         const proceed = await confirmConflicts({ therapistId: staffId, changes, summary: `You're changing ${firstName || 'their'}${firstName ? "'s" : ''} ${names} hours.`, titleFor: (n) => `${n} upcoming booking${n === 1 ? '' : 's'} ${n === 1 ? 'falls' : 'fall'} outside the new schedule`, saveLabel: 'Save hours' });
         if (!proceed) { setSaving(false); return false; }
         const h = await upsertTherapistWorkingHours(staffId, workingHours);
-        if (h.error) throw new Error(h.error.message || 'Could not save working hours.');
+        if (h.error) throw new Error(shown(h.error));
         await loadTherapist(); loadOverview(); loadActivity();
       } else if (id === 'pay') {
         const p = await setStaffCompensation({ therapistId: staffId, monthlySalary: pay.monthlySalary || 0, commissionRate: pay.commissionRate || 0, productCommissionRate: pay.productCommissionRate || 0 });
-        if (p.error) throw new Error(p.error.message || 'Could not save pay.');
+        if (p.error) throw new Error(shown(p.error));
         await loadPay(); loadEarnings(); loadActivity();
       }
       setSaving(false);
@@ -442,7 +448,7 @@ const StaffDetailPage = () => {
       return true;
     } catch (err) {
       setSaving(false); setUploadingPhoto(false);
-      fail(id, err.message || 'Operation failed.');
+      fail(id, shown(err));
       return false;
     }
   };
@@ -454,15 +460,15 @@ const StaffDetailPage = () => {
     try {
       if (!effectiveBranchId) { setSaving(false); fail('profile', `Pick a branch for this ${staffLabel.toLowerCase()}.`); return; }
       const created = await createTherapist({ ...(await profilePayload()), branchId: effectiveBranchId });
-      if (created.error) throw new Error(created.error.message || 'Operation failed.');
+      if (created.error) throw new Error(shown(created.error));
       const h = await upsertTherapistWorkingHours(created.data.id, workingHours);
       setSaving(false);
-      if (h.error) { fail('hours', `Created, but working hours did not save: ${h.error.message || ''}`); }
+      if (h.error) { fail('hours', `Created, but working hours did not save: ${shown(h.error)}`); }
       setForm(EMPTY_FORM); setWorkingHours(DEFAULT_WORKING_HOURS); // nothing left to guard once it exists
       navigate(`/${orgSlug}/staff/${created.data.id}`, { replace: true });
     } catch (err) {
       setSaving(false); setUploadingPhoto(false);
-      fail('profile', err.message || 'Operation failed.');
+      fail('profile', shown(err));
     }
   };
 
@@ -697,7 +703,7 @@ const StaffDetailPage = () => {
             <span className="text-text-primary truncate">{isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`}</span>
           </nav>
 
-          {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} /></div> : (
+          {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} onRetry={loadTherapist} /></div> : (
             <>
               <header ref={headerRef} className="flex flex-wrap items-center gap-[18px] pt-5 pb-5">
                 <Avatar size="lg" />
