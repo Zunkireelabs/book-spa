@@ -7525,6 +7525,39 @@ export async function getCalendarScreenRaw(branchId, startDate, endDate, { light
   }
 }
 
+// ZNLY-495 step 6: the staff profile's first paint in one request (get_staff_profile) and its two heavier sections (get_staff_profile_tab). Raw rows only: the page's
+// old transforms stay in therapistProfileApi / below. One shared read per argument set (a StrictMode double effect and the page's several loaders make ONE request);
+// a real write drops them (createSharedRead's default), `fresh` skips the cache.
+const staffProfileReads = new Map();
+function staffProfileRead(key, rpcName, args, fresh) {
+  let read = staffProfileReads.get(key);
+  if (read && fresh) read.invalidate();
+  if (!read) {
+    if (staffProfileReads.size >= 30) staffProfileReads.delete(staffProfileReads.keys().next().value);
+    read = createSharedRead(async () => { const { data, error } = await supabase.rpc(rpcName, args); if (error) throw error; return data; }, 30000);
+    staffProfileReads.set(key, read);
+  }
+  return read();
+}
+export async function getStaffProfileRaw({ therapistId, today, month, fresh = false }) {
+  try {
+    const args = { p_therapist_id: therapistId, p_today: today, p_month: month };
+    return { data: await staffProfileRead(`p:${JSON.stringify(args)}`, 'get_staff_profile', args, fresh), error: null };
+  } catch (error) {
+    console.error('[API] getStaffProfileRaw error:', error.message);
+    return { data: null, error };
+  }
+}
+export async function getStaffProfileTabRaw({ therapistId, tab, args = {}, fresh = false }) {
+  try {
+    const a = { p_therapist_id: therapistId, p_tab: tab, p_args: args };
+    return { data: await staffProfileRead(`t:${JSON.stringify(a)}`, 'get_staff_profile_tab', a, fresh), error: null };
+  } catch (error) {
+    console.error('[API] getStaffProfileTabRaw error:', error.message);
+    return { data: null, error };
+  }
+}
+
 export async function createBooking({
   branchId,
   serviceId,
@@ -9612,6 +9645,17 @@ const normalizeWorkingHourBreaks = (breaks) => (breaks || [])
   .sort((a, b) => a.sort_order - b.sort_order)
   .map(b => ({ id: b.id, name: b.name || '', startTime: b.start_time, endTime: b.end_time }));
 
+// Rows of therapist_working_hours (+ breaks) -> the seven-day shape the hours editor uses. Shared with the staff profile's one-request path (ZNLY-495).
+export function shapeWorkingHours(rows) {
+  const byDay = new Map((rows || []).map(row => [row.day_of_week, row]));
+  return WORKING_HOURS_DAY_LABELS.map((label, dayOfWeek) => {
+    const row = byDay.get(dayOfWeek);
+    return row
+      ? { dayOfWeek, dayLabel: label, startTime: row.start_time, endTime: row.end_time, isDayOff: row.is_day_off, breaks: normalizeWorkingHourBreaks(row.therapist_working_hours_breaks) }
+      : { dayOfWeek, dayLabel: label, startTime: null, endTime: null, isDayOff: true, breaks: [] };
+  });
+}
+
 export async function fetchTherapistWorkingHours(therapistId) {
   try {
     if (!therapistId) return { data: null, error: { code: 'THERAPIST_REQUIRED', message: 'Therapist ID is required.' } };
@@ -9623,15 +9667,7 @@ export async function fetchTherapistWorkingHours(therapistId) {
 
     if (error) throw error;
 
-    const byDay = new Map((data || []).map(row => [row.day_of_week, row]));
-    const normalized = WORKING_HOURS_DAY_LABELS.map((label, dayOfWeek) => {
-      const row = byDay.get(dayOfWeek);
-      return row
-        ? { dayOfWeek, dayLabel: label, startTime: row.start_time, endTime: row.end_time, isDayOff: row.is_day_off, breaks: normalizeWorkingHourBreaks(row.therapist_working_hours_breaks) }
-        : { dayOfWeek, dayLabel: label, startTime: null, endTime: null, isDayOff: true, breaks: [] };
-    });
-
-    return { data: normalized, error: null };
+    return { data: shapeWorkingHours(data), error: null };
   } catch (error) {
     console.error('[API] fetchTherapistWorkingHours error:', error.message);
     return { data: null, error };
@@ -9810,6 +9846,21 @@ export async function fetchBranchWorkingHours(branchId) {
 // Per-date overrides (migration-287) for every therapist in a branch across [startDate, endDate]
 // (inclusive, "YYYY-MM-DD"), for the Roster grid. A date with no row here falls back to that
 // therapist's normal weekly hours for its day-of-week (see fetchBranchWorkingHours above).
+// One staff_roster_overrides row (+ breaks) -> the app's shape. Shared with the staff profile's one-request path (ZNLY-495).
+export function shapeRosterOverride(row) {
+  return {
+    therapistId: row.therapist_id,
+    date: row.override_date,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    isDayOff: row.is_day_off,
+    // breaks of that date change (migration-350); the calendar reads the same rows through the shift RPC
+    breaks: (row.staff_roster_override_breaks || [])
+      .slice().sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .map((b) => ({ name: b.name || '', startTime: String(b.start_time).slice(0, 5), endTime: String(b.end_time).slice(0, 5) })),
+  };
+}
+
 export async function fetchRosterOverrides({ branchId, startDate, endDate }) {
   try {
     if (!branchId) return { data: null, error: { code: 'BRANCH_REQUIRED', message: 'Branch ID is required.' } };
@@ -9825,19 +9876,7 @@ export async function fetchRosterOverrides({ branchId, startDate, endDate }) {
     if (error) throw error;
 
     const byKey = new Map();
-    (data || []).forEach(row => {
-      byKey.set(`${row.therapist_id}_${row.override_date}`, {
-        therapistId: row.therapist_id,
-        date: row.override_date,
-        startTime: row.start_time,
-        endTime: row.end_time,
-        isDayOff: row.is_day_off,
-        // breaks of that date change (migration-350); the calendar reads the same rows through the shift RPC
-        breaks: (row.staff_roster_override_breaks || [])
-          .slice().sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-          .map((b) => ({ name: b.name || '', startTime: String(b.start_time).slice(0, 5), endTime: String(b.end_time).slice(0, 5) })),
-      });
-    });
+    (data || []).forEach(row => { byKey.set(`${row.therapist_id}_${row.override_date}`, shapeRosterOverride(row)); });
 
     return { data: byKey, error: null };
   } catch (error) {
@@ -10289,6 +10328,20 @@ function daysBetweenInclusive(startDate, endDate) {
   return Math.round((end - start) / 86400000) + 1;
 }
 
+// manual_blocks "closed day" rows -> ranges. Shared with the staff profile's one-request path (ZNLY-495).
+export function closedDateRangesFromRows(rows) {
+  return (rows || []).map(row => {
+    const endDate = row.recurrence_freq ? (row.recurrence_end_date || row.block_date) : row.block_date;
+    return {
+      blockId: row.id,
+      startDate: row.block_date,
+      endDate,
+      days: daysBetweenInclusive(row.block_date, endDate),
+      description: row.description,
+    };
+  });
+}
+
 export async function fetchClosedDateRanges(branchId) {
   try {
     const resolvedBranchId = resolveBranchId(branchId);
@@ -10304,17 +10357,7 @@ export async function fetchClosedDateRanges(branchId) {
       .order('block_date', { ascending: true });
     if (error) throw error;
 
-    const ranges = (data || []).map(row => {
-      const endDate = row.recurrence_freq ? (row.recurrence_end_date || row.block_date) : row.block_date;
-      return {
-        blockId: row.id,
-        startDate: row.block_date,
-        endDate,
-        days: daysBetweenInclusive(row.block_date, endDate),
-        description: row.description,
-      };
-    });
-    return { data: ranges, error: null };
+    return { data: closedDateRangesFromRows(data), error: null };
   } catch (error) {
     console.error('[API] fetchClosedDateRanges error:', error.message);
     return { data: null, error };
@@ -15248,7 +15291,8 @@ export async function fetchPayrollBranchSplit({ branchId, periodMonth }) {
   }
 }
 
-export async function computeProductCommissionBase({ branchId, periodMonth, therapistIds }) {
+// `inputs` ({ homeSales, finalizedRuns }) = the same rows already read for the staff profile (get_staff_profile.pay, ZNLY-495): no request, same arithmetic.
+export async function computeProductCommissionBase({ branchId, periodMonth, therapistIds, inputs = null }) {
   const out = { earned: {}, refunded: {} };
   therapistIds.forEach((id) => { out.earned[id] = 0; out.refunded[id] = 0; });
   const from = nepalMonthStart(periodMonth);
@@ -15269,10 +15313,14 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
     if (earnedErr) throw earnedErr;
     earnedRows0 = data || [];
   } else {
-    const { data: rows, error: homeErr } = await supabase.rpc('payroll_home_product_sales', {
-      p_branch_id: resolveBranchId(branchId), p_from: from, p_to: to, p_refund_from: nepalMonthStart(prevPeriodMonth(periodMonth)),
-    });
-    if (homeErr) throw homeErr;
+    let rows = inputs?.homeSales;
+    if (!inputs) {
+      const { data, error: homeErr } = await supabase.rpc('payroll_home_product_sales', {
+        p_branch_id: resolveBranchId(branchId), p_from: from, p_to: to, p_refund_from: nepalMonthStart(prevPeriodMonth(periodMonth)),
+      });
+      if (homeErr) throw homeErr;
+      rows = data;
+    }
     homeSales = (rows || []).filter((r) => therapistIds.includes(r.sold_by_therapist_id));
   }
   const asProductRow = (r) => ({ sold_by_therapist_id: r.sold_by_therapist_id, total_amount: r.total_amount, created_at: r.created_at, refunded_at: r.refunded_at, products: { earns_commission: r.earns_commission } });
@@ -15305,10 +15353,15 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
   });
   if (candidates.length > 0) {
     const saleMonths = [...new Set(candidates.map((r) => `${nepalMonthOf(r.created_at)}-01`))];
-    let runsQ = supabase.from('payroll_runs').select('period_month, finalized_at').eq('status', 'finalized').in('period_month', saleMonths);
-    runsQ = withBranch(runsQ, branchId);
-    const { data: runs, error: runsErr } = await runsQ;
-    if (runsErr) throw runsErr;
+    let runs;
+    if (inputs) runs = (inputs.finalizedRuns || []).filter((r) => saleMonths.includes(r.period_month));
+    else {
+      let runsQ = supabase.from('payroll_runs').select('period_month, finalized_at').eq('status', 'finalized').in('period_month', saleMonths);
+      runsQ = withBranch(runsQ, branchId);
+      const { data, error: runsErr } = await runsQ;
+      if (runsErr) throw runsErr;
+      runs = data;
+    }
     const finalizedAt = Object.fromEntries((runs || []).map((r) => [String(r.period_month).slice(0, 7), r.finalized_at]));
     for (const r of candidates) {
       const fin = finalizedAt[nepalMonthOf(r.created_at)];

@@ -478,6 +478,21 @@
     ]
    },
    "ready": null
+  },
+  {
+   "name": "staff_profile_open",
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [],
+   "act": {
+    "eval": "history.pushState({}, '', '/nuad-thai-spa/staff/d0000000-0000-0000-0000-000000000001'); window.dispatchEvent(new PopStateEvent('popstate'))"
+   },
+   "ready": {
+    "sel": "h1",
+    "text": "Asha Smoke"
+   },
+   "budget": {
+    "reqs": 3
+   }
   }
  ]
 }
