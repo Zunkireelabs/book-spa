@@ -290,7 +290,7 @@ export const NotificationsProvider = ({ children }) => {
 
   const unreadCount = unreadTotal;
 
-  // Tab title: "(N) " + whatever title the page sets (Helmet changes it, so watch <title>).
+  // Tab title: "(N) " + whatever title the page sets (the page's <title> changes it, so watch <title>).
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const apply = () => {

@@ -3,7 +3,6 @@ import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
-import { Helmet } from 'react-helmet';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
@@ -491,10 +490,8 @@ const BranchManagerDashboard = () => {
 
   return (
     <>
-      <Helmet>
-        <title>{`${wordBranchCap()} Manager Dashboard - Zennly`}</title>
-        <meta name="description" content={`Comprehensive ${wordBranch()} management dashboard for Zennly managers with analytics, staff oversight, and operational controls.`} />
-      </Helmet>
+      <title>{`${wordBranchCap()} Manager Dashboard - Zennly`}</title>
+      <meta name="description" content={`Comprehensive ${wordBranch()} management dashboard for Zennly managers with analytics, staff oversight, and operational controls.`} />
 
       <AppShell
         variant={viewMode === 'calendar' || isReportsView || isSettingsViewActive || areaForView ? 'fill' : 'page'}
