@@ -87,30 +87,29 @@ SELECT pg_temp.golden('viewer@smoke.test',         'admin_viewer nuad');
 SELECT pg_temp.golden('admin@samis-import-qc.test','admin big tenant');
 SELECT pg_temp.golden('nopin@samis.test',          'plain staff samis');
 
--- T495c-4 duplicates count: admin = every candidate pair; manager = pairs touching their branch; staff / viewer = null.
--- (fixture: two customers sharing a phone in each org's own branch, rolled back)
-DO $$ DECLARE br uuid; org uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); adm int; mgr int; stf jsonb; viewer jsonb; mgr_expect int; adm_expect int; mbr uuid; BEGIN
+-- T495c-4 duplicates count (migration 461: no longer in the screen RPC; the page asks customer_duplicate_candidates itself, manager / admin only):
+-- the screen carries no duplicatesCount; admin sees every candidate pair, manager the pairs touching their own branch (the client rule), staff / admin_viewer are refused by the RPC.
+-- (fixture: two customers sharing a phone written two ways in the manager's branch, rolled back)
+DO $$ DECLARE br uuid; org uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); adm int; mgr int; stf text; viewer text; scr jsonb; mgr_all int; BEGIN
   EXECUTE 'RESET ROLE';
   SELECT u.branch_id, b.org_id INTO br, org FROM public.users u JOIN public.branches b ON b.id = u.branch_id WHERE u.email = 'manager@smoke.test';
-  SELECT u.branch_id INTO mbr FROM public.users u WHERE u.email = 'manager@smoke.test';
-  -- the phone trigger normalises new numbers, so the legacy shape (same number written two ways) is made with triggers off
   SET LOCAL session_replication_role = replica;
   INSERT INTO public.customers (id, org_id, branch_id, full_name, phone) VALUES
     (c1, org, br, 'Zz Dup One', '9800099991'), (c2, org, br, 'Zz Dup Two', '+9779800099991');
   SET LOCAL session_replication_role = origin;
   PERFORM pg_temp.as_user('admin@smoke.test');
-  adm := (public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->>'duplicatesCount')::int;
-  adm_expect := (SELECT count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()));
+  scr := public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00');
+  adm := (SELECT count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()));
   PERFORM pg_temp.as_user('manager@smoke.test');
-  mgr := (public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->>'duplicatesCount')::int;
-  mgr_expect := (SELECT count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()) c WHERE c.branch_id_a = public.get_user_branch_id() OR c.branch_id_b = public.get_user_branch_id());
+  mgr_all := (SELECT count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()));
+  mgr := (SELECT count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()) c WHERE c.branch_id_a = public.get_user_branch_id() OR c.branch_id_b = public.get_user_branch_id());
   PERFORM pg_temp.as_user('nopin@samis.test');
-  stf := public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->'duplicatesCount';
+  BEGIN PERFORM count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()); stf := 'allowed'; EXCEPTION WHEN OTHERS THEN stf := 'refused'; END;
   PERFORM pg_temp.as_user('viewer@smoke.test');
-  viewer := public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->'duplicatesCount';
-  PERFORM pg_temp.rec('T495c-4', 'duplicatesCount: admin = all pairs (>=1 with the fixture pair), manager = own-branch pairs, staff and admin_viewer = null',
-    adm = adm_expect AND adm >= 1 AND mgr = mgr_expect AND mgr >= 1 AND stf = 'null'::jsonb AND viewer = 'null'::jsonb,
-    'admin ' || adm || '/' || adm_expect || ' manager ' || mgr || '/' || mgr_expect || ' staff ' || stf || ' viewer ' || viewer);
+  BEGIN PERFORM count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()); viewer := 'allowed'; EXCEPTION WHEN OTHERS THEN viewer := 'refused'; END;
+  PERFORM pg_temp.rec('T495c-4', 'duplicates: screen has no duplicatesCount; admin counts the fixture pair, manager counts own-branch pairs (>=1), staff and admin_viewer are refused by the RPC',
+    NOT (scr ? 'duplicatesCount') AND adm >= 1 AND mgr >= 1 AND mgr <= mgr_all AND stf = 'refused' AND viewer = 'refused',
+    'admin ' || adm || ' manager ' || mgr || '/' || mgr_all || ' staff ' || stf || ' viewer ' || viewer);
 END $$;
 
 -- T495c-5 cross-org: a samis-qc admin sees only samis-qc customers: no Nuad id in rows (any page) and totals match their own org's COUNT
@@ -175,7 +174,7 @@ DO $$ DECLARE a1 boolean; a2 boolean; BEGIN
   PERFORM pg_temp.rec('T495c-9b', 'all three functions are SECURITY INVOKER with search_path = public',
     (SELECT count(*) = 3 AND bool_and(NOT p.prosecdef) AND bool_and(p.proconfig::text LIKE '%search_path=public%') FROM pg_proc p
        WHERE p.proname IN ('customer_directory_screen', 'service_eligibility_for_branch', '_screen_restricted') AND p.pronamespace = 'public'::regnamespace), '');
-  PERFORM pg_temp.rec('T495c-9c', 'migrations 455 and 460 are recorded in schema_migrations', (SELECT count(*) = 2 FROM public.schema_migrations WHERE version IN ('455', '460')), '');
+  PERFORM pg_temp.rec('T495c-9c', 'migrations 455, 460 and 461 are recorded in schema_migrations', (SELECT count(*) = 3 FROM public.schema_migrations WHERE version IN ('455', '460', '461')), '');
 END $$;
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;

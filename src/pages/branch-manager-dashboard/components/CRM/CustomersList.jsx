@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, useLocation, useNavigationType } from 'react-router-dom';
 import { useAppScroller } from '../../../../components/ui/AppShell';
 import Icon from '../../../../components/AppIcon';
-import { getCustomerDirectoryPage, getCustomerDirectoryScreen } from '../../../../services/api';
+import { getCustomerDirectoryPage, getCustomerDirectoryScreen, fetchDuplicateCandidates } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
 import { formatPhoneGrouped } from '../../../../utils/phone';
@@ -163,7 +163,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   // One page per (tab, segment, filters, search, sort, page). A newer request supersedes an older one that is still in flight.
   const [therapistFilter, serviceFilter, lastFilter] = [filters.therapist, filters.service, filters.last];
   const reqRef = useRef(0);
-  // ZNLY-495: the first paint (and a reload after a change) is ONE request, getCustomerDirectoryScreen: page + org-wide summary + duplicates count,
+  // ZNLY-495: the first paint (and a reload after a change) is ONE request, getCustomerDirectoryScreen: page + org-wide summary,
   // the directory scan running once. Later page / filter / sort changes only need the page (the summary is org-wide), so they call the page RPC.
   const loadPage = useCallback(async (all = false) => {
     const id = ++reqRef.current;
@@ -179,7 +179,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     if (result.error) setError(friendlyError(result.error, 'Failed to load customers.'));
     else {
       setPageData({ rows: result.data.rows, total: result.data.total, today: result.data.today });
-      if (withSummary) { setSummary(result.data.summary); setDupCount(result.data.duplicatesCount); }
+      if (withSummary) setSummary(result.data.summary);
     }
     hasLoadedRef.current = true;
     setLoading(false);
@@ -187,6 +187,18 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   }, [query, tab, segment, noMember, therapistFilter, serviceFilter, lastFilter, sort, dir, page]);
   useEffect(() => { loadPage(); }, [loadPage]);
   const load = useCallback(() => { setPinned(null); loadPage(true); }, [loadPage]);
+
+  // Possible-duplicates count: its own small request, in parallel with the screen (migration 461 took it out of the RPC to keep that one fast). Manager / admin only
+  // (the RPC refuses anyone else); managers see only pairs touching their branch, same as the duplicates panel.
+  useEffect(() => {
+    if (!profile?.org_id || (role !== 'admin' && role !== 'manager')) return undefined;
+    let off = false;
+    fetchDuplicateCandidates(profile.org_id).then(({ data: rows }) => {
+      if (off || !rows) return;
+      setDupCount(role === 'admin' ? rows.length : rows.filter((c) => c.branch_id_a === profile.branch_id || c.branch_id_b === profile.branch_id).length);
+    });
+    return () => { off = true; };
+  }, [profile?.org_id, profile?.branch_id, role]);
 
   // Debounced search → URL; "/" focuses the search anywhere on the page.
   useEffect(() => {

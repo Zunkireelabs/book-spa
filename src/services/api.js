@@ -12863,13 +12863,13 @@ export async function getCustomerDirectoryPage(opts = {}) {
   }
 }
 
-// ZNLY-495 (migration 460): the Customers screen's FIRST paint in one request: the page + the org-wide summary + the possible-duplicates count, the
-// directory scan running once. A later page / filter / sort keeps calling getCustomerDirectoryPage. One createSharedRead per argument set (30 s), so a
+// ZNLY-495 (migration 460): the Customers screen's FIRST paint in one request: the page + the org-wide summary, the
+// directory scan running once (the duplicates count is its own small request since migration 461). A later page / filter / sort keeps calling getCustomerDirectoryPage. One createSharedRead per argument set (30 s), so a
 // StrictMode double effect or a quick return makes one request; ANY write (writeBus: a booking, a payment, a merge...) drops them all.
 // Restricted logins never reach this screen (hidden + view guard); the function returns {} for them, which reads as an empty list.
 const customerScreenReads = new Map();
 onWrite(() => customerScreenReads.clear());
-/** → { rows, total, today, summary, duplicatesCount } */
+/** → { rows, total, today, summary } */
 export async function getCustomerDirectoryScreen(opts = {}) {
   try {
     const args = directoryArgs(opts);
@@ -12881,7 +12881,7 @@ export async function getCustomerDirectoryScreen(opts = {}) {
       customerScreenReads.set(key, read);
     }
     const data = await read();
-    return { data: { rows: data?.rows || [], total: data?.total || 0, today: data?.today, summary: data?.summary || null, duplicatesCount: data?.duplicatesCount ?? null }, error: null };
+    return { data: { rows: data?.rows || [], total: data?.total || 0, today: data?.today, summary: data?.summary || null }, error: null };
   } catch (error) {
     console.error('[API] getCustomerDirectoryScreen error:', error.message);
     return { data: null, error };
