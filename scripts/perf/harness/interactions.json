@@ -34,6 +34,40 @@
    "ready": {
     "sel": "section[aria-label=\"This booking\"]",
     "text": "NPR"
+   },
+   "budget": {
+    "reqs": 1
+   }
+  },
+  {
+   "name": "booking_panel_open_hover",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "eval": "document.querySelector('[data-booking-card][aria-label*=\"QC487 Back1\"]').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'})); 1"
+    },
+    {
+     "wait": 700
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]",
+    "text": "NPR"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {

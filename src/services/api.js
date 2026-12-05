@@ -783,6 +783,71 @@ export async function getDashboardScreen({ branchIds, date, withNeeds = true, li
   }
 }
 
+// ZNLY-495 step 9 (migration 466): everything the booking side panel reads on open, in ONE request: the visit's rows, related unpaid services, siblings, the customer's earlier
+// dues, creator, referral, product sales, first-visit flag, membership, member-discount context, invoice yes/no. The RPC returns RAW rows in the old shape; every rule and money
+// figure stays in the helpers below (paidPaisa, outstandingFromRows, referralFromRow...), which the old per-section readers use too. One createSharedRead per argument set (30 s,
+// cleared on any real write by createSharedRead itself): a hover prefetch and the real open share it. `fresh` skips the cache.
+const panelReads = new Map();
+onDataWrite(() => panelReads.clear());
+const panelArgs = ({ booking, multi, branchId }) => {
+  const key = dueKeyOf({ customerId: booking.customerId, customerPhone: booking.customerPhone });
+  return {
+    p_booking_id: booking.bookingId, p_multi: !!multi,
+    p_due_branch: isOverallBranch(branchId) ? null : resolveBranchId(branchId),
+    p_due_customer: key?.customerId || null, p_due_phone: key && !key.customerId ? key.phone : null,
+  };
+};
+export async function getBookingPanel({ booking, multi, branchId, fresh = false }) {
+  try {
+    if (!booking?.bookingId) return { data: null, error: null };
+    const args = panelArgs({ booking, multi, branchId });
+    const key = JSON.stringify(args);
+    let read = panelReads.get(key);
+    if (read && fresh) read.invalidate();
+    if (!read) {
+      if (panelReads.size >= 30) panelReads.delete(panelReads.keys().next().value);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_booking_panel', args); if (error) throw error; return data; }, 30000);
+      panelReads.set(key, read);
+    }
+    const raw = await read();
+    if (!raw?.found) return { data: null, error: null };
+    const parts = bookingPanelParts(raw, booking);
+    const fin = raw.booking ? await finishBookingRow(raw.booking) : { data: null, error: null };
+    return { data: { ...parts, bookingRow: fin.data, bookingError: fin.error }, error: null };
+  } catch (error) {
+    console.error('[API] getBookingPanel error:', error.message);
+    return { data: null, error };
+  }
+}
+/** Read-only warm-up for a hover / focus (never a write, never acknowledges anything). Never throws. */
+export const prefetchBookingPanel = (opts) => getBookingPanel(opts).catch(() => {});
+// raw RPC json -> what each old reader returned, built by the SAME helpers
+export function bookingPanelParts(raw, booking) {
+  const first = booking.customerId ? !!raw.first_booking : !booking.isWalkIn; // getCustomerFirstBookingFlag
+  const membershipRow = raw.membership;
+  return {
+    block: raw.block || [],
+    related: (raw.related || []).filter((b) => paidPaisa(b) === 0),
+    siblings: raw.siblings || [],
+    due: outstandingFromRows(raw.due_rows || [], { customerId: booking.customerId, customerPhone: booking.customerPhone, excludeBookingId: booking.bookingId }),
+    creator: raw.creator ? creatorFromRow(raw.creator) : null,
+    referral: referralFromRow(raw.referral),
+    productSales: productSalesFromRows(raw.product_sales),
+    isFirstBooking: first,
+    membership: membershipRow ? transformMembership(membershipRow) : null,
+    memberCtx: memberCtxFromRows(raw.member_booking ? [raw.member_booking] : [], raw.member_payments || [], membershipRow ? [{ ...membershipRow, customer: undefined }] : []),
+    hasInvoice: !!raw.has_invoice,
+    history: raw.history || [],
+  };
+}
+/** The calendar's open: the booking row (what fetchBookingById returned) from the panel's one read, so the modal that opens next shares it. Falls back to fetchBookingById. */
+export async function fetchBookingForOpen({ booking, multi, branchId }) {
+  const got = await getBookingPanel({ booking, multi, branchId });
+  if (got.data?.bookingError) return { data: null, error: got.data.bookingError };
+  if (got.data?.bookingRow) return { data: got.data.bookingRow, error: null };
+  return fetchBookingById(booking.bookingId);
+}
+
 // New-tenant check + setup checklist counts for one branch. firstBookingDate is the earliest booking's date (null when none).
 export async function fetchSetupState({ branchId, today, firstBookingDate: known }) {
   try {
@@ -1361,6 +1426,12 @@ export async function acknowledgeBooking(bookingId) {
  * Fetch who created a booking + when. Returns { createdByName, createdAt }.
  * createdByName is null for anonymous customer self-bookings (online).
  */
+export const creatorFromRow = (data) => ({
+  createdByName: data.creator?.full_name || null,
+  createdAt: data.created_at || null,
+  acknowledgedAt: data.acknowledged_at || null,
+  acknowledgedByName: data.acknowledger?.full_name || null,
+});
 export async function fetchBookingCreator(bookingId) {
   try {
     const { data, error } = await supabase
@@ -1371,15 +1442,7 @@ export async function fetchBookingCreator(bookingId) {
 
     if (error) throw error;
 
-    return {
-      data: {
-        createdByName: data.creator?.full_name || null,
-        createdAt: data.created_at || null,
-        acknowledgedAt: data.acknowledged_at || null,
-        acknowledgedByName: data.acknowledger?.full_name || null,
-      },
-      error: null,
-    };
+    return { data: creatorFromRow(data), error: null };
   } catch (error) {
     console.error('[API] fetchBookingCreator error:', error.message);
     return { data: null, error };
@@ -2518,11 +2581,8 @@ export async function getDueReportByBranch({ from, to } = {}) {
 // Every booking-keyed caller leaves it off and keeps the strict owner rule.
 export async function getCustomerOutstandingBalance({ customerPhone, customerId, branchId, excludeBookingId, anyOwner = false } = {}) {
   try {
-    const normalizedPhone = toE164(customerPhone);
-    // ONE key rule (utils/earlierBalance.js): the customer when the caller knows one, else the full normalised phone. A stray phone fragment must not sweep up unrelated bookings.
-    const key = earlierBalanceKey({ customerId, phone: normalizedPhone });
-    if (!key) return { data: dueSummary(summarizeMoney([], { today: nepalNow().today })), error: null };
-    const today = nepalNow().today;
+    const key = dueKeyOf({ customerId, customerPhone });
+    if (!key) return { data: outstandingFromRows([], { customerId, customerPhone, excludeBookingId, anyOwner }), error: null };
     // DUE only (the one money model): rendered visits (In-Progress / Completed), paid = payments − refunds. Candidates are chosen by
     // status, NEVER by payment_status (it can be stale, and the pre-filter must never exclude a booking that is truly due). Filtered on the
     // server by the normalised phone (bookings.customer_phone is canonicalised on write), so this no longer downloads the branch's history;
@@ -2538,12 +2598,22 @@ export async function getCustomerOutstandingBalance({ customerPhone, customerId,
       if (excludeBookingId) query = query.neq('id', excludeBookingId);
       return withBranch(query, branchId);
     });
-    const mine = key.customerId ? rows : rows.filter((b) => (anyOwner || !b.customer_id) && samePhone(b.customer_phone, key.phone));
-    return { data: dueSummary(summarizeMoney(mine, { today, excludeBookingId })), error: null };
+    return { data: outstandingFromRows(rows, { customerId, customerPhone, excludeBookingId, anyOwner }), error: null };
   } catch (error) {
     console.error('[API] getCustomerOutstandingBalance error:', error.message);
     return { data: null, error };
   }
+}
+
+// ONE key rule (utils/earlierBalance.js): the customer when the caller knows one, else the full normalised phone. A stray phone fragment must not sweep up unrelated bookings.
+const dueKeyOf = ({ customerId, customerPhone }) => earlierBalanceKey({ customerId, phone: toE164(customerPhone) });
+// The rows -> summary half of getCustomerOutstandingBalance, shared with get_booking_panel's due_rows (ZNLY-495 step 9): the money rules exist once.
+export function outstandingFromRows(rows, { customerId, customerPhone, excludeBookingId, anyOwner = false } = {}) {
+  const key = dueKeyOf({ customerId, customerPhone });
+  const today = nepalNow().today;
+  if (!key) return dueSummary(summarizeMoney([], { today }));
+  const mine = key.customerId ? rows : rows.filter((b) => (anyOwner || !b.customer_id) && samePhone(b.customer_phone, key.phone));
+  return dueSummary(summarizeMoney(mine, { today, excludeBookingId }));
 }
 
 const DUE_COLUMNS = 'id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, is_locked, service_name_snapshot, payments(amount), payment_refunds(amount)';
@@ -3126,6 +3196,18 @@ export async function getActivePackagesForCustomer(customerId, phone, serviceId)
 // referred customer's own booking, distinct from the legacy free-text
 // bookings.referred_by staff/therapist commission field. Returns null in
 // `data` when referrals are disabled or this booking has no referral attached.
+export const referralFromRow = (data) => (!data ? null : {
+  referralId: data.id,
+  referrerName: data.referrer?.full_name || 'Unknown',
+  referrerPhone: data.referrer?.phone || null,
+  rewardType: data.reward_type,
+  rewardStatus: data.reward_status,
+  rewardAmount: data.reward_status === 'credited'
+    ? Number(data.reward_amount || 0)
+    : Number(data.requested_reward_amount || 0),
+  rewardLabel: data.reward_label || null,
+  requiresManualReward: !!data.requires_manual_reward,
+});
 export async function fetchCustomerReferralForBooking(bookingId) {
   try {
     if (!CUSTOMER_REFERRALS_ENABLED || !bookingId) return { data: null, error: null };
@@ -3139,22 +3221,7 @@ export async function fetchCustomerReferralForBooking(bookingId) {
       .eq('booking_id', bookingId)
       .maybeSingle();
     if (error) throw error;
-    if (!data) return { data: null, error: null };
-    return {
-      data: {
-        referralId: data.id,
-        referrerName: data.referrer?.full_name || 'Unknown',
-        referrerPhone: data.referrer?.phone || null,
-        rewardType: data.reward_type,
-        rewardStatus: data.reward_status,
-        rewardAmount: data.reward_status === 'credited'
-          ? Number(data.reward_amount || 0)
-          : Number(data.requested_reward_amount || 0),
-        rewardLabel: data.reward_label || null,
-        requiresManualReward: !!data.requires_manual_reward,
-      },
-      error: null,
-    };
+    return { data: referralFromRow(data), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerReferralForBooking error:', error.message);
     return { data: null, error };
@@ -6834,6 +6901,17 @@ export async function fetchBookingById(bookingId) {
       throw error;
     }
 
+    return finishBookingRow(data, vis);
+  } catch (error) {
+    console.error('[API] fetchBookingById error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The role redaction half of fetchBookingById, shared with get_booking_panel's `booking` (ZNLY-495 step 9).
+export async function finishBookingRow(data, visIn) {
+  {
+    const vis = visIn || await resolveVisibility((await getAuthenticatedUser()).profile);
     // This select is shared with every role, so columns can't just be left
     // out of it the way getCalendarBookings does — redact what was already
     // fetched instead. "Own bookings only" additionally means a booking that
@@ -6860,9 +6938,6 @@ export async function fetchBookingById(bookingId) {
     }
 
     return { data: redacted, error: null };
-  } catch (error) {
-    console.error('[API] fetchBookingById error:', error.message);
-    return { data: null, error };
   }
 }
 
@@ -16113,37 +16188,14 @@ export async function fetchMembershipActivity({ from, to }) {
 // Member discount at checkout (V22): for each booking in a checkout, what the member-discount rule needs, read fresh from the
 // DB (callers pass booking objects in many shapes): amounts, discount, paid so far, status, the service's category, and the
 // customer's latest membership with its tier rules. Returns { [bookingId]: { booking, membership } }.
-export async function fetchMemberDiscountContext(bookingIds) {
-  try {
-    const ids = [...new Set((bookingIds || []).filter(Boolean))];
-    if (!ids.length) return { data: {}, error: null };
-    const [bRes, pRes] = await Promise.all([
-      supabase.from('bookings')
-        .select('id, customer_id, status, is_locked, payment_status, base_amount, discount_amount, discount_status, discount_reason, discount_approved_by, updated_at, member_discount, final_amount, approver:users!discount_approved_by ( id, full_name ), service:services ( id, name, category, duration_minutes )')
-        .in('id', ids),
-      supabase.from('payments').select('booking_id, amount').in('booking_id', ids),
-    ]);
-    if (bRes.error) throw bRes.error;
-    if (pRes.error) throw pRes.error;
+// The rows -> context half of fetchMemberDiscountContext, shared with get_booking_panel (ZNLY-495 step 9). mRows: memberships newest first; the latest per customer wins.
+export function memberCtxFromRows(bRows, pRows, mRows) {
     const paid = new Map();
-    (pRes.data || []).forEach((p) => paid.set(p.booking_id, Math.round(((paid.get(p.booking_id) || 0) + Number(p.amount || 0)) * 100) / 100));
-    const customerIds = [...new Set((bRes.data || []).map((b) => b.customer_id).filter(Boolean))];
+    (pRows || []).forEach((p) => paid.set(p.booking_id, Math.round(((paid.get(p.booking_id) || 0) + Number(p.amount || 0)) * 100) / 100));
     const latest = new Map();
-    if (customerIds.length) {
-      const { data: mRows, error: mErr } = await supabase
-        .from('memberships')
-        .select(`
-          id, org_id, customer_id, tier_id, membership_number, total_deposited, balance,
-          activation_date, expiry_date, birthday_perk_used_at, notes, created_by, created_at,
-          tier:membership_tiers ( id, name, code_prefix, advance_amount, validity_days, discount_rules )
-        `)
-        .in('customer_id', customerIds)
-        .order('created_at', { ascending: false });
-      if (mErr) throw mErr;
-      (mRows || []).forEach((m) => { if (!latest.has(m.customer_id)) latest.set(m.customer_id, transformMembership(m)); });
-    }
+    (mRows || []).forEach((m) => { if (!latest.has(m.customer_id)) latest.set(m.customer_id, transformMembership(m)); });
     const out = {};
-    (bRes.data || []).forEach((b) => {
+    (bRows || []).forEach((b) => {
       out[b.id] = {
         booking: {
           id: b.id,
@@ -16166,7 +16218,37 @@ export async function fetchMemberDiscountContext(bookingIds) {
         membership: b.customer_id ? latest.get(b.customer_id) || null : null,
       };
     });
-    return { data: out, error: null };
+    return out;
+}
+
+export async function fetchMemberDiscountContext(bookingIds) {
+  try {
+    const ids = [...new Set((bookingIds || []).filter(Boolean))];
+    if (!ids.length) return { data: {}, error: null };
+    const [bRes, pRes] = await Promise.all([
+      supabase.from('bookings')
+        .select('id, customer_id, status, is_locked, payment_status, base_amount, discount_amount, discount_status, discount_reason, discount_approved_by, updated_at, member_discount, final_amount, approver:users!discount_approved_by ( id, full_name ), service:services ( id, name, category, duration_minutes )')
+        .in('id', ids),
+      supabase.from('payments').select('booking_id, amount').in('booking_id', ids),
+    ]);
+    if (bRes.error) throw bRes.error;
+    if (pRes.error) throw pRes.error;
+    const customerIds = [...new Set((bRes.data || []).map((b) => b.customer_id).filter(Boolean))];
+    let mRows = [];
+    if (customerIds.length) {
+      const m = await supabase
+        .from('memberships')
+        .select(`
+          id, org_id, customer_id, tier_id, membership_number, total_deposited, balance,
+          activation_date, expiry_date, birthday_perk_used_at, notes, created_by, created_at,
+          tier:membership_tiers ( id, name, code_prefix, advance_amount, validity_days, discount_rules )
+        `)
+        .in('customer_id', customerIds)
+        .order('created_at', { ascending: false });
+      if (m.error) throw m.error;
+      mRows = m.data || [];
+    }
+    return { data: memberCtxFromRows(bRes.data, pRes.data, mRows), error: null };
   } catch (error) {
     console.error('[API] fetchMemberDiscountContext error:', error.message);
     return { data: null, error };
@@ -19025,6 +19107,11 @@ export async function fetchProductSellers({ branchId }) {
 }
 
 /** The product sales added to one booking (the visit), with who sold them and how they were paid: for the booking panel. */
+export const productSalesFromRows = (data) => (data || []).map((r) => ({
+  id: r.id, name: [r.product_name, r.variant_name].filter(Boolean).join(' · '), quantity: r.quantity, unitPrice: Number(r.unit_price_npr), total: Number(r.total_amount),
+  paymentMode: r.payment_mode, createdAt: r.created_at, refundedAt: r.refunded_at, soldBy: r.therapists?.name || null,
+  payments: (r.product_sale_payments || []).map((p) => ({ paymentMode: p.payment_mode, amount: Number(p.amount) })),
+}));
 export async function fetchBookingProductSales({ bookingId }) {
   try {
     const { data, error } = await supabase
@@ -19033,14 +19120,7 @@ export async function fetchBookingProductSales({ bookingId }) {
       .eq('booking_id', bookingId)
       .order('created_at');
     if (error) throw error;
-    return {
-      data: (data || []).map((r) => ({
-        id: r.id, name: [r.product_name, r.variant_name].filter(Boolean).join(' · '), quantity: r.quantity, unitPrice: Number(r.unit_price_npr), total: Number(r.total_amount),
-        paymentMode: r.payment_mode, createdAt: r.created_at, refundedAt: r.refunded_at, soldBy: r.therapists?.name || null,
-        payments: (r.product_sale_payments || []).map((p) => ({ paymentMode: p.payment_mode, amount: Number(p.amount) })),
-      })),
-      error: null,
-    };
+    return { data: productSalesFromRows(data), error: null };
   } catch (error) {
     console.error('[API] fetchBookingProductSales error:', error.message);
     return { data: null, error };
