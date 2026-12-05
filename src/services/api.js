@@ -1224,16 +1224,17 @@ export async function hasLockedBookings(branchId, date) {
   }
 }
 
-// ZNLY-495 (migration 457): the Bookings screen in ONE request: the list page (cap 500) + true range totals + the view-chip counts + rooms + branch hours
+// ZNLY-495 (migrations 457 + 462): the Bookings screen in ONE request: the list page (cap 500; the toolbar's search / team / service / room / chip / sort are applied in SQL) + the filtered total + the view-chip counts + rooms + branch hours
 // (+ the Today roster's eligibility). Rows have the old PostgREST shape, so transformBooking is unchanged. One createSharedRead per argument set (30 s) so a
 // StrictMode double effect or a quick return makes one request; any write on the write bus drops them, and `fresh` (realtime, after an action) skips the cache.
 // branchId null = every branch the caller may read (Overall). Restricted logins get masked rows from the same function (the *_safe views, server side).
 export const BOOKINGS_PAGE = 500;
 const bookingsScreenReads = new Map();
 onWrite(() => bookingsScreenReads.clear());
-export async function getBookingsScreen({ branchId, dateFrom, dateTo, offset = 0, withRoster = false, fresh = false }) {
+export async function getBookingsScreen({ branchId, dateFrom, dateTo, offset = 0, withRoster = false, fresh = false, q = '', therapist = '', service = '', room = '', view = 'all', sort = 'time' }) {
   try {
-    const args = { p_branch_id: branchId || null, p_from: dateFrom, p_to: dateTo, p_limit: BOOKINGS_PAGE, p_offset: offset, p_with_roster: !!withRoster };
+    const args = { p_branch_id: branchId || null, p_from: dateFrom, p_to: dateTo, p_limit: BOOKINGS_PAGE, p_offset: offset, p_with_roster: !!withRoster,
+      p_q: (q || '').trim() || null, p_therapist: therapist || null, p_service: service || null, p_room: room || null, p_view: view || 'all', p_sort: sort || 'time' };
     const key = JSON.stringify(args);
     let read = bookingsScreenReads.get(key);
     if (read && fresh) read.invalidate();

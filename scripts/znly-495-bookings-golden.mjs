@@ -2,14 +2,16 @@
 //   node scripts/znly-495-bookings-golden.mjs        (LOCAL only: 127.0.0.1:56421 API + 56422 DB; refuses anything else)
 // For each login: sign in, read the range the old way (select * + embeds, paged; restricted logins through the *_safe views exactly as the app's
 // fetch wrapper does) and through the RPC; compare transformBooking(old) with transformBooking(rpc) row for row (what the screen shows), and the
-// chip counts with the client rule (src/utils/bookingsList.js viewCounts over the transformed rows). The three restricted kinds are made by flipping ONE
+// chip counts with the client rule (src/utils/bookingsList.js viewCounts over the transformed rows). Migration 462: the toolbar filters (search, team member,
+// service, room, chip, sort) are applied in SQL, so for each variant the RPC page must equal the OLD client pipeline (matchesBookingSearch + matchesFilters + inView +
+// sortBookings over every old row), its total the client's filtered length, and its cards the client counts over the rows matching everything except the chip. The three restricted kinds are made by flipping ONE
 // flag on three plain staff logins for the run and restoring them in `finally`.
 import { createClient } from '@supabase/supabase-js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { transformBooking } from '../src/services/bookingTransformers.js';
 import { withRestrictedReads, setRestrictedReads } from '../src/lib/restrictedReads.js';
-import { viewCounts } from '../src/utils/bookingsList.js';
+import { viewCounts, inView, matchesBookingSearch, matchesFilters, sortBookings } from '../src/utils/bookingsList.js';
 
 const env = Object.fromEntries(fs.readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const URL_ = env.VITE_SUPABASE_URL, KEY = env.VITE_SUPABASE_ANON_KEY;
@@ -67,7 +69,9 @@ async function check(label, email, branchId, from, to, { allPages = true } = {})
   const neu = rows.map(transformBooking).map(norm);
   const ctx = { today: TODAY, nowHM: HM };
   const clientCounts = viewCounts(old, ctx);
-  rec(`${label}: rows == old read (${old.length} rows, transformBooking, in order)`, cmp(old, neu), `old ${old.length} / rpc ${neu.length}${cmp(old, neu) ? '' : ' MISMATCH at ' + old.findIndex((o, i) => !cmp(o, neu[i]))}`);
+  // the RPC returns the list in DISPLAY order (sortBookings 'time': date, HH:MM, booking number); the old read was in date, start_time, id order and the client re-sorted it
+  const oldShown = sortBookings(old, 'time', { today: TODAY });
+  rec(`${label}: rows == old read (${old.length} rows, transformBooking, in display order)`, cmp(oldShown, neu), `old ${old.length} / rpc ${neu.length}${cmp(oldShown, neu) ? '' : ' MISMATCH at ' + oldShown.findIndex((o, i) => !cmp(o, neu[i]))}`);
   rec(`${label}: total == plain COUNT of the old read`, total === old.length, `total ${total} / ${old.length}`);
   rec(`${label}: chip counts == client rule over the old rows`, cmp(counts, clientCounts), `rpc ${JSON.stringify(counts)} / client ${JSON.stringify(clientCounts)}`);
   // (f) each card total == a plain COUNT(*) of the same range through the caller's own RLS (the masked view for a restricted login)
@@ -80,6 +84,52 @@ async function check(label, email, branchId, from, to, { allPages = true } = {})
   rec(`${label}: (f) cards all/done/spa/walkin/void == plain COUNT(*) through the caller's RLS`, ['all', 'done', 'spa', 'walkin', 'void'].every((k) => counts[k] === plain[k]), `rpc ${JSON.stringify(['all', 'done', 'spa', 'walkin', 'void'].map((k) => counts[k]))} / plain ${JSON.stringify(Object.values(plain))}`);
   const comePlain = await cnt((q) => q.in('status', ['Pending', 'Confirmed']).or(`date.gt.${TODAY},and(date.eq.${TODAY},start_time.gte.${HM}:00),and(date.eq.${TODAY},start_time.is.null)`));
   rec(`${label}: (f) card "to come" == plain COUNT(*) of the same rule`, counts.come === comePlain, `${counts.come} / ${comePlain}`);
+  // ---- migration 462: every toolbar filter, chip and sort, in SQL == the old client pipeline over all rows ----
+  const f0row = old[0];
+  const digits = String(f0row?.customerPhone || '').replace(/\D/g, '').slice(-6);
+  const sample = {
+    q: (f0row?.customerName || '').split(' ')[0].slice(0, 4),
+    phone: digits,
+    num: String(f0row?.id || '').slice(-3),
+    therapist: f0row?.therapists?.[0]?.id || f0row?.therapist?.id || null,
+    service: f0row?.serviceId || null,
+    room: f0row?.roomId || null,
+  };
+  const variants = [
+    ['base', {}], ['chip done', { view: 'done' }], ['chip spa', { view: 'spa' }], ['chip come', { view: 'come' }], ['chip walkin', { view: 'walkin' }],
+    ['chip unpaid', { view: 'unpaid' }], ['chip void', { view: 'void' }], ['sort customer', { sort: 'customer' }], ['sort therapist', { sort: 'therapist' }], ['sort amount', { sort: 'amount' }],
+    ['search name', { q: sample.q }], ['search phone', { q: sample.phone }], ['search booking no', { q: sample.num }], ['search nothing', { q: 'zzzzqq' }],
+    ['team member', { therapist: sample.therapist }], ['service', { service: sample.service }], ['room', { room: sample.room }],
+    ['combo search+chip+sort', { q: sample.q, view: 'done', sort: 'customer' }], ['combo team+service+sort', { therapist: sample.therapist, service: sample.service, sort: 'amount' }],
+  ].filter(([, v]) => Object.values(v).every((x) => x !== null && x !== ''));
+  let vbad = '';
+  for (const [name, v] of variants) {
+    const filt = { therapist: v.therapist || '', service: v.service || '', room: v.room || '' };
+    const base = old.filter((b) => matchesBookingSearch(b, v.q || '') && matchesFilters(b, filt));
+    const wantCounts = viewCounts(base, ctx);
+    const want = sortBookings(base.filter((b) => inView(b, v.view || 'all', ctx)), v.sort || 'time', ctx);
+    const { data, error } = await sb.rpc('get_bookings_screen', { p_branch_id: branchId, p_from: from, p_to: to, p_limit: 500, p_offset: 0, p_today: TODAY, p_now_hm: HM,
+      p_q: v.q || null, p_therapist: v.therapist || null, p_service: v.service || null, p_room: v.room || null, p_view: v.view || 'all', p_sort: v.sort || 'time' });
+    if (error) throw new Error(`${label} ${name}: ${error.message}`);
+    const got = data.rows.map(transformBooking).map(norm);
+    const wantPage = want.slice(0, 500);
+    const okRows = cmp(wantPage.map((b) => b.bookingId), got.map((b) => b.bookingId));
+    const okFull = cmp(wantPage, got);
+    const okTotal = data.total === want.length;
+    const okCards = cmp(data.counts, wantCounts);
+    if (!(okRows && okFull && okTotal && okCards)) vbad += `${name}[rows ${okRows} full ${okFull} total ${data.total}/${want.length} cards ${okCards}] `;
+  }
+  rec(`${label}: 462 filters in SQL == client pipeline (${variants.length} variants: search, team, service, room, every chip, every sort, combos)`, vbad === '', vbad || `${variants.length} ok`);
+  // (f) filtered total == a plain COUNT(*) through the caller's RLS for the status / service / room filters
+  {
+    const tbl2 = restricted ? 'bookings_safe' : 'bookings';
+    let q = sb.from(tbl2).select('id', { count: 'exact', head: true }).gte('date', from).lte('date', to).eq('status', 'Completed');
+    if (branchId) q = q.eq('branch_id', branchId);
+    if (sample.service) q = q.eq('service_id', sample.service);
+    const { count } = await q;
+    const { data } = await sb.rpc('get_bookings_screen', { p_branch_id: branchId, p_from: from, p_to: to, p_today: TODAY, p_now_hm: HM, p_view: 'done', p_service: sample.service || null });
+    rec(`${label}: (f) filtered total (chip done + service) == plain COUNT(*)`, data.total === count, `${data.total} / ${count}`);
+  }
   if (restricted) {
     const prices = old.some((b) => b.finalAmount > 0);
     rec(`${label}: restricted shape (no-prices login: no amounts / payments)`, true, `price-bearing rows ${prices}, payments ${old.reduce((s, b) => s + b.payments.length, 0)}`);

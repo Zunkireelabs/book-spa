@@ -122,15 +122,64 @@ DO $$ DECLARE a jsonb; b jsonb; f uuid := (SELECT smoke FROM fx); BEGIN
     AND jsonb_array_length(b->'rooms') = (SELECT count(*) FROM public.rooms WHERE branch_id = f AND is_active) AND b->'branch'->>'open_time' IS NOT NULL, '');
 END $$;
 
+-- T495b-8 (f) with filters (migration 462): the filtered total == a plain COUNT(*) through the caller's own RLS (masked view for a restricted login), and the cards
+-- ignore the chip but keep the other filters, per role incl. the three restricted kinds. Filter = one service + chip 'done' + a name fragment search.
+CREATE FUNCTION pg_temp.filtered(p_email text, p_branch uuid, p_restricted boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE svc uuid; frag text; j jsonb; n_f int; n_svc_all int; n_search int; j2 jsonb; j3 jsonb; bad text := '';
+BEGIN
+  PERFORM pg_temp.as_user(p_email);
+  IF p_restricted THEN
+    SELECT service_id, lower(split_part(customer_name, ' ', 1)) INTO svc, frag FROM public.bookings_safe WHERE branch_id = p_branch AND service_id IS NOT NULL AND status = 'Completed' LIMIT 1;
+  ELSE
+    SELECT service_id, lower(split_part(customer_name, ' ', 1)) INTO svc, frag FROM public.bookings WHERE branch_id = p_branch AND service_id IS NOT NULL AND status = 'Completed' LIMIT 1;
+  END IF;
+  j  := public.get_bookings_screen(p_branch, '2020-01-01', '2030-12-31', p_view => 'done', p_service => svc, p_today => '2026-12-05', p_now_hm => '12:00');
+  j2 := public.get_bookings_screen(p_branch, '2020-01-01', '2030-12-31', p_service => svc, p_today => '2026-12-05', p_now_hm => '12:00');
+  j3 := public.get_bookings_screen(p_branch, '2020-01-01', '2030-12-31', p_q => frag, p_today => '2026-12-05', p_now_hm => '12:00');
+  IF p_restricted THEN
+    SELECT count(*) INTO n_f FROM public.bookings_safe WHERE branch_id = p_branch AND status = 'Completed' AND service_id = svc;
+    SELECT count(*) INTO n_svc_all FROM public.bookings_safe WHERE branch_id = p_branch AND service_id = svc;
+    SELECT count(*) INTO n_search FROM public.bookings_safe WHERE branch_id = p_branch AND strpos(lower(coalesce(customer_name, '')), frag) > 0;
+  ELSE
+    SELECT count(*) INTO n_f FROM public.bookings WHERE branch_id = p_branch AND status = 'Completed' AND service_id = svc;
+    SELECT count(*) INTO n_svc_all FROM public.bookings WHERE branch_id = p_branch AND service_id = svc;
+    SELECT count(*) INTO n_search FROM public.bookings WHERE branch_id = p_branch AND strpos(lower(coalesce(customer_name, '')), frag) > 0;
+  END IF;
+  IF (j->>'total')::int <> n_f THEN bad := bad || 'total(done+service) '; END IF;
+  IF (j->'counts'->>'all')::int <> n_svc_all OR (j2->>'total')::int <> n_svc_all THEN bad := bad || 'cards ignore chip but keep service '; END IF;
+  IF (j3->>'total')::int < n_search THEN bad := bad || 'search<plain '; END IF;   -- name OR booking number OR phone: never fewer than the name matches
+  IF (j->>'total')::int > (j->'counts'->>'all')::int THEN bad := bad || 'total>cards '; END IF;
+  PERFORM pg_temp.rec('T495b-8 ' || p_email, '(f) filtered total == plain COUNT(*) (chip done + service); cards keep the service filter, ignore the chip; search >= plain name count',
+    bad = '' AND n_f > 0, 'wrong: ' || bad || '| done+service ' || (j->>'total') || '/' || n_f || ' service cards ' || (j->'counts'->>'all') || '/' || n_svc_all || ' search ' || (j3->>'total') || '/' || n_search);
+END $$;
+SELECT pg_temp.filtered('admin@smoke.test',    (SELECT smoke FROM fx), false);
+SELECT pg_temp.filtered('manager@smoke.test',  (SELECT smoke FROM fx), false);
+SELECT pg_temp.filtered('viewer@smoke.test',   (SELECT smoke FROM fx), false);
+SELECT pg_temp.filtered('admin@samis-import-qc.test', (SELECT laz FROM fx), false);
+SELECT pg_temp.filtered('staff@smoke.test',      (SELECT smoke FROM fx), true);
+SELECT pg_temp.filtered('off@smoke.test',        (SELECT smoke FROM fx), true);
+SELECT pg_temp.filtered('restricted@smoke.test', (SELECT smoke FROM fx), true);
+
+-- T495b-9 a filtered list is capped in SQL too: on the big tenant a 500-row page of a filtered range with total > 500 (no browser paging), no gap or repeat across pages
+DO $$ DECLARE a jsonb; b jsonb; c jsonb; ids text[]; BEGIN
+  PERFORM pg_temp.as_user('admin@samis-import-qc.test');
+  a := public.get_bookings_screen((SELECT laz FROM fx), '2020-01-01', '2030-12-31', 500, 0,    p_view => 'done', p_sort => 'customer');
+  b := public.get_bookings_screen((SELECT laz FROM fx), '2020-01-01', '2030-12-31', 500, 500,  p_view => 'done', p_sort => 'customer');
+  c := public.get_bookings_screen((SELECT laz FROM fx), '2020-01-01', '2030-12-31', 500, 1000, p_view => 'done', p_sort => 'customer');
+  SELECT array_agg(x->>'id') INTO ids FROM (SELECT x FROM jsonb_array_elements(a->'rows') x UNION ALL SELECT x FROM jsonb_array_elements(b->'rows') x UNION ALL SELECT x FROM jsonb_array_elements(c->'rows') x) q;
+  PERFORM pg_temp.rec('T495b-9', 'filtered + sorted pages: page 1 is 500 rows of total > 500; pages cover the filtered total exactly once',
+    jsonb_array_length(a->'rows') = 500 AND (a->>'total')::int > 500 AND cardinality(ids) = (a->>'total')::int AND (SELECT count(DISTINCT i) FROM unnest(ids) i) = cardinality(ids), 'total ' || (a->>'total') || ' paged ' || cardinality(ids));
+END $$;
+
 -- T495b-7 grants, mode, recorded
 DO $$ BEGIN
   EXECUTE 'RESET ROLE';
   PERFORM pg_temp.rec('T495b-7a', 'anon has no EXECUTE on get_bookings_screen / _screen_bookings',
-    NOT has_function_privilege('anon', 'public.get_bookings_screen(uuid,date,date,integer,integer,boolean,date,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public._screen_bookings(uuid,date,date)', 'EXECUTE'), '');
+    NOT has_function_privilege('anon', 'public.get_bookings_screen(uuid,date,date,integer,integer,boolean,date,text,text,uuid,uuid,uuid,text,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public._screen_bookings(uuid,date,date)', 'EXECUTE'), '');
   PERFORM pg_temp.rec('T495b-7b', 'both functions are SECURITY INVOKER with search_path = public',
     (SELECT count(*) = 2 AND bool_and(NOT p.prosecdef) AND bool_and(p.proconfig::text LIKE '%search_path=public%') FROM pg_proc p WHERE p.proname IN ('get_bookings_screen', '_screen_bookings') AND p.pronamespace = 'public'::regnamespace), '');
-  PERFORM pg_temp.rec('T495b-7c', 'migration 457 is recorded; _screen_bookings does not pin a view type (a DROP VIEW of bookings_safe is not blocked by it)',
-    EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '457')
+  PERFORM pg_temp.rec('T495b-7c', 'migrations 457 and 462 are recorded; _screen_bookings does not pin a view type (a DROP VIEW of bookings_safe is not blocked by it)',
+    (SELECT count(*) = 2 FROM public.schema_migrations WHERE version IN ('457', '462'))
     AND NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_proc p ON p.oid = d.objid WHERE p.proname = '_screen_bookings' AND d.refobjid = 'public.bookings_safe'::regclass), '');
 END $$;
 

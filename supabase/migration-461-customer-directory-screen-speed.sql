@@ -1,8 +1,8 @@
 -- Migration 461: customer_directory_screen speed fix (ZNLY-495 step 2b; PE measured 365 -> 317 ms on prod).
 --
 -- 460 ran the page sort, the therapist options (th) and the duplicates count (dup) in series after the directory rows. Two changes:
---   (a) th now comes from the rows already computed: the therapists that appear in them (t.id IN unnest(therapist_ids)), instead of a second scan of
---       bookings for snapshot names. supabase/tests/znly-495-customers.sql (T495c-3) compares summary.therapists with migration 419's customer_directory_summary
+--   (a) th now comes from the rows already computed: the therapists that appear in them (by id, current name, 'Former team member' when the row
+--       is gone or unreadable: nobody drops out), instead of a second scan of bookings for snapshot names. supabase/tests/znly-495-customers.sql (T495c-3) compares summary.therapists with migration 419's customer_directory_summary
 --       for every role: if the names ever differ, that test fails.
 --   (b) duplicatesCount is NOT in this function any more. The Customers page asks for it in its own small request (customer_duplicate_candidates, manager / admin
 --       only, as before), in parallel with this one. The SQL test keeps the count cases against customer_duplicate_candidates.
@@ -72,7 +72,9 @@ WITH p AS (
   SELECT * FROM r WHERE segment = 'at-risk' ORDER BY spent DESC, id LIMIT 1
 ), th AS (
   -- therapist options from the rows already computed (no second scan of bookings): the people that appear in the directory, by name
-  SELECT t.id, t.name FROM therapists t WHERE t.id IN (SELECT DISTINCT unnest(r.therapist_ids) FROM r)
+  -- LEFT JOIN: nobody who appears in the rows drops out of the options. A therapist that was deleted, or that the caller's RLS cannot read, shows as 'Former team member'.
+  SELECT i.id, coalesce(t.name, 'Former team member') AS name
+  FROM (SELECT DISTINCT unnest(r.therapist_ids) AS id FROM r) i LEFT JOIN therapists t ON t.id = i.id
 )
 SELECT jsonb_build_object(
   'today', (SELECT today FROM p), 'nowHM', (SELECT hm FROM p), 'total', (SELECT n FROM total),

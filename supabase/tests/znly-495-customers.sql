@@ -90,12 +90,15 @@ SELECT pg_temp.golden('nopin@samis.test',          'plain staff samis');
 -- T495c-4 duplicates count (migration 461: no longer in the screen RPC; the page asks customer_duplicate_candidates itself, manager / admin only):
 -- the screen carries no duplicatesCount; admin sees every candidate pair, manager the pairs touching their own branch (the client rule), staff / admin_viewer are refused by the RPC.
 -- (fixture: two customers sharing a phone written two ways in the manager's branch, rolled back)
-DO $$ DECLARE br uuid; org uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); adm int; mgr int; stf text; viewer text; scr jsonb; mgr_all int; BEGIN
+DO $$ DECLARE br uuid; ob uuid; org uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid(); adm int; mgr int; stf text; viewer text; scr jsonb; mgr_all int; BEGIN
   EXECUTE 'RESET ROLE';
   SELECT u.branch_id, b.org_id INTO br, org FROM public.users u JOIN public.branches b ON b.id = u.branch_id WHERE u.email = 'manager@smoke.test';
   SET LOCAL session_replication_role = replica;
   INSERT INTO public.customers (id, org_id, branch_id, full_name, phone) VALUES
     (c1, org, br, 'Zz Dup One', '9800099991'), (c2, org, br, 'Zz Dup Two', '+9779800099991');
+  -- a second pair on ANOTHER branch of the same org: the manager must not count it, the admin must
+  SELECT b.id INTO ob FROM public.branches b WHERE b.org_id = org AND b.id <> br ORDER BY b.id LIMIT 1;
+  IF ob IS NOT NULL THEN INSERT INTO public.customers (id, org_id, branch_id, full_name, phone) VALUES (gen_random_uuid(), org, ob, 'Zz Far One', '9800088881'), (gen_random_uuid(), org, ob, 'Zz Far Two', '+9779800088881'); END IF;
   SET LOCAL session_replication_role = origin;
   PERFORM pg_temp.as_user('admin@smoke.test');
   scr := public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00');
@@ -108,8 +111,25 @@ DO $$ DECLARE br uuid; org uuid; c1 uuid := gen_random_uuid(); c2 uuid := gen_ra
   PERFORM pg_temp.as_user('viewer@smoke.test');
   BEGIN PERFORM count(*) FROM public.customer_duplicate_candidates(public.get_user_org_id()); viewer := 'allowed'; EXCEPTION WHEN OTHERS THEN viewer := 'refused'; END;
   PERFORM pg_temp.rec('T495c-4', 'duplicates: screen has no duplicatesCount; admin counts the fixture pair, manager counts own-branch pairs (>=1), staff and admin_viewer are refused by the RPC',
-    NOT (scr ? 'duplicatesCount') AND adm >= 1 AND mgr >= 1 AND mgr <= mgr_all AND stf = 'refused' AND viewer = 'refused',
+    NOT (scr ? 'duplicatesCount') AND adm >= 1 AND mgr >= 1 AND (ob IS NULL OR (mgr < mgr_all AND adm = mgr_all)) AND stf = 'refused' AND viewer = 'refused',
     'admin ' || adm || ' manager ' || mgr || '/' || mgr_all || ' staff ' || stf || ' viewer ' || viewer);
+END $$;
+
+-- T495c-4b nobody drops out of the Team member options: a therapist that is deleted (simulated with triggers off) still appears, as 'Former team member'
+DO $$ DECLARE tid uuid; s jsonb; BEGIN
+  EXECUTE 'RESET ROLE';
+  SELECT (x->>'id')::uuid INTO tid FROM jsonb_array_elements((SELECT public.customer_directory_summary()->'therapists')) x LIMIT 1;
+  PERFORM pg_temp.as_user('admin@smoke.test');
+  SELECT (SELECT jsonb_agg(x) FROM jsonb_array_elements(public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->'summary'->'therapists') x) INTO s;
+  EXECUTE 'RESET ROLE';
+  SELECT (x->>'id')::uuid INTO tid FROM jsonb_array_elements(s) x LIMIT 1;
+  SET LOCAL session_replication_role = replica;
+  DELETE FROM public.therapists WHERE id = tid;
+  SET LOCAL session_replication_role = origin;
+  PERFORM pg_temp.as_user('admin@smoke.test');
+  s := public.customer_directory_screen(p_today => '2026-12-05', p_now_hm => '12:00')->'summary'->'therapists';
+  PERFORM pg_temp.rec('T495c-4b', 'a deleted therapist still appears in the Team member options as Former team member',
+    tid IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(s) x WHERE (x->>'id')::uuid = tid AND x->>'name' = 'Former team member'), 'id ' || coalesce(tid::text, 'none'));
 END $$;
 
 -- T495c-5 cross-org: a samis-qc admin sees only samis-qc customers: no Nuad id in rows (any page) and totals match their own org's COUNT
