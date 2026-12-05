@@ -117,6 +117,7 @@ import { transferOccurrencesForDate } from '../utils/transferOccurrences';
 import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
 import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
+import { onWrite } from '../lib/writeBus';
 import { pageAllRows } from '../lib/pageAllRows';
 import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
@@ -12859,6 +12860,31 @@ export async function getCustomerDirectoryPage(opts = {}) {
     return { data: { rows: data?.rows || [], total: data?.total || 0, today: data?.today }, error: null };
   } catch (error) {
     console.error('[API] getCustomerDirectoryPage error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// ZNLY-495 (migration 460): the Customers screen's FIRST paint in one request: the page + the org-wide summary + the possible-duplicates count, the
+// directory scan running once. A later page / filter / sort keeps calling getCustomerDirectoryPage. One createSharedRead per argument set (30 s), so a
+// StrictMode double effect or a quick return makes one request; ANY write (writeBus: a booking, a payment, a merge...) drops them all.
+// Restricted logins never reach this screen (hidden + view guard); the function returns {} for them, which reads as an empty list.
+const customerScreenReads = new Map();
+onWrite(() => customerScreenReads.clear());
+/** → { rows, total, today, summary, duplicatesCount } */
+export async function getCustomerDirectoryScreen(opts = {}) {
+  try {
+    const args = directoryArgs(opts);
+    const key = JSON.stringify(args);
+    let read = customerScreenReads.get(key);
+    if (!read) {
+      if (customerScreenReads.size >= 20) customerScreenReads.delete(customerScreenReads.keys().next().value);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('customer_directory_screen', args); if (error) throw error; return data; }, 30000);
+      customerScreenReads.set(key, read);
+    }
+    const data = await read();
+    return { data: { rows: data?.rows || [], total: data?.total || 0, today: data?.today, summary: data?.summary || null, duplicatesCount: data?.duplicatesCount ?? null }, error: null };
+  } catch (error) {
+    console.error('[API] getCustomerDirectoryScreen error:', error.message);
     return { data: null, error };
   }
 }

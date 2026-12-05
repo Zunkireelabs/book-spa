@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, useLocation, useNavigationType } from 'react-router-dom';
 import { useAppScroller } from '../../../../components/ui/AppShell';
 import Icon from '../../../../components/AppIcon';
-import { getCustomerDirectoryPage, getCustomerDirectorySummary, fetchDuplicateCandidates } from '../../../../services/api';
+import { getCustomerDirectoryPage, getCustomerDirectoryScreen } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
 import { formatPhoneGrouped } from '../../../../utils/phone';
@@ -160,45 +160,33 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     if (sc) sc.scrollTo({ top: sc.scrollTop + delta }); else window.scrollTo({ top: window.scrollY + delta });
   }, [getScrollEl, edge]);
 
-  // The numbers around the list are org-wide, so they load once (not per branch, page or filter) and again only after a change.
-  const loadSummary = useCallback(async () => {
-    const result = await getCustomerDirectorySummary();
-    if (result.error) setError(friendlyError(result.error, 'Failed to load customers.'));
-    else setSummary(result.data);
-  }, []);
-  useEffect(() => { loadSummary(); }, [loadSummary]);
-
   // One page per (tab, segment, filters, search, sort, page). A newer request supersedes an older one that is still in flight.
   const [therapistFilter, serviceFilter, lastFilter] = [filters.therapist, filters.service, filters.last];
   const reqRef = useRef(0);
-  const loadPage = useCallback(async () => {
+  // ZNLY-495: the first paint (and a reload after a change) is ONE request, getCustomerDirectoryScreen: page + org-wide summary + duplicates count,
+  // the directory scan running once. Later page / filter / sort changes only need the page (the summary is org-wide), so they call the page RPC.
+  const loadPage = useCallback(async (all = false) => {
     const id = ++reqRef.current;
+    const withSummary = all === true || !hasLoadedRef.current;
     if (!hasLoadedRef.current) setLoading(true); else setFetching(true);
     setError(null);
-    const result = await getCustomerDirectoryPage({
+    const args = {
       search: query, tab, segment, noMember, therapist: therapistFilter, service: serviceFilter, last: lastFilter, sort, dir,
       limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE,
-    });
+    };
+    const result = withSummary ? await getCustomerDirectoryScreen(args) : await getCustomerDirectoryPage(args);
     if (id !== reqRef.current) return;
     if (result.error) setError(friendlyError(result.error, 'Failed to load customers.'));
-    else setPageData(result.data);
+    else {
+      setPageData({ rows: result.data.rows, total: result.data.total, today: result.data.today });
+      if (withSummary) { setSummary(result.data.summary); setDupCount(result.data.duplicatesCount); }
+    }
     hasLoadedRef.current = true;
     setLoading(false);
     setFetching(false);
   }, [query, tab, segment, noMember, therapistFilter, serviceFilter, lastFilter, sort, dir, page]);
   useEffect(() => { loadPage(); }, [loadPage]);
-  const load = useCallback(() => { setPinned(null); loadSummary(); loadPage(); }, [loadSummary, loadPage]);
-
-  // Possible-duplicates count (managers see only pairs touching their branch, same as the duplicates panel).
-  useEffect(() => {
-    if (!profile?.org_id || !isMgrUp) return undefined;
-    let off = false;
-    fetchDuplicateCandidates(profile.org_id).then(({ data: rows }) => {
-      if (off || !rows) return;
-      setDupCount(role === 'admin' || role === 'admin_viewer' ? rows.length : rows.filter((c) => c.branch_id_a === profile.branch_id || c.branch_id_b === profile.branch_id).length);
-    });
-    return () => { off = true; };
-  }, [profile?.org_id, profile?.branch_id, role, isMgrUp]);
+  const load = useCallback(() => { setPinned(null); loadPage(true); }, [loadPage]);
 
   // Debounced search → URL; "/" focuses the search anywhere on the page.
   useEffect(() => {

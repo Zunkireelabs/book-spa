@@ -94,6 +94,7 @@ import DashboardHome from '../dashboard-home';
 import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
+import { isRestricted } from '../../services/dataMasking';
 
 // Views that render org-wide data and therefore hide the branch switcher —
 // see the comment at its render site for why each one qualifies.
@@ -287,7 +288,7 @@ const BranchManagerDashboard = () => {
 
   // ZNLY-411: a page the owner took away from this role (or never gave it): back to the dashboard with a plain message.
   // Nothing of the page renders meanwhile (blockedView), also while the org settings are still loading.
-  const blockedView = !canOpenView(profile?.role, viewMode, orgSettings?.role_access);
+  const blockedView = !canOpenView(profile?.role, viewMode, orgSettings?.role_access, isRestricted(profile));
   const accessPending = orgLoading && !!areaOfView(viewMode);
   useEffect(() => {
     if (!blockedView || orgLoading) return;

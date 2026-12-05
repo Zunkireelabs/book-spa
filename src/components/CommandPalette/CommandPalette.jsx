@@ -10,6 +10,7 @@ import { useOrg } from 'contexts/OrgContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { matchLocal, buildPages, searchCustomerRows, searchBookingRows } from './sources';
 import { requestGoToday } from 'pages/branch-manager-dashboard/components/calendar/calendarSignals';
+import { isRestricted } from 'services/dataMasking';
 
 const RECENT_MAX = 6;
 const DEBOUNCE_MS = 200;
@@ -33,7 +34,7 @@ const CommandPalette = ({ onClose }) => {
   const orgSlug = urlOrgSlug || profile?.organizations?.slug;
   const basePath = orgSlug ? `/${orgSlug}/dashboard` : '/dashboard';
   const ctx = useMemo(
-    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess }),
+    () => ({ hidePrices: profile?.role === 'staff' && profile?.can_view_prices === false, restricted: isRestricted(profile), role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess }),
     [profile?.role, profile?.can_view_prices, role, isOverall, staffLabel, staffLabelPlural, productLabel, enableRooms, locationLabelPlural, basePath, branchId, orgSlug, roleAccess]
   );
 
