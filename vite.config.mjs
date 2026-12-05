@@ -56,6 +56,8 @@ export default defineConfig({
           if (id.includes('/xlsx/')) return 'vendor-xlsx';
           // Shared by every route; split so they cache independently of app code.
           if (id.includes('/@supabase/')) return 'vendor-supabase';
+          // React 19 puts the server renderer under react-dom/; keep it in Bill's lazy print chunk, off the login preload.
+          if (/node_modules\/react-dom\/(server|cjs\/react-dom-server)/.test(id)) return;
           if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) {
             return 'vendor-react';
           }
