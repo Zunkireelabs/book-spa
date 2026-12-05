@@ -13,9 +13,9 @@ import { viewerAccess } from '../../../services/dataMasking';
 import { useBranch } from '../../../contexts/BranchContext';
 import { supabase } from '../../../lib/supabase';
 import {
-  fetchBookingsForList, fetchBookingById, fetchTherapists, 
-  fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchServiceEligibility, fetchRenderedVisitTherapists,
-  updateBookingStatus, updateBookingDetails, fetchRooms, assignTherapist, recordPayment, recordTip, applyDiscount,
+  getBookingsScreen, BOOKINGS_PAGE, fetchBookingById, fetchTherapists,
+  fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchRenderedVisitTherapists,
+  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, recordTip, applyDiscount,
 } from '../../../services/api';
 import { transformBooking, toDbStatus } from '../../../services/bookingTransformers';
 import { nepalNow } from '../../../utils/customerDirectory';
@@ -147,32 +147,35 @@ const BookingsViewPanel = ({ branchId }) => {
   const reqRef = useRef(0);
   const rangeKey = `${branchId}|${range.from}|${range.to}`;
 
-  const load = useCallback(async () => {
+  // ZNLY-495: ONE request per range (get_bookings_screen): the first 500 rows + the true total + the chip counts + rooms + branch hours (+ the Today roster's
+  // eligibility). The default list (all, by time, no filter) shows those 500 with "Showing 500 of M"; anything that has to look at every booking (a filter, a
+  // search, a chip, another sort) reads the remaining pages first, so what is on screen is always right.
+  const [total, setTotal] = useState(0);
+  const [serverCounts, setServerCounts] = useState(null);
+  const [screenElig, setScreenElig] = useState(null);
+  const [rooms, setRooms] = useState([]);
+  const [branchHours, setBranchHours] = useState(undefined);
+  const load = useCallback(async ({ fresh = true } = {}) => {
     if (!branchId) return;
     const req = ++reqRef.current;
     if (loadedKeyRef.current !== rangeKey) setLoading(true); // skeleton only when there is nothing valid to show
     setError(null);
-    const res = await fetchBookingsForList(branchId, { dateFrom: range.from, dateTo: range.to });
+    const scope = isOverall ? null : branchId;
+    const res = await getBookingsScreen({ branchId: scope, dateFrom: range.from, dateTo: range.to, withRoster: isTodayView, fresh });
     if (req !== reqRef.current) return; // a newer request superseded this one
     if (res.error) setError(friendlyError(res.error, "Couldn't load bookings."));
-    else { setRows(res.data.map(transformBooking)); loadedKeyRef.current = rangeKey; }
+    else {
+      const d = res.data;
+      setRows(d.rows.map(transformBooking)); setTotal(d.total); setServerCounts(d.counts); loadedKeyRef.current = rangeKey;
+      if (scope) { setRooms(d.rooms); setBranchHours(d.branch ? { openTime: d.branch.open_time || '09:00:00', closeTime: d.branch.close_time || '21:00:00' } : undefined); } else { setRooms([]); setBranchHours(undefined); }
+      if (isTodayView) setScreenElig(d.eligibility || {});
+    }
     setLoading(false);
-  }, [branchId, range.from, range.to, rangeKey]);
-  useEffect(() => { load(); }, [load]);
+  }, [branchId, isOverall, isTodayView, range.from, range.to, rangeKey]);
+  useEffect(() => { load({ fresh: false }); }, [load]);
 
   // A new calendar day while looking at "today" (no ?d=) re-keys the range, which refetches by itself.
 
-  const [rooms, setRooms] = useState([]);
-  const [branchHours, setBranchHours] = useState(undefined);
-  useEffect(() => {
-    if (isOverall || !branchId) { setRooms([]); setBranchHours(undefined); return undefined; }
-    let alive = true;
-    fetchRooms(branchId).then((r) => { if (alive && r.data) setRooms(r.data); });
-    supabase.from('branches').select('open_time, close_time').eq('id', branchId).maybeSingle().then(({ data }) => {
-      if (alive && data) setBranchHours({ openTime: data.open_time || '09:00:00', closeTime: data.close_time || '21:00:00' });
-    });
-    return () => { alive = false; };
-  }, [branchId, isOverall]);
   // The assign dropdown inside the booking dialog: the people on shift on the day being looked at.
   useEffect(() => {
     let alive = true;
@@ -203,7 +206,8 @@ const BookingsViewPanel = ({ branchId }) => {
 
   // ── Today-only signals: who is free, who to suggest, what needs attention ────────────────────────────────────────────
   const [signals, setSignals] = useState(null);   // attendance / blocks / transfers for today (refetched with the bookings)
-  const [roster, setRoster] = useState(null);     // { shifts, eligibility }: today's shift per person from the availability rule (rarely changes)
+  const [rosterShifts, setRosterShifts] = useState(null); // today's shift per person from the availability rule (rarely changes); eligibility comes with the screen (ZNLY-495)
+  const roster = useMemo(() => (rosterShifts && screenElig ? { shifts: rosterShifts, eligibility: screenElig } : null), [rosterShifts, screenElig]);
   const [usual, setUsual] = useState({});         // customerId -> usual therapist id
   useEffect(() => {
     if (!isTodayView) { setSignals(null); return undefined; }
@@ -215,10 +219,10 @@ const BookingsViewPanel = ({ branchId }) => {
   }, [branchId, today, isTodayView, rows, loading]);
   const therapistKey = therapists.map((t) => t.id).join(',');
   useEffect(() => {
-    if (!isTodayView || !therapistKey) { setRoster(null); return undefined; }
+    if (!isTodayView || !therapistKey) { setRosterShifts(null); return undefined; }
     let alive = true;
-    Promise.all([fetchShiftsForRange({ branchId, startDate: today, endDate: today }), fetchServiceEligibility()])
-      .then(([sh, el]) => { if (alive) setRoster({ shifts: Object.fromEntries((sh.data || []).map((r) => [r.therapist_id, hoursFromShiftRow(r)])), eligibility: el.data || {} }); });
+    fetchShiftsForRange({ branchId, startDate: today, endDate: today })
+      .then((sh) => { if (alive) setRosterShifts(Object.fromEntries((sh.data || []).map((r) => [r.therapist_id, hoursFromShiftRow(r)]))); });
     return () => { alive = false; };
   }, [isTodayView, therapistKey, today, branchId]);
   const fnCtx = useMemo(() => {
@@ -279,12 +283,37 @@ const BookingsViewPanel = ({ branchId }) => {
   }, [rows]);
 
   const base = useMemo(() => rows.filter((b) => matchesBookingSearch(b, query) && matchesFilters(b, filters) && (!need || matchesNeed(b, need, needCtx))), [rows, query, need, needCtx, filters.therapist, filters.service, filters.room]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = useMemo(() => viewCounts(base, ctx), [base, ctx]);
+  // The cap only applies to the plain list. A filter, search, chip or non-default sort must see every booking, so it reads the rest first (below).
+  const anyFilter = !!(query || need || filters.therapist || filters.service || filters.room);
+  const needAll = anyFilter || viewChip !== 'all' || sort !== 'time';
+  const truncated = total > rows.length;
+  // The cards are the TRUE totals for the range (server-counted) while the list is capped; otherwise they are counted from the rows on screen, as before.
+  const counts = useMemo(() => (truncated && !needAll && serverCounts ? serverCounts : viewCounts(base, ctx)), [truncated, needAll, serverCounts, base, ctx]);
+
+  // Something that needs every booking while only the first page is loaded: read the other pages once, in order (the same total the old paged read made).
+  const [loadingRest, setLoadingRest] = useState(false);
+  useEffect(() => {
+    if (!needAll || !truncated || loading || error || !branchId) return undefined;
+    let alive = true;
+    const start = rows.length;
+    setLoadingRest(true);
+    (async () => {
+      let got = [];
+      for (let off = start; off < total; off += BOOKINGS_PAGE) {
+        const r = await getBookingsScreen({ branchId: isOverall ? null : branchId, dateFrom: range.from, dateTo: range.to, offset: off, fresh: true });
+        if (!alive) return;
+        if (r.error) { setError(friendlyError(r.error, "Couldn't load bookings.")); setLoadingRest(false); return; }
+        got = got.concat(r.data.rows.map(transformBooking));
+        if (!r.data.rows.length) break;
+      }
+      if (alive) { setRows((cur) => (cur.length === start ? cur.concat(got) : cur)); setLoadingRest(false); }
+    })();
+    return () => { alive = false; setLoadingRest(false); };
+  }, [needAll, truncated, loading, error, branchId, isOverall, range.from, range.to, total, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const visible = useMemo(() => sortBookings(base.filter((b) => inView(b, viewChip, ctx)), sort, ctx), [base, viewChip, sort, ctx]);
   const groups = useMemo(() => groupByDay(visible), [visible]);
   const multiDay = range.from !== range.to;
   const showNow = !multiDay && range.from === today && sort === 'time';
-  const anyFilter = !!(query || need || filters.therapist || filters.service || filters.room);
 
   // ── Actions ─────────────────────────────────────────────────────────────────────────────────────────────────────────
   // The open booking lives in the URL (?open=<id>) so it survives reload and the bell can deep-link to it; the full record is fetched by id.
@@ -799,7 +828,7 @@ const BookingsViewPanel = ({ branchId }) => {
         )}
       </div>
       {!loading && !error && visible.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary border-t border-border tabular-nums">{visible.length} booking{visible.length === 1 ? '' : 's'}</div>
+        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary border-t border-border tabular-nums">{truncated && !needAll ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}{loadingRest ? ' · loading all…' : ''}</div>
       )}
 
       <BookingActionModal

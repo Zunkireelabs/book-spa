@@ -22,7 +22,7 @@ import PhoneField, { usePhoneState } from '../../../../components/ui/PhoneField'
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
 import { useDayBlocks } from '../../../../hooks/useBlockOverlap';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../utils/blockOverlap';
-import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServices, fetchServiceEligibility } from '../../../../services/api';
+import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
 import { homeServiceNameSet, servicesBookableHere } from '../../../../utils/visitorServices';
 import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
 import StaffPicker, { useServiceEligibility } from '../../../../components/ui/StaffPicker';
@@ -319,7 +319,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   useEffect(() => {
     if (!visitorTherapist) { setVisitorServiceNames(null); return undefined; }
     let live = true;
-    Promise.all([fetchServices(visitorTherapist.branch_id), fetchServiceEligibility()]).then(([svc, elig]) => {
+    Promise.all([fetchServices(visitorTherapist.branch_id), fetchServiceEligibilityForBranch(visitorTherapist.branch_id)]).then(([svc, elig]) => {
       if (!live) return;
       setVisitorServiceNames(homeServiceNameSet(svc?.data, elig?.data, visitorTherapist.id));
     }).catch(() => { if (live) setVisitorServiceNames(null); });

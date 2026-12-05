@@ -1224,34 +1224,28 @@ export async function hasLockedBookings(branchId, date) {
   }
 }
 
-/**
- * Bookings for the Bookings list page: a real date range (inclusive), paged past the 1,000-row API cap, with the
- * payment + refund rows the money model needs and every assigned therapist. Sorted by date, start time.
- */
-export async function fetchBookingsForList(branchId, { dateFrom, dateTo }) {
+// ZNLY-495 (migration 457): the Bookings screen in ONE request: the list page (cap 500) + true range totals + the view-chip counts + rooms + branch hours
+// (+ the Today roster's eligibility). Rows have the old PostgREST shape, so transformBooking is unchanged. One createSharedRead per argument set (30 s) so a
+// StrictMode double effect or a quick return makes one request; any write on the write bus drops them, and `fresh` (realtime, after an action) skips the cache.
+// branchId null = every branch the caller may read (Overall). Restricted logins get masked rows from the same function (the *_safe views, server side).
+export const BOOKINGS_PAGE = 500;
+const bookingsScreenReads = new Map();
+onWrite(() => bookingsScreenReads.clear());
+export async function getBookingsScreen({ branchId, dateFrom, dateTo, offset = 0, withRoster = false, fresh = false }) {
   try {
-    const rows = await pageAllRows(() => withBranch(
-      supabase
-        .from('bookings')
-        .select(`
-          *,
-          service:services(id, name, duration_minutes),
-          therapist:therapists(id, name, gender),
-          room:rooms(id, name),
-          payments(id, amount, payment_mode, created_at),
-          payment_refunds(id, amount, reason, created_at),
-          booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name, gender), room:rooms(id, name))
-        `)
-        .gte('date', dateFrom)
-        .lte('date', dateTo)
-        .order('date')
-        .order('start_time')
-        .order('id'),
-      branchId,
-    ));
-    return { data: rows, error: null };
+    const args = { p_branch_id: branchId || null, p_from: dateFrom, p_to: dateTo, p_limit: BOOKINGS_PAGE, p_offset: offset, p_with_roster: !!withRoster };
+    const key = JSON.stringify(args);
+    let read = bookingsScreenReads.get(key);
+    if (read && fresh) read.invalidate();
+    if (!read) {
+      if (bookingsScreenReads.size >= 40) bookingsScreenReads.delete(bookingsScreenReads.keys().next().value);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_bookings_screen', args); if (error) throw error; return data; }, 30000);
+      bookingsScreenReads.set(key, read);
+    }
+    const d = await read();
+    return { data: { rows: d?.rows || [], total: d?.total || 0, counts: d?.counts || null, today: d?.today, branch: d?.branch || null, rooms: d?.rooms || [], eligibility: d?.roster?.eligibility || null }, error: null };
   } catch (error) {
-    console.error('[API] fetchBookingsForList error:', error.message);
+    console.error('[API] getBookingsScreen error:', error.message);
     return { data: null, error };
   }
 }
@@ -1260,20 +1254,25 @@ export async function fetchBookingsForList(branchId, { dateFrom, dateTo }) {
 export const invalidateServiceTherapistRows = () => serviceTherapistRows.invalidate();
 const serviceTherapistRows = createSharedRead(() => pageAllRows(() => supabase.from('service_therapists').select('service_id, therapist_id').order('service_id').order('therapist_id')));
 
-/** Who can do which service (service_therapists): { [serviceId]: [therapistId…] }. A service with no rows has no restriction. */
-export async function fetchServiceEligibility() {
+// ZNLY-495 (migration 455): who does which service judged for ONE branch (its staff + the home branch of anyone transferred in): the ZNLY-418 rule, one indexed
+// read instead of the whole service_therapists table. For the two "visiting therapist" lookups. Cleared on any write (writeBus).
+const eligibilityForBranchReads = new Map();
+onWrite(() => eligibilityForBranchReads.clear());
+export async function fetchServiceEligibilityForBranch(branchId) {
   try {
-    const rows = await serviceTherapistRows();
-    const out = {};
-    for (const r of rows) (out[r.service_id] ||= []).push(r.therapist_id);
-    return { data: out, error: null };
+    let read = eligibilityForBranchReads.get(branchId);
+    if (!read) {
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('service_eligibility_for_branch', { p_branch_id: branchId }); if (error) throw error; return data || {}; }, 30000);
+      eligibilityForBranchReads.set(branchId, read);
+    }
+    return { data: await read(), error: null };
   } catch (error) {
-    console.error('[API] fetchServiceEligibility error:', error.message);
+    console.error('[API] fetchServiceEligibilityForBranch error:', error.message);
     return { data: null, error };
   }
 }
 
-// ZNLY-490: list rows for just the given staff (plain index reads: service_therapists.therapist_id IN (...), no embedded join, which PostgREST turns
+// ZNLY-495: list rows for just the given staff (plain index reads: service_therapists.therapist_id IN (...), no embedded join, which PostgREST turns
 // into one lateral subquery per row). Ids go out in chunks so the URL stays short; one branch is a couple of thousand rows, so small page waves.
 const SERVICE_ROWS_CHUNK = 100;
 const serviceTherapistRowsFor = async (therapistIds) => {

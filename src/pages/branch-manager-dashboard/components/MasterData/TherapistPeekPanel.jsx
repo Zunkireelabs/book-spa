@@ -19,7 +19,7 @@ import { readUse24h } from '../../../../utils/clockPref';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { fetchTherapistEarnings } from '../../../../services/therapistProfileApi';
-import { fetchServices, fetchServiceEligibility } from '../../../../services/api';
+import { fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
 
 // "7–19" / "10:30–19" (whole hours drop the minutes): the week chips are tight.
 const shortHour = (t) => { const [h, m] = String(t).split(':'); return m && m !== '00' ? `${Number(h)}:${m}` : `${Number(h)}`; };
@@ -84,7 +84,7 @@ const TherapistPeekPanel = ({ t, branchName, totalServices, canSeeRates, ratesRe
     setHereServices(null);
     if (!visitor || !t.id || !t.branchId || !branchId) return undefined;
     let live = true;
-    Promise.all([fetchServices(t.branchId), fetchServices(branchId), fetchServiceEligibility()]).then(([home, here, elig]) => {
+    Promise.all([fetchServices(t.branchId), fetchServices(branchId), fetchServiceEligibilityForBranch(t.branchId)]).then(([home, here, elig]) => {
       if (!live || home?.error || here?.error || elig?.error) return;
       setHereServices(servicesBookableHere(here?.data, homeServiceNameSet(home?.data, elig?.data, t.id)).map((s) => s.name));
     }).catch(() => {});
