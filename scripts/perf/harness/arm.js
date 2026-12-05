@@ -1,3 +1,4 @@
+/* global __READY__ */
 // Installed in the page right before an interaction. Records event timings (for INP) and when the ready selector first appears.
 // __READY__ is replaced by the driver with JSON: null or { sel, text } (text optional: an element matching sel whose textContent contains it).
 (() => {

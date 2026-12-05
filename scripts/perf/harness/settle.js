@@ -1,3 +1,4 @@
+/* global __HASREADY__ */
 // Waits for the interaction to finish (ready selector seen, and no new Supabase request for QUIET ms; max 10 s), then reports. Paths only, never bodies.
 (async () => {
   const QUIET = 450, s = window.__ia, isApi = (e) => /:56421\/|supabase\.co\//.test(e.name);

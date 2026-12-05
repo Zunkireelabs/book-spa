@@ -5,6 +5,7 @@
 \pset format unaligned
 \pset tuples_only on
 BEGIN;
+\ir shared/znly-495-data.sql
 
 CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
 CREATE FUNCTION pg_temp.as_user(p_email text) RETURNS void LANGUAGE plpgsql AS
@@ -81,8 +82,10 @@ DO $$ DECLARE j jsonb; k jsonb; BEGIN
   PERFORM pg_temp.as_user('admin@samis.test');
   j := public.get_dashboard_screen(ARRAY[(SELECT smoke FROM fx)], (SELECT today FROM fx), 50, (SELECT now_ts FROM fx));
   k := public.get_dashboard_screen(ARRAY['352de17a-4a18-459d-8262-607426049f65'::uuid], (SELECT today FROM fx), 50, (SELECT now_ts FROM fx));
-  PERFORM pg_temp.rec('T495d-5', 'cross-org: other org''s branch -> total 0, no rows, no discounts, hours null',
-    (j->'needs'->>'total')::int = 0 AND jsonb_array_length(j->'needs'->'rows') = 0 AND jsonb_array_length(j->'needs'->'discounts') = 0 AND j->'hours' = 'null'::jsonb AND (k->'needs'->>'total') IS NOT NULL, (j->'needs'->>'total') || ' / own ' || (k->'needs'->>'total'));
+  PERFORM pg_temp.rec('T495d-5', 'cross-org: other org''s branch -> total 0, no rows, no discounts, hours only as far as the caller''s RLS reads the branch',
+    (j->'needs'->>'total')::int = 0 AND jsonb_array_length(j->'needs'->'rows') = 0 AND jsonb_array_length(j->'needs'->'discounts') = 0
+    AND j->'hours' = coalesce((SELECT jsonb_build_object('open_time', br.open_time, 'close_time', br.close_time) FROM public.branches br WHERE br.id = (SELECT smoke FROM fx)), 'null'::jsonb)   -- hours = what the caller's own RLS lets them read of that branch (prod: every active branch is readable, so not null there)
+    AND (k->'needs'->>'total') IS NOT NULL, (j->'needs'->>'total') || ' / own ' || (k->'needs'->>'total'));
 END $$;
 
 -- T495d-6 hours + first booking date for one branch (null for several); nothing about waitlist or payments of other people

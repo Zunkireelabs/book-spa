@@ -5,6 +5,7 @@
 \pset format unaligned
 \pset tuples_only on
 BEGIN;
+\ir shared/znly-495-data.sql
 
 CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
 CREATE FUNCTION pg_temp.as_user(p_email text) RETURNS void LANGUAGE plpgsql AS
