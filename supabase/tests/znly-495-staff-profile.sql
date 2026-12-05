@@ -160,6 +160,74 @@ DO $$ DECLARE f text; ok boolean := true; ev text := ''; BEGIN
   PERFORM pg_temp.rec('T495f-7', 'all six: INVOKER, EXECUTE for authenticated only (not anon)', ok, ev);
 END $$;
 
+-- ===== T495f-8 slices: the per-booking probe (migration 465 final form) returns the SAME rows as the EXISTS form it replaced (4ff1492a), for every therapist x 3 windows =====
+-- Fixtures first: a SHARED row (booking_therapists: Asha co-works Chandra's BK-ZZ-SP-4/-5) and a COMBO row (booking_combo_items: Bikash on BK-ZZ-SP-2/-3), neither exists in the base fixtures.
+RESET ROLE;
+SET session_replication_role = replica;
+INSERT INTO public.booking_therapists (booking_id, therapist_id, start_time, end_time)
+SELECT b.id, (SELECT asha FROM zz_fx), '03:00', '03:30' FROM public.bookings b WHERE b.booking_number IN ('BK-ZZ-SP-4', 'BK-ZZ-SP-5');
+INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, start_time, end_time)
+SELECT b.id, b.service_id, (SELECT bikash FROM zz_fx), '03:00', '03:30' FROM public.bookings b WHERE b.booking_number IN ('BK-ZZ-SP-2', 'BK-ZZ-SP-3');
+SET session_replication_role = origin;
+-- The OLD form, verbatim from 4ff1492a (EXISTS), written as a plain SELECT. Same jsonb_build_object as the function.
+CREATE FUNCTION pg_temp.slices_old(p_therapist_id uuid, p_from date, p_to date) RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path TO 'public' AS $f$
+BEGIN
+  RETURN (
+  WITH r AS (SELECT public._screen_restricted() AS v),
+  base AS (
+    SELECT b.id, b.booking_number, b.date, b.start_time, b.end_time, b.status, b.payment_status, b.final_amount, b.customer_name, b.therapist_id, b.service_id, b.service_name_snapshot
+      FROM public.bookings b, r
+     WHERE NOT r.v AND b.date >= p_from AND b.date <= p_to AND b.status NOT IN ('Cancelled', 'No Show')
+       AND (b.therapist_id = p_therapist_id
+            OR EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id)
+            OR EXISTS (SELECT 1 FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id))
+    UNION ALL
+    SELECT b.id, b.booking_number, b.date, b.start_time, b.end_time, b.status, b.payment_status, b.final_amount, b.customer_name, b.therapist_id, b.service_id, b.service_name_snapshot
+      FROM public.bookings_safe b, r
+     WHERE r.v AND b.date >= p_from AND b.date <= p_to AND b.status NOT IN ('Cancelled', 'No Show')
+       AND (b.therapist_id = p_therapist_id
+            OR EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id)
+            OR EXISTS (SELECT 1 FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id))
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', x.id, 'booking_number', x.booking_number, 'date', x.date, 'start_time', x.start_time, 'end_time', x.end_time, 'status', x.status,
+    'payment_status', x.payment_status, 'final_amount', x.final_amount, 'customer_name', x.customer_name, 'therapist_id', x.therapist_id,
+    'service_id', x.service_id, 'service_name_snapshot', x.service_name_snapshot,
+    'booking_therapists', (SELECT COALESCE(jsonb_agg(jsonb_build_object('therapist_id', bt.therapist_id, 'start_time', bt.start_time, 'end_time', bt.end_time)), '[]'::jsonb)
+                             FROM public.booking_therapists bt WHERE bt.booking_id = x.id),
+    'booking_combo_items', (SELECT COALESCE(jsonb_agg(jsonb_build_object('therapist_id', ci.therapist_id, 'service_id', ci.service_id, 'start_time', ci.start_time,
+                                                                         'end_time', ci.end_time, 'service', jsonb_build_object('name', s.name))), '[]'::jsonb)
+                              FROM public.booking_combo_items ci LEFT JOIN public.services s ON s.id = ci.service_id WHERE ci.booking_id = x.id)
+  )), '[]'::jsonb)
+  FROM base x);
+END;
+$f$;
+-- sort by id (and the two nested arrays) so only the ROW SET is compared, never the arrival order
+CREATE FUNCTION pg_temp.norm(j jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $f$
+  SELECT COALESCE(jsonb_agg(jsonb_set(jsonb_set(e, '{booking_therapists}', (SELECT COALESCE(jsonb_agg(x ORDER BY x::text), '[]'::jsonb) FROM jsonb_array_elements(e -> 'booking_therapists') x)),
+                                      '{booking_combo_items}', (SELECT COALESCE(jsonb_agg(x ORDER BY x::text), '[]'::jsonb) FROM jsonb_array_elements(e -> 'booking_combo_items') x)) ORDER BY e ->> 'id'), '[]'::jsonb)
+    FROM jsonb_array_elements(j) e $f$;
+CREATE FUNCTION pg_temp.slices_cmp(p_n text, p_what text, p_restricted boolean, p_need_combo boolean) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE t record; w record; n_old jsonb; n_new jsonb; total int := 0; mism int := 0; pairs int := 0; shared int := 0; combo int := 0; ex text := '';
+BEGIN
+  FOR t IN SELECT id FROM public.therapists LOOP
+    FOR w IN SELECT * FROM (VALUES ('2026-11-05'::date, '2026-12-05'::date), ('2026-11-30', '2026-12-06'), ('2026-12-01', '2026-12-05')) v(f, tt) LOOP
+      n_old := pg_temp.norm(pg_temp.slices_old(t.id, w.f, w.tt));
+      n_new := pg_temp.norm(public._staff_profile_slices(t.id, w.f, w.tt));
+      pairs := pairs + 1;
+      total := total + jsonb_array_length(n_new);
+      shared := shared + (SELECT count(*) FROM jsonb_array_elements(n_new) e WHERE (e ->> 'therapist_id') IS DISTINCT FROM t.id::text AND EXISTS (SELECT 1 FROM jsonb_array_elements(e -> 'booking_therapists') x WHERE x ->> 'therapist_id' = t.id::text));
+      combo := combo + (SELECT count(*) FROM jsonb_array_elements(n_new) e WHERE (e ->> 'therapist_id') IS DISTINCT FROM t.id::text AND EXISTS (SELECT 1 FROM jsonb_array_elements(e -> 'booking_combo_items') x WHERE x ->> 'therapist_id' = t.id::text));
+      IF n_old IS DISTINCT FROM n_new THEN mism := mism + 1; ex := ex || t.id || ' ' || w.f || '..' || w.tt || '; '; END IF;
+    END LOOP;
+  END LOOP;
+  PERFORM pg_temp.rec(p_n, p_what, mism = 0 AND total > 0 AND shared > 0 AND (combo > 0 OR NOT p_need_combo) AND (public._screen_restricted() = p_restricted), pairs || ' therapist x window pairs, ' || total || ' rows, ' || shared || ' shared, ' || combo || ' combo, ' || mism || ' mismatches ' || ex || 'restricted=' || public._screen_restricted());
+END $f$;
+SELECT pg_temp.as_user('admin@smoke.test');
+SELECT pg_temp.slices_cmp('T495f-8a', 'slices (bookings half): per-booking probe == the old EXISTS form, every therapist x 3 windows, shared + combo rows included, as admin', false, true);
+SELECT pg_temp.as_user('restricted@smoke.test');
+SELECT pg_temp.slices_cmp('T495f-8b', 'slices (bookings_safe half): per-booking probe == the old EXISTS form, every therapist x 3 windows, as a restricted login (_screen_restricted() true; the combo table is hidden from this login by RLS, so combo rows are not expected)', true, false);
+
 RESET ROLE;
 SELECT n || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || what || ' | ' || coalesce(evidence, '') FROM res ORDER BY n;
 SELECT CASE WHEN count(*) FILTER (WHERE NOT ok) = 0 THEN 'ALL ' || count(*) || ' PASS' ELSE count(*) FILTER (WHERE NOT ok) || ' FAILED' END FROM res;

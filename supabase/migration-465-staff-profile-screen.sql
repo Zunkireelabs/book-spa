@@ -98,20 +98,21 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'publi
 BEGIN
   RETURN (
   WITH r AS (SELECT public._screen_restricted() AS v),
+  -- per-booking probe, not EXISTS: EXISTS is planned as a hashed subplan over ALL of this person's booking_therapists rows (every date), each paying booking_in_my_org() RLS
   base AS (
     SELECT b.id, b.booking_number, b.date, b.start_time, b.end_time, b.status, b.payment_status, b.final_amount, b.customer_name, b.therapist_id, b.service_id, b.service_name_snapshot
       FROM public.bookings b, r
      WHERE NOT r.v AND b.date >= p_from AND b.date <= p_to AND b.status NOT IN ('Cancelled', 'No Show')
        AND (b.therapist_id = p_therapist_id
-            OR EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id)
-            OR EXISTS (SELECT 1 FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id))
+            OR (SELECT true FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id LIMIT 1)
+            OR (SELECT true FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id LIMIT 1))
     UNION ALL
     SELECT b.id, b.booking_number, b.date, b.start_time, b.end_time, b.status, b.payment_status, b.final_amount, b.customer_name, b.therapist_id, b.service_id, b.service_name_snapshot
       FROM public.bookings_safe b, r
      WHERE r.v AND b.date >= p_from AND b.date <= p_to AND b.status NOT IN ('Cancelled', 'No Show')
        AND (b.therapist_id = p_therapist_id
-            OR EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id)
-            OR EXISTS (SELECT 1 FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id))
+            OR (SELECT true FROM public.booking_therapists bt WHERE bt.booking_id = b.id AND bt.therapist_id = p_therapist_id LIMIT 1)
+            OR (SELECT true FROM public.booking_combo_items ci WHERE ci.booking_id = b.id AND ci.therapist_id = p_therapist_id LIMIT 1))
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id', x.id, 'booking_number', x.booking_number, 'date', x.date, 'start_time', x.start_time, 'end_time', x.end_time, 'status', x.status,
