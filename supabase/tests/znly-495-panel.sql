@@ -20,14 +20,24 @@ $$ BEGIN EXECUTE 'RESET ROLE'; INSERT INTO res VALUES (p_n, p_what, COALESCE(p_o
 UPDATE public.users SET calendar_visibility = 'own', can_view_prices = true,  can_view_customer_details = true  WHERE email = 'staff@smoke.test';
 UPDATE public.users SET calendar_visibility = 'all', can_view_prices = true,  can_view_customer_details = false WHERE email = 'off@smoke.test';
 UPDATE public.users SET calendar_visibility = 'all', can_view_prices = false, can_view_customer_details = true  WHERE email = 'restricted@smoke.test';
--- fixtures: a paid booking with a customer, a payment, a refund and a product sale (so every money section has a row to hide); an earlier completed unpaid booking of the same customer (a previous due)
-CREATE TEMP TABLE fx AS
-  SELECT b.id AS paid_id, b.customer_id, 'b0000000-0000-0000-0000-000000000001'::uuid AS smoke
-  FROM public.bookings b WHERE b.branch_id = 'b0000000-0000-0000-0000-000000000001' AND b.customer_id IS NOT NULL AND b.payment_status = 'paid'
-    AND EXISTS (SELECT 1 FROM public.payments p WHERE p.booking_id = b.id) ORDER BY b.date DESC, b.id LIMIT 1;
-INSERT INTO public.payment_refunds (booking_id, org_id, amount, refunded_by, reason) SELECT paid_id, '00000000-0000-0000-0000-000000000001', 10, 'a0000000-0000-0000-0000-0000000000a1', 'zz test' FROM fx;
-CREATE TEMP TABLE sale AS SELECT id AS sale_id FROM public.product_sales WHERE org_id = '00000000-0000-0000-0000-000000000001' AND booking_id IS NOT NULL LIMIT 1;
-UPDATE public.product_sales SET booking_id = (SELECT paid_id FROM fx) WHERE id = (SELECT sale_id FROM sale);
+-- fixtures, made here (a fresh CI database has no bookings): one customer; a paid booking with a payment, a refund and a product sale (so every money section has a row to hide);
+-- an earlier completed unpaid booking of the same customer (a previous due); a booking of the staff login's own therapist (so the own-only "can see" case is not vacuous). Triggers off while inserting.
+SET LOCAL session_replication_role = replica;
+CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS paid_id, gen_random_uuid() AS due_id, gen_random_uuid() AS mine_id, gen_random_uuid() AS customer_id, gen_random_uuid() AS svc,
+  'b0000000-0000-0000-0000-000000000001'::uuid AS smoke, '00000000-0000-0000-0000-000000000001'::uuid AS org, 'a0000000-0000-0000-0000-0000000000a1'::uuid AS admin_user;
+INSERT INTO public.customers (id, org_id, branch_id, full_name, phone) SELECT customer_id, org, smoke, 'Zz Panel Customer', '+9779800049501' FROM fx;
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr) SELECT svc, org, 'Zz panel service', 60, 1000 FROM fx;
+INSERT INTO public.bookings (id, branch_id, service_id, customer_id, customer_name, booking_number, date, start_time, end_time, start_datetime, end_datetime, status, payment_status,
+                             base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id)
+SELECT v.id, smoke, svc, customer_id, 'Zz Panel Customer', v.num, '2026-12-01', '10:00', '11:00', '2026-12-01 10:00+05:45', '2026-12-01 11:00+05:45', v.st::booking_status, v.pay,
+       1000, 0, 1000, 'Zz panel service', 60, 1000, v.th
+FROM fx, LATERAL (VALUES (paid_id, 'BK-ZZ-PNL-1', 'Completed', 'paid', NULL::uuid), (due_id, 'BK-ZZ-PNL-2', 'Completed', 'unpaid', NULL),
+                         (mine_id, 'BK-ZZ-PNL-3', 'Confirmed', 'unpaid', 'd0000000-0000-0000-0000-000000000001'::uuid)) v(id, num, st, pay, th);
+INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by) SELECT paid_id, 1000, 'cash', admin_user FROM fx;
+INSERT INTO public.payment_refunds (booking_id, org_id, amount, refunded_by, reason) SELECT paid_id, org, 10, admin_user, 'zz test' FROM fx;
+INSERT INTO public.product_sales (org_id, branch_id, product_id, product_name, quantity, unit_price_npr, total_amount, payment_mode, sold_by, booking_id)
+  SELECT org, smoke, gen_random_uuid(), 'Zz panel product', 1, 200, 200, 'cash', admin_user, paid_id FROM fx;
+SET LOCAL session_replication_role = origin;
 GRANT SELECT ON fx TO authenticated;
 
 -- T495p-1 admin: the panel of a paid booking has every section, found = true
@@ -94,11 +104,11 @@ END $$;
 -- T495p-6 earlier dues: a completed unpaid booking of the same customer shows up in due_rows for admin (the money itself is summed in JS)
 DO $$ DECLARE j jsonb; f fx%ROWTYPE; due_id uuid; BEGIN
   SELECT * INTO f FROM fx; EXECUTE 'RESET ROLE';
-  SELECT b.id INTO due_id FROM public.bookings b WHERE b.customer_id = f.customer_id AND b.status IN ('Completed', 'In-Progress') AND b.id <> f.paid_id LIMIT 1;
+  due_id := f.due_id;
   PERFORM pg_temp.as_user('admin@smoke.test');
   j := public.get_booking_panel(f.paid_id, false, NULL, f.customer_id, NULL);
   PERFORM pg_temp.rec('T495p-6', 'admin: due_rows == the customer''s other In-Progress / Completed bookings (no branch filter when p_due_branch is NULL)',
-    due_id IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(j->'due_rows') x WHERE x->>'id' = due_id::text), coalesce(due_id::text, 'no fixture'));
+    EXISTS (SELECT 1 FROM jsonb_array_elements(j->'due_rows') x WHERE x->>'id' = due_id::text), due_id::text);
 END $$;
 
 -- T495p-7 grants, mode, recorded
