@@ -5,7 +5,7 @@
 //  - a write (seen by lib/dedupeFetch -> writeBus) refreshes the lists it can change; any rpc write marks everything stale;
 //  - memory only: never written to disk (customer names / phones must not outlive the session); sign-out / user change clears it (onInvalidateAll).
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { onWrite, READ_RPC } from './writeBus';
+import { onDataWrite, READ_RPC } from './writeBus';
 import { onInvalidateAll } from './sharedRead';
 import { isReadingViaSafeViews } from './restrictedReads';
 import { useOptionalAuth } from '../contexts/AuthContext';
@@ -122,7 +122,7 @@ export function invalidateForWrite(url) {
   });
   if (pending.size && !timer) timer = setTimeout(flush, 60);
 }
-onWrite(invalidateForWrite);
+onDataWrite(invalidateForWrite); // a GET / HEAD count (the sidebar's badge reads bookings) is not a write: it must not mark the recent-customers list stale
 
 // ---- React ----------------------------------------------------------------------------------------------------------
 const NONE = { subscribe: () => () => {}, get: () => EMPTY };
