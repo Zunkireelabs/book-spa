@@ -186,7 +186,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -347,7 +347,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -387,7 +387,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -433,7 +433,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -472,7 +472,11 @@
    "act": {
     "click": "tbody tr[data-customer-id]"
    },
-   "ready": null
+   "ready": null,
+   "roles": [
+    "admin"
+   ],
+   "settleMs": 4500
   },
   {
    "name": "customers_search_type",
@@ -485,7 +489,10 @@
     ]
    },
    "ready": null,
-   "settleMs": 3000
+   "settleMs": 3000,
+   "roles": [
+    "admin"
+   ]
   },
   {
    "name": "command_palette_search",
@@ -535,7 +542,10 @@
    },
    "budget": {
     "reqs": 3
-   }
+   },
+   "roles": [
+    "admin"
+   ]
   }
  ]
 }
