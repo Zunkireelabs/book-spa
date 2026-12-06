@@ -848,7 +848,7 @@ const PaymentModal = ({
       return;
     }
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
-    setReceipt(buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }));
+    setReceipt({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null });
   };
 
   // ───────────────────────── Checkout UI state (no money logic below this line) ─────────────────────────
@@ -1446,7 +1446,9 @@ const PaymentModal = ({
             </div>
           )}
           {receipt.tipTotal > 0 && (
-            <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
+            receipt.tipNote
+              ? <div role="alert" className="py-2 text-warning text-[13px]">{receipt.tipNote}</div>
+              : <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
           )}
           {receipt.walletAfter.map((w, i) => (
             <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] last:border-b-0 text-text-tertiary"><span>{w.label}</span><span className="tabular-nums">{fmt(w.amount)}</span></div>

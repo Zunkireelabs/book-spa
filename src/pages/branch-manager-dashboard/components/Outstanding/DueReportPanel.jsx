@@ -7,9 +7,10 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getDueReportByBranch, recordPayment, recordTip, getCustomerOutstandingBalance } from '../../../../services/api';
+import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
+import { recordTips } from '../../../../services/recordTips';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -197,10 +198,7 @@ const DueReportPanel = () => {
       setPaymentSubmitting(false);
       return { error: result.error };
     }
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId: payingRow.bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: payingRow.bookingId, tipSplits });
     for (const alloc of (additionalAllocations || [])) {
       await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
     }
@@ -208,7 +206,7 @@ const DueReportPanel = () => {
     setPayingRow(null);
     setOtherDueBookings([]);
     await load();
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   const handleExportCSV = () => {

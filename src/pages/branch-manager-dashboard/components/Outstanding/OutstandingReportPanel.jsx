@@ -6,7 +6,7 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, recordTip, getCustomerOutstandingBalance, recordBundledAllocations } from '../../../../services/api';
+import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations } from '../../../../services/api';
 import Spotlight from '../../../../components/ui/Spotlight';
 import { SHIPPED_AT, NOTICE_DAYS } from '../CRM/CustomersSpotlight';
 import { daysBetween, nepalNow } from '../../../../utils/customerDirectory';
@@ -14,6 +14,7 @@ import SettledDueHistoryPanel from './SettledDueHistoryPanel';
 import NeedsClosingSection from './NeedsClosingSection';
 import { useAuth } from '../../../../contexts/AuthContext';
 import Tooltip from 'components/ui/Tooltip';
+import { recordTips } from '../../../../services/recordTips';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -233,10 +234,7 @@ const OutstandingReportPanel = ({ branchId }) => {
     }
     // Tip is attributed to the clicked row only, never split across bundled
     // other-outstanding bookings. Best-effort — must never undo a successful payment.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId: payingRow.bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: payingRow.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was not recorded.
     const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: otherDueBookings });
     const failureMessage = failures.length ? `Payment recorded for ${payingRow.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
@@ -247,7 +245,7 @@ const OutstandingReportPanel = ({ branchId }) => {
     fetchDueHolderNames(branchId).then(({ data }) => {
       if (Array.isArray(data)) setSuggestions(data);
     });
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   const handleExportCSV = () => {

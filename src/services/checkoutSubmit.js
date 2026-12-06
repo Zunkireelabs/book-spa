@@ -3,6 +3,7 @@
 // Every host's onConfirm goes through submitCheckout: products on the bill => ONE call, checkoutWithProducts (products + stock + treatment
 // payment in one transaction); no products => the host's own treatment-only path (`treatment`), unchanged.
 import { checkoutWithProducts as apiCheckoutWithProducts, recordTip as apiRecordTip } from './api';
+import { recordTips } from './recordTips';
 
 // Hosts that render PaymentModal with `savesProducts` must route through submitCheckout; checkoutSubmit.test.js enforces it.
 export async function submitCheckout({ bookingId, payload, treatment, onSaved, deps = {} }) {
@@ -24,15 +25,12 @@ export async function submitCheckout({ bookingId, payload, treatment, onSaved, d
     additional: additionalAllocations.map((a) => ({ bookingId: a.bookingId, tenders: a.tenders })),
   });
   if (error) return { data: null, error };
-  // A tip is its own best-effort write; it must never undo a checkout that already succeeded.
-  for (const split of tipSplits) {
-    const r = await tip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-    if (r?.error) console.warn('[Tips] recordTip failed:', r.error.message);
-  }
+  // A tip is its own best-effort write; it must never undo a checkout that already succeeded, but a lost tip is told to the user (ZNLY-513).
+  const tipNote = await recordTips({ bookingId, tipSplits, record: tip });
   // The server's answer is the truth: a bill with products must come back with sales, or nothing was saved.
   if (!data || !Array.isArray(data.sales) || data.sales.length === 0) {
     return { data: null, error: { message: 'The products were not saved, so this payment was not completed. Please try again.' } };
   }
   if (onSaved) await onSaved(data);
-  return { data, error: null };
+  return { data, error: null, tipNote };
 }

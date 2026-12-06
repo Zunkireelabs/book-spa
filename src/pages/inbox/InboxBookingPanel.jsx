@@ -6,13 +6,14 @@ import { useAvailabilityGuard } from '../../contexts/AvailabilityOverrideContext
 import { supabase } from '../../lib/supabase';
 import {
   fetchBookingById, fetchServices, fetchTherapists, fetchRooms, updateBookingStatus, updateBookingDetails, assignTherapist,
-  recordPayment, recordTip, applyDiscount,
+  recordPayment, applyDiscount,
 } from '../../services/api';
 import { transformBooking, toDbStatus } from '../../services/bookingTransformers';
 import { friendlyError } from '../../utils/friendlyError';
 import { useIndustry } from '../../hooks/useIndustry';
 import { bookingWords } from '../../components/ui/NotificationBell';
 import { teamMemberLower, teamMemberCap } from '../../utils/industryTerms';
+import { recordTips } from '../../services/recordTips';
 
 // The Bookings page's side panel, opened from an Inbox row (ZNLY-135 V35b). Same BookingActionModal, same API calls;
 // it loads just what the panel needs (this booking's branch lists) instead of the whole list.
@@ -92,13 +93,10 @@ const InboxBookingPanel = ({ bookingId, onClose, onChanged }) => {
     const { tipSplits, ...paymentOpts } = opts;
     const r = await recordPayment({ bookingId: id, ...paymentOpts });
     if (r.error) return { error: r.error };
-    for (const split of (tipSplits || [])) {
-      const t = await recordTip({ bookingId: id, amount: split.amount, receivedBy: split.receivedBy });
-      if (t.error) console.warn('[Tips] recordTip failed:', t.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: id, tipSplits });
     showToast('Payment recorded successfully');
     await after(id);
-    return { error: null };
+    return { error: null, tipNote };
   };
   const handleGroupPaymentRecorded = async () => { showToast('Payment recorded successfully'); await after(idRef.current); };
   const handleApplyDiscount = async (id, { discountType, discountValue, discountReason, requestedTo }) => {
