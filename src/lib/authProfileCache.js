@@ -3,7 +3,9 @@
 import { clearCalendarStatic } from './calendarStaticCache';
 import { invalidateSharedReads } from './sharedRead';
 
-const TTL_MS = 30000;
+// ZNLY-526: 2 min, not 30 s: the calendar ticks every 60 s, so a 30 s keep re-read `users` on EVERY tick (~1 of 5 idle requests). A change made in this tab (staff access) drops it at once;
+// a change another admin makes reaches an open tab within this time (2 min, short on purpose: it decides masked reads; RLS enforces it server-side regardless), and a token refresh (hourly) re-reads it anyway.
+export const TTL_MS = 2 * 60 * 1000;
 let entry = null; // { key, at, promise }
 
 /** The in-flight or recent lookup for this user+token, or null. */

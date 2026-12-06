@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { seedAuthenticatedUser, getCachedAuthProfile, invalidateAuthenticatedUser } from './authProfileCache';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { seedAuthenticatedUser, getCachedAuthProfile, invalidateAuthenticatedUser, TTL_MS } from './authProfileCache';
 
 const full = { id: 'u1', email: 'a@b.c', full_name: 'A', role: 'manager', branch_id: 'b1', org_id: 'o1', calendar_visibility: 'own', can_view_customer_details: false, can_view_prices: true, organizations: { id: 'o1' }, login_access: true };
 
@@ -23,6 +23,17 @@ describe('seedAuthenticatedUser (ZNLY-454)', () => {
     seedAuthenticatedUser({ id: 'u1' }, 'tok', null);
     expect(getCachedAuthProfile('u1:tok')).toBe(null);
     expect(getCachedAuthProfile('u2:tok')).toBe(null);
+  });
+  describe('keep time (ZNLY-526)', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    it('still answers at the next 60 s calendar tick, and expires after the TTL', () => {
+      seedAuthenticatedUser({ id: 'u1' }, 'tok', full);
+      vi.advanceTimersByTime(61000);
+      expect(getCachedAuthProfile('u1:tok')).not.toBe(null);
+      vi.advanceTimersByTime(TTL_MS);
+      expect(getCachedAuthProfile('u1:tok')).toBe(null);
+    });
   });
   it('invalidateAuthenticatedUser drops it', () => {
     seedAuthenticatedUser({ id: 'u1' }, 'tok', full);
