@@ -24,9 +24,8 @@ import TimeBoxInput from './TimeBoxInput';
 import { paymentStatusLabel } from '../../utils/paymentStatusLabel';
 const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary', warning: 'text-warning' })[paymentStatusLabel(b).tone];
 import BillActions from './Bill/BillActions';
-import { relatedFetchers } from '../../utils/visitGate';
 import { deleteBlockers } from '../../utils/deleteBlockers';
-import { fetchBookingServices, extendBooking } from '../../services/api';
+import { getBookingPanel, extendBooking } from '../../services/api';
 import { buildBookingBlock } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
@@ -37,7 +36,7 @@ import BookingServicesBlock, { waitingNote } from './BookingServicesBlock';
 import BookingStaffRows, { rowIds, rowRoom, rowChanged } from './BookingStaffRows';
 import BookingDiscountLines from './BookingDiscountLines';
 import { planBookingDiscount } from '../../utils/bookingDiscount';
-import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDiscountApprovers, fetchDueHolderNames, getCustomerOutstandingBalance, fetchMembershipForBooking, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, fetchBookingPackageUseCount, getCustomerFirstBookingFlag, fetchInvoiceByBookingId, staffCanRequestDiscountApproval } from '../../services/api';
+import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDueHolderNames, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, fetchBookingPackageUseCount, staffCanRequestDiscountApproval } from '../../services/api';
 import { excludeRelatedFromPreviousDue, toDbStatus } from '../../services/bookingTransformers';
 import { useBranch } from '../../contexts/BranchContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -65,7 +64,8 @@ import { useBlockOverlap } from '../../hooks/useBlockOverlap';
 import { Segmented } from './PanelFormKit';
 import { memberDiscountFor } from '../../services/memberDiscount';
 import { nepalNow } from '../../utils/customerDirectory';
-import { MEMBERSHIP_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
+import { MEMBERSHIP_ENABLED, PRODUCTS_ENABLED, CUSTOMER_REFERRALS_ENABLED } from '../../lib/featureFlags';
+import { usePickerList } from '../../lib/pickerData';
 import { humanizePaymentMethod } from '../../services/paymentMethods';
 import { wordBranchCap } from '../../utils/industryTerms';
 import { canonicalMode } from 'lib/dayMoney';
@@ -423,7 +423,7 @@ const BookingActionModal = ({
   const [memberBusy, setMemberBusy] = useState(false);
   const [showManualDiscount, setShowManualDiscount] = useState(false);
   // Approver routing when a discount exceeds the user's limit
-  const [approvers, setApprovers] = useState([]);
+  const approvers = usePickerList('approvers', branchId, isOpen && canViewPrices).data || []; // shared list, read ahead of time (lib/pickerData), never on a tab switch
   const [selectedApprover, setSelectedApprover] = useState('');
   // Per-row discount override: { [bookingId]: '10' } — lets each selected service get its
   // own rate instead of the shared discountValue prorated/applied across the whole selection.
@@ -433,6 +433,7 @@ const BookingActionModal = ({
 
   // Who created this booking (lazy-loaded on open)
   const [creator, setCreator] = useState(null);
+  const [panelHistory, setPanelHistory] = useState(null); // the booking's history rows from the panel read (null = not loaded)
   const [customerReferral, setCustomerReferral] = useState(null);
   const [rewardAmount, setRewardAmount] = useState('');
   const [rewardSubmitting, setRewardSubmitting] = useState(false);
@@ -464,6 +465,7 @@ const BookingActionModal = ({
   // discount apply) doesn't wipe out staff's still-open selection — only a genuine tab switch or
   // booking switch should reset it.
   const discountResetKeyRef = useRef(null);
+  const relatedRef = useRef([]); // the related services last read, for the tab-switch reset
 
   // Previous due: this customer's outstanding balance from earlier visits (any date),
   // separate from `relatedBookings` (same-day services, used by the Discount tab).
@@ -488,15 +490,6 @@ const BookingActionModal = ({
     return () => { cancelled = true; };
   }, [showPaymentModal, branchId]);
 
-  useEffect(() => {
-    // ZNLY-207: also needed with billing on, to warn before a refund of an invoiced booking
-    if (booking?.paymentStatus !== 'paid' || !booking?.bookingId) return;
-    let cancelled = false;
-    fetchInvoiceByBookingId(booking.bookingId).then(({ data }) => {
-      if (!cancelled) setHasExistingInvoice(!!data);
-    });
-    return () => { cancelled = true; };
-  }, [booking?.bookingId, booking?.paymentStatus]);
 
   // Pre-select current therapists/room when booking changes or assign tab opens
   useEffect(() => {
@@ -522,28 +515,69 @@ const BookingActionModal = ({
     setCorrectionPaymentInitialAmounts({});
   }, [booking?.bookingId]);
 
-  // "New" badge — this is the modal staff actually reach by clicking a booking card on the
-  // Calendar (booking-details-assignment-modal is a separate route, /:orgSlug/bookings/:id).
-  useEffect(() => {
-    let cancelled = false;
-    if (!booking?.bookingId) {
-      setIsFirstBooking(false);
-      return;
-    }
-    getCustomerFirstBookingFlag(booking.customerId, booking.bookingId, booking.date, booking.startTime, booking.isWalkIn).then((result) => {
-      if (!cancelled) setIsFirstBooking(!!result.data?.isFirstBooking);
-    });
-    return () => { cancelled = true; };
-  }, [booking?.bookingId, booking?.customerId, booking?.date, booking?.startTime]);
 
   useEffect(() => { setRowPicks({}); setPerService(false); }, [booking?.bookingId]);
+  // ZNLY-495 step 9: ONE read for everything the panel shows on open (get_booking_panel: the visit's rows, related unpaid services, siblings, earlier dues, creator,
+  // referral, product sales, first-visit flag, membership, member-discount context, invoice yes/no). A hover on the card already warmed it (prefetchBookingPanel), so the
+  // open is 0 requests; any write clears the shared read, and a re-run for a changed booking (a realtime change from another session) skips the cache.
+  const panelFetchedRef = useRef(null);  // `${bookingId}` the panel was last read for
+  const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
-    if (!isOpen || !booking?.bookingId) { setBlockRows(null); return undefined; }
+    if (!isOpen || !booking?.bookingId) {
+      setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
+      panelFetchedRef.current = null; relatedKeyRef.current = null;
+      return undefined;
+    }
     let cancelled = false;
     setBlockRows((prev) => (prev?.some((r) => r.id === booking.bookingId) ? prev : null)); // another booking's rows never stand in for this one
-    fetchBookingServices({ visitId: booking.visitId, customerId: booking.customerId, bookingId: booking.bookingId }).then(({ data, error }) => { if (!cancelled) setBlockRows(error ? [] : (data || [])); });
+    const fresh = panelFetchedRef.current === booking.bookingId;
+    panelFetchedRef.current = booking.bookingId;
+    const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
+    const relatedChanged = relatedKeyRef.current !== relKey;
+    relatedKeyRef.current = relKey;
+    getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error || !data) {
+        setBlockRows([]);
+        if (relatedChanged) { setPreviousDueBookings([]); setSelectedPreviousDueIds(new Set()); setSelectedRelatedIds(new Set()); }
+        return;
+      }
+      setBlockRows(data.block);
+      setPanelHistory(data.history);
+      setIsFirstBooking(!!data.isFirstBooking);
+      setCreator(data.creator);
+      setCustomerReferral(CUSTOMER_REFERRALS_ENABLED ? data.referral : null);
+      setVisitProducts(PRODUCTS_ENABLED ? data.productSales : []);
+      setMembership(data.membership);
+      setMemberCtx(MEMBERSHIP_ENABLED ? data.memberCtx[booking.bookingId] || null : null);
+      if (booking.paymentStatus === 'paid') setHasExistingInvoice(data.hasInvoice); // ZNLY-207: warn before a refund of an invoiced booking
+      if (legacyGroups) setGroupSiblings(data.siblings); else setGroupSiblings([]);
+      if (!relatedChanged) return;
+      // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
+      const related = data.related;
+      relatedRef.current = related;
+      setRelatedBookings(related);
+      // Auto-bundled by default; staff can uncheck individual items, same as previous-due below.
+      // ZNLY-402 A3 (setting ON): a service still Pending is not bundled into the payment (the discount still covers it).
+      setSelectedRelatedIds(new Set(related.filter(rb => !(multiServiceBookings && rb.status === 'Pending')).map(rb => rb.id)));
+      const resetKey = `${booking.bookingId}:${isOpen}`; // a tab switch resets the same state below, from the list already held: no refetch (ZNLY-495)
+      if (discountResetKeyRef.current !== resetKey) {
+        discountResetKeyRef.current = resetKey;
+        // ZNLY-402 piece 4: with the setting ON the discount is for the whole booking: every unpaid service is in, no per-service ticking.
+        setSelectedDiscountIds(new Set(multiServiceBookings ? [booking.bookingId, ...related.map(rb => rb.id)] : [booking.bookingId]));
+        setSelectedApprover('');
+        setDiscountSuccess(false);
+        setRowDiscountOverrides({});
+      }
+      // Exclude any booking already shown under "Related Services": a real same-visit sibling that's unpaid always also matches the phone-wide earlier-balance criteria,
+      // so without this it would be double-counted in the Grand Total (see BK-20260908-0011/-0012 incident).
+      const bookings = excludeRelatedFromPreviousDue(data.due.bookings, related);
+      setPreviousDueBookings(bookings);
+      setPreviousDueFor(booking.bookingId);
+      setSelectedPreviousDueIds(new Set(bookings.map(b => b.bookingId)));
+    });
     return () => { cancelled = true; };
-  }, [isOpen, booking?.visitId, booking?.customerId, booking?.bookingId, booking?.status, booking?.paymentStatus, booking?.finalAmount, booking?.discountAmount, booking?.amountPaid, booking?.therapist?.id, booking?.startTime, blockReload]);
+  }, [isOpen, booking?.bookingId, booking?.visitId, booking?.customerId, booking?.customerPhone, booking?.status, booking?.paymentStatus, booking?.finalAmount, booking?.discountAmount, booking?.amountPaid, booking?.therapist?.id, booking?.startTime, booking?.date, branchId, multiServiceBookings, blockReload]); // eslint-disable-line react-hooks/exhaustive-deps
   // ZNLY-435: ONE layout. Every booking, in every org, is the "This booking" card (1 service = 1 row). Rows come from the fetch; the calendar hands
   // its day rows so the first paint is already the card (the fetch then refreshes it quietly). Until either has this booking: the placeholder, never another layout.
   const fetchedRows = blockRows?.some((r) => r.id === booking?.bookingId) ? blockRows : null;
@@ -569,78 +603,23 @@ const BookingActionModal = ({
   const payMainView = booking ? payRowView(payMainId) : null;
   const visitStatusFlow = block.rows.length > 1 && !!booking?.visitId && (pendingStatus === 'no show' || pendingStatus === 'cancelled');
 
-  // Fetch related unpaid bookings when payment tab opens
+  // Same reset the old refetch did on every tab change (selection back to the whole booking, no approver, no success banner), from the list already held.
+  const prevTabRef = useRef(activeTab);
   useEffect(() => {
-    // ZNLY-402 A1 / ZNLY-435: the Details card shows the earlier balance and its "Collect payment" opens the checkout, so related services and the earlier balance load as soon as the panel opens (not only on the Payment / Discount tab).
-    if (isOpen && booking) {
-      // ZNLY-402: orgs with "Several services in one booking" ON: "related" = the rest of THIS visit (booking.visitId); no visit = none.
-      // Every other org keeps the original rule: the booking group, else the same customer name + date.
-      const fetchers = relatedFetchers(multiServiceBookings);
-      const relatedPromise = fetchers.related(booking);
-      if (legacyGroups && activeTab === 'payment') fetchers.siblings(booking).then(({ data }) => setGroupSiblings(data || []));
-      else setGroupSiblings([]);
-      const duePromise = (booking?.customerId || booking?.customerPhone)
-        ? getCustomerOutstandingBalance({
-            customerPhone: booking.customerPhone,
-            customerId: booking.customerId,
-            branchId,
-            excludeBookingId: booking.bookingId,
-          })
-        : Promise.resolve({ data: { bookings: [] } });
-
-      Promise.all([relatedPromise, duePromise]).then(([relatedResult, dueResult]) => {
-        const related = relatedResult.data || [];
-        setRelatedBookings(related);
-        // Auto-bundled by default — staff can uncheck individual items, same
-        // as previous-due below.
-        // ZNLY-402 A3 (setting ON): a service still Pending is not bundled into the payment (the discount still covers it).
-        setSelectedRelatedIds(new Set(related.filter(rb => !(multiServiceBookings && rb.status === 'Pending')).map(rb => rb.id)));
-
-        const resetKey = `${activeTab}:${booking.bookingId}:${isOpen}`;
-        if (discountResetKeyRef.current !== resetKey) {
-          discountResetKeyRef.current = resetKey;
-          // ZNLY-402 piece 4: with the setting ON the discount is for the whole booking: every unpaid service is in, no per-service ticking.
-          setSelectedDiscountIds(new Set(multiServiceBookings ? [booking.bookingId, ...related.map(rb => rb.id)] : [booking.bookingId]));
-          setSelectedApprover('');
-          setDiscountSuccess(false);
-          setRowDiscountOverrides({});
-        }
-
-        {
-          // Exclude any booking already shown under "Related Services" — a real
-          // same-visit sibling that's unpaid always also matches
-          // getCustomerOutstandingBalance's phone-wide criteria, so without this it would be
-          // double-counted in the Grand Total (see BK-20260908-0011/-0012 incident).
-          const bookings = excludeRelatedFromPreviousDue(dueResult.data?.bookings, related);
-          setPreviousDueBookings(bookings);
-          setPreviousDueFor(booking.bookingId);
-          // Auto-bundled by default — staff can uncheck individual items.
-          setSelectedPreviousDueIds(new Set(bookings.map(b => b.bookingId)));
-        }
-      }).catch(err => {
-        console.error('[BookingActionModal] related/previous-due bookings fetch failed:', err.message);
-        setPreviousDueBookings([]);
-        setSelectedPreviousDueIds(new Set());
-        setSelectedRelatedIds(new Set());
-      });
-    }
-    if (isOpen && activeTab === 'payment' && booking?.bookingId) {
-      fetchMembershipForBooking(booking.bookingId).then(result => {
-        setMembership(result.data || null);
-      });
-    } else if (isOpen && activeTab === 'payment') {
-      setMembership(null);
-    }
-  }, [activeTab, booking?.bookingId, booking?.visitId, booking?.paymentStatus, booking?.customerPhone, branchId, isOpen, multiServiceBookings]);
+    if (prevTabRef.current === activeTab) return;
+    prevTabRef.current = activeTab;
+    if (!isOpen || !booking?.bookingId) return;
+    setSelectedDiscountIds(new Set(multiServiceBookings ? [booking.bookingId, ...relatedRef.current.map(rb => rb.id)] : [booking.bookingId]));
+    setSelectedApprover('');
+    setDiscountSuccess(false);
+    setRowDiscountOverrides({});
+  }, [activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadVisitProducts = useCallback(async () => {
     if (!booking?.bookingId) { setVisitProducts([]); return; }
     const { data } = await fetchBookingProductSales({ bookingId: booking.bookingId });
     setVisitProducts(data || []);
   }, [booking?.bookingId]);
-  useEffect(() => {
-    if (isOpen && booking?.bookingId && PRODUCTS_ENABLED) loadVisitProducts(); else setVisitProducts([]);
-  }, [isOpen, booking?.bookingId, booking?.paymentStatus, booking?.amountPaid, loadVisitProducts]);
 
   // Load who created this booking when the modal opens
   // Opening an unopened online booking acknowledges it for the whole team (migration-335). Fire and forget: never blocks the UI,
@@ -648,26 +627,12 @@ const BookingActionModal = ({
   const acknowledgedRef = useRef(null);
   useEffect(() => {
     if (isOpen && booking?.bookingId) {
-      fetchBookingCreator(booking.bookingId).then(result => setCreator(result.data || null));
       if (userRole !== 'admin_viewer' && booking.createdBy == null && !booking.acknowledgedAt && acknowledgedRef.current !== booking.bookingId) {
         acknowledgedRef.current = booking.bookingId;
         acknowledgeBooking(booking.bookingId).then(() => fetchBookingCreator(booking.bookingId).then(result => setCreator(result.data || null)));
       }
-    } else {
-      setCreator(null);
     }
   }, [isOpen, booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Load the customer-to-customer referral attached to this booking (if this is
-  // the referred customer's first booking) — distinct from the legacy free-text
-  // referredBy field below.
-  useEffect(() => {
-    if (isOpen && booking?.bookingId) {
-      fetchCustomerReferralForBooking(booking.bookingId).then(result => setCustomerReferral(result.data || null));
-    } else {
-      setCustomerReferral(null);
-    }
-  }, [isOpen, booking?.bookingId]);
 
   // Reset the reward picker each time a different booking's pending referral is shown
   useEffect(() => {
@@ -720,17 +685,8 @@ const BookingActionModal = ({
     const { data } = await fetchMemberDiscountContext([memberBookingId]);
     setMemberCtx(data?.[memberBookingId] || null);
   }, [memberBookingId]);
-  useEffect(() => {
-    if (isOpen && activeTab === 'discount') loadMemberCtx();
-  }, [isOpen, activeTab, loadMemberCtx, booking?.discountAmount, booking?.finalAmount, booking?.paymentStatus]);
   useEffect(() => { setShowManualDiscount(false); }, [memberBookingId]);
 
-  // Load eligible approvers the first time the discount tab is opened
-  useEffect(() => {
-    if (isOpen && activeTab === 'discount' && approvers.length === 0) {
-      fetchDiscountApprovers().then(result => setApprovers(result.data || []));
-    }
-  }, [isOpen, activeTab]);
 
   const tabs = [
     { id: 'details', label: 'Details', labelFull: 'Booking Details', icon: 'FileText' },
@@ -2774,7 +2730,7 @@ const BookingActionModal = ({
 
                 {/* History: availability overrides (reason, code, who) for managers/admins */}
                 {!isEditing && (userRole === 'manager' || userRole === 'admin') && booking?.bookingId && (
-                  <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} />
+                  <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} seed={panelHistory} />
                 )}
 
                 {correctionNote && (

@@ -6,6 +6,7 @@ const api = vi.hoisted(() => { const ok = (data) => Promise.resolve({ data, erro
   fetchCustomersLightweight: vi.fn(),
   fetchRecentCustomerIds: vi.fn(),
   fetchServiceStaffIndex: vi.fn(),
+  fetchDiscountApprovers: vi.fn(),
   searchCustomers: vi.fn(),
   fetchServiceBookingCounts: vi.fn(() => ok([])),
   fetchServiceCategoryOrder: vi.fn(() => ok({})),
@@ -33,6 +34,26 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe('pickerData store', () => {
+  it('approvers: one read per user (any branch, or none), refreshed by a users write', async () => {
+    api.fetchDiscountApprovers.mockImplementation(() => ok([{ id: 'a1', fullName: 'A', role: 'manager' }]));
+    preloadPicker('approvers', 'u1', 'b1'); await settle();
+    preloadPicker('approvers', 'u1', 'b2'); preloadPicker('approvers', 'u1', null); await settle();
+    expect(api.fetchDiscountApprovers).toHaveBeenCalledTimes(1);
+    expect(peekPicker('approvers', 'u1', 'b9').data).toEqual([{ id: 'a1', fullName: 'A', role: 'manager' }]);
+    emitWrite('http://x/rest/v1/users?id=eq.1', 'PATCH'); await settle();
+    expect(api.fetchDiscountApprovers).toHaveBeenCalledTimes(2);
+  });
+
+  it('a HEAD / GET count on bookings (the sidebar badge) is not a write: recent customers stay fresh', async () => {
+    preloadPicker('recent', 'u1', 'b1'); await settle();
+    emitWrite('http://x/rest/v1/bookings?select=id&discount_status=eq.pending', 'HEAD'); await settle();
+    emitWrite('http://x/rest/v1/bookings?select=id', 'GET'); await settle();
+    preloadPicker('recent', 'u1', 'b1'); await settle();
+    expect(api.fetchRecentCustomerIds).toHaveBeenCalledTimes(1);
+    emitWrite('http://x/rest/v1/bookings', 'POST'); await settle();
+    expect(api.fetchRecentCustomerIds).toHaveBeenCalledTimes(2);
+  });
+
   it('reads once, then answers from memory (a second preload / open costs no request)', async () => {
     preloadPicker('services', 'u1', 'b1'); await settle();
     expect(peekPicker('services', 'u1', 'b1')).toEqual({ data: [{ id: 's1' }], complete: true });

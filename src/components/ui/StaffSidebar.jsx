@@ -19,6 +19,8 @@ import Tooltip from './Tooltip';
 import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import { isRestricted } from 'services/dataMasking';
 
+let pendingReadAt = { key: '', at: 0 }; // when the approval badge was last read, per branch (see loadPendingApprovals)
+
 const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch }) => {
   const location = useLocation();
   const { orgSlug: urlOrgSlug } = useParams();
@@ -63,17 +65,22 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   // Pending discount-approval count for the badge on "Dashboard".
   // Only approvers (manager/admin) can receive requests; re-check on branch
   // change, on navigation, and on a slow poll so the badge stays current.
-  const loadPendingApprovals = useCallback(async () => {
+  const loadPendingApprovals = useCallback(async ({ force = true } = {}) => {
     if (!isManagerOrAdmin || !branchId) {
       setPendingApprovals(0);
       return;
     }
+    // A navigation reuses a read under 30 s old (one count request per screen change was the biggest hidden cost of opening a screen);
+    // the change event and the 60 s poll always read.
+    const last = pendingReadAt; // module scope: the sidebar remounts when the route changes layout
+    if (!force && last.key === branchId && Date.now() - last.at < 30000) return;
+    pendingReadAt = { key: branchId, at: Date.now() };
     const { count } = await fetchPendingApprovalCount(branchId);
     setPendingApprovals(count);
   }, [isManagerOrAdmin, branchId]);
 
   useEffect(() => {
-    loadPendingApprovals();
+    loadPendingApprovals({ force: false });
   }, [loadPendingApprovals, location.pathname, location.search]);
 
   useEffect(() => {

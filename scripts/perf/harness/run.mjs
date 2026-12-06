@@ -55,7 +55,7 @@ for (const role of roles) {
         let m = { err: 'setup failed' };
         if (ok) {
           evalJs(s, ARM.replace('const ready = __READY__', 'const ready = ' + JSON.stringify(it.ready || null)));
-          const a = step(s, it.act);
+          const a = step(s, it.act.eval ? { eval: 'window.__ia.clickAt = performance.now(); ' + it.act.eval } : it.act); // a scripted act fires no pointer event: stamp time zero ourselves
           m = a.startsWith('ERR') ? { err: a } : evalJs(s, SETTLE.replace('!__HASREADY__', '!' + (it.ready ? 'true' : 'false')));
         }
         ab(s, 'close');
@@ -67,6 +67,7 @@ for (const role of roles) {
       // budgets: an interaction may carry { budget: { reqs, readyMs, dataMs, inpMs } }; any median over it fails the run (exit 1)
       const over = Object.entries(it.budget || {}).filter(([k, v]) => line[k] != null && line[k] > v).map(([k, v]) => `${k} ${line[k]} > ${v}`);
       if (over.length) { line.over = over; failed = true; }
+      if (it.budget && !ok.length) { line.over = ['no valid run, budget unchecked']; failed = true; } // a scenario that cannot run must not pass its budget
       rows.push(line); console.log(JSON.stringify(line));
     }
   }

@@ -34,6 +34,40 @@
    "ready": {
     "sel": "section[aria-label=\"This booking\"]",
     "text": "NPR"
+   },
+   "budget": {
+    "reqs": 1
+   }
+  },
+  {
+   "name": "booking_panel_open_hover",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "eval": "document.querySelector('[data-booking-card][aria-label*=\"QC487 Back1\"]').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'})); 1"
+    },
+    {
+     "wait": 700
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]",
+    "text": "NPR"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -65,6 +99,9 @@
    "ready": {
     "sel": "button[aria-expanded]",
     "text": "assigned"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -96,6 +133,9 @@
    "ready": {
     "sel": "h3",
     "text": "Apply Discount"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -127,6 +167,9 @@
    "ready": {
     "sel": "h3",
     "text": "Payment Status"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -143,7 +186,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -218,7 +261,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a customer"
+    "findText": "\uff0b Pick a customer"
    },
    "ready": {
     "sel": "input[placeholder^=\"Search name or phone\"]"
@@ -247,7 +290,7 @@
      "wait": 1200
     },
     {
-     "findText": "＋ Pick a customer"
+     "findText": "\uff0b Pick a customer"
     },
     {
      "wait": 1000
@@ -286,7 +329,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a service"
+    "findText": "\uff0b Pick a service"
    },
    "ready": null
   },
@@ -304,7 +347,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -344,7 +387,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -390,7 +433,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -429,7 +472,11 @@
    "act": {
     "click": "tbody tr[data-customer-id]"
    },
-   "ready": null
+   "ready": null,
+   "roles": [
+    "admin"
+   ],
+   "settleMs": 4500
   },
   {
    "name": "customers_search_type",
@@ -442,7 +489,10 @@
     ]
    },
    "ready": null,
-   "settleMs": 3000
+   "settleMs": 3000,
+   "roles": [
+    "admin"
+   ]
   },
   {
    "name": "command_palette_search",
@@ -492,7 +542,11 @@
    },
    "budget": {
     "reqs": 3
-   }
+   },
+   "roles": [
+    "admin"
+   ],
+   "settleMs": 7000
   }
  ]
 }

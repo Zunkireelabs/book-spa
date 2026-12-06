@@ -5,6 +5,7 @@ import {
   createBooking,
   rescheduleBookingAsNewBooking,
   fetchBookingById,
+  fetchBookingForOpen,
   deleteBlock,
   updateBlock,
   updateWaitlistEntry,
@@ -33,7 +34,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   const [searchParams, setSearchParams] = useSearchParams();
   const { guard } = useAvailabilityGuard();
   const { branches } = useBranch();
-  const { allowStaffOverlap } = useOrg();
+  const { allowStaffOverlap, multiServiceBookings } = useOrg();
   const activeBranch = (branches || []).find((b) => b.id === branchId);
 
   // Modal state
@@ -588,7 +589,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     setModalLoading(true);
     setModalOpen(true);
 
-    const result = await fetchBookingById(bookingId);
+    const result = await fetchBookingForOpen({ booking, multi: multiServiceBookings, branchId }); // one read for the row + everything the panel shows (warmed by the card's hover)
 
     if (result.error) {
       setModalOpen(false);
@@ -603,7 +604,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     // availabilityNote: the card's "why this booking breaks the availability rule" line, carried onto the fresh copy
     setSelectedBooking({ ...transformBooking(result.data), availabilityNote: booking.availabilityNote });
     setModalLoading(false);
-  }, [branchId]);
+  }, [branchId, multiServiceBookings]);
 
   // Clicking a card: same booking → no-op; otherwise switch (through the open panel's dirty guard).
   const handleBookingClick = useCallback((booking) => {
