@@ -3,7 +3,8 @@ import InboxBookingPanel from '../inbox/InboxBookingPanel';
 import CreateBookingHost from '../branch-manager-dashboard/components/calendar/CreateBookingHost';
 import PaymentModal from '../../components/ui/PaymentModal';
 import { submitCheckout } from '../../services/checkoutSubmit';
-import { recordPayment, recordTip } from '../../services/api';
+import { recordPayment } from '../../services/api';
+import { recordTips } from '../../services/recordTips';
 
 export { CreateBookingHost };
 
@@ -20,13 +21,10 @@ export const CollectHost = ({ booking, branchId, onClose, onPaid }) => {
     setSubmitting(true);
     const result = await recordPayment({ bookingId: booking.id, tenders, dueHolderName, notes });
     if (result.error) { setSubmitting(false); return { error: result.error }; }
-    for (const split of (tipSplits || [])) {
-      const tip = await recordTip({ bookingId: booking.id, amount: split.amount, receivedBy: split.receivedBy });
-      if (tip.error) console.warn('[Tips] recordTip failed:', tip.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: booking.id, tipSplits });
     setSubmitting(false);
     onPaid?.();
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   return (

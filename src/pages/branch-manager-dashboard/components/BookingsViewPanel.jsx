@@ -15,7 +15,7 @@ import { supabase } from '../../../lib/supabase';
 import {
   getBookingsScreen, fetchBookingById, fetchTherapists,
   fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchRenderedVisitTherapists,
-  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, recordTip, applyDiscount,
+  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, applyDiscount,
 } from '../../../services/api';
 import { transformBooking, toDbStatus } from '../../../services/bookingTransformers';
 import { nepalNow } from '../../../utils/customerDirectory';
@@ -38,6 +38,7 @@ import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
 import Tooltip from 'components/ui/Tooltip';
+import { recordTips } from '../../../services/recordTips';
 
 const COLS_KEY = 'zennly.bookings.columns';
 const readCols = () => { try { return { service: true, therapist: true, amount: true, ...JSON.parse(localStorage.getItem(COLS_KEY) || '{}') }; } catch { return { service: true, therapist: true, amount: true }; } };
@@ -382,14 +383,11 @@ const BookingsViewPanel = ({ branchId }) => {
     const { tipSplits, ...paymentOpts } = opts;
     const result = await recordPayment({ bookingId, ...paymentOpts });
     if (result.error) return { error: result.error };
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
     showToast('Payment recorded successfully');
     await load();
     await refreshSelected(bookingId);
-    return { error: null };
+    return { error: null, tipNote };
   };
   // Tail-only counterpart for the atomic recordGroupPayment path (the write already happened in one transaction).
   const handleGroupPaymentRecorded = async () => {

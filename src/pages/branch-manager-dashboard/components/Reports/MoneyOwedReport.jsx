@@ -8,7 +8,7 @@ import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { downloadCsv } from 'utils/csvExport';
-import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, recordTip, getCustomerOutstandingBalance, recordBundledAllocations } from 'services/api';
+import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations } from 'services/api';
 import { moneyOwedInsights, reminderText, reminderAllText } from 'lib/reportInsights';
 import ReportFrame, { InsightList } from './ReportFrame';
 import SettledDueHistoryPanel from '../Outstanding/SettledDueHistoryPanel';
@@ -18,6 +18,7 @@ import { num } from './businessHealthView';
 import { buildOwedTiles, ageBars, isEmptyOwed, statusLabel, dayLabel, TABS, owedExportRows, responsibleOf, UNASSIGNED } from './moneyOwedView';
 import { wordBranch, wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import { recordTips } from '../../../../services/recordTips';
 
 const DEFINITIONS = [
   { term: 'Owed', text: 'Completed bookings with payment not "paid" and balance = final amount − payments − refunds > 0, any date. Same rule as the dashboard (dashboardMoney.js + mig 368).' },
@@ -122,15 +123,12 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
     setSubmitting(true);
     const result = await recordPayment({ bookingId: paying.id, tenders, dueHolderName, notes });
     if (result.error) { setSubmitting(false); return { error: result.error }; }
-    for (const split of (tipSplits || [])) {
-      const tip = await recordTip({ bookingId: paying.id, amount: split.amount, receivedBy: split.receivedBy });
-      if (tip.error) console.warn('[Tips] recordTip failed:', tip.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: paying.id, tipSplits });
     const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: others });
     setSubmitting(false);
     await load(); // refresh after payment
     if (failures.length) flash(`Payment recorded for ${paying.ref}, but NOT recorded for: ${failures.join('; ')}. Those still show as owed.`);
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   const insightList = (

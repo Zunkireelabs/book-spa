@@ -37,7 +37,7 @@ import BookingServicesBlock, { waitingNote } from './BookingServicesBlock';
 import BookingStaffRows, { rowIds, rowRoom, rowChanged } from './BookingStaffRows';
 import BookingDiscountLines from './BookingDiscountLines';
 import { planBookingDiscount } from '../../utils/bookingDiscount';
-import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDiscountApprovers, fetchDueHolderNames, getCustomerOutstandingBalance, fetchMembershipForBooking, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, recordTip, fetchBookingPackageUseCount, getCustomerFirstBookingFlag, fetchInvoiceByBookingId, staffCanRequestDiscountApproval } from '../../services/api';
+import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDiscountApprovers, fetchDueHolderNames, getCustomerOutstandingBalance, fetchMembershipForBooking, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, fetchBookingPackageUseCount, getCustomerFirstBookingFlag, fetchInvoiceByBookingId, staffCanRequestDiscountApproval } from '../../services/api';
 import { excludeRelatedFromPreviousDue, toDbStatus } from '../../services/bookingTransformers';
 import { useBranch } from '../../contexts/BranchContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -75,6 +75,7 @@ import { pickedRowStatus, pickedRowStatusMulti, staffDayRanges, rangeLabel, cloc
 import { useDayAvailability } from '../../hooks/useDayAvailability';
 import { staffPickIncomplete } from '../../utils/staffFit';
 import Tooltip from 'components/ui/Tooltip';
+import { recordTips } from '../../services/recordTips';
 
 function getNepalNow() {
   return new Date(new Date().toLocaleString('en-US', { timeZone: NEPAL_TZ }));
@@ -1229,14 +1230,11 @@ const BookingActionModal = ({
           // Best-effort, attributed to the primary booking only (never split across
           // the bundle) — a failure here must never undo the payment that already
           // succeeded.
-          for (const split of (tipSplits || [])) {
-            const tipResult = await recordTip({ bookingId: payId, amount: split.amount, receivedBy: split.receivedBy });
-            if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-          }
+          const tipNote = await recordTips({ bookingId: payId, tipSplits });
 
           // Checkout stays open on its success state until staff press Done (see onClose below).
           onGroupPaymentRecorded();
-          return { data: data?.[0], error: null };
+          return { data: data?.[0], error: null, tipNote };
         }
 
         const result = await onRecordPayment(payId, { tenders, dueHolderName, notes: paymentNotes, tipSplits });

@@ -5,9 +5,10 @@ import Button from '../../../components/ui/Button';
 import PhoneField from '../../../components/ui/PhoneField';
 import PaymentModal from '../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../services/checkoutSubmit';
-import { getCustomerOutstandingBalance, recordPayment, recordTip, fetchDueHolderNames, recordBundledAllocations } from '../../../services/api';
+import { getCustomerOutstandingBalance, recordPayment, fetchDueHolderNames, recordBundledAllocations } from '../../../services/api';
 import { useBranch } from '../../../contexts/BranchContext';
 import { oneOwner } from '../../../utils/earlierBalance';
+import { recordTips } from '../../../services/recordTips';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -107,17 +108,14 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     }
     // Tip is attributed to the primary booking only, never split across bundled
     // allocations. Best-effort — must never undo a payment that already succeeded.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId: primary.bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId: primary.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was NOT recorded.
     const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: additionalBookings });
     setPaymentSubmitting(false);
     // Checkout stays open on its success state; it's dismissed via onClose (Done).
     if (!failures.length) onSuccess?.('Payment recorded successfully.');
     pendingFailureRef.current = failures.length ? `Payment recorded for ${primary.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   const [primaryBooking, ...additionalBookings] = payingBookings || [];

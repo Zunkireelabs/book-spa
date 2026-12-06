@@ -4,7 +4,6 @@ import {
   updateBookingStatus,
   assignTherapist,
   recordPayment,
-  recordTip,
   updateBookingDetails,
   fetchBookingById,
   applyDiscount,
@@ -14,6 +13,7 @@ import {
 import { transformBooking, toDbStatus } from '../../../../../services/bookingTransformers';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
+import { recordTips } from '../../../../../services/recordTips';
 
 // Booking-level actions wired to the booking panel (status, assignment, edit, discount, payment) plus the
 // shared-booking card resize from the grid.
@@ -147,10 +147,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       return { error: result.error };
     }
     // Best-effort — tip is a separate, independent record (migration-240) and must never undo or block a payment that already succeeded.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
     showToast('Payment recorded successfully');
     // Only refresh the modal's displayed booking when this payment was for the
     // booking currently open (not a bundled previous-due/related payment for a
@@ -161,7 +158,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       if (!refreshed.error) setSelectedBooking(transformBooking(refreshed.data));
     }
     refreshLight(refreshCalendar);
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   // Tail-only counterpart to handleRecordPayment for the atomic recordGroupPayment path (BookingActionModal): the write already

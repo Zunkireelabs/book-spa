@@ -25,12 +25,13 @@ import TodayInsightsPanel from '../branch-manager-dashboard/components/TodayInsi
 import ProductsPage from '../branch-manager-dashboard/components/Products/ProductsPage';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
-import { fetchBookings, fetchTherapists, updateBookingStatus, assignTherapist, recordPayment, recordTip, applyDiscount, fetchMyTherapistId } from '../../services/api';
+import { fetchBookings, fetchTherapists, updateBookingStatus, assignTherapist, recordPayment, applyDiscount, fetchMyTherapistId } from '../../services/api';
 import { transformBookings, toDbStatus, isNoShow } from '../../services/bookingTransformers';
 import { supabase } from '../../lib/supabase';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import { getTodayISO, toISO } from '../../utils/periodPresets';
 import { teamMemberLower, teamMemberCap } from '../../utils/industryTerms';
+import { recordTips } from '../../services/recordTips';
 
 const BranchStaffDashboard = () => {
   const { profile, user } = useAuth();
@@ -415,14 +416,11 @@ const BranchStaffDashboard = () => {
 
     // Best-effort — tip is logged separately (migration-240) and must never
     // undo or block a payment that already succeeded.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
 
     showSuccess('Payment recorded successfully');
     await loadData();
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   // Tail-only counterpart to handleRecordPayment, for the atomic

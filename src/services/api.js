@@ -2119,8 +2119,8 @@ export async function recordTip({ bookingId, amount, notes, receivedBy }) {
       throw fetchError;
     }
 
-    const mutationError = validateBookingMutation(booking);
-    if (mutationError) return { data: null, error: mutationError };
+    // Own guard, not validateBookingMutation: checkout completes the booking before the tip, and a closed day still takes money (ZNLY-234).
+    if (booking.status === 'Cancelled' || booking.status === 'No Show') return { data: null, error: { code: 'BOOKING_IMMUTABLE', message: `${booking.status} bookings cannot be modified.` } };
 
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
