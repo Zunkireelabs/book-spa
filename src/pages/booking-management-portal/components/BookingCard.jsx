@@ -108,7 +108,7 @@ const BookingCard = ({ booking, onReschedule, onCancel }) => {
                     Service Cost:
                   </span>
                   <span className="font-body font-body-medium text-sm text-text-primary">
-                    NPR {booking.price}
+                    {booking.price}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
