@@ -183,7 +183,7 @@ All staff/customer routes are org-scoped: `/:orgSlug/login`, `/:orgSlug/dashboar
 
 | Path | Component | Access |
 |------|-----------|--------|
-| `/` | ExternalRedirect → zunkireelabs.com | Public (redirects externally) |
+| `/` | LegacyDashboardRedirect → own `/:orgSlug/dashboard`, or `/login` when signed out | Public |
 | `/login` | OrgFinder | Public (org slug entry page) |
 | `/:orgSlug/login` | StaffLoginAuthentication | Public |
 | `/:orgSlug/dashboard` | UnifiedDashboard (role-dispatched view) | staff, manager, admin |
