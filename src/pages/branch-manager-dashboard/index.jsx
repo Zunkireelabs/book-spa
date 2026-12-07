@@ -11,7 +11,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useLock } from '../../contexts/LockContext';
 import { useBranch } from '../../contexts/BranchContext';
 import AppShell from '../../components/ui/AppShell';
-import { fetchTherapists, hasLockedBookings, fetchPendingDiscounts } from '../../services/api';
+import { fetchTherapists, hasLockedBookings, fetchPendingDiscounts, getDashboardScreen } from '../../services/api';
 import { supabase } from '../../lib/supabase';
 import { useNotifications } from '../../contexts/NotificationsContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -108,7 +108,7 @@ const BranchManagerDashboard = () => {
   // exempts bookings with a therapist_id). orgLoading matters because settings are null until the org loads.
   const { showStaffSelection, loading: orgLoading, orgId, orgSettings } = useOrg();
   const { notify: notifyAccess, toastNode: accessToast } = useToast();
-  const { branchId, branchName, isOverall, loading: branchLoading } = useBranch();
+  const { branchId, branchName, isOverall, branches = [], loading: branchLoading } = useBranch();
   const { items: persistentNotifs, openItem: openNotificationItem, markAllRead: markAllPersistentRead } = useNotifications();
   const { isOpen: isAssistantOpen, toggleAssistant } = useAIAssistant();
   const navigate = useNavigate();
@@ -155,9 +155,23 @@ const BranchManagerDashboard = () => {
   useEffect(() => { loadDayLock(); }, [loadDayLock]);
 
   // Pending discount approvals routed to the current user → notification feed
-  const loadDiscountNotifs = useCallback(async () => {
+  // ZNLY-544: on Overall the rows come from get_dashboard_screen (same rule, migration 473) with the Business view's arguments, so the two share ONE request.
+  const overallIds = isOverall ? branches.map((b) => b.id).join(',') : '';
+  const loadDiscountNotifs = useCallback(async ({ fresh = false } = {}) => {
     if (!branchId) { setDiscountNotifs([]); return; }
-    const { data } = await fetchPendingDiscounts(branchId);
+    let data;
+    if (overallIds) {
+      const res = await getDashboardScreen({ branchIds: overallIds.split(','), date: nepalNow().today, fresh });
+      if (res.error) return; // keep the list on screen; the next trigger retries
+      data = [...(res.data?.needs?.discounts || [])].reverse().map((r) => ({ // newest first, as the header always listed them
+        bookingId: r.id, bookingNumber: r.booking_number, customerName: r.customer_name, discountAmount: Number(r.discount_amount),
+        discountPercent: Number(r.base_amount) > 0 ? Math.round((Number(r.discount_amount) / Number(r.base_amount)) * 100) : 0,
+        requestedByName: r.requester?.full_name || null,
+      }));
+    } else {
+      if (isOverall) return; // Overall before the branch list has loaded
+      ({ data } = await fetchPendingDiscounts(branchId));
+    }
     setDiscountNotifs(
       (data || []).map((d) => ({
         id: `discount-${d.bookingId}`,
@@ -170,7 +184,7 @@ const BranchManagerDashboard = () => {
         requestedByName: d.requestedByName,
       }))
     );
-  }, [branchId]);
+  }, [branchId, isOverall, overallIds]);
 
   // ZNLY-526: no timer. The list reloads on mount / branch change, on 'pending-approvals-changed', on a realtime discount change
   // (the booking channel below) and when a hidden tab is shown again.
@@ -181,7 +195,7 @@ const BranchManagerDashboard = () => {
   useEffect(() => {
     loadDiscountNotifs();
     const onChange = () => loadDiscountNotifs();
-    const onVisible = () => { if (!document.hidden) loadDiscountNotifs(); };
+    const onVisible = () => { if (!document.hidden) loadDiscountNotifs({ fresh: true }); }; // another device may have changed it while hidden
     window.addEventListener('pending-approvals-changed', onChange);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
