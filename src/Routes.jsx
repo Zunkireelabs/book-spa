@@ -3,9 +3,8 @@ import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";
 import VersionBanner from "components/ui/VersionBanner";
-import BrandMark from "components/ui/BrandMark";
 import ErrorBoundary from "components/ErrorBoundary";
-import ProtectedRoute from "components/ProtectedRoute";
+import ProtectedRoute, { LoadingScreen } from "components/ProtectedRoute";
 import { NotificationsProvider } from "contexts/NotificationsContext";
 import ScreenReadyProbe from "components/ScreenReadyProbe";
 import DashboardRum from "components/DashboardRum";
@@ -49,20 +48,6 @@ const TenantWrapper = ({ children }) => (
   <TenantProvider>
     {children}
   </TenantProvider>
-);
-
-// Loading component
-const LoadingScreen = () => (
-  <div className="min-h-screen bg-background flex items-center justify-center">
-    <div className="flex flex-col items-center space-y-4">
-      <div className="animate-pulse">
-        <BrandMark className="h-12 w-auto" />
-      </div>
-      <p className="font-body font-body-normal text-sm text-text-secondary">
-        Loading...
-      </p>
-    </div>
-  </div>
 );
 
 // Root + legacy dashboard URLs → the user's org-scoped dashboard (or /login when signed out)

@@ -20,7 +20,8 @@ const PROFILE_ATTEMPT_TIMEOUTS_MS = [4000, 8000];
 
 // Runs read(signal) once per entry in timeoutsMs, each bounded by its timeout. Only "unreachable" (ServiceUnavailableError) is retried;
 // a real answer (profile or null) is final. The race means an aborted attempt can never answer after the retry started.
-export async function readWithRetry(read, timeoutsMs = PROFILE_ATTEMPT_TIMEOUTS_MS) {
+// onRetry runs when an attempt is given up and the next one starts (the loading screen then says it is still connecting).
+export async function readWithRetry(read, onRetry, timeoutsMs = PROFILE_ATTEMPT_TIMEOUTS_MS) {
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const timedOut = new Promise((_, reject) => controller.signal.addEventListener('abort',
@@ -30,6 +31,7 @@ export async function readWithRetry(read, timeoutsMs = PROFILE_ATTEMPT_TIMEOUTS_
       return await Promise.race([read(controller.signal), timedOut]);
     } catch (err) {
       if (!(err instanceof ServiceUnavailableError) || attempt === timeoutsMs.length - 1) throw err;
+      onRetry?.();
     } finally {
       clearTimeout(timer);
       controller.abort(); // a finished or failed attempt leaves no request running
@@ -105,8 +107,8 @@ export const getSafeRedirect = (from, orgSlug) => {
  */
 // ZNLY-216: an explicit column list, never '*': users.pin is not readable by the app (migration-384), so '*' would be refused.
 // ZNLY-235: the restricted-read flag is set HERE, before the profile reaches React, so no child query can fire first.
-async function fetchProfile(userId, accessToken) {
-  const read = readWithRetry((signal) => fetchProfileRaw(userId, accessToken, signal));
+async function fetchProfile(userId, accessToken, onRetry) {
+  const read = readWithRetry((signal) => fetchProfileRaw(userId, accessToken, signal), onRetry);
   setPendingProfile(userId, read); // ZNLY-454: the api layer's own profile lookup waits for this read instead of repeating it
   const p = await read;
   setRestrictedReads(isRestricted(p));
@@ -188,6 +190,8 @@ export const AuthProvider = ({ children }) => {
   // profile is missing. Lets the UI show "reconnecting, retry" instead of
   // bouncing the user to login or hanging on a spinner during a DB outage.
   const [authUnavailable, setAuthUnavailable] = useState(false);
+  // ZNLY-565: the first profile request was given up at 4 s and the retry is running; the loading screen says so.
+  const [profileSlow, setProfileSlow] = useState(false);
 
   // Guard: when signIn() is actively running, the useEffect must not
   // race with its own profile fetch.
@@ -295,8 +299,9 @@ export const AuthProvider = ({ children }) => {
     const seq = ++loadSeqRef.current;
     const stale = () => seq !== loadSeqRef.current;
     setLoading(true);
+    setProfileSlow(false);
     try {
-      const p = await fetchProfile(userId);
+      const p = await fetchProfile(userId, undefined, () => { if (!stale()) setProfileSlow(true); });
       if (stale()) return null;
       // A session that is still open when an admin turns the login off ends here (page refresh / return visit).
       if (p && !isLoginAllowed(p)) {
@@ -321,7 +326,7 @@ export const AuthProvider = ({ children }) => {
       }
       throw err;
     } finally {
-      if (!stale()) setLoading(false);
+      if (!stale()) { setLoading(false); setProfileSlow(false); }
     }
   }, []);
 
@@ -360,7 +365,7 @@ export const AuthProvider = ({ children }) => {
   }, [user?.id, loadProfile, sessionResolved]);
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, authUnavailable, retryProfile, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, profileSlow, authUnavailable, retryProfile, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

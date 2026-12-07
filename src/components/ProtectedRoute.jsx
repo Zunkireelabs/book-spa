@@ -7,18 +7,21 @@ import { canOpenArea } from '../services/roleAccess';
 import BrandMark from './ui/BrandMark';
 import LockScreenOverlay from './ui/LockScreenOverlay';
 
-const LoadingScreen = () => (
-  <div className="min-h-screen bg-background flex items-center justify-center">
-    <div className="flex flex-col items-center space-y-4">
-      <div className="animate-pulse">
-        <BrandMark className="h-12 w-auto" />
+export const LoadingScreen = () => {
+  const { profileSlow } = useAuth();
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex flex-col items-center space-y-4">
+        <div className="animate-pulse">
+          <BrandMark className="h-12 w-auto" />
+        </div>
+        <p className="font-body font-body-normal text-sm text-text-secondary" role="status">
+          {profileSlow ? 'Taking longer than usual… still connecting' : 'Loading...'}
+        </p>
       </div>
-      <p className="font-body font-body-normal text-sm text-text-secondary">
-        Loading...
-      </p>
     </div>
-  </div>
-);
+  );
+};
 
 const ServiceUnavailableScreen = ({ onRetry }) => (
   <div className="min-h-screen bg-background flex items-center justify-center px-6">
