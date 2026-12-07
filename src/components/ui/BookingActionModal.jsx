@@ -449,6 +449,7 @@ const BookingActionModal = ({
   const [blockRows, setBlockRows] = useState(null); // null = not loaded yet
   const [blockReload, setBlockReload] = useState(0);
   const [rowBusy, setRowBusy] = useState(null);
+  const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
   const [failedName, setFailedName] = useState(null);
   const [perService, setPerService] = useState(false); // Discount tab: "Set a different discount per service"
@@ -527,6 +528,7 @@ const BookingActionModal = ({
     if (!isOpen || !booking?.bookingId) {
       setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
       panelFetchedRef.current = null; relatedKeyRef.current = null;
+      setPanelReading(false);
       return undefined;
     }
     let cancelled = false;
@@ -537,8 +539,10 @@ const BookingActionModal = ({
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey;
     relatedKeyRef.current = relKey;
+    setPanelReading(true);
     getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
       if (cancelled) return;
+      setPanelReading(false);
       if (error || !data) {
         setBlockRows([]);
         setPanelDob(null);
@@ -586,7 +590,10 @@ const BookingActionModal = ({
   // its day rows so the first paint is already the card (the fetch then refreshes it quietly). Until either has this booking: the placeholder, never another layout.
   const fetchedRows = blockRows?.some((r) => r.id === booking?.bookingId) ? blockRows : null;
   const usableInstant = instantRows?.some((r) => r.id === booking?.bookingId) ? instantRows : null;
-  const block = useMemo(() => buildBookingBlock(fetchedRows || usableInstant || [], booking?.bookingId), [fetchedRows, usableInstant, booking?.bookingId]);
+  // ZNLY-531: the opened service's row shows the booking the header shows (status, paid state) at once, not after the panel's re-read lands.
+  const block = useMemo(() => buildBookingBlock((fetchedRows || usableInstant || []).map((r) => (r.id === booking?.bookingId && booking?.status
+    ? { ...r, status: toDbStatus(booking.status), payment_status: booking.paymentStatus || r.payment_status } : r)), booking?.bookingId),
+  [fetchedRows, usableInstant, booking?.bookingId, booking?.status, booking?.paymentStatus]);
   const blockReady = block.rows.some((r) => r.id === booking?.bookingId);
   // Checkout (ZNLY-402 piece 5, B): every payable service is one equal row; the first TICKED one is the payment's main booking (the opened service when it is ticked).
   const payOrder = useMemo(() => {
@@ -1746,7 +1753,10 @@ const BookingActionModal = ({
     try {
       const res = await onUpdateStatus?.(rowId, status, undefined, { inline: true });
       if (res?.error) setActionError(guideFor(res.error));
-      else await onRefreshBooking?.(booking.bookingId);
+      else {
+        setBlockRows((rows) => rows?.map((x) => (x.id === rowId ? { ...x, status: toDbStatus(status) } : x)) ?? rows); // ZNLY-531: the write landed, show it now
+        await onRefreshBooking?.(booking.bookingId);
+      }
     } catch (e) { setActionError(guideFor(e)); }
     finally { setRowBusy(null); setBlockReload((n) => n + 1); }
   };
@@ -1756,6 +1766,13 @@ const BookingActionModal = ({
   const relatedGroupLabel = booking.date === nepalToday() ? "Today's Services" : 'Other Day Services';
   const blockDateLabel = booking.date && !Number.isNaN(new Date(`${booking.date}T00:00:00`).getTime()) ? new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '';
   const blockRowAction = (r) => {
+    const acts = blockRowActionOf(r);
+    if (!acts || !(panelReading || isLoading || rowBusy)) return acts;
+    // ZNLY-531: a status write (any row's) or the rows' re-read is in flight: the buttons stay in place but wait
+    const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
+    return { ...acts, start: wait(acts.start), done: wait(acts.done), confirm: wait(acts.confirm), remove: wait(acts.remove) };
+  };
+  const blockRowActionOf = (r) => {
     if (isViewer || isLocked || !onUpdateStatus || r.dead) return null;
     // Remove (U12): shown on every live service; the server dry run says whether it may go (started / paid ones give the plain reason).
     // A started / done / paid service has no Remove: it shows a lock chip with the plain reason instead (the dialog stays the server-side fallback).
