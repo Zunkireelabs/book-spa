@@ -80,12 +80,13 @@ DO $$ DECLARE src text; BEGIN
     src ~* 'count\(\*\) FROM waitlist_entries' AND (length(src) - length(regexp_replace(src, 'waitlist_entries', '', 'g'))) = length('waitlist_entries') AND src !~* 'product_sale_payments' AND src !~* 'base_share_amount', '');
 END $$;
 
--- T495k-4 light refresh: only bookings + customer_notes + first_booking; the bookings equal the full payload's
+-- T495k-4 light refresh: only bookings + customer_notes + first_booking (+ previous_due since migration 471, ZNLY-526); the bookings equal the full payload's
 DO $$ DECLARE f uuid := (SELECT smoke FROM fx); full_j jsonb; l jsonb; BEGIN
   PERFORM pg_temp.as_user('admin@smoke.test');
   full_j := public.get_calendar_screen(f, '2026-11-19', '2026-11-22'); l := public.get_calendar_screen(f, '2026-11-19', '2026-11-22', true);
-  PERFORM pg_temp.rec('T495k-4', 'p_light: exactly {bookings, customer_notes, first_booking}, same bookings as the full payload',
-    (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(l) k) = ARRAY['bookings', 'customer_notes', 'first_booking'] AND l->'bookings' = full_j->'bookings', '');
+  PERFORM pg_temp.rec('T495k-4', 'p_light: exactly {bookings, customer_notes, first_booking, previous_due}, same bookings and previous_due as the full payload',
+    (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(l) k) = ARRAY['bookings', 'customer_notes', 'first_booking', 'previous_due'] AND l->'bookings' = full_j->'bookings'
+    AND l->'previous_due' = full_j->'previous_due', '');
 END $$;
 
 -- T495k-5 cross-org + not-your-branch: a samis-qc admin asking for the Smoke branch gets no bookings / staff / rooms / checked-out / waitlist count 0, and no error

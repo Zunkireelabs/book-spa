@@ -7388,7 +7388,9 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
     // and its siblings. Owner = ONE key rule (utils/earlierBalance.js): customer_id when the booking has one, else the phone.
     // Siblings = the same visit_id in an org with "Several services in one booking" ON; otherwise (as BookingActionModal does) its
     // same-name/same-date bookings with NOTHING paid.
-    const previousDuePromise = failOpenAfter((async () => {
+    // ZNLY-526: get_calendar_screen computes it (migration 471, the same rule in SQL): no extra read. null there = its lookup failed (no figure, as below).
+    // A payload without the key (a DB before 471, or no raw rows) uses the lookup below.
+    const previousDuePromise = raw && 'previous_due' in raw ? Promise.resolve(raw.previous_due ?? undefined) : failOpenAfter((async () => {
       const phoneOf = (b) => { const p = toE164(b.customer_phone); return p && p.length >= 11 ? p : null; };
       const keyOf = (b) => earlierBalanceKey({ customerId: b.customer_id, phone: phoneOf(b) });
       const keyed = (bookings || []).map((b) => [b, keyOf(b)]).filter(([, k]) => k);
