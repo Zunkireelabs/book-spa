@@ -8,6 +8,7 @@ import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from 
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
+import { ErrorBlock } from '../Area/listKit';
 import CustomerPanel from './CustomerPanel';
 import CustomersSpotlight from './CustomersSpotlight';
 import { useBranch } from '../../../../contexts/BranchContext';
@@ -15,6 +16,7 @@ import { StarIcon, InSpaTag } from './customerBits';
 import { teamMemberWord } from '../../../../utils/industryTerms';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { formatClockNow } from '../../../../utils/clockTime';
+import useScreenReady from 'hooks/useScreenReady';
 
 const PAGE_SIZE = 25;
 const EMPTY_ROWS = [];
@@ -99,6 +101,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false); // a later page/filter/sort fetch: keep the old rows on screen meanwhile
   const [error, setError] = useState(null);
+  useScreenReady('customers', { loading }); // ZNLY-515: the first page of rows (or the error) is on screen
   const [filters, setFilters] = useState({ therapist: '', service: '', last: '' });
   const [columns, setColumns] = useState({ visits: true, spent: true, balance: true });
   const [dupCount, setDupCount] = useState(null);
@@ -180,8 +183,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     else {
       setPageData({ rows: result.data.rows, total: result.data.total, today: result.data.today });
       if (withSummary) setSummary(result.data.summary);
+      hasLoadedRef.current = true; // ZNLY-545: only a successful load counts; a failed first load retries with the summary
     }
-    hasLoadedRef.current = true;
     setLoading(false);
     setFetching(false);
   }, [query, tab, segment, noMember, therapistFilter, serviceFilter, lastFilter, sort, dir, page]);
@@ -474,7 +477,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     body = Array.from({ length: 8 }).map((_, i) => (
       <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
-  } else if (error) {
+  } else if (error && !hasLoadedRef.current) {
     body = null;
   } else {
     body = rows.map((c) => {
@@ -550,12 +553,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       </div>
       {chipsRow}
       <div>
-        {error ? (
-          <div className="border border-error/20 bg-error/5 rounded-lg p-4 flex items-center gap-3 text-[13px] text-error">
-            <Icon name="AlertCircle" size={16} />{error}
-            <button type="button" onClick={load} className="ml-auto underline font-medium">Retry</button>
-          </div>
-        ) : (
+        {error && <ErrorBlock error={error} onRetry={load} />}
+        {error && !hasLoadedRef.current ? null : (
           <table className="w-full border-collapse table-fixed">
             <thead>
               <tr>
@@ -582,6 +581,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           </div>
         )}
       </div>
+      {pageData && ( // ZNLY-545: no "0 customers" before a list has loaded (first load, or it failed)
       <div className="flex items-center justify-between h-[52px] text-[12.5px] text-text-tertiary border-t border-border">
         <span className="tabular-nums">{filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}</span>
         <div className="flex gap-1.5">
@@ -589,6 +589,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           <button type="button" aria-label="Next page" disabled={safePage >= pageCount} onClick={() => patchParams({ page: safePage + 1 })} className="w-7 h-7 border border-border rounded-md grid place-items-center disabled:opacity-40 hover:bg-[#FAFAF9]"><Icon name="ChevronRight" size={14} /></button>
         </div>
       </div>
+      )}
       <CustomerPanel
         customer={customerOpen}
         today={today}
