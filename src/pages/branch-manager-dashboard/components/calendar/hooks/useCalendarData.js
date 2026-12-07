@@ -12,6 +12,7 @@ import {
   invalidateBookingDayCounts,
 } from '../../../../../services/api';
 import { getDateRange } from '../calendarDates';
+import { friendlyError } from '../../../../../utils/friendlyError';
 import { indexShifts } from '../../../../../services/availabilityShading';
 
 // Calendar data for the visible range: bookings/therapists/rooms, block + transfer occurrences, attendance, the
@@ -55,10 +56,10 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (light && fullKeyRef.current === key && fullPendingRef.current === 0) {
       const rawLight = await getCalendarScreenRaw(branchId, startDate, endDate, { light: true, fresh: true });
       if (id !== reqRef.current) return;
-      if (rawLight.error) { setError(rawLight.error.message || 'Failed to load calendar data.'); return; }
+      if (rawLight.error) { setError(friendlyError(rawLight.error, "Couldn't load the calendar.")); return; }
       const result = await getCalendarBookings(branchId, startDate, endDate, { reuseStatic: true, raw: rawLight.data });
       if (id !== reqRef.current) return;
-      if (result.error) { setError(result.error.message || 'Failed to load calendar data.'); return; }
+      if (result.error) { setError(friendlyError(result.error, "Couldn't load the calendar.")); return; }
       setError(null);
       setCalendarData((prev) => ({ ...result.data, blockOccurrences: prev?.blockOccurrences || [], transferOccurrences: prev?.transferOccurrences || [] }));
       return;
@@ -87,7 +88,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     fullPendingRef.current -= 1;
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading
     if (result.error) {
-      setError(result.error.message || 'Failed to load calendar data.');
+      setError(friendlyError(result.error, "Couldn't load the calendar."));
       setLoading(false);
       return;
     }

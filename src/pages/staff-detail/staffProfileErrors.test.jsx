@@ -40,7 +40,7 @@ describe('Staff profile load error', () => {
   it('shows friendly text + Retry, never the raw database message; Retry loads again', async () => {
     loadStaffProfile.mockResolvedValue({ data: null, error: { message: RAW } });
     render(<StaffDetailPage />);
-    expect(await screen.findByText(/Couldn't reach the server/)).toBeTruthy();
+    expect(await screen.findByText(/The server took too long to answer/)).toBeTruthy();
     expect(document.body.textContent).not.toContain(RAW);
     const calls = loadStaffProfile.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

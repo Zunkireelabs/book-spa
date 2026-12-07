@@ -137,3 +137,11 @@ describe('admin correction / delete refusals (ZNLY-403)', () => {
     expect(friendlyError({ message: 'admin_correct_payment_amount: new amount is the same as the current amount' })).toMatch(/already has/);
   });
 });
+
+describe('friendlyError: statement timeout (ZNLY-545)', () => {
+  it('a server-side timeout is a plain sentence, not the "check your connection" copy', () => {
+    const err = { code: '57014', message: 'canceling statement due to statement timeout' };
+    expect(friendlyError(err, "Couldn't load bookings.")).toBe('The server took too long to answer. Please try again.');
+    expect(isNetworkError(err)).toBe(true); // retry / "check the calendar" paths still treat it as a lost answer
+  });
+});
