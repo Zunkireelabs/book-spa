@@ -1,11 +1,10 @@
-import React, { useEffect, lazy, Suspense } from "react";
+import React, { lazy, Suspense } from "react";
 import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";
 import VersionBanner from "components/ui/VersionBanner";
-import BrandMark from "components/ui/BrandMark";
 import ErrorBoundary from "components/ErrorBoundary";
-import ProtectedRoute from "components/ProtectedRoute";
+import ProtectedRoute, { LoadingScreen } from "components/ProtectedRoute";
 import { NotificationsProvider } from "contexts/NotificationsContext";
 import ScreenReadyProbe from "components/ScreenReadyProbe";
 import DashboardRum from "components/DashboardRum";
@@ -44,22 +43,6 @@ const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"))
 const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
 const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
 
-// External redirect component for root URL
-const ExternalRedirect = ({ to }) => {
-  useEffect(() => {
-    window.location.href = to;
-  }, [to]);
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="text-center">
-        <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-4" />
-        <p className="text-text-secondary">Redirecting...</p>
-      </div>
-    </div>
-  );
-};
-
 // Wrapper component that provides tenant context
 const TenantWrapper = ({ children }) => (
   <TenantProvider>
@@ -67,21 +50,7 @@ const TenantWrapper = ({ children }) => (
   </TenantProvider>
 );
 
-// Loading component
-const LoadingScreen = () => (
-  <div className="min-h-screen bg-background flex items-center justify-center">
-    <div className="flex flex-col items-center space-y-4">
-      <div className="animate-pulse">
-        <BrandMark className="h-12 w-auto" />
-      </div>
-      <p className="font-body font-body-normal text-sm text-text-secondary">
-        Loading...
-      </p>
-    </div>
-  </div>
-);
-
-// Legacy dashboard redirect - redirects old URLs to org-scoped URLs
+// Root + legacy dashboard URLs → the user's org-scoped dashboard (or /login when signed out)
 const LegacyDashboardRedirect = () => {
   const { user, profile, loading } = useAuth();
 
@@ -125,8 +94,8 @@ const AppRoutes = () => {
       <ScrollToTop />
       <Suspense fallback={<LoadingScreen />}>
       <RouterRoutes>
-        {/* Root redirects to Zunkireelabs product page */}
-        <Route path="/" element={<ExternalRedirect to="https://www.zunkireelabs.com/products/ai-booking-engine/" />} />
+        {/* ZNLY-488: root opens the app (own dashboard, or /login), never the website: also the ErrorBoundary "Back" and the installed app's start_url */}
+        <Route path="/" element={<LegacyDashboardRedirect />} />
 
         {/* ==================== ORG-SCOPED STAFF ROUTES ==================== */}
 
