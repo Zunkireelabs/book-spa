@@ -48,6 +48,7 @@ import { useUse24h } from '../../hooks/useUse24h';
 import { Problem, Loading, Section, EditBar } from './sections/ui';
 import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
+import useScreenReady from 'hooks/useScreenReady';
 
 // Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
 const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
@@ -97,6 +98,7 @@ const StaffDetailPage = () => {
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState(null);
   const [therapist, setTherapist] = useState(null);
+  useScreenReady('staff_profile', { loading: pageLoading, record: therapist, error: loadError }); // ZNLY-515: the profile head is drawn (or the error)
   // ZNLY-113: a manager of ANOTHER branch opening a visitor's profile reads it: the home branch owns the profile, hours and pay.
   // `visitor` (set once the person has loaded, below) is the viewer-is-not-home case; admins are never read-only because of it.
   const [visitorHome, setVisitorHome] = useState(false);
