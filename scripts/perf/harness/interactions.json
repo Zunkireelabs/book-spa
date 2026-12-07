@@ -780,6 +780,35 @@
    "widths": [
     1440
    ]
+  },
+  {
+   "name": "staff_row_open",
+   "roles": [
+    "admin"
+   ],
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=therapists"
+    },
+    {
+     "wait": 3000
+    }
+   ],
+   "act": {
+    "click": "tbody tr[data-therapist-id]"
+   },
+   "ready": {
+    "sel": "[data-peek-access=\"on\"], [data-peek-access=\"off\"], [data-peek-access=\"none\"]",
+    "text": ""
+   },
+   "ready_why": "the Access block drawn with its real state (not the loading skeleton). reqs 11 (ZNLY-540) = access (therapists user_id, users, has_pin, user_branches) + peek (therapists branch names, staff_compensation, payroll_items, price_tiers, org therapists for tiers, payroll_home_bookings, payroll_home_product_sales); the org branch list comes from the page",
+   "budget": {
+    "reqs": 11
+   }
   }
  ]
 }
