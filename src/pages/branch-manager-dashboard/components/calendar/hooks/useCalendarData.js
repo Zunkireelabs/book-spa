@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { applyHolds, createHoldStore } from '../heldBookings';
 import {
   getCalendarBookings,
   getCalendarScreenRaw,
@@ -21,6 +22,11 @@ import { indexShifts } from '../../../../../services/availabilityShading';
 export function useCalendarData({ branchId, currentDate, viewMode }) {
   // Calendar data state
   const [calendarData, setCalendarData] = useState(null);
+  // ZNLY-546: dropped / resized cards held at their new place until the save is confirmed (see heldBookings.js)
+  const [holdsVersion, setHoldsVersion] = useState(0);
+  const holdStore = useRef(null);
+  if (!holdStore.current) holdStore.current = createHoldStore(() => setHoldsVersion((v) => v + 1));
+  const shownData = useMemo(() => applyHolds(calendarData, holdStore.current.holds), [calendarData, holdsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -49,7 +55,8 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (!branchId || !startDate || !endDate) return;
     const key = `${branchId}|${startDate}|${endDate}`;
     const id = ++reqRef.current;
-    lastFetchStartedAtRef.current = Date.now();
+    const startedAt = Date.now();
+    lastFetchStartedAtRef.current = startedAt;
 
     // LIGHT (after a booking change): re-read only the bookings; attendance, blocks, transfers and shifts stay as loaded, and the API
     // reuses the saved branch hours / team / rooms. Without a matching full load it falls through to the full path below.
@@ -62,6 +69,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
       if (result.error) { setError(friendlyError(result.error, "Couldn't load the calendar.")); return; }
       setError(null);
       setCalendarData((prev) => ({ ...result.data, blockOccurrences: prev?.blockOccurrences || [], transferOccurrences: prev?.transferOccurrences || [] }));
+      holdStore.current.settle(startedAt);
       return;
     }
 
@@ -89,6 +97,13 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading
     if (result.error) {
       setError(friendlyError(result.error, "Couldn't load the calendar."));
+      // ZNLY-551: a failed load of ANOTHER range never leaves the old range's bookings on screen as this one's: keep the columns
+      // (team, rooms, hours) for an empty grid of the new dates, drop everything dated. A failed reload of the SAME range keeps its rows.
+      if (fullKeyRef.current !== key) {
+        fullKeyRef.current = null;
+        setCalendarData((prev) => prev && { ...prev, bookings: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
+        setAttendanceMap({}); setAttendanceByTherapist({}); setShiftsByTherapist({});
+      }
       setLoading(false);
       return;
     }
@@ -99,6 +114,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     setBlocksAvailable(!blocksTableMissing);
     setTransfersAvailable(!isTransferFeatureMissing(transferResult.error));
     setCalendarData({ ...result.data, blockOccurrences: blocksResult.data || [], transferOccurrences: transferResult.data || [] });
+    holdStore.current.settle(startedAt);
 
     const attMap = {};
     if (attResult.data) {
@@ -188,7 +204,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
 
 
   return {
-    calendarData, setCalendarData, loading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData: shownData, setCalendarData, holdBooking: holdStore.current.hold, loading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   };
 }

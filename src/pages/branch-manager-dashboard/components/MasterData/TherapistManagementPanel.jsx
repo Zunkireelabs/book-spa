@@ -442,7 +442,7 @@ const TherapistManagementPanel = ({
       )}
 
       {peekT && !transferFor && !returnFor && (
-        <TherapistPeekPanel key={peekT.id} t={peekT} branchName={peekT.visiting ? branchName : (branchNameById?.[peekT.branchId] || branchName)} totalServices={ov.totalServices} canSeeRates={canSeeRates}
+        <TherapistPeekPanel key={peekT.id} t={peekT} branchNameById={branchNameById} branchName={peekT.visiting ? branchName : (branchNameById?.[peekT.branchId] || branchName)} totalServices={ov.totalServices} canSeeRates={canSeeRates}
           ratesReadable={ov.ratesReadable} rosterReadable={ov.rosterReadable !== false} nowTime={nowTime} today={today} menuItems={menuItems(peekT)} onOpenCalendar={() => goCalendar(peekT)} onClose={onCloseOpen} />
       )}
 

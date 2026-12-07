@@ -1,0 +1,73 @@
+// ZNLY-546: a booking card stays where the user dropped / resized it (at its new length) from the drop until the save is confirmed.
+// A "hold" is a patch drawn over the calendar data: refreshes may replace the data underneath (a Realtime or 60 s refresh mid-save) and the
+// hold is drawn again on top, so they can never undo the drop. Cancel, a refusal or a failed save drops the hold at once (the card returns);
+// a successful save drops it only after a refresh that STARTED after the save landed, so the card never blinks back to the old place.
+
+const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); };
+const toHHMM = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+const shift = (t, d) => (t ? toHHMM(toMin(t) + d) : t);
+
+// Moved (time, day and/or column). A shared booking moves all its people together, each keeping their own offset.
+export const movePatch = ({ date, start, end, therapistId, roomId }) => (b) => {
+  const delta = toMin(start) - toMin(b.start_time);
+  return {
+    ...b, date, start_time: start, end_time: end,
+    ...(therapistId !== undefined ? { therapist_id: therapistId } : {}),
+    ...(roomId !== undefined ? { room_id: roomId } : {}),
+    ...(b.booking_therapists?.length ? { booking_therapists: b.booking_therapists.map((bt) => ({ ...bt, start_time: shift(bt.start_time, delta), end_time: shift(bt.end_time, delta) })) } : {}),
+  };
+};
+
+// Made longer / shorter by dragging its end (ZNLY-407): every end moves by the same minutes (each person keeps their own end offset).
+export const extendPatch = ({ deltaMinutes }) => (b) => ({
+  ...b, end_time: shift(b.end_time, deltaMinutes),
+  ...(b.booking_therapists?.length ? { booking_therapists: b.booking_therapists.map((bt) => ({ ...bt, end_time: shift(bt.end_time, deltaMinutes) })) } : {}),
+});
+
+// A shared booking's person swapped (from -> to), or dropped onto someone already on it (from removed).
+export const reassignPatch = ({ from, to }) => (b) => {
+  const bts = b.booking_therapists || [];
+  const next = bts.some((bt) => bt.therapist_id === to)
+    ? bts.filter((bt) => bt.therapist_id !== from)
+    : bts.map((bt) => (bt.therapist_id === from ? { ...bt, therapist_id: to } : bt));
+  return { ...b, booking_therapists: next };
+};
+
+// Resized: one person only (therapistId), or the whole shared booking (every person + the booking row).
+export const resizePatch = ({ start, end, therapistId = null }) => (b) => {
+  const bts = (b.booking_therapists || []).map((bt) => (therapistId == null || bt.therapist_id === therapistId ? { ...bt, start_time: start, end_time: end } : bt));
+  return therapistId == null ? { ...b, start_time: start, end_time: end, booking_therapists: bts } : { ...b, booking_therapists: bts };
+};
+
+// holds: Map(key -> { bookingId, patch }). Several holds on one booking apply in the order they were made.
+export function applyHolds(data, holds) {
+  if (!data?.bookings || !holds?.size) return data;
+  const byId = new Map();
+  holds.forEach((h) => { if (!byId.has(h.bookingId)) byId.set(h.bookingId, []); byId.get(h.bookingId).push(h.patch); });
+  return { ...data, bookings: data.bookings.map((b) => (byId.has(b.id) ? byId.get(b.id).reduce((acc, p) => p(acc), b) : b)) };
+}
+
+// The hold store (no React): hold() returns done(ok). settle(startedAt) is called when a fetch that started at `startedAt` has landed.
+export function createHoldStore(onChange) {
+  const holds = new Map();
+  let seq = 0;
+  return {
+    holds,
+    hold(bookingId, patch) {
+      const key = ++seq;
+      holds.set(key, { bookingId, patch, releaseAfter: null });
+      onChange();
+      return (ok) => {
+        const h = holds.get(key);
+        if (!h) return;
+        if (ok) h.releaseAfter = Date.now(); else holds.delete(key);
+        onChange();
+      };
+    },
+    settle(startedAt) {
+      let changed = false;
+      holds.forEach((h, key) => { if (h.releaseAfter != null && startedAt > h.releaseAfter) { holds.delete(key); changed = true; } });
+      if (changed) onChange();
+    },
+  };
+}
