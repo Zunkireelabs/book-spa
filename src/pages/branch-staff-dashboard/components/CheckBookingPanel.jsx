@@ -1,5 +1,5 @@
 import { friendlyError } from '../../../utils/friendlyError';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import BookingSearch from '../../booking-management-portal/components/BookingSearch';
 import BookingCard from '../../booking-management-portal/components/BookingCard';
@@ -26,12 +26,17 @@ const CheckBookingPanel = ({ branchId }) => {
     setTimeout(() => setNotification(null), 5000);
   };
 
+  // Last request wins: a slower earlier search must not overwrite a newer one (ZNLY-561).
+  const reqRef = useRef(0);
+
   const handleSearch = async (query) => {
+    const req = ++reqRef.current;
     setIsSearching(true);
     setSearchPerformed(true);
 
     try {
       const result = await searchBookings(branchId, query);
+      if (req !== reqRef.current) return;
 
       if (result.error) {
         showNotification('Failed to search bookings. Please try again.', 'error');
@@ -46,9 +51,9 @@ const CheckBookingPanel = ({ branchId }) => {
         setBookingHistory([]);
       }
     } catch (error) {
-      showNotification('Failed to search booking. Please try again.', 'error');
+      if (req === reqRef.current) showNotification('Failed to search booking. Please try again.', 'error');
     } finally {
-      setIsSearching(false);
+      if (req === reqRef.current) setIsSearching(false);
     }
   };
 
