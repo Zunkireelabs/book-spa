@@ -579,6 +579,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           </div>
         )}
       </div>
+      {pageData && ( // ZNLY-545: no "0 customers" before a list has loaded (first load, or it failed)
       <div className="flex items-center justify-between h-[52px] text-[12.5px] text-text-tertiary border-t border-border">
         <span className="tabular-nums">{filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}</span>
         <div className="flex gap-1.5">
@@ -586,6 +587,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           <button type="button" aria-label="Next page" disabled={safePage >= pageCount} onClick={() => patchParams({ page: safePage + 1 })} className="w-7 h-7 border border-border rounded-md grid place-items-center disabled:opacity-40 hover:bg-[#FAFAF9]"><Icon name="ChevronRight" size={14} /></button>
         </div>
       </div>
+      )}
       <CustomerPanel
         customer={customerOpen}
         today={today}
