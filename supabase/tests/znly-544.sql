@@ -1,4 +1,5 @@
--- ZNLY-544: tests for migration 473 (get_dashboard_screen needs.discounts = the header's rule). Local DB only. EVERYTHING ROLLS BACK.
+-- ZNLY-544: tests for migration 473 (get_dashboard_screen needs.discounts = the header's rule). EVERYTHING ROLLS BACK.
+-- Own fixtures (a fresh CI database has no bookings); the other org's branch c9300f29 comes from supabase/tests/fixtures/qc-tenants.sql.
 --   psql postgresql://postgres:postgres@127.0.0.1:56422/postgres -v ON_ERROR_STOP=1 -f supabase/tests/znly-544.sql
 -- Rule: discounts = bookings in p_branch_ids with discount_status pending AND discount_requested_to = me AND is_locked = false, ANY date, oldest first.
 -- Fixtures in the Smoke branch (admin@smoke.test = me): mine past, mine future, mine locked, someone else's, not pending; one of mine in another org's branch.
@@ -22,13 +23,25 @@ CREATE TEMP TABLE fx AS SELECT 'b0000000-0000-0000-0000-000000000001'::uuid AS s
   (now() AT TIME ZONE 'Asia/Kathmandu')::date AS today;
 GRANT SELECT ON fx TO authenticated;
 
+SET LOCAL session_replication_role = replica;
+-- own fixtures (a fresh CI database has no bookings): one service per org, rows written column by column
+CREATE TEMP TABLE svc AS SELECT gen_random_uuid() AS smoke_svc, gen_random_uuid() AS laz_svc;
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr)
+  SELECT smoke_svc, '00000000-0000-0000-0000-000000000001', 'Zz544 service', 30, 100 FROM svc
+  UNION ALL SELECT laz_svc, (SELECT org_id FROM public.branches WHERE id = 'c9300f29-4e99-481e-8a67-897e4a463858'), 'Zz544 service', 30, 100 FROM svc;
+-- an older plain booking first, so "first booking date" is set before the snapshot (a fresh CI branch has none) and check 6 can see it not move
+INSERT INTO public.bookings (branch_id, service_id, customer_name, booking_number, date, start_time, end_time, start_datetime, end_datetime, status, payment_status,
+                             base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot)
+SELECT smoke, smoke_svc, 'Zz544 ANCHOR', 'BK-ZZ-544-ANCHOR', today - 30, '10:00', '10:30', ((today - 30) || ' 10:00+05:45')::timestamptz,
+       ((today - 30) || ' 10:30+05:45')::timestamptz, 'Completed', 'paid', 100, 0, 100, 'Zz544 service', 30, 100 FROM fx, svc;
+SET LOCAL session_replication_role = origin;
+
 -- before: the screen as it is now (counts and every non-discount key must not change)
 SELECT pg_temp.as_user('admin@smoke.test');
 CREATE TEMP TABLE before AS SELECT public.get_dashboard_screen(ARRAY[(SELECT smoke FROM fx)], (SELECT today FROM fx)) AS j;
 RESET ROLE;
 
 SET LOCAL session_replication_role = replica;
-CREATE TEMP TABLE tpl AS SELECT * FROM public.bookings WHERE branch_id = 'b0000000-0000-0000-0000-000000000001' AND status = 'Completed' LIMIT 1;
 CREATE TEMP TABLE f (label text, d date, to_user uuid, locked boolean, ds text, br uuid, cr timestamptz);
 INSERT INTO f SELECT 'MINE-PAST', today - 3, me, false, 'pending', smoke, now() - interval '3 hours' FROM fx
   UNION ALL SELECT 'MINE-FUTURE', today + 5, me, false, 'pending', smoke, now() - interval '1 hour' FROM fx
@@ -36,10 +49,17 @@ INSERT INTO f SELECT 'MINE-PAST', today - 3, me, false, 'pending', smoke, now() 
   UNION ALL SELECT 'OTHERS', today - 1, other, false, 'pending', smoke, now() - interval '2 hours' FROM fx
   UNION ALL SELECT 'NOT-PENDING', today - 1, me, false, 'approved', smoke, now() - interval '2 hours' FROM fx
   UNION ALL SELECT 'MINE-OTHER-ORG', today - 1, me, false, 'pending', laz, now() - interval '2 hours' FROM fx;
-INSERT INTO public.bookings SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), 'booking_number', 'BK-ZZ-544-' || f.label, 'branch_id', f.br,
-    'status', 'Completed', 'payment_status', 'paid', 'date', f.d, 'created_at', f.cr, 'is_locked', f.locked, 'discount_status', f.ds,
-    'discount_requested_to', f.to_user, 'discount_requested_by', (SELECT other FROM fx), 'discount_amount', 0, 'discount_approved_by', (SELECT me FROM fx), 'therapist_id', NULL, 'room_id', NULL))).*
-  FROM tpl t, f;
+INSERT INTO public.bookings (id, branch_id, service_id, customer_name, booking_number, date, start_time, end_time, start_datetime, end_datetime,
+                             status, payment_status, base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot,
+                             service_price_snapshot, created_at, is_locked, discount_status, discount_requested_to, discount_requested_by, discount_approved_by)
+SELECT gen_random_uuid(), f.br, CASE WHEN f.br = fx.laz THEN svc.laz_svc ELSE svc.smoke_svc END, 'Zz544 ' || f.label, 'BK-ZZ-544-' || f.label, f.d,
+       '10:00', '10:30', (f.d || ' 10:00+05:45')::timestamptz, (f.d || ' 10:30+05:45')::timestamptz,
+       'Completed', 'paid', 100, 0, 100, 'Zz544 service', 30, 100, f.cr, f.locked, f.ds::discount_status_enum, f.to_user, fx.other, fx.me
+FROM f, fx, svc;
+DO $$ BEGIN  -- fail loudly: without its rows every check below would compare empty with empty
+  IF (SELECT count(*) FROM public.bookings WHERE booking_number LIKE 'BK-ZZ-544-%' AND booking_number <> 'BK-ZZ-544-ANCHOR') < 6 OR (SELECT me FROM fx) IS NULL OR (SELECT other FROM fx) IS NULL
+  THEN RAISE EXCEPTION 'znly-544: fixtures missing (6 bookings, admin@smoke.test, manager@smoke.test needed)'; END IF;
+END $$;
 SET LOCAL session_replication_role = origin;
 
 SELECT pg_temp.as_user('admin@smoke.test');
@@ -55,11 +75,12 @@ SELECT pg_temp.rec('1', 'only my unlocked pending ones, past AND future date, ol
   (SELECT array_agg(bn ORDER BY n) FROM got WHERE bn LIKE 'BK-ZZ-544-%') = ARRAY['BK-ZZ-544-MINE-PAST', 'BK-ZZ-544-MINE-FUTURE'],
   (SELECT string_agg(bn, ', ' ORDER BY n) FROM got));
 SELECT pg_temp.rec('2', 'single branch: discounts == the header''s read narrowed to the branch, same order',
-  (SELECT array_agg(id ORDER BY n) FROM got) IS NOT DISTINCT FROM (SELECT array_agg(h.id ORDER BY h.created_at, h.id) FROM hdr h JOIN public.bookings b ON b.id = h.id WHERE b.branch_id = (SELECT smoke FROM fx)),
+  (SELECT count(*) FROM got) > 0 AND (SELECT array_agg(id ORDER BY n) FROM got) = (SELECT array_agg(h.id ORDER BY h.created_at, h.id) FROM hdr h JOIN public.bookings b ON b.id = h.id WHERE b.branch_id = (SELECT smoke FROM fx)),
   (SELECT count(*) FROM got) || ' rows');
 SELECT pg_temp.rec('3', 'Overall (every branch the caller can read): discounts == the header''s Overall read (RLS hides the other org''s row from both)',
-  (SELECT array_agg((e ->> 'id')::uuid ORDER BY n) FROM overall, jsonb_array_elements(overall.j -> 'needs' -> 'discounts') WITH ORDINALITY t(e, n))
-    IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY created_at, id) FROM hdr),
+  (SELECT count(*) FROM hdr) > 0 AND (SELECT array_agg((e ->> 'id')::uuid ORDER BY n) FROM overall, jsonb_array_elements(overall.j -> 'needs' -> 'discounts') WITH ORDINALITY t(e, n))
+    = (SELECT array_agg(id ORDER BY created_at, id) FROM hdr)
+    AND NOT EXISTS (SELECT 1 FROM hdr h JOIN public.bookings b ON b.id = h.id WHERE b.booking_number = 'BK-ZZ-544-MINE-OTHER-ORG'),
   (SELECT count(*) FROM hdr) || ' header rows');
 SELECT pg_temp.rec('4', 'row shape: kind discount, requester name, branch name, since = created_at ms',
   (SELECT bool_and(e ->> 'kind' = 'discount' AND e -> 'requester' ->> 'full_name' IS NOT NULL AND e ->> 'branch_name' IS NOT NULL
