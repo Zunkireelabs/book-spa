@@ -35,11 +35,10 @@ const ServiceUnavailableScreen = ({ onRetry }) => (
         </svg>
       </div>
       <h1 className="font-heading text-lg font-semibold text-text-primary">
-        Reconnecting…
+        The server is slow right now
       </h1>
       <p className="font-body text-sm text-text-secondary">
-        We're having trouble reaching the server. Your session is still active — this
-        usually clears in a moment.
+        You are still signed in. Try again in a moment.
       </p>
       <button
         type="button"

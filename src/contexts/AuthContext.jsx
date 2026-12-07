@@ -13,12 +13,29 @@ import { isRestricted } from '../services/dataMasking';
 import { setClockProfile } from '../utils/clockPref';
 import { clearReportsUnlock } from '../lib/reportsUnlock';
 
-// Ceiling on how long the profile fetch may run before we give up and treat it
-// as "service unavailable" rather than leaving the app on a spinner forever.
-// A poisoned/unreachable database (503 / TCP connect timeout) is exactly the
-// case this bounds — without it, a down database leaves logged-in staff staring
-// at "Loading..." indefinitely.
-const PROFILE_FETCH_TIMEOUT_MS = 12000;
+// Ceiling on each profile request. ZNLY-565: the API gateway sometimes holds a request 11-28 s while the DB answers in ms,
+// so a request still open at 4 s is given up and asked again on a fresh one. The retry gets 8 s, because a phone on slow
+// mobile data can honestly need more than 4 s. Worst case 12 s (the old ceiling), then "Try again".
+const PROFILE_ATTEMPT_TIMEOUTS_MS = [4000, 8000];
+
+// Runs read(signal) once per entry in timeoutsMs, each bounded by its timeout. Only "unreachable" (ServiceUnavailableError) is retried;
+// a real answer (profile or null) is final. The race means an aborted attempt can never answer after the retry started.
+export async function readWithRetry(read, timeoutsMs = PROFILE_ATTEMPT_TIMEOUTS_MS) {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const timedOut = new Promise((_, reject) => controller.signal.addEventListener('abort',
+      () => reject(new ServiceUnavailableError(undefined, { status: 0 }))));
+    const timer = setTimeout(() => controller.abort(), timeoutsMs[attempt]);
+    try {
+      return await Promise.race([read(controller.signal), timedOut]);
+    } catch (err) {
+      if (!(err instanceof ServiceUnavailableError) || attempt === timeoutsMs.length - 1) throw err;
+    } finally {
+      clearTimeout(timer);
+      controller.abort(); // a finished or failed attempt leaves no request running
+    }
+  }
+}
 
 const AuthContext = createContext(null);
 
@@ -89,14 +106,14 @@ export const getSafeRedirect = (from, orgSlug) => {
 // ZNLY-216: an explicit column list, never '*': users.pin is not readable by the app (migration-384), so '*' would be refused.
 // ZNLY-235: the restricted-read flag is set HERE, before the profile reaches React, so no child query can fire first.
 async function fetchProfile(userId, accessToken) {
-  const read = fetchProfileRaw(userId, accessToken);
+  const read = readWithRetry((signal) => fetchProfileRaw(userId, accessToken, signal));
   setPendingProfile(userId, read); // ZNLY-454: the api layer's own profile lookup waits for this read instead of repeating it
   const p = await read;
   setRestrictedReads(isRestricted(p));
   return p;
 }
 
-async function fetchProfileRaw(userId, accessToken) {
+async function fetchProfileRaw(userId, accessToken, signal) {
   try {
     if (accessToken) {
       const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/users`
@@ -105,25 +122,15 @@ async function fetchProfileRaw(userId, accessToken) {
       // call gets the same 25P02/40001/40P01 retry + telemetry as every request
       // issued through the supabase-js clients — this is the same poisoned-pool
       // traffic, just reached via a direct URL instead of the client.
-      //
-      // Bounded by an AbortController: when the database is unreachable (503 /
-      // TCP connect timeout, the 2026-09-26 outage) the request can otherwise
-      // hang until the browser's default timeout, leaving the user on a spinner.
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), PROFILE_FETCH_TIMEOUT_MS);
-      let res;
-      try {
-        res = await retryingFetch(url, {
-          signal: controller.signal,
-          headers: {
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${accessToken}`,
-            'Accept': 'application/vnd.pgrst.object+json',
-          },
-        });
-      } finally {
-        clearTimeout(timer);
-      }
+      // `signal` (readWithRetry) bounds it: a stalled request must not leave the user on a spinner.
+      const res = await retryingFetch(url, {
+        signal,
+        headers: {
+          'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${accessToken}`,
+          'Accept': 'application/vnd.pgrst.object+json',
+        },
+      });
       if (!res.ok) {
         const body = await res.text();
         console.error('[Auth] Profile fetch failed:', res.status, body);
@@ -144,6 +151,7 @@ async function fetchProfileRaw(userId, accessToken) {
       .from('users')
       .select(PROFILE_SELECT)
       .eq('id', userId)
+      .abortSignal(signal)
       .single();
 
     if (error) {
@@ -184,6 +192,8 @@ export const AuthProvider = ({ children }) => {
   // Guard: when signIn() is actively running, the useEffect must not
   // race with its own profile fetch.
   const signInActiveRef = useRef(false);
+  // Last request wins: only the newest loadProfile() may set state (a double-clicked "Try again", a user switch).
+  const loadSeqRef = useRef(0);
 
   const signIn = async (email, password) => {
     signInActiveRef.current = true;
@@ -282,9 +292,12 @@ export const AuthProvider = ({ children }) => {
   // unreachable database (setAuthUnavailable(true)) so the UI can respond
   // differently to each.
   const loadProfile = useCallback(async (userId) => {
+    const seq = ++loadSeqRef.current;
+    const stale = () => seq !== loadSeqRef.current;
     setLoading(true);
     try {
       const p = await fetchProfile(userId);
+      if (stale()) return null;
       // A session that is still open when an admin turns the login off ends here (page refresh / return visit).
       if (p && !isLoginAllowed(p)) {
         await supabase.auth.signOut();
@@ -293,11 +306,13 @@ export const AuthProvider = ({ children }) => {
         return null;
       }
       const { data: { session } } = await supabase.auth.getSession();
+      if (stale()) return null;
       seedAuthenticatedUser(session?.user, session?.access_token, p);
       setProfile(p);
       setAuthUnavailable(false);
       return p;
     } catch (err) {
+      if (stale()) return null;
       if (err instanceof ServiceUnavailableError) {
         // Database unreachable — keep the session, don't wipe to "no profile"
         // (which would bounce the user to login). Let the UI offer a retry.
@@ -306,7 +321,7 @@ export const AuthProvider = ({ children }) => {
       }
       throw err;
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
   }, []);
 
