@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
-import { fetchTherapistAccess, updateStaffAccess } from '../../../../services/api';
+import { fetchTherapistAccess, fetchAllBranches, updateStaffAccess } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import {
   ROLE_LABELS, CALENDAR_LABELS, canViewAccess, canEditAccess, loginIsOn, branchSummary,
@@ -20,19 +20,23 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
   const { profile, user } = useAuth();
   const { staffLabel, sessionLabelPlural } = useIndustry();
   const first = (personName || '').split(' ')[0] || personName;
-  const [state, setState] = useState({ status: 'loading', access: null });
-  // ZNLY-540: the org's branches come from the staff page (its branch list), not a second fetchAllBranches per row opened.
-  const branches = useMemo(() => Object.entries(branchNameById || {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), [branchNameById]);
+  const [state, setState] = useState({ status: 'loading', access: null, ownBranches: null });
+  // ZNLY-540: the org's branches come from the staff page (the same fetchAllBranches list, admin via BranchContext, others read by the page),
+  // not a second read per row opened. If the page has none (its read failed or is still running), read them here as before: never an endless
+  // skeleton, and the edit panel never saves grants against an empty or partial list.
+  const pageBranches = useMemo(() => Object.entries(branchNameById || {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), [branchNameById]);
+  const branches = pageBranches.length ? pageBranches : (state.ownBranches || []);
+  const needOwn = pageBranches.length === 0;
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, status: 'loading' }));
-    const a = await fetchTherapistAccess(therapistId);
-    if (a.error) setState({ status: 'error', access: null });
-    else setState({ status: 'ready', access: a.data });
-  }, [therapistId]);
+    const [a, b] = await Promise.all([fetchTherapistAccess(therapistId), needOwn ? fetchAllBranches() : null]);
+    if (a.error || b?.error || (b && !b.data?.length)) setState({ status: 'error', access: null, ownBranches: null });
+    else setState({ status: 'ready', access: a.data, ownBranches: b ? b.data : null });
+  }, [therapistId, needOwn]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { onEditingChange?.(editing); }, [editing, onEditingChange]);
 
@@ -63,7 +67,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
   );
   const readOnlyTag = <span className="text-[12px] text-text-tertiary">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
 
-  if (state.status === 'loading' || branches.length === 0) { // the page's branch list is still loading (a manager's is its own read)
+  if (state.status === 'loading') {
     return (
       <section data-peek-access="loading" aria-busy="true">
         {head(null)}
