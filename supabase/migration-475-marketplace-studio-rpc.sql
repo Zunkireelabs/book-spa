@@ -7,16 +7,16 @@
 --                           weekly_hours [{day_of_week, start_time, end_time, is_day_off}], active_room_count
 --   service_branch_links  = [{service_id, branch_id}] for the returned services (all links, as the old read; the marketplace narrows)
 -- Unknown or inactive org slug -> NULL (the whole result).
--- Anon visibility (why SECURITY DEFINER shows nothing new): anon RLS is organizations is_active = true, branches is_active = true,
---   rooms is_active = true, industries / branch_working_hours / branch_service_links true; the same filters are applied here.
---   An inactive branch is never returned (385 rule). No booking status, availability or slots.
+-- Anon visibility: SECURITY INVOKER, so the caller's own RLS and grants apply. It shows nothing anon cannot already read, by construction.
+--   The is_active filters stay because authenticated staff RLS may show inactive rows; an inactive branch is never returned (385 rule).
+--   No booking status, availability or slots.
 -- plpgsql + SET plan_cache_mode = force_custom_plan (rule P7). One statement; no table / policy change.
 -- Rollback (manual): DROP FUNCTION public.public_get_marketplace_studio(text);
 
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.public_get_marketplace_studio(p_org_slug text)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan' AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan' AS $$
 BEGIN
   RETURN (
   WITH o AS (

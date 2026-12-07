@@ -61,8 +61,8 @@ UPDATE public.organizations SET is_active = false WHERE slug = 'zz207-org';
 SET LOCAL ROLE anon;
 SELECT pg_temp.rec('12', 'inactive org -> null', public.public_get_marketplace_studio('zz207-org') IS NULL, 'zz207-org set inactive');
 RESET ROLE;
-SELECT pg_temp.rec('13', 'SECURITY DEFINER, STABLE, search_path pinned, anon + authenticated may execute, PUBLIC may not',
-  (SELECT prosecdef AND provolatile = 's' AND proconfig @> ARRAY['search_path=public'] FROM pg_proc WHERE proname = 'public_get_marketplace_studio')
+SELECT pg_temp.rec('13', 'SECURITY INVOKER, STABLE, search_path pinned, anon + authenticated may execute, PUBLIC may not',
+  (SELECT NOT prosecdef AND provolatile = 's' AND proconfig @> ARRAY['search_path=public'] FROM pg_proc WHERE proname = 'public_get_marketplace_studio')
   AND has_function_privilege('anon', 'public.public_get_marketplace_studio(text)', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.public_get_marketplace_studio(text)', 'EXECUTE')
   AND NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) a WHERE p.proname = 'public_get_marketplace_studio' AND a.grantee = 0), '');
