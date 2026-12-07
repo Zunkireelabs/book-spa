@@ -52,6 +52,7 @@ import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth'
 import { clampPhoneZoom } from './phoneCalendarLayout';
 import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
+import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
 
@@ -187,6 +188,7 @@ const OperationalCalendar = ({ branchId }) => {
     calendarData, setCalendarData, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
+  useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
 
   // Available position options for filter (from service staff only)
   const calendarPositionOptions = useMemo(() => {
