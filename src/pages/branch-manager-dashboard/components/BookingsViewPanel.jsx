@@ -8,12 +8,13 @@ import Icon from '../../../components/AppIcon';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
 import { Menu, FilterChip } from '../../../components/ui/ListToolbarKit';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useOrg } from '../../../contexts/OrgContext';
 import { usePickerList } from '../../../lib/pickerData';
 import { viewerAccess } from '../../../services/dataMasking';
 import { useBranch } from '../../../contexts/BranchContext';
 import { supabase } from '../../../lib/supabase';
 import {
-  getBookingsScreen, fetchBookingById, fetchTherapists,
+  getBookingsScreen, fetchBookingById, fetchBookingForOpen, fetchTherapists,
   fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchRenderedVisitTherapists,
   updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, applyDiscount,
 } from '../../../services/api';
@@ -60,6 +61,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const access = viewerAccess(profile);
   const { guard } = useAvailabilityGuard();
   const { isOverall } = useBranch();
+  const { multiServiceBookings } = useOrg();
   const role = profile?.role || 'staff';
   const readOnly = !profile?.role || role === 'admin_viewer'; // no write affordances until the role is known
   const canExport = role === 'manager' || role === 'admin';
@@ -314,7 +316,9 @@ const BookingsViewPanel = ({ branchId }) => {
     if (!openId) { setSelected(null); return undefined; }
     let alive = true;
     setSelected((cur) => (cur && cur.bookingId === openId ? cur : null)); // panel opens at once on the row's known data
-    fetchBookingById(openId).then((r) => {
+    // A listed row opens like the calendar: the row comes from the panel's one read (ZNLY-530). A deep link before the list has loaded reads the row itself.
+    const row = rows.find((b) => b.bookingId === openId);
+    (row ? fetchBookingForOpen({ booking: row, multi: multiServiceBookings, branchId }) : fetchBookingById(openId)).then((r) => {
       if (!alive) return;
       if (r.error) { showToast(friendlyError(r.error, "Couldn't open that booking."), 'error'); patch({ open: '' }); return; }
       setSelected(transformBooking(r.data));

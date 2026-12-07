@@ -36,9 +36,22 @@ export function seedAuthenticatedUser(user, accessToken, p) {
 }
 /** Drop the lookup only if it is still this one (a failed lookup must not stay cached). */
 export function dropCachedAuthProfile(promise) { if (entry?.promise === promise) entry = null; }
+// ZNLY-530: an own-only login's linked team member (therapists.user_id), kept as long as the profile: opening one booking asked it 3 times.
+let linked = null; // { userId, at, promise }
+/** The linked-therapist read for this user, shared for TTL_MS; `read` runs only on a miss. A failed read is not kept (the caller fails closed). */
+export function cachedLinkedTherapist(userId, read) {
+  if (!(linked && linked.userId === userId && Date.now() - linked.at < TTL_MS)) {
+    const mine = { userId, at: Date.now(), promise: Promise.resolve(read()) }; // a PostgREST builder re-runs on every .then: settle it once
+    linked = mine;
+    const drop = () => { if (linked === mine) linked = null; };
+    mine.promise.then((r) => { if (r?.error) drop(); }, drop);
+  }
+  return linked.promise;
+}
 /** Forget everything: after anything that can change the user's own role/visibility, and on sign-out. */
 export function invalidateAuthenticatedUser() {
   entry = null;
+  linked = null;
   pending = null;
   invalidateSharedReads(); // shared lists (ZNLY-454) must not outlive the user who read them
   clearCalendarStatic(); // the calendar's saved team/rooms/hours depend on the same user + visibility (ZNLY-372)

@@ -119,7 +119,7 @@ import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
 import { onDataWrite } from '../lib/writeBus';
 import { pageAllRows } from '../lib/pageAllRows';
-import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile } from '../lib/authProfileCache';
+import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile, cachedLinkedTherapist } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
 import { addDays as addDaysISO } from '../utils/reportPeriod';
 import { attendanceDays, busyMinutesInSpans } from '../pages/branch-manager-dashboard/components/Performance/therapistInnerView';
@@ -785,7 +785,7 @@ export async function getDashboardScreen({ branchIds, date, withNeeds = true, li
 
 // ZNLY-495 step 9 (migration 466): everything the booking side panel reads on open, in ONE request: the visit's rows, related unpaid services, siblings, the customer's earlier
 // dues, creator, referral, product sales, first-visit flag, membership, member-discount context, invoice yes/no. The RPC returns RAW rows in the old shape; every rule and money
-// figure stays in the helpers below (paidPaisa, outstandingFromRows, referralFromRow...), which the old per-section readers use too. One createSharedRead per argument set (30 s,
+// figure stays in the helpers below (paidPaisa, outstandingFromRows, referralFromRow...), which the old per-section readers use too. One createSharedRead per argument set (10 s since ZNLY-530, so another device's change shows sooner;
 // cleared on any real write by createSharedRead itself): a hover prefetch and the real open share it. `fresh` skips the cache.
 const panelReads = new Map();
 onDataWrite(() => panelReads.clear());
@@ -806,7 +806,7 @@ export async function getBookingPanel({ booking, multi, branchId, fresh = false 
     if (read && fresh) read.invalidate();
     if (!read) {
       if (panelReads.size >= 30) panelReads.delete(panelReads.keys().next().value);
-      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_booking_panel', args); if (error) throw error; return data; }, 30000);
+      read = createSharedRead(async () => { const { data, error } = await supabase.rpc('get_booking_panel', args); if (error) throw error; return data; }, 10000);
       panelReads.set(key, read);
     }
     const raw = await read();
@@ -837,6 +837,7 @@ export function bookingPanelParts(raw, booking) {
     membership: membershipRow ? transformMembership(membershipRow) : null,
     memberCtx: memberCtxFromRows(raw.member_booking ? [raw.member_booking] : [], raw.member_payments || [], membershipRow ? [{ ...membershipRow, customer: undefined }] : []),
     hasInvoice: !!raw.has_invoice,
+    customerDob: raw.customer_dob || '', // ZNLY-530 (migration 468): the birthday chip's date, so it is not read again
     history: raw.history || [],
   };
 }
@@ -20258,11 +20259,11 @@ async function resolveVisibility(profile) {
     therapistId: null,
   };
   if (vis.ownBookingsOnly) {
-    const { data: linked } = await supabase
+    const { data: linked } = await cachedLinkedTherapist(profile.id, () => supabase
       .from('therapists')
       .select('id')
       .eq('user_id', profile.id)
-      .maybeSingle();
+      .maybeSingle());
     // No linked therapist row means we cannot tell which bookings are
     // "theirs". Fail closed: show nothing rather than everything.
     vis.therapistId = linked?.id ?? null;

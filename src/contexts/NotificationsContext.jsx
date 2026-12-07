@@ -104,6 +104,7 @@ export const NotificationsProvider = ({ children }) => {
 
   // Live INSERT -> pop-up card and/or chime (never on load: this only runs for events that arrive over Realtime).
   const handleLiveInsert = useCallback((row) => {
+    if (row.type === 'discount_request') window.dispatchEvent(new CustomEvent('pending-approvals-changed')); // ZNLY-530: a new request to approve shows on the badge now, not at the next poll
     const n = normalize(row);
     const { prefs: pf, settings: st, branches: brs } = prefsRef.current;
     const branch = brs.find((b) => b.id === n.branchId) || null;

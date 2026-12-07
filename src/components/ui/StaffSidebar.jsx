@@ -19,7 +19,11 @@ import Tooltip from './Tooltip';
 import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import { isRestricted } from 'services/dataMasking';
 
-let pendingReadAt = { key: '', at: 0 }; // when the approval badge was last read, per branch (see loadPendingApprovals)
+let pendingRead = { key: '', at: 0, count: 0 }; // the approval badge's last read, per branch (see loadPendingApprovals); module scope: the sidebar remounts when the route changes layout
+// ZNLY-530: one number each. A screen change reuses a count under 2 min old; the poll reads every 2 min (skipped while the tab is hidden);
+// a new request (realtime notification) or any approve / decline fires 'pending-approvals-changed', which always reads.
+export const APPROVALS_REUSE_MS = 120000;
+export const APPROVALS_POLL_MS = 120000;
 
 const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch }) => {
   const location = useLocation();
@@ -28,7 +32,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const { lock, hasPin } = useLock();
   const canLock = hasPin === true;
   const { branchName: contextBranchName, branchId, isOverall } = useBranch();
-  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState(() => pendingRead.count); // a remount shows the kept count, not 0, until it is re-read
   const { unreadCount: inboxUnread } = useNotifications();
   const { staffLabelPlural, productLabel } = useIndustry();
   const palette = useOptionalCommandPalette();
@@ -70,13 +74,12 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
       setPendingApprovals(0);
       return;
     }
-    // A navigation reuses a read under 30 s old (one count request per screen change was the biggest hidden cost of opening a screen);
-    // the change event and the 60 s poll always read.
-    const last = pendingReadAt; // module scope: the sidebar remounts when the route changes layout
-    if (!force && last.key === branchId && Date.now() - last.at < 30000) return;
-    pendingReadAt = { key: branchId, at: Date.now() };
-    const { count } = await fetchPendingApprovalCount(branchId);
-    setPendingApprovals(count);
+    const last = pendingRead;
+    if (!force && last.key === branchId && Date.now() - last.at < APPROVALS_REUSE_MS) { setPendingApprovals(last.count); return; }
+    pendingRead = { ...last, key: branchId, at: Date.now(), count: last.key === branchId ? last.count : 0 };
+    const { count, error } = await fetchPendingApprovalCount(branchId);
+    if (pendingRead.key === branchId) pendingRead = error ? { ...pendingRead, at: 0 } : { ...pendingRead, count }; // a failed read is not reused
+    if (!error) setPendingApprovals(count);
   }, [isManagerOrAdmin, branchId]);
 
   useEffect(() => {
@@ -88,7 +91,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
     return () => window.removeEventListener('pending-approvals-changed', loadPendingApprovals);
   }, [loadPendingApprovals]);
 
-  useAutoRefresh(loadPendingApprovals, { intervalMs: 60000, enabled: isManagerOrAdmin && !!branchId });
+  useAutoRefresh(loadPendingApprovals, { intervalMs: APPROVALS_POLL_MS, enabled: isManagerOrAdmin && !!branchId });
 
   // Get org slug from URL params or profile
   const orgSlug = urlOrgSlug || profile?.organizations?.slug;

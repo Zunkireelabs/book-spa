@@ -8,9 +8,10 @@ import { execFileSync } from 'node:child_process';
 import { supabase } from '../src/lib/supabase.js';
 import { setRestrictedReads } from '../src/lib/restrictedReads.js';
 import { isRestricted } from '../src/services/dataMasking.js';
+let restrictedNow = false; // the signed-in login is restricted: the panel never shows (or read) the birthday line for it
 import {
   getBookingPanel, fetchBookingServices, getCustomerOutstandingBalance, fetchBookingCreator, fetchCustomerReferralForBooking, fetchBookingProductSales,
-  getCustomerFirstBookingFlag, fetchBookingById, fetchAuditLogs, fetchMembershipForBooking, fetchMemberDiscountContext, fetchInvoiceByBookingId,
+  getCustomerFirstBookingFlag, fetchBookingById, fetchCustomerDateOfBirth, fetchAuditLogs, fetchMembershipForBooking, fetchMemberDiscountContext, fetchInvoiceByBookingId,
 } from '../src/services/api.js';
 import { relatedFetchers } from '../src/utils/visitGate.js';
 import { invalidateSharedReads as inv } from '../src/lib/sharedRead.js';
@@ -35,12 +36,14 @@ async function login(email) {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password: PW });
   if (error) throw new Error(`${email}: ${error.message}`);
   const { data: p } = await supabase.from('users').select('id, role, calendar_visibility, can_view_customer_details, can_view_prices').eq('id', data.user.id).single();
-  setRestrictedReads(isRestricted(p));
+  restrictedNow = isRestricted(p);
+  setRestrictedReads(restrictedNow);
   return p;
 }
 
 const REF_ID = 'ff000000-0000-0000-0000-000000000901';
 let refFixture = false;
+let dobFixture = null;
 const spread = () => psql(`
   with pick as (
     (select id from bookings where branch_id = '${SMOKE}' and payment_status = 'paid' order by date desc, id limit 8)
@@ -84,6 +87,8 @@ async function checkOne(label, ids) {
         b.paymentStatus === 'paid' ? fetchInvoiceByBookingId(b.bookingId) : Promise.resolve({ data: null }),
       ]);
       const oldRow = await fetchBookingById(b.bookingId);
+      // ZNLY-530 (migration 468): the birthday chip's date == what BookingCustomerLine read itself ('' when none, never for a restricted login)
+      const oldDob = restrictedNow || !b.customerId ? '' : ((await fetchCustomerDateOfBirth(b.customerId)).data || '');
       const payIds = (oldRow.data?.payments || []).map((x) => x.id).filter(Boolean);
       const hist = (await Promise.all([fetchAuditLogs({ tableName: 'bookings', recordId: b.bookingId, limit: 30 }), ...payIds.map((pid) => fetchAuditLogs({ tableName: 'payments', recordId: pid, limit: 10 }))])).flatMap((x) => x.data || []);
       const byChanged = (a) => [...a].sort((x, y) => String(y.changed_at).localeCompare(String(x.changed_at)) || String(x.id).localeCompare(String(y.id)));
@@ -93,6 +98,7 @@ async function checkOne(label, ids) {
         ['due (money)', due.data, key ? p.due : { ...p.due }], ['creator', creator.data, p.creator], ['referral', referral.data, p.referral],
         ['product sales', sales.data, p.productSales], ['first visit', first.data?.isFirstBooking, p.isFirstBooking], ['membership', mem.data, p.membership],
         ['member ctx', ctx.data?.[b.bookingId] || null, p.memberCtx[b.bookingId] || null], ['invoice', b.paymentStatus === 'paid' ? !!inv_.data : false, b.paymentStatus === 'paid' ? p.hasInvoice : false],
+        ['date of birth', oldDob, restrictedNow ? p.customerDob || '' : p.customerDob],
       ];
       for (const [name, o, nw] of cmp) {
         // the due summary of a booking with no key: the old caller used { bookings: [] }; only `.bookings` is read there
@@ -117,6 +123,9 @@ try {
         select '${REF_ID}', (select org_id from customers where id = b.customer_id), b.id, b.customer_id, '${refRow[2]}', 'wallet', 'pending', 150 from bookings b where b.id = '${refRow[0]}'`);
   refFixture = true;
   ids.push(refRow[0]);
+  // ZNLY-530: that customer gets a date of birth for the run (no smoke customer has one), restored in `finally`
+  dobFixture = { id: refRow[1], was: psql(`select coalesce(date_of_birth::text, 'null') from customers where id = '${refRow[1]}'`) };
+  psql(`update customers set date_of_birth = '1990-12-09' where id = '${refRow[1]}'`);
   console.log(`${ids.length} bookings in the spread`);
   for (const [label, email] of [['admin', 'admin@smoke.test'], ['manager', 'manager@smoke.test'], ['staff own-only', 'staff@smoke.test'], ['no-details', 'off@smoke.test'], ['no-prices', 'restricted@smoke.test']]) {
     await login(email);
@@ -127,6 +136,7 @@ try {
   rec('cross-org: another org\'s booking id returns nothing (null, no error)', !x.error && x.data === null, x.error?.message || 'null');
 } finally {
   if (refFixture) psql(`delete from customer_referrals where id = '${REF_ID}'`);
+  if (dobFixture) psql(`update customers set date_of_birth = ${dobFixture.was === 'null' ? 'null' : `'${dobFixture.was}'`} where id = '${dobFixture.id}'`);
   for (const [e, v] of Object.entries(original)) { const [cv, pr, dt] = v.split(','); psql(`update users set calendar_visibility='${cv}', can_view_prices=${pr === 'true'}, can_view_customer_details=${dt === 'true'} where email='${e}'`); }
   console.log('flags restored:', Object.keys(original).map((e) => psql(`select '${e} '||calendar_visibility||','||can_view_prices||','||can_view_customer_details from users where email='${e}'`)).join(' | '));
 }

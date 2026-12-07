@@ -16,7 +16,8 @@ const FIELD = 'w-full h-9 px-2.5 rounded-spa border bg-surface text-sm text-text
 
 // Panel header subline (customer facts only): phone · birthday chip, plus the inline Birthday editor.
 // Restricted viewers never reach this component's data: nothing is rendered and no DOB is fetched.
-const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
+// knownDob: the date the panel read already returned ('' = none); undefined = that read is still coming; null = it failed, so read it here.
+const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved, knownDob }) => {
   const customerId = booking?.customerId || null;
   const [dob, setDob] = useState('');           // stored ISO date or ''
   const [editing, setEditing] = useState(false);
@@ -24,13 +25,14 @@ const BookingCustomerLine = ({ booking, restricted, canEdit, onSaved }) => {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => { setEditing(false); setError(''); }, [customerId]);
   useEffect(() => {
-    setEditing(false); setError(''); setDob('');
-    if (restricted || !customerId) return undefined;
+    setDob(knownDob || '');
+    if (restricted || !customerId || knownDob !== null) return undefined;
     let live = true;
     fetchCustomerDateOfBirth(customerId).then(({ data }) => { if (live) setDob(data || ''); });
     return () => { live = false; };
-  }, [customerId, restricted]);
+  }, [customerId, restricted, knownDob]);
 
   if (restricted) return null;
 

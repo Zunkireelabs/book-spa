@@ -25,7 +25,7 @@ UPDATE public.users SET calendar_visibility = 'all', can_view_prices = false, ca
 SET LOCAL session_replication_role = replica;
 CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS paid_id, gen_random_uuid() AS due_id, gen_random_uuid() AS mine_id, gen_random_uuid() AS customer_id, gen_random_uuid() AS svc,
   'b0000000-0000-0000-0000-000000000001'::uuid AS smoke, '00000000-0000-0000-0000-000000000001'::uuid AS org, 'a0000000-0000-0000-0000-0000000000a1'::uuid AS admin_user;
-INSERT INTO public.customers (id, org_id, branch_id, full_name, phone) SELECT customer_id, org, smoke, 'Zz Panel Customer', '+9779800049501' FROM fx;
+INSERT INTO public.customers (id, org_id, branch_id, full_name, phone, date_of_birth) SELECT customer_id, org, smoke, 'Zz Panel Customer', '+9779800049501', '1990-12-09' FROM fx;
 INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr) SELECT svc, org, 'Zz panel service', 60, 1000 FROM fx;
 INSERT INTO public.bookings (id, branch_id, service_id, customer_id, customer_name, booking_number, date, start_time, end_time, start_datetime, end_datetime, status, payment_status,
                              base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, therapist_id)
@@ -45,10 +45,11 @@ DO $$ DECLARE j jsonb; f fx%ROWTYPE; BEGIN
   SELECT * INTO f FROM fx; PERFORM pg_temp.as_user('admin@smoke.test');
   j := public.get_booking_panel(f.paid_id, false, f.smoke, f.customer_id, NULL);
   PERFORM pg_temp.rec('T495p-1', 'admin: found, every section present, block has this booking',
-    (j->>'found')::boolean AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(j) k) = ARRAY['block','booking','creator','due_rows','first_booking','found','has_invoice','history','member_booking','member_payments','membership','product_sales','referral','related','siblings']
+    (j->>'found')::boolean AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(j) k) = ARRAY['block','booking','creator','customer_dob','due_rows','first_booking','found','has_invoice','history','member_booking','member_payments','membership','product_sales','referral','related','siblings']
     AND jsonb_array_length(j->'block') >= 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'block') x WHERE x->>'id' = f.paid_id::text)
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'block') x, jsonb_array_elements(x->'payments') p WHERE p->>'amount' IS NOT NULL) -- so T495p-2's "no amount" is not vacuous
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'product_sales') x WHERE x->>'total_amount' IS NOT NULL), jsonb_array_length(j->'block')::text);
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'product_sales') x WHERE x->>'total_amount' IS NOT NULL)
+    AND j->>'customer_dob' = '1990-12-09', jsonb_array_length(j->'block')::text); -- ZNLY-530 (migration 468): the birthday chip's date, so T495p-2's null is not vacuous
 END $$;
 
 -- T495p-2 NO-PRICES login (restricted@smoke): no amount survives anywhere in the payload (booking amounts, payments, refunds, due rows, siblings, product sales, member context); invoice = yes/no only
@@ -63,8 +64,9 @@ DO $$ DECLARE j jsonb; f fx%ROWTYPE; leaks text := ''; BEGIN
   IF j->'member_booking' IS NOT NULL AND j->'member_booking' <> 'null'::jsonb AND (j->'member_booking'->>'final_amount' IS NOT NULL OR j->'member_booking'->>'base_amount' IS NOT NULL OR j->'member_booking'->>'discount_amount' IS NOT NULL) THEN leaks := leaks || 'member booking amounts '; END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(j->'member_payments') x WHERE x->>'amount' IS NOT NULL) THEN leaks := leaks || 'member payments '; END IF;
   IF jsonb_typeof(j->'has_invoice') <> 'boolean' THEN leaks := leaks || 'invoice not a boolean '; END IF;
+  IF j->'customer_dob' <> 'null'::jsonb THEN leaks := leaks || 'date of birth '; END IF; -- ZNLY-530: a restricted login never gets it
   IF j->'membership' IS NOT NULL AND j->'membership' <> 'null'::jsonb AND j->'membership'->'customer' IS NOT NULL AND j->'membership'->'customer' <> 'null'::jsonb THEN leaks := leaks || 'membership customer contact '; END IF;
-  PERFORM pg_temp.rec('T495p-2', 'no-prices login: no booking / payment / refund / product / member amount in the payload, invoice is a boolean, no membership customer contact', leaks = '', leaks);
+  PERFORM pg_temp.rec('T495p-2', 'no-prices login: no booking / payment / refund / product / member amount in the payload, invoice is a boolean, no membership customer contact, no date of birth', leaks = '', leaks);
 END $$;
 
 -- T495p-3 NO-DETAILS login (off@smoke): names / phones in related + due rows come masked from the view (never the raw value)
