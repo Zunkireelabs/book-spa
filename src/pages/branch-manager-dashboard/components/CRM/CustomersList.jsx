@@ -8,6 +8,7 @@ import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from 
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
+import { ErrorBlock } from '../Area/listKit';
 import CustomerPanel from './CustomerPanel';
 import CustomersSpotlight from './CustomersSpotlight';
 import { useBranch } from '../../../../contexts/BranchContext';
@@ -180,8 +181,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     else {
       setPageData({ rows: result.data.rows, total: result.data.total, today: result.data.today });
       if (withSummary) setSummary(result.data.summary);
+      hasLoadedRef.current = true; // ZNLY-545: only a successful load counts; a failed first load retries with the summary
     }
-    hasLoadedRef.current = true;
     setLoading(false);
     setFetching(false);
   }, [query, tab, segment, noMember, therapistFilter, serviceFilter, lastFilter, sort, dir, page]);
@@ -474,7 +475,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
     body = Array.from({ length: 8 }).map((_, i) => (
       <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
     ));
-  } else if (error) {
+  } else if (error && !hasLoadedRef.current) {
     body = null;
   } else {
     body = rows.map((c) => {
@@ -550,12 +551,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       </div>
       {chipsRow}
       <div>
-        {error ? (
-          <div className="border border-error/20 bg-error/5 rounded-lg p-4 flex items-center gap-3 text-[13px] text-error">
-            <Icon name="AlertCircle" size={16} />{error}
-            <button type="button" onClick={load} className="ml-auto underline font-medium">Retry</button>
-          </div>
-        ) : (
+        {error && <ErrorBlock error={error} onRetry={load} />}
+        {error && !hasLoadedRef.current ? null : (
           <table className="w-full border-collapse table-fixed">
             <thead>
               <tr>
