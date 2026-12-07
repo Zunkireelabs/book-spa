@@ -61,3 +61,12 @@ describe('held bookings: the store', () => {
     expect(applyHolds(d, createHoldStore(() => {}).holds)).toBe(d);
   });
 });
+
+describe('held bookings: made longer by its end (ZNLY-407 drag)', () => {
+  it('every end moves by the same minutes', async () => {
+    const { extendPatch } = await import('./heldBookings');
+    const s = extendPatch({ deltaMinutes: 30 })(find(data(), 's'));
+    expect([s.end_time, ...s.booking_therapists.map((bt) => bt.end_time)]).toEqual(['11:30', '11:30', '11:30']);
+    expect(extendPatch({ deltaMinutes: -15 })(find(data(), 'a')).end_time).toBe('14:15');
+  });
+});

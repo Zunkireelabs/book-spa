@@ -18,6 +18,12 @@ export const movePatch = ({ date, start, end, therapistId, roomId }) => (b) => {
   };
 };
 
+// Made longer / shorter by dragging its end (ZNLY-407): every end moves by the same minutes (each person keeps their own end offset).
+export const extendPatch = ({ deltaMinutes }) => (b) => ({
+  ...b, end_time: shift(b.end_time, deltaMinutes),
+  ...(b.booking_therapists?.length ? { booking_therapists: b.booking_therapists.map((bt) => ({ ...bt, end_time: shift(bt.end_time, deltaMinutes) })) } : {}),
+});
+
 // A shared booking's person swapped (from -> to), or dropped onto someone already on it (from removed).
 export const reassignPatch = ({ from, to }) => (b) => {
   const bts = b.booking_therapists || [];

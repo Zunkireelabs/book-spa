@@ -52,6 +52,7 @@ import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth'
 import { clampPhoneZoom } from './phoneCalendarLayout';
 import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
+import { extendPatch } from './heldBookings';
 import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
@@ -338,7 +339,10 @@ const OperationalCalendar = ({ branchId }) => {
     const id = booking.bookingId || booking.id;
     const base = booking.serviceMinutes ?? booking.serviceDuration;
     const before = Math.max(0, (booking.endTime && booking.startTime ? minutesOf(booking.endTime) - minutesOf(booking.startTime) : 0) - base);
+    // ZNLY-546: the card keeps its new length from the release until the save answers (returns at once if refused)
+    const release = holdBooking(id, extendPatch({ deltaMinutes: extraMinutes - before }));
     const r = await assignGuard((overrideReason) => extendBooking({ bookingId: id, extraMinutes, overrideReason }));
+    release(!r?.error);
     if (r?.error) {
       // staff cannot override working hours: a plain sentence that says who can
       if (!r.error.cancelled) showToast(`${(r.error.message || "Couldn't change the length. Nothing was changed.").replace(/[.\s]+$/, '')}.${r.error.overridable && !canOverride ? ' Ask a manager.' : ''}`, 'error');
