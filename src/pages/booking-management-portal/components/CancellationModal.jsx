@@ -114,7 +114,7 @@ const CancellationModal = ({ isOpen, onClose, booking, onConfirm }) => {
                     {booking?.branch}
                   </p>
                   <p className="font-body font-body-medium text-text-primary">
-                    Total: NPR {booking?.price}
+                    Total: {booking?.price}
                   </p>
                 </div>
               </div>
