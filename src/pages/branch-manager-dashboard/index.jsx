@@ -2,6 +2,7 @@ import { announceBooking } from '../../utils/visitAnnounce';
 import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
 import { needsDayLockRecheck } from '../../utils/dayLockRecheck';
+import { needsDiscountReload } from '../../utils/discountRecheck';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
@@ -171,14 +172,21 @@ const BranchManagerDashboard = () => {
     );
   }, [branchId]);
 
+  // ZNLY-526: no timer. The list reloads on mount / branch change, on 'pending-approvals-changed', on a realtime discount change
+  // (the booking channel below) and when a hidden tab is shown again.
+  const loadDiscountNotifsRef = useRef(loadDiscountNotifs);
+  loadDiscountNotifsRef.current = loadDiscountNotifs;
+  const shownDiscountIds = useRef(new Set());
+  shownDiscountIds.current = new Set(discountNotifs.map((n) => n.bookingId));
   useEffect(() => {
     loadDiscountNotifs();
     const onChange = () => loadDiscountNotifs();
+    const onVisible = () => { if (!document.hidden) loadDiscountNotifs(); };
     window.addEventListener('pending-approvals-changed', onChange);
-    const interval = setInterval(loadDiscountNotifs, 60000);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('pending-approvals-changed', onChange);
-      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadDiscountNotifs]);
 
@@ -198,11 +206,17 @@ const BranchManagerDashboard = () => {
       clearTimeout(lockTimer);
       lockTimer = setTimeout(() => { if (active) loadDayLockRef.current?.({ silent: true }); }, 400);
     };
+    let discountTimer = null;
+    const scheduleDiscountReload = () => {
+      clearTimeout(discountTimer);
+      discountTimer = setTimeout(() => { if (active) loadDiscountNotifsRef.current?.(); }, 400);
+    };
 
     const handleRealtimeUpdate = (payload) => {
       // Small delay to ensure DB triggers (booking_number generation, end_time calculation) complete
       setTimeout(() => {
         if (needsDayLockRecheck(payload, nepalNow().today)) scheduleLockCheck(); // ZNLY-526: only an event on today (or a lock flip) can change today's banner
+        if (needsDiscountReload(payload, shownDiscountIds.current)) scheduleDiscountReload();
 
         // Show notification for new bookings not for today
         if (payload.eventType === 'INSERT' && payload.new) {
@@ -271,7 +285,7 @@ const BranchManagerDashboard = () => {
         }
       });
 
-    return () => { active = false; clearTimeout(lockTimer); supabase.removeChannel(channel); };
+    return () => { active = false; clearTimeout(lockTimer); clearTimeout(discountTimer); supabase.removeChannel(channel); };
   }, [branchId, isOverall]); // the channel is rebuilt only when the branch (its filter) changes
 
   // The old single Outreach page: its tabs are now URL tabs, so old links land on Rules.
