@@ -273,7 +273,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a customer"
+    "findText": "\uff0b Pick a customer"
    },
    "ready": {
     "sel": "input[placeholder^=\"Search name or phone\"]"
@@ -302,7 +302,7 @@
      "wait": 1200
     },
     {
-     "findText": "＋ Pick a customer"
+     "findText": "\uff0b Pick a customer"
     },
     {
      "wait": 1000
@@ -341,7 +341,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a service"
+    "findText": "\uff0b Pick a service"
    },
    "ready": null
   },
