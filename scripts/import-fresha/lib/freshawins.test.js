@@ -18,6 +18,6 @@ describe('perDayDiff (per day and status, Fresha = Zennly)', () => {
 
 import { guardCode } from './history.js';
 describe('guardCode (the refused guard, for the AVAILABILITY_OVERRIDE audit row)', () => {
-  it('reads the CODE: prefix of the guard message', () => expect(guardCode("OFF_SHIFT: Nilisha S.'s shift ends at 18:00")).toEqual('OFF_SHIFT'));
+  it('reads the CODE: prefix of the guard message', () => expect(guardCode("OFF_SHIFT: Staff A's shift ends at 18:00")).toEqual('OFF_SHIFT'));
   it('a message without a code is GUARD', () => expect(guardCode('new row violates check constraint')).toEqual('GUARD'));
 });

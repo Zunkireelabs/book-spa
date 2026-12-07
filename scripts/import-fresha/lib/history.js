@@ -32,7 +32,7 @@ async function toggle(c, list, on) {
 
 // opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
 export const OVER_GUARD_REASON = 'Fresha import: booked in Fresha (Fresha wins)';
-// 'OFF_SHIFT: Nilisha's shift ends at 18:00' -> 'OFF_SHIFT'; a message without a CODE: prefix -> 'GUARD'
+// 'OFF_SHIFT: Staff A's shift ends at 18:00' -> 'OFF_SHIFT'; a message without a CODE: prefix -> 'GUARD'
 export const guardCode = (msg) => /^([A-Z][A-Z_]+):/.exec(msg || '')?.[1] ?? 'GUARD';
 export const GONE_NOTE = 'Removed in Fresha (not in the 3 Dec export)';
 export async function historyImport(c, t, plan, opts = {}) {
