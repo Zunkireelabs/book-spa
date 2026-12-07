@@ -39,7 +39,7 @@ const PAY_ROW = 'flex items-center justify-between px-3.5 h-[38px] text-[13px] b
 // nothing underneath reflows. `t` is a row from services/therapistsOverview. Editing happens on the full profile.
 // A VISITOR (ZNLY-113, t.visiting) gets the same panel adapted: the window here instead of a home shift, this branch's bookings, hours set by
 // their home branch, the services they can be booked for here, and no pay (the home branch pays them). `branchName` is then the branch visited.
-const TherapistPeekPanel = ({ t, branchName, totalServices, canSeeRates, ratesReadable, rosterReadable = true, nowTime, today, menuItems, onOpenCalendar, onClose }) => {
+const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canSeeRates, ratesReadable, rosterReadable = true, nowTime, today, menuItems, onOpenCalendar, onClose }) => {
   const { orgSlug } = useParams();
   const { staffLabel, locationLabel } = useIndustry();
   const profileHref = `/${orgSlug}/staff/${t.id}`;
@@ -205,7 +205,7 @@ const TherapistPeekPanel = ({ t, branchName, totalServices, canSeeRates, ratesRe
 
         {!visitor && <PriceTierRow therapistId={t.id} />}
 
-        {!visitor && <StaffAccessSection therapistId={t.id} personName={t.name} onEditingChange={setEditingAccess} />}
+        {!visitor && <StaffAccessSection therapistId={t.id} personName={t.name} branchNameById={branchNameById} onEditingChange={setEditingAccess} />}
 
         {visitor && (
           <section>

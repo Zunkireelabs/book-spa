@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
-import { fetchTherapistAccess, fetchAllBranches, updateStaffAccess } from '../../../../services/api';
+import { fetchTherapistAccess, updateStaffAccess } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import {
   ROLE_LABELS, CALENDAR_LABELS, canViewAccess, canEditAccess, loginIsOn, branchSummary,
@@ -16,20 +16,22 @@ const BTN = 'h-9 px-3.5 rounded-md border border-border bg-white text-[13px] fon
 
 // The Access section of the team member panel (board B1.1 / B1.4): one person's login in a few rows, plus Edit access / Give login access.
 // Managers and admins edit; an admin viewer reads. Replaces the old "Login" field and Settings -> Staff access.
-const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
+const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditingChange }) => {
   const { profile, user } = useAuth();
   const { staffLabel, sessionLabelPlural } = useIndustry();
   const first = (personName || '').split(' ')[0] || personName;
-  const [state, setState] = useState({ status: 'loading', access: null, branches: [] });
+  const [state, setState] = useState({ status: 'loading', access: null });
+  // ZNLY-540: the org's branches come from the staff page (its branch list), not a second fetchAllBranches per row opened.
+  const branches = useMemo(() => Object.entries(branchNameById || {}).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), [branchNameById]);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, status: 'loading' }));
-    const [a, b] = await Promise.all([fetchTherapistAccess(therapistId), fetchAllBranches()]);
-    if (a.error || b.error) setState({ status: 'error', access: null, branches: [] });
-    else setState({ status: 'ready', access: a.data, branches: b.data || [] });
+    const a = await fetchTherapistAccess(therapistId);
+    if (a.error) setState({ status: 'error', access: null });
+    else setState({ status: 'ready', access: a.data });
   }, [therapistId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { onEditingChange?.(editing); }, [editing, onEditingChange]);
@@ -61,7 +63,7 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
   );
   const readOnlyTag = <span className="text-[12px] text-text-tertiary">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
 
-  if (state.status === 'loading') {
+  if (state.status === 'loading' || branches.length === 0) { // the page's branch list is still loading (a manager's is its own read)
     return (
       <section data-peek-access="loading" aria-busy="true">
         {head(null)}
@@ -83,7 +85,7 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
   const u = access.user;
   const homeBranchId = access.homeBranchId;
   const panel = editing && (
-    <AccessEditPanel therapistId={therapistId} personName={personName} homeBranchId={homeBranchId} branches={state.branches} access={access}
+    <AccessEditPanel therapistId={therapistId} personName={personName} homeBranchId={homeBranchId} branches={branches} access={access}
       onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} />
   );
 
@@ -135,7 +137,7 @@ const StaffAccessSection = ({ therapistId, personName, onEditingChange }) => {
         <div className={ROW}><span>Calendar</span><b className="font-semibold text-text-primary">{CALENDAR_LABELS[u.calendar_visibility] || '—'}</b></div>
         <div className={ROW}><span>Client details</span><b className="font-semibold text-text-primary">{u.can_view_customer_details === false ? 'Hidden' : 'Shown'}</b></div>
         <div className={ROW}><span>Prices</span><b className="font-semibold text-text-primary">{u.can_view_prices === false ? 'Hidden' : 'Shown'}</b></div>
-        <div className={ROW}><span>{wordBranchesCap()}</span><b className="font-semibold text-text-primary text-right">{branchSummary({ branches: state.branches, grantedIds: access.branchIds, homeBranchId })}</b></div>
+        <div className={ROW}><span>{wordBranchesCap()}</span><b className="font-semibold text-text-primary text-right">{branchSummary({ branches, grantedIds: access.branchIds, homeBranchId })}</b></div>
       </div>
       <p className="text-xs text-text-tertiary mt-2" data-access-hint>Sees their own {sessionLabelPlural.toLowerCase()}, day and tips when signed in.</p>
       {editable && <div className="mt-2.5"><button type="button" className={BTN} onClick={() => setEditing(true)} data-access-edit>Edit access</button></div>}
