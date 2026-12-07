@@ -11,6 +11,18 @@
    "base": "http://127.0.0.1:4031",
    "profile": "bookx-437-staff",
    "org": "nuad-thai-spa"
+  },
+  "manager": {
+   "base": "http://127.0.0.1:4512",
+   "profile": "bookx-b-manager",
+   "org": "nuad-thai-spa",
+   "optIn": true
+  },
+  "restricted": {
+   "base": "http://127.0.0.1:4512",
+   "profile": "bookx-b-restricted",
+   "org": "nuad-thai-spa",
+   "optIn": true
   }
  },
  "interactions": [
@@ -545,6 +557,135 @@
    },
    "roles": [
     "admin"
+   ],
+   "settleMs": 7000
+  },
+  {
+   "name": "booking_panel_open_cold",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Alert\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ]
+  },
+  {
+   "name": "booking_panel_open_restricted_cold",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "restricted"
+   ]
+  },
+  {
+   "name": "booking_panel_open_list_cold",
+   "url": "/{org}/dashboard?view=bookings&d=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=bookings&d=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "tr[data-booking-id=\"964770cb-90d2-4579-aa55-0856206d5806\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "admin",
+    "manager"
+   ]
+  },
+  {
+   "name": "staff_profile_open_cold",
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "eval": "history.pushState({}, '', '/nuad-thai-spa/staff/d0000000-0000-0000-0000-000000000001'); window.dispatchEvent(new PopStateEvent('popstate'))"
+   },
+   "ready": {
+    "sel": "h1",
+    "text": "Asha Smoke"
+   },
+   "budget": {
+    "reqs": 3
+   },
+   "roles": [
+    "admin",
+    "manager"
    ],
    "settleMs": 7000
   }

@@ -41,7 +41,7 @@ for (const role of roles) {
   for (const w of widths) {
     for (const it of cfg.interactions) {
       if (only.length && !only.includes(it.name)) continue;
-      if (it.roles && !it.roles.includes(role)) continue;
+      if (it.roles ? !it.roles.includes(role) : R.optIn) continue; // an optIn role runs only the interactions that name it
       if (it.widths && !it.widths.includes(w)) continue;
       const res = [];
       for (let r = 1; r <= runs; r++) {
@@ -58,6 +58,7 @@ for (const role of roles) {
           const a = step(s, it.act.eval ? { eval: 'window.__ia.clickAt = performance.now(); ' + it.act.eval } : it.act); // a scripted act fires no pointer event: stamp time zero ourselves
           m = a.startsWith('ERR') ? { err: a } : evalJs(s, SETTLE.replace('!__HASREADY__', '!' + (it.ready ? 'true' : 'false')));
         }
+        for (const p of it.ignore || []) if (m.paths?.[p]) m.reqs -= m.paths[p]; // named paths stay listed but are not counted against the budget
         ab(s, 'close');
         const row = { at: new Date().toISOString(), build: cfg.build, role, width: w, name: it.name, run: r, ...m };
         appendFileSync(out, JSON.stringify(row) + '\n'); res.push(row);

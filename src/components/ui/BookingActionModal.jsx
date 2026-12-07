@@ -433,6 +433,7 @@ const BookingActionModal = ({
 
   // Who created this booking (lazy-loaded on open)
   const [creator, setCreator] = useState(null);
+  const [panelDob, setPanelDob] = useState(undefined); // the customer's date of birth from the panel read: undefined = not read yet, null = the read failed
   const [panelHistory, setPanelHistory] = useState(null); // the booking's history rows from the panel read (null = not loaded)
   const [customerReferral, setCustomerReferral] = useState(null);
   const [rewardAmount, setRewardAmount] = useState('');
@@ -532,6 +533,7 @@ const BookingActionModal = ({
     setBlockRows((prev) => (prev?.some((r) => r.id === booking.bookingId) ? prev : null)); // another booking's rows never stand in for this one
     const fresh = panelFetchedRef.current === booking.bookingId;
     panelFetchedRef.current = booking.bookingId;
+    if (!fresh) setPanelDob(undefined); // another booking: never show the last one's birthday
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey;
     relatedKeyRef.current = relKey;
@@ -539,6 +541,7 @@ const BookingActionModal = ({
       if (cancelled) return;
       if (error || !data) {
         setBlockRows([]);
+        setPanelDob(null);
         if (relatedChanged) { setPreviousDueBookings([]); setSelectedPreviousDueIds(new Set()); setSelectedRelatedIds(new Set()); }
         return;
       }
@@ -546,6 +549,7 @@ const BookingActionModal = ({
       setPanelHistory(data.history);
       setIsFirstBooking(!!data.isFirstBooking);
       setCreator(data.creator);
+      setPanelDob(data.customerDob);
       setCustomerReferral(CUSTOMER_REFERRALS_ENABLED ? data.referral : null);
       setVisitProducts(PRODUCTS_ENABLED ? data.productSales : []);
       setMembership(data.membership);
@@ -629,7 +633,11 @@ const BookingActionModal = ({
     if (isOpen && booking?.bookingId) {
       if (userRole !== 'admin_viewer' && booking.createdBy == null && !booking.acknowledgedAt && acknowledgedRef.current !== booking.bookingId) {
         acknowledgedRef.current = booking.bookingId;
-        acknowledgeBooking(booking.bookingId).then(() => fetchBookingCreator(booking.bookingId).then(result => setCreator(result.data || null)));
+        acknowledgeBooking(booking.bookingId).then(({ data: ack }) => {
+          // We just marked it seen: show "Seen by <me>" from the answer. Anyone else (a race) or an error: read who it was.
+          if (ack?.acknowledged_now && ack.acknowledged_by === viewerProfile?.id) setCreator((c) => ({ ...(c || {}), acknowledgedAt: ack.acknowledged_at, acknowledgedByName: viewerProfile.full_name || null }));
+          else fetchBookingCreator(booking.bookingId).then(result => setCreator(result.data || null));
+        });
       }
     }
   }, [isOpen, booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1652,7 +1660,7 @@ const BookingActionModal = ({
   const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
   const customerLine = walkInNoClient
     ? <WalkInClientLine booking={booking} canAdd={canAddClient} openSignal={addClientSignal} onLinked={() => onRefreshBooking?.(booking.bookingId)} />
-    : <BookingCustomerLine booking={booking} restricted={restricted} canEdit={!isViewer} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
+    : <BookingCustomerLine booking={booking} knownDob={panelDob} restricted={restricted} canEdit={!isViewer} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
   const desktopPanelHeader = (
     <div className="border-b border-border">
       <div className="min-h-14 flex items-center justify-between gap-2 px-5 py-2">
