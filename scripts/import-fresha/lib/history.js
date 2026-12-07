@@ -31,6 +31,9 @@ async function toggle(c, list, on) {
 }
 
 // opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
+export const OVER_GUARD_REASON = 'Fresha import: booked in Fresha (Fresha wins)';
+// 'OFF_SHIFT: Nilisha's shift ends at 18:00' -> 'OFF_SHIFT'; a message without a CODE: prefix -> 'GUARD'
+export const guardCode = (msg) => /^([A-Z][A-Z_]+):/.exec(msg || '')?.[1] ?? 'GUARD';
 export const GONE_NOTE = 'Removed in Fresha (not in the 3 Dec export)';
 export async function historyImport(c, t, plan, opts = {}) {
   const goneRefs = opts.goneRefs || [];
@@ -133,6 +136,19 @@ export async function historyImport(c, t, plan, opts = {}) {
     }
   }
   await toggle(c, HISTORY_P, false);
+  // --fresha-wins (ZNLY-558): a future row a guard refused (off shift, leave, blocked, clash...) is inserted anyway, guards off, like the app's
+  // manager override: one audit_logs AVAILABILITY_OVERRIDE row with the refused code + reason (changed_by null = the importer, as for all its writes)
+  r.overGuard = [];
+  if (freshaWins) for (const f of r.failedFuture.splice(0)) {
+    const l = todo.find((x) => x.ref === f.ref);
+    await c.query('savepoint s');
+    try {
+      const id = await insert(l); idByRef.set(l.refKey, id); r.inserted++;
+      await c.query(`insert into audit_logs (branch_id, table_name, record_id, action_type, new_data, changed_by, reason) values ($1,'bookings',$2,'AVAILABILITY_OVERRIDE',$3,null,$4)`,
+        [t.branchId, id, { code: guardCode(f.why), message: f.why, override_reason: OVER_GUARD_REASON, therapist_name: l.staff, date: l.date, start: l.time.slice(0, 5), end: addMin(l.time, l.duration).slice(0, 5), source: 'fresha-import' }, OVER_GUARD_REASON]);
+      await c.query('release savepoint s'); r.overGuard.push({ ...f, client: l.name, time: l.time.slice(0, 5), service: l.service });
+    } catch (e) { await c.query('rollback to savepoint s'); r.failedFuture.push({ ...f, why: `${f.why} | still refused with guards off: ${e.message.split('\n')[0].slice(0, 120)}` }); }
+  }
   for (const l of todo.filter((x) => !x.future)) { idByRef.set(l.refKey, await insert(l)); r.inserted++; }
 
   // ---- apply changes (opt-in): fields first, status LAST (after the payments), each booking in its own savepoint
@@ -327,7 +343,7 @@ export async function historyImport(c, t, plan, opts = {}) {
     try { await c.query('update bookings set status=$2::booking_status where id=$1', [x.id, x.status]); } catch (err) { throw new Error(`Status ${x.status} refused for booking ${x.id}: ${err.message.split('\n')[0]}. Nothing written.`); }
   }
   if (freshaWins) {
-    r.removal = await removeZennlyOnly(c, t, { keys: new Set((opts.appts || []).map((a) => uuid5(`${t.orgId}|appt:${normRef(a['Ref #'])}`))), mode: opts.remove || 'list', extraProductId: uuid5(`${t.orgId}|fresha-extra-product`), keepIds });
+    r.removal = await removeZennlyOnly(c, t, { keys: new Set((opts.appts || []).map((a) => uuid5(`${t.orgId}|appt:${normRef(a['Ref #'])}`))), mode: opts.remove || 'list', extraProductId: uuid5(`${t.orgId}|fresha-extra-product`), keepIds, customers: opts.zennlyOnlyCustomers || [] });
     // payment status of Fresha bookings that lost a Zennly payment
     const lost = [...new Set(r.removal.mode === 'delete' ? [...r.removal.payments, ...r.removal.tips].map((x) => x.booking_number) : [])];
     if (lost.length) await c.query(`update bookings b set payment_status = x.ps from (select b2.id, case when coalesce(sum(p.amount),0) >= b2.final_amount then 'paid' when coalesce(sum(p.amount),0) > 0 then 'partial' else 'unpaid' end ps

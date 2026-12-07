@@ -15,3 +15,9 @@ describe('perDayDiff (per day and status, Fresha = Zennly)', () => {
   it('an extra Zennly booking and a missing one both show', () => expect(perDayDiff(f, [{ date: '2026-12-06', status: 'Completed', n: 2 }, { date: '2026-12-19', status: 'Confirmed', n: 1 }]))
     .toEqual([{ date: '2026-12-06', status: 'Cancelled', fresha: 1, zennly: 0 }, { date: '2026-12-19', status: 'Confirmed', fresha: 0, zennly: 1 }]));
 });
+
+import { guardCode } from './history.js';
+describe('guardCode (the refused guard, for the AVAILABILITY_OVERRIDE audit row)', () => {
+  it('reads the CODE: prefix of the guard message', () => expect(guardCode("OFF_SHIFT: Nilisha S.'s shift ends at 18:00")).toEqual('OFF_SHIFT'));
+  it('a message without a code is GUARD', () => expect(guardCode('new row violates check constraint')).toEqual('GUARD'));
+});

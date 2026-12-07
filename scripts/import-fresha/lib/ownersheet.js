@@ -48,6 +48,7 @@ export function ownerSheet({ plan, catalog, setup, history, x, appMethods, modeM
   h('2. Future bookings that clash with the same staff member (guard refused or overlap)');
   o.push(md(R.overlaps.filter((p) => p.future).map((p) => ({ staff: p.staff, date: p.date, refs: `${p.a} / ${p.b}` })), ['staff', 'date', 'refs']));
   if (history) o.push('\nNot inserted by a guard:\n' + md(history.failedFuture, ['ref', 'date', 'staff', 'why']));
+  if (history?.overGuard?.length) o.push('\nInserted over the guard (Fresha wins; audit log AVAILABILITY_OVERRIDE on each):\n' + md(history.overGuard, ['ref', 'date', 'time', 'staff', 'client', 'service', 'why']));
   h('3. Same name for different clients (booking kept under the typed name, NOT linked; link them in the app)');
   o.push(md(R.ambiguous.map((p) => ({ client: p.name, date: p.date, ref: p.ref })), ['client', 'date', 'ref']));
   h('4. Clients with no (usable) phone');
@@ -108,7 +109,11 @@ export function ownerSheet({ plan, catalog, setup, history, x, appMethods, modeM
     o.push(`Clients updated to Fresha's name/phone/email: ${catalog.customers.length}\n` + md(catalog.customers, ['name', 'changes']));
     o.push(`\nClients with a login, NOT changed (decide by hand): ${catalog.customersLogin.length}\n` + md(catalog.customersLogin, ['name', 'changes']));
     if (catalog.customersRefused.length) o.push(`\nClient changes the database refused (e.g. phone already used): ${catalog.customersRefused.length}\n` + md(catalog.customersRefused, ['name', 'changes', 'why']));
-    o.push(`\nClients only in Zennly (kept, not deleted): ${catalog.zennlyOnlyCustomers.length}\n` + md(catalog.zennlyOnlyCustomers, ['name', 'phone', 'login']));
+    if (v.mode === 'delete') {
+      h(`Fresha wins: clients only in Zennly, deleted (in no Fresha export, nothing left on them after the removal): ${v.customersDeleted.length}`);
+      o.push(md(v.customersDeleted, ['name', 'phone']));
+      if (v.customersBlocked.length) o.push(`\nClients only in Zennly, NOT deleted (something still points at them): ${v.customersBlocked.length}\n` + md(v.customersBlocked, ['name', 'phone', 'blockedBy']));
+    } else o.push(`\nClients only in Zennly (kept, not deleted): ${catalog.zennlyOnlyCustomers.length}\n` + md(catalog.zennlyOnlyCustomers, ['name', 'phone', 'login']));
     o.push(`\nServices updated (price/duration/category): ${catalog.services.length}\n` + md(catalog.services, ['name', 'changes']) + `\n\nServices added from Fresha: ${catalog.servicesNew.length}\n` + md(catalog.servicesNew, ['name', 'price', 'minutes', 'category']) + `\n\nServices only in Zennly (kept): ${catalog.zennlyOnlyServices.length}\n` + md(catalog.zennlyOnlyServices, ['name', 'price']));
     o.push(`\nProducts updated (price/category): ${catalog.products.length}\n` + md(catalog.products, ['name', 'changes']) + `\n\nProducts only in Zennly (kept): ${catalog.zennlyOnlyProducts.length}\n` + md(catalog.zennlyOnlyProducts, ['name', 'price']));
     o.push(`\nStaff (listed only: the name is the match key and staff rows carry logins). Differences: ${catalog.staffDiffs.length}\n` + md(catalog.staffDiffs, ['name', 'changes']) + `\n\nOnly in Zennly: ${catalog.zennlyOnlyStaff.length}\n` + md(catalog.zennlyOnlyStaff, ['name', 'active']) + `\n\nActive in Fresha, missing in Zennly: ${catalog.freshaOnlyStaff.length}\n` + md(catalog.freshaOnlyStaff, ['name', 'status']));

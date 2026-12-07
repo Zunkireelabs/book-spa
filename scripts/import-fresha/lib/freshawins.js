@@ -16,7 +16,7 @@ export async function catalogFreshaWins(c, t, x) {
   const ex = (await c.query(`select c.id::text id, c.full_name, c.phone, c.additional_phone, c.email, exists (select 1 from customer_accounts a where a.customer_id=c.id) login from customers c where c.org_id=$1`, [t.orgId])).rows;
   for (const e of ex) {
     const p = want.get(e.id);
-    if (!p) { r.zennlyOnlyCustomers.push({ name: e.full_name, phone: e.phone, login: e.login }); continue; }
+    if (!p) { r.zennlyOnlyCustomers.push({ id: e.id, name: e.full_name, phone: e.phone, login: e.login }); continue; }
     const w = { full_name: p.name, email: p.row.Email || null, ...(p.ph ? (p.shared ? { additional_phone: p.ph.phone } : { phone: p.ph.phone }) : {}) };
     const d = fieldDiff(e, w); if (!d.length) continue;
     const item = { name: e.full_name, changes: d.map((x2) => `${x2.field}: ${x2.from ?? '-'} → ${x2.to ?? '-'}`).join('; ') };
@@ -73,15 +73,16 @@ export async function catalogFreshaWins(c, t, x) {
   return r;
 }
 
+export const CUSTOMER_LOG_CHILDREN = ['marketplace_contact_sync_log'];
+const restrictChildren = async (c, table) => (await c.query(`select cl.relname child, a.attname ccol, ra.attname rcol from pg_constraint k join pg_class cl on cl.oid=k.conrelid join pg_namespace n on n.oid=cl.relnamespace
+      join pg_attribute a on a.attrelid=k.conrelid and a.attnum = k.conkey[1] join pg_attribute ra on ra.attrelid=k.confrelid and ra.attnum = k.confkey[1]
+    where k.contype='f' and k.confrelid = $1::regclass and k.confdeltype in ('r','a') and n.nspname='public' and array_length(k.conkey,1)=1`, [`public.${table}`])).rows;
 // Deletes the rows of `table` whose `col` is in vals, after every row that points at them through a RESTRICT / NO ACTION foreign key
 // (recursively, children first, following each key's own columns). CASCADE and SET NULL keys are left to the database. counts: table -> rows deleted.
 async function deleteTree(c, table, col, vals, counts, depth = 0) {
   if (!vals.length) return;
   if (depth > 6) throw new Error(`delete tree too deep at ${table}`);
-  const fks = (await c.query(`select cl.relname child, a.attname ccol, ra.attname rcol from pg_constraint k join pg_class cl on cl.oid=k.conrelid join pg_namespace n on n.oid=cl.relnamespace
-      join pg_attribute a on a.attrelid=k.conrelid and a.attnum = k.conkey[1] join pg_attribute ra on ra.attrelid=k.confrelid and ra.attnum = k.confkey[1]
-    where k.contype='f' and k.confrelid = $1::regclass and k.confdeltype in ('r','a') and n.nspname='public' and array_length(k.conkey,1)=1`, [`public.${table}`])).rows;
-  for (const fk of fks) {
+  for (const fk of await restrictChildren(c, table)) {
     const refVals = (await c.query(`select distinct ${fk.rcol}::text v from public.${table} where ${col}::text = any($1::text[]) and ${fk.rcol} is not null`, [vals])).rows.map((x) => x.v);
     await deleteTree(c, fk.child, fk.ccol, refVals, counts, depth + 1);
   }
@@ -91,8 +92,8 @@ async function deleteTree(c, table, col, vals, counts, depth = 0) {
 
 // What Fresha does not have: bookings of the org whose key is in no export (made in Zennly, marketplace, a ref Fresha deleted), and Zennly-recorded
 // money (payments, tips, product sales other than the Fresha extras) anywhere in the org. mode 'list' = only listed; 'delete' = deleted, children first.
-export async function removeZennlyOnly(c, t, { keys, mode, extraProductId, keepIds = new Set() }) {
-  const r = { mode, bookings: [], kept: [], payments: [], tips: [], productSales: [], deleted: {} };
+export async function removeZennlyOnly(c, t, { keys, mode, extraProductId, keepIds = new Set(), customers = [] }) {
+  const r = { mode, bookings: [], kept: [], payments: [], tips: [], productSales: [], deleted: {}, customersDeleted: [], customersBlocked: [] };
   r.bookings = (await c.query(`select b.id::text id, b.booking_number, b.date::text date, left(b.start_time::text,5) time, b.status::text status, b.customer_name, b.service_name_snapshot service,
       b.final_amount::numeric amount, case when b.client_request_id is null then 'made in Zennly' when b.booking_source='marketplace' then 'marketplace' else 'Fresha ref in no export' end source,
       b.booking_source, b.created_at::text created_at
@@ -123,6 +124,18 @@ export async function removeZennlyOnly(c, t, { keys, mode, extraProductId, keepI
     ['delete from payment_requests where booking_id::text = any($1::text[])', 'payment_requests'],
     ['delete from booking_therapists where booking_id::text = any($1::text[])', 'booking_therapists']]) { const q = await c.query(sql, [bIds]); if (q.rowCount) r.deleted[k] = (r.deleted[k] || 0) + q.rowCount; }
   await deleteTree(c, 'bookings', 'id', bIds, r.deleted);
+  // owner 7 Dec: a client in no Fresha export is deleted once nothing of theirs is left after the removal. Any RESTRICT row still pointing at them
+  // (booking, login, product sale, voucher, membership, package, referral...) blocks it and is listed; only a contact-sync log row is deleted with them.
+  if (customers.length) {
+    const ids = customers.map((x) => x.id); const why = new Map();
+    for (const fk of await restrictChildren(c, 'customers')) {
+      if (CUSTOMER_LOG_CHILDREN.includes(fk.child)) continue;
+      for (const x of (await c.query(`select distinct ${fk.ccol}::text id from public.${fk.child} where ${fk.ccol}::text = any($1::text[])`, [ids])).rows) why.set(x.id, [...(why.get(x.id) || []), fk.child]);
+    }
+    r.customersBlocked = customers.filter((x) => why.has(x.id)).map((x) => ({ name: x.name, phone: x.phone, blockedBy: why.get(x.id).join(', ') }));
+    r.customersDeleted = customers.filter((x) => !why.has(x.id)).map((x) => ({ name: x.name, phone: x.phone }));
+    await deleteTree(c, 'customers', 'id', ids.filter((id) => !why.has(id)), r.deleted);
+  }
   // 0 NEW orphans: every FK into bookings/payments/booking_tips/product_sales (and the loose links some databases lack) resolves as well as before the removal
   const after = await orphanCounts(c);
   r.orphansBefore = before;
@@ -132,7 +145,7 @@ export async function removeZennlyOnly(c, t, { keys, mode, extraProductId, keepI
 
 async function orphanCounts(c) {
   const fks = (await c.query(`select cl.relname child, a.attname col, pc.relname parent from pg_constraint k join pg_class cl on cl.oid=k.conrelid join pg_class pc on pc.oid=k.confrelid
-      join pg_attribute a on a.attrelid=k.conrelid and a.attnum = k.conkey[1] where k.contype='f' and pc.relname = any($1) and array_length(k.conkey,1)=1`, [['bookings', 'payments', 'booking_tips', 'product_sales', 'invoices']])).rows;
+      join pg_attribute a on a.attrelid=k.conrelid and a.attnum = k.conkey[1] where k.contype='f' and pc.relname = any($1) and array_length(k.conkey,1)=1`, [['bookings', 'payments', 'booking_tips', 'product_sales', 'invoices', 'customers']])).rows;
   const loose = [['notifications', 'booking_id', 'bookings'], ['payment_requests', 'booking_id', 'bookings'], ['booking_therapists', 'booking_id', 'bookings'], ['invoice_prints', 'invoice_id', 'invoices'], ['invoice_print_counters', 'invoice_id', 'invoices']];
   const out = {};
   for (const [child, col, parent] of [...fks.map((f) => [f.child, f.col, f.parent]), ...loose]) {
