@@ -6,6 +6,7 @@ import PhoneField from '../../../components/ui/PhoneField';
 import StaffTypeToggle from '../components/StaffTypeToggle';
 import PositionSpecialtiesFields from '../components/PositionSpecialtiesFields';
 import { FormRow, Changed, Note, KV, Tag } from './ui';
+import { SwitchRow } from '../../../components/ui/PanelFormKit';
 
 const GENDER_OPTIONS = [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }];
 const PRONOUN_OPTIONS = [
@@ -130,6 +131,13 @@ const ProfileEdit = ({
 
         <FormRow title="Online profile" hint="Shown to customers on the booking page." last>
           <div className="space-y-4 max-w-2xl">
+            {form.isServiceStaff && (
+              <Changed on={ch('showOnline')} field="showOnline">
+                <SwitchRow id="staff-show-online" label="Show on online booking" checked={form.showOnline} disabled={readOnly}
+                  description="Off: customers can't pick or be given this person online. You can still book them here."
+                  onChange={(v) => set({ showOnline: v })} />
+              </Changed>
+            )}
             <Changed on={ch('photoUrl') || ch('photo')} field="photo">
               <div className="flex items-center gap-3">
                 <div className="w-16 h-16 rounded-full overflow-hidden bg-primary/10 flex items-center justify-center shrink-0 text-primary font-medium">
@@ -207,6 +215,7 @@ const ProfileView = ({ form, canEdit, onAdd, isAdmin, enableStaffRatings, staffL
       { label: 'Address', wide: true, value: [form.address, form.city].filter(Boolean).join(', ') || null, ...add('address', 'Add address') },
       ...(form.isServiceStaff ? [
         { group: 'Online profile · shown on your booking page' },
+        { label: 'Online booking', value: form.showOnline ? 'Shown' : 'Hidden · you can still book them here' },
         { label: 'Bio', wide: true, value: form.bio || null, ...add('bio', 'Add a bio') },
         { label: 'Experience', value: form.experienceYears !== '' ? `${form.experienceYears} year${form.experienceYears === '1' ? '' : 's'}` : null, ...add('experienceYears', 'Add experience') },
         ...(showRating ? [{ label: 'Rating', value: form.rating !== '' ? <>★ {form.rating} <span className="text-text-secondary text-xs">· set by admins</span></> : null, ...(isAdmin ? add('rating', 'Add rating') : {}) }] : []),
