@@ -85,6 +85,13 @@ export function bookingLengthMinutes(booking) {
   return own > 0 ? own : (booking?.serviceDuration || 60);
 }
 
+// ZNLY-537: a day column (4-day / week view, id 'all') carries no staff or room: a drop there keeps the item's own column; 'all' is never an id.
+export const DAY_COLUMN_ID = 'all';
+export function dropColumnId(targetColId, sourceColId) {
+  if (targetColId === DAY_COLUMN_ID) return sourceColId || 'unassigned';
+  return targetColId || 'unassigned';
+}
+
 export function calculateEndTime(startHour, startMinute, durationMinutes) {
   const totalMinutes = startHour * 60 + startMinute + (durationMinutes || 60);
   const endHour = Math.floor(totalMinutes / 60);

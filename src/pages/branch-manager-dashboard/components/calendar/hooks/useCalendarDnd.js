@@ -9,7 +9,7 @@ import {
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
-import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from '../calendarDates';
+import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes, dropColumnId } from '../calendarDates';
 import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
@@ -222,12 +222,12 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
       if (!finalTimeData || finalTimeData.hour === undefined) return;
       const { day: newDate, colId: targetColId, hour, minute } = finalTimeData;
       const newStartTime = formatTimeFromSlot(hour, minute);
-      const effectiveTargetColId = targetColId || 'unassigned';
       const sourceColId = block.colId || 'unassigned';
+      const effectiveTargetColId = dropColumnId(targetColId, sourceColId);
       if (newDate === block.day && newStartTime === block.fromTime.slice(0, 5) && effectiveTargetColId === sourceColId) {
         return; // no change
       }
-      handleMoveManualBlock(block, newDate, newStartTime, targetColId);
+      handleMoveManualBlock(block, newDate, newStartTime, effectiveTargetColId);
       return;
     }
 
@@ -265,7 +265,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
     const sourceColId = columnMode === 'therapist'
       ? (booking._colTherapistId || booking.therapistId || 'unassigned')
       : (booking.roomId || 'unassigned');
-    const effectiveTargetColId = targetColId || 'unassigned';
+    const effectiveTargetColId = dropColumnId(targetColId, sourceColId);
 
     const isCrossColumn = sourceColId !== effectiveTargetColId;
 
