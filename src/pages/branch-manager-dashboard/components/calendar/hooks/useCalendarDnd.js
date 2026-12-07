@@ -9,7 +9,7 @@ import {
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
-import { formatTimeFromSlot, calculateEndTime } from '../calendarDates';
+import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from '../calendarDates';
 import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
@@ -281,14 +281,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
     }
 
     // Calculate new end time
-    const durationMinutes = booking.serviceDuration ||
-      (booking.startTime && booking.endTime
-        ? (() => {
-            const [sh, sm] = booking.startTime.split(':').map(Number);
-            const [eh, em] = booking.endTime.split(':').map(Number);
-            return (eh * 60 + em) - (sh * 60 + sm);
-          })()
-        : 60);
+    const durationMinutes = bookingLengthMinutes(booking);
     const newEndTime = calculateEndTime(hour, minute, durationMinutes);
 
     // Clear drag state

@@ -1,6 +1,6 @@
 import React from 'react';
 import { DragOverlay } from '@dnd-kit/core';
-import { formatTimeFromSlot, calculateEndTime } from './calendarDates';
+import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from './calendarDates';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { slotVerdict } from '../../../../services/availabilityShading';
@@ -27,14 +27,7 @@ const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData, 
     })()}
     {activeDragBooking && (() => {
       // Calculate preview time based on hovered slot
-      const duration = activeDragBooking.serviceDuration ||
-        (activeDragBooking.startTime && activeDragBooking.endTime
-          ? (() => {
-              const [sh, sm] = activeDragBooking.startTime.split(':').map(Number);
-              const [eh, em] = activeDragBooking.endTime.split(':').map(Number);
-              return (eh * 60 + em) - (sh * 60 + sm);
-            })()
-          : 60);
+      const duration = bookingLengthMinutes(activeDragBooking);
 
       const previewStartTime = overSlotData
         ? formatTimeFromSlot(overSlotData.hour, overSlotData.minute)
