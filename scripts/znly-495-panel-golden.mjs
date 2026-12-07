@@ -100,7 +100,18 @@ async function checkOne(label, ids) {
         ['member ctx', ctx.data?.[b.bookingId] || null, p.memberCtx[b.bookingId] || null], ['invoice', b.paymentStatus === 'paid' ? !!inv_.data : false, b.paymentStatus === 'paid' ? p.hasInvoice : false],
         ['date of birth', oldDob, restrictedNow ? p.customerDob || '' : p.customerDob],
       ];
+      // ZNLY-530: a no-details login sees masked names ("First L."), so the old name + date reader matched OTHER customers whose names mask alike (it leaked).
+      // For a booking with a customer the panel's rule is the right one: every related / sibling row is this booking's customer. Asserted here instead of compared.
+      const ownCustomerOnly = label === 'no-details' && b.customerId;
+      if (ownCustomerOnly) {
+        for (const [name, rows] of [['related', p.related], ['siblings', p.siblings]]) {
+          const ids = (rows || []).map((x) => x.id);
+          const other = ids.length ? +psql(`select count(*) from bookings where id in (${ids.map((x) => `'${x}'`).join(',')}) and customer_id is distinct from '${b.customerId}'`) : 0;
+          if (other) bad.push(`${id} multi=${multi}: ${name}: ${other} row(s) of another customer`);
+        }
+      }
       for (const [name, o, nw] of cmp) {
+        if (ownCustomerOnly && (name === 'related' || name === 'siblings')) continue;
         // the due summary of a booking with no key: the old caller used { bookings: [] }; only `.bookings` is read there
         const a = name === 'due (money)' && !key ? o.bookings : o, c = name === 'due (money)' && !key ? nw.bookings : nw;
         if (!same(a, c)) bad.push(`${id} multi=${multi}: ${name}\n   old ${JSON.stringify(norm(a)).slice(0, 300)}\n   new ${JSON.stringify(norm(c)).slice(0, 300)}`);
