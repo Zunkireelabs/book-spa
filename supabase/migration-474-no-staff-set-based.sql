@@ -15,6 +15,7 @@
 --   migration 472; DROP INDEX public.idx_bookings_therapist_start.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';   -- the CREATE INDEX fails cleanly instead of queueing bookings writes behind a long reader
 
 CREATE INDEX IF NOT EXISTS idx_bookings_therapist_start ON public.bookings (therapist_id, start_datetime);
 
