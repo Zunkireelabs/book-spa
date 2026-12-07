@@ -90,10 +90,14 @@ async function check(label, email, branchIds, { expectEmpty = false } = {}) {
   const kinds = ['discount', 'owed', 'not_closed', 'unconfirmed', 'unassigned'];
   const wantCounts = Object.fromEntries(kinds.map((k) => [k, items.filter((i) => i.kind === k).length]));
   rec(`${label}: counts == needsOf (${items.length} items: ${JSON.stringify(wantCounts)})`, same(data.needs.counts, wantCounts) && data.needs.total === items.length, JSON.stringify(data.needs.counts));
-  const got = [...data.needs.rows, ...data.needs.discounts];
-  const wantRows = items.filter((i) => ['owed', 'unconfirmed', 'unassigned', 'discount'].includes(i.kind));
+  const got = data.needs.rows; // ZNLY-544 (migration 473): discounts follow the header's rule, checked below, not needsOf's discount kind
+  const wantRows = items.filter((i) => ['owed', 'unconfirmed', 'unassigned'].includes(i.kind));
+  const { data: me } = await supabase.auth.getUser();
+  const { data: mine } = await supabase.from('bookings').select('id').in('branch_id', branchIds).eq('discount_status', 'pending')
+    .eq('discount_requested_to', me.user.id).eq('is_locked', false).order('created_at').order('id');
+  rec(`${label}: discounts == the header's read (pending, requested to me, not locked, any date), oldest first`, same(data.needs.discounts.map((d) => d.id), (mine || []).map((m) => m.id)), `${data.needs.discounts.length} / ${(mine || []).length}`);
   const capped = kinds.some((k) => ['owed', 'unconfirmed', 'unassigned'].includes(k) && wantCounts[k] > 200);
-  rec(`${label}: rows (owed / unconfirmed / unassigned + discounts) == needsOf rows: id, kind, since, wait_min, amount_paid, amount_due, branch`, capped || same(byId(got.map(slim)), byId(wantRows.map(slim))), `${got.length} / ${wantRows.length}${capped || same(byId(got.map(slim)), byId(wantRows.map(slim))) ? '' : ' DIFF ' + JSON.stringify(byId(got.map(slim)).find((g, i) => !same(g, byId(wantRows.map(slim))[i]))) + ' vs ' + JSON.stringify(byId(wantRows.map(slim)).find((g, i) => !same(g, byId(got.map(slim))[i])))}`);
+  rec(`${label}: rows (owed / unconfirmed / unassigned) == needsOf rows: id, kind, since, wait_min, amount_paid, amount_due, branch`, capped || same(byId(got.map(slim)), byId(wantRows.map(slim))), `${got.length} / ${wantRows.length}${capped || same(byId(got.map(slim)), byId(wantRows.map(slim))) ? '' : ' DIFF ' + JSON.stringify(byId(got.map(slim)).find((g, i) => !same(g, byId(wantRows.map(slim))[i]))) + ' vs ' + JSON.stringify(byId(wantRows.map(slim)).find((g, i) => !same(g, byId(got.map(slim))[i])))}`);
   const groups = groupNeeds(items);
   const wantWaiting = summarizeWaiting(groups).map((w) => ({ branch_id: w.branch_id, kind: w.kind, count: w.count, amount: w.amount == null ? null : Math.round(Number(w.amount) * 100) / 100, oldest_date: w.oldest_date, since_ms: w.since == null ? null : Number(w.since), max_wait_min: Math.max(...w.items.map((i) => i.wait_min)) }));
   const gotWaiting = data.needs.waiting.map((w) => ({ branch_id: w.branch_id, kind: w.kind, count: w.count, amount: w.amount == null ? null : Math.round(Number(w.amount) * 100) / 100, oldest_date: w.oldest_date, since_ms: w.since_ms == null ? null : Number(w.since_ms), max_wait_min: w.max_wait_min }));
