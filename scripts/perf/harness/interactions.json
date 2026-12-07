@@ -273,7 +273,7 @@
     }
    ],
    "act": {
-    "findText": "\uff0b Pick a customer"
+    "findText": "＋ Pick a customer"
    },
    "ready": {
     "sel": "input[placeholder^=\"Search name or phone\"]"
@@ -302,7 +302,7 @@
      "wait": 1200
     },
     {
-     "findText": "\uff0b Pick a customer"
+     "findText": "＋ Pick a customer"
     },
     {
      "wait": 1000
@@ -341,7 +341,7 @@
     }
    ],
    "act": {
-    "findText": "\uff0b Pick a service"
+    "findText": "＋ Pick a service"
    },
    "ready": null
   },
@@ -688,6 +688,38 @@
     "manager"
    ],
    "settleMs": 7000
+  },
+  {
+   "name": "business_dashboard_open",
+   "roles": [
+    "admin"
+   ],
+   "url": "/{org}/dashboard",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard"
+    },
+    {
+     "wait": 3000
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Business"
+    ]
+   },
+   "ready": {
+    "sel": "div",
+    "text": "someone"
+   },
+   "ready_why": "the pulse line's needs count: drawn only once get_dashboard_screen's needs landed (Business-only text). reqs 6 = get_dashboard + get_dashboard_screen + get_dashboard_insights + 3 page-shell reads the switch to Overall fires (locked-day banner, approvals count + list)",
+   "budget": {
+    "reqs": 6
+   }
   },
   {
    "name": "calendar_idle_5min",

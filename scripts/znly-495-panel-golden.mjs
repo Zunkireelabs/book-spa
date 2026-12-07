@@ -110,8 +110,11 @@ async function checkOne(label, ids) {
           if (other) bad.push(`${id} multi=${multi}: ${name}: ${other} row(s) of another customer`);
         }
       }
+      // ZNLY-538: no customer and no group (rule OFF): nothing to match on but the masked name, so the panel returns none (fail closed). Asserted, not compared.
+      const noneForGuess = label === 'no-details' && !b.customerId && !b.bookingGroupId && !multi;
+      if (noneForGuess && (p.related.length || p.siblings.length)) bad.push(`${id} multi=${multi}: a customer-less booking got ${p.related.length} related / ${p.siblings.length} siblings`);
       for (const [name, o, nw] of cmp) {
-        if (ownCustomerOnly && (name === 'related' || name === 'siblings')) continue;
+        if ((ownCustomerOnly || noneForGuess) && (name === 'related' || name === 'siblings')) continue;
         // the due summary of a booking with no key: the old caller used { bookings: [] }; only `.bookings` is read there
         const a = name === 'due (money)' && !key ? o.bookings : o, c = name === 'due (money)' && !key ? nw.bookings : nw;
         if (!same(a, c)) bad.push(`${id} multi=${multi}: ${name}\n   old ${JSON.stringify(norm(a)).slice(0, 300)}\n   new ${JSON.stringify(norm(c)).slice(0, 300)}`);
