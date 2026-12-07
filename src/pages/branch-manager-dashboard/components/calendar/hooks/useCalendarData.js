@@ -89,6 +89,13 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading
     if (result.error) {
       setError(friendlyError(result.error, "Couldn't load the calendar."));
+      // ZNLY-551: a failed load of ANOTHER range never leaves the old range's bookings on screen as this one's: keep the columns
+      // (team, rooms, hours) for an empty grid of the new dates, drop everything dated. A failed reload of the SAME range keeps its rows.
+      if (fullKeyRef.current !== key) {
+        fullKeyRef.current = null;
+        setCalendarData((prev) => prev && { ...prev, bookings: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
+        setAttendanceMap({}); setAttendanceByTherapist({}); setShiftsByTherapist({});
+      }
       setLoading(false);
       return;
     }

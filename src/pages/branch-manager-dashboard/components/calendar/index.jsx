@@ -52,6 +52,7 @@ import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth'
 import { clampPhoneZoom } from './phoneCalendarLayout';
 import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
+import { ErrorBlock } from '../Area/listKit';
 
 // ── Component ────────────────────────────────────────────────
 
@@ -507,6 +508,7 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={clearFocusTherapist} className="text-primary hover:underline">Show everyone</button>
             </div>
           )}
+          {error && calendarData && <div className="px-4 pb-2" data-calendar-error><ErrorBlock error={error} onRetry={refreshCalendar} /></div>}
           {columnMode === 'therapist' && viewMode !== 'month' && !focusTherapistId && calendarData && filteredTherapists.length === 0 && (hiddenStaffIds.length > 0 || selectedPositions.length > 0) && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-no-match>
               <span className="text-text-secondary">No {staffLabelPlural.toLowerCase()} match this filter.</span>
@@ -532,6 +534,7 @@ const OperationalCalendar = ({ branchId }) => {
                   />
                 ) : (
                 <CalendarGrid
+                  loadFailed={!!error}
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}
