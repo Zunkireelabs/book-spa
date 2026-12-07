@@ -6,7 +6,7 @@ const days = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
 const money = (p) => (p / 100).toFixed(2);
 
 const DEFAULT_METHODS = ['Cash', 'Mastercard', 'Visa', 'Khalti', 'eSewa', 'IME Pay', 'MobileBanking', 'Cheque'];
-export function ownerSheet({ plan, setup, history, x, appMethods, modeMap = {}, customersDelta, productsDelta }) {
+export function ownerSheet({ plan, catalog, setup, history, x, appMethods, modeMap = {}, customersDelta, productsDelta }) {
   const R = plan.report, o = [];
   const h = (t) => o.push(`\n## ${t}\n`);
   o.push('# Sami\'s Fresha import: owner review sheet (suggestions only, nothing below is applied)');
@@ -89,6 +89,31 @@ export function ownerSheet({ plan, setup, history, x, appMethods, modeMap = {}, 
     const rec = history.reconciliation;
     h('10. Reconciliation (to the rupee)');
     o.push(`CSV payments ${rec.csvPayments} = DB payments ${rec.dbPayments} + tips ${rec.dbTips} + not attached (section 5) ${rec.notImportedPaid} + above appointment totals ${rec.orphanAboveAppointments}: ${rec.moneyIdentity ? 'BALANCES' : 'DOES NOT BALANCE'}`);
+  }
+  if (catalog && history?.removal) { // ZNLY-558 --fresha-wins: Fresha is the only truth for this org
+    const v = history.removal; const sum = (xs) => xs.reduce((a2, y) => a2 + Number(y.amount), 0).toFixed(2);
+    h('Fresha wins: guards overridden (Fresha\'s value replaced Zennly\'s; old → new is in the change list above)');
+    o.push(md(history.overridden.map((y) => ({ ref: y.ref, client: y.client, date: y.date, changed: y.kinds.join('+'), guard: y.guard })), ['ref', 'client', 'date', 'changed', 'guard']));
+    if (history.cancelledWithMoney?.length) o.push(`\nCancelled by Fresha while paid (no refund row made; Fresha shows none): ${history.cancelledWithMoney.map((y) => y.booking_number).join(', ')}`);
+    h(`Fresha wins: bookings ${v.mode === 'delete' ? 'DELETED' : 'to remove (listed only)'}: not in any Fresha export (${v.bookings.length})`);
+    o.push(md(v.bookings.map((y) => ({ ...y, amount: Number(y.amount).toFixed(2) })), ['booking_number', 'date', 'time', 'status', 'customer_name', 'service', 'amount', 'source', 'created_at']));
+    if (v.kept.length) o.push(`\nNot in Fresha but on the owner's keep-list, so NOT removed: ${v.kept.length}\n` + md(v.kept, ['booking_number', 'date', 'time', 'status', 'customer_name', 'service', 'source']));
+    h(`Fresha wins: money ${v.mode === 'delete' ? 'removed' : 'to remove (listed only)'}: recorded in Zennly, not in Fresha`);
+    o.push(`Payments: ${v.payments.length} (Rs ${sum(v.payments)}). Tips: ${v.tips.length} (Rs ${sum(v.tips)}). Product sales: ${v.productSales.length} (Rs ${sum(v.productSales)}).\n`);
+    o.push(md(v.payments, ['booking_number', 'amount', 'method', 'recorded_by', 'at', 'notes']));
+    if (v.tips.length) o.push('\n' + md(v.tips, ['booking_number', 'amount', 'recorded_by', 'at']));
+    if (v.productSales.length) o.push('\n' + md(v.productSales, ['product_name', 'amount', 'method', 'recorded_by', 'at']));
+    if (v.mode === 'delete') o.push(`\nRows deleted, children first: ${Object.entries(v.deleted).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}. New orphan rows after: ${Object.keys(v.orphansNew).length ? JSON.stringify(v.orphansNew) : '0'}.`);
+    h('Fresha wins: clients, services, products, staff');
+    o.push(`Clients updated to Fresha's name/phone/email: ${catalog.customers.length}\n` + md(catalog.customers, ['name', 'changes']));
+    o.push(`\nClients with a login, NOT changed (decide by hand): ${catalog.customersLogin.length}\n` + md(catalog.customersLogin, ['name', 'changes']));
+    if (catalog.customersRefused.length) o.push(`\nClient changes the database refused (e.g. phone already used): ${catalog.customersRefused.length}\n` + md(catalog.customersRefused, ['name', 'changes', 'why']));
+    o.push(`\nClients only in Zennly (kept, not deleted): ${catalog.zennlyOnlyCustomers.length}\n` + md(catalog.zennlyOnlyCustomers, ['name', 'phone', 'login']));
+    o.push(`\nServices updated (price/duration/category): ${catalog.services.length}\n` + md(catalog.services, ['name', 'changes']) + `\n\nServices added from Fresha: ${catalog.servicesNew.length}\n` + md(catalog.servicesNew, ['name', 'price', 'minutes', 'category']) + `\n\nServices only in Zennly (kept): ${catalog.zennlyOnlyServices.length}\n` + md(catalog.zennlyOnlyServices, ['name', 'price']));
+    o.push(`\nProducts updated (price/category): ${catalog.products.length}\n` + md(catalog.products, ['name', 'changes']) + `\n\nProducts only in Zennly (kept): ${catalog.zennlyOnlyProducts.length}\n` + md(catalog.zennlyOnlyProducts, ['name', 'price']));
+    o.push(`\nStaff (listed only: the name is the match key and staff rows carry logins). Differences: ${catalog.staffDiffs.length}\n` + md(catalog.staffDiffs, ['name', 'changes']) + `\n\nOnly in Zennly: ${catalog.zennlyOnlyStaff.length}\n` + md(catalog.zennlyOnlyStaff, ['name', 'active']) + `\n\nActive in Fresha, missing in Zennly: ${catalog.freshaOnlyStaff.length}\n` + md(catalog.freshaOnlyStaff, ['name', 'status']));
+    h(`Per-day check: bookings by day and status, Zennly vs Fresha (${history.perDay.from} to ${history.perDay.to}, ${history.perDay.days} days)`);
+    o.push(history.perDay.diffs.length ? md(history.perDay.diffs, ['date', 'status', 'fresha', 'zennly']) : 'Every day matches: 0 differences.');
   }
   return o.join('\n') + '\n';
 }

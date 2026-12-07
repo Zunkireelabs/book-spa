@@ -43,3 +43,17 @@ so `--dry-run` rolls both back and the delta sees the cleaned state (guard-after
   rows replaced (payment method kept); a Completed booking may get a price/discount correction only (immutability trigger off inside the guarded loop). Locked
   day, user edit (audit), Zennly payment or keep-list = left alone and listed. Payment status recomputed for touched bookings; any booking holding more Fresha money
   than its price aborts the run. A second run writes nothing.
+
+## Fresha wins (ZNLY-558, owner rule 7 Dec: Fresha is the only truth for the org)
+`--phase delta --apply-changes --fresha-wins [--remove-zennly-only list|delete]`, all in the one transaction:
+- Every guard is overridden except the keep-list (`--keep`): edited in Zennly, Zennly payment, closed status and locked day. The booking-immutability trigger and the
+  cancellation-refund trigger are off from the change step to the end of the removal, then re-enabled and asserted. Overrides are listed (`history.overridden`).
+- Catalog: existing customers take Fresha's name/phone/email (the shared-mobile rule stays: the first one added keeps the phone). A customer with a login (`customer_accounts`)
+  is listed, never written, and a clashing phone is listed. Services take price/duration/category, and a missing one is added. Products take price/category. Staff are only listed:
+  the name is the match key and staff rows carry logins. Nothing is deleted or deactivated.
+- Removal: bookings whose key is in NO export file (null key, marketplace, or a Fresha ref no longer exported), plus Zennly-recorded payments, tips and product sales (other than the
+  Fresha extras). `list` (default) only lists them. `delete` deletes them children first, following every RESTRICT/NO ACTION foreign key, plus the loose links
+  (notifications, payment_requests, booking_therapists, invoice_prints/counters). It then asserts 0 NEW orphan rows. Customers and logins are never deleted.
+- Per-day check: bookings by day and status in Zennly = Fresha appointments, for every day of the export range (`history.perDay`).
+- A new Fresha ref that duplicates a Zennly-only visit (same customer, day and time) is listed (`doubleEntry`). Without the flag it is not inserted and its bill is held.
+  With the flag the Fresha row goes in and the Zennly one is removed.
