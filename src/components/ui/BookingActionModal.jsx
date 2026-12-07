@@ -1767,8 +1767,8 @@ const BookingActionModal = ({
   const blockDateLabel = booking.date && !Number.isNaN(new Date(`${booking.date}T00:00:00`).getTime()) ? new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '';
   const blockRowAction = (r) => {
     const acts = blockRowActionOf(r);
-    if (!acts || !(panelReading || isLoading)) return acts;
-    // ZNLY-531: a status write or the rows' re-read is in flight: the buttons stay in place but wait
+    if (!acts || !(panelReading || isLoading || rowBusy)) return acts;
+    // ZNLY-531: a status write (any row's) or the rows' re-read is in flight: the buttons stay in place but wait
     const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
     return { ...acts, start: wait(acts.start), done: wait(acts.done), confirm: wait(acts.confirm), remove: wait(acts.remove) };
   };
