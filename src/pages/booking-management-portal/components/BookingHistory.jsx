@@ -77,7 +77,7 @@ const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
                         {booking.branch}
                       </span>
                       <span className="font-body font-body-medium text-text-primary">
-                        NPR {booking.price}
+                        {booking.price}
                       </span>
                     </div>
                   </div>
