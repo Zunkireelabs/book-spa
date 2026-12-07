@@ -67,3 +67,17 @@ export function splitInvoice(inv) {
   });
   return { parts, tip, orphan };
 }
+
+// ZNLY-558 double entry. zn = Zennly bookings of the org that carry NO Fresha key of this export (made in Zennly, marketplace, a ref Fresha no longer has).
+// Same customer (id, phone or typed name; a walk-in never matches by name) on the same day: hit = same start time (the same visit), others = other times (check only).
+export const digits10 = (s) => String(s || '').replace(/\D/g, '').slice(-10);
+export function visitMatch(l, zn, { cid, phone }) {
+  const ph = digits10(phone);
+  const sameCust = (z) => (cid && z.cid === cid) || (ph.length >= 7 && digits10(z.ph) === ph) || (!l.walkIn && z.nm === String(l.name).trim().toLowerCase());
+  const day = zn.filter((z) => z.date === l.date && sameCust(z));
+  const hit = day.find((z) => z.time === l.time.slice(0, 5)) || null;
+  return { hit, others: hit ? [] : day };
+}
+
+// ZNLY-558: Fresha money not in Zennly yet (first payments, extra, tip) lands only on bookings no guard protects. guard: id -> reason or null.
+export const guardedOf = (ids, guard) => [...new Set(ids)].filter((id) => guard.get(id));

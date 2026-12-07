@@ -2,7 +2,7 @@
 // Triggers are disabled with ALTER TABLE ... DISABLE TRIGGER inside the transaction (rolls back on error; the table lock
 // blocks other writers until commit), every one re-enabled before COMMIT, and tgenabled='O' is asserted.
 import { uuid5, normName, normRef } from './parse.js';
-import { addMin, kindsOf, skipReason, fieldPatch, splitInvoice } from './apply.js';
+import { addMin, kindsOf, skipReason, fieldPatch, splitInvoice, visitMatch, guardedOf } from './apply.js';
 
 // why each is disabled: see the report. HISTORY = past rows; ALWAYS = every row.
 export const ALWAYS = [
@@ -33,6 +33,7 @@ async function toggle(c, list, on) {
 export const GONE_NOTE = 'Removed in Fresha (not in the 3 Dec export)';
 export async function historyImport(c, t, plan, opts = {}) {
   const goneRefs = opts.goneRefs || [];
+  const freshaWins = !!opts.freshaWins; // ZNLY-558 owner rule 7 Dec: Fresha is the only truth for this org (guards off except the keep-list)
   const apply = !!opts.apply; // guard: any audit row with a session user (the importer never has one, so its own writes have changed_by null) after opts.guardAfter
   const keepRaw = opts.keep || []; const keepRefs = new Set(keepRaw.filter((k) => k.startsWith('#')).map((k) => normRef(k))); const keepNos = keepRaw.filter((k) => !k.startsWith('#'));
   const r = { applied: [], skipped: [], moved: [], payDiffers: [], extras: [], extraMismatch: [], heldInvoices: [], kept: [], gone: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
@@ -102,6 +103,26 @@ export async function historyImport(c, t, plan, opts = {}) {
       if (kinds.length) r.changed.push({ ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds, was: { status: e.status, price: Number(e.base_amount), discount: Number(e.discount_amount), date: String(e.date).slice(0, 10), time: String(e.start_time).slice(0, 5), duration: Number(e.dur), staff: e.th, service: e.sv }, now: { status: l.status, price: l.price / 100, discount: l.discount / 100, date: l.date, time: l.time.slice(0, 5), duration: l.duration, staff: l.staff, service: l.service } });
       if (kinds.length) byRef.set(l.refKey, { e, l, kinds });
     } else todo.push(l);
+  }
+  // double entry (ZNLY-558): a visit Zennly already holds WITHOUT this Fresha key (made in Zennly, marketplace, or a ref Fresha no longer exports) is not
+  // inserted a second time. Same customer (id, phone or name) + date + start time = blocked and listed; same customer + date at another time = listed only.
+  r.doubleEntry = []; r.sameDayCheck = [];
+  if (todo.length) {
+    const keys = new Set(plan.lines.map((l) => l.requestId));
+    const minDate = todo.map((l) => l.date).sort()[0];
+    const zn = (await c.query(`select b.booking_number, b.date::text date, left(b.start_time::text,5) time, b.customer_id::text cid, b.customer_phone ph, lower(trim(b.customer_name)) nm,
+        b.service_name_snapshot sv, b.client_request_id::text crid, b.booking_source src from bookings b join branches br on br.id=b.branch_id
+      where br.org_id=$1 and b.status <> 'Cancelled' and b.date >= $2::date`, [t.orgId, minDate])).rows.filter((z) => !keys.has(z.crid));
+    const dupOf = new Map();
+    for (const l of todo) {
+      const cid = l.customerFreshaId ? uuid5(`${t.orgId}|client:${l.customerFreshaId}`) : null;
+      const { hit, others } = visitMatch(l, zn, { cid, phone: cust.get(cid)?.phone });
+      const row = (z) => ({ ref: l.ref, client: l.name, date: l.date, time: l.time.slice(0, 5), service: l.service, booking: z.booking_number, zennlyTime: z.time, zennlyService: z.sv,
+        source: !z.crid ? 'made in Zennly' : z.src === 'marketplace' ? 'marketplace' : 'Fresha ref not in this export' });
+      if (hit) { r.doubleEntry.push({ ...row(hit), action: freshaWins ? 'Fresha row added; the Zennly row is on the removal list' : 'not added' }); if (!freshaWins) dupOf.set(l.refKey, hit.booking_number); }
+      for (const z of others) r.sameDayCheck.push(row(z));
+    }
+    todo.splice(0, todo.length, ...todo.filter((l) => !dupOf.has(l.refKey)));
   }
   // future rows FIRST with the availability guards ON, one savepoint per row: a failing row is listed, not dropped silently
   for (const l of todo.filter((x) => x.future)) {
@@ -189,6 +210,10 @@ export async function historyImport(c, t, plan, opts = {}) {
     const hold = async (why) => { const have = await haveOf(inv.no); r.heldInvoices.push({ inv: inv.no, paid: Math.round(inv.paid - have * 100) / 100, alreadyIn: have, why }); };
     if (apply && inv.lines.some((l) => heldRefs.has(l.refKey))) { await hold('a booking of this bill was left alone'); continue; } // money of a booking we did not touch stays out
     const ids = inv.lines.map((l) => idByRef.get(l.refKey));
+    if (ids.some((id) => !id)) { await hold('a booking of this bill is not in Zennly (double entry or refused insert)'); continue; }
+    // ZNLY-558: money not in Zennly yet goes onto a booking only when nobody guards it (kept, day closed, edited in Zennly, Zennly payment)
+    const g0 = await bookingGuard(ids); const guarded = guardedOf(ids, g0);
+    const holdGuarded = async () => { const n = await noOf(guarded); await hold(`a booking of this bill is guarded: ${guarded.map((id, i) => `${n[i]} ${g0.get(id)}`).join('; ')}`); };
     const { parts, tip, orphan } = splitInvoice(inv);
     for (const o of orphan) r.orphanPayments.push({ inv: inv.no, payment: o.pay.no, paisa: o.amount, why: 'payment above the bill total' });
     const want = parts.filter((x) => x.slot !== 'extra').map((x) => ({ booking_id: ids[x.slot], note: `Fresha pay ${x.pay.no} inv ${inv.no} appt ${inv.lines[x.slot].refKey}`, paisa: x.amount, pay: x.pay }));
@@ -203,7 +228,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       }
     };
     if (same) r.payments.existing += has.length;
-    else if (!has.length) await insertWant();
+    else if (!has.length) { if (guarded.length) { await holdGuarded(); continue; } await insertWant(); }
     else {
       const involved = [...new Set([...has.map((h) => h.booking_id), ...want.map((w) => w.booking_id)])];
       const fromTo = { from: has.map((h) => ({ booking: h.booking_id, amount: Number(h.amount) })), to: want.map((w) => ({ booking: w.booking_id, amount: w.paisa / 100 })) };
@@ -229,6 +254,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       if (ex) {
         if (Math.round(Number(ex.total_amount) * 100) !== inv.extra || Math.round(Number(ex.paid) * 100) !== paidX) r.extraMismatch.push({ inv: inv.no, stored: [Number(ex.total_amount), Number(ex.paid)], fresha: [inv.extra / 100, paidX / 100] });
       } else {
+        if (guarded.length) { await holdGuarded(); continue; }
         const anchorId = idByRef.get(inv.anchorRef ?? inv.lines[0].refKey);
         const l0 = inv.lines.find((l) => l.refKey === (inv.anchorRef ?? inv.lines[0].refKey));
         const cid = l0.customerFreshaId ? uuid5(`${t.orgId}|client:${l0.customerFreshaId}`) : null;
@@ -247,6 +273,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       const note = `Fresha tip inv ${inv.no}`;
       const ex = await c.query(`select 1 from booking_tips k join bookings b on b.id=k.booking_id join branches br on br.id=b.branch_id where br.org_id=$1 and k.notes=$2`, [t.orgId, note]);
       if (!ex.rowCount) {
+        if (guarded.length) { await holdGuarded(); continue; }
         const at = inv.payments.find((p) => p.type === 'Sale').stamp;
         await c.query(`insert into booking_tips (booking_id, amount, recorded_by, notes, created_at) values ($1,$2,$3,$4, ($5::date+$6::time) at time zone 'Asia/Kathmandu')`,
           [ids[0], tip / 100, t.adminId, note, at.date, at.time]);
@@ -308,7 +335,7 @@ export async function historyImport(c, t, plan, opts = {}) {
   if (over.length) throw new Error(`${over.length} booking(s) would hold more Fresha money than their price, e.g. ${JSON.stringify(over.slice(0, 3))}. Nothing written.`);
 
   // ---- reconciliation against the DB itself (all must balance or the run aborts)
-  const failed = new Set(r.failedFuture.map((f) => f.ref));
+  const failed = new Set([...r.failedFuture, ...r.doubleEntry.filter((d) => d.action === 'not added')].map((f) => f.ref));
   // a changed existing booking is REPORTED, not applied: it counts with its stored (old) values
   const chBy = new Map(r.changed.filter((x) => !appliedRefs.has(byRefKey.get(x.ref))).map((x) => [x.ref, x.was]));
   const exp = plan.lines.filter((l) => !failed.has(l.ref)).map((l) => { const w = chBy.get(l.ref); return w ? { ...l, status: w.status, date: w.date, price: Math.round(w.price * 100), discount: Math.round(w.discount * 100), staff: w.staff } : l; });
