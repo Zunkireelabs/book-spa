@@ -20,6 +20,7 @@ import CustomerMessagesModal from './components/CustomerMessagesModal';
 import CustomerMergeModal from './components/CustomerMergeModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchCustomerProfile, getCustomerPanelDetail, setCustomerActive, deleteCustomer } from '../../services/api';
+import useScreenReady from 'hooks/useScreenReady';
 
 const CustomerDetailPage = () => {
   const navigate = useNavigate();
@@ -42,6 +43,7 @@ const CustomerDetailPage = () => {
   const [detail, setDetail] = useState(null); // the same per-customer detail the Customers panel uses (owed visits, upcoming, plans)
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  useScreenReady('customer_profile', { loading, data, error }); // ZNLY-515: the profile is drawn (or the error)
   const [openBookingId, setOpenBookingId] = useState(null);
   const [collecting, setCollecting] = useState(false);
   const [notice, setNotice] = useState('');
