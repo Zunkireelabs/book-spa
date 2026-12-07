@@ -54,7 +54,7 @@ const shown = (err, fallback) => { console.error('[staff-detail]', err?.message 
 const LOAD_ERROR_COPY = "Couldn't load this team member. Please try again.";
 const SECTION_ERROR_COPY = "Couldn't load this section. Please try again.";
 
-const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
+const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, showOnline: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
 const FORM_KEYS = Object.keys(EMPTY_FORM);
 const EMPTY_PAY = { monthlySalary: '', commissionRate: '', productCommissionRate: '' };
 
@@ -191,6 +191,7 @@ const StaffDetailPage = () => {
       positions: t.position ? [t.position.split('/')[0].trim()] : [],
       specialties: (t.specialties || []).join(', '),
       isServiceStaff: t.is_service_staff !== false,
+      showOnline: t.show_online !== false,
       photoUrl: t.photo_url || '',
       bio: t.bio || '',
       experienceYears: t.experience_years != null ? String(t.experience_years) : '',
@@ -399,6 +400,7 @@ const StaffDetailPage = () => {
       position: form.positions.length > 0 ? form.positions[0] : null,
       specialties: form.isServiceStaff ? form.specialties.split(',').map((s) => s.trim()).filter(Boolean) : [],
       isServiceStaff: form.isServiceStaff,
+      showOnline: form.showOnline,
       photoUrl,
       bio: form.bio.trim(),
       experienceYears: form.experienceYears === '' ? null : parseInt(form.experienceYears, 10),
