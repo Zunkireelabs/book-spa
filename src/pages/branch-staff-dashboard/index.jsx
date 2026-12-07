@@ -25,12 +25,13 @@ import TodayInsightsPanel from '../branch-manager-dashboard/components/TodayInsi
 import ProductsPage from '../branch-manager-dashboard/components/Products/ProductsPage';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
-import { fetchBookings, fetchTherapists, updateBookingStatus, assignTherapist, recordPayment, recordTip, applyDiscount, fetchMyTherapistId } from '../../services/api';
+import { fetchBookings, updateBookingStatus, assignTherapist, recordPayment, applyDiscount, fetchMyTherapistId } from '../../services/api';
 import { transformBookings, toDbStatus, isNoShow } from '../../services/bookingTransformers';
 import { supabase } from '../../lib/supabase';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import { getTodayISO, toISO } from '../../utils/periodPresets';
 import { teamMemberLower, teamMemberCap } from '../../utils/industryTerms';
+import { recordTips } from '../../services/recordTips';
 
 const BranchStaffDashboard = () => {
   const { profile, user } = useAuth();
@@ -67,16 +68,8 @@ const BranchStaffDashboard = () => {
 
   const [bookings, setBookings] = useState([]);
   const [filteredBookings, setFilteredBookings] = useState([]);
-  const [therapists, setTherapists] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState(null);
   const [actionSuccess, setActionSuccess] = useState(null);
-  const [bookingCounts, setBookingCounts] = useState({
-    confirmed: 0,
-    pending: 0,
-    inProgress: 0,
-    completed: 0
-  });
   const [newBookingNotification, setNewBookingNotification] = useState(null);
   const [realtimeStatus, setRealtimeStatus] = useState('connecting'); // 'connecting' | 'connected' | 'disconnected'
 
@@ -143,48 +136,12 @@ const BranchStaffDashboard = () => {
     }
   }, []);
 
-  // Extracted loadData so it can be called after mutations
+  // Extracted loadData so it can be called after mutations. ZNLY-526: bookings only. The shell's one reader is the Dashboard's
+  // "has own bookings today" (the panels and the calendar read their own data); the therapist list it also fetched was never shown.
   const loadData = useCallback(async (dateRange) => {
     if (!branchId) return;
-    setLoading(true);
-
-    const dateFilter = getDateFilter(dateRange || filters.dateRange);
-    const [bookingsResult, therapistsResult] = await Promise.all([
-      fetchBookings(branchId, dateFilter),
-      fetchTherapists(branchId, { date: dateFilter.date }),
-    ]);
-
-    const transformed = bookingsResult.data ? transformBookings(bookingsResult.data) : [];
-    if (bookingsResult.data) {
-      setBookings(transformed);
-      calculateBookingCounts(transformed);
-    }
-
-    if (therapistsResult.data) {
-      const mapped = therapistsResult.data.map(t => {
-        // Check if therapist has an in-progress booking right now
-        const activeBooking = transformed.find(b =>
-          b.therapistId === t.id &&
-          b.status === 'in-progress'
-        );
-        const upcomingBooking = transformed.find(b =>
-          b.therapistId === t.id &&
-          ['confirmed', 'pending'].includes(b.status)
-        );
-        return {
-          id: t.id,
-          name: t.name,
-          gender: t.gender,
-          specialties: t.specialties || [],
-          room: null,
-          status: activeBooking ? 'busy' : upcomingBooking ? 'upcoming' : 'available',
-          currentBooking: activeBooking ? activeBooking.service : null,
-        };
-      });
-      setTherapists(mapped);
-    }
-
-    setLoading(false);
+    const { data } = await fetchBookings(branchId, getDateFilter(dateRange || filters.dateRange));
+    if (data) setBookings(transformBookings(data));
   }, [branchId, filters.dateRange, getDateFilter]);
 
   // Fetch data on mount and when dateRange filter changes
@@ -200,13 +157,19 @@ const BranchStaffDashboard = () => {
   // Real-time subscription for booking changes
   useEffect(() => {
     if (!branchId) return;
+    let active = true;
 
+    // ZNLY-526: a burst of booking events (a group booking, a bulk update) reloads the bookings once.
+    let reloadTimer = null;
+    const scheduleReload = () => {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => { if (active) loadData(dateRangeRef.current); }, 400); // ref: the current dateRange, not a stale closure
+    };
 
     const handleRealtimeUpdate = (payload) => {
       // Small delay to ensure DB triggers (booking_number generation, end_time calculation) complete
       setTimeout(() => {
-        // Use ref to get current dateRange, avoiding stale closure
-        loadData(dateRangeRef.current);
+        scheduleReload();
 
         // Show notification for new bookings outside current date filter
         if (payload.eventType === 'INSERT' && payload.new) {
@@ -253,7 +216,7 @@ const BranchStaffDashboard = () => {
         }
       });
 
-    return () => { supabase.removeChannel(channel); };
+    return () => { active = false; clearTimeout(reloadTimer); supabase.removeChannel(channel); };
   }, [branchId, loadData, isDateInCurrentFilter]);
 
   // Filter bookings based on current filters
@@ -301,20 +264,6 @@ const BranchStaffDashboard = () => {
     filtered.sort((a, b) => a.time.localeCompare(b.time));
     setFilteredBookings(filtered);
   }, [bookings, filters]);
-
-  const calculateBookingCounts = (bookingsList) => {
-    const counts = { confirmed: 0, pending: 0, inProgress: 0, completed: 0 };
-    bookingsList.forEach(booking => {
-      switch (booking.status) {
-        case 'confirmed': counts.confirmed++; break;
-        case 'pending': counts.pending++; break;
-        case 'in-progress': counts.inProgress++; break;
-        case 'completed': counts.completed++; break;
-        default: break;
-      }
-    });
-    setBookingCounts(counts);
-  };
 
   const showError = (msg) => {
     setActionError(msg);
@@ -415,14 +364,11 @@ const BranchStaffDashboard = () => {
 
     // Best-effort — tip is logged separately (migration-240) and must never
     // undo or block a payment that already succeeded.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
 
     showSuccess('Payment recorded successfully');
     await loadData();
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   // Tail-only counterpart to handleRecordPayment, for the atomic

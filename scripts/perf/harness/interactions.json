@@ -11,6 +11,18 @@
    "base": "http://127.0.0.1:4031",
    "profile": "bookx-437-staff",
    "org": "nuad-thai-spa"
+  },
+  "manager": {
+   "base": "http://127.0.0.1:4512",
+   "profile": "bookx-b-manager",
+   "org": "nuad-thai-spa",
+   "optIn": true
+  },
+  "restricted": {
+   "base": "http://127.0.0.1:4512",
+   "profile": "bookx-b-restricted",
+   "org": "nuad-thai-spa",
+   "optIn": true
   }
  },
  "interactions": [
@@ -34,6 +46,40 @@
    "ready": {
     "sel": "section[aria-label=\"This booking\"]",
     "text": "NPR"
+   },
+   "budget": {
+    "reqs": 1
+   }
+  },
+  {
+   "name": "booking_panel_open_hover",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "eval": "document.querySelector('[data-booking-card][aria-label*=\"QC487 Back1\"]').dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'})); 1"
+    },
+    {
+     "wait": 700
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]",
+    "text": "NPR"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -65,6 +111,9 @@
    "ready": {
     "sel": "button[aria-expanded]",
     "text": "assigned"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -96,6 +145,9 @@
    "ready": {
     "sel": "h3",
     "text": "Apply Discount"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -127,6 +179,9 @@
    "ready": {
     "sel": "h3",
     "text": "Payment Status"
+   },
+   "budget": {
+    "reqs": 0
    }
   },
   {
@@ -143,7 +198,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -218,7 +273,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a customer"
+    "findText": "\uff0b Pick a customer"
    },
    "ready": {
     "sel": "input[placeholder^=\"Search name or phone\"]"
@@ -247,7 +302,7 @@
      "wait": 1200
     },
     {
-     "findText": "＋ Pick a customer"
+     "findText": "\uff0b Pick a customer"
     },
     {
      "wait": 1000
@@ -286,7 +341,7 @@
     }
    ],
    "act": {
-    "findText": "＋ Pick a service"
+    "findText": "\uff0b Pick a service"
    },
    "ready": null
   },
@@ -304,7 +359,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -344,7 +399,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -390,7 +445,7 @@
      "wait": 2500
     },
     {
-     "click": "[data-booking-card][aria-label*=\"QC487 Back1\"]"
+     "click": "[data-booking-card][aria-label*=\"QC487 Cluster B\"]"
     },
     {
      "wait": 1500
@@ -429,7 +484,11 @@
    "act": {
     "click": "tbody tr[data-customer-id]"
    },
-   "ready": null
+   "ready": null,
+   "roles": [
+    "admin"
+   ],
+   "settleMs": 4500
   },
   {
    "name": "customers_search_type",
@@ -442,7 +501,10 @@
     ]
    },
    "ready": null,
-   "settleMs": 3000
+   "settleMs": 3000,
+   "roles": [
+    "admin"
+   ]
   },
   {
    "name": "command_palette_search",
@@ -492,6 +554,260 @@
    },
    "budget": {
     "reqs": 3
+   },
+   "roles": [
+    "admin"
+   ],
+   "settleMs": 7000
+  },
+  {
+   "name": "booking_panel_open_cold",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card][aria-label*=\"QC487 Alert\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ]
+  },
+  {
+   "name": "booking_panel_open_restricted_cold",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "[data-booking-card]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "restricted"
+   ]
+  },
+  {
+   "name": "booking_panel_open_list_cold",
+   "url": "/{org}/dashboard?view=bookings&d=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=bookings&d=2026-12-04"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "click": "tr[data-booking-id=\"964770cb-90d2-4579-aa55-0856206d5806\"]"
+   },
+   "ready": {
+    "sel": "section[aria-label=\"This booking\"]"
+   },
+   "ignore_why": "one-time write, first open of an unseen online booking",
+   "ignore": [
+    "rpc/acknowledge_booking"
+   ],
+   "budget": {
+    "reqs": 1
+   },
+   "roles": [
+    "admin",
+    "manager"
+   ]
+  },
+  {
+   "name": "staff_profile_open_cold",
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [
+    {
+     "wait": 36000
+    }
+   ],
+   "act": {
+    "eval": "history.pushState({}, '', '/nuad-thai-spa/staff/d0000000-0000-0000-0000-000000000001'); window.dispatchEvent(new PopStateEvent('popstate'))"
+   },
+   "ready": {
+    "sel": "h1",
+    "text": "Asha Smoke"
+   },
+   "budget": {
+    "reqs": 3
+   },
+   "roles": [
+    "admin",
+    "manager"
+   ],
+   "settleMs": 7000
+  },
+  {
+   "name": "business_dashboard_open",
+   "roles": [
+    "admin"
+   ],
+   "url": "/{org}/dashboard",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard"
+    },
+    {
+     "wait": 3000
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Business"
+    ]
+   },
+   "ready": {
+    "sel": "div",
+    "text": "someone"
+   },
+   "ready_why": "the pulse line's needs count: drawn only once get_dashboard_screen's needs landed (Business-only text). reqs 6 = get_dashboard + get_dashboard_screen + get_dashboard_insights + 3 page-shell reads the switch to Overall fires (locked-day banner, approvals count + list)",
+   "budget": {
+    "reqs": 6
+   }
+  },
+  {
+   "name": "calendar_idle_5min",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "eval": "1"
+   },
+   "windowMs": 300000,
+   "budget": {
+    "reqs": 14
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ],
+   "widths": [
+    1440
+   ]
+  },
+  {
+   "name": "calendar_one_realtime_edit",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "sh": "psql postgresql://postgres:postgres@127.0.0.1:56422/postgres -qAtc \"update bookings set special_requests = 'qc526 realtime ' || clock_timestamp() where id = 'd66f55fb-cf62-4a06-950e-7693977d487b'\""
+   },
+   "windowMs": 8000,
+   "budget": {
+    "reqs": 3
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ],
+   "widths": [
+    1440
+   ]
+  },
+  {
+   "name": "staff_row_open",
+   "roles": [
+    "admin"
+   ],
+   "url": "/{org}/dashboard?view=therapists",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=therapists"
+    },
+    {
+     "wait": 3000
+    }
+   ],
+   "act": {
+    "click": "tbody tr[data-therapist-id]"
+   },
+   "ready": {
+    "sel": "[data-peek-access=\"on\"], [data-peek-access=\"off\"], [data-peek-access=\"none\"]",
+    "text": ""
+   },
+   "ready_why": "the Access block drawn with its real state (not the loading skeleton). reqs 11 (ZNLY-540) = access (therapists user_id, users, has_pin, user_branches) + peek (therapists branch names, staff_compensation, payroll_items, price_tiers, org therapists for tiers, payroll_home_bookings, payroll_home_product_sales); the org branch list comes from the page",
+   "budget": {
+    "reqs": 11
    }
   }
  ]

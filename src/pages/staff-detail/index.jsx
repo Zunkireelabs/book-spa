@@ -48,13 +48,14 @@ import { useUse24h } from '../../hooks/useUse24h';
 import { Problem, Loading, Section, EditBar } from './sections/ui';
 import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
+import useScreenReady from 'hooks/useScreenReady';
 
 // Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
 const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
 const LOAD_ERROR_COPY = "Couldn't load this team member. Please try again.";
 const SECTION_ERROR_COPY = "Couldn't load this section. Please try again.";
 
-const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
+const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, showOnline: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
 const FORM_KEYS = Object.keys(EMPTY_FORM);
 const EMPTY_PAY = { monthlySalary: '', commissionRate: '', productCommissionRate: '' };
 
@@ -97,6 +98,7 @@ const StaffDetailPage = () => {
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState(null);
   const [therapist, setTherapist] = useState(null);
+  useScreenReady('staff_profile', { loading: pageLoading, record: therapist, error: loadError }); // ZNLY-515: the profile head is drawn (or the error)
   // ZNLY-113: a manager of ANOTHER branch opening a visitor's profile reads it: the home branch owns the profile, hours and pay.
   // `visitor` (set once the person has loaded, below) is the viewer-is-not-home case; admins are never read-only because of it.
   const [visitorHome, setVisitorHome] = useState(false);
@@ -191,6 +193,7 @@ const StaffDetailPage = () => {
       positions: t.position ? [t.position.split('/')[0].trim()] : [],
       specialties: (t.specialties || []).join(', '),
       isServiceStaff: t.is_service_staff !== false,
+      showOnline: t.show_online !== false,
       photoUrl: t.photo_url || '',
       bio: t.bio || '',
       experienceYears: t.experience_years != null ? String(t.experience_years) : '',
@@ -399,6 +402,7 @@ const StaffDetailPage = () => {
       position: form.positions.length > 0 ? form.positions[0] : null,
       specialties: form.isServiceStaff ? form.specialties.split(',').map((s) => s.trim()).filter(Boolean) : [],
       isServiceStaff: form.isServiceStaff,
+      showOnline: form.showOnline,
       photoUrl,
       bio: form.bio.trim(),
       experienceYears: form.experienceYears === '' ? null : parseInt(form.experienceYears, 10),

@@ -4,7 +4,6 @@ import {
   updateBookingStatus,
   assignTherapist,
   recordPayment,
-  recordTip,
   updateBookingDetails,
   fetchBookingById,
   applyDiscount,
@@ -14,10 +13,12 @@ import {
 import { transformBooking, toDbStatus } from '../../../../../services/bookingTransformers';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
+import { resizePatch } from '../heldBookings';
+import { recordTips } from '../../../../../services/recordTips';
 
 // Booking-level actions wired to the booking panel (status, assignment, edit, discount, payment) plus the
 // shared-booking card resize from the grid.
-export function useBookingActions({ showToast, refreshCalendar, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel, showGuide }) {
+export function useBookingActions({ showToast, refreshCalendar, holdBooking, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel, showGuide }) {
   const { guard } = useAvailabilityGuard();
   const handleStatusUpdate = async (bookingId, newStatus, reason, opts) => {
     const dbStatus = toDbStatus(newStatus);
@@ -92,6 +93,8 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
     const isPartOfSelection = selectedBookings.length > 0 && selectedBookings.some(b => `${b.id}__${b._colTherapistId}` === draggedKey);
 
     const bookingId = booking.bookingId || booking.id;
+    // ZNLY-546: the card keeps its new length from the release until the save answers (returns if refused or failed)
+    const release = holdBooking ? holdBooking(bookingId, resizePatch({ start: newStartTime, end: newEndTime, therapistId: isPartOfSelection ? booking._colTherapistId : null })) : () => {};
     const result = isPartOfSelection
       ? await guard((overrideReason) => updateTherapistTime({
           bookingId,
@@ -102,6 +105,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
         }))
       : await guard((overrideReason) => resizeSharedBookingTime({ bookingId, startTime: newStartTime, endTime: newEndTime, overrideReason }));
 
+    release(!result.error);
     if (result.error) {
       if (showGuide) showGuide(result.error, {}, 'calendar-resize'); else showToast(result.error.message || 'Failed to resize.', 'error');
     } else if (isPartOfSelection) {
@@ -110,7 +114,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       showToast(`Resized to ${newStartTime} – ${newEndTime}`, 'success');
     }
     refreshLight(refreshCalendar);
-  }, [refreshCalendar, guard]);
+  }, [refreshCalendar, guard, holdBooking]);
 
   const handleEditBooking = async (bookingId, updates, opts) => {
     const result = await guard((overrideReason) => updateBookingDetails({ bookingId, ...updates, overrideReason }));
@@ -147,10 +151,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       return { error: result.error };
     }
     // Best-effort — tip is a separate, independent record (migration-240) and must never undo or block a payment that already succeeded.
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
     showToast('Payment recorded successfully');
     // Only refresh the modal's displayed booking when this payment was for the
     // booking currently open (not a bundled previous-due/related payment for a
@@ -161,7 +162,7 @@ export function useBookingActions({ showToast, refreshCalendar, selectedBooking,
       if (!refreshed.error) setSelectedBooking(transformBooking(refreshed.data));
     }
     refreshLight(refreshCalendar);
-    return { error: null };
+    return { error: null, tipNote };
   };
 
   // Tail-only counterpart to handleRecordPayment for the atomic recordGroupPayment path (BookingActionModal): the write already

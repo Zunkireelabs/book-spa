@@ -17,6 +17,7 @@ npm run perf -- --runs 1 --roles admin --widths 1440 --only booking_panel_open,c
 
 Output: one JSON line per interaction (medians) on stdout; every run appended to `results.jsonl` (or `--out`). Exit code 1 when a median breaks the
 interaction's `budget` (`reqs`, `readyMs`, `dataMs`, `inpMs`), so the same command is the regression gate.
+`ignore` (paths) are listed but not counted (with `ignore_why`); a role with `optIn` runs only the interactions that name it in `roles`.
 
 ## Interactions file
 

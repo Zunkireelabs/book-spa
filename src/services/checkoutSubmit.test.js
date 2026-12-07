@@ -72,4 +72,12 @@ describe('every PaymentModal host saves products', () => {
     expect(src, `${f} must call submitCheckout`).toMatch(/submitCheckout\(/);
     expect(src, `${f} must pass savesProducts to PaymentModal`).toMatch(/\n\s*savesProducts\b/);
   });
+
+  it('a tip that fails to save comes back as a note on the result (ZNLY-513); the checkout still succeeds', async () => {
+    const checkoutWithProducts = vi.fn().mockResolvedValue({ data: { sales: [sale] }, error: null });
+    const recordTip = vi.fn().mockResolvedValue({ error: { message: 'boom' } });
+    const r = await submitCheckout({ bookingId: 'b1', payload: payload(), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip } });
+    expect(r.error).toBeNull();
+    expect(r.tipNote).toBe('Payment saved, but the tip of NPR 100 was not recorded. Note it and tell your manager.');
+  });
 });

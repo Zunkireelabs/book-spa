@@ -52,6 +52,9 @@ import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth'
 import { clampPhoneZoom } from './phoneCalendarLayout';
 import CategoryColorLegend from './CategoryColorLegend';
 import { offStaffReasons } from '../../../../utils/staffFit';
+import { extendPatch } from './heldBookings';
+import { ErrorBlock } from '../Area/listKit';
+import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
 
@@ -184,9 +187,10 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, setCalendarData, holdBooking, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
+  useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
 
   // Available position options for filter (from service staff only)
   const calendarPositionOptions = useMemo(() => {
@@ -245,7 +249,7 @@ const OperationalCalendar = ({ branchId }) => {
   const {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, setCalendarData, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  } = useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
 
   const {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
@@ -269,7 +273,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     handleStatusUpdate, handleAssignTherapist, handleBookingResize, handleEditBooking, handleApplyDiscount, handleRecordPayment, handleGroupPaymentRecorded,
-  } = useBookingActions({ showToast, refreshCalendar, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel, showGuide });
+  } = useBookingActions({ showToast, refreshCalendar, holdBooking, selectedBooking, setSelectedBooking, getSelectedBookingsRef, staffLabel, showGuide });
 
   // Auto-refresh every 60s. Paused while any modal/panel/drag/confirm is active
   // (the tab-hidden skip lives in the hook). fetchData swaps calendarData in place,
@@ -336,7 +340,10 @@ const OperationalCalendar = ({ branchId }) => {
     const id = booking.bookingId || booking.id;
     const base = booking.serviceMinutes ?? booking.serviceDuration;
     const before = Math.max(0, (booking.endTime && booking.startTime ? minutesOf(booking.endTime) - minutesOf(booking.startTime) : 0) - base);
+    // ZNLY-546: the card keeps its new length from the release until the save answers (returns at once if refused)
+    const release = holdBooking(id, extendPatch({ deltaMinutes: extraMinutes - before }));
     const r = await assignGuard((overrideReason) => extendBooking({ bookingId: id, extraMinutes, overrideReason }));
+    release(!r?.error);
     if (r?.error) {
       // staff cannot override working hours: a plain sentence that says who can
       if (!r.error.cancelled) showToast(`${(r.error.message || "Couldn't change the length. Nothing was changed.").replace(/[.\s]+$/, '')}.${r.error.overridable && !canOverride ? ' Ask a manager.' : ''}`, 'error');
@@ -507,6 +514,7 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={clearFocusTherapist} className="text-primary hover:underline">Show everyone</button>
             </div>
           )}
+          {error && calendarData && <div className="px-4 pb-2" data-calendar-error><ErrorBlock error={error} onRetry={refreshCalendar} /></div>}
           {columnMode === 'therapist' && viewMode !== 'month' && !focusTherapistId && calendarData && filteredTherapists.length === 0 && (hiddenStaffIds.length > 0 || selectedPositions.length > 0) && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-no-match>
               <span className="text-text-secondary">No {staffLabelPlural.toLowerCase()} match this filter.</span>
@@ -532,6 +540,7 @@ const OperationalCalendar = ({ branchId }) => {
                   />
                 ) : (
                 <CalendarGrid
+                  loadFailed={!!error}
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}

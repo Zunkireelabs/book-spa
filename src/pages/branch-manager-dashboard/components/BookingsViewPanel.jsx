@@ -8,14 +8,15 @@ import Icon from '../../../components/AppIcon';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
 import { Menu, FilterChip } from '../../../components/ui/ListToolbarKit';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useOrg } from '../../../contexts/OrgContext';
 import { usePickerList } from '../../../lib/pickerData';
 import { viewerAccess } from '../../../services/dataMasking';
 import { useBranch } from '../../../contexts/BranchContext';
 import { supabase } from '../../../lib/supabase';
 import {
-  getBookingsScreen, fetchBookingById, fetchTherapists,
+  getBookingsScreen, fetchBookingById, fetchBookingForOpen, fetchTherapists,
   fetchAttendance, fetchBlocksForRange, fetchTransferOccurrences, fetchShiftsForRange, fetchRenderedVisitTherapists,
-  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, recordTip, applyDiscount,
+  updateBookingStatus, updateBookingDetails, assignTherapist, recordPayment, applyDiscount,
 } from '../../../services/api';
 import { transformBooking, toDbStatus } from '../../../services/bookingTransformers';
 import { nepalNow } from '../../../utils/customerDirectory';
@@ -37,7 +38,9 @@ import BookingRow, { COLUMN_DEFS } from './Bookings/BookingRow';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
+import { ErrorBlock } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
+import { recordTips } from '../../../services/recordTips';
 
 const COLS_KEY = 'zennly.bookings.columns';
 const readCols = () => { try { return { service: true, therapist: true, amount: true, ...JSON.parse(localStorage.getItem(COLS_KEY) || '{}') }; } catch { return { service: true, therapist: true, amount: true }; } };
@@ -59,6 +62,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const access = viewerAccess(profile);
   const { guard } = useAvailabilityGuard();
   const { isOverall } = useBranch();
+  const { multiServiceBookings } = useOrg();
   const role = profile?.role || 'staff';
   const readOnly = !profile?.role || role === 'admin_viewer'; // no write affordances until the role is known
   const canExport = role === 'manager' || role === 'admin';
@@ -288,6 +292,10 @@ const BookingsViewPanel = ({ branchId }) => {
   // The cards are server-counted over every booking matching the search / team / service / room filters (the true totals for the range when none is set); the Today
   // "Needs you now" filter (a single day) is the one filter still applied here, so with it on they are counted from the rows on screen.
   const counts = useMemo(() => (!need && serverCounts ? serverCounts : viewCounts(base, ctx)), [need, serverCounts, base, ctx]);
+  // ZNLY-545: rows and counts on screen belong to this date range only once it has loaded. Until then (first load, or it failed) the chips show no
+  // number, never a 0 that reads as "no bookings"; a failed reload keeps the old rows and counts under the error.
+  const hasData = loadedKeyRef.current === rangeKey;
+  const showList = !error || hasData;
 
   const visible = useMemo(() => sortBookings(base.filter((b) => inView(b, viewChip, ctx)), sort, ctx), [base, viewChip, sort, ctx]);
   const groups = useMemo(() => groupByDay(visible), [visible]);
@@ -313,7 +321,9 @@ const BookingsViewPanel = ({ branchId }) => {
     if (!openId) { setSelected(null); return undefined; }
     let alive = true;
     setSelected((cur) => (cur && cur.bookingId === openId ? cur : null)); // panel opens at once on the row's known data
-    fetchBookingById(openId).then((r) => {
+    // A listed row opens like the calendar: the row comes from the panel's one read (ZNLY-530). A deep link before the list has loaded reads the row itself.
+    const row = rows.find((b) => b.bookingId === openId);
+    (row ? fetchBookingForOpen({ booking: row, multi: multiServiceBookings, branchId }) : fetchBookingById(openId)).then((r) => {
       if (!alive) return;
       if (r.error) { showToast(friendlyError(r.error, "Couldn't open that booking."), 'error'); patch({ open: '' }); return; }
       setSelected(transformBooking(r.data));
@@ -382,14 +392,11 @@ const BookingsViewPanel = ({ branchId }) => {
     const { tipSplits, ...paymentOpts } = opts;
     const result = await recordPayment({ bookingId, ...paymentOpts });
     if (result.error) return { error: result.error };
-    for (const split of (tipSplits || [])) {
-      const tipResult = await recordTip({ bookingId, amount: split.amount, receivedBy: split.receivedBy });
-      if (tipResult.error) console.warn('[Tips] recordTip failed:', tipResult.error.message);
-    }
+    const tipNote = await recordTips({ bookingId, tipSplits });
     showToast('Payment recorded successfully');
     await load();
     await refreshSelected(bookingId);
-    return { error: null };
+    return { error: null, tipNote };
   };
   // Tail-only counterpart for the atomic recordGroupPayment path (the write already happened in one transaction).
   const handleGroupPaymentRecorded = async () => {
@@ -598,7 +605,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const tabsMeasureRef = useRef(null);
   const [tabsAvail, setTabsAvail] = useState(0);
   const [tabWidths, setTabWidths] = useState([]);
-  const countsKey = VIEWS.map((v) => counts[v.id]).join(',');
+  const countsKey = VIEWS.map((v) => (hasData ? counts[v.id] : '')).join(',');
   useLayoutEffect(() => {
     const m = tabsMeasureRef.current;
     if (m) setTabWidths([...m.children].map((c) => Math.ceil(c.getBoundingClientRect().width)));
@@ -636,7 +643,7 @@ const BookingsViewPanel = ({ branchId }) => {
         onClick={measure ? undefined : () => patch({ bv: v.id === 'all' ? '' : v.id })}
         className={`h-[38px] inline-flex items-center gap-[7px] text-[13px] font-medium relative shrink-0 ${active ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
         {v.color && <i className="w-1.5 h-1.5 rounded-full" style={{ background: v.color }} />}
-        {v.label}<span className="text-text-tertiary tabular-nums" data-count={measure ? undefined : v.id}>{counts[v.id]}</span>
+        {v.label}<span className="text-text-tertiary tabular-nums" data-count={measure ? undefined : v.id}>{hasData ? counts[v.id] : null}</span>
         {active && !measure && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-xs" />}
       </button>
     );
@@ -654,7 +661,7 @@ const BookingsViewPanel = ({ branchId }) => {
             <button key={v.id} type="button" role="menuitem" onClick={() => { patch({ bv: v.id === 'all' ? '' : v.id }); close(); }}
               className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2 whitespace-nowrap">
               {v.color && <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: v.color }} />}
-              <span className="flex-1">{v.label}</span><span className="text-text-tertiary tabular-nums">{counts[v.id]}</span>
+              <span className="flex-1">{v.label}</span><span className="text-text-tertiary tabular-nums">{hasData ? counts[v.id] : null}</span>
             </button>))}
         </Menu>
       )}
@@ -771,12 +778,8 @@ const BookingsViewPanel = ({ branchId }) => {
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}</ScrollRow>}
       <div data-bookings-root>
-        {error ? (
-          <div className="border border-error/20 bg-error/5 rounded-lg p-4 mt-3 flex items-center gap-3 text-[13px] text-error">
-            <Icon name="AlertCircle" size={16} />{error}
-            <button type="button" onClick={load} className="ml-auto underline font-medium">Retry</button>
-          </div>
-        ) : (
+        {error && <ErrorBlock error={error} onRetry={() => load()} />}
+        {showList && (
           <>
             <div ref={headRef} className={`sticky z-5 bg-white ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} style={{ top: stickyTop + blockH }}>
               <table className="w-full border-collapse table-fixed">
@@ -806,7 +809,7 @@ const BookingsViewPanel = ({ branchId }) => {
           </div>
         )}
       </div>
-      {!loading && !error && visible.length > 0 && (
+      {!loading && showList && visible.length > 0 && (
         <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary border-t border-border tabular-nums">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</div>
       )}
 

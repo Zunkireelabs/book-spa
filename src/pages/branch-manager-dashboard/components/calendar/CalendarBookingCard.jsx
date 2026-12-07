@@ -1,3 +1,4 @@
+import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect } from 'react';
 import { nameForList } from '../../../../services/dataMasking';
@@ -64,6 +65,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const isDraggable = canDragBooking(booking);
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
+  const prefetch = useBookingPanelPrefetch(booking); // warms the panel's one read on hover / focus (ZNLY-495)
   const { ref: cardRef, handlers: hoverHandlers, open: hoverOpen, hideNow } = useBookingHover(booking, { draggable: isDraggable, suppress: isPanelSelected || hideSensitive });
   // ZNLY-407: make the appointment longer by dragging its bottom edge (length only; the price never changes). Whole 5-minute steps, never shorter than the service.
   const [extLen, setExtLen] = useState(null); // live length in minutes while dragging
@@ -325,10 +327,10 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         hoverHandlers.onKeyDown(e);
         if (!e.defaultPrevented && e.key === 'Enter' && e.target === e.currentTarget && !isResizing) { e.preventDefault(); hideNow(); onClick(booking); }
       }}
-      onPointerEnter={(e) => { hoverHandlers.onPointerEnter?.(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
-      onPointerLeave={(e) => { hoverHandlers.onPointerLeave?.(e); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
-      onFocus={(e) => { hoverHandlers.onFocus?.(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
-      onBlur={(e) => { hoverHandlers.onBlur?.(e); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
+      onPointerEnter={(e) => { hoverHandlers.onPointerEnter?.(e); prefetch.onEnter(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
+      onPointerLeave={(e) => { hoverHandlers.onPointerLeave?.(e); prefetch.onLeave(); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
+      onFocus={(e) => { hoverHandlers.onFocus?.(e); prefetch.onEnter(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
+      onBlur={(e) => { hoverHandlers.onBlur?.(e); prefetch.onLeave(); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
     >
       {/* 3 px status bar: a straight bar clipped by the rounded corner (a CSS border would taper) */}
       <span aria-hidden="true" className="absolute inset-0 rounded-spa overflow-hidden pointer-events-none">

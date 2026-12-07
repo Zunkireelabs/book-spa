@@ -9,15 +9,16 @@ import {
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
-import { formatTimeFromSlot, calculateEndTime } from '../calendarDates';
+import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes, dropColumnId } from '../calendarDates';
 import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
+import { movePatch, reassignPatch, resizePatch } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
-export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
+export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
   const { guard } = useAvailabilityGuard();
@@ -29,7 +30,31 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
   const [dragGrabOffset, setDragGrabOffset] = useState(0); // Y offset from card top where user grabbed
 
   // Cross-column reassignment confirmation
-  const [pendingReassign, setPendingReassign] = useState(null);
+  const [pendingReassign, setPendingReassignState] = useState(null);
+  const pendingRef = useRef(null);
+  const dataRef = useRef(calendarData);
+  dataRef.current = calendarData;
+  // ZNLY-546: a drop that opens the confirm dialog holds the card at its new place at once (no snap-back while the dialog is open).
+  // Replacing or clearing the pending drop (Cancel) releases the hold, so the card returns; Confirm takes the hold over (takePending).
+  const setPendingReassign = useCallback((p) => {
+    if (pendingRef.current?.release && pendingRef.current !== p) pendingRef.current.release(false);
+    let next = p;
+    if (p && holdBooking) {
+      const patch = p.isSharedReassign
+        ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
+        : movePatch({
+          date: p.newDate, start: p.newStartTime, end: p.newEndTime,
+          ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+          ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+        });
+      // the people on the booking BEFORE the hold changes what the grid shows (the confirm computes the new list from these)
+      const therapistIdsBefore = (dataRef.current?.bookings?.find((b) => b.id === p.bookingId)?.booking_therapists || []).map((bt) => bt.therapist_id);
+      next = { ...p, therapistIdsBefore, release: holdBooking(p.bookingId, patch) };
+    }
+    pendingRef.current = next;
+    setPendingReassignState(next);
+  }, [holdBooking]);
+  const takePending = () => { const p = pendingRef.current; pendingRef.current = null; setPendingReassignState(null); return p; };
 
   const [activeDragBlock, setActiveDragBlock] = useState(null);
 
@@ -222,12 +247,12 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
       if (!finalTimeData || finalTimeData.hour === undefined) return;
       const { day: newDate, colId: targetColId, hour, minute } = finalTimeData;
       const newStartTime = formatTimeFromSlot(hour, minute);
-      const effectiveTargetColId = targetColId || 'unassigned';
       const sourceColId = block.colId || 'unassigned';
+      const effectiveTargetColId = dropColumnId(targetColId, sourceColId);
       if (newDate === block.day && newStartTime === block.fromTime.slice(0, 5) && effectiveTargetColId === sourceColId) {
         return; // no change
       }
-      handleMoveManualBlock(block, newDate, newStartTime, targetColId);
+      handleMoveManualBlock(block, newDate, newStartTime, effectiveTargetColId);
       return;
     }
 
@@ -265,7 +290,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
     const sourceColId = columnMode === 'therapist'
       ? (booking._colTherapistId || booking.therapistId || 'unassigned')
       : (booking.roomId || 'unassigned');
-    const effectiveTargetColId = targetColId || 'unassigned';
+    const effectiveTargetColId = dropColumnId(targetColId, sourceColId);
 
     const isCrossColumn = sourceColId !== effectiveTargetColId;
 
@@ -281,14 +306,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
     }
 
     // Calculate new end time
-    const durationMinutes = booking.serviceDuration ||
-      (booking.startTime && booking.endTime
-        ? (() => {
-            const [sh, sm] = booking.startTime.split(':').map(Number);
-            const [eh, em] = booking.endTime.split(':').map(Number);
-            return (eh * 60 + em) - (sh * 60 + sm);
-          })()
-        : 60);
+    const durationMinutes = bookingLengthMinutes(booking);
     const newEndTime = calculateEndTime(hour, minute, durationMinutes);
 
     // Clear drag state
@@ -346,23 +364,20 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
         const [newH, newM] = newStartTime.split(':').map(Number);
         const deltaMins = (newH * 60 + newM) - (oldH * 60 + oldM);
 
-        const updates = selectedBookings.map(b => () => {
+        const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+        const updates = selectedBookings.map(b => {
           const [sh, sm] = (b.startTime || '').split(':').map(Number);
           const [eh, em] = (b.endTime || '').split(':').map(Number);
-          const ns = sh * 60 + sm + deltaMins;
-          const ne = eh * 60 + em + deltaMins;
-          return guard((overrideReason) => updateTherapistTime({
-            bookingId: b.bookingId || b.id,
-            therapistId: b._colTherapistId,
-            startTime: `${String(Math.floor(ns / 60)).padStart(2, '0')}:${String(ns % 60).padStart(2, '0')}`,
-            endTime: `${String(Math.floor(ne / 60)).padStart(2, '0')}:${String(ne % 60).padStart(2, '0')}`,
-            overrideReason,
-          }));
+          const startTime = hhmm(sh * 60 + sm + deltaMins);
+          const endTime = hhmm(eh * 60 + em + deltaMins);
+          // ZNLY-546: each selected card stays where it was dropped until its own save answers
+          const release = holdBooking ? holdBooking(b.bookingId || b.id, resizePatch({ start: startTime, end: endTime, therapistId: b._colTherapistId })) : () => {};
+          return { release, run: () => guard((overrideReason) => updateTherapistTime({ bookingId: b.bookingId || b.id, therapistId: b._colTherapistId, startTime, endTime, overrideReason })) };
         });
         // one at a time: a "Book anyway" prompt may open for any of them
         (async () => {
           const results = [];
-          for (const run of updates) results.push(await run());
+          for (const u of updates) { const r = await u.run(); u.release(!r.error); results.push(r); }
           const failed = results.find(r => r.error);
           if (failed) failWith(failed.error, 'Failed to update.');
           else showToast(`Moved ${selectedBookings.length} selected`, 'success');
@@ -406,7 +421,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
         timeOnly: true,
       });
     }
-  }, [refreshCalendar, calculateTimeFromPointer, columnMode, colNameMap, calendarData, handleMoveManualBlock, overSlotData, guard]);
+  }, [refreshCalendar, calculateTimeFromPointer, columnMode, colNameMap, calendarData, handleMoveManualBlock, overSlotData, guard, holdBooking, setPendingReassign]);
 
   // Handle cross-column reassignment confirmation
   const handleConfirmReassign = useCallback(async (presetReason) => {
@@ -414,10 +429,9 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
     // ZNLY-418: a reason typed in the dialog (someone not on the service's staff list) goes out with the FIRST write, so no second prompt appears
     const go = (run) => guard((overrideReason) => run(overrideReason ?? presetReason));
 
-    const { bookingId, newDate, newStartTime, newEndTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule } = pendingReassign;
-
-    setPendingReassign(null);
+    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule, therapistIdsBefore, release = () => {} } = takePending();
     setIsRescheduling(true);
+    let saved = false;
 
     try {
       if (isSharedReschedule) {
@@ -426,14 +440,13 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
         if (result.error) {
           failWith(result.error, 'Failed to reschedule.');
         } else {
+          saved = true;
           showToast(`Rescheduled to ${newStartTime}`, 'success');
         }
-        refreshLight(refreshCalendar);
       } else if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
         // Get current therapist IDs from the booking_therapists
-        const currentBooking = calendarData?.bookings?.find(b => b.id === bookingId);
-        const currentTherapistIds = currentBooking?.booking_therapists?.map(bt => bt.therapist_id) || [];
+        const currentTherapistIds = therapistIdsBefore || (calendarData?.bookings?.find(b => b.id === bookingId)?.booking_therapists || []).map(bt => bt.therapist_id);
 
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)
@@ -444,6 +457,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
+            saved = true;
             showToast(`Consolidated to ${targetColName}`, 'success');
           }
         } else {
@@ -455,49 +469,32 @@ export function useCalendarDnd({ calendarData, setCalendarData, columnMode, refr
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
+            saved = true;
             showToast(`Reassigned from ${colNameMap[sourceColId] || teamMemberLower()} to ${targetColName}`, 'success');
           }
         }
-        refreshLight(refreshCalendar);
       } else {
         // Standard reassignment (non-shared)
         const apiParams = { bookingId, newDate, newStartTime };
-        const optimisticFields = { date: newDate, start_time: newStartTime, end_time: newEndTime };
-
         if (!timeOnly) {
-          if (type === 'therapist') {
-            apiParams.newTherapistId = targetColId === 'unassigned' ? 'unassigned' : targetColId;
-            optimisticFields.therapist_id = targetColId === 'unassigned' ? null : targetColId;
-          } else {
-            apiParams.newRoomId = targetColId === 'unassigned' ? 'unassigned' : targetColId;
-            optimisticFields.room_id = targetColId === 'unassigned' ? null : targetColId;
-          }
+          if (type === 'therapist') apiParams.newTherapistId = targetColId === 'unassigned' ? 'unassigned' : targetColId;
+          else apiParams.newRoomId = targetColId === 'unassigned' ? 'unassigned' : targetColId;
         }
 
-        // Optimistic UI update
-        setCalendarData(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            bookings: prev.bookings.map(b => {
-              if (b.id === bookingId) return { ...b, ...optimisticFields };
-              return b;
-            }),
-          };
-        });
-
+        // The card already shows here (the hold made at the drop); no separate optimistic write (ZNLY-546).
         const result = await go((overrideReason) => rescheduleBooking({ ...apiParams, overrideReason }));
         if (result.error) {
           failWith(result.error, 'Failed to reassign booking.');
-          refreshLight(refreshCalendar);
         } else {
+          saved = true;
           showToast(timeOnly ? `Rescheduled to ${newStartTime}` : `Reassigned to ${targetColName}`, 'success');
         }
       }
     } catch (err) {
       failWith(err, 'An error occurred while reassigning.');
-      refreshLight(refreshCalendar);
     } finally {
+      release(saved); // failed or refused: the card returns now; saved: kept until a refresh that started after the save lands
+      refreshLight(refreshCalendar);
       setIsRescheduling(false);
     }
   }, [pendingReassign, refreshCalendar, calendarData, colNameMap, guard]);

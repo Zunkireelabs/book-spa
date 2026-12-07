@@ -77,6 +77,21 @@ export function formatTimeFromSlot(hour, minute) {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
+// ZNLY-516: a booking's length is its own start→end (a resized card keeps its length); the service's default only when there is no end.
+export function bookingLengthMinutes(booking) {
+  const [sh, sm] = (booking?.startTime || '').split(':').map(Number);
+  const [eh, em] = (booking?.endTime || '').split(':').map(Number);
+  const own = (eh * 60 + em) - (sh * 60 + sm);
+  return own > 0 ? own : (booking?.serviceDuration || 60);
+}
+
+// ZNLY-537: a day column (4-day / week view, id 'all') carries no staff or room: a drop there keeps the item's own column; 'all' is never an id.
+export const DAY_COLUMN_ID = 'all';
+export function dropColumnId(targetColId, sourceColId) {
+  if (targetColId === DAY_COLUMN_ID) return sourceColId || 'unassigned';
+  return targetColId || 'unassigned';
+}
+
 export function calculateEndTime(startHour, startMinute, durationMinutes) {
   const totalMinutes = startHour * 60 + startMinute + (durationMinutes || 60);
   const endHour = Math.floor(totalMinutes / 60);

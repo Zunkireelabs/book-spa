@@ -191,6 +191,7 @@ const HeaderTooltip = ({ tip }) => {
 };
 
 const CalendarGrid = ({
+  loadFailed = false, // ZNLY-551: the day's load failed: never say "No bookings" for a day we could not read
   therapists,
   rooms = [],
   bookings,
@@ -1962,7 +1963,7 @@ const CalendarGrid = ({
   const dayLabel = new Date(`${currentDate}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const phoneDayNote = !phoneDay ? null : closedBlock
     ? { title: `Closed${closedBlock.description ? ` · ${closedBlock.description}` : ''}`, sub: 'Staff can still book after a warning.' }
-    : !dayHasBookings ? { title: `No bookings on ${dayLabel}`, sub: 'Tap any free slot, or use + to add a booking.' } : null;
+    : !dayHasBookings && !loadFailed ? { title: `No bookings on ${dayLabel}`, sub: 'Tap any free slot, or use + to add a booking.' } : null;
   useEffect(() => { if (phoneDay) updateMoreRight(); }, [phoneDay, updateMoreRight, columns.length, viewportW]);
 
   // ── Single-day view ───────────────────────────────────────

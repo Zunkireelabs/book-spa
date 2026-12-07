@@ -43,25 +43,28 @@ const describe = (log) => {
   }
 };
 
-const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0 }) => {
-  const [rows, setRows] = useState([]);
+// `seed`: the booking's history rows from get_booking_panel (ZNLY-495 step 9); null = the panel is still loading (show nothing, ask nothing). After an action in the panel
+// (reloadKey > 0) the history is read again, as before.
+const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0, seed = null }) => {
+  const [fetched, setFetched] = useState(null);
   const paymentKey = paymentIds.join(',');
+  useEffect(() => { setFetched(null); }, [bookingId]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!bookingId) return undefined;
+    if (!bookingId || reloadKey === 0) return undefined;
     // The booking's own rows, plus any admin correction on one of its payments (those are logged against the payment).
     Promise.all([
       fetchAuditLogs({ tableName: 'bookings', recordId: bookingId, limit: 30 }),
       ...paymentKey.split(',').filter(Boolean).map((id) => fetchAuditLogs({ tableName: 'payments', recordId: id, limit: 10 })),
     ]).then((results) => {
       if (cancelled) return;
-      const all = results.flatMap((r) => r.data || []);
-      all.sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
-      setRows(all);
+      setFetched(results.flatMap((r) => r.data || []));
     });
     return () => { cancelled = true; };
   }, [bookingId, paymentKey, reloadKey]);
+
+  const rows = [...(fetched ?? seed ?? [])].sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
 
   const entries = rows.map((log) => ({ log, info: describe(log) })).filter((e) => e.info);
   if (entries.length === 0) return null;

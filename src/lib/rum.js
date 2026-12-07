@@ -33,6 +33,20 @@ export function screenForView(view, { isReports = false, isSettings = false } = 
   return `view/${v}`;
 }
 
+/**
+ * ZNLY-515: screens that report their own "main content is drawn with data" moment (ready_basis screen_flag) through rum.screenReady(name) /
+ * hooks/useScreenReady. Their probe waits for that flag instead of the network; every other screen keeps network_settled. Each screen's
+ * condition lives here so it is tested in one place (skeleton = false, data or an error on screen = true).
+ */
+export const SCREEN_READY = {
+  calendar: ({ data, error }) => !!data || !!error,
+  dashboard: ({ data, error }) => data != null || !!error,
+  customers: ({ loading }) => !loading,
+  staff_profile: ({ loading, record, error }) => !loading && (!!record || !!error),
+  customer_profile: ({ loading, data, error }) => !loading && (!!data || !!error),
+};
+export const hasOwnReady = (screen) => Object.prototype.hasOwnProperty.call(SCREEN_READY, screen);
+
 export function createRum({ now = () => performance.now(), emit, setTimer = setTimeout, clearTimer = clearTimeout, connection = () => (typeof navigator !== 'undefined' ? navigator.connection?.effectiveType : undefined) || null, protocolOf = () => null } = {}) {
   let inflight = 0;
   let lastActivity = 0;
@@ -127,6 +141,11 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
         setReady(r) { if (watcher === w && explicit && r && w.explicitPending) { w.explicitPending = false; fire(); } },
         cancel() { if (watcher === w && !w.done) { w.done = true; clearTimer(w.timer); clearTimer(w.maxTimer); } },
       };
+    },
+    /** ZNLY-515: the screen `name` has drawn its main content with data. Counts only for the screen being watched with the explicit basis (once). */
+    screenReady(name) {
+      const w = watcher;
+      if (w && !w.done && w.explicit && w.explicitPending && w.screen === name) { w.explicitPending = false; fire(); }
     },
     _state: () => ({ inflight, requestsSinceNav, cold, navStart }),
   };
