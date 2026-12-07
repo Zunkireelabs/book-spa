@@ -2,7 +2,8 @@
 // Triggers are disabled with ALTER TABLE ... DISABLE TRIGGER inside the transaction (rolls back on error; the table lock
 // blocks other writers until commit), every one re-enabled before COMMIT, and tgenabled='O' is asserted.
 import { uuid5, normName, normRef } from './parse.js';
-import { addMin, kindsOf, skipReason, fieldPatch, splitInvoice } from './apply.js';
+import { removeZennlyOnly, perDayCheck } from './freshawins.js';
+import { addMin, kindsOf, skipReason, fieldPatch, splitInvoice, visitMatch, guardedOf } from './apply.js';
 
 // why each is disabled: see the report. HISTORY = past rows; ALWAYS = every row.
 export const ALWAYS = [
@@ -30,12 +31,16 @@ async function toggle(c, list, on) {
 }
 
 // opts.apply: apply Fresha's changes to bookings that already exist (see apply.js for the guards); without it changes are only listed.
+export const OVER_GUARD_REASON = 'Fresha import: booked in Fresha (Fresha wins)';
+// 'OFF_SHIFT: Staff A's shift ends at 18:00' -> 'OFF_SHIFT'; a message without a CODE: prefix -> 'GUARD'
+export const guardCode = (msg) => /^([A-Z][A-Z_]+):/.exec(msg || '')?.[1] ?? 'GUARD';
 export const GONE_NOTE = 'Removed in Fresha (not in the 3 Dec export)';
 export async function historyImport(c, t, plan, opts = {}) {
   const goneRefs = opts.goneRefs || [];
+  const freshaWins = !!opts.freshaWins; // ZNLY-558 owner rule 7 Dec: Fresha is the only truth for this org (guards off except the keep-list)
   const apply = !!opts.apply; // guard: any audit row with a session user (the importer never has one, so its own writes have changed_by null) after opts.guardAfter
   const keepRaw = opts.keep || []; const keepRefs = new Set(keepRaw.filter((k) => k.startsWith('#')).map((k) => normRef(k))); const keepNos = keepRaw.filter((k) => !k.startsWith('#'));
-  const r = { applied: [], skipped: [], moved: [], payDiffers: [], extras: [], extraMismatch: [], heldInvoices: [], kept: [], gone: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
+  const r = { overridden: [], applied: [], skipped: [], moved: [], payDiffers: [], extras: [], extraMismatch: [], heldInvoices: [], kept: [], gone: [], inserted: 0, existing: 0, changed: [], failedFuture: [], payments: { inserted: 0, existing: 0, paisa: 0 }, tips: { inserted: 0, paisa: 0 }, notImported: [], disabled: [], absentTriggers: [], lockMs: null, orphanPayments: [] };
   if (t.flags.phone) throw new Error('organizations.require_customer_phone must be false before phase C');
   if (!t.flags.overlap) throw new Error('organizations.allow_staff_overlap must be true before phase C');
 
@@ -103,6 +108,26 @@ export async function historyImport(c, t, plan, opts = {}) {
       if (kinds.length) byRef.set(l.refKey, { e, l, kinds });
     } else todo.push(l);
   }
+  // double entry (ZNLY-558): a visit Zennly already holds WITHOUT this Fresha key (made in Zennly, marketplace, or a ref Fresha no longer exports) is not
+  // inserted a second time. Same customer (id, phone or name) + date + start time = blocked and listed; same customer + date at another time = listed only.
+  r.doubleEntry = []; r.sameDayCheck = [];
+  if (todo.length) {
+    const keys = new Set(plan.lines.map((l) => l.requestId));
+    const minDate = todo.map((l) => l.date).sort()[0];
+    const zn = (await c.query(`select b.booking_number, b.date::text date, left(b.start_time::text,5) time, b.customer_id::text cid, b.customer_phone ph, lower(trim(b.customer_name)) nm,
+        b.service_name_snapshot sv, b.client_request_id::text crid, b.booking_source src from bookings b join branches br on br.id=b.branch_id
+      where br.org_id=$1 and b.status <> 'Cancelled' and b.date >= $2::date`, [t.orgId, minDate])).rows.filter((z) => !keys.has(z.crid));
+    const dupOf = new Map();
+    for (const l of todo) {
+      const cid = l.customerFreshaId ? uuid5(`${t.orgId}|client:${l.customerFreshaId}`) : null;
+      const { hit, others } = visitMatch(l, zn, { cid, phone: cust.get(cid)?.phone });
+      const row = (z) => ({ ref: l.ref, client: l.name, date: l.date, time: l.time.slice(0, 5), service: l.service, booking: z.booking_number, zennlyTime: z.time, zennlyService: z.sv,
+        source: !z.crid ? 'made in Zennly' : z.src === 'marketplace' ? 'marketplace' : 'Fresha ref not in this export' });
+      if (hit) { r.doubleEntry.push({ ...row(hit), action: freshaWins ? 'Fresha row added; the Zennly row is on the removal list' : 'not added' }); if (!freshaWins) dupOf.set(l.refKey, hit.booking_number); }
+      for (const z of others) r.sameDayCheck.push(row(z));
+    }
+    todo.splice(0, todo.length, ...todo.filter((l) => !dupOf.has(l.refKey)));
+  }
   // future rows FIRST with the availability guards ON, one savepoint per row: a failing row is listed, not dropped silently
   for (const l of todo.filter((x) => x.future)) {
     await c.query('savepoint s');
@@ -111,6 +136,19 @@ export async function historyImport(c, t, plan, opts = {}) {
     }
   }
   await toggle(c, HISTORY_P, false);
+  // --fresha-wins (ZNLY-558): a future row a guard refused (off shift, leave, blocked, clash...) is inserted anyway, guards off, like the app's
+  // manager override: one audit_logs AVAILABILITY_OVERRIDE row with the refused code + reason (changed_by null = the importer, as for all its writes)
+  r.overGuard = [];
+  if (freshaWins) for (const f of r.failedFuture.splice(0)) {
+    const l = todo.find((x) => x.ref === f.ref);
+    await c.query('savepoint s');
+    try {
+      const id = await insert(l); idByRef.set(l.refKey, id); r.inserted++;
+      await c.query(`insert into audit_logs (branch_id, table_name, record_id, action_type, new_data, changed_by, reason) values ($1,'bookings',$2,'AVAILABILITY_OVERRIDE',$3,null,$4)`,
+        [t.branchId, id, { code: guardCode(f.why), message: f.why, override_reason: OVER_GUARD_REASON, therapist_name: l.staff, date: l.date, start: l.time.slice(0, 5), end: addMin(l.time, l.duration).slice(0, 5), source: 'fresha-import' }, OVER_GUARD_REASON]);
+      await c.query('release savepoint s'); r.overGuard.push({ ...f, client: l.name, time: l.time.slice(0, 5), service: l.service });
+    } catch (e) { await c.query('rollback to savepoint s'); r.failedFuture.push({ ...f, why: `${f.why} | still refused with guards off: ${e.message.split('\n')[0].slice(0, 120)}` }); }
+  }
   for (const l of todo.filter((x) => !x.future)) { idByRef.set(l.refKey, await insert(l)); r.inserted++; }
 
   // ---- apply changes (opt-in): fields first, status LAST (after the payments), each booking in its own savepoint
@@ -132,7 +170,10 @@ export async function historyImport(c, t, plan, opts = {}) {
     const invPaid = new Set(plan.invoices.filter((i) => i.attached && i.status !== 'Voided' && i.paid > 0).flatMap((i) => i.lines.map((l) => l.refKey)));
     await toggle(c, CORRECT_P, false);
     for (const [refKey, { e, l, kinds }] of byRef) {
-      const why = skipReason({ kept: keepIds.has(e.id), e, l, kinds, locked: e.is_locked, edited: edited.has(e.id), foreignPay: foreign.has(e.id), hasPay: paid.has(e.id), invPaid: invPaid.has(refKey) });
+      const guardWhy = skipReason({ kept: keepIds.has(e.id), e, l, kinds, locked: e.is_locked, edited: edited.has(e.id), foreignPay: foreign.has(e.id), hasPay: paid.has(e.id), invPaid: invPaid.has(refKey) });
+      // --fresha-wins: only the owner's keep-list holds a booking back; every other guard is overridden and listed
+      const why = freshaWins ? (keepIds.has(e.id) ? guardWhy : null) : guardWhy;
+      if (freshaWins && guardWhy && !why) r.overridden.push({ ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds, guard: guardWhy });
       const item = { ref: l.ref, bookingId: e.id, client: l.name, date: l.date, kinds };
       if (why) { r.skipped.push({ ...item, reason: why }); heldRefs.add(refKey); continue; }
       const sv = svc.get(normName(l.service)); const th = staffId.get(normName(l.staff));
@@ -151,8 +192,9 @@ export async function historyImport(c, t, plan, opts = {}) {
         await c.query('rollback to savepoint a'); r.skipped.push({ ...item, reason: `the database refused the change: ${err.message.split('\n')[0].slice(0, 120)}` }); heldRefs.add(refKey);
       }
     }
-    await toggle(c, CORRECT_P, true);
+    if (!freshaWins) await toggle(c, CORRECT_P, true); // --fresha-wins keeps it off until after the removal step (money on closed/locked bookings too)
   }
+  if (freshaWins) await toggle(c, CORRECT_P, false);
 
   // ---- payments, extras + tips, invoice by invoice (ZNLY-478). The Fresha rows a bill SHOULD have (splitInvoice, exact to the paisa) are compared with the
   // Fresha rows it HAS in this org. Equal: nothing. None yet: inserted. Different (an earlier run put them on the wrong booking): with --apply-changes the
@@ -164,7 +206,7 @@ export async function historyImport(c, t, plan, opts = {}) {
         exists (select 1 from audit_logs a where a.table_name='bookings' and a.record_id::text=b.id::text and a.changed_by is not null and a.changed_at > $2::timestamptz) edited,
         exists (select 1 from payments p where p.booking_id=b.id and coalesce(p.notes,'') not like 'Fresha pay %') foreign_pay
       from bookings b where b.id::text = any($1::text[])`, [ids, opts.guardAfter || '-infinity'])).rows;
-    return new Map(q.map((x) => [x.id, keepIds.has(x.id) ? 'kept by owner' : x.is_locked ? 'day closed in Zennly' : x.edited ? 'edited in Zennly (audit log)' : x.foreign_pay ? 'has a payment recorded in Zennly' : null]));
+    return new Map(q.map((x) => [x.id, keepIds.has(x.id) ? 'kept by owner' : freshaWins ? null : x.is_locked ? 'day closed in Zennly' : x.edited ? 'edited in Zennly (audit log)' : x.foreign_pay ? 'has a payment recorded in Zennly' : null]));
   };
   const freshaRowsOf = async (no) => (await c.query(`select p.id, p.booking_id::text booking_id, p.amount, p.notes, p.payment_mode from payments p join bookings b on b.id=p.booking_id join branches br on br.id=b.branch_id
       where br.org_id=$1 and p.notes like 'Fresha pay % inv ' || $2 || ' appt %'`, [t.orgId, no])).rows;
@@ -189,6 +231,10 @@ export async function historyImport(c, t, plan, opts = {}) {
     const hold = async (why) => { const have = await haveOf(inv.no); r.heldInvoices.push({ inv: inv.no, paid: Math.round(inv.paid - have * 100) / 100, alreadyIn: have, why }); };
     if (apply && inv.lines.some((l) => heldRefs.has(l.refKey))) { await hold('a booking of this bill was left alone'); continue; } // money of a booking we did not touch stays out
     const ids = inv.lines.map((l) => idByRef.get(l.refKey));
+    if (ids.some((id) => !id)) { await hold('a booking of this bill is not in Zennly (double entry or refused insert)'); continue; }
+    // ZNLY-558: money not in Zennly yet goes onto a booking only when nobody guards it (kept, day closed, edited in Zennly, Zennly payment)
+    const g0 = await bookingGuard(ids); const guarded = guardedOf(ids, g0);
+    const holdGuarded = async () => { const n = await noOf(guarded); await hold(`a booking of this bill is guarded: ${guarded.map((id, i) => `${n[i]} ${g0.get(id)}`).join('; ')}`); };
     const { parts, tip, orphan } = splitInvoice(inv);
     for (const o of orphan) r.orphanPayments.push({ inv: inv.no, payment: o.pay.no, paisa: o.amount, why: 'payment above the bill total' });
     const want = parts.filter((x) => x.slot !== 'extra').map((x) => ({ booking_id: ids[x.slot], note: `Fresha pay ${x.pay.no} inv ${inv.no} appt ${inv.lines[x.slot].refKey}`, paisa: x.amount, pay: x.pay }));
@@ -203,7 +249,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       }
     };
     if (same) r.payments.existing += has.length;
-    else if (!has.length) await insertWant();
+    else if (!has.length) { if (guarded.length) { await holdGuarded(); continue; } await insertWant(); }
     else {
       const involved = [...new Set([...has.map((h) => h.booking_id), ...want.map((w) => w.booking_id)])];
       const fromTo = { from: has.map((h) => ({ booking: h.booking_id, amount: Number(h.amount) })), to: want.map((w) => ({ booking: w.booking_id, amount: w.paisa / 100 })) };
@@ -229,6 +275,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       if (ex) {
         if (Math.round(Number(ex.total_amount) * 100) !== inv.extra || Math.round(Number(ex.paid) * 100) !== paidX) r.extraMismatch.push({ inv: inv.no, stored: [Number(ex.total_amount), Number(ex.paid)], fresha: [inv.extra / 100, paidX / 100] });
       } else {
+        if (guarded.length) { await holdGuarded(); continue; }
         const anchorId = idByRef.get(inv.anchorRef ?? inv.lines[0].refKey);
         const l0 = inv.lines.find((l) => l.refKey === (inv.anchorRef ?? inv.lines[0].refKey));
         const cid = l0.customerFreshaId ? uuid5(`${t.orgId}|client:${l0.customerFreshaId}`) : null;
@@ -247,6 +294,7 @@ export async function historyImport(c, t, plan, opts = {}) {
       const note = `Fresha tip inv ${inv.no}`;
       const ex = await c.query(`select 1 from booking_tips k join bookings b on b.id=k.booking_id join branches br on br.id=b.branch_id where br.org_id=$1 and k.notes=$2`, [t.orgId, note]);
       if (!ex.rowCount) {
+        if (guarded.length) { await holdGuarded(); continue; }
         const at = inv.payments.find((p) => p.type === 'Sale').stamp;
         await c.query(`insert into booking_tips (booking_id, amount, recorded_by, notes, created_at) values ($1,$2,$3,$4, ($5::date+$6::time) at time zone 'Asia/Kathmandu')`,
           [ids[0], tip / 100, t.adminId, note, at.date, at.time]);
@@ -285,12 +333,26 @@ export async function historyImport(c, t, plan, opts = {}) {
     }
   }
   // status last; a refusal here is unexpected (fields already changed), so it aborts the whole run instead of leaving a half-applied booking
+  // --fresha-wins: a closed or day-locked booking takes Fresha's status too, and a paid booking Fresha cancelled gets no refund row (Fresha shows none); both triggers off for this step
+  const REFUND_P = freshaWins ? has([['bookings', 'trg_handle_booking_cancellation_refund', 'Fresha shows no refund']]) : [];
+  if (freshaWins) {
+    await toggle(c, [...CORRECT_P, ...REFUND_P], false);
+    r.cancelledWithMoney = (await c.query(`select b.booking_number, b.payment_status::text ps from bookings b where b.id = any($1::uuid[]) and b.payment_status in ('paid','partial')`, [toClose.filter((x) => x.status === 'Cancelled').map((x) => x.id)])).rows;
+  }
   for (const x of toClose) {
     try { await c.query('update bookings set status=$2::booking_status where id=$1', [x.id, x.status]); } catch (err) { throw new Error(`Status ${x.status} refused for booking ${x.id}: ${err.message.split('\n')[0]}. Nothing written.`); }
   }
+  if (freshaWins) {
+    r.removal = await removeZennlyOnly(c, t, { keys: new Set((opts.appts || []).map((a) => uuid5(`${t.orgId}|appt:${normRef(a['Ref #'])}`))), mode: opts.remove || 'list', extraProductId: uuid5(`${t.orgId}|fresha-extra-product`), keepIds, customers: opts.zennlyOnlyCustomers || [] });
+    // payment status of Fresha bookings that lost a Zennly payment
+    const lost = [...new Set(r.removal.mode === 'delete' ? [...r.removal.payments, ...r.removal.tips].map((x) => x.booking_number) : [])];
+    if (lost.length) await c.query(`update bookings b set payment_status = x.ps from (select b2.id, case when coalesce(sum(p.amount),0) >= b2.final_amount then 'paid' when coalesce(sum(p.amount),0) > 0 then 'partial' else 'unpaid' end ps
+        from bookings b2 join branches br on br.id=b2.branch_id left join payments p on p.booking_id=b2.id where br.org_id=$2 and b2.booking_number = any($1) group by b2.id, b2.final_amount) x where b.id=x.id and b.payment_status <> x.ps`, [lost, t.orgId]);
+    await toggle(c, [...CORRECT_P, ...REFUND_P], true);
+  }
   await toggle(c, [...ALWAYS_P, ...HISTORY_P], true);
   r.lockMs = Date.now() - t0;
-  const bad = (await c.query(`select c.relname, t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid where t.tgname = any($1) and t.tgenabled <> 'O' and c.relname = any($2)`, [[...ALWAYS_P, ...HISTORY_P, ...CORRECT_P].map((x) => x[1]), ['bookings', 'payments', 'booking_tips', 'booking_therapists']])).rows;
+  const bad = (await c.query(`select c.relname, t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid where t.tgname = any($1) and t.tgenabled <> 'O' and c.relname = any($2)`, [[...ALWAYS_P, ...HISTORY_P, ...CORRECT_P, ...REFUND_P].map((x) => x[1]), ['bookings', 'payments', 'booking_tips', 'booking_therapists']])).rows;
   if (bad.length) throw new Error(`Trigger(s) not re-enabled: ${JSON.stringify(bad)}`);
 
   // post-insert asserts: exact price/discount and true duration for EVERY imported row
@@ -308,7 +370,7 @@ export async function historyImport(c, t, plan, opts = {}) {
   if (over.length) throw new Error(`${over.length} booking(s) would hold more Fresha money than their price, e.g. ${JSON.stringify(over.slice(0, 3))}. Nothing written.`);
 
   // ---- reconciliation against the DB itself (all must balance or the run aborts)
-  const failed = new Set(r.failedFuture.map((f) => f.ref));
+  const failed = new Set([...r.failedFuture, ...r.doubleEntry.filter((d) => d.action === 'not added')].map((f) => f.ref));
   // a changed existing booking is REPORTED, not applied: it counts with its stored (old) values
   const chBy = new Map(r.changed.filter((x) => !appliedRefs.has(byRefKey.get(x.ref))).map((x) => [x.ref, x.was]));
   const exp = plan.lines.filter((l) => !failed.has(l.ref)).map((l) => { const w = chBy.get(l.ref); return w ? { ...l, status: w.status, date: w.date, price: Math.round(w.price * 100), discount: Math.round(w.discount * 100), staff: w.staff } : l; });
@@ -335,6 +397,7 @@ export async function historyImport(c, t, plan, opts = {}) {
   };
   rec.moneyIdentity = Math.round((db.pay + db.tips + db.extra + rec.notImportedPaid + rec.heldPaid + rec.orphanAboveAppointments) * 100) === csvPay;
   r.reconciliation = rec;
+  if (freshaWins) r.perDay = await perDayCheck(c, t, opts.appts || []);
   if (!(rec.staffOk && rec.dayOk && rec.statusOk && rec.baseOk && rec.discOk && (rec.moneyIdentity || r.failedFuture.length))) throw new Error(`Reconciliation failed: ${JSON.stringify(rec)}${r.failedFuture.length ? ` | ${r.failedFuture.length} future booking(s) could not be inserted, e.g. ${JSON.stringify(r.failedFuture.slice(0, 3))}` : ''}`);
   return r;
 }

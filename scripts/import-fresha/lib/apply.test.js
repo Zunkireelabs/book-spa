@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { kindsOf, skipReason, fieldPatch, addMin, splitInvoice } from './apply.js';
+import { kindsOf, skipReason, fieldPatch, addMin, splitInvoice, visitMatch, guardedOf } from './apply.js';
 
 // stored booking as the 22 Nov import left it, and the Fresha line for the same appointment (made-up rows)
 const stored = (o = {}) => ({ status: 'Confirmed', base_amount: '1500.00', discount_amount: '0.00', date: '2026-11-25', start_time: '10:00:00', dur: 60, th: 'Rupa L.', sv: 'Brow Lamination', ...o });
@@ -80,4 +80,26 @@ describe('splitInvoice (ZNLY-478, paisa, nothing rounded or lost)', () => {
     const s = splitInvoice({ lines: [L(34900)], extra: 0, gross: 34900, tips: 0, payments: [P('p1', 40000)] });
     expect(s.orphan.map((o) => o.amount)).toEqual([5100]);
   });
+});
+
+// ZNLY-558 gap (b): a new Fresha ref must not become a second booking of a visit Zennly already holds
+describe('visitMatch (double entry)', () => {
+  const zn = [
+    { booking_number: 'BK-M1', date: '2026-12-18', time: '15:30', cid: 'c1', ph: '+9779800000001', nm: 'nisha karki', crid: 'x', src: 'marketplace' },
+    { booking_number: 'BK-Z1', date: '2026-12-18', time: '10:00', cid: null, ph: null, nm: 'walk-in', crid: null },
+  ];
+  const l = (o = {}) => ({ ref: '#N1', name: 'Nisha Karki', date: '2026-12-18', time: '15:30:00', walkIn: false, ...o });
+  it('same customer id, day and time = the same visit', () => expect(visitMatch(l(), zn, { cid: 'c1' }).hit.booking_number).toBe('BK-M1'));
+  it('matches by phone when the marketplace made its own customer row', () => expect(visitMatch(l({ name: 'N K' }), zn, { cid: 'other', phone: '9800000001' }).hit.booking_number).toBe('BK-M1'));
+  it('matches by typed name', () => expect(visitMatch(l(), zn, { cid: null }).hit.booking_number).toBe('BK-M1'));
+  it('same day, other time: not blocked, listed to check', () => { const m = visitMatch(l({ time: '17:00:00' }), zn, { cid: 'c1' }); expect(m.hit).toBeNull(); expect(m.others.map((z) => z.booking_number)).toEqual(['BK-M1']); });
+  it('other day or other client: no match', () => { expect(visitMatch(l({ date: '2026-12-19' }), zn, { cid: 'c1' }).hit).toBeNull(); expect(visitMatch(l({ name: 'Someone' }), zn, { cid: 'c9', phone: '9811111111' }).hit).toBeNull(); });
+  it('a walk-in never matches by name', () => expect(visitMatch(l({ name: 'Walk-In', walkIn: true, time: '10:00:00' }), zn, { cid: null }).hit).toBeNull());
+});
+
+// ZNLY-558 gap (a): a bill's FIRST Fresha money is held when a booking it lands on is guarded (edited in Zennly, Zennly payment, closed day, kept)
+describe('guardedOf (first money on a guarded booking)', () => {
+  const g = new Map([['b1', null], ['b2', 'edited in Zennly (audit log)'], ['b3', 'has a payment recorded in Zennly']]);
+  it('lists each guarded booking once', () => expect(guardedOf(['b1', 'b2', 'b2', 'b3'], g)).toEqual(['b2', 'b3']));
+  it('nothing guarded: the money goes in', () => expect(guardedOf(['b1', 'b1'], g)).toEqual([]));
 });
