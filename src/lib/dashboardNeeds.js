@@ -5,7 +5,8 @@ const atNepal = (date, time) => new Date(`${date}T${String(time || '00:00').slic
 const OPEN = ['Pending', 'Confirmed', 'In-Progress'];
 
 // The one "needs someone" rule. Each booking falls in exactly one kind, checked in this order. The SQL twin is
-// _dashboard_need_kind() in migration-368 (get_dashboard branches[].needs): same order, same tests. Change both together.
+// _screen_need_kind() in migration-464 (get_dashboard_screen: the needs the Business / Branch views show; get_dashboard has no needs since migration-470):
+// same order, same tests. Change both together.
 export const NEED_KINDS = ['discount', 'owed', 'not_closed', 'unconfirmed', 'unassigned'];
 export const UNCONFIRMED_AFTER_MIN = 120;
 
