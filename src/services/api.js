@@ -7388,7 +7388,9 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
     // and its siblings. Owner = ONE key rule (utils/earlierBalance.js): customer_id when the booking has one, else the phone.
     // Siblings = the same visit_id in an org with "Several services in one booking" ON; otherwise (as BookingActionModal does) its
     // same-name/same-date bookings with NOTHING paid.
-    const previousDuePromise = failOpenAfter((async () => {
+    // ZNLY-526: get_calendar_screen computes it (migration 471, the same rule in SQL): no extra read. null there = its lookup failed (no figure, as below).
+    // A payload without the key (a DB before 471, or no raw rows) uses the lookup below.
+    const previousDuePromise = raw && 'previous_due' in raw ? Promise.resolve(raw.previous_due ?? undefined) : failOpenAfter((async () => {
       const phoneOf = (b) => { const p = toE164(b.customer_phone); return p && p.length >= 11 ? p : null; };
       const keyOf = (b) => earlierBalanceKey({ customerId: b.customer_id, phone: phoneOf(b) });
       const keyed = (bookings || []).map((b) => [b, keyOf(b)]).filter(([, k]) => k);
@@ -9509,7 +9511,7 @@ export async function fetchTherapistBookingCounts({ therapistId, today }) {
   }
 }
 
-export async function createTherapist({ name, gender, specialties, position, isServiceStaff = true, branchId, photoUrl, bio, experienceYears, rating, phone, address, city, email, pronouns }) {
+export async function createTherapist({ name, gender, specialties, position, isServiceStaff = true, showOnline = true, branchId, photoUrl, bio, experienceYears, rating, phone, address, city, email, pronouns }) {
   try {
     name = toTitleCase(name);
     const { profile, error: authError } = await getAuthenticatedUser();
@@ -9555,6 +9557,7 @@ export async function createTherapist({ name, gender, specialties, position, isS
         specialties: specialties || [],
         position: position || null,
         is_service_staff: isServiceStaff,
+        show_online: showOnline,
         branch_id: effectiveBranchId,
         org_id: profile.org_id,
         is_active: true,
@@ -9580,7 +9583,7 @@ export async function createTherapist({ name, gender, specialties, position, isS
   }
 }
 
-export async function updateTherapist({ therapistId, name, gender, specialties, position, isServiceStaff, photoUrl, bio, experienceYears, rating, phone, address, city, email, pronouns }) {
+export async function updateTherapist({ therapistId, name, gender, specialties, position, isServiceStaff, showOnline, photoUrl, bio, experienceYears, rating, phone, address, city, email, pronouns }) {
   try {
     name = toTitleCase(name);
     const { profile, error: authError } = await getAuthenticatedUser();
@@ -9629,6 +9632,7 @@ export async function updateTherapist({ therapistId, name, gender, specialties, 
     if (specialties !== undefined) updatePayload.specialties = specialties;
     if (position !== undefined) updatePayload.position = position;
     if (isServiceStaff !== undefined) updatePayload.is_service_staff = isServiceStaff;
+    if (showOnline !== undefined) updatePayload.show_online = showOnline;
     if (photoUrl !== undefined) updatePayload.photo_url = photoUrl || null;
     if (bio !== undefined) updatePayload.bio = bio || null;
     if (experienceYears !== undefined) updatePayload.experience_years = experienceYears === '' ? null : experienceYears;

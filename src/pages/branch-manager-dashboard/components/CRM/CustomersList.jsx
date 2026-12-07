@@ -16,6 +16,7 @@ import { StarIcon, InSpaTag } from './customerBits';
 import { teamMemberWord } from '../../../../utils/industryTerms';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { formatClockNow } from '../../../../utils/clockTime';
+import useScreenReady from 'hooks/useScreenReady';
 
 const PAGE_SIZE = 25;
 const EMPTY_ROWS = [];
@@ -100,6 +101,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false); // a later page/filter/sort fetch: keep the old rows on screen meanwhile
   const [error, setError] = useState(null);
+  useScreenReady('customers', { loading }); // ZNLY-515: the first page of rows (or the error) is on screen
   const [filters, setFilters] = useState({ therapist: '', service: '', last: '' });
   const [columns, setColumns] = useState({ visits: true, spent: true, balance: true });
   const [dupCount, setDupCount] = useState(null);

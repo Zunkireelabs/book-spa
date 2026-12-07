@@ -1,6 +1,7 @@
 import { announceBooking } from '../../utils/visitAnnounce';
 import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
+import { needsDayLockRecheck } from '../../utils/dayLockRecheck';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
@@ -201,7 +202,7 @@ const BranchManagerDashboard = () => {
     const handleRealtimeUpdate = (payload) => {
       // Small delay to ensure DB triggers (booking_number generation, end_time calculation) complete
       setTimeout(() => {
-        scheduleLockCheck();
+        if (needsDayLockRecheck(payload, nepalNow().today)) scheduleLockCheck(); // ZNLY-526: only an event on today (or a lock flip) can change today's banner
 
         // Show notification for new bookings not for today
         if (payload.eventType === 'INSERT' && payload.new) {

@@ -688,6 +688,98 @@
     "manager"
    ],
    "settleMs": 7000
+  },
+  {
+   "name": "business_dashboard_open",
+   "roles": [
+    "admin"
+   ],
+   "url": "/{org}/dashboard",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard"
+    },
+    {
+     "wait": 3000
+    }
+   ],
+   "act": {
+    "find": [
+     "tab",
+     "Business"
+    ]
+   },
+   "ready": {
+    "sel": "div",
+    "text": "someone"
+   },
+   "ready_why": "the pulse line's needs count: drawn only once get_dashboard_screen's needs landed (Business-only text). reqs 6 = get_dashboard + get_dashboard_screen + get_dashboard_insights + 3 page-shell reads the switch to Overall fires (locked-day banner, approvals count + list)",
+   "budget": {
+    "reqs": 6
+   }
+  },
+  {
+   "name": "calendar_idle_5min",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "eval": "1"
+   },
+   "windowMs": 300000,
+   "budget": {
+    "reqs": 14
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ],
+   "widths": [
+    1440
+   ]
+  },
+  {
+   "name": "calendar_one_realtime_edit",
+   "url": "/{org}/dashboard?view=calendar&date=2026-12-04",
+   "setup": [
+    {
+     "eval": "Object.keys(localStorage).filter(k=>k.startsWith('bookspa_admin_branch_id_')).forEach(k=>localStorage.setItem(k,'b0000000-0000-0000-0000-000000000001'))"
+    },
+    {
+     "open": "__BASE__/{org}/dashboard?view=calendar&date=2026-12-04"
+    },
+    {
+     "wait": 2500
+    }
+   ],
+   "act": {
+    "sh": "psql postgresql://postgres:postgres@127.0.0.1:56422/postgres -qAtc \"update bookings set special_requests = 'qc526 realtime ' || clock_timestamp() where id = 'd66f55fb-cf62-4a06-950e-7693977d487b'\""
+   },
+   "windowMs": 8000,
+   "budget": {
+    "reqs": 3
+   },
+   "roles": [
+    "admin",
+    "manager",
+    "staff"
+   ],
+   "widths": [
+    1440
+   ]
   }
  ]
 }
