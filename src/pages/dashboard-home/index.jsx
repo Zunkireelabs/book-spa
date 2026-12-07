@@ -15,6 +15,7 @@ import { Card } from './dashKit';
 import { VIEWS, availableViews, defaultView, dayPhase, readRememberedView, rememberView } from '../../lib/dashboardViews';
 import { localizeBranch, wordBranch, wordBranches } from '../../utils/industryTerms';
 import ScrollRow from '../../components/ui/ScrollRow';
+import useScreenReady from 'hooks/useScreenReady';
 
 const PHASES = [
   { key: 'prep', label: 'Prep', icon: 'Sun' },
@@ -100,6 +101,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
 
   const [dash, setDash] = useState(null);
   const [dashError, setDashError] = useState(false);
+  useScreenReady('dashboard', { data: dash, error: dashError }); // ZNLY-515: the view's cards have their data (or the error card)
   const loadDash = useCallback(async () => {
     const ids = isOverall ? branches.map((b) => b.id) : [branchId];
     if (!ids.length || !ids[0]) { setDash(null); setDashError(false); return; }
