@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { fetchPendingDiscounts, approveDiscount, rejectDiscount } from '../../../services/api';
-import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
+import { usePendingApprovalsReload } from '../../../hooks/usePendingApprovalsReload';
 import Tooltip from 'components/ui/Tooltip';
 
 const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
@@ -14,9 +14,8 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
   const [highlightId, setHighlightId] = useState(null);
   const rowRefs = useRef({});
 
-  // Only the very first load shows the full skeleton — background
-  // auto-refresh ticks (see useAutoRefresh below) swap data in silently so
-  // the panel doesn't flash back to a loading state while someone's viewing it.
+  // Only the very first load shows the full skeleton; later reloads swap data in silently
+  // so the panel doesn't flash back to a loading state while someone's viewing it.
   const hasLoadedRef = useRef(false);
   const loadPending = useCallback(async () => {
     if (!branchId) return;
@@ -33,14 +32,7 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
     setLoading(false);
   }, [branchId]);
 
-  useEffect(() => { loadPending(); }, [loadPending]);
-
-  useEffect(() => {
-    window.addEventListener('pending-approvals-changed', loadPending);
-    return () => window.removeEventListener('pending-approvals-changed', loadPending);
-  }, [loadPending]);
-
-  useAutoRefresh(loadPending, { intervalMs: 60000 });
+  usePendingApprovalsReload(loadPending); // ZNLY-556: events + tab shown again, no 60 s poll
 
   // Scroll to + briefly highlight the row targeted from a notification click
   useEffect(() => {
