@@ -82,11 +82,10 @@ const CheckBookingPanel = ({ branchId }) => {
       return result; // StaffReschedulePanel displays the error
     }
 
-    if (result.data) {
-      const transformed = transformBookings([result.data]);
-      if (transformed.length > 0) {
-        setCurrentBooking(transformed[0]);
-      }
+    // rescheduleBooking returns only the new times: merge them, keep the rest of the card (ZNLY-567).
+    const { bookingDate, startTime, endTime } = result.data || {};
+    if (bookingDate) {
+      setCurrentBooking(prev => prev && { ...prev, date: bookingDate, time: startTime?.slice(0, 5) || '', startTime, endTime });
     }
     showNotification('Booking rescheduled successfully!', 'success');
     return result;
