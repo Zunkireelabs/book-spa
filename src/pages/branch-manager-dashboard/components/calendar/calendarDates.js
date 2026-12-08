@@ -67,6 +67,19 @@ export function getDateRange(dateStr, viewMode) {
   return { start: dateStr, end: dateStr };
 }
 
+// ZNLY-554: the one range title for both calendar headers, built from getDateRange so it always names the first and last column.
+// withYear: the desktop toolbar adds the year; the phone header leaves it off to fit one row.
+export function formatRangeTitle(dateStr, viewMode, { withYear = true } = {}) {
+  const fmt = (s, opts) => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', opts);
+  const year = withYear ? 'numeric' : undefined;
+  if (viewMode === 'month') return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  if (viewMode === '4day' || viewMode === 'week') {
+    const { start, end } = getDateRange(dateStr, viewMode);
+    return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short', year })}`;
+  }
+  return fmt(dateStr, { weekday: 'short', day: 'numeric', month: 'short', year }).replace(',', '');
+}
+
 export function getStepDays(viewMode) {
   if (viewMode === '4day') return 4;
   if (viewMode === 'week') return 7;
