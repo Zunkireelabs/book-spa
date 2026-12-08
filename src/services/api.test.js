@@ -202,6 +202,34 @@ describe('submitGroupBooking', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].bookingGroupId).toBeUndefined();
   });
+
+  // ZNLY-582: a combo person's lines ride on their own INSERT (never a second, swallowed request); a refusal surfaces and rolls back.
+  it('sends a combo person\'s lines with the booking and surfaces a combo refusal', async () => {
+    const components = [
+      { id: 'cp1', service_id: 'x1', display_order: 0, default_timing: 'sequential', default_same_staff: true, default_same_room: true, service: { id: 'x1', name: 'A', duration_minutes: 60, price_npr: 1 } },
+      { id: 'cp2', service_id: 'x2', display_order: 1, default_timing: 'concurrent', default_same_staff: false, default_same_room: true, service: { id: 'x2', name: 'B', duration_minutes: 30, price_npr: 1 } },
+    ];
+    const chain = { select: () => chain, eq: () => chain, order: async () => ({ data: components, error: null }) };
+    vi.spyOn(supabase, 'from').mockReturnValue(chain);
+    vi.spyOn(supabase, 'rpc').mockResolvedValue({ data: 1, error: null });
+    const createBookingFn = vi.fn()
+      .mockResolvedValueOnce({ data: { bookingId: 'booking-1' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: 'COMBO_STAFF_CLASH', message: 'That time needs a second staff member. Choose another time.' } });
+    const result = await submitGroupBooking({
+      branchId: 'b1', orgSlug: 'nuad', date: '2026-11-02', startTime: '10:00',
+      leadContact: { name: 'Anish', email: 'a@x.com', phone: '9800000000' },
+      people: [
+        { isLead: true, service: { id: 's1' }, therapistId: null },
+        { isLead: false, name: 'Guest 2', service: { id: 'combo', is_combo: true }, therapistId: 't1' },
+      ],
+      createBookingFn,
+    });
+    expect(createBookingFn.mock.calls[0][0].comboItems).toBeNull();
+    expect(createBookingFn.mock.calls[1][0].comboItems.map((r) => [r.service_id, r.therapist_id, r.start_time]))
+      .toEqual([['x1', 't1', '10:00:00'], ['x2', null, '10:00:00']]);
+    expect(result.error.code).toBe('COMBO_STAFF_CLASH');
+    expect(supabase.rpc).toHaveBeenCalledWith('public_cancel_booking_group', expect.any(Object));
+  });
 });
 
 // ZNLY-258: a missing cash_refunds (an RPC that predates it) must stay undefined, not 0 — 0 would mean "no refund was cash" and hide it from the drawer.

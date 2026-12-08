@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { comboLineItems } from './comboLines';
+import { comboLineItems, comboInheritProblems } from './comboLines';
 
 const c = (serviceId, durationMinutes, defaultTiming = 'sequential', o = {}) => ({ serviceId, durationMinutes, defaultTiming, componentId: `c-${serviceId}`, ...o });
 
@@ -16,5 +16,29 @@ describe('comboLineItems', () => {
   });
   it('no components -> no lines', () => {
     expect(comboLineItems({ date: '2026-12-10', startTime: '10:00', components: [] })).toEqual([]);
+  });
+});
+
+// ZNLY-582: the inherited-staff rule. The same cases (K1..K5) run against public_create_combo_booking_items in supabase/tests/znly-582.sql.
+describe('comboInheritProblems (inherited staff)', () => {
+  const t = (serviceId, minutes, timing, o = {}) => c(serviceId, minutes, timing, { therapistId: 'T', inherited: true, ...o });
+  it('K1 sequential lines keep the same staff (touching ends never clash)', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30)])).toEqual([null, null]);
+  });
+  it('K2 a concurrent line clashes with the overlapping line holding the same staff', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent')])).toEqual([null, 'clash']);
+  });
+  it('K3 the booking allows overlap: no clash', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent')], { allowOverlap: true })).toEqual([null, null]);
+  });
+  it('K4 a line whose service the staff does not do', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30)], { eligibleFor: (id, svc) => svc !== 'b' })).toEqual([null, 'not_eligible']);
+  });
+  it('K5 a later sequential line after the concurrent one is fine', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent'), t('c', 45)])).toEqual([null, 'clash', null]);
+    expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent', { therapistId: null }), t('c', 45)])).toEqual([null, null, null]);
+  });
+  it('a staff picked for the line itself is not judged; no staff = nothing to judge', () => {
+    expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent', { inherited: false }), t('c', 30, 'concurrent', { therapistId: null })])).toEqual([null, null, null]);
   });
 });

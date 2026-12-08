@@ -44,6 +44,15 @@ const availabilityFailure = (err) => {
   const mapped = parseAvailabilityError(err);
   return mapped ? { data: null, error: mapped } : null;
 };
+// ZNLY-582 (migration 482): a combo whose steps the one chosen professional can't all take. Plain words, never the raw text.
+const COMBO_STAFF_MESSAGES = {
+  COMBO_STAFF_CLASH: 'That time needs a second staff member. Choose another time.',
+  COMBO_STAFF_NOT_ELIGIBLE: "This professional doesn't do every step of this combo. Choose another professional.",
+};
+const comboStaffFailure = (err) => {
+  const code = Object.keys(COMBO_STAFF_MESSAGES).find((c) => err?.message?.startsWith(`${c}:`));
+  return code ? { data: null, error: { code, message: COMBO_STAFF_MESSAGES[code] } } : null;
+};
 const staffAvailabilityCache = createEnforcementCache(async (branchId) => {
   const { data, error } = await supabase.from('branches').select('organizations(enforce_staff_availability)').eq('id', branchId).maybeSingle();
   if (error) throw error;
@@ -8188,6 +8197,8 @@ export async function createBooking({
     }
 
     if (insertError) {
+      const comboErr = comboStaffFailure(insertError);
+      if (comboErr) return comboErr;
       const availabilityErr = availabilityFailure(insertError);
       if (availabilityErr) return availabilityErr;
       if (insertError.code === '23P01') {
@@ -8510,40 +8521,36 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     };
   };
 
-  // ZNLY-182: if this person picked a combo service, wire up its per-component
-  // booking_combo_items rows the same way the solo path (BookingConfirmation.jsx)
-  // does — non-blocking, since the person's booking itself already succeeded by
-  // the time this runs; a combo-items failure here must not trigger the group's
-  // own rollback-on-booking-failure compensation logic below, which exists for
-  // booking creation failing, not a secondary metadata write failing afterward.
-  const createGroupComboItems = async (person, data) => {
-    if (!person.service?.is_combo || !data?.id) return;
-    const { data: components } = await fetchServiceComboComponents(person.service.id);
-    if (!components?.length) return;
-    const comboComponents = components.map((c) => ({
-      serviceId: c.serviceId,
-      componentId: c.componentId,
-      defaultTiming: c.defaultTiming,
-      therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
-    }));
-    const { error: comboError } = await createComboBookingItems({
-      bookingId: data.id,
-      branchId,
-      date,
-      startTime,
-      roomId: null,
-      components: comboComponents,
-      orgSlug,
-    });
-    if (comboError) {
-      console.error('[API] submitGroupBooking createComboBookingItems failed:', comboError.message);
-    }
+  // ZNLY-182 / ZNLY-582: a person who picked a combo books one line per bundled service. The lines ride on that person's INSERT
+  // (createBooking comboItems -> migration 481), exactly like the solo path (BookingConfirmation.jsx), so a refused line refuses that
+  // person's booking and the group's own rollback below releases the rest. Never a booking left without its lines. Computed for every
+  // person before anything is written.
+  const comboItemsFor = async (person) => {
+    if (!person.service?.is_combo) return { items: null, error: null };
+    const { data: components, error } = await fetchServiceComboComponents(person.service.id);
+    if (error) return { items: null, error };
+    return {
+      items: comboLineItems({
+        date,
+        startTime,
+        components: (components || []).map((c) => ({
+          serviceId: c.serviceId,
+          componentId: c.componentId,
+          defaultTiming: c.defaultTiming,
+          durationMinutes: c.service?.durationMinutes,
+          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+        })),
+      }),
+      error: null,
+    };
   };
+  const comboByPerson = await Promise.all(people.map(comboItemsFor));
+  const comboLoadError = comboByPerson.find((r) => r.error)?.error;
+  if (comboLoadError) return { data: null, error: plainError(comboLoadError, 'Could not load the combo. Please try again.') };
 
   // Single person: no group, no compensation path — behave exactly like a plain booking.
   if (people.length === 1) {
-    const { data, error } = await createBookingFn(rowArgs(people[0]));
-    if (!error && data) await createGroupComboItems(people[0], data);
+    const { data, error } = await createBookingFn({ ...rowArgs(people[0]), comboItems: comboByPerson[0].items });
     return { data: data ? { bookings: [data] } : null, error };
   }
 
@@ -8552,9 +8559,9 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const created = [];
-  for (const person of people) {
+  for (const [i, person] of people.entries()) {
     // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId });
+    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId, comboItems: comboByPerson[i].items });
 
     if (error) {
       if (created.length > 0) {
@@ -8613,8 +8620,6 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
       };
     }
     created.push(data);
-    // eslint-disable-next-line no-await-in-loop
-    await createGroupComboItems(person, data);
   }
 
   return { data: { bookings: created }, error: null };

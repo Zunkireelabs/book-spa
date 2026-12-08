@@ -20,6 +20,7 @@ vi.mock('../../../../services/api', async (importOriginal) => ({
 }));
 
 import QuickCreatePanel from './QuickCreatePanel';
+import { fetchServiceComboComponents } from '../../../../services/api';
 import { newBookingSlot } from './newBookingSlot';
 
 const props = {
@@ -228,6 +229,20 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Book at 1:30pm/);
     expect(card.textContent).toMatch(/Give it to Asha/);
     expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+  });
+  // ZNLY-582: a "same staff" step that runs alongside another step can't copy the booking's staff: it gets its own pick, filled with a
+  // free person; a clash someone picks by hand blocks Create with the in-place reason.
+  it('ZNLY-582: a concurrent same-staff combo step gets its own pick, auto-filled with a free person', async () => {
+    const comp = (id, minutes, timing) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, defaultTiming: timing, defaultSameStaff: true, defaultSameRoom: true, service: { id, name: id === 'x1' ? 'Hot stone' : 'Foot spa', durationMinutes: minutes, priceNpr: 1 } });
+    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 60, 'sequential'), comp('x2', 30, 'concurrent')], error: null });
+    const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 60, requires_therapist: true, is_combo: true }];
+    const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's2', walkIn: true, defaultTherapistIds: ['t1'] };
+    const { container } = render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }, { id: 't2', name: 'Asha Rai' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
+    expect(await screen.findByText(/Runs alongside another step, so it needs its own therapist\./)).toBeTruthy();
+    const body = () => container.ownerDocument.body.textContent;
+    await vi.waitFor(() => expect(body()).toMatch(/Asha Rai/));
+    expect(screen.getAllByText('Same staff')).toHaveLength(1); // only the first step still copies the booking's staff
+    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(false);
   });
   it('ZNLY-365: a part-created group shows "N of M bookings were already created", only Show on calendar, and Create stays disabled', async () => {
     const { container } = await refusedSave({ message: 'Failed for Ram: x (2 bookings already created)', code: 'ROOMS_FULL', raw: { code: 'ROOMS_FULL' }, partial: { created: 2, total: 3 } });
