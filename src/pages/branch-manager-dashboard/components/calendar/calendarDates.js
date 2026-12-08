@@ -41,10 +41,13 @@ export function toKathmanduParts(isoString) {
   };
 }
 
-// Sunday-first week start for a date, as a local-date string.
+// First day of the week (0 = Sunday, Nepal's week). The grid and the mini month picker both read this so they never drift.
+export const WEEK_START = 0;
+
+// Week start for a date, as a local-date string.
 export function startOfWeek(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
-  return addDays(dateStr, -d.getDay());
+  return addDays(dateStr, -((d.getDay() - WEEK_START + 7) % 7));
 }
 
 // First/last of the month, padded out to full Sunday-start weeks so a month grid never shows a partial row.

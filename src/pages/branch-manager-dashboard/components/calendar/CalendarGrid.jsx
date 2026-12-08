@@ -9,7 +9,7 @@ import { useDroppable } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
 import CalendarBookingCard from './CalendarBookingCard';
 import { BookingHoverLayer, useHoverCardBookingId } from './BookingHoverCard';
-import { toKathmanduParts, addDays } from './calendarDates';
+import { toKathmanduParts, addDays, startOfWeek } from './calendarDates';
 import { formatClockTime, formatHourLabel, formatClockRange } from '../../../../utils/clockTime';
 import SharedBookingLines from './SharedBookingLines';
 import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatusLine';
@@ -279,8 +279,8 @@ const CalendarGrid = ({
   const days = useMemo(() => {
     if (viewMode === '4day') return [0, 1, 2, 3].map(i => addDays(currentDate, i));
     if (viewMode === 'week') {
-      // Sunday-first, must match calendar/index.jsx's own startOfWeek so the fetched range and rendered columns agree.
-      const start = addDays(currentDate, -new Date(currentDate + 'T00:00:00').getDay());
+      // Same startOfWeek as getDateRange, so the fetched range, the columns and the mini month picker agree.
+      const start = startOfWeek(currentDate);
       return Array.from({ length: 7 }, (_, i) => addDays(start, i));
     }
     return [currentDate];
