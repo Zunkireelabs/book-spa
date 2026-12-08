@@ -516,6 +516,7 @@ const StaffDetailPage = () => {
     const el = rootRef.current?.closest('.content-scroll');
     return el && window.matchMedia('(min-width: 1024px)').matches ? el : null;
   };
+  const PHONE_TOP = 48; // below lg the window scrolls under the shell's sticky h-12 header
   const spyLock = useRef(0); // a rail click scrolls smoothly; the spy stays quiet until it lands
   const sectionIds = visibleSections.map((s) => s.id);
   useEffect(() => {
@@ -524,7 +525,7 @@ const StaffDetailPage = () => {
     const target = sc || window;
     const spy = () => {
       if (Date.now() < spyLock.current) return;
-      const top = sc ? sc.getBoundingClientRect().top : 0;
+      const top = sc ? sc.getBoundingClientRect().top : PHONE_TOP;
       const h = headerRef.current?.getBoundingClientRect();
       setCompact(!!h && h.bottom - top < 56);
       let cur = sectionIds[0];
@@ -551,7 +552,7 @@ const StaffDetailPage = () => {
     const sc = getScroller();
     const behavior = smooth ? 'smooth' : 'auto';
     if (sc) sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 72, behavior });
-    else window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 72, behavior });
+    else window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 72 - PHONE_TOP, behavior });
   };
   const requestedSlug = idOfSlug(new URLSearchParams(location.search).get('section')) || idOfSlug(location.hash.replace('#', ''));
   const jumped = useRef(false);
@@ -601,11 +602,12 @@ const StaffDetailPage = () => {
       {isEdit && <i className={`absolute right-0 bottom-0 rounded-full ${dotClass} ${size === 'lg' ? 'w-3.5 h-3.5 right-0.5 bottom-0.5 ring-[3px] ring-white' : 'w-2 h-2 ring-2 ring-white'}`} />}
     </div>
   );
+  // Compact bar only; hidden on phone, where the actions leave it no room (the avatar dot and the page header carry the status).
   const StatusPill = () => statusText ? (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${therapist?.is_active === false ? 'bg-background text-text-secondary border border-border' : 'bg-primary/10 text-primary'}`}>
+    <span className={`hidden sm:inline-flex min-w-0 items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${therapist?.is_active === false ? 'bg-background text-text-secondary border border-border' : 'bg-primary/10 text-primary'}`}>
       {(activeTemp || isVisitor) && therapist?.is_active !== false
         ? <Icon name="ArrowRightLeft" size={11} className="shrink-0" />
-        : <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine && therapist?.is_active !== false ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />}{therapist?.is_active === false ? 'Inactive' : statusText}
+        : <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine && therapist?.is_active !== false ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />}<span className="truncate">{therapist?.is_active === false ? 'Inactive' : statusText}</span>
     </span>
   ) : null;
   const HeaderActions = ({ small }) => isEdit ? (
@@ -692,7 +694,7 @@ const StaffDetailPage = () => {
     <AppShell variant="flush" sidebar={{ userRole: role }} header={{ realtimeStatus: 'connected' }}>
       <div ref={rootRef} className="bg-surface min-h-full pb-24">
         {isEdit && !pageLoading && !loadError && (
-          <div aria-hidden={!compact} className={`sticky top-0 z-sticky-filter h-14 -mb-14 flex items-center gap-3 px-4 sm:px-6 lg:px-10 bg-white/85 backdrop-blur-md border-b transition-opacity duration-200 ${compact ? 'opacity-100 border-border' : 'opacity-0 pointer-events-none border-transparent'}`}>
+          <div aria-hidden={!compact} className={`sticky top-12 lg:top-0 z-sticky-filter h-14 -mb-14 flex items-center gap-3 px-4 sm:px-6 lg:px-10 bg-surface border-b transition-opacity duration-200 ${compact ? 'opacity-100 border-border' : 'opacity-0 pointer-events-none border-transparent'}`}>
             <Avatar size="sm" />
             <span className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{displayName}</span>
             <StatusPill />
