@@ -13,6 +13,7 @@ import { useBranch } from '../../contexts/BranchContext';
 import AppShell from '../../components/ui/AppShell';
 import { fetchTherapists, hasLockedBookings, fetchPendingDiscounts, getDashboardScreen } from '../../services/api';
 import { formatNPR } from '../../services/bookingTransformers';
+import { newBookingBellItem } from '../../lib/notificationRules';
 import { usePendingApprovalsReload } from '../../hooks/usePendingApprovalsReload';
 import { supabase } from '../../lib/supabase';
 import { useNotifications } from '../../contexts/NotificationsContext';
@@ -238,17 +239,7 @@ const BranchManagerDashboard = () => {
           if (newBooking.created_by != null) setNotifications((prev) =>
             prev.some((n) => n.id === newBooking.id)
               ? prev
-              : [
-                  {
-                    id: newBooking.id,
-                    bookingNumber: newBooking.booking_number,
-                    customerName: newBooking.customer_name,
-                    date: newBooking.date,
-                    createdAt: new Date(),
-                    read: false,
-                  },
-                  ...prev,
-                ].slice(0, 30)
+              : [newBookingBellItem(newBooking), ...prev].slice(0, 30)
           );
 
           // Online bookings (created_by IS NULL) get the NotificationsProvider pop-up card instead.
