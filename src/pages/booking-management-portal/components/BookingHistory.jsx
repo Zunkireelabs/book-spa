@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import { to12h } from '../../../services/bookingTransformers';
+import { nepalDateOf } from '../../../utils/nepalTime';
 
 const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
   const [expandedBooking, setExpandedBooking] = useState(null);
@@ -73,9 +74,11 @@ const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
                       <span className="font-body font-body-normal">
                         {booking.date}
                       </span>
-                      <span className="font-body font-body-normal">
-                        {booking.branch}
-                      </span>
+                      {booking.branchName && (
+                        <span className="font-body font-body-normal">
+                          {booking.branchName}
+                        </span>
+                      )}
                       <span className="font-body font-body-medium text-text-primary">
                         {booking.price}
                       </span>
@@ -127,10 +130,12 @@ const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
                           <span className="font-body font-body-normal text-text-secondary">Booking ID:</span>
                           <span className="font-body font-body-normal text-text-primary">{booking.id}</span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="font-body font-body-normal text-text-secondary">Booked On:</span>
-                          <span className="font-body font-body-normal text-text-primary">{booking.bookingDate}</span>
-                        </div>
+                        {booking.createdAt && (
+                          <div className="flex justify-between">
+                            <span className="font-body font-body-normal text-text-secondary">Booked on:</span>
+                            <span className="font-body font-body-normal text-text-primary">{nepalDateOf(booking.createdAt)}</span>
+                          </div>
+                        )}
                         {booking.status === 'cancelled' && booking.refundAmount && (
                           <div className="flex justify-between">
                             <span className="font-body font-body-normal text-text-secondary">Refund:</span>
