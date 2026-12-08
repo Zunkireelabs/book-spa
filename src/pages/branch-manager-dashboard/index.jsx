@@ -12,6 +12,7 @@ import { useLock } from '../../contexts/LockContext';
 import { useBranch } from '../../contexts/BranchContext';
 import AppShell from '../../components/ui/AppShell';
 import { fetchTherapists, hasLockedBookings, fetchPendingDiscounts, getDashboardScreen } from '../../services/api';
+import { formatNPR } from '../../services/bookingTransformers';
 import { supabase } from '../../lib/supabase';
 import { useNotifications } from '../../contexts/NotificationsContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -182,6 +183,9 @@ const BranchManagerDashboard = () => {
         discountPercent: d.discountPercent,
         discountAmount: d.discountAmount,
         requestedByName: d.requestedByName,
+        // ZNLY-555: the bell's own wording (as 'Big discount: 20% · Name'). No createdAt: no request time is stored, so no time text.
+        title: `Discount request: ${d.discountPercent}%${d.customerName ? ` · ${d.customerName}` : ''}`,
+        body: `${d.requestedByName ? `Asked by ${d.requestedByName.trim().split(' ')[0]}` : 'Asked'} on ${d.bookingNumber || 'a booking'} (${formatNPR(d.discountAmount)} off)`,
       }))
     );
   }, [branchId, isOverall, overallIds]);
