@@ -45,9 +45,11 @@ const availabilityFailure = (err) => {
   return mapped ? { data: null, error: mapped } : null;
 };
 // ZNLY-582 (migration 482): a combo whose steps the one chosen professional can't all take. Plain words, never the raw text.
+// ZNLY-583 (migration 484): steps running together need more places than their room has.
 const COMBO_STAFF_MESSAGES = {
   COMBO_STAFF_CLASH: 'That time needs a second staff member. Choose another time.',
   COMBO_STAFF_NOT_ELIGIBLE: "This professional doesn't do every step of this combo. Choose another professional.",
+  COMBO_ROOM_FULL: 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.',
 };
 const comboStaffFailure = (err) => {
   const code = Object.keys(COMBO_STAFF_MESSAGES).find((c) => err?.message?.startsWith(`${c}:`));
@@ -11554,7 +11556,9 @@ export async function createComboBookingItems({ bookingId, branchId, date, start
       if (priceErr) throw priceErr;
       return price ?? 0;
     }));
-    const pricedRows = rows.map((r, i) => ({ ...r, base_share_amount: linePrices[i] }));
+    // Sorted by room: every combo writer takes the room locks in the same order (migration 484). display_order keeps the step order.
+    const pricedRows = rows.map((r, i) => ({ ...r, base_share_amount: linePrices[i] }))
+      .sort((x, y) => (x.room_id || '\uffff').localeCompare(y.room_id || '\uffff'));
 
     const { data, error } = await supabase
       .from('booking_combo_items')

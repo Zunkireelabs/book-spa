@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { comboLineItems, comboInheritProblems } from './comboLines';
+import { comboLineItems, comboInheritProblems, comboRoomPlan } from './comboLines';
 
 const c = (serviceId, durationMinutes, defaultTiming = 'sequential', o = {}) => ({ serviceId, durationMinutes, defaultTiming, componentId: `c-${serviceId}`, ...o });
 
@@ -40,5 +40,40 @@ describe('comboInheritProblems (inherited staff)', () => {
   });
   it('a staff picked for the line itself is not judged; no staff = nothing to judge', () => {
     expect(comboInheritProblems([t('a', 60), t('b', 30, 'concurrent', { inherited: false }), t('c', 30, 'concurrent', { therapistId: null })])).toEqual([null, null, null]);
+  });
+});
+
+// ZNLY-583: same cases as supabase/tests/znly-583.sql (R1..R8), with the client's step placement.
+describe('comboRoomPlan (rooms of combo steps)', () => {
+  const caps = { single: 1, couples: 2, other: 1 };
+  const step = (key, start, end, sameRoom = true) => ({ key, start, end, sameRoom });
+  const plan = (steps, o = {}) => comboRoomPlan(steps, {
+    sharedRoomId: 'couples', othersUsed: (r) => (o.used?.[r] || 0), capacityOf: (r) => caps[r], ...o,
+  });
+  it('2-place room: two concurrent same-room steps both take it', () => {
+    expect(plan([step('a', 0, 60), step('b', 0, 30)])).toEqual([
+      { roomId: 'couples', own: false, problem: null }, { roomId: 'couples', own: false, problem: null }]);
+  });
+  it('a third concurrent step loses the room and needs its own pick', () => {
+    const p = plan([step('a', 0, 60), step('b', 0, 30), step('c', 0, 30)]);
+    expect(p[2]).toEqual({ roomId: null, own: true, problem: 'lost' });
+    expect(plan([step('a', 0, 60), step('b', 0, 30), step('c', 0, 30)], { overrides: { c: 'other' } })[2])
+      .toEqual({ roomId: 'other', own: true, problem: null });
+  });
+  it('1-place room: sequential steps share it; a concurrent one does not', () => {
+    expect(plan([step('a', 0, 60), step('b', 60, 90)], { sharedRoomId: 'single' }).map((x) => x.problem)).toEqual([null, null]);
+    expect(plan([step('a', 0, 60), step('b', 0, 30)], { sharedRoomId: 'single' })[1].problem).toBe('lost');
+  });
+  it('other bookings count: one place taken leaves room for one step only', () => {
+    expect(plan([step('a', 0, 60), step('b', 0, 30)], { used: { couples: 1 } }).map((x) => x.problem)).toEqual([null, 'lost']);
+  });
+  it('an own-room step: its pick, else the shared room; a picked room without a place is full', () => {
+    expect(plan([step('a', 0, 60), step('b', 0, 30, false)])[1]).toEqual({ roomId: 'couples', own: true, problem: null });
+    expect(plan([step('a', 0, 60), step('b', 0, 30, false)], { overrides: { b: 'other' }, used: { other: 1 } })[1])
+      .toEqual({ roomId: 'other', own: true, problem: 'full' });
+  });
+  it('no shared room: same-room steps have no room and no problem', () => {
+    expect(plan([step('a', 0, 60), step('b', 0, 30)], { sharedRoomId: null })).toEqual([
+      { roomId: null, own: false, problem: null }, { roomId: null, own: false, problem: null }]);
   });
 });

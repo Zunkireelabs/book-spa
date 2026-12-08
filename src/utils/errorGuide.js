@@ -127,6 +127,11 @@ export const ERROR_CATALOG = {
     how: 'Choose another time or room.',
     actions: [pickRoom],
   }), 'room'),
+  COMBO_ROOM_FULL: fix(() => ({ // ZNLY-583 (migration 484)
+    lead: 'Steps of this combo run at the same time and the room has too few places.',
+    how: 'Give a step its own room, or choose another time.',
+    actions: [pickRoom],
+  }), 'room'),
   ROOM_INACTIVE: fix((c) => ({ lead: `${c.roomName || 'That room'} is not in use.`, how: 'Pick another room.', actions: [pickRoom] }), 'room'),
   INVALID_ROOM: fix(() => ({ lead: "That room isn't at this branch.", how: 'Pick a room from the list.', actions: [pickRoom] }), 'room'),
   // ---- customer ----
