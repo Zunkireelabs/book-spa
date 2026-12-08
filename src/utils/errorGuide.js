@@ -90,6 +90,11 @@ export const ERROR_CATALOG = {
     how: 'A team member who has checked out cannot take new bookings that day.',
     actions: [...altStaff(c), pickStaff],
   }), 'staff'),
+  THERAPIST_NOT_ONLINE: fix((c) => ({
+    lead: `${who(c)} is not available for online booking.`,
+    how: 'Only team members shown online can be booked from the online page.',
+    actions: [...altStaff(c), pickStaff],
+  }), 'staff'),
   THERAPIST_INACTIVE: fix((c) => ({
     lead: `${who(c)} is no longer active.`,
     how: 'Inactive team members cannot take bookings.',

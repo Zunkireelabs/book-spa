@@ -78,12 +78,10 @@ const BookingManagementPortal = () => {
       return result; // RescheduleModal displays error
     }
 
-    // Refresh current booking with updated data
-    if (result.data) {
-      const transformed = transformBookings([result.data]);
-      if (transformed.length > 0) {
-        setCurrentBooking(transformed[0]);
-      }
+    // rescheduleBooking returns only the new times: merge them, keep the rest of the card (ZNLY-567).
+    const { bookingDate, startTime, endTime } = result.data || {};
+    if (bookingDate) {
+      setCurrentBooking(prev => prev && { ...prev, date: bookingDate, time: startTime?.slice(0, 5) || '', startTime, endTime });
     }
     showNotification('Booking rescheduled successfully!', 'success');
     return result;

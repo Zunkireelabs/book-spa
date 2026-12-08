@@ -4,8 +4,9 @@ import Icon from '../../../../components/AppIcon';
 import { getBookingDayCounts } from '../../../../services/api';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { wordBranchCap } from '../../../../utils/industryTerms';
+import { WEEK_START } from './calendarDates';
 
-const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+export const DAYS = Array.from({ length: 7 }, (_, i) => 'SMTWTFS'[(i + WEEK_START) % 7]);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const YEAR_GRID_SIZE = 12;
 
@@ -16,11 +17,10 @@ const cellISO = (cell) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-// Monday-first weeks covering the given month, including the leading and trailing other-month days.
-function buildWeeks(viewYear, viewMonth) {
+// Weeks (starting on WEEK_START) covering the given month, including the leading and trailing other-month days.
+export function buildWeeks(viewYear, viewMonth) {
   const first = new Date(viewYear, viewMonth, 1);
-  let startDay = first.getDay() - 1; // Monday = 0
-  if (startDay < 0) startDay = 6;
+  const startDay = (first.getDay() - WEEK_START + 7) % 7;
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
   const cells = [];

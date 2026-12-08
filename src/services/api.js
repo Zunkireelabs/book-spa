@@ -44,6 +44,15 @@ const availabilityFailure = (err) => {
   const mapped = parseAvailabilityError(err);
   return mapped ? { data: null, error: mapped } : null;
 };
+// ZNLY-582 (migration 482): a combo whose steps the one chosen professional can't all take. Plain words, never the raw text.
+const COMBO_STAFF_MESSAGES = {
+  COMBO_STAFF_CLASH: 'That time needs a second staff member. Choose another time.',
+  COMBO_STAFF_NOT_ELIGIBLE: "This professional doesn't do every step of this combo. Choose another professional.",
+};
+const comboStaffFailure = (err) => {
+  const code = Object.keys(COMBO_STAFF_MESSAGES).find((c) => err?.message?.startsWith(`${c}:`));
+  return code ? { data: null, error: { code, message: COMBO_STAFF_MESSAGES[code] } } : null;
+};
 const staffAvailabilityCache = createEnforcementCache(async (branchId) => {
   const { data, error } = await supabase.from('branches').select('organizations(enforce_staff_availability)').eq('id', branchId).maybeSingle();
   if (error) throw error;
@@ -131,6 +140,7 @@ import { staffWord, staffWordPlural, wordBranch, wordBranches } from '../utils/i
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 import { buildTherapistsOverview, addDaysStr, weekDatesOf } from './therapistsOverview';
 import { isClosedDate } from '../utils/todayStatusLine';
+import { comboLineItems } from '../utils/comboLines';
 
 // Read-only enrichment queries share these (see services/queryHelpers.js): id lists go out in chunks, optional
 // lookups fail open after a timeout, and PostgREST caps a response at 1000 rows so paged reads use this page size.
@@ -6789,7 +6799,8 @@ export async function searchBookings(branchId, query) {
         *,
         service:services(id, name, duration_minutes),
         therapist:therapists(id, name, gender),
-        room:rooms(id, name)
+        room:rooms(id, name),
+        branch:branches(id, name)
       `)
       .eq('branch_id', resolvedBranchId)
       .order('date', { ascending: false })
@@ -7676,6 +7687,9 @@ export async function createBooking({
   // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
   isWalkIn = false,
   walkInLabel = null,
+  // ZNLY-570: online (orgSlug) combo only. The lines (comboLineItems rows) ride on the INSERT as bookings.combo_items_request and the
+  // DB writes them in the same statement (migration 481), so a refused line refuses the whole booking: never a booking without its lines.
+  comboItems = null,
 }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
@@ -8156,6 +8170,7 @@ export async function createBooking({
       referral_source: referralSource || null,
       referral_source_detail: referralSourceDetail || null,
       client_request_id: clientRequestId,
+      ...(orgSlug && comboItems?.length ? { combo_items_request: comboItems } : {}),
       // Phase 9A: Snapshot fields — preserve original values at booking time
       service_name_snapshot: service.name,
       service_duration_snapshot: service.duration_minutes,
@@ -8182,6 +8197,8 @@ export async function createBooking({
     }
 
     if (insertError) {
+      const comboErr = comboStaffFailure(insertError);
+      if (comboErr) return comboErr;
       const availabilityErr = availabilityFailure(insertError);
       if (availabilityErr) return availabilityErr;
       if (insertError.code === '23P01') {
@@ -8189,6 +8206,10 @@ export async function createBooking({
       }
       if (insertError.code === 'P0003') {
         return { data: null, error: { code: 'ROOMS_FULL', message: 'Scheduling conflict. Please try a different time or room.' } };
+      }
+      // A staff member hidden from online booking (migration 476), raised by a combo line (migration 481). Customers only learn the time is gone.
+      if (insertError.message?.startsWith('THERAPIST_NOT_ONLINE')) {
+        return { data: null, error: { code: 'THERAPIST_NOT_ONLINE', message: 'Sorry, that time is no longer available. Please choose another time.' } };
       }
       if (insertError.message?.includes('BRANCH_CLOSED_ONLINE')) {
         return { data: null, error: { code: 'BRANCH_CLOSED', message: 'We are closed on that date. Please choose another day.' } };
@@ -8500,40 +8521,36 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     };
   };
 
-  // ZNLY-182: if this person picked a combo service, wire up its per-component
-  // booking_combo_items rows the same way the solo path (BookingConfirmation.jsx)
-  // does — non-blocking, since the person's booking itself already succeeded by
-  // the time this runs; a combo-items failure here must not trigger the group's
-  // own rollback-on-booking-failure compensation logic below, which exists for
-  // booking creation failing, not a secondary metadata write failing afterward.
-  const createGroupComboItems = async (person, data) => {
-    if (!person.service?.is_combo || !data?.id) return;
-    const { data: components } = await fetchServiceComboComponents(person.service.id);
-    if (!components?.length) return;
-    const comboComponents = components.map((c) => ({
-      serviceId: c.serviceId,
-      componentId: c.componentId,
-      defaultTiming: c.defaultTiming,
-      therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
-    }));
-    const { error: comboError } = await createComboBookingItems({
-      bookingId: data.id,
-      branchId,
-      date,
-      startTime,
-      roomId: null,
-      components: comboComponents,
-      orgSlug,
-    });
-    if (comboError) {
-      console.error('[API] submitGroupBooking createComboBookingItems failed:', comboError.message);
-    }
+  // ZNLY-182 / ZNLY-582: a person who picked a combo books one line per bundled service. The lines ride on that person's INSERT
+  // (createBooking comboItems -> migration 481), exactly like the solo path (BookingConfirmation.jsx), so a refused line refuses that
+  // person's booking and the group's own rollback below releases the rest. Never a booking left without its lines. Computed for every
+  // person before anything is written.
+  const comboItemsFor = async (person) => {
+    if (!person.service?.is_combo) return { items: null, error: null };
+    const { data: components, error } = await fetchServiceComboComponents(person.service.id);
+    if (error) return { items: null, error };
+    return {
+      items: comboLineItems({
+        date,
+        startTime,
+        components: (components || []).map((c) => ({
+          serviceId: c.serviceId,
+          componentId: c.componentId,
+          defaultTiming: c.defaultTiming,
+          durationMinutes: c.service?.durationMinutes,
+          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+        })),
+      }),
+      error: null,
+    };
   };
+  const comboByPerson = await Promise.all(people.map(comboItemsFor));
+  const comboLoadError = comboByPerson.find((r) => r.error)?.error;
+  if (comboLoadError) return { data: null, error: plainError(comboLoadError, 'Could not load the combo. Please try again.') };
 
   // Single person: no group, no compensation path — behave exactly like a plain booking.
   if (people.length === 1) {
-    const { data, error } = await createBookingFn(rowArgs(people[0]));
-    if (!error && data) await createGroupComboItems(people[0], data);
+    const { data, error } = await createBookingFn({ ...rowArgs(people[0]), comboItems: comboByPerson[0].items });
     return { data: data ? { bookings: [data] } : null, error };
   }
 
@@ -8542,9 +8559,9 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const created = [];
-  for (const person of people) {
+  for (const [i, person] of people.entries()) {
     // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId });
+    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId, comboItems: comboByPerson[i].items });
 
     if (error) {
       if (created.length > 0) {
@@ -8603,8 +8620,6 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
       };
     }
     created.push(data);
-    // eslint-disable-next-line no-await-in-loop
-    await createGroupComboItems(person, data);
   }
 
   return { data: { bookings: created }, error: null };
@@ -11495,32 +11510,16 @@ export async function createComboBookingItems({ bookingId, branchId, date, start
     const durationById = {};
     (serviceRows || []).forEach((s) => { durationById[s.id] = s.duration_minutes; });
 
-    const [startH, startM] = startTime.split(':').map(Number);
-    let cursor = 0;
-    let previousStart = 0;
-    const rows = components.map((c, index) => {
-      const duration = durationById[c.serviceId] || 0;
-      const offset = c.defaultTiming === 'concurrent' ? previousStart : cursor;
-      const end = offset + duration;
-      cursor = Math.max(cursor, end);
-      previousStart = offset;
-
-      const totalMinutes = startH * 60 + startM + offset;
-      const compStartTime = `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}:00`;
-
-      return {
-        booking_id: bookingId,
-        component_id: c.componentId || null,
-        service_id: c.serviceId,
-        therapist_id: c.therapistId || null,
-        room_id: c.roomId || roomId || null,
-        display_order: index,
-        date,
-        start_time: compStartTime,
-        commission_weight: 1,
-        ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
-      };
-    });
+    // Offsets: the shared comboLineItems rule (ZNLY-570), the same one the online flow sends with its booking.
+    const rows = comboLineItems({
+      date, startTime, roomId,
+      components: components.map((c) => ({ ...c, durationMinutes: durationById[c.serviceId] })),
+    }).map((r) => ({
+      booking_id: bookingId,
+      ...r,
+      commission_weight: 1,
+      ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
+    }));
 
     if (orgSlug) {
       // The anon RPC prices each line itself (service_price_for_therapist,

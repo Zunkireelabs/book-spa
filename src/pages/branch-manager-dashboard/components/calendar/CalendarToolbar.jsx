@@ -2,28 +2,10 @@ import { CardIconList, CardIconsSummaryRow } from './CardIconLegend';
 import React, { useState, useRef, useEffect } from 'react';
 import Icon from '../../../../components/AppIcon';
 import MiniMonthCalendar from './MiniMonthCalendar';
-import { addDays, addMonths } from './calendarDates';
+import { addDays, addMonths, formatRangeTitle } from './calendarDates';
 import CalendarMobileHeader from './CalendarMobileHeader';
 import { teamFilterLabel, isTeamFilterActive, teamAllLabel, staffInitials, toggleStaff, isLastTicked } from './calendarFilter';
 import Tooltip from 'components/ui/Tooltip';
-
-function formatDateTitle(dateStr, viewMode) {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (viewMode === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (viewMode === '4day' || viewMode === 'week') {
-    const end = new Date(d);
-    end.setDate(end.getDate() + (viewMode === 'week' ? 6 : 3));
-    const startStr = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const endStr = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    return `${startStr} – ${endStr}`;
-  }
-  return d.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).replace(',', '');
-}
 
 const STEP_NOUN = { day: 'day', '4day': '4 days', week: 'week', month: 'month' };
 
@@ -149,7 +131,7 @@ const CalendarToolbar = ({
         <div className="relative" ref={refs.date}>
           <button onClick={() => toggle('date')} aria-haspopup="dialog" aria-expanded={open === 'date'}
             className={`h-9 flex items-center gap-1.5 px-2.5 rounded-spa font-heading font-heading-semibold text-[15px] text-text-primary hover:bg-background spa-transition-fast whitespace-nowrap ${open === 'date' ? 'bg-background' : ''}`}>
-            <span>{formatDateTitle(currentDate, viewMode)}</span>
+            <span>{formatRangeTitle(currentDate, viewMode)}</span>
             <Icon name="ChevronDown" size={14} className={`text-text-secondary spa-transition-fast ${open === 'date' ? 'rotate-180' : ''}`} />
           </button>
           {open === 'date' && (

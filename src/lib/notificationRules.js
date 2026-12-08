@@ -86,6 +86,22 @@ export function groupNotifications(items) {
   return out;
 }
 
+/** ZNLY-572: a team-made booking seen live, in the bell's own fields (same wording as the server's "New online booking"). */
+export const newBookingBellItem = (row, now = new Date()) => {
+  const day = row.date ? new Date(`${row.date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  return {
+    id: row.id,
+    branchId: row.branch_id,
+    bookingNumber: row.booking_number,
+    customerName: row.customer_name,
+    date: row.date,
+    title: 'New booking',
+    body: [row.customer_name || 'Guest', row.booking_number, day].filter(Boolean).join(' · '),
+    createdAt: now,
+    read: false,
+  };
+};
+
 export const groupUnread = (entry) => (entry.kind === 'group' ? entry.items.filter((i) => !i.read).length : (entry.item.read ? 0 : 1));
 
 /** Badge text: every item counts, capped at 99+. */

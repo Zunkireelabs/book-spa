@@ -3,8 +3,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { fetchPendingDiscounts, approveDiscount, rejectDiscount } from '../../../services/api';
-import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
+import { usePendingApprovalsReload } from '../../../hooks/usePendingApprovalsReload';
 import Tooltip from 'components/ui/Tooltip';
+import { formatNPR } from '../../../services/bookingTransformers';
 
 const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
   const [discounts, setDiscounts] = useState([]);
@@ -14,9 +15,8 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
   const [highlightId, setHighlightId] = useState(null);
   const rowRefs = useRef({});
 
-  // Only the very first load shows the full skeleton — background
-  // auto-refresh ticks (see useAutoRefresh below) swap data in silently so
-  // the panel doesn't flash back to a loading state while someone's viewing it.
+  // Only the very first load shows the full skeleton; later reloads swap data in silently
+  // so the panel doesn't flash back to a loading state while someone's viewing it.
   const hasLoadedRef = useRef(false);
   const loadPending = useCallback(async () => {
     if (!branchId) return;
@@ -33,14 +33,7 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
     setLoading(false);
   }, [branchId]);
 
-  useEffect(() => { loadPending(); }, [loadPending]);
-
-  useEffect(() => {
-    window.addEventListener('pending-approvals-changed', loadPending);
-    return () => window.removeEventListener('pending-approvals-changed', loadPending);
-  }, [loadPending]);
-
-  useAutoRefresh(loadPending, { intervalMs: 60000 });
+  usePendingApprovalsReload(loadPending); // ZNLY-556: events + tab shown again, no 60 s poll
 
   // Scroll to + briefly highlight the row targeted from a notification click
   useEffect(() => {
@@ -108,33 +101,33 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
         </div>
       )}
 
-      <div className="space-y-3">
+      <div className="@container space-y-3">
         {discounts.map(d => (
           <div
             key={d.bookingId}
             ref={(el) => { rowRefs.current[d.bookingId] = el; }}
-            className={`bg-gray-50 rounded-lg p-4 flex items-start justify-between gap-4 spa-transition-fast ${highlightId === d.bookingId ? 'ring-2 ring-amber-400 bg-amber-50' : ''}`}
+            className={`bg-gray-50 rounded-lg p-4 flex items-start justify-between gap-4 @max-lg:flex-col @max-lg:items-stretch @max-lg:gap-3 spa-transition-fast ${highlightId === d.bookingId ? 'ring-2 ring-amber-400 bg-amber-50' : ''}`}
           >
             <div className="flex-1 min-w-0">
-              <div className="flex items-center space-x-2 mb-1">
-                <span className="text-sm font-medium text-gray-900 truncate">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-sm font-medium text-gray-900 truncate min-w-0">
                   {d.customerName}
                 </span>
-                <span className="text-xs text-gray-400">
+                <span className="text-xs text-gray-400 shrink-0">
                   {d.bookingNumber}
                 </span>
               </div>
-              <div className="flex items-center space-x-2 text-xs text-gray-500 mb-2">
-                <span>{d.serviceName}</span>
+              <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
+                <span className="truncate min-w-0">{d.serviceName}</span>
                 <span className="text-gray-400">·</span>
-                <span>{new Date(d.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                <span className="shrink-0 whitespace-nowrap">{new Date(d.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
               </div>
-              <div className="flex items-center space-x-3 text-xs">
-                <span className="font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-sm">
-                  {d.discountPercent}% off (NPR {d.discountAmount.toLocaleString('en-IN')})
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                <span className="font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-sm whitespace-nowrap">
+                  {d.discountPercent}% off ({formatNPR(d.discountAmount)})
                 </span>
-                <span className="text-gray-500">
-                  Base: NPR {d.baseAmount.toLocaleString('en-IN')}
+                <span className="text-gray-500 whitespace-nowrap">
+                  Base: {formatNPR(d.baseAmount)}
                 </span>
               </div>
               {d.discountReason && (
@@ -149,7 +142,7 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
               )}
             </div>
 
-            <div className="flex items-center space-x-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 @max-lg:[&>button]:flex-1 max-md:[&>button]:min-h-11">
               <Button
                 variant="outline"
                 size="sm"

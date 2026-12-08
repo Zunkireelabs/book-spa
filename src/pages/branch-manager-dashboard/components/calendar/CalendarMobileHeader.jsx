@@ -4,7 +4,7 @@ import Icon from '../../../../components/AppIcon';
 import BottomSheet, { SheetSection, SheetRow } from '../../../../components/ui/BottomSheet';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import MiniMonthCalendar from './MiniMonthCalendar';
-import { addDays, addMonths } from './calendarDates';
+import { addDays, addMonths, formatRangeTitle } from './calendarDates';
 import { horizontalSwipe } from '../../../../utils/gestures';
 import { staffInitials, toggleStaff, isLastTicked, isTeamFilterActive } from './calendarFilter';
 import Tooltip from 'components/ui/Tooltip';
@@ -26,17 +26,6 @@ const JUMPS = [
   { label: '+1 yr', unit: 'month', amount: 12 },
 ];
 
-export function formatPhoneTitle(dateStr, viewMode) {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (viewMode === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (viewMode === '4day' || viewMode === 'week') {
-    const end = new Date(d);
-    end.setDate(end.getDate() + (viewMode === 'week' ? 6 : 3));
-    return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
-  }
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
-}
-
 // Never ellipsizes: day view is a two-line stack (weekday small above, "19 Nov" below); ranges wrap to two lines.
 const PhoneTitle = ({ dateStr, viewMode }) => {
   const d = new Date(dateStr + 'T00:00:00');
@@ -48,7 +37,7 @@ const PhoneTitle = ({ dateStr, viewMode }) => {
       </span>
     );
   }
-  return <span className="leading-tight text-[15px] whitespace-normal">{formatPhoneTitle(dateStr, viewMode)}</span>;
+  return <span className="leading-tight text-[15px] whitespace-normal">{formatRangeTitle(dateStr, viewMode, { withYear: false })}</span>;
 };
 
 const Switch = ({ checked, onChange, label }) => (
@@ -110,7 +99,7 @@ const CalendarMobileHeader = ({
         onPointerCancel={() => { swipe.current = null; }}
         style={{ touchAction: 'none' }} /* header never scrolls; 'none' keeps every pointermove (pan-y got a pointercancel in headless touch) */
         aria-haspopup="dialog"
-        aria-label={`${formatPhoneTitle(currentDate, viewMode)}, choose date`}
+        aria-label={`${formatRangeTitle(currentDate, viewMode, { withYear: false })}, choose date`}
         className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left font-heading font-heading-semibold text-[16px] text-text-primary"
       >
         <PhoneTitle dateStr={currentDate} viewMode={viewMode} />
@@ -138,7 +127,7 @@ const CalendarMobileHeader = ({
       <BottomSheet isOpen={sheet === 'date'} title="Go to date" onClose={() => setSheet(null)}>
         <div className="px-4 py-3 flex items-center justify-between gap-2">
           <button type="button" onClick={() => step(-1)} aria-label="Previous" className={hdrBtn}><Icon name="ChevronLeft" size={18} /></button>
-          <span className="text-[15px] font-body font-body-medium text-text-primary text-center">{formatPhoneTitle(currentDate, viewMode)}</span>
+          <span className="text-[15px] font-body font-body-medium text-text-primary text-center">{formatRangeTitle(currentDate, viewMode, { withYear: false })}</span>
           <button type="button" onClick={() => step(1)} aria-label="Next" className={hdrBtn}><Icon name="ChevronRight" size={18} /></button>
         </div>
         <div className="px-4 pb-3 flex justify-center">

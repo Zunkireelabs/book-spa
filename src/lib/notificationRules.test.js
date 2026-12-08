@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  categoryOf, groupNotifications, groupUnread, badgeText, isWithinOpeningHours, canPlaySound, evaluateLiveEvent,
+  newBookingBellItem, categoryOf, groupNotifications, groupUnread, badgeText, isWithinOpeningHours, canPlaySound, evaluateLiveEvent,
   isBurst, categoriesForRole, DEFAULT_PREFS, heardBranch, buildInboxFilter, escapeSearch, dayGroupLabel, groupByDayLabel, inboxHeadline,
 } from './notificationRules';
 
@@ -172,5 +172,19 @@ describe('inbox day groups + headline', () => {
     expect(inboxHeadline(12, 2, true)).toBe('12 unread · 2 need your approval');
     expect(inboxHeadline(12, 2, false)).toBe('12 unread');
     expect(inboxHeadline(0, 0, true)).toBe('0 unread');
+  });
+});
+
+describe('newBookingBellItem (ZNLY-572)', () => {
+  it('gives the bell a title, body and time', () => {
+    const now = new Date('2026-12-08T10:00:00Z');
+    const n = newBookingBellItem({ id: 'b1', branch_id: 'br1', booking_number: 'BK-0042', customer_name: 'Asha Rai', date: '2026-12-10' }, now);
+    expect(n).toMatchObject({ id: 'b1', branchId: 'br1', title: 'New booking', body: 'Asha Rai · BK-0042 · Thu 10 Dec', createdAt: now, read: false });
+  });
+  it('never leaves the title or body blank when fields are missing', () => {
+    const n = newBookingBellItem({ id: 'b2' });
+    expect(n.title).toBe('New booking');
+    expect(n.body).toBe('Guest');
+    expect(n.createdAt).toBeInstanceOf(Date);
   });
 });

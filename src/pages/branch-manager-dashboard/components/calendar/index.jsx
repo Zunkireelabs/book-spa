@@ -187,7 +187,7 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, holdBooking, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
@@ -282,7 +282,10 @@ const OperationalCalendar = ({ branchId }) => {
     || !!pendingReassign || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
   useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
-  useAutoRefresh(refreshCalendar, { intervalMs: 60000, enabled: !!branchId && !autoRefreshPaused });
+  // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
+  // (attendance, blocks, transfers, team, a missed event): every 5 min. Without the channel (not joined, error, Overall) it stays every 60 s.
+  const [realtimeLive, setRealtimeLive] = useState(false);
+  useAutoRefresh(refreshCalendar, { intervalMs: realtimeLive ? 300000 : 60000, enabled: !!branchId && !autoRefreshPaused });
 
   // A booking changed on another device (or by a colleague): refresh the bookings only, debounced to one request per burst. While a
   // modal, panel or drag is open the refresh waits and runs once it closes (same rule as the auto-refresh above).
@@ -298,6 +301,7 @@ const OperationalCalendar = ({ branchId }) => {
     if (!branchId || isOverallBranch(branchId)) return undefined;
     let timer = null;
     let burstStart = null;
+    let joinedOnce = false;
     const channel = supabase
       .channel(`calendar-bookings-${branchId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings', filter: `branch_id=eq.${branchId}` }, () => {
@@ -311,8 +315,14 @@ const OperationalCalendar = ({ branchId }) => {
           else refreshLight(refreshCalendarRef.current);
         }, 1000);
       })
-      .subscribe();
-    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
+      .subscribe((status) => {
+        const live = status === 'SUBSCRIBED';
+        // a re-join after a drop: catch up on the booking changes missed while the channel was down (the first join rides on the screen's own load)
+        if (live && joinedOnce) { if (realtimePausedRef.current) realtimeDirtyRef.current = true; else refreshLight(refreshCalendarRef.current); }
+        if (live) joinedOnce = true;
+        setRealtimeLive(live);
+      });
+    return () => { clearTimeout(timer); setRealtimeLive(false); supabase.removeChannel(channel); };
   }, [branchId]);
 
   // ── Navigation ─────────────────────────────────────────────
@@ -526,7 +536,16 @@ const OperationalCalendar = ({ branchId }) => {
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
-            <div className="flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+            <div className="relative flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+              {/* ZNLY-553: another range is loading (old cards already gone). Fades in after 150 ms, so a cached or fast range never flashes it. */}
+              {rangeLoading && calendarData && (
+                <div className="absolute inset-0 z-header flex items-center justify-center pointer-events-none animate-[fadeIn_200ms_ease-out_150ms_both]" role="status">
+                  <div className="text-center bg-surface/90 rounded-spa-lg px-6 py-4 shadow-spa-resting">
+                    <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
+                    <p className="font-body text-sm text-text-secondary">Loading calendar...</p>
+                  </div>
+                </div>
+              )}
               {calendarData ? (
                 viewMode === 'month' ? (
                   <MonthGridView
@@ -541,6 +560,7 @@ const OperationalCalendar = ({ branchId }) => {
                 ) : (
                 <CalendarGrid
                   loadFailed={!!error}
+                  loading={rangeLoading}
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}
