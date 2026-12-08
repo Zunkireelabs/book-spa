@@ -168,18 +168,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
                 : <BrandMark className="ml-1 h-6 w-auto shrink-0" />}
             </Link>
           )}
-          footer={({ collapsed }) => (
-            <div className="flex flex-col gap-1">
-              <ProfileMenu variant="card" collapsed={collapsed} />
-              {!collapsed && (
-                <div className="flex items-center justify-center gap-1.5 pt-1">
-                  <span className="text-[11px] text-text-tertiary">A Product of</span>
-                  <img src="/zunkireelabs-icon.png" alt="Zunkireelabs" className="h-3.5 w-3.5" />
-                  <span className="text-[11px] font-medium text-text-secondary">zunkireelabs</span>
-                </div>
-              )}
-            </div>
-          )}
+          footer={({ collapsed }) => <ProfileMenu variant="card" collapsed={collapsed} />}
         />
       </div>
 

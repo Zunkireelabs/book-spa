@@ -750,6 +750,18 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
   }
 }
 
+/* Rows fade out above the profile card while more sit below, instead of being sliced; the fade goes once you reach the end.
+   shortcut: needs scroll-driven animations (Chrome, Safari 26); Firefox keeps the hard edge until it ships them. */
+@property --sidebar-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes sidebar-fade { from, 90% { --sidebar-fade: 40px; } to { --sidebar-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .sidebar-scroll {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sidebar-fade)), transparent);
+    animation: sidebar-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
 /* Floating panels (dropdowns, notification panel, palette...): ONE rule to fit the VISIBLE viewport. 100vh is the large viewport on
    phones (browser bar not subtracted), so the panel's footer hid behind it; dvh follows the bar (the vh line is the fallback for
    browsers without dvh). Set --panel-top (where the panel starts) and --panel-gap (space to leave at the bottom).
