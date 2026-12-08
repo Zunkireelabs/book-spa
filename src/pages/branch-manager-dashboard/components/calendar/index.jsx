@@ -187,7 +187,7 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, holdBooking, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
@@ -526,7 +526,16 @@ const OperationalCalendar = ({ branchId }) => {
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
-            <div className="flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+            <div className="relative flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+              {/* ZNLY-553: another range is loading (old cards already gone). Fades in after 150 ms, so a cached or fast range never flashes it. */}
+              {rangeLoading && calendarData && (
+                <div className="absolute inset-0 z-header flex items-center justify-center pointer-events-none animate-[fadeIn_200ms_ease-out_150ms_both]" role="status">
+                  <div className="text-center bg-surface/90 rounded-spa-lg px-6 py-4 shadow-spa-resting">
+                    <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
+                    <p className="font-body text-sm text-text-secondary">Loading calendar...</p>
+                  </div>
+                </div>
+              )}
               {calendarData ? (
                 viewMode === 'month' ? (
                   <MonthGridView
@@ -541,6 +550,7 @@ const OperationalCalendar = ({ branchId }) => {
                 ) : (
                 <CalendarGrid
                   loadFailed={!!error}
+                  loading={rangeLoading}
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}
