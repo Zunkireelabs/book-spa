@@ -17,4 +17,10 @@ describe('bookingErrorMessage (ZNLY-570: a refused combo line)', () => {
     expect(bookingErrorMessage({ code: 'THERAPIST_CONFLICT' })).toBe(GENERIC);
     expect(bookingErrorMessage(null)).toBe(GENERIC);
   });
+  it('ZNLY-582: a combo the one professional cannot take keeps its plain message', () => {
+    const clash = 'That time needs a second staff member. Choose another time.';
+    expect(bookingErrorMessage({ code: 'COMBO_STAFF_CLASH', message: clash })).toBe(clash);
+    const ne = "This professional doesn't do every step of this combo. Choose another professional.";
+    expect(bookingErrorMessage({ code: 'COMBO_STAFF_NOT_ELIGIBLE', message: ne })).toBe(ne);
+  });
 });

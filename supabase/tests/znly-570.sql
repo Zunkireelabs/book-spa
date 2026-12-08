@@ -72,7 +72,7 @@ DO $$ DECLARE f fx; e text; before text; BEGIN
   -- refusals: component eligibility (A doesn't do part two), staff hidden from online. Nothing at all is left behind.
   before := pg_temp.counts();
   e := pg_temp.ins(f.a, pg_temp.items(f.a, f.a), f.req_bad);
-  PERFORM pg_temp.rec('T570-1', 'line refused (A not eligible for part two) -> THERAPIST_NOT_ELIGIBLE', e LIKE '%THERAPIST_NOT_ELIGIBLE%', e);
+  PERFORM pg_temp.rec('T570-1', 'line refused (A not eligible for part two) -> COMBO_STAFF_NOT_ELIGIBLE (migration 482 renames it)', e LIKE '%COMBO_STAFF_NOT_ELIGIBLE%', e);
   e := pg_temp.ins(f.a, pg_temp.items(f.hidden, NULL), f.req_bad);
   PERFORM pg_temp.rec('T570-2', 'line refused (staff hidden from online) -> THERAPIST_NOT_ONLINE', e LIKE '%THERAPIST_NOT_ONLINE%', e);
   PERFORM pg_temp.rec('T570-3', 'refusals left 0 bookings / lines / booking_therapists / notifications / customers', pg_temp.counts() = before,

@@ -21,6 +21,8 @@ const KNOWN_BOOKING_ERROR_CODES = [
   'BRANCH_CLOSED',
   'BOOKING_CROSSES_MIDNIGHT',
   'BOOKING_CONFIRMATION_UNAVAILABLE',
+  'COMBO_STAFF_CLASH', // ZNLY-582
+  'COMBO_STAFF_NOT_ELIGIBLE',
 ];
 
 export const TIME_GONE = 'Sorry, that time is no longer available. Please choose another time.';
