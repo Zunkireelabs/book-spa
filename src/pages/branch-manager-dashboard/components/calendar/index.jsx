@@ -282,7 +282,10 @@ const OperationalCalendar = ({ branchId }) => {
     || !!pendingReassign || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
   useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
-  useAutoRefresh(refreshCalendar, { intervalMs: 60000, enabled: !!branchId && !autoRefreshPaused });
+  // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
+  // (attendance, blocks, transfers, team, a missed event): every 5 min. Without the channel (not joined, error, Overall) it stays every 60 s.
+  const [realtimeLive, setRealtimeLive] = useState(false);
+  useAutoRefresh(refreshCalendar, { intervalMs: realtimeLive ? 300000 : 60000, enabled: !!branchId && !autoRefreshPaused });
 
   // A booking changed on another device (or by a colleague): refresh the bookings only, debounced to one request per burst. While a
   // modal, panel or drag is open the refresh waits and runs once it closes (same rule as the auto-refresh above).
@@ -298,6 +301,7 @@ const OperationalCalendar = ({ branchId }) => {
     if (!branchId || isOverallBranch(branchId)) return undefined;
     let timer = null;
     let burstStart = null;
+    let joinedOnce = false;
     const channel = supabase
       .channel(`calendar-bookings-${branchId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings', filter: `branch_id=eq.${branchId}` }, () => {
@@ -311,8 +315,14 @@ const OperationalCalendar = ({ branchId }) => {
           else refreshLight(refreshCalendarRef.current);
         }, 1000);
       })
-      .subscribe();
-    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
+      .subscribe((status) => {
+        const live = status === 'SUBSCRIBED';
+        // a re-join after a drop: catch up on the booking changes missed while the channel was down (the first join rides on the screen's own load)
+        if (live && joinedOnce) { if (realtimePausedRef.current) realtimeDirtyRef.current = true; else refreshLight(refreshCalendarRef.current); }
+        if (live) joinedOnce = true;
+        setRealtimeLive(live);
+      });
+    return () => { clearTimeout(timer); setRealtimeLive(false); supabase.removeChannel(channel); };
   }, [branchId]);
 
   // ── Navigation ─────────────────────────────────────────────
