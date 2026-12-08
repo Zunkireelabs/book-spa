@@ -29,6 +29,8 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
   const shownData = useMemo(() => applyHolds(calendarData, holdStore.current.holds), [calendarData, holdsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // ZNLY-553: true while ANOTHER range loads (its dated data already dropped); a same-range refresh never sets it.
+  const [rangeLoading, setRangeLoading] = useState(false);
 
   // Attendance indicators
   const [attendanceMap, setAttendanceMap] = useState({});
@@ -50,6 +52,13 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
   const reqRef = useRef(0);
   const lastFetchStartedAtRef = useRef(0); // lets the Realtime refresh skip itself when a refresh already started after the event
   const fullPendingRef = useRef(0); // full loads still in flight: a light refresh then runs as a full one so it cannot discard them
+
+  // ZNLY-551/553: keep the columns (team, rooms, hours) for an empty grid of the new dates, drop everything dated from the old range.
+  const dropDatedData = useCallback(() => {
+    fullKeyRef.current = null;
+    setCalendarData((prev) => prev && { ...prev, bookings: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
+    setAttendanceMap({}); setAttendanceByTherapist({}); setShiftsByTherapist({});
+  }, []);
 
   const fetchData = useCallback(async (startDate, endDate, { light = false } = {}) => {
     if (!branchId || !startDate || !endDate) return;
@@ -76,6 +85,8 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     setLoading(true);
     setError(null);
     fullPendingRef.current += 1;
+    // ZNLY-553: the old range's cards never show under the new dates, even for the moment the new range is loading.
+    if (fullKeyRef.current !== key) { dropDatedData(); setRangeLoading(true); }
 
     // ZNLY-495: ONE request (get_calendar_screen) for everything; each function below turns its rows into the same result it always built.
     const screen = await getCalendarScreenRaw(branchId, startDate, endDate);
@@ -97,14 +108,9 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     if (id !== reqRef.current) return; // a newer refresh started while this one was loading
     if (result.error) {
       setError(friendlyError(result.error, "Couldn't load the calendar."));
-      // ZNLY-551: a failed load of ANOTHER range never leaves the old range's bookings on screen as this one's: keep the columns
-      // (team, rooms, hours) for an empty grid of the new dates, drop everything dated. A failed reload of the SAME range keeps its rows.
-      if (fullKeyRef.current !== key) {
-        fullKeyRef.current = null;
-        setCalendarData((prev) => prev && { ...prev, bookings: [], checkedOutByTherapistAndDate: {}, blockOccurrences: [], transferOccurrences: [] });
-        setAttendanceMap({}); setAttendanceByTherapist({}); setShiftsByTherapist({});
-      }
-      setLoading(false);
+      // ZNLY-551: a failed load of ANOTHER range shows an empty grid of the new dates (its dated data was dropped when it started);
+      // a failed reload of the SAME range keeps its rows.
+      setLoading(false); setRangeLoading(false);
       return;
     }
     fullKeyRef.current = key;
@@ -127,8 +133,8 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
     setAttendanceMap(attMap);
     setAttendanceByTherapist(Object.fromEntries((attResult.data || []).filter((a) => a.status).map((a) => [a.therapistId, { status: a.status, checkInTime: a.checkInTime || null, checkOutTime: a.checkOutTime || null }])));
     setShiftsByTherapist(indexShifts(shiftsResult.data));
-    setLoading(false);
-  }, [branchId]);
+    setLoading(false); setRangeLoading(false);
+  }, [branchId, dropDatedData]);
 
   // Reload when date or view changes
   useEffect(() => {
@@ -204,7 +210,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
 
 
   return {
-    calendarData: shownData, setCalendarData, holdBooking: holdStore.current.hold, loading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData: shownData, setCalendarData, holdBooking: holdStore.current.hold, loading, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   };
 }

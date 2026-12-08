@@ -12,6 +12,8 @@ import { useLock } from '../../contexts/LockContext';
 import { useBranch } from '../../contexts/BranchContext';
 import AppShell from '../../components/ui/AppShell';
 import { fetchTherapists, hasLockedBookings, fetchPendingDiscounts, getDashboardScreen } from '../../services/api';
+import { formatNPR } from '../../services/bookingTransformers';
+import { usePendingApprovalsReload } from '../../hooks/usePendingApprovalsReload';
 import { supabase } from '../../lib/supabase';
 import { useNotifications } from '../../contexts/NotificationsContext';
 import { useOrg } from '../../contexts/OrgContext';
@@ -182,27 +184,18 @@ const BranchManagerDashboard = () => {
         discountPercent: d.discountPercent,
         discountAmount: d.discountAmount,
         requestedByName: d.requestedByName,
+        // ZNLY-555: the bell's own wording (as 'Big discount: 20% · Name'). No createdAt: no request time is stored, so no time text.
+        title: `Discount request: ${d.discountPercent}%${d.customerName ? ` · ${d.customerName}` : ''}`,
+        body: `${d.requestedByName ? `Asked by ${d.requestedByName.trim().split(' ')[0]}` : 'Asked'} on ${d.bookingNumber || 'a booking'} (${formatNPR(d.discountAmount)} off)`,
       }))
     );
   }, [branchId, isOverall, overallIds]);
 
-  // ZNLY-526: no timer. The list reloads on mount / branch change, on 'pending-approvals-changed', on a realtime discount change
-  // (the booking channel below) and when a hidden tab is shown again.
-  const loadDiscountNotifsRef = useRef(loadDiscountNotifs);
-  loadDiscountNotifsRef.current = loadDiscountNotifs;
+  // ZNLY-526: no timer. The list reloads on mount / branch change, on 'pending-approvals-changed' (which the booking channel
+  // below fires on a realtime discount change, so the dashboard panel and badge reload too) and when a hidden tab is shown again.
+  usePendingApprovalsReload(loadDiscountNotifs);
   const shownDiscountIds = useRef(new Set());
   shownDiscountIds.current = new Set(discountNotifs.map((n) => n.bookingId));
-  useEffect(() => {
-    loadDiscountNotifs();
-    const onChange = () => loadDiscountNotifs();
-    const onVisible = () => { if (!document.hidden) loadDiscountNotifs({ fresh: true }); }; // another device may have changed it while hidden
-    window.addEventListener('pending-approvals-changed', onChange);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.removeEventListener('pending-approvals-changed', onChange);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [loadDiscountNotifs]);
 
   // Real-time subscription for booking changes
   useEffect(() => {
@@ -223,7 +216,7 @@ const BranchManagerDashboard = () => {
     let discountTimer = null;
     const scheduleDiscountReload = () => {
       clearTimeout(discountTimer);
-      discountTimer = setTimeout(() => { if (active) loadDiscountNotifsRef.current?.(); }, 400);
+      discountTimer = setTimeout(() => { if (active) window.dispatchEvent(new CustomEvent('pending-approvals-changed')); }, 400);
     };
 
     const handleRealtimeUpdate = (payload) => {

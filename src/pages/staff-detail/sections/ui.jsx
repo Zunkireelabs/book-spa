@@ -88,7 +88,7 @@ export const Section = ({ id, title, sub, right, editing = false, dimmed = false
 
 // Sticky bottom bar of the section being edited (or the single Create bar).
 export const EditBar = ({ message, onCancel, onSave, saving, saveLabel = 'Save', canSave = true, hint = true, cancelLabel = 'Cancel' }) => (
-  <div role="region" aria-label="Unsaved changes" className="sticky bottom-4 z-sticky-filter mt-5 flex items-center gap-2.5 pl-4 pr-3 py-2.5 rounded-xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_10px_30px_rgba(14,13,12,.10)]">
+  <div role="region" aria-label="Unsaved changes" className="sticky toast-bottom [--toast-lg:1rem] z-sticky-filter mt-5 flex items-center gap-2.5 pl-4 pr-3 py-2.5 rounded-xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_10px_30px_rgba(14,13,12,.10)]">
     <span className="text-sm text-text-secondary">{message}</span>
     <span className="ml-auto flex items-center gap-2">
       {hint && <span className="hidden md:inline text-xs text-text-tertiary mr-1.5">Esc to cancel · ⌘↵ to save</span>}
