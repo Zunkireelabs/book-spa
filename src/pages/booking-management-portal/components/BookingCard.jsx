@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { to12h } from '../../../services/bookingTransformers';
+import { nepalDateOf } from '../../../utils/nepalTime';
 
 const BookingCard = ({ booking, onReschedule, onCancel }) => {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -83,12 +84,14 @@ const BookingCard = ({ booking, onReschedule, onCancel }) => {
                     {booking.duration}
                   </span>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Icon name="MapPin" size={16} className="text-text-secondary" />
-                  <span className="font-body font-body-normal text-sm text-text-primary">
-                    {booking.branch}
-                  </span>
-                </div>
+                {booking.branchName && (
+                  <div className="flex items-center space-x-2">
+                    <Icon name="MapPin" size={16} className="text-text-secondary" />
+                    <span className="font-body font-body-normal text-sm text-text-primary">
+                      {booking.branchName}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center space-x-2">
                   <Icon name="User" size={16} className="text-text-secondary" />
                   <span className="font-body font-body-normal text-sm text-text-primary">
@@ -111,14 +114,16 @@ const BookingCard = ({ booking, onReschedule, onCancel }) => {
                     {booking.price}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-body font-body-normal text-sm text-text-secondary">
-                    Booking Date:
-                  </span>
-                  <span className="font-body font-body-normal text-sm text-text-primary">
-                    {booking.bookingDate}
-                  </span>
-                </div>
+                {booking.createdAt && (
+                  <div className="flex items-center justify-between">
+                    <span className="font-body font-body-normal text-sm text-text-secondary">
+                      Booked on:
+                    </span>
+                    <span className="font-body font-body-normal text-sm text-text-primary">
+                      {nepalDateOf(booking.createdAt)}
+                    </span>
+                  </div>
+                )}
                 {booking.genderPreference && booking.genderPreference !== 'no-preference' && (
                   <div className="flex items-center justify-between">
                     <span className="font-body font-body-normal text-sm text-text-secondary">

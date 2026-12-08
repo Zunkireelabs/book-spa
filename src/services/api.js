@@ -6789,7 +6789,8 @@ export async function searchBookings(branchId, query) {
         *,
         service:services(id, name, duration_minutes),
         therapist:therapists(id, name, gender),
-        room:rooms(id, name)
+        room:rooms(id, name),
+        branch:branches(id, name)
       `)
       .eq('branch_id', resolvedBranchId)
       .order('date', { ascending: false })
