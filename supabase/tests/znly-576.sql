@@ -1,0 +1,102 @@
+-- ZNLY-576: tests for migration 480 (voucher_customer_matches: get_user_org_id / get_user_role run once, not per row). Local / CI DB. EVERYTHING ROLLS BACK.
+--   psql postgresql://postgres:postgres@127.0.0.1:56422/postgres -v ON_ERROR_STOP=1 -f supabase/tests/znly-576.sql      (last line: FAILS: 0)
+-- Golden: the new function returns EXACTLY the rows of the old one (migration 344's body, swapped back in at the end of this transaction) for
+-- 5 logins (Nuad admin / manager / admin_viewer / restricted staff, Sami's admin), with index scans and with a forced seq scan (the prod plan).
+-- The fixture adds the cases the rule must get right: duplicate phones (+977 and without), null and short phones, an already-linked voucher,
+-- a phone that matches only another org's customer, and a phone written with spaces / dashes.
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+BEGIN;
+
+CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
+CREATE FUNCTION pg_temp.rec(p_n text, p_what text, p_ok boolean, p_ev text) RETURNS void LANGUAGE plpgsql AS
+$$ BEGIN INSERT INTO res VALUES (p_n, p_what, COALESCE(p_ok, false), p_ev); END $$;
+
+CREATE TEMP TABLE fx AS SELECT '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS br,
+  (SELECT id FROM public.organizations WHERE slug = 'samis-qc') AS org2,
+  (SELECT id FROM public.voucher_types WHERE org_id = '00000000-0000-0000-0000-000000000001' LIMIT 1) AS vt;
+
+SET LOCAL session_replication_role = replica;   -- fixtures only
+INSERT INTO public.customers (org_id, branch_id, full_name, phone)
+  SELECT fx.org, fx.br, x.n, x.p FROM fx, (VALUES ('Zz576 Dup A', '+977 9711111111'), ('Zz576 Dup B', '9711111111'), ('Zz576 Uniq', '9722222222'),
+                                                  ('Zz576 Short', '12345'), ('Zz576 Null', NULL)) x(n, p);
+INSERT INTO public.customers (org_id, branch_id, full_name, phone)   -- another org: must never match a Nuad voucher
+  SELECT fx.org2, (SELECT id FROM public.branches WHERE org_id = fx.org2 LIMIT 1), 'Zz576 Other org', '9733333333' FROM fx;
+INSERT INTO public.customers (org_id, branch_id, full_name, phone)   -- bulk: unique, null, short and duplicate phones
+  SELECT fx.org, fx.br, 'Zz576 C' || i, CASE WHEN i % 50 = 0 THEN NULL WHEN i % 97 = 0 THEN '5' || lpad(i::text, 5, '0') ELSE '+977 97' || lpad(i::text, 8, '0') END
+  FROM fx, generate_series(1, 3000) i;
+INSERT INTO public.customers (org_id, branch_id, full_name, phone)
+  SELECT fx.org, fx.br, 'Zz576 D' || i, '97' || lpad(i::text, 8, '0') FROM fx, generate_series(113, 3000, 113) i WHERE i % 50 <> 0 AND i % 97 <> 0;
+CREATE FUNCTION pg_temp.vch(p_code text, p_info text, p_linked boolean) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.vouchers (org_id, branch_id, voucher_type_id, voucher_code, issued_date, expiry_date, guest_name, guest_info, actual_price, total_amount_issued, customer_id)
+  SELECT fx.org, fx.br, fx.vt, p_code, current_date, current_date + 90, 'Zz576 Guest', p_info, 1000, 1000,
+         CASE WHEN p_linked THEN (SELECT id FROM public.customers WHERE org_id = fx.org AND full_name = 'Zz576 Uniq') END FROM fx $$;
+SELECT pg_temp.vch('ZZ576-UNIQ', '9722222222', false), pg_temp.vch('ZZ576-FMT', 'Ph: 0097 972-222-2222', false), pg_temp.vch('ZZ576-DUP', '9711111111', false),
+       pg_temp.vch('ZZ576-NULL', NULL, false), pg_temp.vch('ZZ576-SHORT', '12345', false), pg_temp.vch('ZZ576-LINKED', '9722222222', true),
+       pg_temp.vch('ZZ576-OTHER', '9733333333', false);
+SELECT count(pg_temp.vch('ZZ576-B' || i, CASE WHEN i % 40 = 0 THEN NULL WHEN i % 41 = 0 THEN '5' || lpad(i::text, 5, '0') ELSE '97' || lpad((i * 7 % 3000)::text, 8, '0') END, i % 9 = 0))
+  FROM generate_series(1, 400) i;
+SET LOCAL session_replication_role = origin;
+ANALYZE public.customers; ANALYZE public.vouchers;
+
+CREATE TEMP TABLE logins AS SELECT * FROM (VALUES ('nuad admin', 'e0000000-0000-0000-0000-000000000001'::uuid), ('nuad manager', 'e0000000-0000-0000-0000-000000000002'),
+  ('nuad admin_viewer', 'e83b61fd-ed63-44c8-b249-e559943998bb'), ('nuad restricted staff', '0cd6e34d-2e77-4eeb-8579-8456dc124741'),
+  ('samis admin', '6976ae32-0511-4428-a72b-c5293d9c2cf1')) l(who, uid);
+CREATE TEMP TABLE snap (tag text, plan text, who text, voucher_id uuid, customer_id uuid, customer_name text);
+GRANT ALL ON snap, logins TO authenticated;
+CREATE FUNCTION pg_temp.snap(p_tag text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE l record; p text; BEGIN
+  FOREACH p IN ARRAY ARRAY['index', 'seq'] LOOP
+    PERFORM set_config('enable_indexscan', CASE p WHEN 'seq' THEN 'off' ELSE 'on' END, true);
+    PERFORM set_config('enable_bitmapscan', CASE p WHEN 'seq' THEN 'off' ELSE 'on' END, true);
+    FOR l IN SELECT * FROM logins LOOP
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', l.uid, 'role', 'authenticated')::text, true);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      INSERT INTO snap SELECT p_tag, p, l.who, m.* FROM public.voucher_customer_matches() m;
+      EXECUTE 'RESET ROLE';
+    END LOOP;
+  END LOOP;
+  PERFORM set_config('enable_indexscan', 'on', true); PERFORM set_config('enable_bitmapscan', 'on', true); END $$;
+
+SELECT pg_temp.snap('new');   -- migration 480 (live)
+CREATE OR REPLACE FUNCTION public.voucher_customer_matches()   -- migration 344's body, verbatim
+RETURNS TABLE (voucher_id uuid, customer_id uuid, customer_name text) LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $$
+  WITH c AS (
+    SELECT id, full_name, right(regexp_replace(phone, '\D', '', 'g'), 10) AS d
+      FROM public.customers
+     WHERE org_id = get_user_org_id() AND length(regexp_replace(COALESCE(phone, ''), '\D', '', 'g')) >= 10
+  ), uniq AS (
+    SELECT d, min(id::text)::uuid AS id, min(full_name) AS full_name FROM c GROUP BY d HAVING count(*) = 1
+  )
+  SELECT v.id, u.id, u.full_name
+    FROM public.vouchers v
+    JOIN uniq u ON u.d = right(regexp_replace(v.guest_info, '\D', '', 'g'), 10)
+   WHERE v.org_id = get_user_org_id()
+     AND v.customer_id IS NULL
+     AND length(regexp_replace(COALESCE(v.guest_info, ''), '\D', '', 'g')) >= 10
+     AND get_user_role() IN ('manager', 'admin', 'admin_viewer');
+$$;
+SELECT pg_temp.snap('old');
+
+CREATE TEMP VIEW s AS SELECT s.*, v.voucher_code FROM snap s LEFT JOIN public.vouchers v ON v.id = s.voucher_id;
+DO $$ DECLARE a bigint; b bigint; BEGIN
+  SELECT count(*) INTO a FROM (SELECT plan, who, voucher_id, customer_id, customer_name FROM snap WHERE tag = 'old' EXCEPT ALL
+                               SELECT plan, who, voucher_id, customer_id, customer_name FROM snap WHERE tag = 'new') x;
+  SELECT count(*) INTO b FROM (SELECT plan, who, voucher_id, customer_id, customer_name FROM snap WHERE tag = 'new' EXCEPT ALL
+                               SELECT plan, who, voucher_id, customer_id, customer_name FROM snap WHERE tag = 'old') x;
+  PERFORM pg_temp.rec('T576-1', 'new = old, every row: 5 logins x index / seq-scan plan', a = 0 AND b = 0,
+    format('rows=%s only_old=%s only_new=%s', (SELECT count(*) FROM snap WHERE tag = 'old'), a, b));
+END $$;
+SELECT pg_temp.rec('T576-2', 'unique phone matches, also when written with +977 / spaces / dashes',
+  (SELECT count(*) FROM s WHERE tag = 'new' AND who = 'nuad admin' AND voucher_code IN ('ZZ576-UNIQ', 'ZZ576-FMT') AND customer_name = 'Zz576 Uniq') = 4, NULL);
+SELECT pg_temp.rec('T576-3', 'no match: duplicate phone, null phone, short phone, linked voucher, other org''s customer',
+  NOT EXISTS (SELECT 1 FROM s WHERE voucher_code IN ('ZZ576-DUP', 'ZZ576-NULL', 'ZZ576-SHORT', 'ZZ576-LINKED', 'ZZ576-OTHER')), NULL);
+SELECT pg_temp.rec('T576-4', 'restricted staff and another org''s admin see none of Nuad''s matches',
+  NOT EXISTS (SELECT 1 FROM s WHERE who IN ('nuad restricted staff', 'samis admin') AND voucher_code LIKE 'ZZ576-%'), NULL);
+SELECT pg_temp.rec('T576-9', 'the golden cases are not empty (bulk matches for admin, manager, admin_viewer)',
+  (SELECT count(DISTINCT who) FROM s WHERE tag = 'old' AND voucher_code LIKE 'ZZ576-B%') = 3,
+  (SELECT string_agg(who || '=' || c, ' ') FROM (SELECT who, count(*) c FROM s WHERE tag = 'old' AND plan = 'seq' GROUP BY who) x));
+
+SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
+ROLLBACK;
