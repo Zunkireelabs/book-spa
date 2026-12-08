@@ -131,6 +131,7 @@ import { staffWord, staffWordPlural, wordBranch, wordBranches } from '../utils/i
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 import { buildTherapistsOverview, addDaysStr, weekDatesOf } from './therapistsOverview';
 import { isClosedDate } from '../utils/todayStatusLine';
+import { comboLineItems } from '../utils/comboLines';
 
 // Read-only enrichment queries share these (see services/queryHelpers.js): id lists go out in chunks, optional
 // lookups fail open after a timeout, and PostgREST caps a response at 1000 rows so paged reads use this page size.
@@ -7677,6 +7678,9 @@ export async function createBooking({
   // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
   isWalkIn = false,
   walkInLabel = null,
+  // ZNLY-570: online (orgSlug) combo only. The lines (comboLineItems rows) ride on the INSERT as bookings.combo_items_request and the
+  // DB writes them in the same statement (migration 481), so a refused line refuses the whole booking: never a booking without its lines.
+  comboItems = null,
 }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
@@ -8157,6 +8161,7 @@ export async function createBooking({
       referral_source: referralSource || null,
       referral_source_detail: referralSourceDetail || null,
       client_request_id: clientRequestId,
+      ...(orgSlug && comboItems?.length ? { combo_items_request: comboItems } : {}),
       // Phase 9A: Snapshot fields — preserve original values at booking time
       service_name_snapshot: service.name,
       service_duration_snapshot: service.duration_minutes,
@@ -8190,6 +8195,10 @@ export async function createBooking({
       }
       if (insertError.code === 'P0003') {
         return { data: null, error: { code: 'ROOMS_FULL', message: 'Scheduling conflict. Please try a different time or room.' } };
+      }
+      // A staff member hidden from online booking (migration 476), raised by a combo line (migration 481). Customers only learn the time is gone.
+      if (insertError.message?.startsWith('THERAPIST_NOT_ONLINE')) {
+        return { data: null, error: { code: 'THERAPIST_NOT_ONLINE', message: 'Sorry, that time is no longer available. Please choose another time.' } };
       }
       if (insertError.message?.includes('BRANCH_CLOSED_ONLINE')) {
         return { data: null, error: { code: 'BRANCH_CLOSED', message: 'We are closed on that date. Please choose another day.' } };
@@ -11496,32 +11505,16 @@ export async function createComboBookingItems({ bookingId, branchId, date, start
     const durationById = {};
     (serviceRows || []).forEach((s) => { durationById[s.id] = s.duration_minutes; });
 
-    const [startH, startM] = startTime.split(':').map(Number);
-    let cursor = 0;
-    let previousStart = 0;
-    const rows = components.map((c, index) => {
-      const duration = durationById[c.serviceId] || 0;
-      const offset = c.defaultTiming === 'concurrent' ? previousStart : cursor;
-      const end = offset + duration;
-      cursor = Math.max(cursor, end);
-      previousStart = offset;
-
-      const totalMinutes = startH * 60 + startM + offset;
-      const compStartTime = `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}:00`;
-
-      return {
-        booking_id: bookingId,
-        component_id: c.componentId || null,
-        service_id: c.serviceId,
-        therapist_id: c.therapistId || null,
-        room_id: c.roomId || roomId || null,
-        display_order: index,
-        date,
-        start_time: compStartTime,
-        commission_weight: 1,
-        ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
-      };
-    });
+    // Offsets: the shared comboLineItems rule (ZNLY-570), the same one the online flow sends with its booking.
+    const rows = comboLineItems({
+      date, startTime, roomId,
+      components: components.map((c) => ({ ...c, durationMinutes: durationById[c.serviceId] })),
+    }).map((r) => ({
+      booking_id: bookingId,
+      ...r,
+      commission_weight: 1,
+      ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
+    }));
 
     if (orgSlug) {
       // The anon RPC prices each line itself (service_price_for_therapist,
