@@ -16,7 +16,7 @@ import { customerSavePayload, customerMissing, seedFromSearch, PICK_REASON } fro
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
 import ErrorGuide from '../../../../components/ui/GuideCard';
 import { describeError, makeRef } from '../../../../utils/errorGuide';
-import { roomStates } from '../../../../utils/roomPick';
+import { roomStates, capacityOf } from '../../../../utils/roomPick';
 import { parsePhone } from '../../../../components/ui/CountryCodeSelect'
 import PhoneField, { usePhoneState } from '../../../../components/ui/PhoneField';
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
@@ -32,7 +32,7 @@ import { nepalNow } from '../../../../utils/customerDirectory';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin, eligibleFor } from '../../../../utils/staffFit';
-import { comboInheritProblems } from '../../../../utils/comboLines';
+import { comboInheritProblems, comboRoomPlan } from '../../../../utils/comboLines';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
@@ -525,6 +525,24 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // Create waits while a step's staff is on another overlapping step or busy then (the DB would refuse it). Off-shift stays overridable.
   const comboBlockIdx = isComboService ? Object.keys(comboProblems).map(Number).find((i) => comboProblems[i].kind === 'clash' || (comboProblems[i].kind === 'busy' && comboOwnPick(i))) : undefined;
   const minToHHMM = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  // ZNLY-583: each step's room by the server's room rule (comboRoomPlan): a "same room" step that doesn't fit gets its own room pick, and
+  // Create waits while a step has no room left. Other bookings per step window come from roomStates, the same count the room picker shows.
+  const comboStepUsed = useMemo(() => (isComboService && rooms?.length && bookingDate
+    ? comboSchedule.map((c) => Object.fromEntries(roomStates({ rooms, bookings, date: bookingDate, startTime: minToHHMM(c.base + c.start), durationMin: c.duration })
+      .map((x) => [x.room.id, x.used])))
+    : []), [isComboService, rooms, bookings, bookingDate, comboSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comboRooms = useMemo(() => (isComboService ? comboRoomPlan(
+    comboSchedule.map((c) => ({ key: c.serviceId, start: c.base + c.start, end: c.base + c.end, sameRoom: c.defaultSameRoom !== false })),
+    { sharedRoomId: roomId && roomId !== 'none' ? roomId : null, overrides: comboRoomOverrides,
+      othersUsed: (r, i) => comboStepUsed[i]?.[r] || 0, capacityOf: (r) => capacityOf((rooms || []).find((x) => x.id === r)) },
+  ) : []), [isComboService, comboSchedule, roomId, comboRoomOverrides, comboStepUsed, rooms]);
+  const comboRoomBlockIdx = ((i) => (i < 0 ? undefined : i))(comboRooms.findIndex((x) => x.problem));
+  // A step's room list also counts the earlier steps of this draft (they hold their rooms too), so it shows what comboRoomPlan judges.
+  const comboStepBookings = (i) => [...(bookings || []), ...comboSchedule.slice(0, i).map((c, j) => ({
+    id: `draft-step-${j}`, date: bookingDate, status: 'Confirmed', room_id: comboRooms[j]?.roomId || null,
+    start_time: minToHHMM(c.base + c.start), end_time: minToHHMM(c.base + c.end),
+  }))];
+  const comboRoomText = (i) => (comboRooms[i]?.problem === 'lost' ? 'needs a room: the booking\'s room has no place left for it' : 'needs another room: that room is full then');
   const comboPick = (i) => {
     const g = comboSlots[i];
     if (!g?.staffId) return { name: '', statusLine: '', pill: null, problem: '' };
@@ -736,7 +754,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 componentId: c.componentId,
                 defaultTiming: c.defaultTiming,
                 therapistId: comboStaffOf(c, i) || null,
-                roomId: c.defaultSameRoom !== false ? (roomId && roomId !== 'none' ? roomId : null) : (comboRoomOverrides[c.serviceId] || null),
+                roomId: comboRooms[i]?.roomId || null,
               }))
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
@@ -983,8 +1001,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     ? (/^Overlaps '(Transferred|Visiting)/.test(blockOverlapMsg) ? `${staffLabel} unavailable` : 'Overlaps a block')
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
-      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboBlockIdx != null ? `Step ${comboBlockIdx + 1} ${(comboProblemText(comboBlockIdx) || `has a ${staffLabel.toLowerCase()} who is busy then`).replace(/^R/, 'r')}` : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
-  const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboBlockIdx != null)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
+      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboBlockIdx != null ? `Step ${comboBlockIdx + 1} ${(comboProblemText(comboBlockIdx) || `has a ${staffLabel.toLowerCase()} who is busy then`).replace(/^R/, 'r')}` : comboRoomBlockIdx != null ? `Step ${comboRoomBlockIdx + 1} ${comboRoomText(comboRoomBlockIdx)}` : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
+  const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboBlockIdx != null || comboRoomBlockIdx != null)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
        confirm.slot.day,
@@ -1457,12 +1475,22 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                   />
                                 </div>
                               )}
-                              {c.defaultSameRoom === false && (
+                              {comboRooms[index]?.own && c.defaultSameRoom !== false && (
+                                <p className="mt-1 text-xs text-text-secondary">
+                                  {`Runs alongside another step and ${(rooms || []).find((r) => r.id === roomId)?.name || 'the booking\'s room'} has no place left for it, so pick a room.`}
+                                </p>
+                              )}
+                              {comboRooms[index]?.own && (
                                 <div className="mt-2">
-                                  <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime=""
+                                  <RoomPickRow rooms={rooms} bookings={comboStepBookings(index)} date={bookingDate} startTime={minToHHMM(c.base + c.start)} durationMin={c.duration}
+                                    serviceName={c.service?.name}
                                     value={comboRoomOverrides[c.serviceId] || ''}
+                                    invalid={!!comboRooms[index]?.problem}
                                     onChange={(val) => setComboRoomOverrides(prev => ({ ...prev, [c.serviceId]: val }))}
-                                    anyLabel="Select room" anyHint="Pick the room for this part" title="Room for this part" />
+                                    anyLabel="Select room" anyHint="Pick the room for this part" title={`Room for step ${index + 1}`} />
+                                  {comboRooms[index]?.problem === 'full' && (
+                                    <p className="mt-1 text-xs text-error">That room is full at this time. Pick another room.</p>
+                                  )}
                                 </div>
                               )}
                             </div>

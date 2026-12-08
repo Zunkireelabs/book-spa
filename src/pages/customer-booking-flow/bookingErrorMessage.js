@@ -23,6 +23,7 @@ const KNOWN_BOOKING_ERROR_CODES = [
   'BOOKING_CONFIRMATION_UNAVAILABLE',
   'COMBO_STAFF_CLASH', // ZNLY-582
   'COMBO_STAFF_NOT_ELIGIBLE',
+  'COMBO_ROOM_FULL', // ZNLY-583
 ];
 
 export const TIME_GONE = 'Sorry, that time is no longer available. Please choose another time.';

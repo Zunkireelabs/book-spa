@@ -50,3 +50,25 @@ export function comboLineItems({ components, date, startTime, roomId = null }) {
     };
   });
 }
+
+// ZNLY-583: which room each combo step takes, by the server's rule (_room_places_used, migration 484): a step holds one place in its room
+// for its own window, its earlier sibling steps there count, its own booking's row doesn't. Steps are placed in order, like the insert.
+// steps: [{ key, start, end, sameRoom }] (minutes); sharedRoomId = the booking's room; overrides = { [key]: roomId } picked per step;
+// othersUsed(roomId, i) = places other bookings use in that room during step i (roomStates); capacityOf(roomId) = its places.
+// A "same room" step that doesn't fit loses the shared room (own: true) and needs its own pick ('lost' until picked). A step's room is
+// its pick, else the shared room (comboLineItems writes it so); a room without a place left is 'full'. Quick Create blocks Create on
+// either problem; public_create_combo_booking_items refuses COMBO_ROOM_FULL / ROOM_AT_CAPACITY. Cases match supabase/tests/znly-583.sql.
+export function comboRoomPlan(steps, { sharedRoomId = null, overrides = {}, othersUsed, capacityOf }) {
+  const placed = [];
+  const fits = (roomId, s, i) => othersUsed(roomId, i)
+    + placed.filter((p) => p.roomId === roomId && p.start < s.end && s.start < p.end).length < capacityOf(roomId);
+  return (steps || []).map((s, i) => {
+    const pick = overrides[s.key] || null;
+    const lost = !!(s.sameRoom && sharedRoomId && !fits(sharedRoomId, s, i));
+    const own = !s.sameRoom || lost;
+    const roomId = own ? (pick || (lost ? null : sharedRoomId)) : sharedRoomId;
+    const problem = lost && !pick ? 'lost' : roomId && !fits(roomId, s, i) ? 'full' : null;
+    if (roomId) placed.push({ roomId, start: s.start, end: s.end });
+    return { roomId, own, problem };
+  });
+}
