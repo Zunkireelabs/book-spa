@@ -17,6 +17,7 @@ su() { psql -q -v ON_ERROR_STOP=1 -U "$SU" -d "$SRC" "$@"; }
 su -c "drop database if exists zt_run" -c "drop database if exists zt_base" >/dev/null
 su -c "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$SRC' and pid <> pg_backend_pid()" -c "create database zt_base template $SRC owner postgres" >/dev/null \
   || { echo "could not copy the built database (another session on $SRC?)"; exit 1; }
+# fixtures/ = shared made-up tenants only; an old function body for an identity test goes in tests/old-bodies/
 for fx in supabase/tests/fixtures/*.sql; do   # made-up test tenants several tests share, loaded once into the template
   psql -q -v ON_ERROR_STOP=1 -d zt_base -f "$fx" >/dev/null || { echo "fixture failed: $fx"; exit 1; }
 done

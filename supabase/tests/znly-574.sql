@@ -111,7 +111,7 @@ END $$;
 RESET plan_cache_mode;
 
 SELECT pg_temp.snap('new');
-\ir fixtures/znly-574-old-tur.sql
+\ir old-bodies/znly-574-old-tur.sql
 SELECT pg_temp.snap('old');
 
 CREATE FUNCTION pg_temp.diff(p_old text, p_new text) RETURNS text LANGUAGE plpgsql AS $$ DECLARE a bigint; b bigint; n bigint; BEGIN
