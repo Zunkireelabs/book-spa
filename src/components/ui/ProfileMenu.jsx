@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useLayoutEffect } from 'react';
 import { useBodyScrollLock } from './BottomSheet';
 import { useGuardedNavigate } from '../../contexts/DirtyGuardContext';
 import Icon from '../AppIcon';
@@ -22,10 +22,10 @@ const getInitials = (name = '') => {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 };
 
-const Avatar = ({ name, src }) => {
+const Avatar = ({ name, src, big = false }) => {
   const [broken, setBroken] = useState(false);
   return (
-    <span className={`w-8 h-8 text-xs rounded-full overflow-hidden bg-primary/10 text-primary flex items-center justify-center shrink-0 font-body font-body-medium`}>
+    <span className={`${big ? 'w-9 h-9 text-sm bg-accent-500 text-white' : 'w-8 h-8 text-xs bg-primary/10 text-primary'} rounded-full overflow-hidden flex items-center justify-center shrink-0 font-body font-body-medium`}>
       {src && !broken ? (
         <img src={src} alt="" className="w-full h-full object-cover" onError={() => setBroken(true)} />
       ) : (
@@ -35,7 +35,10 @@ const Avatar = ({ name, src }) => {
   );
 };
 
-const ProfileMenu = () => {
+// variant 'card': the sidebar's bottom card (BoardUI team card: avatar, name, email, chevron); its menu opens beside the sidebar.
+const ProfileMenu = ({ variant = 'avatar', collapsed = false }) => {
+  const card = variant === 'card';
+  const [pos, setPos] = useState(null);
   const { profile, signOut } = useAuth();
   const { lock, hasPin } = useLock();
   const canLock = hasPin === true;
@@ -46,6 +49,12 @@ const ProfileMenu = () => {
   const close = useCallback(() => setOpen(false), []);
   useBodyScrollLock(open);
   useMenuNav({ open, onClose: close, menuRef, triggerRef });
+  // fixed, so the sidebar's overflow clip never cuts the menu; bottom-aligned with the card, 12px to its right
+  useLayoutEffect(() => {
+    if (!open || !card || !triggerRef.current) return;
+    const r = triggerRef.current.getBoundingClientRect();
+    setPos({ left: r.right + 12, bottom: window.innerHeight - r.bottom });
+  }, [open, card, collapsed]);
 
   const role = profile?.role;
   const name = profile?.full_name || 'Account';
@@ -69,7 +78,7 @@ const ProfileMenu = () => {
   const row = 'w-full h-9 flex items-center gap-3 px-2.5 rounded-spa text-left text-sm font-body text-text-primary hover:bg-black/4 focus:bg-black/4 focus:outline-hidden';
 
   return (
-    <div className="relative flex shrink-0" data-profile-anchor>
+    <div className={card ? 'relative flex w-full' : 'relative flex shrink-0'} {...(card ? {} : { 'data-profile-anchor': true })}>
       <button
         ref={triggerRef}
         type="button"
@@ -77,16 +86,28 @@ const ProfileMenu = () => {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account menu"
-        className={`rounded-full ring-2 ring-offset-0 focus:outline-hidden focus-visible:ring-primary ${open ? 'ring-primary' : 'ring-transparent'}`}
+        className={card
+          ? `flex items-center gap-2 text-left transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 ${collapsed ? 'rounded-full' : 'w-full rounded-2xl bg-black/[0.045] p-2 hover:bg-black/[0.07]'}`
+          : `rounded-full ring-2 ring-offset-0 focus:outline-hidden focus-visible:ring-primary ${open ? 'ring-primary' : 'ring-transparent'}`}
       >
-        <Avatar name={name} src={profile?.avatar_url} />
+        <Avatar name={name} src={profile?.avatar_url} big={card} />
+        {card && !collapsed && (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-text-primary">{name}</span>
+              {email && <span className="block truncate text-[13px] text-text-secondary">{email}</span>}
+            </span>
+            <Icon name="ChevronsUpDown" size={16} className="shrink-0 text-text-tertiary" />
+          </>
+        )}
       </button>
       {open && (
         <div
           ref={menuRef}
           role="menu"
           aria-label="Account"
-          className="absolute right-0 top-[calc(50%+32px)] [--panel-top:4.5rem] [--panel-gap:1rem] panel-fit panel-fit-nav overflow-y-auto overscroll-contain w-64 bg-surface border border-border rounded-xl shadow-spa-elevated z-dropdown p-1.5"
+          style={card ? (pos ? { left: pos.left, bottom: pos.bottom } : { visibility: 'hidden' }) : undefined}
+          className={`${card ? 'fixed max-h-[calc(100dvh-24px)]' : 'absolute right-0 top-[calc(50%+32px)] [--panel-top:4.5rem] [--panel-gap:1rem] panel-fit panel-fit-nav'} overflow-y-auto overscroll-contain w-64 bg-surface border border-border rounded-xl shadow-spa-elevated z-dropdown p-1.5`}
         >
           <div className="p-3 mb-1 rounded-spa-lg bg-background">
             <div className="min-w-0">

@@ -6,6 +6,8 @@ import ChatMessage from './ChatMessage';
 import ChatInput from './ChatInput';
 import TypingIndicator from './TypingIndicator';
 import Tooltip from 'components/ui/Tooltip';
+import { useActiveBranchId } from 'contexts/BranchContext';
+import { saveAssistantChat } from 'services/api';
 
 // Mock responses for Zennly domain
 const getMockResponse = (message) => {
@@ -51,15 +53,9 @@ const getMockResponse = (message) => {
 };
 
 const AIAssistantPanel = () => {
-  const { isOpen, closeAssistant } = useAIAssistant();
-  const [messages, setMessages] = useState([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: "Hi! I'm your AI assistant. I can help you with:\n\n• Finding and managing bookings\n• Understanding your revenue\n• Answering questions about your business\n\nHow can I help you today?",
-      timestamp: new Date(),
-    },
-  ]);
+  // The open chat is shared with the sidebar's Assistant tab (contexts/AIAssistantContext).
+  const { isOpen, closeAssistant, messages, setMessages, chatId, chatSaved } = useAIAssistant();
+  const branchId = useActiveBranchId();
   const [isTyping, setIsTyping] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const messagesEndRef = useRef(null);
@@ -96,8 +92,15 @@ const AIAssistantPanel = () => {
       timestamp: new Date(),
     };
 
+    const next = [...messages, userMessage, assistantMessage];
+    setMessages(next);
+    // Save before the input unlocks, so a quick second message never creates a second chat row.
+    const saved = next.filter(m => m.id !== 'welcome').map(m => ({ role: m.role, content: m.content, at: m.timestamp }));
+    const { data } = await saveAssistantChat({
+      chatId, branchId, messages: saved, title: saved.find(m => m.role === 'user')?.content,
+    });
+    if (data) chatSaved(data.id);
     setIsTyping(false);
-    setMessages(prev => [...prev, assistantMessage]);
   };
 
   return (

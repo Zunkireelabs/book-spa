@@ -93,7 +93,6 @@ import CollectPaymentPanel from '../branch-staff-dashboard/components/CollectPay
 import EnrollMemberPanel from './components/Memberships/EnrollMemberPanel';
 import NewVoucherPanel from './components/Vouchers/NewVoucherPanel';
 import DashboardHome from '../dashboard-home';
-import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
 import { isRestricted } from '../../services/dataMasking';
@@ -586,8 +585,6 @@ const BranchManagerDashboard = () => {
             </div>
           )
         }
-        aside={<AIAssistantPanel />}
-        asideOpen={isAssistantOpen}
       >
           {accessToast}
           {viewMode === 'dashboard' && renderDashboardView()}

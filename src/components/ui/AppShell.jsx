@@ -5,6 +5,8 @@ import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import AppHeader from './AppHeader';
 import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
+import { AIAssistantPanel } from './AIAssistant';
+import { useAIAssistant } from 'contexts/AIAssistantContext';
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -19,8 +21,11 @@ export const useAppScroller = () => useContext(ScrollerContext);
 //
 // Variants: "page" (padded scroller), "flush" (scroller without padding, for pages that bring their own), "fill".
 // Props: sidebar (StaffSidebar props), header (AppHeader props), banner (between header and frame), floating (toasts etc.),
-//        aside (e.g. the Assistant panel, stays fixed beside the frame), asideOpen (adds the gap while it is open).
-const AppShell = ({ sidebar, header, banner = null, floating = null, aside = null, asideOpen = false, variant = 'page', children }) => {
+//        aside (stays fixed beside the frame; the Assistant panel by default, so a chat picked in the sidebar opens on any page),
+//        asideOpen (adds the gap while it is open; the Assistant's open state by default).
+const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asideOpen, variant = 'page', children }) => {
+  const assistant = useAIAssistant();
+  if (aside === undefined) { aside = <AIAssistantPanel />; asideOpen = assistant.isOpen; }
   const [collapsed] = useSidebarCollapsed();
   const scrollerRef = useRef(null);
   const { pathname, search } = useLocation();
@@ -40,7 +45,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-sidebar lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
       <StaffSidebar {...sidebar} />
 
-      <div className={`app-shell-main ${collapsed ? 'lg:ml-16' : 'lg:ml-60'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
+      <div className={`app-shell-main ${collapsed ? 'lg:ml-[84px]' : 'lg:ml-[284px]'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         <AppHeader {...header} />
         {banner}
         {floating}

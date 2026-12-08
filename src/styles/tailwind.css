@@ -4,6 +4,23 @@
 @source '../../public/index.html';
 @import 'tw-animate-css';
 
+/* BoardUI sidebar (ZNLY-566): tokens only (src/styles/theme.css, typography.css), never its globals.css (body/html rules). Accent ramp = #309d4b at 500. */
+@import './theme.css';
+@import './typography.css';
+@theme {
+  --color-accent-50: #eef7f1;
+  --color-accent-100: #deefe2;
+  --color-accent-200: #bde0c5;
+  --color-accent-300: #93cca1;
+  --color-accent-400: #62b576;
+  --color-accent-500: #309d4b;
+  --color-accent-600: #298740;
+  --color-accent-700: #226e34;
+  --color-accent-800: #1a5629;
+  --color-accent-900: #144220;
+  --color-accent-950: #0c2914;
+}
+
 @plugin '@tailwindcss/forms';
 
 /* v4 only applies hover: on hover-capable devices. This app has tap-to-reveal controls (opacity-0 group-hover:opacity-100) that must keep working on phones, as in v3. */
@@ -64,6 +81,7 @@
   --color-border: #e9e9ec;
   --color-border-muted: rgba(233, 233, 236, 0.5);
   --color-surface-sidebar: #f9f9f9;
+  --color-nav-active: #309d4b; /* sidebar active row (BoardUI-style), ZNLY-566 */
   --color-surface-dim: #ffffff;
 
   --color-gray-50: #fafafb;

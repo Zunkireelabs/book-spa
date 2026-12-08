@@ -4811,6 +4811,59 @@ export async function fetchNotifications(limit = 50) {
   }
 }
 
+// ZNLY-580: the signed-in user's saved Assistant chats (migration-482; RLS limits every read/write to own rows).
+const escapeIlike = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** My past chats, newest first, without messages; `search` matches the title or any message text. */
+export async function listAssistantChats({ search = '', limit = 50 } = {}) {
+  try {
+    let q = supabase.from('assistant_chats').select('id, title, branch_id, updated_at')
+      .order('updated_at', { ascending: false }).limit(limit);
+    const term = search.trim();
+    // shortcut: ilike scans my rows only (user_id index); add full-text search if one user's chats grow into the thousands.
+    if (term) q = q.ilike('search_text', `%${escapeIlike(term)}%`);
+    const { data, error } = await q;
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] listAssistantChats error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** One saved chat with its messages, to reopen it. */
+export async function getAssistantChat(chatId) {
+  try {
+    const { data, error } = await supabase.from('assistant_chats')
+      .select('id, title, branch_id, messages, updated_at').eq('id', chatId).single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] getAssistantChat error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/** Create (no chatId) or update a chat with its full message list. Returns the row id. */
+export async function saveAssistantChat({ chatId = null, title, messages, branchId = null }) {
+  try {
+    const { user, profile, error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const row = { title: (title || 'New chat').slice(0, 120), messages, updated_at: new Date().toISOString() };
+    const { data, error } = chatId
+      ? await supabase.from('assistant_chats').update(row).eq('id', chatId).select('id').single()
+      : await supabase.from('assistant_chats').insert({
+          ...row, user_id: user.id, org_id: profile.org_id,
+          branch_id: branchId && !isOverallBranch(branchId) ? branchId : null,
+        }).select('id').single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] saveAssistantChat error:', error.message);
+    return { data: null, error };
+  }
+}
+
 /**
  * How many of the current user's notifications are unread (the bell footer's "N of M").
  */

@@ -79,7 +79,8 @@ const AppHeader = ({
             />
           </div>
         )}
-        <ProfileMenu />
+        {/* desktop: the account card sits at the bottom of the sidebar */}
+        <div className="lg:hidden"><ProfileMenu /></div>
       </div>
     </div>
   </header>

@@ -7,7 +7,6 @@ import Icon from '../../components/AppIcon';
 import CustomSelect from '../../components/ui/CustomSelect';
 import SidePanel from '../../components/ui/SidePanel';
 import { bookingWords } from '../../components/ui/NotificationBell';
-import { AIAssistantPanel } from '../../components/ui/AIAssistant';
 import { useAIAssistant } from '../../contexts/AIAssistantContext';
 import { useOrg } from '../../contexts/OrgContext';
 import { useBranch } from '../../contexts/BranchContext';
@@ -473,8 +472,6 @@ const InboxPage = () => {
       variant="fill"
       sidebar={{}}
       header={{ realtimeStatus: 'connected', onToggleAssistant: toggleAssistant, assistantOpen: isAssistantOpen }}
-      aside={<AIAssistantPanel />}
-      asideOpen={isAssistantOpen}
     >
       <InboxBody />
     </AppShell>
