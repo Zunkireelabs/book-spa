@@ -13,9 +13,15 @@ CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
 CREATE FUNCTION pg_temp.rec(p_n text, p_what text, p_ok boolean, p_ev text) RETURNS void LANGUAGE plpgsql AS
 $$ BEGIN INSERT INTO res VALUES (p_n, p_what, COALESCE(p_ok, false), p_ev); END $$;
 
-CREATE TEMP TABLE fx AS SELECT '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS br,
-  (SELECT id FROM public.organizations WHERE slug = 'samis-qc') AS org2,
-  (SELECT id FROM public.voucher_types WHERE org_id = '00000000-0000-0000-0000-000000000001' LIMIT 1) AS vt;
+-- seed-independent (CI = prod baseline + fixtures/qc-tenants.sql, local = QC DB): the other org = the org of an admin outside Nuad whose org has a
+-- branch (local: Sami's QC admin, CI: samis-import-qc); a Nuad voucher type is made if none exists.
+INSERT INTO public.voucher_types (org_id, name, code_prefix) SELECT '00000000-0000-0000-0000-000000000001', 'Zz576 type', 'ZZ576'
+  WHERE NOT EXISTS (SELECT 1 FROM public.voucher_types WHERE org_id = '00000000-0000-0000-0000-000000000001');
+CREATE TEMP TABLE fx AS SELECT '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS br, o.org2, o.admin2,
+  (SELECT id FROM public.voucher_types WHERE org_id = '00000000-0000-0000-0000-000000000001' LIMIT 1) AS vt
+  FROM (SELECT u.org_id AS org2, u.id AS admin2 FROM public.users u
+         WHERE u.role = 'admin' AND u.org_id <> '00000000-0000-0000-0000-000000000001' AND EXISTS (SELECT 1 FROM public.branches b WHERE b.org_id = u.org_id)
+         ORDER BY u.id <> '6976ae32-0511-4428-a72b-c5293d9c2cf1' LIMIT 1) o;
 
 SET LOCAL session_replication_role = replica;   -- fixtures only
 INSERT INTO public.customers (org_id, branch_id, full_name, phone)
@@ -40,9 +46,18 @@ SELECT count(pg_temp.vch('ZZ576-B' || i, CASE WHEN i % 40 = 0 THEN NULL WHEN i %
 SET LOCAL session_replication_role = origin;
 ANALYZE public.customers; ANALYZE public.vouchers;
 
-CREATE TEMP TABLE logins AS SELECT * FROM (VALUES ('nuad admin', 'e0000000-0000-0000-0000-000000000001'::uuid), ('nuad manager', 'e0000000-0000-0000-0000-000000000002'),
-  ('nuad admin_viewer', 'e83b61fd-ed63-44c8-b249-e559943998bb'), ('nuad restricted staff', '0cd6e34d-2e77-4eeb-8579-8456dc124741'),
-  ('samis admin', '6976ae32-0511-4428-a72b-c5293d9c2cf1')) l(who, uid);
+-- each login by role (preferring the local QC ids), so the same test runs on the CI fixture logins
+CREATE FUNCTION pg_temp.login(p_role text, p_prefer uuid, p_vis text DEFAULT NULL) RETURNS uuid LANGUAGE sql AS $$
+  SELECT id FROM public.users WHERE org_id = '00000000-0000-0000-0000-000000000001' AND role::text = p_role AND (p_vis IS NULL OR calendar_visibility = p_vis)
+   ORDER BY id <> p_prefer LIMIT 1 $$;
+CREATE TEMP TABLE logins AS SELECT * FROM (VALUES ('nuad admin', pg_temp.login('admin', 'e0000000-0000-0000-0000-000000000001')),
+  ('nuad manager', pg_temp.login('manager', 'e0000000-0000-0000-0000-000000000002')),
+  ('nuad admin_viewer', pg_temp.login('admin_viewer', 'e83b61fd-ed63-44c8-b249-e559943998bb')),
+  ('nuad restricted staff', pg_temp.login('staff', '0cd6e34d-2e77-4eeb-8579-8456dc124741', 'own')),
+  ('samis admin', (SELECT admin2 FROM fx))) l(who, uid);
+SELECT pg_temp.rec('T576-0', 'fixture: other org with a branch, voucher type and all 5 logins found',
+  (SELECT org2 IS NOT NULL AND vt IS NOT NULL FROM fx) AND NOT EXISTS (SELECT 1 FROM logins WHERE uid IS NULL),
+  (SELECT string_agg(who || '=' || COALESCE(uid::text, 'none'), ' ') FROM logins));
 CREATE TEMP TABLE snap (tag text, plan text, who text, voucher_id uuid, customer_id uuid, customer_name text);
 GRANT ALL ON snap, logins TO authenticated;
 CREATE FUNCTION pg_temp.snap(p_tag text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE l record; p text; BEGIN
