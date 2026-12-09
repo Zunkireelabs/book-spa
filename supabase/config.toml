@@ -399,6 +399,18 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# ZNLY-548: pinned to prod's settings so a deploy can't flip them
+[functions.pin-login]
+verify_jwt = true
+[functions.send-message]
+verify_jwt = false
+[functions.marketplace-create-booking]
+verify_jwt = false
+[functions.marketplace-customer-lookup]
+verify_jwt = false
+[functions.marketplace-update-customer-email]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

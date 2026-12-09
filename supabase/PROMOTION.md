@@ -151,6 +151,10 @@ Known limits: it compares the `public` schema only (not `auth`/`storage` policie
 migrations-only build, and a migrations-only build currently needs `bookings.client_request_id` added by hand because no migration creates it
 (that is itself a drift finding: production has it).
 
+## Edge functions
+
+Deploy with `supabase functions deploy <name> --project-ref <ref>`; `verify_jwt` comes from `supabase/config.toml` (ZNLY-548 pins all five functions to prod's values).
+
 ## Credentials / seed data (separate from migrations)
 
 Credential and seed syncs are **data**, not schema — they are **not** recorded in
