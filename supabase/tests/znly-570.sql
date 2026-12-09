@@ -106,7 +106,7 @@ DO $$ DECLARE f fx; e text; BEGIN
     e := 'inserted';
   EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM;
   END;
-  PERFORM pg_temp.rec('T570-8', 'staff insert with combo_items_request -> refused 23514 (CHECK)', e LIKE '23514%', e);
+  PERFORM pg_temp.rec('T570-8', 'staff insert with combo_items_request whose created_by is not the signed-in user -> refused (changed by 487: staff may now send lines, only as themselves)', e LIKE '%COMBO_NOT_ALLOWED:%', e);
 END $$;
 
 -- marketplace (public_create_booking, service_role) is unchanged: never sets the column, trigger never fires
@@ -131,9 +131,9 @@ DO $$ BEGIN
     AND NOT has_function_privilege('authenticated', 'public.booking_combo_items_from_request()', 'EXECUTE')
     AND has_function_privilege('anon', 'public.public_create_combo_booking_items(uuid, jsonb)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.public_create_booking'::regproc, 'EXECUTE'), '');
-  PERFORM pg_temp.rec('T570-12', 'trigger fires only when the column is set and created_by IS NULL',
+  PERFORM pg_temp.rec('T570-12', 'trigger fires only when the column is set (487: staff too)',
     pg_get_triggerdef((SELECT oid FROM pg_trigger WHERE tgname = 'trg_zz_booking_combo_items_from_request'))
-      LIKE '%WHEN (((new.combo_items_request IS NOT NULL) AND (new.created_by IS NULL)))%', '');
+      LIKE '%WHEN ((new.combo_items_request IS NOT NULL))%', '');
   PERFORM pg_temp.rec('T570-13', 'migration 481 is recorded', EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '481'), '');
 END $$;
 

@@ -7689,8 +7689,8 @@ export async function createBooking({
   // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
   isWalkIn = false,
   walkInLabel = null,
-  // ZNLY-570: online (orgSlug) combo only. The lines (comboLineItems rows) ride on the INSERT as bookings.combo_items_request and the
-  // DB writes them in the same statement (migration 481), so a refused line refuses the whole booking: never a booking without its lines.
+  // ZNLY-570 / ZNLY-590: a combo's lines (comboLineItems rows), online and staff alike. They ride on the INSERT as bookings.combo_items_request and the
+  // DB writes and prices them in the same statement (migrations 481, 487), so a refused line refuses the whole booking: never a booking without its lines.
   comboItems = null,
 }) {
   try {
@@ -8172,7 +8172,7 @@ export async function createBooking({
       referral_source: referralSource || null,
       referral_source_detail: referralSourceDetail || null,
       client_request_id: clientRequestId,
-      ...(orgSlug && comboItems?.length ? { combo_items_request: comboItems } : {}),
+      ...(comboItems?.length ? { combo_items_request: comboItems } : {}),
       // Phase 9A: Snapshot fields — preserve original values at booking time
       service_name_snapshot: service.name,
       service_duration_snapshot: service.duration_minutes,
@@ -11464,127 +11464,6 @@ export async function fetchServiceComboComponents(serviceId) {
     };
   } catch (error) {
     console.error('[API] fetchServiceComboComponents error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Creates the per-component booking_combo_items rows for a combo booking, once the
-// parent `bookings` row already exists (createBooking is used unmodified for that —
-// the combo service's own flat duration_minutes/price still covers the whole slot;
-// this just records which staff/time each bundled service actually gets, matching
-// migration-288's schema). Computes each component's start offset anchored at the
-// booking's own startTime, using the identical "concurrent starts alongside the
-// previous component, sequential starts once everything so far has finished" rule
-// the Service Detail page previews (see service-detail/index.jsx's schedule calc) —
-// keep both in sync if that algorithm ever changes.
-// components: [{ serviceId, componentId, defaultTiming, therapistId }] — therapistId
-// already resolved by the caller (same as the booking's primary therapist, or a
-// staff-picked override for a "different staff" component).
-//
-// orgSlug: pass this when calling from the anon/online booking flow (same convention
-// as createBooking's own orgSlug param) — an anonymous customer has no `users` row,
-// so getAuthenticatedUser() would always fail for them, and booking_combo_items has
-// no anon INSERT policy anyway (migration-288 only grants staff org-scoped access).
-// The orgSlug branch skips the staff-auth check and routes the actual insert through
-// public_create_combo_booking_items (migration-310), a narrow SECURITY DEFINER RPC
-// scoped to bookings created anonymously — everything else (offset/duration
-// computation) is identical between the two paths.
-export async function createComboBookingItems({ bookingId, branchId, date, startTime, roomId, components, overrideReason, orgSlug }) {
-  try {
-    const availabilityOverride = overrideReasonOf(overrideReason);
-    if (!orgSlug) {
-      const { error: authError } = await getAuthenticatedUser();
-      if (authError) return { data: null, error: authError };
-    }
-
-    if (!bookingId) return { data: null, error: { code: 'INVALID_INPUT', message: 'bookingId is required.' } };
-    if (!components || components.length === 0) return { data: [], error: null };
-
-    const resolvedBranchId = resolveBranchId(branchId);
-
-    // Need each component service's duration to compute offsets.
-    const serviceIds = components.map((c) => c.serviceId);
-    const { data: serviceRows, error: serviceError } = await supabase
-      .from('services')
-      .select('id, duration_minutes')
-      .in('id', serviceIds);
-    if (serviceError) throw serviceError;
-    const durationById = {};
-    (serviceRows || []).forEach((s) => { durationById[s.id] = s.duration_minutes; });
-
-    // Offsets: the shared comboLineItems rule (ZNLY-570), the same one the online flow sends with its booking.
-    const rows = comboLineItems({
-      date, startTime, roomId,
-      components: components.map((c) => ({ ...c, durationMinutes: durationById[c.serviceId] })),
-    }).map((r) => ({
-      booking_id: bookingId,
-      ...r,
-      commission_weight: 1,
-      ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
-    }));
-
-    if (orgSlug) {
-      // The anon RPC prices each line itself (service_price_for_therapist,
-      // migration-326) rather than trusting a client-supplied amount — an
-      // anonymous insert is not a session worth trusting with its own price.
-      const { data, error } = await supabase.rpc('public_create_combo_booking_items', {
-        p_booking_id: bookingId,
-        p_items: rows.map((r) => ({
-          component_id: r.component_id,
-          service_id: r.service_id,
-          therapist_id: r.therapist_id,
-          room_id: r.room_id,
-          display_order: r.display_order,
-          date: r.date,
-          start_time: r.start_time,
-        })),
-      });
-      if (error) throw error;
-      return { data, error: null };
-    }
-
-    // Each line prices as its own service — the component's own price_type,
-    // never the parent combo's (decided 2026-11-15: a combo line is a service
-    // delivered by a therapist, exactly like a standalone booking of that same
-    // service, so there is one pricing rule, not a parent rule and a child
-    // rule that could disagree). service_price_for_therapist already resolves
-    // tier price / Unassigned-rate fallback / plain fixed price / free's and
-    // no_default's own price_npr (forced to 0 at the DB level for those two
-    // types) in one COALESCE — no price_type branching needed here.
-    const linePrices = await Promise.all(rows.map(async (r) => {
-      const { data: price, error: priceErr } = await fetchServicePriceForTherapist(r.service_id, r.therapist_id);
-      if (priceErr) throw priceErr;
-      return price ?? 0;
-    }));
-    // Sorted by room: every combo writer takes the room locks in the same order (migration 484). display_order keeps the step order.
-    const pricedRows = rows.map((r, i) => ({ ...r, base_share_amount: linePrices[i] }))
-      .sort((x, y) => (x.room_id || '\uffff').localeCompare(y.room_id || '\uffff'));
-
-    const { data, error } = await supabase
-      .from('booking_combo_items')
-      .insert(pricedRows)
-      .select('id, service_id, therapist_id, room_id, start_time, end_time, base_share_amount');
-    if (error) {
-      const availabilityErr = availabilityFailure(error);
-      if (availabilityErr) return availabilityErr;
-      throw error;
-    }
-    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
-
-    // The combo's base_amount is the sum of its lines, full stop — the parent
-    // combo service's own price_type no longer drives the total (same decision
-    // as above). final_amount recomputes itself via the existing
-    // compute_final_amount trigger once base_amount is written.
-    const comboTotal = linePrices.reduce((sum, p) => sum + p, 0);
-    const { error: totalErr } = await supabase
-      .from('bookings')
-      .update({ base_amount: comboTotal })
-      .eq('id', bookingId);
-    if (totalErr) throw totalErr;
-
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] createComboBookingItems error:', error.message);
     return { data: null, error };
   }
 }
@@ -21304,7 +21183,7 @@ export async function fetchServicePriceForTherapist(serviceId, therapistId) {
 // Waitlist (migration-327): customers waiting for a slot, modelled on
 // Timely's. Deliberately not a booking with a special status — see the
 // migration's own comment. Booking someone in reuses the normal booking
-// flow entirely (createBooking/createComboBookingItems); this module only
+// flow entirely (createBooking, with its comboItems); this module only
 // tracks the queue itself and flips an entry to 'booked' once that other
 // flow actually succeeds.
 // ============================================================

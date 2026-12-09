@@ -476,7 +476,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   };
   const contactFirst = (people[0]?.name || '').trim().split(/\s+/)[0] || 'the contact';
   const staffNameOf = (id) => pickerPeople.find((t) => t.id === id)?.name || '';
-  // ZNLY-310: combo steps. Each step has its own window (same offset rule as createComboBookingItems), its own staff pick, and the
+  // ZNLY-310: combo steps. Each step has its own window (same offset rule as comboLineItems), its own staff pick, and the
   // shared staff list/row. A person picked on an overlapping step is held ("With step N") by the same rule as group guests.
   const comboSchedule = useMemo(() => {
     let cursor = 0; let previousStart = 0;
@@ -755,6 +755,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 defaultTiming: c.defaultTiming,
                 therapistId: comboStaffOf(c, i) || null,
                 roomId: comboRooms[i]?.roomId || null,
+                durationMinutes: c.service?.durationMinutes,
               }))
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
@@ -1398,7 +1399,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
 
-            {/* Combo schedule & staff: when each component runs (same offset algorithm as createComboBookingItems) and who does it */}
+            {/* Combo schedule & staff: when each component runs (same offset algorithm as comboLineItems) and who does it */}
             {isComboService && (
               <div className="rounded-spa-lg border border-border bg-surface shadow-spa-resting">
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border rounded-t-spa-lg">
