@@ -9,6 +9,9 @@ import BlockOverlapWarning from '../../../../components/ui/BlockOverlapWarning';
 import AvailabilityNotice from '../../../../components/ui/AvailabilityNotice';
 import { useAvailabilityPrecheck } from '../../../../hooks/useAvailabilityPrecheck';
 import { useIndustry } from '../../../../hooks/useIndustry';
+import useServicePickerData from '../../../../hooks/useServicePickerData';
+import { comboPriceText } from '../../../../utils/serviceCatalog';
+import { formatNPR } from '../../../../services/bookingTransformers';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import CustomerPickRow from '../../../../components/ui/CustomerPickRow';
 import { phoneProblem } from '../../../../utils/phone';
@@ -22,7 +25,7 @@ import PhoneField, { usePhoneState } from '../../../../components/ui/PhoneField'
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
 import { useDayBlocks } from '../../../../hooks/useBlockOverlap';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../utils/blockOverlap';
-import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
+import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServicePricesForStaff, fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
 import { homeServiceNameSet, servicesBookableHere } from '../../../../utils/visitorServices';
 import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
 import StaffPicker, { useServiceEligibility } from '../../../../components/ui/StaffPicker';
@@ -506,6 +509,26 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const comboSlots = useMemo(() => comboSchedule.map((c, i) => ({
     idx: i, serviceId: c.serviceId, start: c.base + c.start, end: c.base + c.end, staffId: comboStaffOf(c, i),
   })), [comboSchedule, selectedTherapistIds, comboTherapistOverrides, comboInherit]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ZNLY-611: a combo costs the sum of its steps, each priced for the staff doing it (the same number the booking charges). Re-read when a step's staff changes,
+  // never on open; the combo's summed range comes from the preloaded picker store.
+  const { combos: comboSums } = useServicePickerData(branchId);
+  const [stepPrices, setStepPrices] = useState({}); // 'serviceId|staffId' -> { price, hasTiers }
+  const stepPairsKey = comboSlots.map((g) => `${g.serviceId}|${g.staffId}`).join(',');
+  useEffect(() => {
+    if (!isComboService || !canViewPrices || comboSlots.length === 0) { setStepPrices({}); return undefined; }
+    let live = true;
+    fetchServicePricesForStaff(comboSlots.map((g) => ({ serviceId: g.serviceId, therapistId: g.staffId }))).then(({ data }) => { if (live) setStepPrices(data || {}); });
+    return () => { live = false; };
+  }, [stepPairsKey, isComboService, canViewPrices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stepPriceOf = (g) => stepPrices[`${g.serviceId}|${g.staffId || ''}`] || null;
+  // exact only when every step is final: it has no tier prices, or its staff is chosen. Otherwise the picker's "from" figure stands.
+  const comboTotalText = (() => {
+    const sum = comboSums?.[serviceId];
+    if (!comboSums || !sum || sum.missing_steps > 0) return comboPriceText(sum);
+    const rows = comboSlots.map((g) => ({ g, r: stepPriceOf(g) }));
+    if (rows.length && rows.every(({ g, r }) => r && (!r.hasTiers || g.staffId))) return formatNPR(rows.reduce((n, { r }) => n + r.price, 0));
+    return comboPriceText(sum);
+  })();
   const comboHeld = useMemo(() => staffHeldByOthers(comboSlots, { allowOverlap: allowStaffOverlap }), [comboSlots, allowStaffOverlap]);
   const comboRanges = useMemo(() => (comboComponents.length && bookingDate && dayBookings ? staffDayRanges(dayBookings, { date: bookingDate }) : {}), [comboComponents, bookingDate, dayBookings]);
   const comboOff = dayOff;
@@ -1432,6 +1455,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                 <div className="min-w-0">
                                   <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
                                   <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
+                                  {canViewPrices && stepPriceOf(comboSlots[index]) && (
+                                    <p className="font-data text-xs text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
+                                      {stepPriceOf(comboSlots[index]).hasTiers && !comboSlots[index].staffId ? 'price depends on who does it' : formatNPR(stepPriceOf(comboSlots[index]).price)}
+                                    </p>
+                                  )}
                                 </div>
                                 {c.defaultSameStaff && !comboInherit[index] && (
                                   <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
@@ -1498,6 +1526,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                           </div>
                         );
                       })}
+                      {canViewPrices && (
+                        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-border" data-testid="combo-total">
+                          <span className="font-body font-body-medium text-[13px] text-text-primary">Combo total</span>
+                          <span className="font-data text-[13px] text-text-primary">{comboTotalText}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

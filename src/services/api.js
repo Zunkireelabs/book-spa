@@ -21034,6 +21034,36 @@ export async function fetchServiceBookingCounts(branchId) {
   }
 }
 
+/** ZNLY-611 (migration 489): { [comboId]: { step_count, missing_steps, min_total, max_total } } for the caller's org: what each combo costs = the sum of its
+ *  steps. A combo with no steps has no entry. Empty for a login that may not see prices. */
+export async function fetchServiceComboPrices() {
+  try {
+    const { data, error } = await supabase.rpc('service_combo_prices');
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total) }; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServiceComboPrices:', error?.message);
+    return { data: null, error };
+  }
+}
+
+/** ZNLY-611: the exact price per (service, staff) pair, the same number a booking charges for that line. pairs: [{ serviceId, therapistId|null }].
+ *  Returns { 'serviceId|therapistId': { price, hasTiers } }. */
+export async function fetchServicePricesForStaff(pairs) {
+  try {
+    const { data, error } = await supabase.rpc('service_prices_for_staff', { p_pairs: (pairs || []).map((p) => ({ service_id: p.serviceId, therapist_id: p.therapistId || null })) });
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { out[`${r.service_id}|${r.therapist_id || ''}`] = { price: Number(r.price_npr), hasTiers: !!r.has_tiers }; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServicePricesForStaff:', error?.message);
+    return { data: null, error };
+  }
+}
+
 /** ZNLY-320: { [serviceId]: [lowest tier price] } for every tiered service in the org; readable by any login that may see prices. */
 export async function fetchServiceMinTierPrices() {
   try {
