@@ -27,10 +27,12 @@ const KNOWN_BOOKING_ERROR_CODES = [
 ];
 
 export const TIME_GONE = 'Sorry, that time is no longer available. Please choose another time.';
+export const COMBO_UNAVAILABLE = 'Sorry, this package is not available to book online right now. Please choose another service or contact the studio.';
 export const GENERIC = 'Something went wrong while confirming your booking. Please try again.';
 
 export function bookingErrorMessage(error) {
   // Staff-availability rule: customers never see the reason (break, leave, hidden from online...), only that the time is gone.
   if (AVAILABILITY_CODES.includes(error?.code) || error?.code === 'THERAPIST_NOT_ONLINE') return TIME_GONE;
+  if (error?.code === 'COMBO_PRICE_MISSING') return COMBO_UNAVAILABLE; // ZNLY-611: staff text says "set the price"; the customer must not see that
   return KNOWN_BOOKING_ERROR_CODES.includes(error?.code) && error?.message ? error.message : GENERIC;
 }

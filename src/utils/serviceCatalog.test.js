@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, searchServices } from './serviceCatalog';
+import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, comboPriceText, comboSummaryFromSteps, searchServices } from './serviceCatalog';
 
 const svc = (id, name, extra = {}) => ({ id, name, duration_minutes: 60, price_npr: 3499, category: 'Hair', ...extra });
 const list = [svc('a', 'Alpha'), svc('b', 'Beta'), svc('c', 'Gamma'), svc('d', 'Delta'), svc('e', 'Eps')];
@@ -46,6 +46,25 @@ describe('priceLine', () => {
   it('tiered without tier rows: plain', () => expect(priceLine(svc('a', 'A', { price_type: 'tiered' }), [])).toBe('60 min · NPR 3,499'));
   it('hidden prices: duration only', () => expect(priceLine(svc('a', 'A'), undefined, false)).toBe('60 min'));
   it('uses the offer price when present', () => expect(priceLine(svc('a', 'A', { effective_price_npr: 2999 }), undefined)).toBe('60 min · NPR 2,999'));
+});
+
+describe('combo price (ZNLY-611)', () => {
+  const sum = (o) => ({ step_count: 2, missing_steps: 0, min_total: 3000, max_total: 3000, ...o });
+  const combo = svc('k', 'Combo', { is_combo: true, price_npr: 100 });
+  it('all steps fixed: the exact sum, never the combo own price', () => expect(priceLine(combo, undefined, true, { k: sum({ min_total: 6200, max_total: 6200 }) })).toBe('60 min · NPR 6,200'));
+  it('a tiered step: from the lowest sum', () => expect(comboPriceText(sum({ min_total: 5800, max_total: 6200 }))).toBe('from NPR 5,800'));
+  it('a step with no price: says so', () => expect(comboPriceText(sum({ missing_steps: 1 }))).toBe('price needs setting'));
+  it('no steps (no row): says so', () => { expect(comboPriceText(undefined)).toBe('no steps yet'); expect(comboPriceText(sum({ step_count: 0 }))).toBe('no steps yet'); });
+  it('summaries not loaded yet: duration only, not the combo own 100', () => expect(priceLine(combo, undefined, true, null)).toBe('60 min'));
+  it('hidden prices: duration only', () => expect(priceLine(combo, undefined, false, { k: sum() })).toBe('60 min'));
+  it('a plain service ignores combos', () => expect(priceLine(svc('a', 'A'), undefined, true, { a: sum() })).toBe('60 min · NPR 3,499'));
+});
+
+describe('comboSummaryFromSteps (the editor, unsaved steps)', () => {
+  it('fixed steps: exact sum', () => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }]))).toBe('NPR 6,200'));
+  it('a tiered step: from the lowest sum', () => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]))).toBe('from NPR 5,800'));
+  it('a step with no price set is flagged', () => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 0, price_type: 'no_default' }]))).toBe('price needs setting'));
+  it('no steps', () => expect(comboPriceText(comboSummaryFromSteps([]))).toBe('no steps yet'));
 });
 
 describe('searchServices', () => {

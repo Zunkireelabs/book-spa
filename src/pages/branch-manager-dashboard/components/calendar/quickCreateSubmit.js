@@ -1,7 +1,8 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, createComboBookingItems, joinVisitOfBooking } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
+import { comboLineItems } from '../../../../utils/comboLines';
 
 /** The row a refusal is about: first row the server marks block / warn, else any row with a reason that is not a plain change / keep. */
 export const refusedRow = (rows) => {
@@ -117,8 +118,19 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     return { toast: { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
   }
 
+  // ZNLY-590: a combo's lines ride on the booking's own INSERT (migration 487): one request, so a refused line saves nothing and the form stays filled.
+  const comboItems = formData.comboAssignments?.length > 0
+    ? comboLineItems({
+      date,
+      startTime,
+      roomId: formData.roomId && formData.roomId !== 'none' ? formData.roomId : null,
+      components: formData.comboAssignments,
+    })
+    : undefined;
+
   const result = await guard((overrideReason) => createBooking({
     branchId,
+    comboItems,
     visitId: visitId || undefined,
     serviceId: formData.serviceId,
     date,
@@ -143,21 +155,6 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     overrideReason,
   }));
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };
-
-  if (formData.comboAssignments?.length > 0 && result.data?.id) {
-    const comboResult = await createComboBookingItems({
-      bookingId: result.data.id,
-      branchId,
-      date,
-      startTime,
-      roomId: formData.roomId && formData.roomId !== 'none' ? formData.roomId : null,
-      components: formData.comboAssignments,
-      overrideReason: result.overrideReason,
-    });
-    if (comboResult.error) {
-      return { toast: { msg: `Booking created, but combo components failed: ${friendlyError(comboResult.error, 'please check the booking')}`, type: 'error' }, bookingId: result.data?.id };
-    }
-  }
 
   if (result.data?._therapistAssignmentWarning) {
     return { toast: { msg: `Booking created, but: ${result.data._therapistAssignmentWarning}`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number };

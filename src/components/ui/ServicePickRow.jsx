@@ -11,10 +11,10 @@ import { mostBooked, categoryGroups, showCategoryHeaders, priceLine, searchServi
 const Chip = ({ children }) => <span className="ml-1.5 px-1.5 py-px rounded-[5px] bg-indigo-50 text-indigo-700 text-[10px] font-bold align-middle">{children}</span>;
 
 const ServicePickRow = ({ services, value, onChange, branchId = null, canViewPrices = true, title = 'Pick a service', sub = '', emptyLabel = 'Pick a service', anyLabel = '', disabled = false, loading = false, ariaLabel, required = false, invalid = false, openSignal = 0, onSignalConsumed = null }) => {
-  const { counts, categoryOrder, tiers } = useServicePickerData(branchId);
+  const { counts, categoryOrder, tiers, combos } = useServicePickerData(branchId);
   const list = services || [];
   const selected = list.find((s) => s.id === value) || null;
-  const line = (s) => priceLine(s, tiers[s.id], canViewPrices);
+  const line = (s) => priceLine(s, tiers[s.id], canViewPrices, combos);
   const top = useMemo(() => {
     const ids = mostBooked(counts, list);
     return ids.map((id) => list.find((s) => s.id === id)).filter(Boolean);
