@@ -213,7 +213,7 @@ const BookingConfirmation = ({
           <h3 className="font-heading font-semibold text-text-primary">Your details</h3>
           <div className="space-y-3">
             <div className="flex justify-between text-sm"><span className="text-text-secondary">Name</span><span className="font-medium">{customerInfo.firstName} {customerInfo.lastName}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>
+            {customerInfo.phone && <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>}
             {referralSummary() && (
               <div className="flex justify-between text-sm gap-3">
                 <span className="text-text-secondary shrink-0">
