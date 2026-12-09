@@ -1,8 +1,9 @@
 -- ZNLY-611: tests for migration 489 (a combo's price = the sum of its steps). EVERYTHING ROLLS BACK.
 --   Runner: scripts/ci/db-up.sh + scripts/ci/run-db-tests.sh (fixtures/qc-tenants.sql). Last line: FAILS: 0.
 -- Cases: A1 all steps fixed -> exact sum, price_type fixed, no offer   B1 one step tiered -> "from" (min) and max, price_type tiered
---   C1 a step with no price set -> counted in missing_steps, adds 0   D1 a combo with no steps -> no summary row, no price online
+--   C1 a combo with an unpriced step is not in the public list   D1 a combo with no steps is not in the public list
 --   E1 non-combo rows are unchanged (price, offer)   F1 staff RPC: exact price per (service, staff) = service_price_for_therapist
+--   H1-H3 online create refuses an unpriced / empty combo (COMBO_PRICE_MISSING), a priced one is not   I1 staff path unchanged
 --   G1 grants (by privilege check) directly   G2 service_combo_prices sees only the caller's org
 \set ON_ERROR_STOP on
 \pset format unaligned
@@ -47,9 +48,9 @@ DO $$ DECLARE f fx; r record; BEGIN
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.cb;
   PERFORM pg_temp.rec('B1', 'a tiered step: from = lowest sum, max = highest sum, tiered', r.price_npr = 1700 AND r.min_price = 1700 AND r.max_price = 1800 AND r.price_type = 'tiered', to_json(r)::text);
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.cc;
-  PERFORM pg_temp.rec('C1', 'a step with no price adds 0 and is still listed', r.price_npr = 1000, to_json(r)::text);
+  PERFORM pg_temp.rec('C1', 'a combo with an unpriced step is NOT in the public list', r.id IS NULL, COALESCE(to_json(r)::text, 'absent'));
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.cd;
-  PERFORM pg_temp.rec('D1', 'a combo with no steps: no price on offer', r.id IS NOT NULL AND r.price_npr IS NULL AND r.min_price IS NULL, to_json(r)::text);
+  PERFORM pg_temp.rec('D1', 'a combo with no steps is NOT in the public list', r.id IS NULL, COALESCE(to_json(r)::text, 'absent'));
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.plain;
   PERFORM pg_temp.rec('E1', 'a plain service is unchanged (price + offer)', r.price_npr = 400 AND r.is_on_offer AND r.effective_price_npr = 300, to_json(r)::text);
 END $$;
@@ -80,6 +81,48 @@ DO $$ DECLARE f fx; e text; n int; r record; BEGIN
   PERFORM pg_temp.rec('F2', 'no staff = the standard prices 1000 + 800', n = 1800, COALESCE(n::text, 'null'));
   SELECT count(*) INTO n FROM public.service_prices_for_staff('"junk"'::jsonb);
   PERFORM pg_temp.rec('F3', 'junk input returns nothing, no error', n = 0, n::text);
+END $$;
+RESET ROLE;
+
+-- H: the online writer refuses an unpriced / empty combo with the same rule, a priced combo still saves, the staff path is unchanged.
+CREATE FUNCTION pg_temp.online(p_combo uuid, p_step uuid) RETURNS text LANGUAGE plpgsql AS
+$$ BEGIN
+  INSERT INTO public.bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, base_amount, discount_amount, created_by,
+                               client_request_id, combo_items_request)
+  SELECT fx.smoke, p_combo, NULL, 'Zz 611 Online', '+9779800061100', current_date + 1, '10:00', 100, 0, NULL, gen_random_uuid(),
+         jsonb_build_array(jsonb_build_object('component_id', NULL, 'service_id', p_step, 'therapist_id', NULL, 'room_id', NULL, 'display_order', 0,
+                                              'date', (current_date + 1)::text, 'start_time', '10:00')) FROM fx;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.online(uuid, uuid) TO anon, authenticated;
+SET ROLE anon;
+DO $$ DECLARE f fx; e text; BEGIN
+  SELECT * INTO f FROM fx;
+  e := pg_temp.online(f.cc, f.s1);
+  PERFORM pg_temp.rec('H1', 'online create of a combo with an unpriced step -> COMBO_PRICE_MISSING', e LIKE '%COMBO_PRICE_MISSING:%', COALESCE(e, 'saved'));
+  e := pg_temp.online(f.cd, f.s1);
+  PERFORM pg_temp.rec('H2', 'online create of a combo with no steps -> COMBO_PRICE_MISSING', e LIKE '%COMBO_PRICE_MISSING:%', COALESCE(e, 'saved'));
+  e := pg_temp.online(f.ca, f.s1);
+  PERFORM pg_temp.rec('H3', 'online create of a priced combo is not refused for price', e IS NULL OR e NOT LIKE '%COMBO_PRICE_MISSING:%', COALESCE(e, 'saved'));
+END $$;
+RESET ROLE;
+
+SET ROLE authenticated;
+DO $$ DECLARE f fx; e text; BEGIN
+  SELECT * INTO f FROM fx;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  BEGIN
+    INSERT INTO public.bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, discount_amount, created_by, combo_items_request)
+    VALUES (f.smoke, f.cc, 'Zz 611 Staff', '+9779800061101', current_date + 2, '10:00', 100, 0, f.admin,
+            jsonb_build_array(jsonb_build_object('component_id', NULL, 'service_id', f.s1, 'therapist_id', NULL, 'room_id', NULL, 'display_order', 0,
+                                                 'date', (current_date + 2)::text, 'start_time', '10:00'),
+                              jsonb_build_object('component_id', NULL, 'service_id', f.s3, 'therapist_id', NULL, 'room_id', NULL, 'display_order', 1,
+                                                 'date', (current_date + 2)::text, 'start_time', '11:00')));
+    e := NULL;
+  EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM;
+  END;
+  PERFORM pg_temp.rec('I1', 'staff path unchanged: a combo with an unpriced step still saves (same as an unpriced single service)', e IS NULL, COALESCE(e, 'saved'));
 END $$;
 RESET ROLE;
 

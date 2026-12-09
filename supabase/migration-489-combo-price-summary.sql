@@ -7,11 +7,11 @@
 --   services.price_npr is NOT NULL, so COMBO_PRICE_MISSING (487) is a guard only; this is the real "no price" case. A combo with no steps has no row.
 --   It is internal (EXECUTE revoked from everyone but the definer chain); it is reached through:
 --     public_get_bookable_services (same signature): a combo's price_npr / effective_price_npr / min_price / max_price are the step sums, no offer is shown
---       (the charge ignores offers), price_type is 'tiered' when the sum is a range, else 'fixed'; a combo is still offered as before (a step with no price adds 0, what is charged).
+--       (the charge ignores offers), price_type is 'tiered' when the sum is a range, else 'fixed'; a combo with no steps or an unpriced step is NOT offered (and public_create_combo_booking_items refuses it, COMBO_PRICE_MISSING, same rule).
 --       The marketplace RPC (475) reads this function, so zennly.io gets the right price with no change on its side. Non-combo rows are unchanged.
 --     service_combo_prices() (authenticated): the same numbers for the caller's org, for the staff pickers; nothing for a login that may not see prices.
 --     service_prices_for_staff(jsonb) (authenticated): exact price per (service, staff) pair via service_price_for_therapist, for "staff chosen" on a combo.
--- Idempotent: CREATE OR REPLACE. Rollback (manual): restore the 333 body of public_get_bookable_services; DROP FUNCTION the three new functions.
+-- Idempotent: CREATE OR REPLACE. Rollback (manual): restore the 333 body of public_get_bookable_services; restore the 487 body of public_create_combo_booking_items; DROP FUNCTION the three new functions.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -91,6 +91,8 @@ AS $function$
   WHERE o.slug = p_org_slug
     AND o.is_active = true
     AND s.is_active = true
+    -- a combo with no steps, or a step with no price, is not offered online (the same rule the online writer enforces below)
+    AND (NOT s.is_combo OR (cs.combo_id IS NOT NULL AND cs.missing_steps = 0))
   ORDER BY category_display_order, s.category, s.name;
 $function$;
 
@@ -127,6 +129,49 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.service_prices_for_staff(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.service_prices_for_staff(jsonb) TO authenticated;
+
+-- Online writer: same body as 487 plus one check. The booking's service, when it is a combo, must be offered online (a summary row, no unpriced step),
+-- so a stale id from zennly.io or the customer flow is refused, never charged a partial sum. The staff path (trigger -> _combo_write_lines) is unchanged.
+CREATE OR REPLACE FUNCTION public.public_create_combo_booking_items(p_booking_id uuid, p_items jsonb)
+RETURNS SETOF booking_combo_items
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = p_booking_id) THEN
+    RAISE EXCEPTION 'public_create_combo_booking_items: booking % not found', p_booking_id;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.bookings WHERE id = p_booking_id AND created_by IS NOT NULL) THEN
+    RAISE EXCEPTION 'public_create_combo_booking_items: booking % was not created anonymously', p_booking_id;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.booking_combo_items WHERE booking_id = p_booking_id) THEN
+    RAISE EXCEPTION 'public_create_combo_booking_items: booking % already has combo items', p_booking_id;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.bookings WHERE id = p_booking_id AND payment_status = 'paid') THEN
+    RAISE EXCEPTION 'public_create_combo_booking_items: booking % is already paid', p_booking_id;
+  END IF;
+
+  -- ZNLY-611: the combo must be priced (combo_price_summary: at least one step, none unpriced), the rule public_get_bookable_services lists by.
+  IF EXISTS (SELECT 1 FROM public.bookings b JOIN public.services s ON s.id = b.service_id AND s.is_combo
+             WHERE b.id = p_booking_id
+               AND NOT EXISTS (SELECT 1 FROM public.combo_price_summary(ARRAY[s.id]) cs WHERE cs.missing_steps = 0)) THEN
+    RAISE EXCEPTION 'COMBO_PRICE_MISSING: A step in this combo has no price set. Set the service price first.';
+  END IF;
+
+  -- ZNLY-547: refuse a staff member hidden from online booking (migration 472). One set-based check; an item without a therapist_id is not checked.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) AS item
+             JOIN public.therapists t ON t.id = NULLIF(item->>'therapist_id', '')::uuid
+             WHERE NOT t.show_online) THEN
+    RAISE EXCEPTION 'THERAPIST_NOT_ONLINE: One or more selected staff are not available for online booking.';
+  END IF;
+
+  PERFORM public._combo_write_lines(p_booking_id, p_items, NULL);
+
+  RETURN QUERY
+  SELECT * FROM public.booking_combo_items WHERE booking_id = p_booking_id ORDER BY display_order;
+END;
+$function$;
 
 INSERT INTO public.schema_migrations (version, name)
 VALUES ('489', 'combo-price-summary')

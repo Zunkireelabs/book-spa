@@ -29,6 +29,7 @@ INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_c
   SELECT combo, org, 'Zz 570 combo', 90, 3000, true FROM fx
   UNION ALL SELECT c1, org, 'Zz 570 part one', 60, 1000, false FROM fx
   UNION ALL SELECT c2, org, 'Zz 570 part two', 30, 800, false FROM fx;
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order) SELECT combo, c1, 0 FROM fx UNION ALL SELECT combo, c2, 1 FROM fx; -- ZNLY-611: an online combo needs steps
 INSERT INTO public.therapists (id, org_id, branch_id, name, gender, is_active, is_service_staff, show_online)
   SELECT a, org, smoke, 'Zz 570 A', 'Female', true, true, true FROM fx
   UNION ALL SELECT b, org, smoke, 'Zz 570 B', 'Female', true, true, true FROM fx
