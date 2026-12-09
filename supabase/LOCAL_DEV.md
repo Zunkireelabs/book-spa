@@ -2,7 +2,7 @@
 
 Runs a full local Supabase stack (Postgres, Auth, PostgREST, Realtime, Storage, Studio) in Docker
 containers under [OrbStack](https://orbstack.dev), completely isolated from the staging
-(`snzcckzfmpboeqkktmwy`) and production (`ampkexqlefnjujvczldb`) cloud projects. Nothing in this
+(`snzcckzfmpboeqkktmwy`) and production (`pmbvogiphelmpjdalmtv` Seoul until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` Mumbai after) cloud projects. Nothing in this
 workflow ever makes a network call to either cloud project.
 
 ## One-time setup

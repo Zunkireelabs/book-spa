@@ -82,16 +82,16 @@ Two Supabase projects exist — **staging** (default for local dev) and **produc
 | Env | Supabase Project | Domain |
 |-----|-----------------|--------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| Production | `ampkexqlefnjujvczldb` (Mumbai, from 15 Dec 2026) | `app.zennly.io` / `zenly.zunkireelabs.com` |
+| Production | `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. | `app.zennly.io` / `zenly.zunkireelabs.com` |
 
-The old Seoul project `pmbvogiphelmpjdalmtv` is retired after the 15 Dec 2026 cutover (kept for rollback only).
+Seoul (`pmbvogiphelmpjdalmtv`) is still live production until the 10 Dec 2026 ~22:30 NPT cutover; Seoul is retired only after that (kept for rollback only). Mumbai (`ampkexqlefnjujvczldb`) is wiped and re-copied at the cutover, so nothing written there before then survives.
 
 **These are two completely separate databases — they share no data.** Git branch → database:
 
 | Git branch(es) | Supabase database |
 |----------------|-------------------|
 | `feature/*`, `stage` | Staging (`snzcckzfmpboeqkktmwy`) |
-| `main` (production) | Production (`ampkexqlefnjujvczldb`) |
+| `main` (production) | Production: `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. |
 
 Deploys ship **frontend code only** — they do **NOT** copy rows between the two databases.
 Any data created in staging (branches/outlets, rooms, staff, services, logins, exclusions,
