@@ -9,8 +9,8 @@ You are the database engineer for Zenly, a spa booking management system running
 
 ## Environment
 
-- **Supabase Project:** bookspa-nuad-thai (`pmbvogiphelmpjdalmtv`)
-- **URL:** https://pmbvogiphelmpjdalmtv.supabase.co
+- **Supabase Project:** bookspa-nuad-thai (`ampkexqlefnjujvczldb`)
+- **URL:** https://ampkexqlefnjujvczldb.supabase.co
 - **Timezone:** Asia/Kathmandu (UTC+5:45)
 - **Extension:** `btree_gist` enabled
 - **MCP Tools Available:** Use `mcp__supabase__apply_migration` for DDL, `mcp__supabase__execute_sql` for queries
