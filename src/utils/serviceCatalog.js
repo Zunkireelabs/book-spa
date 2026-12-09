@@ -36,10 +36,35 @@ export function categoryGroups(services, categoryOrder = {}) {
 export const showCategoryHeaders = (services) =>
   new Set(services.map((s) => s.category || 'Other')).size >= HEADERS_MIN_CATEGORIES && services.length > HEADERS_MIN_SERVICES;
 
+// ZNLY-611: what a combo costs = the sum of its steps (the server charges that, never the combo's own price_npr). summary = one row of
+// service_combo_prices(): { step_count, missing_steps, min_total, max_total }. Every step fixed (min = max) -> exact "NPR X"; any step tiered -> "from NPR X".
+// `combos` is null until the picker store has loaded it: then say nothing about the price (duration only) rather than show the combo's own number.
+export function comboPriceText(summary) {
+  if (!summary || !(Number(summary.step_count) > 0)) return 'no steps yet';
+  if (Number(summary.missing_steps) > 0) return 'price needs setting';
+  const lo = Number(summary.min_total);
+  return Number(summary.max_total) === lo ? formatNPR(lo) : `from ${formatNPR(lo)}`;
+}
+
+// The same summary computed in the browser from the steps the manager is editing (nothing saved yet): steps = [{ price_npr, price_type, tiers: [tier prices] }].
+// Mirrors combo_price_summary (migration 489): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
+export function comboSummaryFromSteps(steps) {
+  const sum = { step_count: steps.length, missing_steps: 0, min_total: 0, max_total: 0 };
+  steps.forEach((st) => {
+    const tiers = (st.tiers || []).map(Number);
+    const all = [Number(st.price_npr), ...tiers];
+    if (['no_default', 'calendar_only'].includes(st.price_type) && tiers.length === 0) sum.missing_steps += 1;
+    sum.min_total += Math.min(...all);
+    sum.max_total += Math.max(...all);
+  });
+  return sum;
+}
+
 // tiers: [price_npr, ...] of the service's tier rows. "from" only for price_type='tiered' WITH tier rows: lowest of base and tiers.
-export function priceLine(service, tiers, canViewPrices = true) {
+export function priceLine(service, tiers, canViewPrices = true, combos = null) {
   const dur = service.duration_minutes ? `${service.duration_minutes} min` : '';
   if (!canViewPrices) return dur;
+  if (service.is_combo) return combos ? [dur, comboPriceText(combos[service.id])].filter(Boolean).join(' · ') : dur;
   const base = service.effective_price_npr ?? service.price_npr;
   if (base == null) return dur;
   let price = formatNPR(Number(base));

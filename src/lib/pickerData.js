@@ -9,7 +9,7 @@ import { onDataWrite, READ_RPC } from './writeBus';
 import { onInvalidateAll } from './sharedRead';
 import { isReadingViaSafeViews } from './restrictedReads';
 import { useOptionalAuth } from '../contexts/AuthContext';
-import { fetchServices, fetchCustomersLightweight, fetchRecentCustomerIds, fetchServiceStaffIndex, fetchServiceBookingCounts, fetchServiceCategoryOrder, fetchServiceMinTierPrices, fetchDiscountApprovers, searchCustomers as searchCustomersOnServer } from '../services/api';
+import { fetchServices, fetchCustomersLightweight, fetchRecentCustomerIds, fetchServiceStaffIndex, fetchServiceBookingCounts, fetchServiceCategoryOrder, fetchServiceMinTierPrices, fetchServiceComboPrices, fetchDiscountApprovers, searchCustomers as searchCustomersOnServer } from '../services/api';
 
 const STALE_MS = 5 * 60 * 1000; // older than this, the next read refreshes it in the background (still shown at once). Own edits refresh it sooner (writes below); this only catches other people's.
 const RECENT_SHOWN = 8; // CustomerPickRow SHOWN
@@ -25,8 +25,8 @@ export const LOADERS = {
   eligibility: (b) => fetchServiceStaffIndex(b || null).then(unwrap), // ZNLY-490: a branch = that branch's rows only; no branch (Overall view) = the whole org, as before
   approvers: () => fetchDiscountApprovers().then(unwrap), // ZNLY-495: the Discount tab's approver list (per user, not per branch)
   // ZNLY-320 extras the service picker needs (MOST BOOKED counts, category order, tier prices). A failure of any one = empty for it: no group, no error on screen.
-  serviceExtras: (b) => Promise.all([fetchServiceBookingCounts(b), fetchServiceCategoryOrder(), fetchServiceMinTierPrices()])
-    .then(([c, o, t]) => ({ counts: c?.data || [], categoryOrder: o?.data || {}, tiers: t?.data || {} })),
+  serviceExtras: (b) => Promise.all([fetchServiceBookingCounts(b), fetchServiceCategoryOrder(), fetchServiceMinTierPrices(), fetchServiceComboPrices()])
+    .then(([c, o, t, k]) => ({ counts: c?.data || [], categoryOrder: o?.data || {}, tiers: t?.data || {}, combos: k?.data || null })), // ZNLY-611: combos null = not loaded (a combo then shows no price, never its own)
 };
 // every list is per branch (ZNLY-490: staff eligibility too, one branch's rows; '' = the whole org when there is no branch).
 const scopedBranch = (kind, branchId) => (kind === 'approvers' ? '' : branchId || ''); // approvers are per user, not per branch

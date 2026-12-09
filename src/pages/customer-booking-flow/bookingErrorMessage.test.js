@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bookingErrorMessage, TIME_GONE, GENERIC } from './bookingErrorMessage';
+import { bookingErrorMessage, TIME_GONE, GENERIC, COMBO_UNAVAILABLE } from './bookingErrorMessage';
 
 describe('bookingErrorMessage (ZNLY-570: a refused combo line)', () => {
   it('a line refused for staff hidden from online, eligibility or availability -> "time no longer available"', () => {
@@ -22,5 +22,8 @@ describe('bookingErrorMessage (ZNLY-570: a refused combo line)', () => {
     expect(bookingErrorMessage({ code: 'COMBO_STAFF_CLASH', message: clash })).toBe(clash);
     const ne = "This professional doesn't do every step of this combo. Choose another professional.";
     expect(bookingErrorMessage({ code: 'COMBO_STAFF_NOT_ELIGIBLE', message: ne })).toBe(ne);
+  });
+  it('ZNLY-611: a combo with an unpriced step shows a customer message, not the staff one', () => {
+    expect(bookingErrorMessage({ code: 'COMBO_PRICE_MISSING', message: 'A step in this combo has no price set. Set the service price first.' })).toBe(COMBO_UNAVAILABLE);
   });
 });

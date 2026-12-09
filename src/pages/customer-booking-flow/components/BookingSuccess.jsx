@@ -5,6 +5,7 @@ import Icon from '../../../components/AppIcon';
 import { wordBranch } from '../../../utils/industryTerms';
 import { useTenant } from '../../../contexts/TenantContext';
 import { useResolvedServicePricing } from '../../../hooks/useCustomerServicePricing';
+import { formatNPR } from '../../../services/bookingTransformers';
 
 const BookingSuccess = ({ bookingData, orgSlug, onBookAnother }) => {
   const navigate = useNavigate();
@@ -137,9 +138,12 @@ const BookingSuccess = ({ bookingData, orgSlug, onBookAnother }) => {
                   {services.length > 1 ? 'Services' : 'Service'}
                 </span>
                 {services.map((s, i) => (
-                  <p key={`${s?.id ?? 'svc'}-${i}`} className="font-body font-body-normal text-sm text-text-primary">
-                    {s?.name}
-                  </p>
+                  <div key={`${s?.id ?? 'svc'}-${i}`}>
+                    <p className="font-body font-body-normal text-sm text-text-primary">{s?.name}</p>
+                    {(pricedServices.find((p) => p.key === (s?.id ?? i))?.steps ?? []).map((st) => (
+                      <p key={st.key} className="font-body text-xs text-text-secondary pl-3">{st.name} · {formatNPR(st.amount)}</p>
+                    ))}
+                  </div>
                 ))}
               </div>
             </div>

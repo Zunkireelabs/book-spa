@@ -14,9 +14,11 @@ import {
   toggleServiceActive,
   deleteService,
   fetchTierPricesByService,
+  fetchServiceComboPrices,
 } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
+import { comboPriceText } from '../../../../utils/serviceCatalog';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
 import Tooltip from 'components/ui/Tooltip';
 
@@ -39,6 +41,7 @@ const ServiceManagementPanel = () => {
   const { isSpa } = useIndustry();
   const [services, setServices] = useState([]);
   const [tierPrices, setTierPrices] = useState({});
+  const [comboSums, setComboSums] = useState(null); // ZNLY-611: a combo's price = the sum of its steps (null until loaded: no number shown, never the combo's own)
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -101,16 +104,20 @@ const ServiceManagementPanel = () => {
     const n = (staffIndex.lists[s.id] || []).filter((t) => staffIndex.home[t] === activeBranchId).length;
     return n === 0 ? 'All staff' : `${n} staff`;
   };
+  // The price text of a row that has no offer: a combo = its steps' sum, a tiered service = its range, else its own price. An offer never shows on a combo (the charge ignores it).
+  const priceText = (s) => (s.is_combo ? (comboSums ? comboPriceText(comboSums[s.id]) : '') : (tierRangeLabel(s, tierPrices[s.id]) || formatNPR(s.price_npr)));
+  const onOffer = (s) => s.is_on_offer && !s.is_combo;
   const hasLoadedRef = useRef(false);
   const loadServices = useCallback(async () => {
     if (!hasLoadedRef.current) setLoading(true);
     setError(null);
-    const [result, staffIdx] = await Promise.all([fetchServicesForManagement(), fetchServiceStaffIndex()]);
+    const [result, staffIdx, combos] = await Promise.all([fetchServicesForManagement(), fetchServiceStaffIndex(), fetchServiceComboPrices()]);
     if (result.error) {
       setError(friendlyError(result.error, 'Failed to load services.'));
     } else {
       setServices(result.data || []);
       setStaffIndex(staffIdx.data || null);
+      setComboSums(combos.data || null);
       // A tiered service charges by who does it, so the list shows its range, as the online page does.
       if ((result.data || []).some((x) => x.price_type === 'tiered')) {
         const tiers = await fetchTierPricesByService();
@@ -252,7 +259,7 @@ const ServiceManagementPanel = () => {
               ) : 'No services match your filters.'}
             </p>
           ) : filteredServices.map((s) => {
-            const price = s.is_on_offer ? formatNPR(s.effective_price_npr) : (tierRangeLabel(s, tierPrices[s.id]) || formatNPR(s.price_npr));
+            const price = onOffer(s) ? formatNPR(s.effective_price_npr) : priceText(s);
             return (
               <div key={s.id} role="button" tabIndex={0} onClick={() => handleOpenEdit(s)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) handleOpenEdit(s); }}
                 className={`flex items-center gap-2.5 pl-3.5 pr-1 py-[11px] min-h-[64px] border-b border-[#EEF0F1] last:border-b-0 cursor-pointer ${rowTone(false, flashId === s.id)} ${s.is_active ? '' : 'opacity-60'}`}>
@@ -263,7 +270,7 @@ const ServiceManagementPanel = () => {
                     <span className="min-w-0 truncate">{s.category || (isSpa ? 'Spa' : '—')}</span>
                     <span className="shrink-0">· {s.duration_minutes} min ·</span>
                     <span className="shrink-0 font-data text-text-primary">{price}</span>
-                    {s.is_on_offer && <span className="shrink-0 px-1.5 py-px rounded-[5px] bg-warning/10 text-warning text-[10px] font-medium">{offerBadge(s)}</span>}
+                    {onOffer(s) && <span className="shrink-0 px-1.5 py-px rounded-[5px] bg-warning/10 text-warning text-[10px] font-medium">{offerBadge(s)}</span>}
                     {staffChip(s) && <span data-staff-chip className="shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">{staffChip(s)}</span>}
                   </div>
                 </div>
@@ -313,7 +320,7 @@ const ServiceManagementPanel = () => {
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary">{s.duration_minutes} min</td>
                   <td className="px-4 py-3 font-data text-sm text-text-primary">
-                    {s.is_on_offer ? (
+                    {onOffer(s) ? (
                       <div className="flex flex-col gap-0.5">
                         <span className="text-xs text-text-tertiary line-through">{formatNPR(s.original_price_npr ?? s.price_npr)}</span>
                         <span className="flex items-center gap-1.5">
@@ -328,7 +335,7 @@ const ServiceManagementPanel = () => {
                         </span>
                       </div>
                     ) : (
-                      tierRangeLabel(s, tierPrices[s.id]) || formatNPR(s.price_npr)
+                      priceText(s)
                     )}
                   </td>
                   <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell max-w-[200px] truncate">
@@ -381,7 +388,7 @@ const ServiceManagementPanel = () => {
           <>
             <span className="block truncate leading-tight">{menuFor.name}</span>
             <span className="block truncate text-xs font-body font-normal text-text-secondary leading-tight mt-0.5">
-              {[menuFor.category || (isSpa ? 'Spa' : null), `${menuFor.duration_minutes} min`, menuFor.is_on_offer ? formatNPR(menuFor.effective_price_npr) : (tierRangeLabel(menuFor, tierPrices[menuFor.id]) || formatNPR(menuFor.price_npr)), menuFor.is_active ? 'Active' : 'Inactive'].filter(Boolean).join(' · ')}
+              {[menuFor.category || (isSpa ? 'Spa' : null), `${menuFor.duration_minutes} min`, onOffer(menuFor) ? formatNPR(menuFor.effective_price_npr) : priceText(menuFor), menuFor.is_active ? 'Active' : 'Inactive'].filter(Boolean).join(' · ')}
             </span>
           </>
         )}>

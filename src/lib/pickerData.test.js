@@ -11,6 +11,7 @@ const api = vi.hoisted(() => { const ok = (data) => Promise.resolve({ data, erro
   fetchServiceBookingCounts: vi.fn(() => ok([])),
   fetchServiceCategoryOrder: vi.fn(() => ok({})),
   fetchServiceMinTierPrices: vi.fn(() => ok({})),
+  fetchServiceComboPrices: vi.fn(() => ok({})),
 }); });
 vi.mock('../services/api', () => api);
 vi.mock('../contexts/AuthContext', () => ({ useOptionalAuth: () => ({ profile: { id: 'u1' } }) }));
@@ -175,7 +176,7 @@ describe('pickerData store', () => {
 
   it('the service picker extras (MOST BOOKED, categories, tiers) load with the services and refresh on a service write', async () => {
     preloadPickers('u1', 'b1'); await settle();
-    expect(peekPicker('serviceExtras', 'u1', 'b1').data).toEqual({ counts: [], categoryOrder: {}, tiers: {} });
+    expect(peekPicker('serviceExtras', 'u1', 'b1').data).toEqual({ counts: [], categoryOrder: {}, tiers: {}, combos: {} });
     emitWrite('http://x/rest/v1/service_categories', 'PATCH'); await settle();
     expect(api.fetchServiceCategoryOrder).toHaveBeenCalledTimes(2);
   });
