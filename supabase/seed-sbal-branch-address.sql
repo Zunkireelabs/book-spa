@@ -9,7 +9,7 @@
 -- photo_url points at the service-images bucket's public URL (branding/ prefix) for
 -- whichever Supabase project this runs against:
 --   staging:    https://snzcckzfmpboeqkktmwy.supabase.co/storage/v1/object/public/service-images/branding/sbal-storefront.webp
---   production: https://pmbvogiphelmpjdalmtv.supabase.co/storage/v1/object/public/service-images/branding/sbal-storefront.webp
+--   production: https://ampkexqlefnjujvczldb.supabase.co/storage/v1/object/public/service-images/branding/sbal-storefront.webp
 -- Each project's object has to be uploaded separately (storage buckets are per-project,
 -- same as rows) via Supabase dashboard -> Storage -> service-images -> upload to that
 -- path -> copy its public URL. This script assumes the staging object is already there;

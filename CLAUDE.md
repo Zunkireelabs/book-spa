@@ -82,14 +82,16 @@ Two Supabase projects exist — **staging** (default for local dev) and **produc
 | Env | Supabase Project | Domain |
 |-----|-----------------|--------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| Production | `pmbvogiphelmpjdalmtv` | `app.zennly.io` / `zenly.zunkireelabs.com` |
+| Production | `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. | `app.zennly.io` / `zenly.zunkireelabs.com` |
+
+Seoul (`pmbvogiphelmpjdalmtv`) is still live production until the 10 Dec 2026 ~22:30 NPT cutover; Seoul is retired only after that (kept for rollback only). Mumbai (`ampkexqlefnjujvczldb`) is wiped and re-copied at the cutover, so nothing written there before then survives.
 
 **These are two completely separate databases — they share no data.** Git branch → database:
 
 | Git branch(es) | Supabase database |
 |----------------|-------------------|
 | `feature/*`, `stage` | Staging (`snzcckzfmpboeqkktmwy`) |
-| `main` (production) | Production (`pmbvogiphelmpjdalmtv`) |
+| `main` (production) | Production: `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. |
 
 Deploys ship **frontend code only** — they do **NOT** copy rows between the two databases.
 Any data created in staging (branches/outlets, rooms, staff, services, logins, exclusions,
@@ -151,6 +153,7 @@ book-spa/
 │   ├── styles/             # Tailwind CSS entry
 │   └── utils/              # periodPresets.js (date-range presets for reports)
 ├── supabase/               # Migrations and seed data
+│   └── functions/          # Edge functions (pin-login, send-message, marketplace-*)
 ├── scripts/                # onboard-tenant.sql (tenant bootstrap) + migrate-*.sh, check-migrations.sh (CI migration automation)
 ├── .claude/skills/         # Claude Code skills
 ├── Dockerfile              # Multi-stage Docker build (node → nginx), built by CI and pushed to GHCR
@@ -256,10 +259,9 @@ Frontend → POST /functions/v1/pin-login (email, pin, org_slug)
          ← { email_otp } → supabase.auth.verifyOtp() → session
 ```
 
-> **Note:** the `pin-login` Edge Function's source is **not tracked in this repo** (there is no
-> `supabase/functions/` directory). It's deployed/managed directly in the Supabase dashboard, per
-> project. Don't search the repo for it — edit it in the dashboard, and remember it must be
-> deployed to **both** the staging and production projects separately.
+> **Note:** the Edge Function source (`pin-login`, `send-message`, `marketplace-*`) lives in
+> `supabase/functions/`. Deploy to the staging and production projects separately:
+> `supabase functions deploy <name> --project-ref <ref>`.
 
 ### Service Enrichment (`services/serviceEnrichment.js`)
 

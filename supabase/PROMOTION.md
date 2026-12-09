@@ -21,7 +21,7 @@ Zenly runs **two completely separate Supabase databases that share no data**:
 | Env | Project ref | Domain | How you reach it |
 |-----|-------------|--------|------------------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` | Supabase **MCP** + dashboard |
-| Production | `pmbvogiphelmpjdalmtv` | `app.zennly.io` / `zenly.zunkireelabs.com` | Dashboard SQL editor **only** (MCP does not reach prod) |
+| Production | `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. | `app.zennly.io` / `zenly.zunkireelabs.com` | Dashboard SQL editor **only** (MCP does not reach prod) |
 
 **App deploys and DB migrations are separate CI jobs against separate databases.** Merging
 `stage → main` does **NOT** copy schema, rows, or migrations between the two databases — each push
@@ -56,7 +56,7 @@ in **that** database, so you can always tell what staging vs production is missi
    nothing pending (leave `PGPASSWORD` unset locally — psql reads it from `~/.pgpass`).
 
 **Manual fallback** (CI unavailable, or investigating a failed automated run): apply via Supabase
-MCP `apply_migration` for staging, or the prod dashboard SQL editor (`pmbvogiphelmpjdalmtv`,
+MCP `apply_migration` for staging, or the prod dashboard SQL editor (production: `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`.
 MCP cannot reach prod) — paste the same migration file. The self-recording `INSERT ...
 ON CONFLICT (version) DO NOTHING` at the end of every migration makes this safe to combine with
 the automated path; whichever runs first "wins" and the other is a no-op.
@@ -151,6 +151,10 @@ Known limits: it compares the `public` schema only (not `auth`/`storage` policie
 migrations-only build, and a migrations-only build currently needs `bookings.client_request_id` added by hand because no migration creates it
 (that is itself a drift finding: production has it).
 
+## Edge functions
+
+Deploy with `supabase functions deploy <name> --project-ref <ref>`; `verify_jwt` comes from `supabase/config.toml` (ZNLY-548 pins all five functions to prod's values).
+
 ## Credentials / seed data (separate from migrations)
 
 Credential and seed syncs are **data**, not schema — they are **not** recorded in
@@ -185,7 +189,7 @@ following manual steps cannot be automated:
 
 ### 1. Create prod auth user and seed credentials
 
-- [ ] **Create the auth user in the prod Supabase dashboard** (`pmbvogiphelmpjdalmtv`):
+- [ ] **Create the auth user in the prod Supabase dashboard** (production: `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`.):
   - Open **Auth** → **Users**, click **Add user**.
   - Email: the platform admin's email (e.g., `ops@zunkireelabs.com`)
   - Password: strong/random (see step 4 below)
