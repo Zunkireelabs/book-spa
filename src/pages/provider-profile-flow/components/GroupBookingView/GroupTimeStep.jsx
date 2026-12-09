@@ -77,7 +77,7 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
 
   useEffect(() => {
     if (!selectedBranch?.id) { setBranchHours(null); return; }
-    fetchBranchSlotHours(selectedBranch.id).then(({ data }) => setBranchHours(data || null));
+    fetchBranchSlotHours(selectedBranch).then(({ data }) => setBranchHours(data || null));
   }, [selectedBranch?.id]);
 
   const resolvedPeople = useMemo(() => people.map((p) => ({
