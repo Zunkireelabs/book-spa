@@ -14323,6 +14323,21 @@ export async function fetchBranchesByOrgId(orgId) {
 }
 
 /**
+ * Active branches of one org for the public booking pages (anon-safe): the public_branches RPC
+ * (migration 490), by org slug, booking-page columns only. Optional branchId = just that branch.
+ */
+export async function fetchPublicBranches(orgSlug, branchId = null) {
+  try {
+    const { data, error } = await supabase.rpc('public_branches', { p_org_slug: orgSlug, p_branch_id: branchId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchPublicBranches error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
  * Per-branch cap on concurrent anonymous online bookings
  * (branches.online_booking_capacity, migration-138; enforced by the
  * check_branch_online_capacity() trigger). null = no cap.
@@ -14667,12 +14682,8 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
     }));
 
     if (branchId) {
-      const { data: branch } = await supabase
-        .from('branches')
-        .select('excluded_service_categories')
-        .eq('id', branchId)
-        .single();
-      const excluded = branch?.excluded_service_categories;
+      const { data: branches } = await fetchPublicBranches(orgSlug, branchId);
+      const excluded = branches?.[0]?.excluded_service_categories;
       if (excluded?.length > 0) {
         filtered = filtered.filter((s) => !excluded.includes(s.category));
       }
