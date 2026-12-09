@@ -7,12 +7,13 @@
 --   One source for the rules: the set checks (COMBO_STAFF_CLASH, COMBO_ROOM_FULL), the price per line, the room-lock order (484) and the eligibility
 --   rename move out of public_create_combo_booking_items into _combo_write_lines, which BOTH the online RPC and the staff trigger call.
 --   Online is unchanged: same checks in the same order (guards, show_online, then the shared set), same rows, same base_amount. One difference:
---   a line whose price function returns NULL is now written at 0 (the column is NOT NULL, so it used to be a refusal); the staff client always did ?? 0.
+--   a line whose price is NULL is refused with COMBO_PRICE_MISSING on both paths (online used to hit the NOT NULL column; the old staff client
+--   silently wrote 0).
 --   Staff rules: created_by must be the signed-in user (the client sets created_by itself; without this a client could claim the online branch or
 --   another user), at least one line, lines carry the booking's availability_override_reason (the line guard is the one authority), and it is
 --   cleared on the lines again afterwards (what clearAvailabilityOverride did). Runs as the inserting role: RLS on booking_combo_items (288) keeps a
---   staff of org X from writing lines for org Y. No SECURITY DEFINER added. _combo_write_lines is granted to authenticated for that reason; called
---   directly it can only do what the same role can already do with INSERT on booking_combo_items (RLS applies).
+--   staff of org X from writing lines for org Y. No SECURITY DEFINER added. _combo_write_lines is granted to authenticated for that reason, and refuses
+--   a signed-in caller unless it runs inside the insert trigger on a booking of theirs that has no lines yet (a direct /rpc call is refused).
 --   The CHECK 481 added (online only) is replaced by a plain "is an array" check.
 -- Idempotent: CREATE OR REPLACE / DROP IF EXISTS. Rollback (manual): restore the 484 body of public_create_combo_booking_items and the 481 body of
 --   booking_combo_items_from_request and its trigger WHEN (NEW.created_by IS NULL), re-add bookings_combo_items_request_online_only (481), then
@@ -33,6 +34,25 @@ LANGUAGE plpgsql
 SET search_path TO 'public'
 AS $function$
 BEGIN
+  -- Callable only from the insert trigger when the caller is a signed-in role. The grant to authenticated exists so the trigger (which runs as
+  -- the inserting staff) can reach this, but PostgREST would expose it as /rpc too: a direct call has pg_trigger_depth() = 0 and is refused, so
+  -- it can never write lines onto, or reprice, an existing booking. (Chosen over "xmin = current transaction": a row inserted inside a
+  -- subtransaction, e.g. a plpgsql EXCEPTION block, carries the subtransaction's xid, so an xmin test is fragile; trigger depth is not.)
+  -- The online RPC is SECURITY DEFINER, so its current_user is the owner and it keeps its own guards (created_by NULL, no lines, not paid).
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF pg_trigger_depth() = 0
+       OR EXISTS (SELECT 1 FROM public.booking_combo_items WHERE booking_id = p_booking_id)
+       OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = p_booking_id AND created_by IS NOT DISTINCT FROM auth.uid()) THEN
+      RAISE EXCEPTION 'COMBO_NOT_ALLOWED: Combo steps can only be written while the booking is being created.';
+    END IF;
+  END IF;
+
+  -- A step without a price is refused, never saved at 0 (service_price_for_therapist is NULL only for an unknown service).
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) AS item
+             WHERE public.service_price_for_therapist((item->>'service_id')::uuid, NULLIF(item->>'therapist_id', '')::uuid) IS NULL) THEN
+    RAISE EXCEPTION 'COMBO_PRICE_MISSING: A step in this combo has no price set. Set the service price first.';
+  END IF;
+
   -- ZNLY-582: a combo's lines are checked as a set before any is written. For an online booking every line's staff is the one copied from the booking. The same rule as
   -- comboInheritProblems (src/utils/comboLines.js): a copied staff can't take a line overlapping an earlier line of this booking they
   -- are already on (unless the booking allows overlap), and can't take a line whose service they don't do. Refused with a clear code;
@@ -87,10 +107,10 @@ BEGIN
       (item->>'date')::date,
       (item->>'start_time')::time,
       1,
-      COALESCE(public.service_price_for_therapist(
+      public.service_price_for_therapist(
         (item->>'service_id')::uuid,
         NULLIF(item->>'therapist_id', '')::uuid
-      ), 0),
+      ),
       p_override
     FROM jsonb_array_elements(p_items) AS item
     ORDER BY NULLIF(item->>'room_id', '')::uuid NULLS LAST;

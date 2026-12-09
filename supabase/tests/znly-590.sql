@@ -6,6 +6,7 @@
 --   B3 room taken by another booking -> ROOM_AT_CAPACITY from the line guard, nothing left
 --   C1 off-shift line without a reason -> refused, nothing left   C2 with a reason -> saved, lines' reason cleared afterwards
 --   D1 staff of ANOTHER org cannot write a booking + lines into this branch   D2 created_by of another user -> refused   D3 empty lines -> refused
+--   F1/F2 a direct call of the writer (as /rpc would) on an existing booking is refused and changes nothing   G1/G2 a step with no price is refused (staff, online)
 --   E1 online (anon) insert unchanged: saves with N lines   E2 online refusal leaves nothing   E3 online insert cannot carry an override reason onto lines
 \set ON_ERROR_STOP on
 \pset format unaligned
@@ -136,6 +137,27 @@ DO $$ DECLARE f fx; e text; before text; BEGIN
   PERFORM pg_temp.rec('D2', 'created_by of someone else -> refused', e LIKE '%COMBO_NOT_ALLOWED:%' AND pg_temp.counts() = before, e);
   e := pg_temp.staff_new(f.admin, '[]'::jsonb, '15:00', f.r2, f.a, NULL);
   PERFORM pg_temp.rec('D3', 'empty lines -> refused (no bare combo booking)', e LIKE '%COMBO_LINES_MISSING:%' AND pg_temp.counts() = before, e);
+  -- F: the writer is not an API: a direct call (what PostgREST /rpc would do) on an existing booking is refused and changes nothing
+  DECLARE v uuid; sh0 jsonb; BEGIN
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+    v := pg_temp.last_booking('+977980000900');   -- A1's booking (has lines)
+    sh0 := pg_temp.shape(v);
+    BEGIN
+      PERFORM public._combo_write_lines(v, pg_temp.items(jsonb_build_array(pg_temp.j(f.p2::text, f.b::text, f.r2::text, '15:00'))), NULL);
+      e := 'NOT REFUSED';
+    EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; END;
+    PERFORM pg_temp.rec('F1', 'direct _combo_write_lines on a booking that has lines -> refused, lines and amounts unchanged', e LIKE '%COMBO_NOT_ALLOWED:%' AND pg_temp.shape(v) = sh0, e);
+    v := pg_temp.last_booking('+9779800059002');   -- B3's plain booking (no lines)
+    sh0 := pg_temp.shape(v);
+    BEGIN
+      PERFORM public._combo_write_lines(v, pg_temp.items(jsonb_build_array(pg_temp.j(f.p2::text, f.b::text, f.r2::text, '15:00'))), NULL);
+      e := 'NOT REFUSED';
+    EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; END;
+    PERFORM pg_temp.rec('F2', 'direct call on an existing booking with no lines -> refused, nothing written, amount unchanged', e LIKE '%COMBO_NOT_ALLOWED:%' AND pg_temp.shape(v) = sh0, e);
+  END;
+  -- G1: a step with no price (unknown service) is refused, never saved at 0
+  e := pg_temp.staff_new(f.admin, pg_temp.items(jsonb_build_array(pg_temp.j(gen_random_uuid()::text, f.a::text, f.r2::text, '15:00'))), '15:00', f.r2, f.a, NULL);
+  PERFORM pg_temp.rec('G1', 'staff: a step with no price -> COMBO_PRICE_MISSING, nothing left', e LIKE '%COMBO_PRICE_MISSING:%' AND pg_temp.counts() = before, e);
 END $$;
 RESET ROLE;
 
@@ -161,6 +183,8 @@ DO $$ DECLARE f fx; e text; before text; v uuid; BEGIN
   before := pg_temp.counts();
   e := pg_temp.online(pg_temp.items(jsonb_build_array(pg_temp.j(f.p1::text, NULL, f.r1::text, '12:00'), pg_temp.j(f.p2::text, NULL, f.r1::text, '12:00'))), '12:00');
   PERFORM pg_temp.rec('E2', 'online refusal (COMBO_ROOM_FULL) leaves nothing', e LIKE '%COMBO_ROOM_FULL:%' AND pg_temp.counts() = before, e);
+  e := pg_temp.online(pg_temp.items(jsonb_build_array(pg_temp.j(gen_random_uuid()::text, NULL, f.r2::text, '15:00'))), '15:00');
+  PERFORM pg_temp.rec('G2', 'online: a step with no price -> COMBO_PRICE_MISSING, nothing left', e LIKE '%COMBO_PRICE_MISSING:%' AND pg_temp.counts() = before, e);
 END $$;
 RESET ROLE;
 

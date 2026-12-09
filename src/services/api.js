@@ -50,6 +50,7 @@ const COMBO_STAFF_MESSAGES = {
   COMBO_STAFF_CLASH: 'That time needs a second staff member. Choose another time.',
   COMBO_STAFF_NOT_ELIGIBLE: "This professional doesn't do every step of this combo. Choose another professional.",
   COMBO_ROOM_FULL: 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.',
+  COMBO_PRICE_MISSING: 'A step in this combo has no price set. Set the service price first.', // ZNLY-590 (migration 487)
 };
 const comboStaffFailure = (err) => {
   const code = Object.keys(COMBO_STAFF_MESSAGES).find((c) => err?.message?.startsWith(`${c}:`));
@@ -8243,6 +8244,13 @@ export async function createBooking({
       if (safeErr) throw safeErr;
       if (!safeRow) return { data: null, error: { code: 'BOOKING_NOT_VISIBLE', message: 'The booking was saved, but it is not assigned to you, so it is not shown here. Ask your manager to check it.' } };
       booking = safeRow;
+    }
+
+    // ZNLY-590: a combo's total is written by the DB after the insert (sum of its lines), so the row RETURNING gave back still shows the
+    // combo's own price. One small read gives the real amounts (combo only).
+    if (!orgSlug && comboItems?.length && booking?.id) {
+      const { data: totals } = await supabase.from('bookings').select('base_amount, final_amount').eq('id', booking.id).maybeSingle();
+      if (totals) Object.assign(booking, totals);
     }
 
     if (orgSlug) {
