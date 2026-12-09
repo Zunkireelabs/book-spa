@@ -8261,7 +8261,7 @@ export async function createBooking({
           data: null,
           error: {
             code: 'BOOKING_CONFIRMATION_UNAVAILABLE',
-            message: `Your booking was placed, but we could not load the confirmation details. Please check your email/SMS, or contact the ${wordBranch()} to confirm, before trying to book again.`,
+            message: `Your booking was placed, but we could not load the confirmation details. Please contact the ${wordBranch()} to confirm, before trying to book again.`,
           },
         };
       }
