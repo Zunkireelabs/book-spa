@@ -36,6 +36,12 @@ BEGIN
     WHERE p.proname = 'public_branches';
   ASSERT ok, 'public_branches exposes an internal column';
   RESET ROLE;
+  -- the live bug: a user signed in to org A opens org B's public page and still gets B's active branches
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', '{"sub":"61300000-0000-0000-0000-0000000a0001","role":"authenticated"}', true);
+  SELECT count(*) INTO n FROM public_branches('zz613-b');
+  ASSERT n = 1, 'signed in to another org still gets org B''s branches, got ' || n;
+  RESET ROLE;
   -- a signed-out caller and a signed-in one both may execute it; PUBLIC may not beyond that
   ASSERT has_function_privilege('anon', 'public.public_branches(text,uuid)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.public_branches(text,uuid)', 'EXECUTE'), 'anon and authenticated execute';
   ASSERT (SELECT prosecdef FROM pg_proc WHERE proname = 'check_branch_online_capacity'), 'capacity trigger is SECURITY DEFINER';
