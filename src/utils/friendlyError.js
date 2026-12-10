@@ -36,6 +36,8 @@ const KNOWN = [
     () => localizeTerms('This therapist already has a booking at that time. Pick another time or person.')],
   // ZNLY-266: a staff Confirm / Start / Complete refused because the room is full (the DB guard's CODE: text).
   [/ROOM_AT_CAPACITY/, () => 'That room is fully booked at this time. Choose another time or room.'],
+  // ZNLY-615: a payment above the price (the price was edited on another device, or the screen is old). Raised by the payment trigger and the payment RPCs.
+  [/OVERPAYMENT_PRICE_CHANGED|exceeds remaining balance/i, () => 'The price changed. Reopen checkout to see the new amount.'],
   [/COMBO_PRICE_MISSING/, () => 'A step in this combo has no price set. Set the service price first.'], // ZNLY-590
   [/COMBO_ROOM_FULL/, () => 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.'], // ZNLY-583
   // set_user_pin (migration-416): a refused PIN save, in plain words.

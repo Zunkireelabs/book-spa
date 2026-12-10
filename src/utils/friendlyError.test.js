@@ -145,3 +145,11 @@ describe('friendlyError: statement timeout (ZNLY-545)', () => {
     expect(isNetworkError(err)).toBe(true); // retry / "check the calendar" paths still treat it as a lost answer
   });
 });
+
+describe('friendlyError: payment above the price (ZNLY-615)', () => {
+  it('the trigger / payment RPC refusals say the price changed, with no amounts or function names', () => {
+    const copy = 'The price changed. Reopen checkout to see the new amount.';
+    expect(friendlyError({ message: 'OVERPAYMENT_PRICE_CHANGED: The price changed. Reopen checkout to see the new amount.' })).toBe(copy);
+    expect(friendlyError({ message: 'record_group_payment: booking 1 — payment (NPR 1500) exceeds remaining balance (NPR 1000)' })).toBe(copy);
+  });
+});

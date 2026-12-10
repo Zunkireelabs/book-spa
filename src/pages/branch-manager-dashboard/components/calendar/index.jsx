@@ -749,6 +749,7 @@ const OperationalCalendar = ({ branchId }) => {
         isOpen={modalOpen}
         previewBooking={previewBooking}
         onRefreshBooking={refreshOpenBooking}
+        hasDragLength
         guardRef={bookingGuardRef}
         onClose={handleModalClose}
         booking={selectedBooking}

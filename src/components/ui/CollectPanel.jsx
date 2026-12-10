@@ -71,6 +71,7 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
       </PanelShell>
       {paying && (
         <PaymentModal
+          lineEdit={{ onSaved: () => onChanged?.() }}
           booking={{
             bookingId: paying.primary.bookingId, booking_number: paying.primary.bookingNumber, branchId: paying.primary.branchId || branchId,
             finalAmount: paying.primary.finalAmount, amountPaid: paying.primary.amountPaid, service: paying.primary.serviceName, dueHolderName: '',

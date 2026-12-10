@@ -304,6 +304,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
       </ReportFrame>
       {paying && (
         <PaymentModal
+          lineEdit={{ onSaved: () => load() }}
           booking={{ bookingId: paying.id, booking_number: paying.ref, branchId: paying.branch_id, finalAmount: paying.total, amountPaid: paying.paid, service: paying.service, dueHolderName: paying.responsible || '' }}
           additionalBookings={others}
           dueHolderSuggestions={suggestions}

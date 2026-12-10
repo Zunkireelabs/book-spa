@@ -45,7 +45,7 @@ DO $$ DECLARE j jsonb; f fx%ROWTYPE; BEGIN
   SELECT * INTO f FROM fx; PERFORM pg_temp.as_user('admin@smoke.test');
   j := public.get_booking_panel(f.paid_id, false, f.smoke, f.customer_id, NULL);
   PERFORM pg_temp.rec('T495p-1', 'admin: found, every section present, block has this booking',
-    (j->>'found')::boolean AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(j) k) = ARRAY['block','booking','creator','customer_dob','due_rows','first_booking','found','has_invoice','history','member_booking','member_payments','membership','product_sales','referral','related','siblings']
+    (j->>'found')::boolean AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(j) k) = ARRAY['block','booking','creator','customer_dob','due_rows','first_booking','found','has_invoice','history','line_edits','member_booking','member_payments','membership','product_sales','referral','related','siblings']
     AND jsonb_array_length(j->'block') >= 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'block') x WHERE x->>'id' = f.paid_id::text)
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'block') x, jsonb_array_elements(x->'payments') p WHERE p->>'amount' IS NOT NULL) -- so T495p-2's "no amount" is not vacuous
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(j->'product_sales') x WHERE x->>'total_amount' IS NOT NULL)

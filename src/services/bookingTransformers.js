@@ -224,6 +224,7 @@ export function transformBooking(dbBooking) {
     referralSourceDetail: dbBooking.referral_source_detail || null,
     price: formatNPR(dbBooking.final_amount ?? dbBooking.base_amount ?? 0),
     isLocked: dbBooking.is_locked || false,
+    discountReason: dbBooking.discount_reason || '', // ZNLY-615: checkout's "Discount · <reason>" line
     bookingGroupId: dbBooking.booking_group_id || null,
     visitId: dbBooking.visit_id || null, // ZNLY-402: the visit link (NULL = its own visit); see utils/visit.js
     payments: paymentRows
