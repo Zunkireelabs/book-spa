@@ -244,6 +244,7 @@ const PaymentModal = ({
   const memberIdsKey = memberIds.join(',');
   const [memberCtx, setMemberCtx] = useState(null);
   const [memberOn, setMemberOn] = useState({});
+  const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -252,7 +253,7 @@ const PaymentModal = ({
     fetchMemberDiscountContext(memberIds).then(({ data }) => { if (!cancelled && data) setMemberCtx(data); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberIdsKey]);
+  }, [memberIdsKey, memberTick]);
   const memberState = useMemo(() => {
     const out = {};
     memberIds.forEach((id) => {
@@ -327,16 +328,31 @@ const PaymentModal = ({
   const [branchStaffOptions, setBranchStaffOptions] = useState([]);
   const [editLineId, setEditLineId] = useState(null); // ZNLY-615: the service line whose edit sheet is open
   // Re-read ONE saved line and show it at once (amounts, discount reason, who does it); see lineOverlay above.
-  const refreshLine = async (id) => {
-    const { data: row } = await fetchBookingById(id);
-    if (!row) return;
+  // `saved` = the amounts the edit RPC committed (shown at once, so a failed re-read can never leave the old amounts on screen);
+  // a line whose re-read failed stays in lineStale and blocks Collect until a retry succeeds.
+  const [lineStale, setLineStale] = useState({});
+  const putOverlay = (id, f) => {
     const hostRow = [bookingProp, ...(addOnCandidates || initialAdditional)].find((x) => x?.bookingId === id) || {};
-    const final = Number(row.final_amount); const paid = round2((row.payments || []).reduce((n, p) => n + Number(p.amount), 0));
     setLineOverlay((m) => ({ ...m, [id]: {
-      from: Number(hostRow.final_amount ?? hostRow.finalAmount ?? 0),
-      fields: { base_amount: Number(row.base_amount), baseAmount: Number(row.base_amount), discount_amount: Number(row.discount_amount), discountAmount: Number(row.discount_amount),
-        final_amount: final, finalAmount: final, discountReason: row.discount_reason || '', amountPaid: paid, amountDue: Math.max(round2(final - paid), 0) },
+      from: m[id]?.from ?? Number(hostRow.final_amount ?? hostRow.finalAmount ?? 0),
+      fields: { base_amount: f.base, baseAmount: f.base, discount_amount: f.discount, discountAmount: f.discount,
+        final_amount: f.final, finalAmount: f.final, discountReason: f.reason, amountPaid: f.paid, amountDue: Math.max(round2(f.final - f.paid), 0) },
     } }));
+  };
+  const refreshLine = async (id, saved = null) => {
+    if (saved && saved.final_amount != null) {
+      const paid = round2(Number(saved.already_paid || 0));
+      putOverlay(id, { base: Number(saved.base_amount), discount: Number(saved.discount_amount), final: Number(saved.final_amount), paid, reason: Number(saved.discount_amount) > 0 ? 'Price edited' : '' });
+    }
+    setMemberOn((m) => { const { [id]: _drop, ...rest } = m; return rest; });
+    setMemberCtx((c) => (c ? { ...c, [id]: undefined } : c)); // the old member saving must not show against the new price
+    setMemberTick((n) => n + 1);
+    setLineStale((m) => ({ ...m, [id]: 'loading' }));
+    const { data: row } = await fetchBookingById(id).catch(() => ({ data: null }));
+    if (!row) { setLineStale((m) => ({ ...m, [id]: 'failed' })); return; }
+    const final = Number(row.final_amount); const paid = round2((row.payments || []).reduce((n, p) => n + Number(p.amount), 0));
+    putOverlay(id, { base: Number(row.base_amount), discount: Number(row.discount_amount), final, paid, reason: row.discount_reason || '' });
+    setLineStale((m) => { const { [id]: _d, ...rest } = m; return rest; });
     if (id === bookingProp.bookingId || id === bookingProp.id) setBookingRowInfo(row);
   };
   // A line can be edited until it is paid (a Completed one too, only through the sheet's own save): never paid, closed-day or cancelled.
@@ -1202,6 +1218,7 @@ const PaymentModal = ({
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
     if (memberOnly) return '';
+    if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';
     if (busyFirst) return `Fix ${cp.lines.find((l) => l.variantId === busyFirst)?.name || 'the product'} first`;
     if (referralRewardBlocksPayment) return 'Apply the referral reward first';
@@ -1546,13 +1563,19 @@ const PaymentModal = ({
                 const r = fromUser && toUser && tipRecipients.find((x) => x.receivedBy === fromUser && Number(x.amount) > 0);
                 return r ? `Tip of NPR ${fmt(round2(Number(r.amount)))} moves from ${from} to ${to}${String(to).endsWith('.') ? '' : '.'}` : null;
               }}
-              onSaved={({ fromUser, toUser }) => {
+              onSaved={({ fromUser, toUser, result }) => {
                 if (fromUser && toUser && fromUser !== toUser) setTipRecipients((rs) => rs.map((x) => (x.receivedBy === fromUser ? { ...x, receivedBy: toUser } : x)));
                 const id = editLineId;
                 setEditLineId(null);
-                refreshLine(id);
+                refreshLine(id, result);
                 lineEdit.onSaved?.();
               }} />
+          )}
+          {Object.values(lineStale).includes('failed') && !editLineId && (
+            <div role="alert" data-testid="line-refresh-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
+              <span className="flex-1">Saved; refresh failed. Collect stays off until the new amount is read.</span>
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => Object.keys(lineStale).filter((id) => lineStale[id] === 'failed').forEach((id) => refreshLine(id))}>Retry</button>
+            </div>
           )}
           <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} services` : 'Paying for'}</SectionLabel>
           {(() => {
