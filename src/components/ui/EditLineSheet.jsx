@@ -8,7 +8,7 @@ import { useOrg } from '../../contexts/OrgContext';
 import { useDayAvailability } from '../../hooks/useDayAvailability';
 import { editCheckoutLine, fetchLineEditContext, fetchServicePriceForTherapist, fetchTherapistUserId, fetchTherapists } from '../../services/api';
 import { eligibleFor, overlapNote, clockToMin, rangeLabel } from '../../utils/staffFit';
-import { bookedPriceOf, priceVerdict, needsReason, scaleShares, PRICE_REASONS, STAFF_REASONS } from '../../utils/lineEdit';
+import { bookedPriceOf, priceVerdict, needsReason, scaleShares, reasonChipsFor, keepReason } from '../../utils/lineEdit';
 
 // ZNLY-615: "Edit <service>" at checkout. One sheet edits the team member and the price of ONE service line, for this bill only
 // (the service's own price never changes). One Apply saves both together through edit_checkout_line (migration 492); the database
@@ -131,7 +131,8 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   const wasTotal = b ? Number(b.base_amount) - Number(b.discount_amount) : 0;
   const hadDiscount = b && Number(b.discount_amount) > 0 && b.discount_reason !== 'Price edited';
   const shares = isCombo && verdict.kind === 'up' ? scaleShares(ctx.comboItems.map((c) => c.base_share_amount), Number(b.base_amount), priceNum) : null;
-  const reasonChips = priceChanged ? PRICE_REASONS : STAFF_REASONS;
+  const reasonChips = reasonChipsFor({ kind: verdict.kind, priceChanged });
+  useEffect(() => { setReason((cur) => keepReason(cur, reasonChips)); }, [reasonChips]);   // a stale raise reason can't ride on a lower price
   const reasonText = reason === 'Other…' ? other.trim() : reason;
   const nothing = !staffChanged && (verdict.kind === 'same' || priceNum === curPrice);
   const reasonNeeded = !nothing && needsReason({ kind: verdict.kind, override: needOverride });

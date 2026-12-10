@@ -4,8 +4,15 @@ import { DISCOUNT_LIMITS } from '../services/discountLimits';
 
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
-export const PRICE_REASONS = ['Extra service', 'Upgrade', 'Agreed price', 'Other…'];
+// The reason chips follow the direction of the change (owner, 10 Dec): a lowered price never offers "Upgrade". The server accepts any text.
+export const RAISE_REASONS = ['Extra service', 'Upgrade', 'Agreed price', 'Other…'];
+export const LOWER_REASONS = ['Regular customer', 'Shorter session', 'Service issue', 'Agreed price', 'Other…'];
 export const STAFF_REASONS = ['Swapped on the day', 'Covered for a colleague', 'Other…'];
+
+/** The chips for a change: price up -> raise reasons, price down (or over the limit) -> lower reasons, staff only -> staff reasons. */
+export const reasonChipsFor = ({ kind, priceChanged }) => (!priceChanged ? STAFF_REASONS : kind === 'up' ? RAISE_REASONS : LOWER_REASONS);
+/** A picked chip survives only if the current direction still offers it (raise -> lower clears a stale "Upgrade"). */
+export const keepReason = (picked, chips) => (picked && chips.includes(picked) ? picked : '');
 
 // The price the edit is measured against: what the last edit measured against while nothing has repriced the booking since, else its base price.
 export const bookedPriceOf = (base, lastEdit) =>
