@@ -4,20 +4,28 @@
 --   needs it). ONE rounding rule: total_after = ROUND(total * (1 - pct/100), 2); each line = ROUND(raw * (1 - pct/100), 2) and the LAST line
 --   (highest display_order) absorbs the difference, so the lines add up to total_after exactly. The same rule is applyOffer() in src/utils/serviceCatalog.js.
 --   No offer (or an offer that is off / not percent / out of range) = the lines are written exactly as in 487.
---   Reassigning staff (trg_combo_item_tier_reprice, 382) keeps the booking's own offer: the changed line is scaled by new_raw / old_raw
---   (new_share = ROUND(old_share * new_raw / old_raw, 2)), it does NOT re-read today's offer, so editing the combo's offer later never re-prices a booking.
---   A line whose old raw price is 0 (a pre-487 legacy line) falls back to the new raw price, as before.
+--   Each line records the % it was written with in the new nullable column booking_combo_items.offer_percent (NULL = no offer; every pre-491 line is NULL).
+--   Reassigning staff (trg_combo_item_tier_reprice, 382) re-prices the changed line as combo_offer_amount(new_raw, OLD.offer_percent): the booking's OWN %, never
+--   today's offer, so editing the combo's offer later never re-prices a booking, and a line with NULL (no offer / legacy) gets new_raw exactly, identical to 382
+--   even if prices were edited after booking.
 --   Display: combo_price_summary gains offer_percent (min_total / max_total stay PRE-offer). public_get_bookable_services keeps its signature
 --   (the marketplace RPC, 475, does to_jsonb() over it: a new column would add a key to a contract we don't own); for a combo with an offer its
 --   price_npr / effective_price_npr / min_price / max_price are AFTER the offer, is_on_offer = true, original_price_npr = the pre-offer lowest sum.
 --   The exact % comes from the new anon RPC public_get_combo_offers (the customer flow needs it to total a tiered combo once the staff member is known).
 --   service_combo_prices() (staff) returns offer_percent too.
 -- Not touched on purpose: reschedule_booking copies base_amount (so the discounted amount carries over) but does not copy booking_combo_items; that gap is older than this migration.
--- Idempotent: DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): restore the 489 bodies of combo_price_summary / service_combo_prices / public_get_bookable_services,
+-- BEFORE PROMOTING TO PROD: combos that already store a percent offer start discounting the moment 491 ships (the offer was stored but ignored until now).
+--   Check and decide per combo: select id, name, offer_value from services where is_combo and offer_enabled and offer_type='percent';
+-- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent (after restoring the 382/487 bodies below); restore the 489 bodies of combo_price_summary / service_combo_prices / public_get_bookable_services,
 --   the 487 body of _combo_write_lines, the 382 body of trg_combo_item_tier_reprice; DROP FUNCTION public.public_get_combo_offers(text), public.combo_offer_amount(numeric, numeric).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+-- The % each combo line was written with (NULL = no offer). Not exposed for editing: only _combo_write_lines sets it. No RLS/grant change needed:
+-- table policies are row-level, and no column-level grants exist on this table. public_create_combo_booking_items RETURNS SETOF booking_combo_items, so
+-- its rows now carry this column too (a customer reading back their own lines).
+ALTER TABLE public.booking_combo_items ADD COLUMN IF NOT EXISTS offer_percent numeric;
 
 -- The one rounding rule (pure arithmetic, no data access: left executable by everyone so the staff-role trigger path can call it).
 CREATE OR REPLACE FUNCTION public.combo_offer_amount(p_amount numeric, p_percent numeric)
@@ -124,10 +132,11 @@ STABLE
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
-  SELECT s.id, cs.offer_percent
+  SELECT cs.combo_id, cs.offer_percent
   FROM public.organizations o
-  JOIN public.services s ON s.org_id = o.id AND s.is_combo AND s.is_active AND s.price_type <> 'calendar_only'
-  CROSS JOIN LATERAL public.combo_price_summary(ARRAY[s.id]) cs
+  CROSS JOIN LATERAL public.combo_price_summary(
+    (SELECT array_agg(x.id) FROM public.services x WHERE x.org_id = o.id AND x.is_combo AND x.is_active AND x.price_type <> 'calendar_only')
+  ) cs
   WHERE o.slug = p_org_slug
     AND o.is_active = true
     AND cs.missing_steps = 0
@@ -219,7 +228,7 @@ BEGIN
   BEGIN
     INSERT INTO public.booking_combo_items (
       booking_id, component_id, service_id, therapist_id, room_id,
-      display_order, date, start_time, commission_weight, base_share_amount, availability_override_reason
+      display_order, date, start_time, commission_weight, base_share_amount, availability_override_reason, offer_percent
     )
     WITH it AS (
       SELECT item,
@@ -251,7 +260,8 @@ BEGIN
       (item->>'start_time')::time,
       1,
       share,
-      p_override
+      p_override,
+      v_pct
     FROM fin
     ORDER BY NULLIF(item->>'room_id', '')::uuid NULLS LAST;
   EXCEPTION WHEN OTHERS THEN
@@ -278,16 +288,13 @@ $function$;
 REVOKE ALL ON FUNCTION public._combo_write_lines(uuid, jsonb, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._combo_write_lines(uuid, jsonb, text) TO authenticated;
 
--- 382 body, except a changed line keeps the booking's own offer: new_share = ROUND(old_share * new_raw / old_raw, 2). With no offer and an
--- unchanged price list that is new_raw exactly. old_raw = 0 (legacy line) or an unknown price: the new raw price, as before.
+-- 382 body, except the changed line is re-priced with the booking's own recorded offer (booking_combo_items.offer_percent, NULL = none = new_raw as in 382).
 CREATE OR REPLACE FUNCTION public.trg_combo_item_tier_reprice() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_total numeric(10,2); v_share numeric(10,2); v_old_raw numeric; v_new_raw numeric;
+DECLARE v_total numeric(10,2); v_share numeric(10,2);
 BEGIN
   IF NEW.therapist_id IS NOT DISTINCT FROM OLD.therapist_id THEN RETURN NULL; END IF;
   IF current_setting('app.admin_correction', true) = 'on' OR public._booking_price_locked(NEW.booking_id) THEN RETURN NULL; END IF;
-  v_old_raw := public.service_price_for_therapist(NEW.service_id, OLD.therapist_id);
-  v_new_raw := COALESCE(public.service_price_for_therapist(NEW.service_id, NEW.therapist_id), 0);
-  v_share := CASE WHEN COALESCE(v_old_raw, 0) = 0 THEN v_new_raw ELSE ROUND(OLD.base_share_amount * v_new_raw / v_old_raw, 2) END;
+  v_share := public.combo_offer_amount(COALESCE(public.service_price_for_therapist(NEW.service_id, NEW.therapist_id), 0), OLD.offer_percent);
   UPDATE public.booking_combo_items SET base_share_amount = v_share WHERE id = NEW.id AND base_share_amount IS DISTINCT FROM v_share;
   SELECT COALESCE(SUM(base_share_amount), 0) INTO v_total FROM public.booking_combo_items WHERE booking_id = NEW.booking_id;
   UPDATE public.bookings SET base_amount = v_total, discount_amount = LEAST(discount_amount, v_total), final_amount = v_total - LEAST(discount_amount, v_total)

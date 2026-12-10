@@ -15,7 +15,7 @@ CREATE FUNCTION pg_temp.rec(p_n text, p_what text, p_ok boolean, p_ev text) RETU
 $$ BEGIN INSERT INTO res VALUES (p_n, p_what, COALESCE(p_ok, false), p_ev); END $$;
 GRANT ALL ON res TO anon, authenticated, service_role;
 
-CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS co, gen_random_uuid() AS cn, gen_random_uuid() AS ct, gen_random_uuid() AS chid, gen_random_uuid() AS cnone,
+CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS co, gen_random_uuid() AS cn, gen_random_uuid() AS cd, gen_random_uuid() AS ct, gen_random_uuid() AS chid, gen_random_uuid() AS cnone,
   gen_random_uuid() AS sa, gen_random_uuid() AS sb, gen_random_uuid() AS sc, gen_random_uuid() AS st, gen_random_uuid() AS tier, gen_random_uuid() AS th,
   gen_random_uuid() AS org2, gen_random_uuid() AS co2, gen_random_uuid() AS s2a,
   '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS smoke,
@@ -25,6 +25,7 @@ GRANT SELECT ON fx TO anon, authenticated, service_role;
 INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value)
   SELECT co,   org, 'Zz 491 combo offer 12.5', 90, 100, true, true,  'percent', 12.5 FROM fx
   UNION ALL SELECT cn,   org, 'Zz 491 combo no offer',  90, 100, true, false, NULL, NULL FROM fx
+  UNION ALL SELECT cd,   org, 'Zz 491 combo tiered no offer', 60, 100, true, false, NULL, NULL FROM fx
   UNION ALL SELECT ct,   org, 'Zz 491 combo tiered 10', 60, 100, true, true,  'percent', 10 FROM fx
   UNION ALL SELECT chid, org, 'Zz 491 combo offer on a fixed type', 60, 100, true, true, 'fixed', 40 FROM fx   -- a stored FIXED offer on a combo is ignored
   UNION ALL SELECT cnone, org, 'Zz 491 combo offer, no steps', 60, 100, true, true, 'percent', 50 FROM fx;     -- no steps: not offered, so no offer row either
@@ -36,6 +37,7 @@ INSERT INTO public.combo_package_components (combo_service_id, service_id, displ
   SELECT co, sa, 0 FROM fx UNION ALL SELECT co, sb, 1 FROM fx UNION ALL SELECT co, sc, 2 FROM fx
   UNION ALL SELECT cn, sa, 0 FROM fx UNION ALL SELECT cn, sb, 1 FROM fx UNION ALL SELECT cn, sc, 2 FROM fx
   UNION ALL SELECT ct, sa, 0 FROM fx UNION ALL SELECT ct, st, 1 FROM fx
+  UNION ALL SELECT cd, sa, 0 FROM fx UNION ALL SELECT cd, st, 1 FROM fx
   UNION ALL SELECT chid, sa, 0 FROM fx;
 INSERT INTO public.price_tiers (id, org_id, name) SELECT tier, org, 'Zz 491 tier' FROM fx;
 INSERT INTO public.service_tier_prices (service_id, price_tier_id, price_npr) SELECT st, tier, 700 FROM fx;
@@ -64,7 +66,7 @@ $$ DECLARE v_id uuid := gen_random_uuid(); BEGIN
   SELECT v_id, fx.smoke, p_combo, 'Zz 491 Online', '+9779800049101', current_date + p_day, '10:00', 100, 0, NULL, gen_random_uuid(), pg_temp.items(p_steps, p_day, NULL) FROM fx;
   RETURN v_id; END $$;
 GRANT EXECUTE ON FUNCTION pg_temp.items(uuid[], int, uuid), pg_temp.staff_book(uuid, uuid[], int, uuid), pg_temp.online_book(uuid, uuid[], int) TO anon, authenticated;
-CREATE TEMP TABLE bk (k text PRIMARY KEY, bid uuid);
+CREATE TEMP TABLE bk (k text PRIMARY KEY, id uuid);
 GRANT ALL ON bk TO anon, authenticated, service_role;
 
 -- G, H, I: what anon sees
@@ -124,6 +126,10 @@ DO $$ DECLARE f fx; e text; b record; bid uuid; sh numeric[]; BEGIN
 
   bid := pg_temp.staff_book(f.cn, ARRAY[f.sa, f.sb, f.sc], 41); INSERT INTO bk VALUES ('staff_cn', bid);
   SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('A5', 'each line records the % it was written with: 12.5 on the offer combo, NULL without an offer',
+    (SELECT count(*) FROM public.booking_combo_items WHERE booking_id = bid) = 3 AND NOT EXISTS (SELECT 1 FROM public.booking_combo_items WHERE booking_id = bid AND offer_percent IS DISTINCT FROM NULL),
+    'no-offer lines must be NULL');
+  PERFORM pg_temp.rec('A6', 'the offer combo lines carry 12.5', (SELECT bool_and(offer_percent = 12.5) FROM public.booking_combo_items WHERE booking_id = (SELECT bk2.id FROM bk bk2 WHERE bk2.k = 'staff_co')), '');
   PERFORM pg_temp.rec('B2', 'no offer: lines are the raw prices and base = 3003, as today', sh = ARRAY[1001, 1001, 1001]::numeric[] AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 3003, sh::text);
 
   bid := pg_temp.staff_book(f.ct, ARRAY[f.sa, f.st], 42, NULL); INSERT INTO bk VALUES ('staff_ct', bid);
@@ -136,7 +142,7 @@ RESET ROLE;
 SET LOCAL ROLE anon;
 DO $$ DECLARE f fx; bid uuid; sh numeric[]; BEGIN
   SELECT * INTO f FROM fx;
-  bid := pg_temp.online_book(f.co, ARRAY[f.sa, f.sb, f.sc], 43); INSERT INTO bk VALUES ('online_co', bid);
+  bid := pg_temp.online_book(f.co, ARRAY[f.sa, f.sb, f.sc], 2); INSERT INTO bk VALUES ('online_co', bid);
 END $$;
 RESET ROLE;
 DO $$ DECLARE bid uuid; sh numeric[]; BEGIN
@@ -167,6 +173,21 @@ DO $$ DECLARE f fx; bid uuid; BEGIN
   PERFORM pg_temp.rec('C4', 'no-offer combo: a reassign still re-prices to the new raw price (a fixed step: unchanged 1001, base 3003)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 3003, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
 END $$;
 
+-- C5: price drift + NO offer + reassign => exactly the new raw price (what 382 did), never a ratio. CD = fixed 1001 + tiered step (unassigned 800, tier 700).
+DO $$ DECLARE f fx; bid uuid; BEGIN
+  SELECT * INTO f FROM fx;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  bid := pg_temp.staff_book(f.cd, ARRAY[f.sa, f.st], 44, NULL);
+  EXECUTE 'RESET ROLE';
+  UPDATE public.services SET price_npr = 900 WHERE id = f.st;    -- the unassigned price is edited AFTER the booking
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('C5', 'no offer + price drift + reassign: the line is exactly the new raw price 700 (not a ratio), base 1701',
+    (SELECT base_share_amount FROM public.booking_combo_items WHERE booking_id = bid AND display_order = 1) = 700 AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1701,
+    (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  UPDATE public.services SET price_npr = 800 WHERE id = f.st;
+END $$;
+
 -- D: paid = locked
 DO $$ DECLARE f fx; bid uuid; BEGIN
   SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'staff_ct';
@@ -193,6 +214,7 @@ DO $$ DECLARE f fx; bid uuid; i public.invoices; e text; BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
   BEGIN
     EXECUTE 'RESET ROLE';
+    UPDATE public.organizations SET settings = COALESCE(settings, '{}'::jsonb) || '{"billing_enabled": true, "billing_legal_name": "Zz 491 Pvt Ltd", "billing_pan": "123456789", "billing_tax_mode": "inclusive", "billing_vat_rate": 13}'::jsonb WHERE id = f.org;
     INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by) VALUES (bid, 2627.63, 'Cash', f.admin);
     EXECUTE 'SET LOCAL ROLE authenticated';
     i := public.issue_invoice(bid);
