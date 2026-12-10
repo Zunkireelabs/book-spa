@@ -10,7 +10,7 @@ import CustomSelect from '../../components/ui/CustomSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { friendlyError } from '../../utils/friendlyError';
-import { comboPriceText, comboSummaryFromSteps } from '../../utils/serviceCatalog';
+import { comboPriceText, comboOriginalText, comboSummaryFromSteps } from '../../utils/serviceCatalog';
 import { useOrg } from '../../contexts/OrgContext';
 import { useIndustry } from '../../hooks/useIndustry';
 import {
@@ -205,7 +205,7 @@ const ServiceDetailPage = () => {
       category: service.category || '',
       isCouple: !!service.is_couple,
       isCombo: !!service.is_combo,
-      offerEnabled: !!service.offer_enabled,
+      offerEnabled: !!service.offer_enabled && (!service.is_combo || service.offer_type === 'percent'), // a combo supports a % offer only (migration 491)
       offerType: service.offer_type || 'percent',
       offerValue: service.offer_value != null ? String(service.offer_value) : '',
       requiresTherapist: service.requires_therapist !== false,
@@ -281,7 +281,8 @@ const ServiceDetailPage = () => {
   const priceNeedsAmount = ['fixed', 'calendar_only', 'tiered'].includes(formData.priceType);
   const goManageTiers = () => navigate(`/${orgSlug}/dashboard?view=price-tiers`);
   const comboStepOf = (c) => { const sv = allServices.find((x) => x.id === c.serviceId); return sv ? { ...sv, tiers: stepTiers?.[sv.id] || [] } : null; };
-  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
+  const comboOfferPct = formData.offerEnabled && Number(formData.offerValue) > 0 && Number(formData.offerValue) < 100 ? Number(formData.offerValue) : null;
+  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct) : null;
   const comboPriceReady = !!comboSummary && (comboSummary.step_count === 0 || !!stepTiers);
   // "NPR 1,500 – 2,800": the standard price and every tier price (a blank tier charges the standard price), as customers see it online.
   const onlineRange = (() => {
@@ -314,11 +315,12 @@ const ServiceDetailPage = () => {
     if (formData.isCombo && !comboPriceReady) { setFormError('Still reading the step prices. Try again in a moment.'); return; }
 
     let offerValueNum = null;
-    if (formData.offerEnabled && !formData.isCombo) {
+    const offerType = formData.isCombo ? 'percent' : formData.offerType; // a combo: percent only
+    if (formData.offerEnabled) {
       offerValueNum = Number(formData.offerValue);
       if (!offerValueNum || offerValueNum <= 0) { setFormError('Offer value must be a positive number.'); return; }
-      if (formData.offerType === 'percent' && offerValueNum >= 100) { setFormError('Offer percentage must be less than 100.'); return; }
-      if (formData.offerType === 'fixed' && offerValueNum >= price) { setFormError('Fixed offer price must be less than the regular price.'); return; }
+      if (offerType === 'percent' && offerValueNum >= 100) { setFormError('Offer percentage must be less than 100.'); return; }
+      if (offerType === 'fixed' && offerValueNum >= price) { setFormError('Fixed offer price must be less than the regular price.'); return; }
     }
 
     setSaving(true);
@@ -347,10 +349,10 @@ const ServiceDetailPage = () => {
       category: categoryForSave({ isEdit, current: formData.category, original: originalCategory }),
       isCouple: formData.isCouple,
       isCombo: formData.isCombo,
-      // a combo's stored offer is left alone (the charge ignores it and no screen shows it)
+      // a combo's offer is a % off the sum of its steps (migration 491), applied when it is booked
       offerEnabled: formData.offerEnabled,
-      offerType: formData.offerEnabled ? formData.offerType : null,
-      offerValue: formData.offerEnabled ? (formData.isCombo ? Number(formData.offerValue) || null : offerValueNum) : null,
+      offerType: formData.offerEnabled ? offerType : null,
+      offerValue: formData.offerEnabled ? offerValueNum : null,
       requiresTherapist: formData.requiresTherapist,
       bookableOnline: formData.bookableOnline,
       isAddon: formData.isAddon,
@@ -536,7 +538,7 @@ const ServiceDetailPage = () => {
                           <span className="font-data text-sm text-text-primary" data-testid="combo-price">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
                         </div>
                         <p className="mt-1 text-xs text-text-secondary">
-                          = the sum of the steps below, each at its own price. A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known. Change a step's price on that service.
+                          = the sum of the steps below, each at its own price. A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known. Change a step's price on that service. A percentage offer (below) is taken off this total.
                         </p>
                       </div>
                     ) : (
@@ -771,8 +773,7 @@ const ServiceDetailPage = () => {
                   </div>
                 </SettingsRow>
 
-                {!formData.isCombo && (
-                <SettingsRow title="Offer" description="A discount applied to this service, shown struck-through on the booking page.">
+                <SettingsRow title="Offer" description={formData.isCombo ? 'A percentage off the sum of the steps, shown struck-through. It is taken off when the combo is booked.' : 'A discount applied to this service, shown struck-through on the booking page.'}>
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Enable offer</span>
@@ -791,6 +792,7 @@ const ServiceDetailPage = () => {
 
                     {formData.offerEnabled ? (
                       <div className="space-y-2">
+                        {!formData.isCombo && (
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -815,14 +817,25 @@ const ServiceDetailPage = () => {
                             Flat price
                           </button>
                         </div>
+                        )}
                         <Input
                           type="number"
                           value={formData.offerValue}
                           onChange={(e) => setFormData({ ...formData, offerValue: e.target.value })}
-                          placeholder={formData.offerType === 'percent' ? 'e.g. 30' : 'e.g. 4500'}
+                          placeholder={formData.isCombo || formData.offerType === 'percent' ? 'e.g. 30' : 'e.g. 4500'}
                           min="1"
                         />
-                        {formData.priceNpr && formData.offerValue && Number(formData.offerValue) > 0 && (
+                        {formData.isCombo ? (
+                          comboOfferPct != null ? (
+                            <p className="font-caption text-xs text-text-secondary">
+                              Customers will see:{' '}
+                              <span className="line-through text-text-tertiary">{comboOriginalText(comboSummary)}</span>{' '}
+                              {comboPriceText(comboSummary)}
+                            </p>
+                          ) : formData.offerValue ? (
+                            <p className="font-caption text-xs text-error">Offer percentage must be between 0 and 100.</p>
+                          ) : null
+                        ) : formData.priceNpr && formData.offerValue && Number(formData.offerValue) > 0 && (
                           formData.offerType === 'fixed' && Number(formData.offerValue) >= Number(formData.priceNpr) ? (
                             <p className="font-caption text-xs text-error">
                               Flat price must be less than the regular price ({formatNPR(formData.priceNpr)}).
@@ -850,7 +863,6 @@ const ServiceDetailPage = () => {
                     )}
                   </div>
                 </SettingsRow>
-                )}
 
                 <SettingsRow title="Online Booking" description="Control whether customers can book this service themselves on the public booking page, and what add-ons to offer alongside it.">
                   <div className="max-w-2xl rounded-spa-lg border border-border bg-surface shadow-spa-resting overflow-hidden">
