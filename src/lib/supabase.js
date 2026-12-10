@@ -5,6 +5,7 @@ import { withRestrictedReads, isReadingViaSafeViews } from './restrictedReads';
 import { dedupeFetch } from './dedupeFetch';
 import { emitWrite } from './writeBus';
 import { rum } from './rum';
+import { withFreshSession } from './withFreshSession';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -39,9 +40,10 @@ export const retryingFetch = createRetryingFetch({ onError: captureApiError });
 // land on these routes with tokens in the URL now.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: { detectSessionInUrl: false },
+  // ZNLY-616: replay a request whose token expired while the phone slept, with a fresh one (lib/withFreshSession).
   // ZNLY-235: restricted logins read the masked *_safe views. ZNLY-454: identical concurrent GETs share one request (lib/dedupeFetch).
   // ZNLY-457: rum counts and times the REAL network requests (inside the sharing, so a shared GET counts once) for screen_ready / slow_request.
-  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(retryingFetch)), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
+  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(withFreshSession(retryingFetch, async () => (await supabase.auth.getSession()).data.session?.access_token))), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
 });
 
 // Separate client for customer-facing auth (own storage key) so a customer
