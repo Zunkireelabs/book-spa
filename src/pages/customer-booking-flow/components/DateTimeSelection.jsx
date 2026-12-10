@@ -117,7 +117,7 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
 
   useEffect(() => {
     if (!selectedBranch?.id) { setBranchHours(null); return; }
-    fetchBranchSlotHours(selectedBranch.id).then(({ data }) => setBranchHours(data || null));
+    fetchBranchSlotHours(selectedBranch).then(({ data }) => setBranchHours(data || null));
   }, [selectedBranch?.id]);
 
   // Per-therapist busy rows — only fetched when filtering by a specific professional

@@ -228,6 +228,20 @@ describe('AttendancePanel', () => {
     expect(document.querySelector('[data-transfer-cell="now"]')).toBeTruthy();
   });
 
+  it('two fast taps on Check in make ONE punch, and the button re-enables when it is done (ZNLY-616)', async () => {
+    let release;
+    mocks.punchIn.mockImplementationOnce(() => new Promise((res) => { release = () => res({ data: { id: 'p-new' }, error: null }); }));
+    mount();
+    await waitFor(() => expect(screen.getByText('Asha')).toBeTruthy());
+    const btn = screen.getAllByText('Check in')[0];
+    fireEvent.click(btn); fireEvent.click(btn);
+    await waitFor(() => expect(mocks.punchIn).toHaveBeenCalledTimes(1));
+    expect(btn.disabled).toBe(true);
+    release();
+    await waitFor(() => expect(screen.getByText(/Asha checked in at/)).toBeTruthy());
+    expect(mocks.punchIn).toHaveBeenCalledTimes(1);
+  });
+
   it('Check in is a punch at THIS branch (source "button", now)', async () => {
     mount();
     await waitFor(() => expect(screen.getByText('Asha')).toBeTruthy());

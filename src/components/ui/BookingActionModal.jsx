@@ -1,6 +1,7 @@
 import { NEPAL_TZ, nepalToday } from '../../utils/nepalTime';
 import { formatClockTime, formatClockIsoNow, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
+import { useIsPhone } from '../../hooks/useViewportWidth';
 import { futureBookingMessage } from '../../services/bookingTransformers';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -301,6 +302,7 @@ const BookingActionModal = ({
   use24h: use24hProp,      // optional override; by default the staff member's own 12h/24h choice (useUse24h)
   previewBooking = null,   // panel only: the calendar card's already-known data, shown while the full booking loads
   onRefreshBooking,        // panel only: re-fetch the open booking after an in-place action (status change)
+  hasDragLength = false,   // ZNLY-624: opened from the calendar, where the card's bottom edge resizes: the −5/+5 stepper hides off a phone
   liveBackdrop = false,    // panel on phones: the page behind stays live (calendar): no scrim, no focus trap at half
   guardRef,                // panel only: parent calls guardRef.current(action) to run `action` through the dirty guard
   // Optional: when provided, a small "view" affordance appears on each Related-
@@ -448,6 +450,7 @@ const BookingActionModal = ({
   const [groupSiblings, setGroupSiblings] = useState([]);
   const [blockRows, setBlockRows] = useState(null); // null = not loaded yet
   const [blockReload, setBlockReload] = useState(0);
+  const [lineEdits, setLineEdits] = useState([]); // ZNLY-615: price / staff edits of this booking's services, newest first
   const [rowBusy, setRowBusy] = useState(null);
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
@@ -550,6 +553,7 @@ const BookingActionModal = ({
         return;
       }
       setBlockRows(data.block);
+      setLineEdits(data.lineEdits || []);
       setPanelHistory(data.history);
       setIsFirstBooking(!!data.isFirstBooking);
       setCreator(data.creator);
@@ -606,9 +610,9 @@ const BookingActionModal = ({
   // One service as the checkout wants it (the opened booking, or one of the related raw rows).
   const payRowView = (id) => {
     const info = block.rows.find((r) => r.id === id);
-    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', ') };
+    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, discountReason: booking.discountReason, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: toDbStatus(booking.status), paymentStatus: booking.paymentStatus, isLocked: booking.isLocked };
     const rb = relatedBookings.find((x) => x.id === id) || {};
-    return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', ') };
+    return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, discountReason: rb.discount_reason, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: rb.status, paymentStatus: rb.payment_status, isLocked: rb.is_locked };
   };
   const togglePayTick = (id) => setPayTicks((prev) => { const n = new Set(prev || payOrder); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const payMainView = booking ? payRowView(payMainId) : null;
@@ -794,7 +798,9 @@ const BookingActionModal = ({
   const lengthNow = clockMin(booking?.endTime) != null && clockMin(booking?.startTime) != null ? clockMin(booking?.endTime) - clockMin(booking?.startTime) : null;
   const lengthBase = booking?.serviceMinutes || null;
   const lengthExtra = lengthNow != null && lengthBase ? Math.max(0, lengthNow - lengthBase) : 0;
-  const canChangeLength = !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
+  const isPhone = useIsPhone();
+  const hideLength = hasDragLength && !isPhone;
+  const canChangeLength = !hideLength && !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
     && ['pending', 'confirmed', 'in-progress'].includes(String(booking?.status || '').toLowerCase());
   const changeLengthOf = async (bookingId, currentExtra, delta) => {
     if (lengthBusy) return;
@@ -810,7 +816,7 @@ const BookingActionModal = ({
   };
   const changeLength = (delta) => changeLengthOf(booking.bookingId, lengthExtra, delta);
   // The "This booking" card: a row can be made longer when it is still open (not done / cancelled), the setting is on and the day is not closed.
-  const rowLength = (r) => (canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
+  const rowLength = (r) => (!hideLength && canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
     ? { minutes: r.minutes, extra: Math.max(0, r.minutes - r.baseMinutes), busy: lengthBusy, error: lengthError?.id === r.id ? lengthError.text : '', change: (d) => changeLengthOf(r.id, Math.max(0, r.minutes - r.baseMinutes), d) }
     : null);
 
@@ -3428,6 +3434,15 @@ const BookingActionModal = ({
                             <span className="font-data text-[12px] text-error tabular-nums">- NPR {r.discount.toLocaleString('en-IN')}</span>
                           </div>
                         )}
+                        {!r.dead && lineEdits.filter((e) => e.booking_id === r.id).map((e, i) => (
+                          <div key={i} className="mt-1 ml-3 flex items-start gap-1.5 rounded-md bg-[#F4F4F2] px-2 py-1 text-[12px] text-[#515152]" data-line-edit-note>
+                            <Icon name="History" size={12} className="mt-0.5 flex-none" />
+                            <span>{[
+                              e.old_staff && e.new_staff && e.old_staff !== e.new_staff ? `Staff changed from ${e.old_staff} to ${e.new_staff}` : null,
+                              Number(e.old_base) - Number(e.old_discount) !== Number(e.new_base) - Number(e.new_discount) ? `Edited from NPR ${(Number(e.old_base) - Number(e.old_discount)).toLocaleString('en-IN')}` : null,
+                            ].filter(Boolean).join(' · ') || 'Edited'} · {e.by || 'staff'} · {new Date(e.at).toLocaleString('en-GB', { timeZone: NEPAL_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.reason ? ` · ${e.reason}` : ''}</span>
+                          </div>
+                        ))}
                       </div>
                     ))}
                     <div className="flex items-center justify-between border-t border-border pt-2">
@@ -4017,6 +4032,11 @@ const BookingActionModal = ({
           ]}
           dueHolderSuggestions={dueHolderSuggestions}
           onAddClient={walkInNoClient && canAddClient ? () => { setShowPaymentModal(false); setAddClientSignal((n) => n + 1); } : undefined}
+          lineEdit={userRole !== 'admin_viewer' ? {
+            therapists,
+            onSaved: async () => { setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }, // the checkout re-reads this booking and its other services
+            onOpenBooking: () => { setShowPaymentModal(false); setActiveTab('assign'); },
+          } : null}
           onConfirm={handlePaymentConfirm}
           onClose={(res) => {
             setShowPaymentModal(false);

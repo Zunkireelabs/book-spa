@@ -26,6 +26,7 @@ const CustomSelect = ({
   // doesn't push the menu past the panel boundary.
   menuWidth,
   menuAlign = 'left',
+  openDown = false, // always open below the trigger (a sheet that scrolls to the list, never flipped upward out of view)
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -156,7 +157,7 @@ const CustomSelect = ({
     if (!isOpen && dropdownRef.current) {
       const rect = dropdownRef.current.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
-      setOpenUpward(spaceBelow < 240);
+      setOpenUpward(!openDown && spaceBelow < 240);
     }
     setIsOpen(!isOpen);
   };

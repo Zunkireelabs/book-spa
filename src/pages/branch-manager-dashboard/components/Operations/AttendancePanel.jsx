@@ -131,6 +131,18 @@ const AttendancePanel = ({ branchId }) => {
   const [panel, setPanel] = useState(null);       // { therapistId, date, mode, focus, forceReason, person? }
   const [confirmAbsent, setConfirmAbsent] = useState(null);
   const [busyIds, setBusyIds] = useState({});
+  // ZNLY-616: a state flag is stale between two taps in the same render, so a ref blocks the second tap at once.
+  // The row stays busy until the list is reloaded, so the button never shows "Check in" again for a saved punch.
+  const inFlight = useRef(new Set());
+  const withBusy = async (id, fn) => {
+    if (inFlight.current.has(id)) return undefined;
+    inFlight.current.add(id);
+    setBusyIds((b) => ({ ...b, [id]: true }));
+    try { return await fn(); } finally {
+      inFlight.current.delete(id);
+      setBusyIds((b) => ({ ...b, [id]: false }));
+    }
+  };
   const searchRef = useRef(null);
   useSlashFocus(searchRef);
 
@@ -394,39 +406,35 @@ const AttendancePanel = ({ branchId }) => {
   };
 
   // One quick DAY action (⋯ menu: Absent / Day off) for one person.
-  const quickSave = async (r, patch, { source = 'button', message, preset } = {}) => {
-    if (busyIds[r.id]) return false;
-    setBusyIds((b) => ({ ...b, [r.id]: true }));
+  const quickSave = async (r, patch, { source = 'button', message, preset } = {}) => !!(await withBusy(r.id, async () => {
     const prev = snapshotOf(r);
     const { error: err } = await saveAttendanceRecord({ therapistId: r.id, date: selectedDate, patch, source });
-    setBusyIds((b) => ({ ...b, [r.id]: false }));
     if (err) { handleWriteError(r, err, preset); return false; }
     await loadData();
     if (message) showToast(message, 'success', { items: [{ type: 'day', therapistId: r.id, date: selectedDate, prev }] });
     return true;
-  };
+  }));
 
   // Check in = a punch at THIS branch (the first punch of the day creates the day, Present).
   const checkIn = async (r) => {
     if (selectedDate !== today) { openPanel(r, { mode: 'present' }); return; }
-    if (busyIds[r.id]) return;
-    setBusyIds((b) => ({ ...b, [r.id]: true }));
-    const dayCreated = !r.status && !r.punchCount;
-    const { data, error: err } = await punchIn({ therapistId: r.id, branchId, at: nowIso(), source: 'button' });
-    setBusyIds((b) => ({ ...b, [r.id]: false }));
-    if (err) { handleWriteError(r, err, 'present'); return; }
-    await loadData();
-    showToast(`${r.name} checked in at ${fmt(clock.hm)}`, 'success', { items: [{ type: 'punchIn', punchId: data.id, therapistId: r.id, date: selectedDate, dayCreated }] });
+    await withBusy(r.id, async () => {
+      const dayCreated = !r.status && !r.punchCount;
+      const { data, error: err } = await punchIn({ therapistId: r.id, branchId, at: nowIso(), source: 'button' });
+      if (err) { handleWriteError(r, err, 'present'); return; }
+      await loadData();
+      showToast(`${r.name} checked in at ${fmt(clock.hm)}`, 'success', { items: [{ type: 'punchIn', punchId: data.id, therapistId: r.id, date: selectedDate, dayCreated }] });
+    });
   };
   // Check out = close this branch's open punch.
   const checkOutNow = async (r) => {
-    if (busyIds[r.id] || !r.openHere) return;
-    setBusyIds((b) => ({ ...b, [r.id]: true }));
-    const { error: err } = await punchOut({ punchId: r.openHere.id, at: nowIso(), source: 'button' });
-    setBusyIds((b) => ({ ...b, [r.id]: false }));
-    if (err) { handleWriteError(r, err); return; }
-    await loadData();
-    showToast(`${r.name} checked out at ${fmt(clock.hm)}`, 'success', { items: [{ type: 'punchOut', punchId: r.openHere.id, checkInIso: atIso(r.openHere.checkIn || r.checkInTime), therapistId: r.id, date: selectedDate }] });
+    if (!r.openHere) return;
+    await withBusy(r.id, async () => {
+      const { error: err } = await punchOut({ punchId: r.openHere.id, at: nowIso(), source: 'button' });
+      if (err) { handleWriteError(r, err); return; }
+      await loadData();
+      showToast(`${r.name} checked out at ${fmt(clock.hm)}`, 'success', { items: [{ type: 'punchOut', punchId: r.openHere.id, checkInIso: atIso(r.openHere.checkIn || r.checkInTime), therapistId: r.id, date: selectedDate }] });
+    });
   };
   const markAbsent = async (r) => {
     if (!(await confirmLeaves([leaveCheck(r, 'Absent')]))) return;
@@ -439,20 +447,20 @@ const AttendancePanel = ({ branchId }) => {
   };
 
   const visitorCheck = async (v, which) => {
-    if (busyIds[v.id]) return;
-    setBusyIds((b) => ({ ...b, [v.id]: true }));
-    const { data, error: err } = which === 'in'
-      ? await punchIn({ therapistId: v.therapistId, branchId, at: nowIso(), source: 'visitor' })
-      : await punchOut({ punchId: v.openHere?.id, therapistId: v.therapistId, branchId, at: nowIso(), source: 'visitor' });
-    setBusyIds((b) => ({ ...b, [v.id]: false }));
-    if (err) { showToast(friendlyError(err, 'Could not save attendance.'), 'error'); return; }
-    await loadVisitors(); await loadData();
-    showToast(`${v.name} ${which === 'in' ? 'checked in' : 'checked out'} at ${fmt(clock.hm)}`, 'success',
-      which === 'in' ? { items: [{ type: 'punchIn', punchId: data.id, therapistId: v.therapistId, date: selectedDate, dayCreated: false }] } : null);
+    await withBusy(v.id, async () => {
+      const { data, error: err } = which === 'in'
+        ? await punchIn({ therapistId: v.therapistId, branchId, at: nowIso(), source: 'visitor' })
+        : await punchOut({ punchId: v.openHere?.id, therapistId: v.therapistId, branchId, at: nowIso(), source: 'visitor' });
+      if (err) { showToast(friendlyError(err, 'Could not save attendance.'), 'error'); return; }
+      await loadVisitors(); await loadData();
+      showToast(`${v.name} ${which === 'in' ? 'checked in' : 'checked out'} at ${fmt(clock.hm)}`, 'success',
+        which === 'in' ? { items: [{ type: 'punchIn', punchId: data.id, therapistId: v.therapistId, date: selectedDate, dayCreated: false }] } : null);
+    });
   };
 
   // Bulk (today only; never overwrites a saved record).
-  const bulk = async (kind) => {
+  const bulk = (kind) => withBusy('__bulk', () => bulkRun(kind));
+  const bulkRun = async (kind) => {
     const picked = rows.filter((r) => selectedIds.includes(r.id));
     const done = []; let skippedSaved = 0; let later = 0;
     const eligible = [];
@@ -502,7 +510,8 @@ const AttendancePanel = ({ branchId }) => {
     showToast(done.length ? `Confirmed ${plural(done.length, 'person', 'people')} present for ${dayText}` : 'Nothing was saved', done.length ? 'success' : 'error', done.length ? { items: done } : null);
   };
 
-  const markAttentionPresent = async () => {
+  const markAttentionPresent = () => withBusy('__bulk', markAttentionRun);
+  const markAttentionRun = async () => {
     const done = [];
     for (const r of startPresentRows) {
       const t = bulkPresentTime({ shift: r.shift, date: selectedDate, today, nowMin });
@@ -911,9 +920,9 @@ const AttendancePanel = ({ branchId }) => {
         {selectedIds.length > 0 && !dayClosed && (
           <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-[#E8F3E6] border border-[#CFDCCC]" data-testid="bulk-bar">
             <span className="text-[13px] font-medium">{selectedIds.length} selected</span>
-            <button type="button" onClick={() => bulk('present')} className="h-[28px] px-3 rounded-[7px] bg-primary text-white text-[12px] font-medium">Mark present</button>
-            <button type="button" onClick={() => bulk('absent')} className="h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Mark absent</button>
-            <button type="button" onClick={() => bulk('off')} className="h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Day off</button>
+            <button type="button" disabled={!!busyIds.__bulk} onClick={() => bulk('present')} className="disabled:opacity-50 h-[28px] px-3 rounded-[7px] bg-primary text-white text-[12px] font-medium">Mark present</button>
+            <button type="button" disabled={!!busyIds.__bulk} onClick={() => bulk('absent')} className="disabled:opacity-50 h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Mark absent</button>
+            <button type="button" disabled={!!busyIds.__bulk} onClick={() => bulk('off')} className="disabled:opacity-50 h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Day off</button>
             <button type="button" onClick={() => setSelectedIds([])} className="ml-auto text-[12px] text-text-secondary hover:text-text-primary">Clear</button>
           </div>
         )}

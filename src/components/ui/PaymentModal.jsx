@@ -8,6 +8,7 @@ import { useIndustry } from '../../hooks/useIndustry';
 import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
+import EditLineSheet from './EditLineSheet';
 import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent } from './SplitPayment';
 import {
   fetchMembershipForBooking,
@@ -152,7 +153,7 @@ const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText 
 
 const PaymentModal = ({
   showBill = true, // false for a login that may not see customer details: no bill actions
-  booking,
+  booking: bookingProp,
   additionalBookings: initialAdditional = [],
   addOnCandidates = null, // optional: every bundle-able booking; `additionalBookings` is then just the initially ticked subset
   onConfirm,
@@ -171,6 +172,7 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  lineEdit = null,        // ZNLY-615: { therapists, onSaved, onOpenBooking } turns on the pencil per service line (edit team member + price); null = no pencil
 }) => {
   const { paymentMethods, orgName, multiServiceBookings } = useOrg();
   const { treatmentWord, treatmentWordLower } = useIndustry();
@@ -186,7 +188,26 @@ const PaymentModal = ({
   // Bundle-able bookings (related group services / earlier balances). Without an explicit
   // candidate list, the passed `additionalBookings` are the candidates, all ticked (the
   // behaviour every caller had before the Checkout dialog made them individually optional).
-  const candidates = addOnCandidates || initialAdditional;
+  // ZNLY-615: after a line edit the checkout shows the saved amounts at once, whatever host opened it (each host builds `booking` from its own list).
+  // An overlay entry is only valid while the host still passes the amounts it had at save time; once the host re-reads, its newer data wins.
+  const [lineOverlay, setLineOverlay] = useState({});
+  const withOverlay = (b) => {
+    const o = b && lineOverlay[b.bookingId];
+    if (!o) return b;
+    const hostFinal = Number(b.final_amount ?? b.finalAmount ?? 0);
+    return hostFinal === o.from ? { ...b, ...o.fields, ...(b.amountDue != null ? { amountDue: o.fields.amountDue } : {}) } : b;
+  };
+  const [bookingRowInfo, setBookingRowInfo] = useState(null); // guest name/phone/therapist for the header + receipt (and the seller default)
+  // A host that passes only the final amount (customer / report collect panels) still shows gross + its Discount line: base and discount come from the booking row read for the header.
+  const booking = useMemo(() => {
+    const b = withOverlay(bookingProp);
+    const r = bookingRowInfo;
+    if (b && r && r.id === b.bookingId && b.base_amount == null && b.baseAmount == null) {
+      return { ...b, base_amount: Number(r.base_amount), discount_amount: Number(r.discount_amount), discountReason: r.discount_reason || '' };
+    }
+    return b;
+  }, [bookingProp, lineOverlay, bookingRowInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const candidates = useMemo(() => (addOnCandidates || initialAdditional).map(withOverlay), [addOnCandidates, initialAdditional, lineOverlay]); // eslint-disable-line react-hooks/exhaustive-deps
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
@@ -223,6 +244,7 @@ const PaymentModal = ({
   const memberIdsKey = memberIds.join(',');
   const [memberCtx, setMemberCtx] = useState(null);
   const [memberOn, setMemberOn] = useState({});
+  const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -231,7 +253,7 @@ const PaymentModal = ({
     fetchMemberDiscountContext(memberIds).then(({ data }) => { if (!cancelled && data) setMemberCtx(data); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberIdsKey]);
+  }, [memberIdsKey, memberTick]);
   const memberState = useMemo(() => {
     const out = {};
     memberIds.forEach((id) => {
@@ -257,7 +279,6 @@ const PaymentModal = ({
   const memberSavings = round2(includedMemberIds.reduce((s, id) => s + (memberState[id]?.memberAmount || 0), 0));
   const memberDeltaIncluded = round2(includedMemberIds.reduce((s, id) => s + (memberState[id]?.on ? Math.max(0, memberDelta(id)) : 0), 0));
   // Products at checkout (V26): paid first, in full; only the treatment can stay due. `treatmentDue` is what the bookings still owe.
-  const [bookingRowInfo, setBookingRowInfo] = useState(null); // guest name/phone/therapist for the header + receipt (and the seller default)
   const productBranchId = booking.branchId || booking.branch_id;
   // ZNLY-234: products cannot be added to a closed-day booking or once today is closed at the branch (the server refuses both), so the button is not offered.
   // null = still checking: nothing is offered until we know.
@@ -305,6 +326,42 @@ const PaymentModal = ({
   const nextTipRecipientKey = () => (tipRecipientKeyRef.current += 1);
   const [tipRecipients, setTipRecipients] = useState([{ key: 0, receivedBy: '', amount: '' }]);
   const [branchStaffOptions, setBranchStaffOptions] = useState([]);
+  const [editLineId, setEditLineId] = useState(null); // ZNLY-615: the service line whose edit sheet is open
+  // Re-read ONE saved line and show it at once (amounts, discount reason, who does it); see lineOverlay above.
+  // `saved` = the amounts the edit RPC committed (shown at once, so a failed re-read can never leave the old amounts on screen);
+  // a line whose re-read failed stays in lineStale and blocks Collect until a retry succeeds.
+  const [lineStale, setLineStale] = useState({});
+  const putOverlay = (id, f) => {
+    const hostRow = [bookingProp, ...(addOnCandidates || initialAdditional)].find((x) => x?.bookingId === id) || {};
+    setLineOverlay((m) => ({ ...m, [id]: {
+      from: m[id]?.from ?? Number(hostRow.final_amount ?? hostRow.finalAmount ?? 0),
+      fields: { base_amount: f.base, baseAmount: f.base, discount_amount: f.discount, discountAmount: f.discount,
+        final_amount: f.final, finalAmount: f.final, discountReason: f.reason, amountPaid: f.paid, amountDue: Math.max(round2(f.final - f.paid), 0) },
+    } }));
+  };
+  const refreshLine = async (id, saved = null) => {
+    if (saved && saved.final_amount != null) {
+      const paid = round2(Number(saved.already_paid || 0));
+      putOverlay(id, { base: Number(saved.base_amount), discount: Number(saved.discount_amount), final: Number(saved.final_amount), paid, reason: Number(saved.discount_amount) > 0 ? 'Price edited' : '' });
+    }
+    setMemberOn((m) => { const { [id]: _drop, ...rest } = m; return rest; });
+    setMemberCtx((c) => (c ? { ...c, [id]: undefined } : c)); // the old member saving must not show against the new price
+    setMemberTick((n) => n + 1);
+    setLineStale((m) => ({ ...m, [id]: 'loading' }));
+    const { data: row } = await fetchBookingById(id).catch(() => ({ data: null }));
+    if (!row) { setLineStale((m) => ({ ...m, [id]: 'failed' })); return; }
+    const final = Number(row.final_amount); const paid = round2((row.payments || []).reduce((n, p) => n + Number(p.amount), 0));
+    putOverlay(id, { base: Number(row.base_amount), discount: Number(row.discount_amount), final, paid, reason: row.discount_reason || '' });
+    setLineStale((m) => { const { [id]: _d, ...rest } = m; return rest; });
+    if (id === bookingProp.bookingId || id === bookingProp.id) setBookingRowInfo(row);
+  };
+  // A line can be edited until it is paid (a Completed one too, only through the sheet's own save): never paid, closed-day or cancelled.
+  const canEditLine = (v) => !!lineEdit && userRole !== 'admin_viewer' && v?.paymentStatus !== 'paid' && !v?.isLocked && !['Cancelled', 'No Show'].includes(v?.status);
+  const linePencil = (v) => (canEditLine(v) ? (
+    <button type="button" aria-label={`Edit ${svcName(v)}`} data-edit-line-pencil
+      onClick={(e) => { e.stopPropagation(); setEditLineId(v.bookingId); }} onKeyDown={(e) => e.stopPropagation()}
+      className="w-7 h-7 max-md:w-9 max-md:h-9 grid place-items-center rounded-[7px] text-[#515152] hover:bg-[#F1F6F0] hover:text-primary flex-none"><Icon name="Pencil" size={14} /></button>
+  ) : <span className="w-7 max-md:w-9 flex-none" aria-hidden="true" />);
   const [error, setError] = useState(null);
   const [paidElsewhere, setPaidElsewhere] = useState(false); // someone else collected this booking first: Collect is replaced by Close
 
@@ -1161,6 +1218,7 @@ const PaymentModal = ({
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
     if (memberOnly) return '';
+    if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';
     if (busyFirst) return `Fix ${cp.lines.find((l) => l.variantId === busyFirst)?.name || 'the product'} first`;
     if (referralRewardBlocksPayment) return 'Apply the referral reward first';
@@ -1210,12 +1268,14 @@ const PaymentModal = ({
     const discount = mainMember?.memberAmount > 0 ? 0 : round2(Number(booking.discount_amount ?? booking.discountAmount ?? 0) - (mainMember?.action === 'remove' ? mainMember.md.amount : 0));
     const lines = [{ label: svcName(booking), amount: gross }];
     if (mainMember?.memberAmount > 0) lines.push(memberLine(mainMember));
-    if (discount > 0) lines.push({ label: 'Discount', amount: -discount, sub: true });
+    if (discount > 0) lines.push({ label: booking.discountReason === 'Price edited' ? 'Discount · Price edited' : 'Discount', amount: -discount, sub: true });
     if (alreadyPaid > 0) lines.push({ label: 'Already paid', amount: -alreadyPaid, sub: true });
     additionalBookings.forEach((b) => {
       const st = memberState[b.bookingId];
       const memberHere = st?.md?.kind === 'apply' && st.on; // add-on lines show what is still due, so only a fresh member discount gets its own line
-      lines.push({ label: `${svcName(b)} · ${b.bookingNumber || ''}`.replace(/ · $/, ''), amount: round2(bookingDue(b) + (memberHere ? st.delta : 0)) });
+      const lineDisc = Number(b.discount_amount ?? 0) > 0 && !memberHere && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0 && !(b.amountDue != null);   // ZNLY-615: a Discount line under every service
+      lines.push({ label: `${svcName(b)} · ${b.bookingNumber || ''}`.replace(/ · $/, ''), amount: lineDisc ? Number(b.base_amount) : round2(bookingDue(b) + (memberHere ? st.delta : 0)) });
+      if (lineDisc) lines.push({ label: b.discountReason === 'Price edited' ? 'Discount · Price edited' : 'Discount', amount: -Number(b.discount_amount), sub: true });
       if (memberHere) lines.push({ ...memberLine(st), amount: -st.delta });
     });
     const tenderRows = tenders
@@ -1280,6 +1340,7 @@ const PaymentModal = ({
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPresentIdx(null); }
       return;
     }
+    if (editLineId) return; // the edit sheet is open: it owns every key (its own Esc closes only it)
     if ((e.key === 'Escape' || e.key === 'Enter') && (dialogRef.current?.querySelector('[role="listbox"]') || document.querySelector('[data-checkout-menu]'))) return; // an open CustomSelect / method menu owns the key
     if (e.key === 'Escape') {
       e.stopPropagation();
@@ -1495,6 +1556,27 @@ const PaymentModal = ({
         onClickCapture={(e) => { if (e.target.closest && e.target.closest('button, input, label')) setTouched(true); }}>
         {/* Left: paying for */}
         <div className={`px-6 max-md:px-4 pt-5 ${Number(tip) > 0 ? 'pb-44' : 'pb-5'} min-[960px]:border-r border-b min-[960px]:border-b-0 border-[#E7E8E6] bg-[#FCFCFB] min-[960px]:overflow-y-auto min-[960px]:min-h-0`}>
+          {editLineId && lineEdit && (
+            <EditLineSheet bookingId={editLineId} therapists={lineEdit.therapists || []} role={userRole}
+              onClose={() => setEditLineId(null)} onOpenBooking={lineEdit.onOpenBooking ? () => { setEditLineId(null); lineEdit.onOpenBooking(editLineId); } : null}
+              tipNote={({ fromUser, toUser, from, to }) => {
+                const r = fromUser && toUser && tipRecipients.find((x) => x.receivedBy === fromUser && Number(x.amount) > 0);
+                return r ? `Tip of NPR ${fmt(round2(Number(r.amount)))} moves from ${from} to ${to}${String(to).endsWith('.') ? '' : '.'}` : null;
+              }}
+              onSaved={({ fromUser, toUser, result }) => {
+                if (fromUser && toUser && fromUser !== toUser) setTipRecipients((rs) => rs.map((x) => (x.receivedBy === fromUser ? { ...x, receivedBy: toUser } : x)));
+                const id = editLineId;
+                setEditLineId(null);
+                refreshLine(id, result);
+                lineEdit.onSaved?.();
+              }} />
+          )}
+          {Object.values(lineStale).includes('failed') && !editLineId && (
+            <div role="alert" data-testid="line-refresh-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
+              <span className="flex-1">Saved; refresh failed. Collect stays off until the new amount is read.</span>
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => Object.keys(lineStale).filter((id) => lineStale[id] === 'failed').forEach((id) => refreshLine(id))}>Retry</button>
+            </div>
+          )}
           <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} services` : 'Paying for'}</SectionLabel>
           {(() => {
             const mainBlock = (<>
@@ -1502,18 +1584,20 @@ const PaymentModal = ({
             <Check on={!mainOff} disabled={!visitList} />
             <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-[12px]">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-[12px]"> · {bookingRowInfo.therapist.name}</small>}</span>
             <span className="font-medium tabular-nums">{fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
+            {lineEdit && linePencil(booking)}
           </div>
           {Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0
             && memberState[mainBookingId]?.md?.kind !== 'saved'
             && !(memberState[mainBookingId]?.md?.kind === 'better' && memberState[mainBookingId]?.on) && (
             <div className="flex items-center h-[30px] text-text-tertiary">
-              <span className="flex-1 pl-6 truncate">Discount{memberCtx?.[mainBookingId]?.booking?.discountReason ? ` · ${memberCtx[mainBookingId].booking.discountReason}` : ''}</span>
+              <span className="flex-1 pl-6 truncate">Discount{(memberCtx?.[mainBookingId]?.booking?.discountReason || booking.discountReason) ? ` · ${memberCtx?.[mainBookingId]?.booking?.discountReason || booking.discountReason}` : ''}</span>
               <span className="tabular-nums">−{fmt(Number(booking.discount_amount ?? booking.discountAmount))}</span>
+              {lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}
             </div>
           )}
           <MemberLine st={memberState[mainBookingId]} onToggle={(v) => setMemberChoice(mainBookingId, v)} />
           {alreadyPaid > 0 && (
-            <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span></div>
+            <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span>{lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}</div>
           )}
 
             </>);
@@ -1524,14 +1608,25 @@ const PaymentModal = ({
               const b = byId.get(id);
               if (!b) return null;
               const on = isOn(b);
+              const lineDisc = Number(b.discount_amount ?? 0) > 0 && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0; // gross + a Discount line, like the first service
               return (
                 <React.Fragment key={b.bookingId}>
+                  <div className="flex items-center gap-1 border-t border-[#F1F1EF]">
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); }}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-t border-[#F1F1EF] text-left" data-visit-line>
+                    className="flex-1 min-w-0 flex items-center gap-2.5 h-[38px] text-left" data-visit-line>
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-[12px]">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(lineDisc ? Number(b.base_amount) : bookingDue(b))}</span>
                   </button>
+                  {lineEdit && linePencil(b)}
+                  </div>
+                  {lineDisc && (
+                    <div className="flex items-center h-[30px] text-text-tertiary" data-line-discount>
+                      <span className="flex-1 pl-6 truncate">Discount{b.discountReason ? ` · ${b.discountReason}` : ''}</span>
+                      <span className="tabular-nums">−{fmt(Number(b.discount_amount))}</span>
+                      <span className="w-7 flex-none" aria-hidden="true" />
+                    </div>
+                  )}
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                 </React.Fragment>
               );
@@ -1557,8 +1652,9 @@ const PaymentModal = ({
                 const d = b.date ? new Date(`${b.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
                 return (
                   <React.Fragment key={b.bookingId}>
+                  <div className="flex items-center gap-1 border-b border-[#F1F1EF] last:border-b-0">
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => toggleAddOn(b.bookingId)}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-b border-[#F1F1EF] last:border-b-0 text-left">
+                    className="flex-1 min-w-0 flex items-center gap-2.5 h-[38px] text-left">
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">
                       {earlier ? 'Earlier balance' : svcName(b)}
@@ -1566,6 +1662,8 @@ const PaymentModal = ({
                     </span>
                     <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
                   </button>
+                  {lineEdit && linePencil(b)}
+                  </div>
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                   </React.Fragment>
                 );
