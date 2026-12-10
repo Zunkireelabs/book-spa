@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { withFreshSession } from './withFreshSession';
+import { createRetryingFetch } from './supabaseRetry';
 
 const expired = () => new Response(JSON.stringify({ code: 'PGRST303', message: 'JWT expired' }), { status: 401 });
 const ok = () => new Response('[]', { status: 200 });
@@ -37,5 +38,18 @@ describe('withFreshSession (ZNLY-616)', () => {
     const fine = vi.fn().mockResolvedValue(ok());
     expect((await call(withFreshSession(fine, getToken))).status).toBe(200);
     expect(getToken).not.toHaveBeenCalled();
+  });
+
+  it('inside the retrying fetch: PGRST303 → replay → 200 reports nothing; an unfixable 401 reports once', async () => {
+    const onError = vi.fn();
+    const fixed = vi.fn().mockResolvedValueOnce(expired()).mockResolvedValueOnce(ok());
+    const staff = createRetryingFetch({ fetchImpl: withFreshSession(fixed, async () => 'new'), onError });
+    expect((await call(staff)).status).toBe(200);
+    expect(onError).not.toHaveBeenCalled();
+
+    const stuck = vi.fn().mockResolvedValue(expired());
+    const staff2 = createRetryingFetch({ fetchImpl: withFreshSession(stuck, async () => 'old'), onError });
+    expect((await call(staff2)).status).toBe(401);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 });

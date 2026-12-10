@@ -25,6 +25,13 @@ if (!supabaseUrl || !supabaseAnonKey) {
 // share this exact wrapper instead of a second, divergent one.
 export const retryingFetch = createRetryingFetch({ onError: captureApiError });
 
+// ZNLY-616: staff client only. The replay of an expired-token 401 sits INSIDE the retrying fetch, so a 401 the
+// replay fixes is never reported as an api_error; one it cannot fix is reported once, as before.
+const staffFetch = createRetryingFetch({
+  fetchImpl: withFreshSession((...a) => fetch(...a), async () => (await supabase.auth.getSession()).data.session?.access_token),
+  onError: captureApiError,
+});
+
 // Customer auth is now email-OTP (a 6-digit code typed inline, verified via
 // supabaseCustomer.auth.verifyOtp) rather than email-link redirects, so no
 // client actually needs to consume tokens out of a URL anymore. This was a
@@ -43,7 +50,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   // ZNLY-616: replay a request whose token expired while the phone slept, with a fresh one (lib/withFreshSession).
   // ZNLY-235: restricted logins read the masked *_safe views. ZNLY-454: identical concurrent GETs share one request (lib/dedupeFetch).
   // ZNLY-457: rum counts and times the REAL network requests (inside the sharing, so a shared GET counts once) for screen_ready / slow_request.
-  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(withFreshSession(retryingFetch, async () => (await supabase.auth.getSession()).data.session?.access_token))), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
+  global: { fetch: dedupeFetch(rum.trackFetch(withRestrictedReads(staffFetch)), { extraKey: () => String(isReadingViaSafeViews()), onWrite: emitWrite }) },
 });
 
 // Separate client for customer-facing auth (own storage key) so a customer
