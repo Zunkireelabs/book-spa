@@ -3545,242 +3545,38 @@ async function tieredBaseAmountFor(serviceId, therapistId) {
   return amount;
 }
 
+// ZNLY-618 (migration 493): the whole change (main + extra staff, rooms, companion, re-price, junction rows) is ONE all-or-nothing database call.
+// The database applies the lifecycle / access / availability rules and every guard; a refusal changes nothing. Messages come back in plain words.
 export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason }) {
   try {
-    const availabilityOverride = overrideReasonOf(overrideReason);
     // Support legacy single therapistId param
     const ids = Array.isArray(therapistIds) ? therapistIds.filter(Boolean) : (therapistIds ? [therapistIds] : []);
-
-    // 1. Fetch booking (include room_id + date for attendance check)
-    const { data: booking, error: fetchError } = await supabase
-      .from('bookings')
-      .select('id, status, is_locked, branch_id, room_id, date, start_time, service_id')
-      .eq('id', bookingId)
-      .single();
-
-    if (fetchError) {
-      if (fetchError.code === 'PGRST116') {
-        return { data: null, error: { code: 'BOOKING_NOT_FOUND', message: 'Booking not found.' } };
-      }
-      throw fetchError;
-    }
-
-    // 2. Lifecycle checks
-    const mutationError = validateBookingMutation(booking);
-    if (mutationError) return { data: null, error: mutationError };
-
-    // 3. Auth
-    const { user, error: authError } = await getAuthenticatedUser();
+    const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    // 4. Validate all therapists are active
-    const primaryId = ids[0] || null;
-    let therapistNameSnapshot = null;
-
-    if (ids.length > 0) {
-      const { data: therapistsData } = await supabase
-        .from('therapists')
-        .select('id, name, is_active, branch_id')
-        .in('id', ids);
-
-      const inactive = (therapistsData || []).find(t => !t.is_active);
-      if (inactive) {
-        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Cannot assign inactive ${staffWord()}: ${inactive.name}` } };
-      }
-
-      // A therapist's live branch_id only reflects the CURRENT moment (flipped by the
-      // apply/revert cron) — it's the wrong thing to check against a booking on a
-      // different date. Reconstruct their expected branch AT THE BOOKING'S DATE/TIME
-      // from the full staff_transfers window history instead (see
-      // therapistBranchWindow.js) so scheduled-but-not-yet-applied and
-      // already-reverted transfer windows are both handled correctly.
-      const atDate = toKathmanduDate(booking.date, booking.start_time);
-      const { data: transferRows } = await supabase
-        .from('staff_transfers')
-        .select('therapist_id, from_branch_id, to_branch_id, is_permanent, effective_date, start_time, revert_at, transferred_at')
-        .in('therapist_id', ids);
-
-      const transfersByTherapist = {};
-      (transferRows || []).forEach(t => {
-        (transfersByTherapist[t.therapist_id] ||= []).push(t);
-      });
-
-      const guardOwnsAvailability = await staffAvailabilityEnforced(booking.branch_id);
-      const wrongBranch = guardOwnsAvailability ? null : (therapistsData || []).find(t =>
-        computeTherapistBranchAt(transfersByTherapist[t.id] || [], t.branch_id, atDate) !== booking.branch_id
-      );
-      if (wrongBranch) {
-        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date).` } };
-      }
-
-      if (booking.date) {
-        const { data: attendanceRecords } = await supabase
-          .from('therapist_attendance')
-          .select('therapist_id, status, check_out_time')
-          .in('therapist_id', ids)
-          .eq('date', booking.date);
-
-        const absent = guardOwnsAvailability ? null : (attendanceRecords || []).find(a =>
-          a.status === 'Absent' || LEAVE_LIKE_ATTENDANCE_STATUSES.includes(a.status)
-        );
-        if (absent) {
-          const absentTherapist = (therapistsData || []).find(t => t.id === absent.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `Cannot assign ${absentTherapist?.name || staffWord()}: marked as ${absent.status} for this date.` } };
-        }
-
-        const checkedOut = (attendanceRecords || []).find(a =>
-          isAfterCheckout(a.check_out_time, booking.date, booking.start_time)
-        );
-        if (checkedOut) {
-          const checkedOutTherapist = (therapistsData || []).find(t => t.id === checkedOut.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `Cannot assign ${checkedOutTherapist?.name || staffWord()}: already checked out for this date.` } };
-        }
-      }
-
-      const primary = (therapistsData || []).find(t => t.id === primaryId);
-      therapistNameSnapshot = primary?.name || null;
-    }
-
-    // 5. Build update payload (primary therapist on bookings table)
-    const updatePayload = {
-      therapist_id: primaryId,
-      therapist_name_snapshot: therapistNameSnapshot,
-    };
-    if (companionName !== undefined) updatePayload.companion_name = companionName?.trim() || null;
-    if (companionPhone !== undefined) updatePayload.companion_phone = companionPhone ? toE164(companionPhone) : null;
-    if (availabilityOverride) updatePayload.availability_override_reason = availabilityOverride;
-
-    // Tiered pricing: the charge follows whoever actually delivers, not who
-    // was originally quoted (migration-319's standing decision) — reassigning
-    // the primary therapist here recomputes the price right now, through the
-    // same DB function the booking and payment screens use, so none of the
-    // three can disagree about what this person costs. final_amount recomputes
-    // itself from base_amount via the existing compute_final_amount trigger.
-    if (booking.service_id) {
-      const newBaseAmount = await tieredBaseAmountFor(booking.service_id, primaryId);
-      if (newBaseAmount !== null) {
-        updatePayload.base_amount = newBaseAmount;
-      }
-    }
-
-    // 6. Room assignment (if roomId provided)
-    if (roomId !== undefined) {
-      if (roomId === null) {
-        updatePayload.room_id = null;
-        updatePayload.room_name_snapshot = null;
-      } else {
-        const { data: room } = await supabase
-          .from('rooms')
-          .select('name')
-          .eq('id', roomId)
-          .single();
-        updatePayload.room_id = roomId;
-        updatePayload.room_name_snapshot = room?.name || null;
-      }
-    } else {
-      if (booking.room_id) {
-        const { data: room } = await supabase
-          .from('rooms')
-          .select('name')
-          .eq('id', booking.room_id)
-          .single();
-        updatePayload.room_name_snapshot = room?.name || null;
-      }
-    }
-
-    // 7. Update primary therapist on bookings table
-    const { data: updated, error: updateError } = await supabase
-      .from('bookings')
-      .update(updatePayload)
-      .eq('id', bookingId)
-      .select('id, therapist_id, room_id')
-      .single();
-
-    if (updateError) {
-      const availabilityErr = availabilityFailure(updateError);
+    const { data, error } = await supabase.rpc('assign_booking_staff', {
+      p_booking_id: bookingId,
+      p_therapist_ids: ids,
+      p_set_room: roomId !== undefined,
+      p_room_id: roomId ?? null,
+      p_room_overrides: therapistRoomOverrides || null,
+      p_set_companion_name: companionName !== undefined,
+      p_companion_name: companionName?.trim() || null,
+      p_set_companion_phone: companionPhone !== undefined,
+      p_companion_phone: companionPhone ? toE164(companionPhone) : null,
+      p_override_reason: overrideReasonOf(overrideReason),
+    });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
       if (availabilityErr) return availabilityErr;
-      if (updateError.code === '23P01') {
+      if (error.code === '23P01') {
         return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
       }
-      throw updateError;
+      // Authored refusals start with their code ("DAY_LOCKED: ..."): callers read error.code, so hand it back as the code.
+      const code = /^\s*([A-Z][A-Z0-9_]{2,}):/.exec(error.message || '')?.[1];
+      return { data: null, error: plainError(code ? { ...error, code } : error) };
     }
-
-    // 7a. Validate + capacity-check any per-therapist room overrides (couple bookings
-    // with each person in a separate room) before touching the junction table, so a
-    // full override room fails fast rather than after the primary update already committed.
-    const overrideEntries = therapistRoomOverrides
-      ? Object.entries(therapistRoomOverrides).filter(([tid, rid]) => rid && ids.includes(tid))
-      : [];
-    if (overrideEntries.length > 0) {
-      const { rooms: overrideRooms, error: overrideRoomError } = await validateRoomsForBranch(
-        overrideEntries.map(([, rid]) => rid),
-        booking.branch_id
-      );
-      if (overrideRoomError) return { data: null, error: overrideRoomError };
-
-      const { data: bkForCapacity } = await supabase.from('bookings').select('date, start_time, end_time').eq('id', bookingId).single();
-      for (const [, overrideRoomId] of overrideEntries) {
-        const capacityError = await checkOverrideRoomCapacity({
-          room: overrideRooms.get(overrideRoomId),
-          branchId: booking.branch_id,
-          date: bkForCapacity?.date,
-          startTime: bkForCapacity?.start_time,
-          endTime: bkForCapacity?.end_time,
-          excludeBookingId: bookingId,
-        });
-        if (capacityError) return { data: null, error: capacityError };
-      }
-    }
-
-    // 8. Sync junction table: preserve per-therapist times AND room overrides where possible —
-    // this delete+reinsert cycle previously dropped room_id silently on every reassignment.
-    const { data: existingBt } = await supabase.from('booking_therapists').select('therapist_id, start_time, end_time, room_id').eq('booking_id', bookingId);
-    const existingTimeMap = {};
-    (existingBt || []).forEach(bt => { existingTimeMap[bt.therapist_id] = { start_time: bt.start_time, end_time: bt.end_time, room_id: bt.room_id }; });
-
-    await supabase.from('booking_therapists').delete().eq('booking_id', bookingId);
-
-    if (ids.length > 0) {
-      // Fetch booking times for default
-      const { data: bk } = await supabase.from('bookings').select('start_time, end_time').eq('id', bookingId).single();
-      const rows = ids.map((tid, index) => ({
-        booking_id: bookingId,
-        therapist_id: tid,
-        start_time: existingTimeMap[tid]?.start_time || bk?.start_time || null,
-        end_time: existingTimeMap[tid]?.end_time || bk?.end_time || null,
-        room_id: resolveJunctionRoomId({
-          index,
-          therapistId: tid,
-          overridesMap: therapistRoomOverrides,
-          existingRoomId: existingTimeMap[tid]?.room_id,
-        }),
-        ...(availabilityOverride && tid !== primaryId ? { availability_override_reason: availabilityOverride } : {}),
-      }));
-      const { error: junctionError } = await supabase.from('booking_therapists').insert(rows);
-      const junctionAvailability = junctionError && availabilityFailure(junctionError);
-      if (junctionAvailability) {
-        // A companion is off shift / on break: the rows were just deleted, so put the previous ones back before
-        // reporting, instead of leaving the booking with no therapist rows.
-        const restore = (existingBt || []).map((bt) => ({ booking_id: bookingId, ...bt }));
-        if (restore.length > 0) await supabase.from('booking_therapists').insert(restore);
-        return junctionAvailability;
-      }
-      if (junctionError) {
-        // Non-fatal: the primary therapist/room update on `bookings` above already
-        // committed. But since migration-171 added a trigger that can reject this
-        // insert for a real reason (room-capacity conflict), staying silent here would
-        // leave the booking with ZERO therapist rows while reporting success -- surface
-        // it as a warning so the caller can tell staff, instead of only console.warn.
-        console.warn('[API] booking_therapists insert warning:', junctionError.message);
-        return {
-          data: { success: true, bookingId, therapistIds: ids, roomId: updated.room_id, warning: junctionError.message },
-          error: null,
-        };
-      }
-    }
-
-    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
-    return { data: { success: true, bookingId, therapistIds: ids, roomId: updated.room_id }, error: null };
+    return { data, error: null };
   } catch (error) {
     console.error('[API] assignTherapist error:', error.message);
     return { data: null, error: plainError(error) };
