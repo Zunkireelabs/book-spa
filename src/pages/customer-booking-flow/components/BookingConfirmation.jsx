@@ -7,6 +7,7 @@ import Image from '../../../components/AppImage';
 import { createBooking, createBookingGroup, lookupReferrerByPhone, fetchServiceComboComponents } from '../../../services/api';
 import { toE164 } from '../../../utils/phone';
 import { useResolvedServicePricing } from '../../../hooks/useCustomerServicePricing';
+import { formatNPR } from '../../../services/bookingTransformers';
 
 const BookingConfirmation = ({
   orgSlug,
@@ -170,6 +171,7 @@ const BookingConfirmation = ({
   const pricingItems = servicesToShow.map((s, i) => ({ key: s?.id ?? i, service: s, therapistId }));
   const { perItem: pricedServices, totalLabel } = useResolvedServicePricing(pricingItems);
   const labelFor = (s, i) => pricedServices.find((p) => p.key === (s?.id ?? i))?.label ?? null;
+  const stepsFor = (s, i) => pricedServices.find((p) => p.key === (s?.id ?? i))?.steps ?? []; // ZNLY-611: a combo shows one line per step
   const heroService = servicesToShow[0];
 
   return (
@@ -197,9 +199,17 @@ const BookingConfirmation = ({
               <div className="flex justify-between text-sm"><span className="text-text-secondary">With</span><span className="font-medium">{therapistName}</span></div>
             )}
             {servicesToShow.map((s, i) => (
-              <div key={s?.id ?? i} className="flex justify-between text-sm">
-                <span className="text-text-secondary">{s?.name}</span>
-                {labelFor(s, i) != null && <span className="font-medium">{labelFor(s, i)}</span>}
+              <div key={s?.id ?? i} className="space-y-1">
+                <div className="flex justify-between text-sm">
+                  <span className="text-text-secondary">{s?.name}</span>
+                  {labelFor(s, i) != null && <span className="font-medium">{labelFor(s, i)}</span>}
+                </div>
+                {stepsFor(s, i).map((st) => (
+                  <div key={st.key} className="flex justify-between text-xs pl-3">
+                    <span className="text-text-tertiary">{st.name}</span>
+                    <span className="text-text-secondary">{formatNPR(st.amount)}</span>
+                  </div>
+                ))}
               </div>
             ))}
             <div className="flex justify-between text-sm pt-2 border-t border-border">
@@ -213,7 +223,7 @@ const BookingConfirmation = ({
           <h3 className="font-heading font-semibold text-text-primary">Your details</h3>
           <div className="space-y-3">
             <div className="flex justify-between text-sm"><span className="text-text-secondary">Name</span><span className="font-medium">{customerInfo.firstName} {customerInfo.lastName}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>
+            {customerInfo.phone && <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>}
             {referralSummary() && (
               <div className="flex justify-between text-sm gap-3">
                 <span className="text-text-secondary shrink-0">

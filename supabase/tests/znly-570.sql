@@ -29,6 +29,7 @@ INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_c
   SELECT combo, org, 'Zz 570 combo', 90, 3000, true FROM fx
   UNION ALL SELECT c1, org, 'Zz 570 part one', 60, 1000, false FROM fx
   UNION ALL SELECT c2, org, 'Zz 570 part two', 30, 800, false FROM fx;
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order) SELECT combo, c1, 0 FROM fx UNION ALL SELECT combo, c2, 1 FROM fx; -- ZNLY-611: an online combo needs steps
 INSERT INTO public.therapists (id, org_id, branch_id, name, gender, is_active, is_service_staff, show_online)
   SELECT a, org, smoke, 'Zz 570 A', 'Female', true, true, true FROM fx
   UNION ALL SELECT b, org, smoke, 'Zz 570 B', 'Female', true, true, true FROM fx
@@ -106,7 +107,7 @@ DO $$ DECLARE f fx; e text; BEGIN
     e := 'inserted';
   EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM;
   END;
-  PERFORM pg_temp.rec('T570-8', 'staff insert with combo_items_request -> refused 23514 (CHECK)', e LIKE '23514%', e);
+  PERFORM pg_temp.rec('T570-8', 'staff insert with combo_items_request whose created_by is not the signed-in user -> refused (changed by 487: staff may now send lines, only as themselves)', e LIKE '%COMBO_NOT_ALLOWED:%', e);
 END $$;
 
 -- marketplace (public_create_booking, service_role) is unchanged: never sets the column, trigger never fires
@@ -131,9 +132,9 @@ DO $$ BEGIN
     AND NOT has_function_privilege('authenticated', 'public.booking_combo_items_from_request()', 'EXECUTE')
     AND has_function_privilege('anon', 'public.public_create_combo_booking_items(uuid, jsonb)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.public_create_booking'::regproc, 'EXECUTE'), '');
-  PERFORM pg_temp.rec('T570-12', 'trigger fires only when the column is set and created_by IS NULL',
+  PERFORM pg_temp.rec('T570-12', 'trigger fires only when the column is set (487: staff too)',
     pg_get_triggerdef((SELECT oid FROM pg_trigger WHERE tgname = 'trg_zz_booking_combo_items_from_request'))
-      LIKE '%WHEN (((new.combo_items_request IS NOT NULL) AND (new.created_by IS NULL)))%', '');
+      LIKE '%WHEN ((new.combo_items_request IS NOT NULL))%', '');
   PERFORM pg_temp.rec('T570-13', 'migration 481 is recorded', EXISTS (SELECT 1 FROM public.schema_migrations WHERE version = '481'), '');
 END $$;
 

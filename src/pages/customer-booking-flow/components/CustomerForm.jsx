@@ -593,7 +593,7 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
               </button>
             </span>
             <p className="font-caption font-caption-normal text-xs text-text-secondary mt-1">
-              By proceeding, you consent to receive booking confirmations and updates via email and SMS.
+              We keep your details only to manage this booking.
             </p>
           </div>
         </label>

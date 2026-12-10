@@ -49,6 +49,7 @@ export function customerFacingServicePriceLabel(service) {
   if (!service || service.price_type === 'calendar_only') return null;
   if (service.price_type === 'free') return 'Free';
   if (service.price_type === 'no_default') return null;
+  if (service.is_combo && (service.effective_price_npr ?? service.price_npr) == null) return null; // ZNLY-611: a combo with no steps has no price
   if (service.price_type === 'tiered') {
     if (service.min_price == null || service.max_price == null) return null;
     return Number(service.min_price) === Number(service.max_price)
