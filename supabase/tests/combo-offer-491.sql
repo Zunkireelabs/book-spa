@@ -1,0 +1,218 @@
+-- Migration 491 (combo % offer): tests. EVERYTHING ROLLS BACK. Not tied to a ticket (none was opened); modelled on znly-611.sql.
+--   Runner: scripts/ci/db-up.sh + scripts/ci/run-db-tests.sh (fixtures/qc-tenants.sql). Last line: FAILS: 0.
+-- Numbers: combo CO = 3 fixed steps of 1001, offer 12.5% -> total 3003 * 0.875 = 2627.625 -> 2627.63 (ROUND half away from zero); each line ROUND(1001*0.875,2) = 875.88,
+--   so the last line absorbs: 2627.63 - 2*875.88 = 875.87. CN = same steps without an offer -> 3003. CT = fixed step 1001 + tiered step (800, tier price 700), offer 10%.
+-- Cases: A staff + online combo booking charges the discounted base, lines sum to base (odd total)   B no offer = identical to today
+--   C a staff change keeps the booking's own offer ratio; a later change of the combo's offer does not re-price it   D a paid booking stays locked
+--   E reschedule_booking carries the discounted amount   F issue_invoice succeeds on a discounted combo   G public_get_bookable_services display
+--   H public_get_combo_offers (rows, grants, inactive org, hidden combo)   I the marketplace RPC (475) keeps exactly its keys   J service_combo_prices returns offer_percent
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+BEGIN;
+CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
+CREATE FUNCTION pg_temp.rec(p_n text, p_what text, p_ok boolean, p_ev text) RETURNS void LANGUAGE plpgsql AS
+$$ BEGIN INSERT INTO res VALUES (p_n, p_what, COALESCE(p_ok, false), p_ev); END $$;
+GRANT ALL ON res TO anon, authenticated, service_role;
+
+CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS co, gen_random_uuid() AS cn, gen_random_uuid() AS ct, gen_random_uuid() AS chid, gen_random_uuid() AS cnone,
+  gen_random_uuid() AS sa, gen_random_uuid() AS sb, gen_random_uuid() AS sc, gen_random_uuid() AS st, gen_random_uuid() AS tier, gen_random_uuid() AS th,
+  gen_random_uuid() AS org2, gen_random_uuid() AS co2, gen_random_uuid() AS s2a,
+  '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS smoke,
+  'a0000000-0000-0000-0000-0000000000a1'::uuid AS admin;
+GRANT SELECT ON fx TO anon, authenticated, service_role;
+
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value)
+  SELECT co,   org, 'Zz 491 combo offer 12.5', 90, 100, true, true,  'percent', 12.5 FROM fx
+  UNION ALL SELECT cn,   org, 'Zz 491 combo no offer',  90, 100, true, false, NULL, NULL FROM fx
+  UNION ALL SELECT ct,   org, 'Zz 491 combo tiered 10', 60, 100, true, true,  'percent', 10 FROM fx
+  UNION ALL SELECT chid, org, 'Zz 491 combo offer on a fixed type', 60, 100, true, true, 'fixed', 40 FROM fx   -- a stored FIXED offer on a combo is ignored
+  UNION ALL SELECT cnone, org, 'Zz 491 combo offer, no steps', 60, 100, true, true, 'percent', 50 FROM fx;     -- no steps: not offered, so no offer row either
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled)
+  SELECT sa, org, 'Zz 491 step a', 30, 1001, false, false FROM fx UNION ALL SELECT sb, org, 'Zz 491 step b', 30, 1001, false, false FROM fx
+  UNION ALL SELECT sc, org, 'Zz 491 step c', 30, 1001, false, false FROM fx;
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, price_type) SELECT st, org, 'Zz 491 step tiered', 30, 800, 'tiered' FROM fx;
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order)
+  SELECT co, sa, 0 FROM fx UNION ALL SELECT co, sb, 1 FROM fx UNION ALL SELECT co, sc, 2 FROM fx
+  UNION ALL SELECT cn, sa, 0 FROM fx UNION ALL SELECT cn, sb, 1 FROM fx UNION ALL SELECT cn, sc, 2 FROM fx
+  UNION ALL SELECT ct, sa, 0 FROM fx UNION ALL SELECT ct, st, 1 FROM fx
+  UNION ALL SELECT chid, sa, 0 FROM fx;
+INSERT INTO public.price_tiers (id, org_id, name) SELECT tier, org, 'Zz 491 tier' FROM fx;
+INSERT INTO public.service_tier_prices (service_id, price_tier_id, price_npr) SELECT st, tier, 700 FROM fx;
+INSERT INTO public.therapists (id, org_id, branch_id, name, gender, is_active, is_service_staff, show_online, price_tier_id)
+  SELECT th, org, smoke, 'Zz 491 tiered staff', 'Female', true, true, true, tier FROM fx;
+-- a second, INACTIVE org with a combo that has an offer: public_get_combo_offers must return nothing for it
+INSERT INTO public.organizations (id, name, code, slug, is_active) SELECT org2, 'Zz 491 inactive org', 'ZZ491I', 'zz491-inactive-org', false FROM fx;
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value)
+  SELECT co2, org2, 'Zz 491 inactive combo', 60, 100, true, true, 'percent', 30 FROM fx;
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr) SELECT s2a, org2, 'Zz 491 inactive step', 30, 500 FROM fx;
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order) SELECT co2, s2a, 0 FROM fx;
+
+-- helpers: a staff booking (one statement, as 487) and an online booking of a combo, one 30-minute step after another from 10:00
+CREATE FUNCTION pg_temp.items(p_steps uuid[], p_day int, p_th uuid) RETURNS jsonb LANGUAGE sql AS
+$$ SELECT jsonb_agg(jsonb_build_object('component_id', NULL, 'service_id', s, 'therapist_id', CASE WHEN i = 2 THEN p_th END, 'room_id', NULL, 'display_order', i - 1,
+          'date', (current_date + p_day)::text, 'start_time', (time '10:00' + (i - 1) * interval '30 minutes')::text) ORDER BY i)
+   FROM unnest(p_steps) WITH ORDINALITY AS u(s, i) $$;
+CREATE FUNCTION pg_temp.staff_book(p_combo uuid, p_steps uuid[], p_day int, p_th uuid DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS
+$$ DECLARE v_id uuid := gen_random_uuid(); BEGIN
+  INSERT INTO public.bookings (id, branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, discount_amount, created_by, combo_items_request)
+  SELECT v_id, fx.smoke, p_combo, 'Zz 491 Staff', '+9779800049100', current_date + p_day, '10:00', 100, 0, fx.admin, pg_temp.items(p_steps, p_day, p_th) FROM fx;
+  RETURN v_id; END $$;
+CREATE FUNCTION pg_temp.online_book(p_combo uuid, p_steps uuid[], p_day int) RETURNS uuid LANGUAGE plpgsql AS
+$$ DECLARE v_id uuid := gen_random_uuid(); BEGIN
+  INSERT INTO public.bookings (id, branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, discount_amount, created_by, client_request_id, combo_items_request)
+  SELECT v_id, fx.smoke, p_combo, 'Zz 491 Online', '+9779800049101', current_date + p_day, '10:00', 100, 0, NULL, gen_random_uuid(), pg_temp.items(p_steps, p_day, NULL) FROM fx;
+  RETURN v_id; END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.items(uuid[], int, uuid), pg_temp.staff_book(uuid, uuid[], int, uuid), pg_temp.online_book(uuid, uuid[], int) TO anon, authenticated;
+CREATE TEMP TABLE bk (k text PRIMARY KEY, bid uuid);
+GRANT ALL ON bk TO anon, authenticated, service_role;
+
+-- G, H, I: what anon sees
+SET LOCAL ROLE anon;
+DO $$ DECLARE f fx; r record; n int; keys text; BEGIN
+  SELECT * INTO f FROM fx;
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.co;
+  PERFORM pg_temp.rec('G1', 'combo with 12.5% offer: price = ROUND(3003*0.875,2), on offer, original = pre-offer sum',
+    r.price_npr = 2627.63 AND r.effective_price_npr = 2627.63 AND r.min_price = 2627.63 AND r.max_price = 2627.63 AND r.is_on_offer AND r.original_price_npr = 3003 AND r.price_type = 'fixed', to_json(r)::text);
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.cn;
+  PERFORM pg_temp.rec('B1', 'combo with no offer: exactly as 489 (sum, not on offer, no original)', r.price_npr = 3003 AND r.effective_price_npr = 3003 AND NOT r.is_on_offer AND r.original_price_npr IS NULL, to_json(r)::text);
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.ct;
+  PERFORM pg_temp.rec('G2', 'tiered combo with 10% offer: from = ROUND(1701*0.9,2) = 1530.90, max = ROUND(1801*0.9,2) = 1620.90, original = 1701',
+    r.price_npr = 1530.90 AND r.min_price = 1530.90 AND r.max_price = 1620.90 AND r.price_type = 'tiered' AND r.is_on_offer AND r.original_price_npr = 1701, to_json(r)::text);
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.chid;
+  PERFORM pg_temp.rec('G3', 'a stored FIXED offer on a combo is not an offer', NOT r.is_on_offer AND r.price_npr = 1001, to_json(r)::text);
+
+  -- H: public_get_combo_offers
+  SELECT count(*) INTO n FROM public.public_get_combo_offers('nuad-thai-spa') WHERE combo_id = f.co AND offer_percent = 12.5;
+  PERFORM pg_temp.rec('H1', 'anon: the combo with an offer is listed with its exact %', n = 1, n::text);
+  SELECT count(*) INTO n FROM public.public_get_combo_offers('nuad-thai-spa') WHERE combo_id IN (f.cn, f.chid, f.cnone);
+  PERFORM pg_temp.rec('H2', 'no row for a combo without an offer, with a fixed offer, or with no steps', n = 0, n::text);
+  SELECT count(*) INTO n FROM public.public_get_combo_offers('zz491-inactive-org');
+  PERFORM pg_temp.rec('H3', 'an inactive org returns nothing', n = 0, n::text);
+  SELECT count(*) INTO n FROM public.public_get_combo_offers('no-such-org');
+  PERFORM pg_temp.rec('H4', 'an unknown org returns nothing', n = 0, n::text);
+  SELECT count(*) INTO n FROM public.public_get_combo_offers('nuad-thai-spa') o JOIN public.services s ON s.id = o.combo_id WHERE s.org_id <> f.org OR NOT s.is_combo OR NOT s.is_active;
+  PERFORM pg_temp.rec('H5', 'only active combos of the asked org', n = 0, n::text);
+
+  -- I: the marketplace RPC (475) returns exactly the same keys per service as before (no new key leaked)
+  SELECT string_agg(k, ',' ORDER BY k) INTO keys FROM jsonb_object_keys((public.public_get_marketplace_studio('nuad-thai-spa')->'services'->0)) k;
+  PERFORM pg_temp.rec('I1', 'marketplace services keep exactly the 17 keys of public_get_bookable_services (no new key leaked)',
+    keys = (SELECT string_agg(a, ',' ORDER BY a) FROM unnest(string_to_array('id,name,duration_minutes,price_npr,description,image_url,category_name,category_id,category_display_order,effective_price_npr,is_on_offer,original_price_npr,active_campaign_name,is_combo,price_type,min_price,max_price', ',')) a),
+    COALESCE(keys, 'null'));
+END $$;
+RESET ROLE;
+
+-- H6 grants by privilege (a denied call crashes some local Postgres builds)
+DO $$ BEGIN
+  PERFORM pg_temp.rec('H6', 'public_get_combo_offers: anon + authenticated may call it; combo_price_summary stays internal',
+    has_function_privilege('anon', 'public.public_get_combo_offers(text)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.public_get_combo_offers(text)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.combo_price_summary(uuid[])', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.combo_price_summary(uuid[])', 'EXECUTE'), '');
+END $$;
+
+-- A, B: charges. Staff path (authenticated admin, one statement) and online path (anon), then B (no offer) and the invoice.
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE f fx; e text; b record; bid uuid; sh numeric[]; BEGIN
+  SELECT * INTO f FROM fx;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+
+  bid := pg_temp.staff_book(f.co, ARRAY[f.sa, f.sb, f.sc], 40); INSERT INTO bk VALUES ('staff_co', bid);
+  SELECT base_amount INTO b FROM public.bookings WHERE id = bid;
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('A1', 'staff combo booking is charged the discounted base 2627.63', b.base_amount = 2627.63, b.base_amount::text);
+  PERFORM pg_temp.rec('A2', 'lines = 875.88 / 875.88 / 875.87 (last line absorbs the rounding) and add up to base_amount', sh = ARRAY[875.88, 875.88, 875.87]::numeric[] AND (SELECT sum(x) FROM unnest(sh) x) = 2627.63, sh::text);
+  PERFORM pg_temp.rec('A3', 'final_amount follows (no other discount)', (SELECT final_amount FROM public.bookings WHERE id = bid) = 2627.63, (SELECT final_amount FROM public.bookings WHERE id = bid)::text);
+
+  bid := pg_temp.staff_book(f.cn, ARRAY[f.sa, f.sb, f.sc], 41); INSERT INTO bk VALUES ('staff_cn', bid);
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('B2', 'no offer: lines are the raw prices and base = 3003, as today', sh = ARRAY[1001, 1001, 1001]::numeric[] AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 3003, sh::text);
+
+  bid := pg_temp.staff_book(f.ct, ARRAY[f.sa, f.st], 42, NULL); INSERT INTO bk VALUES ('staff_ct', bid);
+  PERFORM pg_temp.rec('C0', 'tiered combo, no staff, 10%: lines 900.90 + 720.00, base 1620.90',
+    (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = bid) = ARRAY[900.90, 720.00]::numeric[]
+    AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1620.90, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+END $$;
+RESET ROLE;
+
+SET LOCAL ROLE anon;
+DO $$ DECLARE f fx; bid uuid; sh numeric[]; BEGIN
+  SELECT * INTO f FROM fx;
+  bid := pg_temp.online_book(f.co, ARRAY[f.sa, f.sb, f.sc], 43); INSERT INTO bk VALUES ('online_co', bid);
+END $$;
+RESET ROLE;
+DO $$ DECLARE bid uuid; sh numeric[]; BEGIN
+  SELECT bk.id INTO bid FROM bk WHERE k = 'online_co';
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('A4', 'online combo booking: same discounted base 2627.63 and lines (875.88 / 875.88 / 875.87)',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 2627.63 AND sh = ARRAY[875.88, 875.88, 875.87]::numeric[], COALESCE(sh::text, 'no lines'));
+END $$;
+
+-- C: a staff change on an UNPAID booking keeps the booking's own offer ratio; a later change of the combo's offer does not re-price it.
+--    CT line 2 (tiered step, raw 800 unassigned / 700 for the tier): 720.00 * 700 / 800 = 630.00 -> base 900.90 + 630.00 = 1530.90
+DO $$ DECLARE f fx; bid uuid; BEGIN
+  SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'staff_ct';
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('C1', 'reassign line 2 to the tiered staff: share 630.00, base 1530.90 (same 10% ratio)',
+    (SELECT base_share_amount FROM public.booking_combo_items WHERE booking_id = bid AND display_order = 1) = 630.00 AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1530.90,
+    (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  UPDATE public.services SET offer_value = 50 WHERE id = f.ct;       -- the combo's offer changes today...
+  UPDATE public.booking_combo_items SET therapist_id = NULL WHERE booking_id = bid AND display_order = 1;   -- ...and the staff changes back: 630 * 800 / 700 = 720.00
+  PERFORM pg_temp.rec('C2', 'a later change of the combo offer (10 -> 50) does not re-price the booking: line back to 720.00, base 1620.90',
+    (SELECT base_share_amount FROM public.booking_combo_items WHERE booking_id = bid AND display_order = 1) = 720.00 AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1620.90,
+    (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  UPDATE public.services SET offer_value = 10 WHERE id = f.ct;
+  PERFORM pg_temp.rec('C3', 'shares still add up to base_amount after the changes', (SELECT sum(base_share_amount) FROM public.booking_combo_items WHERE booking_id = bid) = (SELECT base_amount FROM public.bookings WHERE id = bid), '');
+  -- no-offer combo: a reassign behaves as today (the new raw price)
+  SELECT bk.id INTO bid FROM bk WHERE k = 'staff_cn';
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('C4', 'no-offer combo: a reassign still re-prices to the new raw price (a fixed step: unchanged 1001, base 3003)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 3003, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+END $$;
+
+-- D: paid = locked
+DO $$ DECLARE f fx; bid uuid; BEGIN
+  SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'staff_ct';
+  INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by) VALUES (bid, 100, 'Cash', f.admin);
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('D1', 'a part-paid combo booking is not re-priced on a staff change (base stays 1620.90)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 1620.90, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+END $$;
+
+-- E: reschedule_booking carries the discounted amount (it copies base_amount; it does not copy the lines: a gap older than 491, not asserted here)
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE f fx; bid uuid; r jsonb; e text; BEGIN
+  SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'staff_co';
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  BEGIN
+    r := public.reschedule_booking(bid, current_date + 50, '12:00', NULL, NULL, 'Zz 491 move', 'Zz 491 override');
+    PERFORM pg_temp.rec('E1', 'rescheduled combo booking keeps the discounted amount 2627.63', (SELECT base_amount FROM public.bookings WHERE id = (r->>'id')::uuid) = 2627.63, (SELECT base_amount FROM public.bookings WHERE id = (r->>'id')::uuid)::text);
+  EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; PERFORM pg_temp.rec('E1', 'reschedule_booking on a discounted combo', false, e);
+  END;
+END $$;
+
+-- F: issue_invoice succeeds on a discounted combo (invoice lines = shares must equal the subtotal)
+DO $$ DECLARE f fx; bid uuid; i public.invoices; e text; BEGIN
+  SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'online_co';
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  BEGIN
+    EXECUTE 'RESET ROLE';
+    INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by) VALUES (bid, 2627.63, 'Cash', f.admin);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    i := public.issue_invoice(bid);
+    PERFORM pg_temp.rec('F1', 'issue_invoice on a discounted combo: subtotal 2627.63, one line per step', i.subtotal = 2627.63 AND jsonb_array_length(i.line_items) = 3, to_json(i)::text);
+  EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; PERFORM pg_temp.rec('F1', 'issue_invoice on a discounted combo', false, e);
+  END;
+END $$;
+
+-- J: the staff picker rows carry offer_percent (and nothing for a no-offer combo)
+DO $$ DECLARE f fx; r record; BEGIN
+  SELECT * INTO f FROM fx;
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.co;
+  PERFORM pg_temp.rec('J1', 'service_combo_prices: offer_percent 12.5, min/max still PRE-offer (3003)', r.offer_percent = 12.5 AND r.min_total = 3003 AND r.max_total = 3003, to_json(r)::text);
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.cn;
+  PERFORM pg_temp.rec('J2', 'service_combo_prices: no offer -> offer_percent NULL', r.offer_percent IS NULL, to_json(r)::text);
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.chid;
+  PERFORM pg_temp.rec('J3', 'service_combo_prices: a stored fixed offer is not an offer', r.offer_percent IS NULL, to_json(r)::text);
+END $$;
+RESET ROLE;
+
+SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
+SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
+ROLLBACK;
