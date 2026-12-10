@@ -241,6 +241,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
 
       {payingBookings && payingBookings.length > 0 && (
         <PaymentModal
+          lineEdit={{}}
           booking={{
             bookingId: primaryBooking.bookingId,
             booking_number: primaryBooking.bookingNumber,

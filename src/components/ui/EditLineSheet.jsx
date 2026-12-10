@@ -6,7 +6,7 @@ import Button from './Button';
 import { useServiceEligibility } from './StaffPicker';
 import { useOrg } from '../../contexts/OrgContext';
 import { useDayAvailability } from '../../hooks/useDayAvailability';
-import { editCheckoutLine, fetchLineEditContext, fetchServicePriceForTherapist, fetchTherapistUserId } from '../../services/api';
+import { editCheckoutLine, fetchLineEditContext, fetchServicePriceForTherapist, fetchTherapistUserId, fetchTherapists } from '../../services/api';
 import { eligibleFor, overlapNote, clockToMin, rangeLabel } from '../../utils/staffFit';
 import { bookedPriceOf, priceVerdict, needsReason, scaleShares, PRICE_REASONS, STAFF_REASONS } from '../../utils/lineEdit';
 
@@ -35,9 +35,11 @@ const Note = ({ tone = 'info', icon = 'Info', children }) => (
  * bookingId: the service line. therapists: the branch's staff [{id, name}]. role: the caller's role. tipNote(oldId, newId) => string | null
  * ({fromUser, toUser, from, to}: the checkout's own tip, so the sheet can say it moves). onSaved({ oldIds, newIds }) runs after a successful save (the host reloads).
  */
-const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
+const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
   const { allowStaffOverlap } = useOrg();
   const [ctx, setCtx] = useState(null);
+  const [loadedStaff, setLoadedStaff] = useState([]); // hosts that have no staff list: read the booking's branch once the sheet is open
+  const therapists = hostStaff.length ? hostStaff : loadedStaff;
   const [loadErr, setLoadErr] = useState('');
   const [ids, setIds] = useState([]);
   const [priceText, setPriceText] = useState('');
@@ -67,6 +69,10 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
   }, [bookingId]);
 
   const b = ctx?.booking;
+  useEffect(() => {
+    if (hostStaff.length || !b?.branch_id) return;
+    fetchTherapists(b.branch_id).then(({ data }) => setLoadedStaff((data || []).map((t) => ({ id: t.id, name: t.name }))));
+  }, [hostStaff.length, b?.branch_id]);
   const oldIds = useMemo(() => {
     if (!b) return [];
     return [b.therapist_id, ...(b.booking_therapists || []).map((x) => x.therapist_id).filter((t) => t !== b.therapist_id)].filter(Boolean);
@@ -143,9 +149,9 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
     if (err) {
       if (err.overridable && !needOverride) {
         if (role === 'manager' || role === 'admin') { setNeedOverride(err.message); return; }
-        setError(`${err.message} Ask a manager.`); return;
+        setError(`${err.message.replace(/\.?\s*$/, '.')} Ask a manager.`); return;
       }
-      setError(err.message || "Couldn't save. Nothing changed. Try again."); return;
+      setError(err.code ? err.message : `${(err.message || "Couldn't save.").replace(/\.?\s*$/, '.')} Nothing was changed.`); return; // a rule message stands alone; any other failure says nothing was saved
     }
     onSaved?.({ oldIds, newIds: ids, fromUser: userIds[oldIds[0]], toUser: userIds[ids[0]], result: data });
   };
@@ -184,7 +190,7 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
               </div>
             ))}
 
-            {needOverride && <Note tone="warn" icon="AlertTriangle">{needOverride} Saving records that {nameOf(ids[0])} did this service. A reason is required.</Note>}
+            {needOverride && <Note tone="warn" icon="AlertTriangle">{needOverride.replace(/\.?\s*$/, '.')} Saving records that {nameOf(ids[0])} did this service. A reason is required.</Note>}
             {tip && <Note icon="Heart">{tip}</Note>}
 
             <div className="flex items-baseline justify-between gap-2 mt-1 mb-1.5">

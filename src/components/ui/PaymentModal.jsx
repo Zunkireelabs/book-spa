@@ -153,7 +153,7 @@ const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText 
 
 const PaymentModal = ({
   showBill = true, // false for a login that may not see customer details: no bill actions
-  booking,
+  booking: bookingProp,
   additionalBookings: initialAdditional = [],
   addOnCandidates = null, // optional: every bundle-able booking; `additionalBookings` is then just the initially ticked subset
   onConfirm,
@@ -188,7 +188,26 @@ const PaymentModal = ({
   // Bundle-able bookings (related group services / earlier balances). Without an explicit
   // candidate list, the passed `additionalBookings` are the candidates, all ticked (the
   // behaviour every caller had before the Checkout dialog made them individually optional).
-  const candidates = addOnCandidates || initialAdditional;
+  // ZNLY-615: after a line edit the checkout shows the saved amounts at once, whatever host opened it (each host builds `booking` from its own list).
+  // An overlay entry is only valid while the host still passes the amounts it had at save time; once the host re-reads, its newer data wins.
+  const [lineOverlay, setLineOverlay] = useState({});
+  const withOverlay = (b) => {
+    const o = b && lineOverlay[b.bookingId];
+    if (!o) return b;
+    const hostFinal = Number(b.final_amount ?? b.finalAmount ?? 0);
+    return hostFinal === o.from ? { ...b, ...o.fields, ...(b.amountDue != null ? { amountDue: o.fields.amountDue } : {}) } : b;
+  };
+  const [bookingRowInfo, setBookingRowInfo] = useState(null); // guest name/phone/therapist for the header + receipt (and the seller default)
+  // A host that passes only the final amount (customer / report collect panels) still shows gross + its Discount line: base and discount come from the booking row read for the header.
+  const booking = useMemo(() => {
+    const b = withOverlay(bookingProp);
+    const r = bookingRowInfo;
+    if (b && r && r.id === b.bookingId && b.base_amount == null && b.baseAmount == null) {
+      return { ...b, base_amount: Number(r.base_amount), discount_amount: Number(r.discount_amount), discountReason: r.discount_reason || '' };
+    }
+    return b;
+  }, [bookingProp, lineOverlay, bookingRowInfo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const candidates = useMemo(() => (addOnCandidates || initialAdditional).map(withOverlay), [addOnCandidates, initialAdditional, lineOverlay]); // eslint-disable-line react-hooks/exhaustive-deps
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
@@ -259,7 +278,6 @@ const PaymentModal = ({
   const memberSavings = round2(includedMemberIds.reduce((s, id) => s + (memberState[id]?.memberAmount || 0), 0));
   const memberDeltaIncluded = round2(includedMemberIds.reduce((s, id) => s + (memberState[id]?.on ? Math.max(0, memberDelta(id)) : 0), 0));
   // Products at checkout (V26): paid first, in full; only the treatment can stay due. `treatmentDue` is what the bookings still owe.
-  const [bookingRowInfo, setBookingRowInfo] = useState(null); // guest name/phone/therapist for the header + receipt (and the seller default)
   const productBranchId = booking.branchId || booking.branch_id;
   // ZNLY-234: products cannot be added to a closed-day booking or once today is closed at the branch (the server refuses both), so the button is not offered.
   // null = still checking: nothing is offered until we know.
@@ -308,6 +326,19 @@ const PaymentModal = ({
   const [tipRecipients, setTipRecipients] = useState([{ key: 0, receivedBy: '', amount: '' }]);
   const [branchStaffOptions, setBranchStaffOptions] = useState([]);
   const [editLineId, setEditLineId] = useState(null); // ZNLY-615: the service line whose edit sheet is open
+  // Re-read ONE saved line and show it at once (amounts, discount reason, who does it); see lineOverlay above.
+  const refreshLine = async (id) => {
+    const { data: row } = await fetchBookingById(id);
+    if (!row) return;
+    const hostRow = [bookingProp, ...(addOnCandidates || initialAdditional)].find((x) => x?.bookingId === id) || {};
+    const final = Number(row.final_amount); const paid = round2((row.payments || []).reduce((n, p) => n + Number(p.amount), 0));
+    setLineOverlay((m) => ({ ...m, [id]: {
+      from: Number(hostRow.final_amount ?? hostRow.finalAmount ?? 0),
+      fields: { base_amount: Number(row.base_amount), baseAmount: Number(row.base_amount), discount_amount: Number(row.discount_amount), discountAmount: Number(row.discount_amount),
+        final_amount: final, finalAmount: final, discountReason: row.discount_reason || '', amountPaid: paid, amountDue: Math.max(round2(final - paid), 0) },
+    } }));
+    if (id === bookingProp.bookingId || id === bookingProp.id) setBookingRowInfo(row);
+  };
   // A line can be edited until it is paid (a Completed one too, only through the sheet's own save): never paid, closed-day or cancelled.
   const canEditLine = (v) => !!lineEdit && userRole !== 'admin_viewer' && v?.paymentStatus !== 'paid' && !v?.isLocked && !['Cancelled', 'No Show'].includes(v?.status);
   const linePencil = (v) => (canEditLine(v) ? (
@@ -1513,11 +1544,13 @@ const PaymentModal = ({
               onClose={() => setEditLineId(null)} onOpenBooking={lineEdit.onOpenBooking ? () => { setEditLineId(null); lineEdit.onOpenBooking(editLineId); } : null}
               tipNote={({ fromUser, toUser, from, to }) => {
                 const r = fromUser && toUser && tipRecipients.find((x) => x.receivedBy === fromUser && Number(x.amount) > 0);
-                return r ? `Tip of NPR ${fmt(round2(Number(r.amount)))} moves from ${from} to ${to}.` : null;
+                return r ? `Tip of NPR ${fmt(round2(Number(r.amount)))} moves from ${from} to ${to}${String(to).endsWith('.') ? '' : '.'}` : null;
               }}
               onSaved={({ fromUser, toUser }) => {
                 if (fromUser && toUser && fromUser !== toUser) setTipRecipients((rs) => rs.map((x) => (x.receivedBy === fromUser ? { ...x, receivedBy: toUser } : x)));
+                const id = editLineId;
                 setEditLineId(null);
+                refreshLine(id);
                 lineEdit.onSaved?.();
               }} />
           )}
@@ -1596,8 +1629,9 @@ const PaymentModal = ({
                 const d = b.date ? new Date(`${b.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
                 return (
                   <React.Fragment key={b.bookingId}>
+                  <div className="flex items-center gap-1 border-b border-[#F1F1EF] last:border-b-0">
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => toggleAddOn(b.bookingId)}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-b border-[#F1F1EF] last:border-b-0 text-left">
+                    className="flex-1 min-w-0 flex items-center gap-2.5 h-[38px] text-left">
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">
                       {earlier ? 'Earlier balance' : svcName(b)}
@@ -1605,6 +1639,8 @@ const PaymentModal = ({
                     </span>
                     <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
                   </button>
+                  {lineEdit && linePencil(b)}
+                  </div>
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                   </React.Fragment>
                 );
