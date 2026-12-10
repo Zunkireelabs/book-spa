@@ -310,7 +310,7 @@ BEGIN
   ELSE
     v_base := v_booked;
     v_disc := v_booked - v_price;
-    v_limit := CASE v_me.role WHEN 'staff' THEN 0.50 WHEN 'manager' THEN 1.00 WHEN 'admin' THEN 1.00 ELSE 0 END;   -- = DISCOUNT_LIMITS (src/services/discountLimits.js)
+    v_limit := public._visit_discount_limit(v_me.role::user_role);
     IF v_disc > round(v_booked * v_limit, 2) THEN
       RAISE EXCEPTION 'LINE_DISCOUNT_LIMIT: you can lower this by up to NPR % (% percent). Ask a manager.',
         round(v_booked * v_limit, 2), round(v_limit * 100) USING ERRCODE = 'P0001';
