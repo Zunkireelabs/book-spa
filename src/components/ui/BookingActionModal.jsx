@@ -3436,7 +3436,7 @@ const BookingActionModal = ({
                             <span>{[
                               e.old_staff && e.new_staff && e.old_staff !== e.new_staff ? `Staff changed from ${e.old_staff} to ${e.new_staff}` : null,
                               Number(e.old_base) - Number(e.old_discount) !== Number(e.new_base) - Number(e.new_discount) ? `Edited from NPR ${(Number(e.old_base) - Number(e.old_discount)).toLocaleString('en-IN')}` : null,
-                            ].filter(Boolean).join(' · ') || 'Edited'} · {e.by || 'staff'} · {new Date(e.at).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.reason ? ` · ${e.reason}` : ''}</span>
+                            ].filter(Boolean).join(' · ') || 'Edited'} · {e.by || 'staff'} · {new Date(e.at).toLocaleString('en-GB', { timeZone: NEPAL_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.reason ? ` · ${e.reason}` : ''}</span>
                           </div>
                         ))}
                       </div>
