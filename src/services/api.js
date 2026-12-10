@@ -14323,6 +14323,21 @@ export async function fetchBranchesByOrgId(orgId) {
 }
 
 /**
+ * Active branches of one org for the public booking pages (anon-safe): the public_branches RPC
+ * (migration 490), by org slug, booking-page columns only. Optional branchId = just that branch.
+ */
+export async function fetchPublicBranches(orgSlug, branchId = null) {
+  try {
+    const { data, error } = await supabase.rpc('public_branches', { p_org_slug: orgSlug, p_branch_id: branchId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchPublicBranches error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
  * Per-branch cap on concurrent anonymous online bookings
  * (branches.online_booking_capacity, migration-138; enforced by the
  * check_branch_online_capacity() trigger). null = no cap.
@@ -14512,17 +14527,14 @@ export async function updateBranchDetails({ branchId, name, address, phone, maps
  * concept — branch_working_hours has no sibling breaks table.
  */
 // Raw hours for the customer slot grid (ZNLY-222): the weekly rows exactly as stored (a weekday with no row is NOT a day off here;
-// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair. Both are anon-readable (RLS "Public can read ...").
-export async function fetchBranchSlotHours(branchId) {
+// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair (from the branch object passed in). The weekly rows are anon-readable (RLS "Public can read ...").
+export async function fetchBranchSlotHours(branch) {
   try {
-    const id = resolveBranchId(branchId);
-    const [weekly, branch] = await Promise.all([
-      supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id),
-      supabase.from('branches').select('open_time, close_time').eq('id', id).maybeSingle(),
-    ]);
+    const id = resolveBranchId(branch.id);
+    // open/close come from the branch the page already holds (public_branches, migration 490): no second read of the branches table.
+    const weekly = await supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id);
     if (weekly.error) throw weekly.error;
-    if (branch.error) throw branch.error;
-    return { data: { weekly: weekly.data || [], openTime: branch.data?.open_time || null, closeTime: branch.data?.close_time || null }, error: null };
+    return { data: { weekly: weekly.data || [], openTime: branch.open_time || null, closeTime: branch.close_time || null }, error: null };
   } catch (error) {
     console.error('[API] fetchBranchSlotHours error:', error.message);
     return { data: null, error };
@@ -14667,12 +14679,8 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
     }));
 
     if (branchId) {
-      const { data: branch } = await supabase
-        .from('branches')
-        .select('excluded_service_categories')
-        .eq('id', branchId)
-        .single();
-      const excluded = branch?.excluded_service_categories;
+      const { data: branches } = await fetchPublicBranches(orgSlug, branchId);
+      const excluded = branches?.[0]?.excluded_service_categories;
       if (excluded?.length > 0) {
         filtered = filtered.filter((s) => !excluded.includes(s.category));
       }
