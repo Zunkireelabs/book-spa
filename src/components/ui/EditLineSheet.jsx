@@ -213,6 +213,8 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
             {b.member_discount === 'applied' && verdict.kind === 'up' && <Note icon="Star">The member discount applies to the new price.</Note>}
             {b.member_discount === 'applied' && (verdict.kind === 'down') && <Note icon="Star">This replaces the member discount. You can use the member discount again from the checkout.</Note>}
 
+            {nothing && priceChanged && <Note>This price was already edited. Change the price or the team member to edit it again.</Note>}
+
             {shares && (
               <div className="mt-3 rounded-[10px] border border-[#E7E8E6] overflow-hidden text-[13px]">
                 <div className="flex justify-between px-3 py-1.5 bg-[#FAFAF9] text-[11.5px] font-semibold uppercase tracking-wide text-text-tertiary"><span>Staff share</span><span>was → now</span></div>
