@@ -288,16 +288,20 @@ BEGIN
   PERFORM pg_temp.ed(1, 22, NULL, 5500, 'Cheaper');
   ASSERT pg_temp.amt(22) = '6000/500/5500/approved/Price edited' AND pg_temp.shares(22) = 6000, 'A2 raise then lower ' || pg_temp.amt(22) || ' shares ' || pg_temp.shares(22);
 
-  -- A3 pay the old amount: the price is lowered to 1,000 after the screen showed 1,500. A payment of 1,500 is refused whatever function writes it;
-  -- 1,000 settles; a zero 'No Charge' row is never refused.
+  -- A3 pay the old amount: the price is lowered to 1,000 after the screen showed 1,500. The wallet / voucher / membership functions call
+  -- _assert_payment_within_due (migration 493: final_amount - SUM(payments), the due record_booking_payment uses): 1,500 is refused, 1,000 settles,
+  -- a zero 'No Charge' row is never refused. (End-to-end through the real functions and every tax mode: znly-618-pay.sql.)
   PERFORM pg_temp.ed(2, 23, NULL, 1000, 'Deal');
+  RESET ROLE;
   BEGIN
-    INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1500, 'VoucherWallet', '61500000-0000-0000-0000-000000000102');
+    PERFORM public._assert_payment_within_due(pg_temp.b(23), 1500);
     ASSERT false, 'A3 a payment past the price must be refused';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN ASSERT SQLERRM LIKE 'OVERPAYMENT_PRICE_CHANGED%', 'A3 wrong error ' || SQLERRM; END;
+  PERFORM public._assert_payment_within_due(pg_temp.b(23), 1000);
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1000, 'Cash', '61500000-0000-0000-0000-000000000102');
   ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(23)) = 'paid', 'A3 settled at the new price';
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 0, 'No Charge', '61500000-0000-0000-0000-000000000102');
+  PERFORM public._assert_payment_within_due(pg_temp.b(23), 0);
 
   -- A4 a pending discount request is replaced by the edit: lower -> approved 'Price edited', raise -> none; the approver's "approve" (WHERE pending) then
   -- finds nothing; the bell item for the request is read.
@@ -347,12 +351,13 @@ BEGIN
   PERFORM public.record_booking_payment(pg_temp.b(35), '[{"amount":0.33,"payment_mode":"Cash"},{"amount":0.33,"payment_mode":"Khalti"},{"amount":0.34,"payment_mode":"Cash"}]'::jsonb, gen_random_uuid(), NULL);
   RESET ROLE;
   ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(35)) = 'paid', 'B3 three-way split of 1.00';
-  -- membership-mode rows (the function only inserts the payments row; the check sits on that row): up to the price passes, a paisa over is refused
+  -- a wallet payment: up to the price passes, a paisa over is refused (the shared due-check every wallet function calls)
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 700.49, 'Membership', '61500000-0000-0000-0000-000000000102');
   BEGIN
-    INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 0.02, 'Membership', '61500000-0000-0000-0000-000000000102');
+    PERFORM public._assert_payment_within_due(pg_temp.b(36), 0.02);
     ASSERT false, 'B4 a paisa over the price must be refused';
   EXCEPTION WHEN SQLSTATE 'P0001' THEN NULL; END;
+  PERFORM public._assert_payment_within_due(pg_temp.b(36), 0.01);
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 0.01, 'Membership', '61500000-0000-0000-0000-000000000102');
   ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(36)) = 'paid', 'B4 exactly the price settles';
   RAISE NOTICE 'checkout paise cases passed';
@@ -367,7 +372,10 @@ CREATE FUNCTION pg_temp.money_violations() RETURNS TABLE(rule text, booking_id u
             FROM bookings b WHERE b.id IN (SELECT booking_id FROM e))
   SELECT 'base - discount = final', b.id FROM bookings b JOIN e ON e.booking_id = b.id WHERE b.base_amount - b.discount_amount <> b.final_amount
   UNION ALL SELECT 'discount between 0 and base', b.id FROM bookings b JOIN e ON e.booking_id = b.id WHERE b.discount_amount < 0 OR b.discount_amount > b.base_amount
-  UNION ALL SELECT 'payments - refunds <= final', b.id FROM bookings b JOIN pay ON pay.id = b.id WHERE pay.paid - pay.refunded > b.final_amount
+  -- tax-aware: a VAT add-on tenant legitimately collects the price + tax + products, so the cap applies to every other tax mode
+  UNION ALL SELECT 'payments - refunds <= final', b.id FROM bookings b JOIN pay ON pay.id = b.id
+             JOIN branches br ON br.id = b.branch_id JOIN organizations o ON o.id = br.org_id
+             WHERE COALESCE(o.settings->>'billing_tax_mode', 'inclusive') <> 'addon' AND pay.paid - pay.refunded > b.final_amount
   UNION ALL SELECT 'payment_status matches payments', b.id FROM bookings b JOIN pay ON pay.id = b.id
              WHERE b.status NOT IN ('Cancelled', 'No Show') AND b.payment_status <> 'refunded'
                AND b.payment_status <> CASE WHEN pay.paid >= b.final_amount THEN 'paid' WHEN pay.paid > 0 THEN 'partial' ELSE 'unpaid' END
