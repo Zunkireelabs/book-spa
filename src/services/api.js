@@ -21166,7 +21166,7 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
     }
 
     const resolvedBranchId = resolveBranchId(branchId);
-    const { data, error } = await supabase
+    const insert = supabase
       .from('waitlist_entries')
       .insert({
         org_id: profile.org_id,
@@ -21180,15 +21180,27 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
         preferred_therapist_id: preferredTherapistId || null,
         notes: notes || null,
         created_by: profile.id,
-      })
-      .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
-      .single();
+      });
+    // ZNLY-512: a restricted login cannot read the base row back (INSERT ... RETURNING needs SELECT visibility), so it inserts bare.
+    const { data, error } = isReadingViaSafeViews()
+      ? await insert
+      : await insert
+        .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
+        .single();
     if (error) throw error;
     return { data, error: null };
   } catch (error) {
     console.error('[API] addToWaitlist error:', error.message);
     return { data: null, error: plainError(error) };
   }
+}
+
+// ZNLY-512: a restricted login cannot see the base row, so UPDATE ... WHERE finds nothing; it writes through the definer RPC
+// (migration 491), which also keeps the real name/phone/notes when the caller sends back the masked ones it was shown.
+// "Not found" maps to PGRST116 so callers keep one NOT_FOUND branch.
+async function restrictedWaitlistUpdate(id, patch) {
+  const { data, error } = await supabase.rpc('restricted_update_waitlist_entry', { p_id: id, p_patch: patch });
+  return { data, error: error?.code === 'P0002' ? { ...error, code: 'PGRST116' } : error };
 }
 
 // Covers both "Edit" (any field) and the convert-to-booking flip
@@ -21226,12 +21238,14 @@ export async function updateWaitlistEntry({ id, customerId, customerName, custom
       return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
     }
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update(updatePayload)
-      .eq('id', id)
-      .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, updatePayload)
+      : await supabase
+        .from('waitlist_entries')
+        .update(updatePayload)
+        .eq('id', id)
+        .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
@@ -21253,12 +21267,14 @@ export async function removeFromWaitlist(id) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
-      .eq('id', id)
-      .select('id, status')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, { status: 'removed' })  // the RPC stamps removed_at / removed_by
+      : await supabase
+        .from('waitlist_entries')
+        .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
+        .eq('id', id)
+        .select('id, status')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };

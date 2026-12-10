@@ -53,6 +53,18 @@ describe('rewriteForRestricted', () => {
     expect(rewriteForRestricted(`${U}rpc/restricted_set_booking_status`, 'POST')).toBe(`${U}rpc/restricted_set_booking_status`);
     setRestrictedReads(false);
   });
+  it('ZNLY-512: waitlist reads go to waitlist_entries_safe with their embeds; writes stay on the table', () => {
+    setRestrictedReads(true);
+    const sel = 'id,customer_name,service:services(id,name),therapist:therapists(id,name)';
+    const q = `?select=${encodeURIComponent(sel)}&status=eq.waiting`;
+    const out = rewriteForRestricted(`${U}waitlist_entries${q}`, 'GET');
+    expect(out.startsWith(`${U}waitlist_entries_safe?`)).toBe(true);
+    expect(new URLSearchParams(out.split('?')[1]).get('select')).toBe(sel);
+    expect(new URLSearchParams(out.split('?')[1]).get('status')).toBe('eq.waiting');
+    expect(rewriteForRestricted(`${U}waitlist_entries`, 'POST')).toBe(`${U}waitlist_entries`);
+    setRestrictedReads(false);
+    expect(rewriteForRestricted(`${U}waitlist_entries${q}`, 'GET')).toBe(`${U}waitlist_entries${q}`);
+  });
 });
 
 import { rewriteSelect, rewriteEmbeds } from '../lib/restrictedReads';
