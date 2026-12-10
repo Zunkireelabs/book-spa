@@ -36,6 +36,8 @@ BEGIN
     '{"customer_name":"Anisha T.","customer_phone":"98•••••001","notes":null,"preferred_date":"2026-12-24"}'::jsonb);
   -- new text from a no-details login is added to the hidden notes, never replaces them
   PERFORM restricted_update_waitlist_entry('51200000-0000-0000-0000-0000000e0001', '{"notes":"prefers Sita"}'::jsonb);
+  -- (b) a REAL new number with the same mask as the old one (98•••••002) is saved, not dropped
+  PERFORM restricted_update_waitlist_entry('51200000-0000-0000-0000-0000000e0002', '{"customer_phone":"+9779841234002"}'::jsonb);
   -- a name the caller really typed is written
   PERFORM restricted_update_waitlist_entry('51200000-0000-0000-0000-0000000e0002', '{"customer_name":"Bikash Gurung Jr"}'::jsonb);
   BEGIN PERFORM restricted_update_waitlist_entry('51200000-0000-0000-0000-0000000e0002', '{"customer_name":"  "}'::jsonb); ASSERT false, 'W5 blank name refused';
@@ -57,6 +59,7 @@ BEGIN
   SELECT * INTO r FROM waitlist_entries WHERE id = '51200000-0000-0000-0000-0000000e0002';
   ASSERT r.customer_name = 'Bikash Gurung Jr' AND r.status = 'removed' AND r.removed_at IS NOT NULL
          AND r.removed_by = '51200000-0000-0000-0000-000000000101', 'W11 typed name written; removal stamped';
+  ASSERT r.customer_phone = '+9779841234002', 'W11b a real number with the same mask is saved: ' || coalesce(r.customer_phone, 'null');
 END $$;
 
 SELECT pg_temp.as_login(5);   -- no details, other branch

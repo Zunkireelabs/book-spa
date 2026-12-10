@@ -7,7 +7,7 @@
 --  * it reads waitlist_entries_safe (src/lib/restrictedReads.js SAFE_VIEWS): same rows as the base SELECT policies of 399,
 --    name/phone masked with mask_person_name / mask_phone_digits, notes hidden (as customers_safe and the app's redactRows);
 --  * its writes go through restricted_update_waitlist_entry (UPDATE ... WHERE needs SELECT visibility, as 393's booking RPCs).
---    The RPC never writes back a value the caller could not see: a masked name/phone sent back unchanged keeps the real one,
+--    The RPC never writes back a value the caller could not see: a masked name/phone sent back unchanged keeps the real one (phone: any value holding the mask dot •),
 --    and new notes are appended to the hidden ones instead of replacing them. Adding an entry stays a plain INSERT (no RETURNING).
 --  * Normal roles (manager, admin, admin_viewer, staff who see details) are unchanged: the new policy is true for them.
 --
@@ -63,7 +63,8 @@ BEGIN
                  ELSE nullif(btrim(p_patch->>'customer_name'), '') END;
   IF v_name IS NULL THEN RAISE EXCEPTION 'Customer name is required' USING ERRCODE = '22023'; END IF;
   v_phone := CASE WHEN NOT p_patch ? 'customer_phone' THEN w.customer_phone
-                  WHEN hide AND coalesce(public.mask_phone_digits(p_patch->>'customer_phone'), '') = coalesce(public.mask_phone_digits(w.customer_phone), '') THEN w.customer_phone
+                  -- an untouched field sends back the masked string it was shown (phoneToSave returns the original); typed digits are a real number
+                  WHEN hide AND p_patch->>'customer_phone' LIKE '%•%' THEN w.customer_phone
                   ELSE nullif(p_patch->>'customer_phone', '') END;
   v_notes := CASE WHEN NOT p_patch ? 'notes' OR (hide AND coalesce(btrim(p_patch->>'notes'), '') = '') THEN w.notes
                   WHEN hide THEN concat_ws(E'\n', nullif(w.notes, ''), btrim(p_patch->>'notes'))
