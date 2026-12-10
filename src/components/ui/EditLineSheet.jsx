@@ -136,7 +136,7 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   const reasonChips = reasonChipsFor({ kind: verdict.kind, priceChanged });
   useEffect(() => { setReason((cur) => keepReason(cur, reasonChips)); }, [reasonChips]);   // a stale raise reason can't ride on a lower price
   const reasonText = reason === 'Other…' ? other.trim() : reason;
-  const nothing = !staffChanged && (verdict.kind === 'same' || priceNum === curPrice);
+  const nothing = !staffChanged && priceNum === curPrice; // against the SAVED price: Reset to the booked price after a raise is a real change
   const reasonNeeded = !nothing && needsReason({ kind: verdict.kind, override: needOverride });
   const reasonOk = !reasonNeeded || !!reasonText;
   const blocked = verdict.kind === 'invalid' || verdict.kind === 'blocked' || verdict.kind === 'below_paid';
