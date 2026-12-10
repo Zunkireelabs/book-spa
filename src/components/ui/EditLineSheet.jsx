@@ -47,6 +47,7 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
   const [other, setOther] = useState('');
   const [needOverride, setNeedOverride] = useState(null); // an off-shift / break / blocked message a manager may override with a reason
   const [userIds, setUserIds] = useState({}); // therapist id -> login id, for the tip note
+  const [listOpen, setListOpen] = useState(false); // a staff list is open: the phone sheet leaves room for it (it scrolls inside the sheet)
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -91,7 +92,6 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
   const verdict = priceVerdict({ booked, price: priceShown, role, paid });
   const priceNum = Number(priceShown);
   const priceChanged = b && (verdict.kind === 'up' || verdict.kind === 'down' || verdict.kind === 'blocked');
-  const reasonNeeded = needsReason({ kind: verdict.kind, override: needOverride });
 
   // Who is free at that time (the same day data the Staff tab reads), only while the sheet is open.
   const day = useDayAvailability({ branchId: b?.branch_id, date: b?.date, enabled: !!b });
@@ -125,8 +125,9 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
   const shares = isCombo && verdict.kind === 'up' ? scaleShares(ctx.comboItems.map((c) => c.base_share_amount), Number(b.base_amount), priceNum) : null;
   const reasonChips = priceChanged ? PRICE_REASONS : STAFF_REASONS;
   const reasonText = reason === 'Other…' ? other.trim() : reason;
-  const reasonOk = !reasonNeeded || !!reasonText;
   const nothing = !staffChanged && (verdict.kind === 'same' || priceNum === curPrice);
+  const reasonNeeded = !nothing && needsReason({ kind: verdict.kind, override: needOverride });
+  const reasonOk = !reasonNeeded || !!reasonText;
   const blocked = verdict.kind === 'invalid' || verdict.kind === 'blocked' || verdict.kind === 'below_paid';
   const canApply = !!b && !saving && !nothing && !blocked && reasonOk;
 
@@ -163,7 +164,8 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
         <div className="px-5 pb-6 pt-2 text-[13px] text-text-tertiary">{loadErr || 'Loading…'}</div>
       ) : (
         <>
-          <div className="px-5 pb-4 overflow-y-auto min-h-0">
+          <div className={`px-5 min-h-0 overflow-y-auto sm:overflow-visible ${listOpen ? 'pb-64 sm:pb-4' : 'pb-4'}`}
+            onClick={(ev) => { const root = ev.currentTarget; setTimeout(() => { const lb = root.querySelector('[role="listbox"]'); setListOpen(!!lb); lb?.scrollIntoView?.({ block: 'nearest' }); }, 0); }}>
             <p className="text-[12.5px] text-text-tertiary mb-3.5">For this bill only. The service's own price doesn't change.</p>
 
             {isCombo ? (
@@ -175,7 +177,7 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
             ) : ids.map((id, slot) => (
               <div key={slot} className="mb-3.5">
                 <label className="block text-[12.5px] font-medium text-[#515152] mb-1.5">{ids.length > 1 ? `Team member ${slot + 1}` : 'Team member'}</label>
-                <CustomSelect value={id} onChange={(v) => setStaff(slot, v)} options={optionsFor(slot)} searchable size="lg" placeholder="Choose someone" />
+                <CustomSelect value={id} onChange={(v) => setStaff(slot, v)} options={optionsFor(slot)} searchable openDown size="lg" placeholder="Choose someone" />
                 {slot === 0 && staffChanged && mainChanged && <div className="mt-1 text-[12px] text-primary">was {nameOf(oldIds[0])}</div>}
               </div>
             ))}
@@ -194,7 +196,7 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
               <input id="edit-line-price" type="text" inputMode="decimal" value={priceShown} data-edit-line-price
                 onChange={(ev) => { setTouched(true); setPriceText(ev.target.value.replace(/[^0-9.]/g, '')); setError(''); }}
                 onKeyDown={(ev) => { if (ev.key === 'Enter' && canApply) { ev.preventDefault(); apply(); } }}
-                className="flex-1 min-w-0 h-full bg-transparent outline-hidden font-semibold tabular-nums" />
+                className="flex-1 min-w-0 h-full bg-transparent !border-0 !shadow-none !ring-0 !p-0 outline-hidden font-semibold tabular-nums" />
             </div>
             {verdictNote()}
             {verdict.kind === 'blocked' && <Note tone="err" icon="AlertCircle">{role === 'staff' ? `Staff can lower this by up to NPR ${fmt(verdict.maxLower)} (${verdict.pct}%). Ask a manager.` : `You can lower this by up to NPR ${fmt(verdict.maxLower)} (${verdict.pct}%).`}</Note>}

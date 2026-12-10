@@ -852,6 +852,7 @@ export function bookingPanelParts(raw, booking) {
     hasInvoice: !!raw.has_invoice,
     customerDob: raw.customer_dob || '', // ZNLY-530 (migration 468): the birthday chip's date, so it is not read again
     history: raw.history || [],
+    lineEdits: raw.line_edits || [], // ZNLY-615: who changed a service's price / staff, when, why
   };
 }
 /** The calendar's open: the booking row (what fetchBookingById returned) from the panel's one read, so the modal that opens next shares it. Falls back to fetchBookingById. */

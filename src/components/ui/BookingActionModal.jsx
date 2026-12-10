@@ -448,6 +448,7 @@ const BookingActionModal = ({
   const [groupSiblings, setGroupSiblings] = useState([]);
   const [blockRows, setBlockRows] = useState(null); // null = not loaded yet
   const [blockReload, setBlockReload] = useState(0);
+  const [lineEdits, setLineEdits] = useState([]); // ZNLY-615: price / staff edits of this booking's services, newest first
   const [rowBusy, setRowBusy] = useState(null);
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
@@ -550,6 +551,7 @@ const BookingActionModal = ({
         return;
       }
       setBlockRows(data.block);
+      setLineEdits(data.lineEdits || []);
       setPanelHistory(data.history);
       setIsFirstBooking(!!data.isFirstBooking);
       setCreator(data.creator);
@@ -3428,6 +3430,15 @@ const BookingActionModal = ({
                             <span className="font-data text-[12px] text-error tabular-nums">- NPR {r.discount.toLocaleString('en-IN')}</span>
                           </div>
                         )}
+                        {!r.dead && lineEdits.filter((e) => e.booking_id === r.id).map((e, i) => (
+                          <div key={i} className="mt-1 ml-3 flex items-start gap-1.5 rounded-md bg-[#F4F4F2] px-2 py-1 text-[12px] text-[#515152]" data-line-edit-note>
+                            <Icon name="History" size={12} className="mt-0.5 flex-none" />
+                            <span>{[
+                              e.old_staff && e.new_staff && e.old_staff !== e.new_staff ? `Staff changed from ${e.old_staff} to ${e.new_staff}` : null,
+                              Number(e.old_base) - Number(e.old_discount) !== Number(e.new_base) - Number(e.new_discount) ? `Edited from NPR ${(Number(e.old_base) - Number(e.old_discount)).toLocaleString('en-IN')}` : null,
+                            ].filter(Boolean).join(' · ') || 'Edited'} · {e.by || 'staff'} · {new Date(e.at).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.reason ? ` · ${e.reason}` : ''}</span>
+                          </div>
+                        ))}
                       </div>
                     ))}
                     <div className="flex items-center justify-between border-t border-border pt-2">

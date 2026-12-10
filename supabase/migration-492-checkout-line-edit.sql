@@ -420,7 +420,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) TO authenticated;
 
--- 5. get_booking_panel: the related services also return discount_reason + is_locked (checkout shows 'Discount · <reason>' under every service and hides the pencil on a closed day).
+-- 5. get_booking_panel: the related services also return discount_reason + is_locked, and 'line_edits' (the edit history of the visit's services) rides along (checkout shows 'Discount · <reason>' under every service and hides the pencil on a closed day).
 --    Body = the live one (migration 468/469 lineage) with only those two keys added to the related-rows builder.
 CREATE OR REPLACE FUNCTION public.get_booking_panel(p_booking_id uuid, p_multi boolean DEFAULT false, p_due_branch uuid DEFAULT NULL::uuid, p_due_customer uuid DEFAULT NULL::uuid, p_due_phone text DEFAULT NULL::text)
  RETURNS jsonb
@@ -608,7 +608,12 @@ BEGIN
   RETURN jsonb_build_object(
     'found', true, 'booking', v_booking, 'history', v_hist, 'block', v_block, 'related', v_related, 'siblings', v_sib, 'due_rows', v_due, 'creator', v_creator, 'referral', v_ref_row,
     'product_sales', v_sales, 'first_booking', v_first, 'membership', v_member, 'member_booking', v_mb, 'member_payments', v_mpay, 'has_invoice', v_inv,
-    'customer_dob', CASE WHEN v_r OR me.customer_id IS NULL THEN NULL ELSE (SELECT c.date_of_birth FROM customers c WHERE c.id = me.customer_id) END);
+    'customer_dob', CASE WHEN v_r OR me.customer_id IS NULL THEN NULL ELSE (SELECT c.date_of_birth FROM customers c WHERE c.id = me.customer_id) END,
+    -- ZNLY-615: who changed a service's price / staff on this booking, when and why (newest first). Not for a "no prices" login.
+    'line_edits', CASE WHEN v_r THEN NULL ELSE (SELECT jsonb_agg(jsonb_build_object('booking_id', e.booking_id, 'by', e.edited_by_name, 'at', e.edited_at,
+        'old_base', e.old_base, 'new_base', e.new_base, 'old_discount', e.old_discount, 'new_discount', e.new_discount, 'booked_price', e.booked_price,
+        'old_staff', e.old_staff_names, 'new_staff', e.new_staff_names, 'reason', e.reason) ORDER BY e.edited_at DESC)
+      FROM public.booking_line_edits e WHERE e.booking_id IN (SELECT (x ->> 'id')::uuid FROM jsonb_array_elements(COALESCE(v_block, '[]'::jsonb)) x)) END);
 END;
 $function$;
 
