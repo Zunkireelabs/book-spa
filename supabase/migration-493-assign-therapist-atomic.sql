@@ -11,6 +11,7 @@
 --   1. _booking_staff_edit_access(booking): caller role/org + booking lock + org/branch/own-bookings access. Extracted from edit_checkout_line (492): ONE copy.
 --   2. _assert_staff_pickable(ids, org): every person is in the caller's org and active. Extracted from edit_checkout_line (492): ONE copy.
 --   3. edit_checkout_line: 492's body, only those two blocks now call the helpers (behaviour unchanged; an inactive person now reads "inactive").
+--   3b. _therapist_branch_at(person, moment): the branch someone is expected at on the booking's date (port of computeTherapistBranchAt).
 --   4. assign_booking_staff(...): the RPC.
 -- Idempotent. Rollback: DROP FUNCTION public.assign_booking_staff(uuid, uuid[], boolean, uuid, jsonb, boolean, text, boolean, text, text); re-run edit_checkout_line from
 -- migration 492; DROP FUNCTION public._assert_staff_pickable(uuid[], uuid), public._booking_staff_edit_access(uuid).
@@ -315,6 +316,36 @@ $fn$;
 REVOKE ALL ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) TO authenticated;
 
+-- 3b. Where a person is expected to be AT a date and time: a line-for-line port of computeTherapistBranchAt (therapistBranchWindow.js). It reads the full
+-- staff_transfers history (not the live branch, which only reflects now), so a booking dated before a permanent transfer's effective date is judged at the
+-- old branch and one after it at the new one; temporary windows open/close at their own times. Windows are ordered by when they were recorded.
+CREATE OR REPLACE FUNCTION public._therapist_branch_at(p_therapist_id uuid, p_at timestamptz)
+RETURNS uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_branch uuid;
+  v_first  boolean := true;
+  w        record;
+BEGIN
+  SELECT t.branch_id INTO v_branch FROM public.therapists t WHERE t.id = p_therapist_id;   -- only when there is no history at all
+  FOR w IN
+    SELECT st.from_branch_id, st.to_branch_id, st.is_permanent, st.revert_at,
+           ((st.effective_date + COALESCE(st.start_time, '00:00'::time)) AT TIME ZONE 'Asia/Kathmandu') AS ws
+      FROM public.staff_transfers st
+     WHERE st.therapist_id = p_therapist_id AND st.effective_date IS NOT NULL
+     ORDER BY COALESCE(st.transferred_at, (st.effective_date + COALESCE(st.start_time, '00:00'::time)) AT TIME ZONE 'Asia/Kathmandu'), st.id
+  LOOP
+    IF v_first THEN v_branch := w.from_branch_id; v_first := false; END IF;   -- before the first transfer they were at its origin
+    CONTINUE WHEN w.ws > p_at;                                                -- not in effect yet
+    IF w.is_permanent OR w.revert_at IS NULL THEN v_branch := w.to_branch_id;  -- open-ended move
+    ELSIF p_at < w.revert_at THEN v_branch := w.to_branch_id;                  -- inside the temporary window
+    ELSE v_branch := w.from_branch_id;                                         -- the temporary window has closed
+    END IF;
+  END LOOP;
+  RETURN v_branch;
+END $$;
+REVOKE ALL ON FUNCTION public._therapist_branch_at(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+
 -- 4. The RPC ----------------------------------------------------------------------------------------------------------------------------------
 -- p_therapist_ids: the full new staff list, main person first (empty = no one). p_set_room: false keeps the room (its name is refreshed), true sets
 -- p_room_id (NULL = no room). p_room_overrides: {"<person id>": "<room id>"} for a companion in a different room. p_set_companion_name / _phone: true sets
@@ -377,7 +408,7 @@ BEGIN
   FOR i IN 1 .. cardinality(v_ids) LOOP
     SELECT t.name INTO v_name FROM public.therapists t WHERE t.id = v_ids[i];
     IF NOT COALESCE(v_enforced, false) THEN
-      IF public._therapist_now_at(v_ids[i], v_start) IS DISTINCT FROM v_b.branch_id THEN
+      IF public._therapist_branch_at(v_ids[i], v_start) IS DISTINCT FROM v_b.branch_id THEN
         RAISE EXCEPTION 'INVALID_THERAPIST: % is not available in this branch at this time (transferred elsewhere for this date).', v_name USING ERRCODE = 'P0006';
       END IF;
     END IF;

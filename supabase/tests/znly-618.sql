@@ -45,7 +45,9 @@ INSERT INTO therapists (id, branch_id, name, gender, org_id, price_tier_id, is_a
   ('61800000-0000-0000-0000-000000000008', '61800000-0000-0000-0000-0000000000b1', 'ZZ OrgB', 'Female', '61800000-0000-0000-0000-00000000000b', NULL, true),
   ('61800000-0000-0000-0000-000000000009', '61800000-0000-0000-0000-0000000000c1', 'ZZ C One', 'Female', '61800000-0000-0000-0000-00000000000c', NULL, true),
   ('61800000-0000-0000-0000-00000000000f', '61800000-0000-0000-0000-0000000000c1', 'ZZ C Two', 'Female', '61800000-0000-0000-0000-00000000000c', NULL, true),
-  ('61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000000a1', 'ZZ Free Master', 'Female', '61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000d0001', true);
+  ('61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000000a1', 'ZZ Free Master', 'Female', '61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000d0001', true),
+  ('61800000-0000-0000-0000-00000000001b', '61800000-0000-0000-0000-0000000000a1', 'ZZ Permanent', 'Female', '61800000-0000-0000-0000-00000000000a', NULL, true),
+  ('61800000-0000-0000-0000-00000000001c', '61800000-0000-0000-0000-0000000000a1', 'ZZ Temporary', 'Female', '61800000-0000-0000-0000-00000000000a', NULL, true);
 INSERT INTO auth.users (id, email) SELECT ('61800000-0000-0000-0000-00000000010' || n)::uuid, 'zz618-' || n || '@example.test' FROM generate_series(1, 8) n;
 -- 101 staff A1, 102 manager A1, 103 admin, 104 staff A2 only, 105 staff org B, 106 restricted staff A1 (own bookings only, is Pratima), 107 staff C1, 108 manager C1
 INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, calendar_visibility) VALUES
@@ -78,6 +80,7 @@ BEGIN
 END $$;
 CREATE FUNCTION pg_temp.b(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('61800000-0000-0000-0000-0000000b' || lpad(n::text, 4, '0'))::uuid $$;
 CREATE FUNCTION pg_temp.t(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('61800000-0000-0000-0000-00000000000' || to_hex(n))::uuid $$;
+CREATE FUNCTION pg_temp.tx(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('61800000-0000-0000-0000-0000000000' || to_hex(n))::uuid $$;
 CREATE FUNCTION pg_temp.r(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('61800000-0000-0000-0000-0000000e000' || n)::uuid $$;
 -- Call the RPC as a signed-in user (role authenticated, auth.uid() = user).
 CREATE FUNCTION pg_temp.go(u int, bk int, ids uuid[], set_room boolean DEFAULT false, room uuid DEFAULT NULL, ovr jsonb DEFAULT NULL,
@@ -249,6 +252,31 @@ BEGIN
   r := pg_temp.go(7, 201, ARRAY[pg_temp.t(15)], true, pg_temp.r(5));
   ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(201)) = pg_temp.t(15), 'O3 plain save';
   RAISE NOTICE 'override passed';
+END $$;
+
+-- BRANCH AT THE BOOKING'S DATE (switch off): same answers as computeTherapistBranchAt.
+-- ZZ Permanent: moves A1 -> A2 for good, effective today-37 (the live branch is kept at A1, as before the move is applied).
+-- ZZ Temporary: visits A2 from today-60 to today-50, back at A1 after.
+SELECT pg_temp.mk(40, '1', '1'), pg_temp.mk(35, '1', '1'), pg_temp.mk(55, '1', '1'), pg_temp.mk(45, '1', '1');
+INSERT INTO staff_transfers (therapist_id, org_id, from_branch_id, to_branch_id, effective_date, is_permanent)
+  VALUES ('61800000-0000-0000-0000-00000000001b', '61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000000a1', '61800000-0000-0000-0000-0000000000a2',
+          (now() AT TIME ZONE 'Asia/Kathmandu')::date - 37, true);
+INSERT INTO staff_transfers (therapist_id, org_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, is_permanent)
+  VALUES ('61800000-0000-0000-0000-00000000001c', '61800000-0000-0000-0000-00000000000a', '61800000-0000-0000-0000-0000000000a1', '61800000-0000-0000-0000-0000000000a2',
+          (now() AT TIME ZONE 'Asia/Kathmandu')::date - 60, '00:00', (((now() AT TIME ZONE 'Asia/Kathmandu')::date - 50) + time '00:00') AT TIME ZONE 'Asia/Kathmandu', false);
+UPDATE therapists SET branch_id = '61800000-0000-0000-0000-0000000000a1' WHERE id IN ('61800000-0000-0000-0000-00000000001b', '61800000-0000-0000-0000-00000000001c');
+DO $$
+BEGIN
+  -- before the permanent move's effective date: still at A1 -> allowed
+  PERFORM pg_temp.go(1, 40, ARRAY[pg_temp.tx(27)]);
+  ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(40)) = pg_temp.tx(27), 'B1 booking before the permanent move is allowed at the old branch';
+  -- after it: at A2 -> a booking at A1 is refused (the live branch still says A1: a "now" check would wrongly allow it)
+  PERFORM pg_temp.no('B2 after the permanent move', 'INVALID_THERAPIST', 1, 35, ARRAY[pg_temp.tx(27)]);
+  -- temporary window: inside it she is at A2 (refused at A1), after it back at A1 (allowed)
+  PERFORM pg_temp.no('B3 inside the temporary window', 'INVALID_THERAPIST', 1, 55, ARRAY[pg_temp.tx(28)]);
+  PERFORM pg_temp.go(1, 45, ARRAY[pg_temp.tx(28)]);
+  ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(45)) = pg_temp.tx(28), 'B4 after the temporary window is allowed at home';
+  RAISE NOTICE 'branch at date passed';
 END $$;
 
 -- ===== ATOMICITY: the failure comes AFTER the first write inside the RPC =====
