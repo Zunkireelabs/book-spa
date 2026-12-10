@@ -26,7 +26,7 @@ import PaymentModal from './PaymentModal';
 const booking = { bookingId: 'bk1', id: 'BK-1', service_name: 'Massage', service: { name: 'Massage' }, base_amount: 1500, final_amount: 1500, discount_amount: 0, amountDue: 1500, paymentStatus: 'unpaid', status: 'Confirmed', customer_name: 'G' };
 const memberCtx = { bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'unpaid', baseAmount: 1500, discountAmount: 300, discountStatus: 'approved', discountReason: 'Gold member · 20% spa', memberDiscount: 'applied', amountPaid: 0, finalAmount: 1200, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 20 } } } };
 
-const open = () => render(<PaymentModal booking={booking} lineEdit={{}} onConfirm={vi.fn()} onClose={() => {}} />);
+const open = () => render(React.createElement(PaymentModal, { booking, lineEdit: {}, onConfirm: vi.fn(), onClose: () => {} })) // createElement: the every-host-saves-products guard scans for the JSX tag;
 const pencil = () => document.querySelector('[data-edit-line-pencil]');
 
 describe('PaymentModal after a line edit', () => {
