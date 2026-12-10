@@ -20,8 +20,9 @@
 --      fully paid booking whose status does not change. Rest of the function is the live body (migration 449), unchanged.
 --   3. trg_bookings_tier_reprice: returns early under the same flag (the RPC sets the price itself). Rest = live body (migration 382).
 --   4. edit_checkout_line(...): the RPC.
+--   4b. update_booking_payment_status: refuses a new payment that would exceed the price (live body + one check).
 --   5. get_booking_panel: two more keys on the related rows (discount_reason, is_locked). Rollback: restore the body from migration 469.
--- Idempotent. Rollback: DROP FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text); restore the bodies of 2 and 3 from
+-- Idempotent. Rollback: DROP FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text); restore the bodies of 2, 3 and 4b (update_booking_payment_status, from migration 234) from
 -- migrations 449 / 382; DROP TABLE public.booking_line_edits (loses the edit history).
 
 BEGIN;
@@ -163,6 +164,11 @@ BEGIN
     NEW.base_amount := OLD.base_amount;                      -- paid (or part-paid): the price is locked
   ELSIF NEW.base_amount IS NOT DISTINCT FROM OLD.base_amount THEN
     NEW.base_amount := public.service_price_for_therapist(NEW.service_id, NEW.therapist_id);
+    -- ZNLY-615: the new person's tier price is the booked price again, so a 'Price edited' discount (measured against the old person's price) is void;
+    -- left in place it would leave a price nobody typed (same rule as edit_checkout_line when the main person changes).
+    IF OLD.discount_reason = 'Price edited' AND NEW.discount_reason IS NOT DISTINCT FROM OLD.discount_reason AND NEW.discount_amount IS NOT DISTINCT FROM OLD.discount_amount THEN
+      NEW.discount_amount := 0; NEW.discount_status := 'none'; NEW.discount_reason := NULL; NEW.discount_approved_by := NULL;
+    END IF;
   END IF;
   NEW.discount_amount := LEAST(NEW.discount_amount, NEW.base_amount);
   NEW.final_amount := NEW.base_amount - NEW.discount_amount;
@@ -192,6 +198,7 @@ DECLARE
   v_new_ids   uuid[];
   v_staff_chg boolean;
   v_paid      numeric := 0;
+  v_share_sum numeric;
   v_last      record;
   v_booked    numeric;
   v_cur_price numeric;   -- the line price before this edit (base less a 'Price edited' discount)
@@ -375,19 +382,23 @@ BEGIN
     DELETE FROM public.booking_therapists bt WHERE bt.booking_id = p_booking_id AND NOT (bt.therapist_id = ANY (v_new_ids));
   END IF;
 
-  IF v_combo AND v_base > v_b.base_amount AND v_b.base_amount <= 0 THEN
-    RAISE EXCEPTION 'INVALID_PRICE: this package has no price to scale. Set its price in the booking first.' USING ERRCODE = '22023';
-  END IF;
-  IF v_combo AND v_base > v_b.base_amount THEN
-    -- Raised package: every share moves by the same %, the rounding remainder on the last share, so the shares still add up to the price.
-    WITH s AS (
-      SELECT ci.id, round(ci.base_share_amount * v_base / v_b.base_amount, 2) AS amt,
-             row_number() OVER (ORDER BY ci.display_order DESC, ci.id DESC) AS rn
-        FROM public.booking_combo_items ci WHERE ci.booking_id = p_booking_id
-    ), t AS (SELECT SUM(amt) AS total FROM s)
-    UPDATE public.booking_combo_items ci
-       SET base_share_amount = s.amt + CASE WHEN s.rn = 1 THEN v_base - t.total ELSE 0 END
-      FROM s, t WHERE ci.id = s.id;
+  -- Package: the shares always add up to the price (issue_invoice needs it). A raise scales every share by the same %, the rounding remainder on
+  -- the last share; so does going back down to the booked price after a raise (a lower price is a discount, base stays, shares stay).
+  IF v_combo THEN
+    SELECT COALESCE(SUM(ci.base_share_amount), 0) INTO v_share_sum FROM public.booking_combo_items ci WHERE ci.booking_id = p_booking_id;
+    IF v_share_sum <> v_base THEN
+      IF v_share_sum <= 0 THEN
+        RAISE EXCEPTION 'INVALID_PRICE: this package has no price to scale. Set its price in the booking first.' USING ERRCODE = '22023';
+      END IF;
+      WITH s AS (
+        SELECT ci.id, round(ci.base_share_amount * v_base / v_share_sum, 2) AS amt,
+               row_number() OVER (ORDER BY ci.display_order DESC, ci.id DESC) AS rn
+          FROM public.booking_combo_items ci WHERE ci.booking_id = p_booking_id
+      ), t AS (SELECT SUM(amt) AS total FROM s)
+      UPDATE public.booking_combo_items ci
+         SET base_share_amount = s.amt + CASE WHEN s.rn = 1 THEN v_base - t.total ELSE 0 END
+        FROM s, t WHERE ci.id = s.id;
+    END IF;
   END IF;
 
   UPDATE public.bookings
@@ -401,6 +412,11 @@ BEGIN
          member_discount       = v_member,
          payment_status        = CASE WHEN v_paid <= 0 THEN 'unpaid' WHEN v_paid >= v_final THEN 'paid' ELSE 'partial' END
    WHERE id = p_booking_id;
+
+  -- An edit that replaces a pending discount request closes it: the approver's bell item for it is marked read (the queue itself reads the booking).
+  IF v_b.discount_status = 'pending' AND v_dstatus IS DISTINCT FROM 'pending' THEN
+    UPDATE public.notifications SET read = true WHERE booking_id = p_booking_id AND type = 'discount_request' AND NOT read;
+  END IF;
 
   -- The override reason has been checked and logged by the guards (audit_logs AVAILABILITY_OVERRIDE); clear it so the next change is checked
   -- again, as assignTherapist does.
@@ -428,6 +444,50 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.edit_checkout_line(uuid, uuid[], numeric, text, text) TO authenticated;
+
+-- 4b. A new payment can never push the booking past its price ---------------------------------------------------------------------------------
+-- The voucher / membership / wallet payment functions take the amount from the screen and never compare it with the booking's price. After a price
+-- edit on another device that is the "pay the old amount" hole (price lowered to 1,000, a wallet pays the 1,500 the screen still shows). One check at the
+-- single place every payment row passes through. Only a NEW row of more than 0 is checked, so old overpaid rows and zero 'No Charge' settles are untouched.
+-- Body = the live update_booking_payment_status (migration 234 lineage) + the check.
+CREATE OR REPLACE FUNCTION public.update_booking_payment_status()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_paid  numeric;
+  v_final numeric;
+  v_ref   numeric;
+BEGIN
+  SELECT COALESCE(SUM(amount), 0) INTO v_paid
+  FROM public.payments WHERE booking_id = NEW.booking_id;
+
+  SELECT final_amount INTO v_final
+  FROM public.bookings WHERE id = NEW.booking_id;
+
+  IF NEW.amount > 0 THEN
+    SELECT COALESCE(SUM(amount), 0) INTO v_ref FROM public.payment_refunds WHERE booking_id = NEW.booking_id;
+    IF v_paid - v_ref > v_final THEN
+      RAISE EXCEPTION 'OVERPAYMENT: Payment exceeds the remaining balance.' USING ERRCODE = 'P0001';   -- no amounts in the text: price-restricted staff
+    END IF;
+  END IF;
+
+  -- ZNLY-234: lets this one payment_status write through on a closed-day booking (see enforce_booking_immutability)
+  PERFORM set_config('app.closed_day_payment', 'on', true);
+  UPDATE public.bookings
+  SET payment_status = CASE
+        WHEN v_paid >= v_final THEN 'paid'
+        WHEN v_paid > 0        THEN 'partial'
+        ELSE 'unpaid'
+      END
+  WHERE id = NEW.booking_id;
+  PERFORM set_config('app.closed_day_payment', 'off', true);
+
+  RETURN NEW;
+END;
+$function$;
 
 -- 5. get_booking_panel: the related services also return discount_reason + is_locked, and 'line_edits' (the edit history of the visit's services) rides along (checkout shows 'Discount · <reason>' under every service and hides the pencil on a closed day).
 --    Body = the live one (migration 468/469 lineage) with only those two keys added to the related-rows builder.

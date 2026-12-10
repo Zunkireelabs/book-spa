@@ -243,6 +243,133 @@ BEGIN
   RAISE NOTICE 'edit_checkout_line cases passed';
 END $$;
 
+-- ---------- logic audit (10 Dec): everything that reads an edited booking ----------
+-- 20: tiered (Sita, Master 1,800) edited down, then the person is changed on the plain booking path. 21, 22: packages (3,500 + 2,500) edited up then back / down.
+-- 23: price lowered, then a payment of the OLD price. 24, 25: pending discount request, edited down / up. 26: tiered, raised, plain reassign. 27: 1,200 paid.
+SELECT pg_temp.mk(20, '2', '2', 1800), pg_temp.mk(21, '3', '1', 6000), pg_temp.mk(22, '3', '1', 6000), pg_temp.mk(23, '1', '1', 1500),
+       pg_temp.mk(24, '1', '1', 1500), pg_temp.mk(25, '1', '1', 1500), pg_temp.mk(26, '2', '2', 1800), pg_temp.mk(27, '1', '1', 1500);
+INSERT INTO booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time, base_share_amount)
+  SELECT b.id, '61500000-0000-0000-0000-0000000f0001', pg_temp.t(x.th), x.ord, b.date, x.st, x.st + interval '30 minutes', x.amt
+    FROM bookings b, (VALUES (1, 1, time '11:00', 3500), (3, 2, time '11:30', 2500)) x(th, ord, st, amt) WHERE b.id IN (pg_temp.b(21), pg_temp.b(22));
+INSERT INTO notifications (user_id, type, title, body, booking_id) VALUES
+  ('61500000-0000-0000-0000-000000000102', 'discount_request', 'ZZ615 request', 'ZZ615', pg_temp.b(24));
+UPDATE bookings SET discount_amount = 300, discount_status = 'pending', discount_reason = 'Regular', discount_requested_by = '61500000-0000-0000-0000-000000000101',
+                    discount_requested_to = '61500000-0000-0000-0000-000000000102' WHERE id IN (pg_temp.b(24), pg_temp.b(25));
+INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(27), 1200, 'Cash', '61500000-0000-0000-0000-000000000102');
+CREATE FUNCTION pg_temp.shares(bk int) RETURNS numeric LANGUAGE sql AS $$ SELECT SUM(base_share_amount) FROM booking_combo_items WHERE booking_id = pg_temp.b(bk) $$;
+
+DO $$
+DECLARE r jsonb; n int;
+BEGIN
+  -- A1 a 'Price edited' discount belongs to the old person's price: changing the person on the plain booking path (assignTherapist) reprices to the new
+  -- person's tier price and voids it, as edit_checkout_line does. Before the fix this left 500 less a 300 discount = 200, a price nobody typed.
+  PERFORM pg_temp.ed(1, 20, NULL, 1500, 'Agreed price');
+  ASSERT pg_temp.amt(20) = '1800/300/1500/approved/Price edited', 'A1 setup ' || pg_temp.amt(20);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', '61500000-0000-0000-0000-000000000102', 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE bookings SET therapist_id = pg_temp.t(3) WHERE id = pg_temp.b(20);
+  RESET ROLE;
+  ASSERT pg_temp.amt(20) = '500/0/500/none/-', 'A1 plain reassign voids the price edit ' || pg_temp.amt(20);
+  -- A1b a raised tiered price is reset by the same reassign (new person's tier price), no discount appears from nowhere
+  PERFORM pg_temp.ed(1, 26, NULL, 2500, 'Extra');
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', '61500000-0000-0000-0000-000000000102', 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE bookings SET therapist_id = pg_temp.t(3) WHERE id = pg_temp.b(26);
+  RESET ROLE;
+  ASSERT pg_temp.amt(26) = '500/0/500/none/-', 'A1b ' || pg_temp.amt(26);
+
+  -- A2 package: raise then back to the booked price, and raise then lower: the shares follow the price every time (issue_invoice needs shares = base)
+  PERFORM pg_temp.ed(1, 21, NULL, 7000, 'Extra');
+  ASSERT pg_temp.shares(21) = 7000, 'A2 raise shares ' || pg_temp.shares(21);
+  PERFORM pg_temp.ed(1, 21, NULL, 6000, 'Back');
+  ASSERT pg_temp.amt(21) = '6000/0/6000/none/-' AND pg_temp.shares(21) = 6000, 'A2 back to booked ' || pg_temp.amt(21) || ' shares ' || pg_temp.shares(21);
+  ASSERT (SELECT string_agg(base_share_amount::int::text, ',' ORDER BY display_order) FROM booking_combo_items WHERE booking_id = pg_temp.b(21)) = '3500,2500', 'A2 shares back to 3500,2500';
+  PERFORM pg_temp.ed(1, 22, NULL, 7000, 'Extra');
+  PERFORM pg_temp.ed(1, 22, NULL, 5500, 'Cheaper');
+  ASSERT pg_temp.amt(22) = '6000/500/5500/approved/Price edited' AND pg_temp.shares(22) = 6000, 'A2 raise then lower ' || pg_temp.amt(22) || ' shares ' || pg_temp.shares(22);
+
+  -- A3 pay the old amount: the price is lowered to 1,000 after the screen showed 1,500. A payment of 1,500 is refused whatever function writes it;
+  -- 1,000 settles; a zero 'No Charge' row is never refused.
+  PERFORM pg_temp.ed(2, 23, NULL, 1000, 'Deal');
+  BEGIN
+    INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1500, 'VoucherWallet', '61500000-0000-0000-0000-000000000102');
+    ASSERT false, 'A3 a payment past the price must be refused';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN ASSERT SQLERRM LIKE 'OVERPAYMENT%', 'A3 wrong error ' || SQLERRM; END;
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1000, 'Cash', '61500000-0000-0000-0000-000000000102');
+  ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(23)) = 'paid', 'A3 settled at the new price';
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 0, 'No Charge', '61500000-0000-0000-0000-000000000102');
+
+  -- A4 a pending discount request is replaced by the edit: lower -> approved 'Price edited', raise -> none; the approver's "approve" (WHERE pending) then
+  -- finds nothing; the bell item for the request is read.
+  PERFORM pg_temp.ed(1, 24, NULL, 1200, 'Deal');
+  ASSERT pg_temp.amt(24) = '1500/300/1200/approved/Price edited', 'A4 lower replaces pending ' || pg_temp.amt(24);
+  ASSERT (SELECT discount_requested_by IS NULL AND discount_requested_to IS NULL FROM bookings WHERE id = pg_temp.b(24)), 'A4 request fields cleared';
+  UPDATE bookings SET discount_status = 'approved', discount_approved_by = '61500000-0000-0000-0000-000000000102' WHERE id = pg_temp.b(24) AND discount_status = 'pending';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  ASSERT n = 0, 'A4 approving the stale request changes nothing';
+  ASSERT (SELECT read FROM notifications WHERE booking_id = pg_temp.b(24) AND type = 'discount_request'), 'A4 request bell item closed';
+  PERFORM pg_temp.ed(1, 25, NULL, 2000, 'Extra');
+  ASSERT pg_temp.amt(25) = '2000/0/2000/none/-', 'A4 raise replaces pending ' || pg_temp.amt(25);
+
+  -- A5 partial payment: raise stays partial; lower to the paid amount settles it; below the paid amount is refused
+  PERFORM pg_temp.ed(1, 27, NULL, 2500, 'Extra');
+  ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(27)) = 'partial', 'A5 raise stays partial';
+  PERFORM pg_temp.ed(2, 27, NULL, 1200, 'Deal');
+  ASSERT pg_temp.amt(27) = '1500/300/1200/approved/Price edited' AND (SELECT payment_status FROM bookings WHERE id = pg_temp.b(27)) = 'paid', 'A5 lower to the paid amount settles it';
+
+  RAISE NOTICE 'logic audit cases passed';
+END $$;
+
+-- ---------- invariants over every booking that has a line edit (the all-tenant monitor query; each rule must FAIL on a broken row) ----------
+-- Returns one row per violation: rule, booking. Empty = healthy.
+CREATE FUNCTION pg_temp.money_violations() RETURNS TABLE(rule text, booking_id uuid) LANGUAGE sql AS $$
+  WITH e AS (SELECT DISTINCT e.booking_id FROM booking_line_edits e),
+  pay AS (SELECT b.id, COALESCE((SELECT SUM(amount) FROM payments WHERE booking_id = b.id), 0) AS paid,
+                 COALESCE((SELECT SUM(amount) FROM payment_refunds WHERE booking_id = b.id), 0) AS refunded
+            FROM bookings b WHERE b.id IN (SELECT booking_id FROM e))
+  SELECT 'base - discount = final', b.id FROM bookings b JOIN e ON e.booking_id = b.id WHERE b.base_amount - b.discount_amount <> b.final_amount
+  UNION ALL SELECT 'discount between 0 and base', b.id FROM bookings b JOIN e ON e.booking_id = b.id WHERE b.discount_amount < 0 OR b.discount_amount > b.base_amount
+  UNION ALL SELECT 'payments - refunds <= final', b.id FROM bookings b JOIN pay ON pay.id = b.id WHERE pay.paid - pay.refunded > b.final_amount
+  UNION ALL SELECT 'payment_status matches payments', b.id FROM bookings b JOIN pay ON pay.id = b.id
+             WHERE b.status NOT IN ('Cancelled', 'No Show') AND b.payment_status <> 'refunded'
+               AND b.payment_status <> CASE WHEN pay.paid >= b.final_amount THEN 'paid' WHEN pay.paid > 0 THEN 'partial' ELSE 'unpaid' END
+  UNION ALL SELECT 'package shares add up to base', b.id FROM bookings b JOIN e ON e.booking_id = b.id
+             WHERE EXISTS (SELECT 1 FROM booking_combo_items ci WHERE ci.booking_id = b.id)
+               AND (SELECT SUM(ci.base_share_amount) FROM booking_combo_items ci WHERE ci.booking_id = b.id) <> b.base_amount
+  UNION ALL SELECT 'Price edited discount has an edit row', b.id FROM bookings b
+             WHERE b.discount_reason = 'Price edited' AND NOT EXISTS (SELECT 1 FROM booking_line_edits x WHERE x.booking_id = b.id)
+$$;
+
+DO $$
+DECLARE n int; v_id uuid := pg_temp.b(21);
+BEGIN
+  -- healthy: every edit this file made leaves nothing broken
+  SELECT count(*) INTO n FROM pg_temp.money_violations() WHERE booking_id::text LIKE '61500000-%';
+  ASSERT n = 0, 'I0 the edited bookings break a rule: ' || (SELECT string_agg(rule || ' ' || booking_id::text, '; ') FROM pg_temp.money_violations() WHERE booking_id::text LIKE '61500000-%');
+
+  -- each rule must catch a deliberately broken row (triggers are bypassed with replica role so the row can be broken)
+  -- (the table's own CHECK chk_final_amount already refuses I1 in normal life; dropped here, inside the rolled-back transaction, to prove the monitor catches it too)
+  SET LOCAL session_replication_role = replica;
+  ALTER TABLE bookings DROP CONSTRAINT chk_final_amount;
+  UPDATE bookings SET final_amount = final_amount + 1 WHERE id = v_id;
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'base - discount = final' AND booking_id = v_id), 'I1 must catch final <> base - discount';
+  UPDATE bookings SET final_amount = base_amount - discount_amount, discount_amount = base_amount + 1 WHERE id = v_id;
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'discount between 0 and base' AND booking_id = v_id), 'I2 must catch discount > base';
+  UPDATE bookings SET discount_amount = 0, final_amount = base_amount WHERE id = v_id;
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (v_id, 9000, 'Cash', '61500000-0000-0000-0000-000000000102');
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'payments - refunds <= final' AND booking_id = v_id), 'I3 must catch an overpayment';
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'payment_status matches payments' AND booking_id = v_id), 'I4 must catch a status that disagrees with the payments';
+  DELETE FROM payments WHERE booking_id = v_id;
+  UPDATE bookings SET payment_status = 'unpaid' WHERE id = v_id;
+  UPDATE booking_combo_items SET base_share_amount = base_share_amount + 1 WHERE booking_id = v_id AND display_order = 1;
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'package shares add up to base' AND booking_id = v_id), 'I5 must catch shares <> base';
+  UPDATE booking_combo_items SET base_share_amount = base_share_amount - 1 WHERE booking_id = v_id AND display_order = 1;
+  UPDATE bookings SET discount_reason = 'Price edited', discount_amount = 100, final_amount = base_amount - 100 WHERE id = pg_temp.b(13);
+  ASSERT EXISTS (SELECT 1 FROM pg_temp.money_violations() WHERE rule = 'Price edited discount has an edit row' AND booking_id = pg_temp.b(13)), 'I6 must catch a Price edited discount with no edit row';
+  SET LOCAL session_replication_role = origin;
+  RAISE NOTICE 'invariants hold and each fails on a broken row';
+END $$;
+
 -- Audit table: readable only with the booking, never written directly.
 DO $$
 DECLARE n int;
