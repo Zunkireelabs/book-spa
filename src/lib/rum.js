@@ -47,7 +47,16 @@ export const SCREEN_READY = {
 };
 export const hasOwnReady = (screen) => Object.prototype.hasOwnProperty.call(SCREEN_READY, screen);
 
-export function createRum({ now = () => performance.now(), emit, setTimer = setTimeout, clearTimer = clearTimeout, connection = () => (typeof navigator !== 'undefined' ? navigator.connection?.effectiveType : undefined) || null, protocolOf = () => null } = {}) {
+export function createRum({ now = () => performance.now(), emit, setTimer = setTimeout, clearTimer = clearTimeout, connection = () => (typeof navigator !== 'undefined' ? navigator.connection?.effectiveType : undefined) || null, protocolOf = () => null,
+  isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  onVisibilityChange = (fn) => { if (typeof document !== 'undefined') document.addEventListener('visibilitychange', fn); } } = {}) {
+  // ZNLY-617: a phone that sleeps mid-request (or a background tab) makes the timing measure the sleep (slow_request up to 2.8 h).
+  // One listener per tracker (the app has one): every visibility change bumps visEpoch; a request or screen that saw the page hidden
+  // at its start, or a change before it ended, emits nothing. Chosen: emit nothing (no hidden count), so PE's numbers are only awake time.
+  let visEpoch = 0;
+  try { onVisibilityChange(() => { visEpoch++; }); } catch { /* analytics must never break the app */ }
+  const visMark = () => { try { return isHidden() ? -1 : visEpoch; } catch { return visEpoch; } };
+  const wasHidden = (mark) => mark !== visEpoch; // -1 never equals an epoch
   let inflight = 0;
   let lastActivity = 0;
   let requestsSinceNav = 0;
@@ -64,6 +73,7 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
   const fire = (timedOut = false, readyAt = now()) => {
     const w = watcher; if (!w || w.done) return;
     w.done = true; w.fired = true; clearTimer(w.timer); clearTimer(w.maxTimer);
+    if (wasHidden(w.vis)) { cold = false; waiters.forEach((f) => f()); return; } // the screen loaded while hidden: its time is not a load time
     const ms = Math.max(0, Math.round(readyAt - (cold ? 0 : Math.max(navStart, 0))));
     out('screen_ready', { screen: w.screen, ms, cold, request_count: requestsSinceNav, connection: connection(), ready_basis: w.explicit ? 'screen_flag' : 'network_settled', ...(timedOut ? { timed_out: true } : {}), ...(typeof w.props === 'function' ? w.props() : w.props) });
     cold = false;
@@ -84,14 +94,14 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
         // shortcut: a user GET during the preload is skipped too (the preload only reads); upgrade to a per-request header if that gap matters
         if (background && String(init?.method || input?.method || 'GET').toUpperCase() === 'GET') return baseFetch(input, init);
         const url = typeof input === 'string' ? input : input?.url ?? String(input);
-        const startedAt = now();
+        const startedAt = now(); const vis = visMark();
         inflight++; requestsSinceNav++; lastActivity = startedAt;
         const finish = (ok) => {
           inflight = Math.max(0, inflight - 1);
           const t = now(); lastActivity = t;
           if (inflight === 0) { arm(); waiters.forEach((f) => f()); }
           const ms = Math.round(t - startedAt);
-          if (ms > SLOW_MS) {
+          if (ms > SLOW_MS && !wasHidden(vis)) {
             const props = { path: normalizePath(url), ms, first_burst: startedAt < FIRST_BURST_MS + (cold ? 0 : navStart), ok, screen, cold, connection: connection() };
             // the resource entry (and so the protocol) is only complete once the body has been read: look it up a moment later
             setTimer(() => out('slow_request', { ...props, protocol: protocolOf(url) }), 1000);
@@ -133,7 +143,7 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
       if (watcher && !watcher.done) { clearTimer(watcher.timer); clearTimer(watcher.maxTimer); watcher.done = true; }
       background = false;
       screen = name;
-      const w = watcher = { screen: name, props, explicit, explicitPending: explicit, done: false, fired: false, timer: null, maxTimer: null };
+      const w = watcher = { screen: name, props, explicit, vis: visMark(), explicitPending: explicit, done: false, fired: false, timer: null, maxTimer: null };
       lastActivity = Math.max(lastActivity, now());
       arm();
       w.maxTimer = setTimer(() => fire(true), MAX_WAIT_MS);
