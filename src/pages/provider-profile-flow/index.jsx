@@ -5,7 +5,7 @@ import Button from '../../components/ui/Button';
 import Icon from '../../components/AppIcon';
 import { useTenant } from '../../contexts/TenantContext';
 import { useCustomerAuth, profileForOrg } from '../../contexts/CustomerAuthContext';
-import { fetchBranchesByOrgId, fetchBookableServicesByOrgSlug, fetchBookableTherapists } from '../../services/api';
+import { fetchPublicBranches, fetchBookableServicesByOrgSlug, fetchBookableTherapists } from '../../services/api';
 import { useResolvedServicePricing } from '../../hooks/useCustomerServicePricing';
 import { splitE164 } from '../../utils/phone';
 import { scrollToTopInstant } from '../../utils/scroll';
@@ -100,8 +100,8 @@ const ProviderProfileFlow = () => {
   }, [customerProfile]);
 
   useEffect(() => {
-    if (!orgId) return;
-    fetchBranchesByOrgId(orgId).then(({ data }) => {
+    if (!orgId || !orgSlug) return;
+    fetchPublicBranches(orgSlug).then(({ data }) => {
       setBranches(data || []);
       // Auto-select only when unambiguous. Two or more branches show BranchGate
       // first instead — silently picking data[0] let a customer book the wrong
@@ -119,7 +119,7 @@ const ProviderProfileFlow = () => {
       }
       setBranchesLoaded(true);
     });
-  }, [orgId]);
+  }, [orgId, orgSlug]);
 
   const handleBranchSelect = useCallback((branch) => {
     if (!branch) return;
