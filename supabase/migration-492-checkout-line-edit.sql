@@ -470,7 +470,7 @@ BEGIN
   IF NEW.amount > 0 THEN
     SELECT COALESCE(SUM(amount), 0) INTO v_ref FROM public.payment_refunds WHERE booking_id = NEW.booking_id;
     IF v_paid - v_ref > v_final THEN
-      RAISE EXCEPTION 'OVERPAYMENT: Payment exceeds the remaining balance.' USING ERRCODE = 'P0001';   -- no amounts in the text: price-restricted staff
+      RAISE EXCEPTION 'OVERPAYMENT_PRICE_CHANGED: The price changed. Reopen checkout to see the new amount.' USING ERRCODE = 'P0001';   -- no amounts in the text: price-restricted staff
     END IF;
   END IF;
 

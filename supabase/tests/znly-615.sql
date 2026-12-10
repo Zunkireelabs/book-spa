@@ -294,7 +294,7 @@ BEGIN
   BEGIN
     INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1500, 'VoucherWallet', '61500000-0000-0000-0000-000000000102');
     ASSERT false, 'A3 a payment past the price must be refused';
-  EXCEPTION WHEN SQLSTATE 'P0001' THEN ASSERT SQLERRM LIKE 'OVERPAYMENT%', 'A3 wrong error ' || SQLERRM; END;
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN ASSERT SQLERRM LIKE 'OVERPAYMENT_PRICE_CHANGED%', 'A3 wrong error ' || SQLERRM; END;
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 1000, 'Cash', '61500000-0000-0000-0000-000000000102');
   ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(23)) = 'paid', 'A3 settled at the new price';
   INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(23), 0, 'No Charge', '61500000-0000-0000-0000-000000000102');
@@ -318,6 +318,44 @@ BEGIN
   ASSERT pg_temp.amt(27) = '1500/300/1200/approved/Price edited' AND (SELECT payment_status FROM bookings WHERE id = pg_temp.b(27)) = 'paid', 'A5 lower to the paid amount settles it';
 
   RAISE NOTICE 'logic audit cases passed';
+END $$;
+
+-- ---------- the overpayment check must never block a real checkout (lead review): split / group / earlier-balance payments with paise ----------
+-- 31-33: three bookings of 333.33 / 333.33 / 333.34 (one 1,000.00 bill) paid by one group payment, each as two tenders. 34: 1,000 paid 333.33 then the rest
+-- ("Add to this payment" = an earlier balance, via the group path). 35: a 1.00 booking split 0.33 + 0.33 + 0.34. 36: a membership-mode row up to the price.
+SELECT pg_temp.mk(31, '1', '1', 333.33), pg_temp.mk(32, '1', '1', 333.33), pg_temp.mk(33, '1', '1', 333.34), pg_temp.mk(34, '1', '1', 1000),
+       pg_temp.mk(35, '1', '1', 1.00), pg_temp.mk(36, '1', '1', 700.50);
+DO $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', '61500000-0000-0000-0000-000000000101', 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  r := public.record_group_payment(jsonb_build_array(
+    jsonb_build_object('booking_id', pg_temp.b(31), 'tenders', jsonb_build_array(jsonb_build_object('amount', 111.11, 'payment_mode', 'Cash'), jsonb_build_object('amount', 222.22, 'payment_mode', 'Khalti'))),
+    jsonb_build_object('booking_id', pg_temp.b(32), 'tenders', jsonb_build_array(jsonb_build_object('amount', 111.11, 'payment_mode', 'Cash'), jsonb_build_object('amount', 222.22, 'payment_mode', 'Khalti'))),
+    jsonb_build_object('booking_id', pg_temp.b(33), 'tenders', jsonb_build_array(jsonb_build_object('amount', 111.12, 'payment_mode', 'Cash'), jsonb_build_object('amount', 222.22, 'payment_mode', 'Khalti')))));
+  RESET ROLE;
+  ASSERT (SELECT count(*) FROM bookings WHERE id IN (pg_temp.b(31), pg_temp.b(32), pg_temp.b(33)) AND payment_status = 'paid') = 3, 'B1 group payment with paise settles all three';
+  -- an earlier balance: part now, the rest later through the group path
+  PERFORM public.record_booking_payment(pg_temp.b(34), '[{"amount":333.33,"payment_mode":"Cash"}]'::jsonb, gen_random_uuid(), NULL);
+  SET LOCAL ROLE authenticated;
+  r := public.record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', pg_temp.b(34), 'tenders', jsonb_build_array(jsonb_build_object('amount', 666.67, 'payment_mode', 'Cash')))));
+  RESET ROLE;
+  ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(34)) = 'paid', 'B2 earlier balance settles';
+  -- a split of one booking in three paise-sized rows
+  SET LOCAL ROLE authenticated;
+  PERFORM public.record_booking_payment(pg_temp.b(35), '[{"amount":0.33,"payment_mode":"Cash"},{"amount":0.33,"payment_mode":"Khalti"},{"amount":0.34,"payment_mode":"Cash"}]'::jsonb, gen_random_uuid(), NULL);
+  RESET ROLE;
+  ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(35)) = 'paid', 'B3 three-way split of 1.00';
+  -- membership-mode rows (the function only inserts the payments row; the check sits on that row): up to the price passes, a paisa over is refused
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 700.49, 'Membership', '61500000-0000-0000-0000-000000000102');
+  BEGIN
+    INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 0.02, 'Membership', '61500000-0000-0000-0000-000000000102');
+    ASSERT false, 'B4 a paisa over the price must be refused';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN NULL; END;
+  INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES (pg_temp.b(36), 0.01, 'Membership', '61500000-0000-0000-0000-000000000102');
+  ASSERT (SELECT payment_status FROM bookings WHERE id = pg_temp.b(36)) = 'paid', 'B4 exactly the price settles';
+  RAISE NOTICE 'checkout paise cases passed';
 END $$;
 
 -- ---------- invariants over every booking that has a line edit (the all-tenant monitor query; each rule must FAIL on a broken row) ----------
