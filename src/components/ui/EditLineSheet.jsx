@@ -44,7 +44,7 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   const [ids, setIds] = useState([]);
   const [priceText, setPriceText] = useState('');
   const [touched, setTouched] = useState(false);
-  const [tier, setTier] = useState(null); // the new main person's price for a tiered service
+  const [tierQ, setTierQ] = useState(null); // { staffId, price }: the price fetched for that person (a quote for someone else is stale)
   const [reason, setReason] = useState('');
   const [other, setOther] = useState('');
   const [needOverride, setNeedOverride] = useState(null); // an off-shift / break / blocked message a manager may override with a reason
@@ -85,12 +85,14 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
 
   // A tiered service re-prices by the new main person (same rule as the booking screen); fixed services keep their booked price.
   useEffect(() => {
-    if (!ctx || !mainChanged || !ctx.tiered || isCombo || !ids[0]) { setTier(null); return undefined; }
+    if (!ctx || !mainChanged || !ctx.tiered || isCombo || !ids[0]) { setTierQ(null); return undefined; }
     let live = true;
-    fetchServicePriceForTherapist(b.service_id, ids[0]).then(({ data }) => { if (live) setTier(data); });
+    fetchServicePriceForTherapist(b.service_id, ids[0]).then(({ data }) => { if (live) setTierQ({ staffId: ids[0], price: data }); });
     return () => { live = false; };
   }, [ctx, mainChanged, ids, b?.service_id, isCombo]);
 
+  const tier = tierQ && tierQ.staffId === ids[0] ? tierQ.price : null;
+  const tierLoading = !!ctx && mainChanged && !!ctx.tiered && !isCombo && !!ids[0] && tierQ?.staffId !== ids[0]; // the new person's price hasn't arrived yet
   const booked = !b ? 0 : (tier != null && mainChanged ? tier : bookedPriceOf(b.base_amount, ctx.lastEdit));
   const curPrice = !b ? 0 : Number(b.base_amount) - (b.discount_reason === 'Price edited' ? Number(b.discount_amount) : 0);
   const followsTier = tier != null && mainChanged && curPrice === bookedPriceOf(b.base_amount, ctx.lastEdit); // an edited price stays when the person changes
@@ -138,7 +140,7 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   const reasonNeeded = !nothing && needsReason({ kind: verdict.kind, override: needOverride });
   const reasonOk = !reasonNeeded || !!reasonText;
   const blocked = verdict.kind === 'invalid' || verdict.kind === 'blocked' || verdict.kind === 'below_paid';
-  const canApply = !!b && !saving && !nothing && !blocked && reasonOk;
+  const canApply = !!b && !saving && !tierLoading && !nothing && !blocked && reasonOk;
 
   const apply = async () => {
     setSaving(true); setError('');
