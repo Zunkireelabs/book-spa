@@ -8,6 +8,7 @@ import { useIndustry } from '../../hooks/useIndustry';
 import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
+import EditLineSheet from './EditLineSheet';
 import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent } from './SplitPayment';
 import {
   fetchMembershipForBooking,
@@ -171,6 +172,7 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  lineEdit = null,        // ZNLY-615: { therapists, onSaved, onOpenBooking } turns on the pencil per service line (edit team member + price); null = no pencil
 }) => {
   const { paymentMethods, orgName, multiServiceBookings } = useOrg();
   const { treatmentWord, treatmentWordLower } = useIndustry();
@@ -305,6 +307,14 @@ const PaymentModal = ({
   const nextTipRecipientKey = () => (tipRecipientKeyRef.current += 1);
   const [tipRecipients, setTipRecipients] = useState([{ key: 0, receivedBy: '', amount: '' }]);
   const [branchStaffOptions, setBranchStaffOptions] = useState([]);
+  const [editLineId, setEditLineId] = useState(null); // ZNLY-615: the service line whose edit sheet is open
+  // A line can be edited until it is paid (a Completed one too, only through the sheet's own save): never paid, closed-day or cancelled.
+  const canEditLine = (v) => !!lineEdit && userRole !== 'admin_viewer' && v?.paymentStatus !== 'paid' && !v?.isLocked && !['Cancelled', 'No Show'].includes(v?.status);
+  const linePencil = (v) => (canEditLine(v) ? (
+    <button type="button" aria-label={`Edit ${svcName(v)}`} data-edit-line-pencil
+      onClick={(e) => { e.stopPropagation(); setEditLineId(v.bookingId); }} onKeyDown={(e) => e.stopPropagation()}
+      className="w-7 h-7 max-md:w-9 max-md:h-9 grid place-items-center rounded-[7px] text-[#515152] hover:bg-[#F1F6F0] hover:text-primary flex-none"><Icon name="Pencil" size={14} /></button>
+  ) : <span className="w-7 max-md:w-9 flex-none" aria-hidden="true" />);
   const [error, setError] = useState(null);
   const [paidElsewhere, setPaidElsewhere] = useState(false); // someone else collected this booking first: Collect is replaced by Close
 
@@ -1210,12 +1220,14 @@ const PaymentModal = ({
     const discount = mainMember?.memberAmount > 0 ? 0 : round2(Number(booking.discount_amount ?? booking.discountAmount ?? 0) - (mainMember?.action === 'remove' ? mainMember.md.amount : 0));
     const lines = [{ label: svcName(booking), amount: gross }];
     if (mainMember?.memberAmount > 0) lines.push(memberLine(mainMember));
-    if (discount > 0) lines.push({ label: 'Discount', amount: -discount, sub: true });
+    if (discount > 0) lines.push({ label: booking.discountReason === 'Price edited' ? 'Discount · Price edited' : 'Discount', amount: -discount, sub: true });
     if (alreadyPaid > 0) lines.push({ label: 'Already paid', amount: -alreadyPaid, sub: true });
     additionalBookings.forEach((b) => {
       const st = memberState[b.bookingId];
       const memberHere = st?.md?.kind === 'apply' && st.on; // add-on lines show what is still due, so only a fresh member discount gets its own line
-      lines.push({ label: `${svcName(b)} · ${b.bookingNumber || ''}`.replace(/ · $/, ''), amount: round2(bookingDue(b) + (memberHere ? st.delta : 0)) });
+      const lineDisc = Number(b.discount_amount ?? 0) > 0 && !memberHere && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0 && !(b.amountDue != null);   // ZNLY-615: a Discount line under every service
+      lines.push({ label: `${svcName(b)} · ${b.bookingNumber || ''}`.replace(/ · $/, ''), amount: lineDisc ? Number(b.base_amount) : round2(bookingDue(b) + (memberHere ? st.delta : 0)) });
+      if (lineDisc) lines.push({ label: b.discountReason === 'Price edited' ? 'Discount · Price edited' : 'Discount', amount: -Number(b.discount_amount), sub: true });
       if (memberHere) lines.push({ ...memberLine(st), amount: -st.delta });
     });
     const tenderRows = tenders
@@ -1280,6 +1292,7 @@ const PaymentModal = ({
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPresentIdx(null); }
       return;
     }
+    if (editLineId) return; // the edit sheet is open: it owns every key (its own Esc closes only it)
     if ((e.key === 'Escape' || e.key === 'Enter') && (dialogRef.current?.querySelector('[role="listbox"]') || document.querySelector('[data-checkout-menu]'))) return; // an open CustomSelect / method menu owns the key
     if (e.key === 'Escape') {
       e.stopPropagation();
@@ -1495,6 +1508,19 @@ const PaymentModal = ({
         onClickCapture={(e) => { if (e.target.closest && e.target.closest('button, input, label')) setTouched(true); }}>
         {/* Left: paying for */}
         <div className={`px-6 max-md:px-4 pt-5 ${Number(tip) > 0 ? 'pb-44' : 'pb-5'} min-[960px]:border-r border-b min-[960px]:border-b-0 border-[#E7E8E6] bg-[#FCFCFB] min-[960px]:overflow-y-auto min-[960px]:min-h-0`}>
+          {editLineId && lineEdit && (
+            <EditLineSheet bookingId={editLineId} therapists={lineEdit.therapists || []} role={userRole}
+              onClose={() => setEditLineId(null)} onOpenBooking={lineEdit.onOpenBooking ? () => { setEditLineId(null); lineEdit.onOpenBooking(editLineId); } : null}
+              tipNote={({ fromUser, toUser, from, to }) => {
+                const r = fromUser && toUser && tipRecipients.find((x) => x.receivedBy === fromUser && Number(x.amount) > 0);
+                return r ? `Tip of NPR ${fmt(round2(Number(r.amount)))} moves from ${from} to ${to}.` : null;
+              }}
+              onSaved={({ fromUser, toUser }) => {
+                if (fromUser && toUser && fromUser !== toUser) setTipRecipients((rs) => rs.map((x) => (x.receivedBy === fromUser ? { ...x, receivedBy: toUser } : x)));
+                setEditLineId(null);
+                lineEdit.onSaved?.();
+              }} />
+          )}
           <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} services` : 'Paying for'}</SectionLabel>
           {(() => {
             const mainBlock = (<>
@@ -1502,18 +1528,20 @@ const PaymentModal = ({
             <Check on={!mainOff} disabled={!visitList} />
             <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-[12px]">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-[12px]"> · {bookingRowInfo.therapist.name}</small>}</span>
             <span className="font-medium tabular-nums">{fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
+            {lineEdit && linePencil(booking)}
           </div>
           {Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0
             && memberState[mainBookingId]?.md?.kind !== 'saved'
             && !(memberState[mainBookingId]?.md?.kind === 'better' && memberState[mainBookingId]?.on) && (
             <div className="flex items-center h-[30px] text-text-tertiary">
-              <span className="flex-1 pl-6 truncate">Discount{memberCtx?.[mainBookingId]?.booking?.discountReason ? ` · ${memberCtx[mainBookingId].booking.discountReason}` : ''}</span>
+              <span className="flex-1 pl-6 truncate">Discount{(memberCtx?.[mainBookingId]?.booking?.discountReason || booking.discountReason) ? ` · ${memberCtx?.[mainBookingId]?.booking?.discountReason || booking.discountReason}` : ''}</span>
               <span className="tabular-nums">−{fmt(Number(booking.discount_amount ?? booking.discountAmount))}</span>
+              {lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}
             </div>
           )}
           <MemberLine st={memberState[mainBookingId]} onToggle={(v) => setMemberChoice(mainBookingId, v)} />
           {alreadyPaid > 0 && (
-            <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span></div>
+            <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span>{lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}</div>
           )}
 
             </>);
@@ -1524,14 +1552,25 @@ const PaymentModal = ({
               const b = byId.get(id);
               if (!b) return null;
               const on = isOn(b);
+              const lineDisc = Number(b.discount_amount ?? 0) > 0 && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0; // gross + a Discount line, like the first service
               return (
                 <React.Fragment key={b.bookingId}>
+                  <div className="flex items-center gap-1 border-t border-[#F1F1EF]">
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); }}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-t border-[#F1F1EF] text-left" data-visit-line>
+                    className="flex-1 min-w-0 flex items-center gap-2.5 h-[38px] text-left" data-visit-line>
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-[12px]">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(lineDisc ? Number(b.base_amount) : bookingDue(b))}</span>
                   </button>
+                  {lineEdit && linePencil(b)}
+                  </div>
+                  {lineDisc && (
+                    <div className="flex items-center h-[30px] text-text-tertiary" data-line-discount>
+                      <span className="flex-1 pl-6 truncate">Discount{b.discountReason ? ` · ${b.discountReason}` : ''}</span>
+                      <span className="tabular-nums">−{fmt(Number(b.discount_amount))}</span>
+                      <span className="w-7 flex-none" aria-hidden="true" />
+                    </div>
+                  )}
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                 </React.Fragment>
               );

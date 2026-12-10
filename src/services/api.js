@@ -3786,6 +3786,68 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
   }
 }
 
+// ZNLY-615 (migration 492): change one checkout line's team member and/or price in ONE all-or-nothing call. The database decides (limits, paid floor,
+// availability, who may do it); the messages come back in plain words. A busy / on-leave person is refused with the guard's own message.
+export async function editCheckoutLine({ bookingId, therapistIds = null, price = null, reason = null, overrideReason = null }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('edit_checkout_line', {
+      p_booking_id: bookingId, p_therapist_ids: therapistIds, p_price: price, p_reason: reason, p_override_reason: overrideReason,
+    });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      throw error;
+    }
+    capture('checkout_line_edited', { booking_id: bookingId, changed: data?.changed !== false });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] editCheckoutLine error:', error.message);
+    return { data: null, error: plainError(error, "Couldn't save. Nothing changed. Try again.") };
+  }
+}
+
+// Everything the edit sheet needs about one booking in two reads: the booking row (service, staff, money, payments) and its edit history / package
+// shares. Read when the sheet opens, never when checkout opens.
+export async function fetchLineEditContext(bookingId) {
+  try {
+    const [{ data: booking, error: bErr }, edits, combo] = await Promise.all([
+      fetchBookingById(bookingId),
+      supabase.from('booking_line_edits').select('booked_price, new_base, edited_at').eq('booking_id', bookingId).order('edited_at', { ascending: false }).limit(1),
+      supabase.from('booking_combo_items').select('id, display_order, base_share_amount, service:services(name), therapist:therapists(name)').eq('booking_id', bookingId).order('display_order'),
+    ]);
+    if (bErr || !booking) throw bErr || new Error('Booking not found');
+    const { data: svc } = await supabase.from('services').select('price_type').eq('id', booking.service_id).maybeSingle();
+    const staffIds = [booking.therapist_id, ...(booking.booking_therapists || []).map((x) => x.therapist_id)].filter(Boolean);
+    const { data: links } = staffIds.length ? await supabase.from('therapists').select('id, user_id').in('id', staffIds) : { data: [] };
+    return { data: { booking, lastEdit: edits.data?.[0] || null, comboItems: combo.data || [], tiered: svc?.price_type === 'tiered',
+      userIdOf: Object.fromEntries((links || []).map((l) => [l.id, l.user_id])) }, error: null };
+  } catch (error) {
+    console.error('[API] fetchLineEditContext error:', error.message);
+    return { data: null, error: plainError(error, 'Could not open this service. Try again.') };
+  }
+}
+
+// The login (users.id) of a team member, if they have one: the tip step's "who got this tip" list is made of logins.
+export async function fetchTherapistUserId(therapistId) {
+  const { data } = await supabase.from('therapists').select('user_id').eq('id', therapistId).maybeSingle();
+  return data?.user_id || null;
+}
+
+// The edit history shown on the staff booking view (who changed the price / the staff, when, why). One read per booking, newest first.
+export async function fetchLineEdits(bookingId) {
+  try {
+    const { data, error } = await supabase.from('booking_line_edits')
+      .select('id, edited_by_name, edited_at, old_base, new_base, old_discount, new_discount, old_staff_names, new_staff_names, booked_price, reason')
+      .eq('booking_id', bookingId).order('edited_at', { ascending: false });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    return { data: [], error: plainError(error) };
+  }
+}
+
 // bookingGroupId (bookings.booking_group_id, migration-030) is the real,
 // authoritative link between siblings created together as one group booking
 // — when present, match on it instead of the customer_name+date heuristic,

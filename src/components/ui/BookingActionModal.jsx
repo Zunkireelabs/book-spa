@@ -606,9 +606,9 @@ const BookingActionModal = ({
   // One service as the checkout wants it (the opened booking, or one of the related raw rows).
   const payRowView = (id) => {
     const info = block.rows.find((r) => r.id === id);
-    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', ') };
+    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, discountReason: booking.discountReason, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: toDbStatus(booking.status), paymentStatus: booking.paymentStatus, isLocked: booking.isLocked };
     const rb = relatedBookings.find((x) => x.id === id) || {};
-    return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', ') };
+    return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, discountReason: rb.discount_reason, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: rb.status, paymentStatus: rb.payment_status, isLocked: rb.is_locked };
   };
   const togglePayTick = (id) => setPayTicks((prev) => { const n = new Set(prev || payOrder); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const payMainView = booking ? payRowView(payMainId) : null;
@@ -4017,6 +4017,11 @@ const BookingActionModal = ({
           ]}
           dueHolderSuggestions={dueHolderSuggestions}
           onAddClient={walkInNoClient && canAddClient ? () => { setShowPaymentModal(false); setAddClientSignal((n) => n + 1); } : undefined}
+          lineEdit={userRole !== 'admin_viewer' ? {
+            therapists,
+            onSaved: async () => { setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }, // the checkout re-reads this booking and its other services
+            onOpenBooking: () => { setShowPaymentModal(false); setActiveTab('assign'); },
+          } : null}
           onConfirm={handlePaymentConfirm}
           onClose={(res) => {
             setShowPaymentModal(false);
