@@ -89,10 +89,16 @@ BEGIN
   END IF;
 
   -- Checkout line edit (ZNLY-615, migration 492): only edit_checkout_line() sets this transaction-local flag. It may change price, discount and
-  -- staff on a Completed booking while the day is open and the booking is not fully paid; the status itself never changes here.
+  -- staff on a Completed booking while the day is open and the booking is not fully paid; status and everything else never change here.
+  -- The UPDATE may change ONLY the columns the RPC writes (money, discount, staff + its snapshots, payment_status); date, time, customer, status... stay blocked.
   IF current_setting('app.checkout_line_edit', true) = 'on'
      AND OLD.is_locked = false AND OLD.payment_status <> 'paid'
-     AND NEW.status IS NOT DISTINCT FROM OLD.status AND NEW.is_locked IS NOT DISTINCT FROM OLD.is_locked THEN
+     AND (to_jsonb(NEW) - 'base_amount' - 'discount_amount' - 'final_amount' - 'discount_status' - 'discount_reason' - 'discount_approved_by' - 'discount_requested_by' - 'discount_requested_to'
+          - 'member_discount' - 'payment_status' - 'therapist_id' - 'therapist_name_snapshot' - 'availability_override_reason' - 'service_price_snapshot' - 'service_duration_snapshot'
+          - 'service_name_snapshot' - 'service_category_snapshot' - 'room_name_snapshot' - 'updated_at')
+         = (to_jsonb(OLD) - 'base_amount' - 'discount_amount' - 'final_amount' - 'discount_status' - 'discount_reason' - 'discount_approved_by' - 'discount_requested_by' - 'discount_requested_to'
+          - 'member_discount' - 'payment_status' - 'therapist_id' - 'therapist_name_snapshot' - 'availability_override_reason' - 'service_price_snapshot' - 'service_duration_snapshot'
+          - 'service_name_snapshot' - 'service_category_snapshot' - 'room_name_snapshot' - 'updated_at') THEN
     RETURN NEW;
   END IF;
 
@@ -369,6 +375,9 @@ BEGIN
     DELETE FROM public.booking_therapists bt WHERE bt.booking_id = p_booking_id AND NOT (bt.therapist_id = ANY (v_new_ids));
   END IF;
 
+  IF v_combo AND v_base > v_b.base_amount AND v_b.base_amount <= 0 THEN
+    RAISE EXCEPTION 'INVALID_PRICE: this package has no price to scale. Set its price in the booking first.' USING ERRCODE = '22023';
+  END IF;
   IF v_combo AND v_base > v_b.base_amount THEN
     -- Raised package: every share moves by the same %, the rounding remainder on the last share, so the shares still add up to the price.
     WITH s AS (

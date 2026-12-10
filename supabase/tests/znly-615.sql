@@ -228,6 +228,18 @@ BEGIN
   PERFORM pg_temp.no('N2 negative price', 'INVALID_PRICE', 2, 16, NULL, -5, 'Upgrade');
   PERFORM pg_temp.no('N3 same person twice', 'INVALID_STAFF', 2, 17, ARRAY[pg_temp.t(1), pg_temp.t(1)], NULL);
 
+  -- H1 the hatch is narrow: with the flag on, a Completed booking still refuses a status change (alone or with a price change) (only the RPC's own columns move)
+  PERFORM set_config('app.checkout_line_edit', 'on', true);
+  BEGIN UPDATE bookings SET status = 'Confirmed' WHERE id = pg_temp.b(5); ASSERT false, 'H1 a status change must be refused with the flag on';
+  EXCEPTION WHEN others THEN ASSERT SQLERRM LIKE 'BOOKING_IMMUTABLE%', 'H1 wrong error ' || SQLERRM; END;
+  BEGIN UPDATE bookings SET base_amount = 1700, status = 'Confirmed' WHERE id = pg_temp.b(5); ASSERT false, 'H2 a price change smuggled with a status change must be refused with the flag on';
+  EXCEPTION WHEN others THEN ASSERT SQLERRM LIKE 'BOOKING_IMMUTABLE%', 'H2 wrong error ' || SQLERRM; END;
+  PERFORM set_config('app.checkout_line_edit', 'off', true);
+
+  -- M4 the combo share scaling divides by base_amount: the table's own CHECK (base_amount > 0) makes 0 impossible, and the RPC refuses it too (defence in depth)
+  ASSERT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_base_positive' AND conrelid = 'bookings'::regclass), 'M4 chk_base_positive must exist (the scaling divides by base_amount)';
+  ASSERT pg_get_functiondef('public.edit_checkout_line(uuid,uuid[],numeric,text,text)'::regprocedure) LIKE '%this package has no price to scale%', 'M4 the RPC guards base_amount <= 0';
+
   RAISE NOTICE 'edit_checkout_line cases passed';
 END $$;
 
