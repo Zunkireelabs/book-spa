@@ -1,6 +1,7 @@
 import { NEPAL_TZ, nepalToday } from '../../utils/nepalTime';
 import { formatClockTime, formatClockIsoNow, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
+import { useIsPhone } from '../../hooks/useViewportWidth';
 import { futureBookingMessage } from '../../services/bookingTransformers';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -301,6 +302,7 @@ const BookingActionModal = ({
   use24h: use24hProp,      // optional override; by default the staff member's own 12h/24h choice (useUse24h)
   previewBooking = null,   // panel only: the calendar card's already-known data, shown while the full booking loads
   onRefreshBooking,        // panel only: re-fetch the open booking after an in-place action (status change)
+  hasDragLength = false,   // ZNLY-624: opened from the calendar, where the card's bottom edge resizes: the −5/+5 stepper hides off a phone
   liveBackdrop = false,    // panel on phones: the page behind stays live (calendar): no scrim, no focus trap at half
   guardRef,                // panel only: parent calls guardRef.current(action) to run `action` through the dirty guard
   // Optional: when provided, a small "view" affordance appears on each Related-
@@ -796,7 +798,9 @@ const BookingActionModal = ({
   const lengthNow = clockMin(booking?.endTime) != null && clockMin(booking?.startTime) != null ? clockMin(booking?.endTime) - clockMin(booking?.startTime) : null;
   const lengthBase = booking?.serviceMinutes || null;
   const lengthExtra = lengthNow != null && lengthBase ? Math.max(0, lengthNow - lengthBase) : 0;
-  const canChangeLength = !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
+  const isPhone = useIsPhone();
+  const hideLength = hasDragLength && !isPhone;
+  const canChangeLength = !hideLength && !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
     && ['pending', 'confirmed', 'in-progress'].includes(String(booking?.status || '').toLowerCase());
   const changeLengthOf = async (bookingId, currentExtra, delta) => {
     if (lengthBusy) return;
@@ -812,7 +816,7 @@ const BookingActionModal = ({
   };
   const changeLength = (delta) => changeLengthOf(booking.bookingId, lengthExtra, delta);
   // The "This booking" card: a row can be made longer when it is still open (not done / cancelled), the setting is on and the day is not closed.
-  const rowLength = (r) => (canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
+  const rowLength = (r) => (!hideLength && canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
     ? { minutes: r.minutes, extra: Math.max(0, r.minutes - r.baseMinutes), busy: lengthBusy, error: lengthError?.id === r.id ? lengthError.text : '', change: (d) => changeLengthOf(r.id, Math.max(0, r.minutes - r.baseMinutes), d) }
     : null);
 

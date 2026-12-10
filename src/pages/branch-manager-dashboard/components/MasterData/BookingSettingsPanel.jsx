@@ -266,7 +266,7 @@ const BookingSettingsPanel = () => {
           <div className="pr-4">
             <span className="font-body font-body-medium text-sm text-text-primary">Let staff make an appointment longer</span>
             <p className="font-caption text-xs text-text-secondary">
-              Drag the end of a booking on the calendar, or use +5 / −5 in the booking. The price stays the same. On by default for beauty businesses.
+              Drag the end of a booking on the calendar. When you open a booking from a list, or on a phone, use +5 / −5 in the booking. The price stays the same. On by default for beauty businesses.
             </p>
           </div>
           <button
