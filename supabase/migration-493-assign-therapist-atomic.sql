@@ -492,7 +492,7 @@ GRANT EXECUTE ON FUNCTION public.assign_booking_staff(uuid, uuid[], boolean, uui
 -- device) is refused in plain words. update_booking_payment_status goes back to the migration 234 body (no check).
 CREATE OR REPLACE FUNCTION public._assert_payment_within_due(p_booking_id uuid, p_amount numeric)
 RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan' AS $$
 DECLARE v_final numeric; v_collected numeric;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RETURN; END IF;
@@ -541,6 +541,7 @@ CREATE OR REPLACE FUNCTION public.record_membership_payment(p_booking_id uuid, p
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 DECLARE
   v_caller_org    uuid := get_user_org_id();
@@ -621,6 +622,7 @@ CREATE OR REPLACE FUNCTION public.record_referral_wallet_payment(p_booking_id uu
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 DECLARE
   v_caller_org    uuid := get_user_org_id();
@@ -694,6 +696,7 @@ CREATE OR REPLACE FUNCTION public.record_voucher_wallet_payment(p_booking_id uui
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 DECLARE
   v_caller_org      uuid := get_user_org_id();
@@ -788,6 +791,7 @@ CREATE OR REPLACE FUNCTION public.record_voucher_wallet_payment_pooled(p_booking
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 DECLARE
   v_caller_org        uuid := get_user_org_id();
