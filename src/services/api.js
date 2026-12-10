@@ -21617,13 +21617,13 @@ export async function recordInvoicePrint({ invoiceId, printType }) {
 // ───────────────────────── ZNLY-410: bills (one bill = a visit, or one booking) ─────────────────────────
 // A bill is built live from booking rows + payments (nothing stored but its number, migration 435). These return raw rows in the shape
 // utils/buildBill.js wants; the drawing never touches the database.
-const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
+const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, discount_reason, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
 const shortStaff = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || ''); };
 const toBillRow = (b) => ({
   id: b.id, visitId: b.visit_id, bookingNumber: b.booking_number, date: b.date, startTime: b.start_time, endTime: b.end_time, status: b.status,
   customerName: b.customer_name, customerPhone: b.customer_phone, branchId: b.branch_id,
   service: b.service?.name || b.service_name_snapshot || 'Service', staff: shortStaff(b.therapist?.name || b.therapist_name_snapshot),
-  base: Number(b.base_amount || 0), discount: Number(b.discount_amount || 0), final: Number(b.final_amount || 0),
+  base: Number(b.base_amount || 0), discount: Number(b.discount_amount || 0), discountReason: b.discount_reason || '', final: Number(b.final_amount || 0),
   payments: (b.payments || []).map((p) => ({ amount: Number(p.amount || 0), mode: p.payment_mode, at: p.created_at })),
   refunds: (b.payment_refunds || []).map((x) => ({ amount: Number(x.amount || 0), at: x.created_at })),
   tip: (b.booking_tips || []).reduce((s, t) => s + Number(t.amount || 0), 0),

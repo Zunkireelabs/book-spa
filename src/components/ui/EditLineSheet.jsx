@@ -96,9 +96,11 @@ const EditLineSheet = ({ bookingId, therapists = [], role = 'staff', tipNote = n
   // Who is free at that time (the same day data the Staff tab reads), only while the sheet is open.
   const day = useDayAvailability({ branchId: b?.branch_id, date: b?.date, enabled: !!b });
   const eligibility = useServiceEligibility(!!b);
+  // The database counts a Completed booking as taking that person's time (only Cancelled / No Show free it); the Staff tab's free/busy ignores Completed.
+  const dayBookings = useMemo(() => day.bookings?.map((x) => (/^completed$/i.test(x.status || '') ? { ...x, status: 'Confirmed' } : x)), [day.bookings]);
   const s = clockToMin(b?.start_time); const e = clockToMin(b?.end_time);
   const optionFor = (t, slot) => {
-    const note = day.ready && s != null && e != null ? overlapNote(t.id, s, e, day.bookings, [bookingId]) : null;
+    const note = day.ready && s != null && e != null ? overlapNote(t.id, s, e, dayBookings, [bookingId]) : null;
     const off = day.offById?.[t.id];
     const taken = ids.includes(t.id) && ids[slot] !== t.id; // already the other person on this booking
     const busy = !!note && !allowStaffOverlap;

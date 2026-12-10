@@ -79,3 +79,13 @@ describe('public bill source', () => {
     expect(src.customer).toEqual({ name: 'Aliza', phone: '+977 98•• ••4128' });
   });
 });
+
+describe('ZNLY-615: a price edit is named on the bill', () => {
+  const r = (o) => ({ id: o.n, bookingNumber: `BK-${o.n}`, date: '2026-12-10', status: 'Completed', staff: 'A', payments: [], refunds: [], tip: 0, discount: 0, startTime: '10:00', endTime: '11:00', service: 'S', ...o });
+  it('labels the discount "Discount · Price edited" only when every discounted line is a price edit', () => {
+    const edited = buildBill({ rows: [r({ n: 1, base: 3000, discount: 500, final: 2500, discountReason: 'Price edited' }), r({ n: 2, base: 1600, final: 1600 })], products: [] });
+    expect(edited.discount.label).toBe('Discount · Price edited');
+    const mixed = buildBill({ rows: [r({ n: 1, base: 3000, discount: 500, final: 2500, discountReason: 'Price edited' }), r({ n: 2, base: 1600, discount: 160, final: 1440, discountReason: 'Loyal guest' })], products: [] });
+    expect(mixed.discount.label).toBeUndefined();
+  });
+});
