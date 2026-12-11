@@ -2,45 +2,58 @@
 
 > **Generated from Plane by `/project-pm sync`. Do not edit by hand.** Plane (project **Zennly WebApp**, key `ZNLY`) is the source of truth.
 
-Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366)
+Last synced: **2026-12-11** by Project Manager · 301 open tickets (epics excluded: ZNLY-1, ZNLY-2, ZNLY-3, ZNLY-4, ZNLY-5, ZNLY-6, ZNLY-7, ZNLY-8, ZNLY-9, ZNLY-10, ZNLY-11, ZNLY-83, ZNLY-366, ZNLY-514)
 
 ---
 
 ## Flags from the last sync
-- **Open PRs without `ZNLY-` in the title:** #425, #30 (3 open PRs).
-- **Urgent/high with no owner:** ZNLY-336, ZNLY-335, ZNLY-258, ZNLY-256, ZNLY-213, ZNLY-197, ZNLY-196, ZNLY-183, ZNLY-179, ZNLY-26, ZNLY-18, ZNLY-15, ZNLY-14, ZNLY-13.
+- **Open PRs without `ZNLY-` in the title:** none (1 open PRs).
+- **Urgent/high with no owner:** ZNLY-619, ZNLY-479, ZNLY-336, ZNLY-335, ZNLY-256, ZNLY-213, ZNLY-197, ZNLY-196, ZNLY-183, ZNLY-179, ZNLY-18, ZNLY-15, ZNLY-14, ZNLY-13.
 
 ## In progress
 | Ticket | Owner | Priority | What |
 |---|---|---|---|
 | ZNLY-265 | Sadin | high | Mobile QC: every screen responsive and polished at phone width (start: checkout dialog overlaps when keyboard opens) |
+| ZNLY-486 | Sadin | high | Delete tenant khems-cleaning from prod (full delete) |
+| ZNLY-491 | Sadin | high | First load on a phone is 6.9 s (budget 2.5 s): 1 MB of fonts never cached (.ttf, no-store), 405 KB hero JPEG, entry JS +120 KB gzip in 6 days with no gate |
+| ZNLY-646 | Sadin | high | 642a: price_for_booking + quote_booking_price + server reprice trigger + booking_price_corrections log + parity tests (migration 499) |
 | ZNLY-412 | Sadin | medium | Speed of the remaining slow screens: measure on prod, fix the slowest |
+| ZNLY-580 | — | medium | Save Assistant chats so the Assistant tab can list past chats |
+| ZNLY-642 | Sadin | medium | Booking price set by the server: move service change + booking create pricing into RPCs |
+| ZNLY-501 | Sadin | none | Stack upgrade batch 1: security patches + Vite 5→7 (xlsx, react-router, dompurify, testing-library, Node 20.19) |
+| ZNLY-508 | Sadin | none | Login loads only its own code: split the 546 KB entry JS so login LCP ≤ 3.5 s (ZNLY-412 step H) |
+| ZNLY-566 | — | none | Fix BoardUI components (UI fixes, separate from stack-upgrade batch 4) |
+| ZNLY-617 | Sadin | none | PostHog telemetry is misleading: slow_request counts phone sleep, expected refusals logged as api_error, customer id in $current_url |
 
 ## In review / on stage
 | Ticket | Owner | Priority | State | What |
 |---|---|---|---|---|
+| ZNLY-644 | Sadin | urgent | In Review | Security: the *_safe views may let a logged-in user DELETE/UPDATE through them (definer views with default write grants) |
 | ZNLY-14 | — | high | In Review | PR #30: move PIN login service-role usage to Edge Function |
 | ZNLY-95 | Sadin | high | On Stage | project-pm upgrade: "what's mine / what's urgent", handoff-by-ticket, auto state moves, token rules, generated tracker, .mcp.json |
 | ZNLY-121 | Sadin | high | On Stage | Customer booking flow shows every date "Full" at Sanepa (local, after migrations 324–327) |
 | ZNLY-306 | Sadin | high | On Stage | QC: Services settings (phone) — the services table squeezes each service name onto about 5 lines |
 | ZNLY-405 | Sadin | high | On Stage | Add more services inside New booking (each with its own staff and time) |
-| ZNLY-472 | Sadin | high | On Stage | Bookings follow edits to customer/service/staff/room until finished |
+| ZNLY-487 | Sadin | high | On Stage | Calendar: a full card with no room for the service line drops ALL icons (unpaid, alert, online) with no +N |
+| ZNLY-490 | Sadin | high | On Stage | Picker preload runs inside every full page load: +25 requests on Nuad, light screens 50–200% slower on refresh, RUM screen_ready reads high |
+| ZNLY-494 | Sadin | high | On Stage | Prod sends PostHog events to the wrong project: Zennly-prod has had no events since 16 Aug, so real-user speed data (ZNLY-457) is invisible |
+| ZNLY-496 | Sadin | high | On Stage | Fix supabase/tests/znly-235.sql: test bookings use the UTC date, so 'Database tests' CI fails 05:45–24:00 NPT |
+| ZNLY-497 | Sadin | high | On Stage | Customer login: profile must be scoped to the business in the URL (cross-business sign-in) |
+| ZNLY-512 | Sadin | high | In Review | Security: waitlist_entries shows customer names/phones to restricted logins |
+| ZNLY-622 | Sadin | high | In Review | Staff discount limit enforced only in the browser |
+| ZNLY-637 | Sadin | high | In Review | Checkout edit sheet (ZNLY-615) takes 5–7 s to open on staging; target ≤ 1 s |
+| ZNLY-638 | Sadin | high | In Review | Staff popup/sound quiet-hours use the stale branches.open_time instead of the hours set in Locations |
+| ZNLY-639 | Sadin | high | In Review | Staff REST login can PATCH any booking column (price, final amount, payment fields): RLS has no column limit |
+| ZNLY-640 | Sadin | high | In Review | Feature announcement SOP + first kit: checkout line edit (pencil) |
 | ZNLY-215 | Sadin | medium | QC Accepted | Managers may only grant the Staff role, and only at their own branches; Manager/Admin roles are admin-only (owner decision 16 Nov) |
-| ZNLY-437 | Sadin | medium | On Stage | Dialogs: use the shared frosted backdrop everywhere (sidebar and header stay sharp today) |
-| ZNLY-466 | Sadin | medium | On Stage | Platform notices in the top banner (Christmas, New Year, maintenance, new features) |
 | ZNLY-40 | Sadin | low | On Stage | Retire stale docs now superseded by Plane |
-| ZNLY-471 | Sadin | none | On Stage | Sidebar collapsed by default, nav clicks never expand it, instant tooltips everywhere |
+| ZNLY-633 | Sadin | low | In Review | Docs say plainly: prod = Mumbai (ampkexqlefnjujvczldb), Seoul = frozen backup (CLAUDE.md, supabase/PROMOTION.md) |
 
 ## Todo
 | Ticket | Owner | Priority | What |
 |---|---|---|---|
 | ZNLY-238 | Sadin | urgent | PLAN: integrate Zennly Marketplace (customer-facing booking) with the Zennly business app |
-| ZNLY-333 | Sadin | urgent | Marketplace booking, marketplace side (zennly-marketplace integrate-zennly): real opening hours + closed days, honest change/cancel wording, success screen with booking number + studio phone |
-| ZNLY-334 | Sadin | urgent | Marketplace booking go-live: staging end-to-end test, then prod (bookX stage→main incl. bundle, edge fns + secret on prod, enable mapped businesses, marketplace deploy with flag on) |
-| ZNLY-338 | Sadin | urgent | Marketplace: native booking pages on zennly.io (location → services → time → confirm), same tab, look = app.zennly.io/:org customer flow, one service |
-| ZNLY-339 | Anish | urgent | Live zennly.io Book hand-off goes to dev-app.zennly.io (bookX STAGING): real bookings invisible to studios (marketplace main 8dbfee5) |
 | ZNLY-13 | — | high | Renumber colliding migration-289 (PR #413 vs PR #415) |
-| ZNLY-26 | — | high | Verify 503 "Reconnecting" screen + login banner against a real failure (PR #344) |
 | ZNLY-66 | Sadin | high | UI/UX Upgrade (feat/ui-port-from-clinicmd) |
 | ZNLY-135 | Sadin | high | Notification pop-ups + sound for new bookings and things that need attention (discuss first) |
 | ZNLY-159 | Sadin | high | Reports redesign: 17 reports in 5 groups, Start here row, headline vs last period, ✦ flags |
@@ -51,14 +64,14 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-245 | Sadin | high | Sami's onboarding: import the Fresha export (staff, customers, services, products) into production, rehearsed and reconciled |
 | ZNLY-280 | Sadin | high | Payment Breakdown: no repeated numbers on a closed day, highlight the cash figure that matters, "of which" lines under the methods, whole-rupee money everywhere |
 | ZNLY-341 | Sadin | high | Marketplace data readiness: Sami's hours 09:00–20:00 (staging + prod), missing branch phones, Nuad branches with no staff/rooms, run readiness report on staging + prod |
-| ZNLY-346 | Sadin | high | Marketplace: booking only for live studios (not live → phone only; demo hidden in prod; status failure → not available), checked server-side on the booking routes |
-| ZNLY-348 | Sadin | high | Marketplace: no blank sections. Empty rails/moods hidden, designed empty cards for filter and search, one "studios joining soon" block when nothing is listed |
-| ZNLY-349 | Sadin | high | Marketplace: studios with no reviews show "★ 0.0" on cards (reads as a terrible rating); show no rating or "New" until there are reviews |
 | ZNLY-367 | Sadin | high | Prod perf audit: calendar, branch switch, customers, business report, list pages |
 | ZNLY-453 | Sadin | high | Find and fix the 3–9 s start-up freezes (users/organizations calls stall together on about 1 load in 10) |
-| ZNLY-458 | Sadin | high | Staff profile is the slowest screen: 40 requests, 6 repeats, 7.6 s median on staging |
 | ZNLY-464 | Sadin | high | Prod clean-up: link old guest packages and vouchers to customer profiles |
 | ZNLY-465 | Sadin | high | Unique email per business + duplicate-email AI insight |
+| ZNLY-599 | Sadin | high | Bookings screen still 95–105 ms on prod after 569 (target ≤55); PE profiling the remaining cost by plan node |
+| ZNLY-619 | — | high | Two-staff bookings: all the commission goes to the primary therapist |
+| ZNLY-647 | Sadin | high | 642b: change_booking_service RPC + quote in the UI + drop the client price from reschedule |
+| ZNLY-649 | Sadin | high | Revoke the broad write grants on the 4 security_invoker views (package_balances, package_tenders, services_with_offer_pricing, voucher_balances; anon included on 3) |
 | ZNLY-17 | — | medium | Flip STAGING_DOMAIN to dev-app.zennly.io and verify stage health check |
 | ZNLY-130 | Sadin | medium | Calendar header shows "From Lazimpat" instead of "Here <window>" for a visiting therapist |
 | ZNLY-136 | Anish | medium | Group booking (Fresha-style): book multiple people, one shared slot, one checkout |
@@ -66,14 +79,13 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-175 | Sadin | medium | Therapist inner page: outcomes bar total counts upcoming bookings that sit in no bucket |
 | ZNLY-176 | Anish | medium | Locations page under Setup — list, add, edit branch (incl. per-day opening hours) |
 | ZNLY-180 | — | medium | Attendance worked time rounded to 0.1 h before display (1 h 32 min shows as 1 h 30 min) |
-| ZNLY-255 | Sadin | medium | Safe dependency upgrades (router 6.x, vite 5.x, supabase-js, posthog, dompurify, postcss) before stage PR |
 | ZNLY-260 | — | medium | Four in-shell high-fidelity mockup redraws (team member panel, service pricing, checkout invoice dialog, calendar + waitlist) |
-| ZNLY-350 | Sadin | medium | Marketplace account: status pill reads "Waiting For The Studio To Confirm" (CSS capitalize on a sentence) and the booking card has no booking number |
 | ZNLY-413 | Sadin | medium | Service reminders over WhatsApp / email / SMS: audit and improve |
 | ZNLY-415 | Sadin | low | Consent forms: sent with online booking or triggered by staff, stored on the customer |
 | ZNLY-416 | Sadin | low | Reports more insightful (continues ZNLY-159) |
 | ZNLY-417 | Sadin | low | AI chat assistant for social channels (Zennly business side), later round |
 | ZNLY-467 | Sadin | low | Staging deploy re-runs migration-034-customers-merge-dryrun.sql on every deploy |
+| ZNLY-629 | Sadin | low | Supabase platform maintenance on the new Mumbai prod, 15 Dec 20:00–21:00: no releases in that hour |
 | ZNLY-451 | Sadin | none | Record verify_jwt=false for send-message in supabase/config.toml |
 
 ## Waiting on owner
@@ -91,28 +103,28 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-89 | Sadin | medium | DECIDE V-9: Outreach win_back emails guests who are already booked — align with Customers At-risk rule? |
 | ZNLY-125 | Sadin | medium | DECIDE: who pays bookings done before a PERMANENT transfer in the same month? |
 | ZNLY-257 | — | medium | DECIDE: should Nuad refuse double-booking a staff member (enforce_staff_availability is false)? |
-| ZNLY-342 | — | medium | DECIDE: marketplace studio page shows US demo studios under "More like this" (Portland, Austin, Denver) |
+| ZNLY-524 | Sadin | medium | DECIDE: staging Supabase compute size (paid upgrade?) |
+| ZNLY-525 | Sadin | medium | DECIDE: a 100% discount locks the booking as paid (migration 449, by design): keep? |
+| ZNLY-625 | — | medium | DECIDE: a referral voucher worth more than the booking's due records its full value |
 | ZNLY-25 | — | low | Decide on generic Package (bundle) booking system — may be superseded |
 | ZNLY-86 | Sadin | low | DECIDE V-6: staff issuing vouchers get no member tier discount / wallet tender (RLS hides memberships) |
 | ZNLY-87 | Sadin | low | DECIDE V-7: let admins edit existing membership tiers? (API supports it, UI doesn't) |
 | ZNLY-88 | Sadin | low | DECIDE V-8: add a room active/deactivate switch? (toggleRoomActive exists, unused) |
 | ZNLY-108 | Sadin | low | DECIDE: keep cancelled staff transfers in History (soft cancel)? |
 | ZNLY-387 | Sadin | low | DECIDE: may a manager with an extra-branch grant RECORD refunds on that extra branch? |
+| ZNLY-630 | Sadin | low | DECIDE: what happens to the old Seoul prod database (pmbvogiphelmpjdalmtv) after a clean week on Mumbai: downgrade or delete |
 | ZNLY-430 | Sadin | none | DECIDE: do we want a real "refund a service" action (today only cancelling a paid booking records a full refund; partial refunds of services aren't possible) |
+| ZNLY-535 | Sadin | none | DECIDE: Tip 'Received by' lists only login users, not therapists without a login. Should therapists be listed? |
 
 ## Backlog
 | Ticket | Owner | Priority | What |
 |---|---|---|---|
 | ZNLY-203 | Sadin | urgent | Client data still in public git history of book-spa: make the repo private and/or purge history |
-| ZNLY-360 | Sadin | urgent | Marketplace prod deploy: wire booking env (BOOK_SPA_FUNCTIONS_URL, BOOK_SPA_MARKETPLACE_SECRET, NEXT_PUBLIC_BOOK_SPA_ENGINE_URL/ANON_KEY, NEXT_PUBLIC_ENGINE_BOOKING) into deploy.yml/Dockerfile; remove the dev-app default in providers-data.ts |
-| ZNLY-392 | Sadin | urgent | Create Sami's Brow and Lashes org on PROD (onboard-tenant.sql), one branch Lazimpat, readiness no blockers |
-| ZNLY-393 | Sadin | urgent | Sami's go-live: marketplace profile on (marketplace_go_live) after the account is verified in prod |
 | ZNLY-15 | — | high | Rotate/remove accounts exposed by deleted public/dev-info.html |
 | ZNLY-18 | — | high | Supabase Auth URL config / allowlists for new domain (both projects) |
 | ZNLY-82 | Sadin | high | UI-16: Release prep — regression pass, stage re-merge, PR to stage |
 | ZNLY-196 | — | high | Port the Zone POS QC harness into the Zennly repo (critical-path screens, one shared test tenant), owned by the lead/QC session |
 | ZNLY-256 | — | high | Waitlist insert blocked by RLS for org-level admins (branch_id NULL, no user_branches row) |
-| ZNLY-258 | — | high | Cash expected in drawer subtracts card refunds (payment_refunds has no refund method) |
 | ZNLY-270 | Sadin | high | Padding & Processing time is saved on the service but every booking ignores it (setting promises staff are freed; they aren't) |
 | ZNLY-283 | Sadin | high | "View only" calendar access (own_view / all_view) is not enforced: those logins can still create, edit, start and collect |
 | ZNLY-328 | Sadin | high | Prod data clean-up: ~1,000 "walk in N" bookings and placeholder phone numbers (97797000, 977123456, 9770000000000…) that merge hundreds of real people into fake profiles (Nuad) |
@@ -120,10 +132,16 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-336 | — | high | Marketplace: one availability rule: server-side slot RPC in bookX used by the marketplace drawer and the app (retire the marketplace's copied slot math) |
 | ZNLY-357 | Sadin | high | Turn on enforce_staff_availability for prod orgs: demospa + khems after release, Nuad after hours/leave check and before its marketplace go-live; default true for new orgs |
 | ZNLY-381 | Sadin | high | Dashboard Needs list silently caps at 3×1000 rows (open/unpaid/owed queries); replace with an RPC returning counts + top N |
-| ZNLY-400 | Sadin | high | List Sami's Brow and Lashes on the zennly.io marketplace (slug sami-s-brow-and-lashes, bookX org samis) |
 | ZNLY-421 | Sadin | high | One customer message and one invoice/receipt per booking (not per service) |
 | ZNLY-424 | Sadin | high | One invoice per booking (all its services), not one per service |
 | ZNLY-428 | Sadin | high | Room-capacity pre-check for extra services in New/Edit booking (server checks it; the screen doesn't warn before Save) |
+| ZNLY-475 | Sadin | high | Fast pickers step 2: vouchers/packages/memberships, filters, management lists, checkout products, calendar duplicate reads |
+| ZNLY-479 | — | high | Money rules enforced in the database (payments never exceed price; bill payments add up exactly; product-sale payments never exceed the sale) |
+| ZNLY-527 | Sadin | high | Booking panel layout is confusing: redesign |
+| ZNLY-536 | Sadin | high | Manager/admin reads take 2–3 s on staging while staff takes 0.2 s for the same rows (RLS or wide due/history reads?) |
+| ZNLY-573 | Sadin | high | API quality audit: secure, robust, efficient, fast (RPCs, edge functions, SPA table reads) |
+| ZNLY-585 | Sadin | high | Combo lines can't be assigned staff after create: no screen writes booking_combo_items.therapist_id, and the Assign list / 'unassigned' count ignores open combo lines |
+| ZNLY-587 | Sadin | high | Customers screen 270–390 ms and a single customer lookup (p_only_id) 200–280 ms on the largest tenant ×30, over the QS10 target |
 | ZNLY-16 | — | medium | RLS access harness (6 principals x 64 tables) — confirm merged |
 | ZNLY-20 | — | medium | Legacy-domain redirect (zenly.zunkireelabs.com → app.zennly.io) + retire old domains |
 | ZNLY-21 | — | medium | Auth email via Resend SMTP (no-reply@mail.zennly.io) + DKIM/SPF/DMARC + templates |
@@ -163,7 +181,6 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-313 | Sadin | medium | Staff picker Best fit: prefer the customer's last staff member when free (follow-up from ZNLY-303) |
 | ZNLY-314 | Sadin | medium | Staff picker: "Change the time" link when the wanted person is busy (follow-up from ZNLY-303) |
 | ZNLY-315 | Sadin | medium | Own-bookings-only logins: Staff list can't show who is busy (RLS hides colleagues' bookings); needs a busy-times-only source |
-| ZNLY-337 | — | medium | Marketplace follow-ups: booking confirmation to the customer (email/SMS), multi-service + group + staff choice, link marketplace user id, track login_with_pin + users grant (Anish 337/338) as migrations |
 | ZNLY-344 | — | medium | Marketplace customer history: match by phone too (customers saved without email don't see their bookX history, membership, vouchers) |
 | ZNLY-356 | Sadin | medium | After release: write C6/C7/C8 from the drift allow-list as migrations (drop create_public_booking, service_categories policies, services.category nullability) |
 | ZNLY-362 | Sadin | medium | Old domain zenly.zunkireelabs.com returns 404: DNS points to 169.58.62.143, not the prod VPS 94.136.189.213 (app.zennly.io) |
@@ -179,11 +196,41 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-384 | Sadin | medium | Calendar: add manual_blocks and staff_transfers to the realtime publication + light refresh |
 | ZNLY-395 | Sadin | medium | Local Postgres crashes (~15 s recovery) when a function is called as the anon role: local-only stack issue or a real function bug? |
 | ZNLY-396 | Sadin | medium | Importer: batch the history-phase inserts (holds the bookings writer lock ~6 min on prod) |
+| ZNLY-398 | Sadin | medium | Customers: lifecycle groups from the customer's whole visit history (incl. visits before Zennly); split "No visits yet" from "New" (all tenants) |
 | ZNLY-399 | Sadin | medium | Business Profile on prod: uploading a logo fails with "Failed to upload logo." |
 | ZNLY-420 | Sadin | medium | Count bookings, not services, everywhere (dashboard "Bookings today", Reports, Bookings list) |
 | ZNLY-427 | Sadin | medium | New booking: combo/couple services still use the plain single layout when "Several services in one booking" is ON (no grey service card / extra rows) |
 | ZNLY-434 | Sadin | medium | Money Owed report: earlier-balance lookup uses phone only (get_report_money_owed returns no customer_id) |
 | ZNLY-459 | Sadin | medium | scripts/check-migrations.sh passes vacuously on renamed migration files |
+| ZNLY-477 | — | medium | One date picker everywhere: move Voucher activity and Wallet usage from listKit RangeMenu (native date inputs) to Bookings/DateNavigator, then delete RangeMenu |
+| ZNLY-481 | — | medium | Day close checks its own day: run the money agreement checks for that one branch-day and flag any mismatch to the admin |
+| ZNLY-489 | — | medium | Stage moved to dev-app.zennly.io: update STAGING_DOMAIN variable and retire dev-zenly.zunkireelabs.com |
+| ZNLY-493 | — | medium | Every booking write costs ~200 ms in the DB (20 triggers on UPDATE, 1 guarded): trace per trigger, then guard (needs Sadin's yes: money/immutability rules) |
+| ZNLY-517 | Sadin | medium | DB timeout shows "Check your connection" (misleading wording) |
+| ZNLY-518 | Sadin | medium | Payment tab "Paid so far -NPR" shows a stray minus |
+| ZNLY-519 | Sadin | medium | Bill "Send to" errors for walk-ins, and its popover is clipped |
+| ZNLY-520 | Sadin | medium | Checkout "Who got this tip?" dropdown is clipped |
+| ZNLY-528 | Sadin | medium | Save payment and tip in one database step (both or neither) |
+| ZNLY-529 | Sadin | medium | Calendar tick reads booking visit/group ids and branches (multi_service) outside get_calendar_screen: fold into the RPC |
+| ZNLY-543 | Sadin | medium | Local Supabase drift: local DB missing migrations 398, 399, 426, 448, 453, 454 + payment_refunds.cash_amount; goldens compared on local can lie (found on ZNLY-515) |
+| ZNLY-579 | Sadin | medium | Customer time step fetches the whole advance-booking window (90 days) up front: 250–310 ms on 41-staff branches with staff overlap allowed |
+| ZNLY-584 | Sadin | medium | Online combo slots are offered without checking a second eligible staff member is free for concurrent steps: after ZNLY-582 the customer is refused (COMBO_STAFF_CLASH) at confirm instead of never seeing the slot |
+| ZNLY-588 | Sadin | medium | 92 plpgsql functions without plan_cache_mode (14 read/report paths): measure generic vs custom on prod-size data, set force_custom_plan only where it gains |
+| ZNLY-592 | Sadin | medium | Online booking review hero image is broken (alt text shows) |
+| ZNLY-596 | Sadin | medium | Room capacity isn't re-checked when a combo's line times move (the line room trigger fires only on INSERT / UPDATE OF room_id), and a combo parent's own reschedule counts 1 place, not its number of concurrent lines |
+| ZNLY-597 | Sadin | medium | Room capacity triggers are SECURITY INVOKER: the count runs under the writer's RLS, so a restricted staff or anon writer may not see other bookings in the room and can go over capacity |
+| ZNLY-600 | Sadin | medium | Calendar screen 153–186 ms on prod after 575 (target ≤150) |
+| ZNLY-601 | — | medium | PostHog dashboards for Zennly: "Zennly overview" + "Zennly speed" + 3 alerts; retire empty June template |
+| ZNLY-604 | — | medium | PostHog identify() and setGroup() run only on fresh password sign-in: 85% of events have no salon, 14 of 16 users anonymous |
+| ZNLY-609 | Sadin | medium | Combo line services are not checked against the combo's components (online and staff) |
+| ZNLY-610 | Sadin | medium | A combo service with zero components saves a bare booking |
+| ZNLY-620 | — | medium | Checkout line edit: show each team member's tier price in the staff picker |
+| ZNLY-621 | — | medium | Customer bill: one discount line under each discounted service |
+| ZNLY-623 | — | medium | discount_anomaly insight groups by booking creator, not by who gave the discount |
+| ZNLY-632 | — | medium | Rollback-B insurance: Sadin saves OLD's publishable key and old DB password in the keychain (due Fri 11 Dec 22:00) |
+| ZNLY-636 | — | medium | Review 3 overpaid Completed bookings found by the 615 overpay check (prod, 10 Dec) |
+| ZNLY-641 | — | medium | In-app 'What's new' notes + guided tours for new features |
+| ZNLY-648 | Sadin | medium | 642c: phase B: the 639 guard refuses client base_amount / service_price_snapshot (only after 48 h of zero corrections from the new bundle) |
 | ZNLY-19 | — | low | Remaining "Zenly" strings (PlatformNav, docs, favicon, skill footer) |
 | ZNLY-22 | — | low | Booking confirmation + day-before reminder emails; wire 2 stub "Send Email" buttons |
 | ZNLY-29 | — | low | Supabase dashboard cleanup: Postgres ERROR logging off, name the original 25P02 trigger |
@@ -230,13 +277,11 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-264 | Sadin | low | Evaluate Astryx design system (Meta, beta): React 18 to 19 upgrade + StyleX vs our Tailwind stack. After go-live |
 | ZNLY-316 | — | low | Tech debt: AssignFlow's useDayContext duplicates the new useDayAvailability hook; use one |
 | ZNLY-321 | Sadin | low | Idea: "Booked last time" in the service list for a returning customer (where the customer is known before the service) |
-| ZNLY-343 | — | low | Marketplace tech follow-ups: separate lookup secret on the marketplace side, email-sync 22023 → 400, listing-card prices/search refreshed from bookX |
 | ZNLY-359 | — | low | Migration 034 (customers-merge dry-run report) never self-records, so migrate-apply.sh re-runs it on every deploy (staging and the coming prod release) |
 | ZNLY-361 | — | low | Edit booking: 'The new date/time conflicts with an existing booking' doesn't say what conflicts (staff, room or same client) |
 | ZNLY-379 | Sadin | low | Booking panel Staff tab: Room dropdown uses RoomPickRow |
 | ZNLY-388 | Sadin | low | scripts/migrate-status.sh fails on macOS bash 3.2 (mapfile: command not found) |
 | ZNLY-397 | Sadin | low | Industries table has a literal "&amp;" in "Beauty &amp; Aesthetics" and "Spa &amp; Wellness" (shows in onboard readiness text) |
-| ZNLY-398 | Sadin | low | Known behaviour: Sami's customers all show as New in lifecycle groups (Fresha export starts 1 Nov) |
 | ZNLY-422 | Sadin | low | Booking panel: fold Staff into the service rows and Discount into Payment (4 tabs -> 2) |
 | ZNLY-429 | Sadin | low | Inbox "New online booking" alert keys on booking_group_id only: several services in one online booking (visit_id) would give one alert per service |
 | ZNLY-431 | Sadin | low | Bookings list: offer Reschedule in the booking's More menu (today only the calendar does) |
@@ -244,6 +289,27 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-433 | Sadin | low | Whole-booking reschedule gives the new services booking numbers in reverse time order |
 | ZNLY-446 | Sadin | low | Billing settings: live preview of the full bill (not just the header) |
 | ZNLY-456 | Sadin | low | Repeating blocks stop after 500 occurrences (daily block older than ~500 days no longer blocks the person) |
+| ZNLY-521 | Sadin | low | Browser tab title always says "Branch Manager Dashboard" |
+| ZNLY-522 | Sadin | low | Old SQL tests 232/234/256/282/402/407/410/482 use stale ids |
+| ZNLY-532 | Sadin | low | Customer search with a name + digit word ('Qc 2A 3') lists unrelated customers |
+| ZNLY-533 | Sadin | low | 'Discard unsaved changes?' asked on close after save + payment with nothing edited |
+| ZNLY-534 | Sadin | low | Blocked booking create (staff not set up) still creates the customer, with no booking |
+| ZNLY-541 | Sadin | low | Calendar drag preview box drawn taller than the booking's length (35 min booking shows ~85 min box; label and dialog right) |
+| ZNLY-542 | Sadin | low | 390 px booking panel: 'Completed — Settled' box cramped, title wraps beside Correct-as-admin chip |
+| ZNLY-577 | Sadin | low | Retire the old get_dashboard if get_dashboard_screen supersedes it; get_sales_day 48 k buffers/call; customer_directory_page edge p95 3.1 s |
+| ZNLY-581 | Sadin | low | Delete dead page src/pages/booking-management-portal (not routed: /booking-management-portal renders CustomerOrgFinder) |
+| ZNLY-589 | — | low | Prod auth: site_url is http://localhost:3000 and redirect allow-list is empty |
+| ZNLY-593 | Sadin | low | Cancel reason is free text in Check Booking but a dropdown in the booking panel (same job, two controls: QS12) |
+| ZNLY-594 | Sadin | low | ?view=staff shows a blank page instead of falling back to the default view |
+| ZNLY-595 | Sadin | low | Team-made 'New booking' bell item uses the globe (online) icon |
+| ZNLY-614 | Sadin | low | Note for staff: 9 odd customer phones to fix by hand in the UI when those customers come in |
+| ZNLY-628 | — | low | Login page briefly shows "We're having trouble reaching the server" on a slow first mobile load |
+| ZNLY-631 | — | low | ZNLY-548 runbook fix: re-enable cron on OLD with cron.alter_job, not update cron.job (Rollback A) |
+| ZNLY-634 | — | low | Remove .env.old-20261210 on Sagarmatha after a clean week (about 17 Dec) |
+| ZNLY-635 | — | low | rollback.yml "Verify Health" shows red whenever maintenance mode is on |
+| ZNLY-643 | — | low | Nuad Thai: 951 approved discounts over 50%: find out what they really are |
+| ZNLY-645 | — | low | scripts/qc-4c.sh is broken on stage: it references moved test files |
+| ZNLY-650 | — | low | One price formula everywhere: move _visit_insert_row, visit_update, reschedule_booking, edit_checkout_line, service_prices_for_staff and the 382 reprice triggers onto price_for_booking |
 | ZNLY-419 | — | none | Review 66 Nuad booking groups before visit_id backfill |
 | ZNLY-438 | — | none | Meta Business verification for Zennly as WhatsApp tech provider (owner/Zennly setup) |
 | ZNLY-439 | — | none | Register each business's WhatsApp number on the WhatsApp Cloud API (coexistence with the WhatsApp Business app) |
@@ -253,5 +319,14 @@ Last synced: **2026-12-01** by Project Manager · 226 open tickets (epics exclud
 | ZNLY-448 | Sadin | none | All payments page: list of every payment transaction |
 | ZNLY-449 | Sadin | none | Block hidden areas' data on the server (Roles & access + Reports PIN) |
 | ZNLY-468 | Sadin | none | Platform admin: improve the /platform/dashboard admin area (scope to be defined with the owner) |
-| ZNLY-469 | — | none | Payments RLS q1 not improved + Sami staff bookings path slow |
-| ZNLY-470 | — | none | Slow Nuad reports: therapist performance (~7.7 s) and business health (~3.8 s), 30 days |
+| ZNLY-473 | Sadin | none | payments_safe and the other *_safe views still call caller_own_booking_ids() per row; apply the 450 own_bookings_v pattern |
+| ZNLY-500 | — | none | Customer accounts: let one login hold a profile in more than one org |
+| ZNLY-502 | Sadin | none | Stack upgrade batch 2: Tailwind 4 (codemod, @theme tokens), before ZNLY-495's screen builds |
+| ZNLY-503 | Sadin | none | Stack upgrade batch 3: React 19 (replace react-helmet, check recharts 2.15 vs 3) |
+| ZNLY-504 | Sadin | none | Stack upgrade batch 4: BoardUI components, one screen per release (react-aria-components per component) |
+| ZNLY-506 | Sadin | none | 552 of 12,067 prod bookings have length ≠ service_duration_snapshot |
+| ZNLY-507 | Sadin | none | Reports from a daily rollup table: Business health + Staff performance ≤ 500 ms DB (ZNLY-412 steps E/F) |
+| ZNLY-509 | Sadin | none | Perf: one bootstrap request on app load (get_app_bootstrap) |
+| ZNLY-510 | Sadin | none | Bug: admin_viewer sees empty staff pay |
+| ZNLY-511 | Sadin | none | Perf: Customers directory ≤ 200 ms (tune the CTE chain) |
+| ZNLY-563 | — | none | Security audit: 70 SECURITY DEFINER functions callable by anon/PUBLIC, and owner-rights *_safe views |
