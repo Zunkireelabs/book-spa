@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+// ZNLY-668 part 2 follow-ups (Builder B's review):
+// 1. after a refusal for out-of-date data, the panel re-reads by itself: the open checkout then lists only live services, with the right total;
+// 2. a switch to another booking (read pending or failed) never shows the previous booking's services in Discount, Payment or checkout.
+import React from 'react';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
+import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react';
+
+const org = vi.hoisted(() => ({ multi: false }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager', id: 'u1' }, user: { id: 'u1' } }), useOptionalAuth: () => ({ profile: { role: 'manager', id: 'u1' }, user: { id: 'u1' } }) }));
+vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ activeBranch: { id: 'b1', name: 'Lazimpat' }, branchId: 'b1' }) }));
+vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ org: { id: 'o1', slug: 'sami' }, paymentMethods: ['Cash'], orgSettings: {}, staffLabel: 'Therapist', staffLabelPlural: 'Therapists', multiServiceBookings: org.multi }) }));
+vi.mock('../../hooks/useBlockOverlap', () => ({ useBlockOverlap: () => ({ message: null }), useDayBlocks: () => [] }));
+vi.mock('../../hooks/useDayAvailability', () => ({ useDayAvailability: () => ({ ready: false, bookings: [], offById: {} }) }));
+const seen = vi.hoisted(() => ({ props: null }));
+vi.mock('./PaymentModal', () => ({ default: (p) => { seen.props = p; return <div data-testid="checkout" />; } }));
+// panel.reads[bookingId] = the panel read's answer for that booking: data, 'fail', or 'pending'
+const panel = vi.hoisted(() => ({ reads: {} }));
+vi.mock('../../services/api', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getBookingPanel: vi.fn(async ({ booking }) => {
+    const r = panel.reads[booking.bookingId];
+    if (r === 'pending') return new Promise(() => {});
+    if (r === 'fail') return { data: null, error: { message: 'Failed to fetch' } };
+    return { data: r, error: null };
+  }),
+  fetchMemberDiscountContext: vi.fn(async () => ({ data: null })),
+  fetchDiscountApprovers: vi.fn(async () => ({ data: [] })),
+}));
+import { MemoryRouter } from 'react-router-dom';
+import BookingActionModal from './BookingActionModal';
+
+beforeAll(() => {
+  window.ResizeObserver = window.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.ResizeObserver = window.ResizeObserver;
+  window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  window.HTMLElement.prototype.scrollIntoView = window.HTMLElement.prototype.scrollIntoView || (() => {});
+});
+afterEach(() => { cleanup(); seen.props = null; org.multi = false; panel.reads = {}; });
+
+const raw = (id, number, name, price, visit, start, status = 'Confirmed') => ({ id, booking_number: number, visit_id: visit, status, payment_status: 'unpaid', date: '2026-12-11', start_time: start, end_time: start.replace(':00:', ':15:'), base_amount: price, discount_amount: 0, final_amount: price, service_id: id, therapist_id: 't1', service: { name, duration_minutes: 15 }, therapist: { name: 'Nilisha S.' }, booking_therapists: [], payments: [], payment_refunds: [] });
+const read = (block, related) => ({ block, related, siblings: related, due: { bookings: [] }, creator: null, referral: null, productSales: [], isFirstBooking: false, membership: null, memberCtx: {}, hasInvoice: false });
+const lip = raw('lip', 'BK-20261211-0020', 'Upper Lip', 99, 'v1', '16:30:00');
+const brows = raw('brows', 'BK-20261211-0019', 'Brows Shaping', 349, 'v1', '16:00:00');
+const lash = raw('lash', 'BK-20261211-0031', 'Lash Tint', 799, 'v2', '18:00:00');
+const nail = raw('nail', 'BK-20261211-0040', 'Gel Polish', 600, 'v9', '12:00:00');
+const view = (row, extra = {}) => ({
+  id: row.booking_number, bookingId: row.id, visitId: row.visit_id, customerName: 'Rojina Ghimire', customerPhone: '+9779800000000', service: row.service.name, serviceId: row.id, duration: '15 min', serviceMinutes: 15,
+  date: '2026-12-11', time: row.start_time.slice(0, 5), startTime: row.start_time, endTime: row.end_time, status: 'confirmed', paymentStatus: 'unpaid', baseAmount: row.base_amount, discountAmount: 0, finalAmount: row.final_amount,
+  amountPaid: 0, amountDue: row.final_amount, therapists: [{ id: 't1', name: 'Nilisha S.' }], therapist: { id: 't1', name: 'Nilisha S.' }, payments: [], isLocked: false, ...extra,
+});
+const ui = (booking, tab) => <MemoryRouter><BookingActionModal isOpen booking={booking} therapists={[{ id: 't1', name: 'Nilisha S.' }]} rooms={[]} services={[]} userRole="manager" onClose={() => {}} initialTab={tab} variant="panel" onRefreshBooking={vi.fn()} onRecordPayment={vi.fn()} onGroupPaymentRecorded={vi.fn()} /></MemoryRouter>;
+const openCheckout = async () => {
+  const btn = () => screen.getAllByText('Collect payment').find((x) => !x.closest('button')?.disabled);
+  await waitFor(() => expect(btn()).toBeTruthy());
+  fireEvent.click(btn());
+  await screen.findByTestId('checkout');
+};
+const total = () => [seen.props.booking, ...seen.props.additionalBookings].reduce((s, r) => s + Number(r.final_amount), 0);
+const ids = () => seen.props.addOnCandidates.map((r) => r.bookingId);
+
+describe('a refusal for out-of-date data re-reads the panel (ZNLY-668 follow-up 1)', () => {
+  for (const multi of [false, true]) {
+    it(`${multi ? 'ON' : 'OFF'} org: a sibling cancelled after checkout opened leaves the open checkout, total back to 99`, async () => {
+      org.multi = multi;
+      panel.reads.lip = read([lip, brows], [brows]);
+      render(ui(view(lip), 'details'));
+      await openCheckout();
+      expect(ids()).toEqual(['brows']);
+      expect(total()).toBe(448);
+      panel.reads.lip = read([lip, { ...brows, status: 'Cancelled' }], []); // cancelled on another device
+      expect(typeof seen.props.onStale).toBe('function');
+      await act(async () => { seen.props.onStale(); });
+      await waitFor(() => expect(ids()).toEqual([]));
+      expect(total()).toBe(99);
+    });
+  }
+});
+
+describe('another booking never shows the previous one\'s lists (ZNLY-668 follow-up 2)', () => {
+  const switchTo = async (bRead, tab) => {
+    panel.reads.lip = read([lip, brows], [brows, lash]);
+    const { rerender } = render(ui(view(lip), tab));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Lash Tint/)); // A's other booking is on screen
+    panel.reads.nail = bRead;
+    rerender(ui(view(nail, { customerName: 'Other Guest' }), tab));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  };
+  for (const [name, bRead] of [['pending', 'pending'], ['failed', 'fail']]) {
+    for (const tab of ['discount', 'payment']) {
+      it(`${tab} tab, B's read ${name}: no row of A`, async () => {
+        await switchTo(bRead, tab);
+        const text = document.body.textContent;
+        for (const a of ['Lash Tint', 'Brows Shaping', 'BK-20261211-0031', 'BK-20261211-0019']) expect(text).not.toContain(a);
+      });
+    }
+  }
+  it('B\'s checkout (its read done) lists no row of A', async () => {
+    await switchTo(read([nail], []), 'details');
+    await openCheckout();
+    expect(ids()).toEqual([]);
+    expect(total()).toBe(600);
+  });
+});

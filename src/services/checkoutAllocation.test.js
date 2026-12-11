@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isTreatmentOnly, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
-  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE,
+  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
 } from './checkoutAllocation';
 
 const cash = (amount) => ({ paymentMode: 'Cash', amount });
@@ -145,11 +145,13 @@ describe('friendlyCheckoutError', () => {
   it('maps the already-paid refusal to plain words', () => {
     for (const fn of ['record_group_payment', 'record_group_payment_standard']) {
       const r = friendlyCheckoutError({ message: `${fn}: booking ${uuid} has already been paid` });
-      expect(r).toEqual({ message: ALREADY_PAID_MESSAGE, alreadyPaid: true });
+      expect(r).toEqual({ message: ALREADY_PAID_MESSAGE, alreadyPaid: true, stale: true });
     }
   });
   it('maps a cancelled / no-show booking in the payment to plain words (ZNLY-668)', () => {
-    expect(friendlyCheckoutError({ message: `record_group_payment: booking ${uuid} is not in a payable state (Cancelled)` })).toEqual({ message: NOT_PAYABLE_MESSAGE, alreadyPaid: false });
+    const e = { message: `record_group_payment: booking ${uuid} is not in a payable state (Cancelled)` };
+    expect(friendlyCheckoutError(e)).toEqual({ message: `${NOT_PAYABLE_MESSAGE} ${REOPEN_NOTE}`, alreadyPaid: false, stale: true });
+    expect(friendlyCheckoutError(e, { refreshes: true })).toEqual({ message: `${NOT_PAYABLE_MESSAGE} ${UPDATED_NOTE}`, alreadyPaid: false, stale: true });
   });
   it('keeps plain server text, minus the function prefix', () => {
     expect(friendlyCheckoutError({ message: 'Enter a payment amount.' }).message).toBe('Enter a payment amount.');

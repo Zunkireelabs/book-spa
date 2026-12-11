@@ -534,6 +534,7 @@ const BookingActionModal = ({
   useEffect(() => {
     if (!isOpen || !booking?.bookingId) {
       setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
+      setRelatedBookings([]); setVisitRelated([]); // ZNLY-668: a closed panel keeps no other booking's lists
       panelFetchedRef.current = null; relatedKeyRef.current = null;
       setPanelReading(false);
       return undefined;
@@ -542,7 +543,8 @@ const BookingActionModal = ({
     setBlockRows((prev) => (prev?.some((r) => r.id === booking.bookingId) ? prev : null)); // another booking's rows never stand in for this one
     const fresh = panelFetchedRef.current === booking.bookingId;
     panelFetchedRef.current = booking.bookingId;
-    if (!fresh) setPanelDob(undefined); // another booking: never show the last one's birthday
+    // another booking: never show the last one's birthday, nor its lists (Discount, Payment, checkout). The SAME booking refreshing keeps them (QS10).
+    if (!fresh) { setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey;
     relatedKeyRef.current = relKey;
@@ -553,6 +555,7 @@ const BookingActionModal = ({
       if (error || !data) {
         setBlockRows([]);
         setPanelDob(null);
+        setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); // ZNLY-668: a failed read leaves no stale list to pay or discount
         if (relatedChanged) { setPreviousDueBookings([]); setSelectedPreviousDueIds(new Set()); setSelectedRelatedIds(new Set()); }
         return;
       }
@@ -4052,6 +4055,9 @@ const BookingActionModal = ({
             onOpenBooking: () => { setShowPaymentModal(false); setActiveTab('assign'); },
           } : null}
           onConfirm={handlePaymentConfirm}
+          // ZNLY-668: a refusal for out-of-date data (a service cancelled, a price changed, paid elsewhere) re-reads the booking and its lists, so this
+          // checkout updates in place with only the live services and the right total (the panel read alone re-runs only when the opened booking changes).
+          onStale={() => { setBlockReload((n) => n + 1); onRefreshBooking?.(booking.bookingId); }}
           onClose={(res) => {
             setShowPaymentModal(false);
             if (res?.paid || res?.alreadyPaid) setSelectedPreviousDueIds(new Set());

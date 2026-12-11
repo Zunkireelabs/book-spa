@@ -37,7 +37,7 @@ import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, build
 import { useAuth } from '../../contexts/AuthContext';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import {
-  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError,
+  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError, UPDATED_NOTE, REOPEN_NOTE,
 } from '../../services/checkoutAllocation';
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
 import Tooltip from 'components/ui/Tooltip';
@@ -179,6 +179,7 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  onStale = null,         // ZNLY-668: Collect was refused because what this screen shows is out of date; the host re-reads the booking and its lists (checkout updates in place)
   lineEdit = null,        // ZNLY-615: { therapists, onSaved, onOpenBooking } turns on the pencil per service line (edit team member + price); null = no pencil
 }) => {
   const { paymentMethods, orgName, multiServiceBookings } = useOrg();
@@ -784,6 +785,7 @@ const PaymentModal = ({
     .map((id) => ({ id, action: memberState[id]?.action }))
     .filter((c) => c.action && !memberSavedRef.current.has(c.id));
   const memberOnly = grandTotal <= 0.001 && memberPendingChanges.length > 0; // the member discount leaves nothing to collect
+  const staleNote = onStale ? UPDATED_NOTE : REOPEN_NOTE; // ZNLY-668: say what really happens next after a refusal for out-of-date data
   const saveMemberChanges = async () => {
     if (!memberPendingChanges.length) return null;
     for (const c of memberPendingChanges) {
@@ -798,7 +800,8 @@ const PaymentModal = ({
       const f = fresh[id]?.booking;
       return !f || Math.abs(Math.max(0, round2(f.finalAmount - f.amountPaid)) - due) > 0.01;
     });
-    return off.length ? 'The amount due changed while saving the member discount. Nothing was paid; close checkout and open it again.' : null;
+    if (off.length) onStale?.(); // the amounts below re-read now
+    return off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null;
   };
 
   const handleSubmit = async () => {
@@ -885,7 +888,8 @@ const PaymentModal = ({
     const { primaryTenders, additionalAllocations, skippedBookings } = allocateTenders(productSplit.treatment);
     const paidIds = [...(mainOff ? [] : [mainBookingId]), ...additionalAllocations.map((x) => x.bookingId)];
     if (new Set(paidIds).size !== paidIds.length) { // ZNLY-668: never two payments to one booking in one Collect
-      setError('This payment lists a service twice. Nothing was paid; close checkout and open it again.');
+      setError(`This payment listed a service twice. Nothing was paid. ${staleNote}`);
+      onStale?.();
       return;
     }
     // Safety net: nothing should be left unallocated when the staff entered
@@ -923,9 +927,10 @@ const PaymentModal = ({
       const stock = parseStockError(result.error);
       if (stock) { cp.markBusy(stock.variantId, stock.left, stock.message); setError(null); return; }
       console.error('[Checkout] payment failed:', result.error);
-      const friendly = friendlyCheckoutError(result.error);
+      const friendly = friendlyCheckoutError(result.error, { refreshes: !!onStale });
       setError(friendly.message);
       if (friendly.alreadyPaid) setPaidElsewhere(true);
+      if (friendly.stale) onStale?.(); // ZNLY-668: the panel re-reads, so this checkout shows the live services and amounts
       return;
     }
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
@@ -1241,6 +1246,7 @@ const PaymentModal = ({
   const productDue = dueState({ treatmentDue, productsTotal, tenders: tenders.filter((t) => t.paymentMode && Number(t.amount) > 0) });
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
+    if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
     if (memberOnly) return '';
     if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';
