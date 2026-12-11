@@ -45,6 +45,7 @@ Last synced: **2026-12-11** by Project Manager · 301 open tickets (epics exclud
 | ZNLY-638 | Sadin | high | In Review | Staff popup/sound quiet-hours use the stale branches.open_time instead of the hours set in Locations |
 | ZNLY-639 | Sadin | high | In Review | Staff REST login can PATCH any booking column (price, final amount, payment fields): RLS has no column limit |
 | ZNLY-640 | Sadin | high | In Review | Feature announcement SOP + first kit: checkout line edit (pencil) |
+| ZNLY-649 | Sadin | high | In Review | Revoke the broad write grants on the 4 security_invoker views (package_balances, package_tenders, services_with_offer_pricing, voucher_balances; anon included on 3) |
 | ZNLY-215 | Sadin | medium | QC Accepted | Managers may only grant the Staff role, and only at their own branches; Manager/Admin roles are admin-only (owner decision 16 Nov) |
 | ZNLY-40 | Sadin | low | On Stage | Retire stale docs now superseded by Plane |
 | ZNLY-633 | Sadin | low | In Review | Docs say plainly: prod = Mumbai (ampkexqlefnjujvczldb), Seoul = frozen backup (CLAUDE.md, supabase/PROMOTION.md) |
@@ -71,7 +72,6 @@ Last synced: **2026-12-11** by Project Manager · 301 open tickets (epics exclud
 | ZNLY-599 | Sadin | high | Bookings screen still 95–105 ms on prod after 569 (target ≤55); PE profiling the remaining cost by plan node |
 | ZNLY-619 | — | high | Two-staff bookings: all the commission goes to the primary therapist |
 | ZNLY-647 | Sadin | high | 642b: change_booking_service RPC + quote in the UI + drop the client price from reschedule |
-| ZNLY-649 | Sadin | high | Revoke the broad write grants on the 4 security_invoker views (package_balances, package_tenders, services_with_offer_pricing, voucher_balances; anon included on 3) |
 | ZNLY-17 | — | medium | Flip STAGING_DOMAIN to dev-app.zennly.io and verify stage health check |
 | ZNLY-130 | Sadin | medium | Calendar header shows "From Lazimpat" instead of "Here <window>" for a visiting therapist |
 | ZNLY-136 | Anish | medium | Group booking (Fresha-style): book multiple people, one shared slot, one checkout |
