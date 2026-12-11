@@ -63,12 +63,11 @@ BEGIN
   SET LOCAL session_replication_role = origin;
   SET LOCAL ROLE authenticated;
   UPDATE public.bookings SET special_requests = 'status change' WHERE id = b;
-  UPDATE public.bookings SET payment_status = 'partial' WHERE id = b;
+  UPDATE public.bookings SET special_requests = 'again' WHERE id = b;   -- (ZNLY-639: payment_status can no longer be set by hand)
   UPDATE public.bookings SET discount_amount = 2100 WHERE id = b;                      -- lowered to 70%: allowed (not raised)
   failed := false;
   BEGIN UPDATE public.bookings SET discount_amount = 2700 WHERE id = b; EXCEPTION WHEN OTHERS THEN failed := true; END;
   ASSERT failed, '8d raising an old over-limit row refused';
-  UPDATE public.bookings SET payment_status = 'unpaid' WHERE id = b;
 
   -- 9. a staff member cannot approve an over-limit pending request; the admin can (a manager approving a staff request)
   RESET ROLE;

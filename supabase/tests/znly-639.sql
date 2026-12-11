@@ -1,0 +1,109 @@
+-- ZNLY-639 (migration 497): the booking column guard. Local DB only, everything rolled back.
+--   psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/znly-639.sql      (last line: ALL PASSED)
+-- Writes as the API role (SET LOCAL ROLE authenticated + the login's JWT claims) = what a REST PATCH does.
+-- Needs nuad-thai-spa staff@smoke.test, manager@smoke.test, admin@local.test.
+\set ON_ERROR_STOP on
+BEGIN;
+-- runs one statement as the current role; returns the error text, or '' when it passed
+CREATE FUNCTION pg_temp.try(q text) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN EXECUTE q; RETURN ''; EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $f$;
+GRANT EXECUTE ON FUNCTION pg_temp.try(text) TO PUBLIC;
+
+DO $$
+DECLARE
+  st uuid := (SELECT id FROM public.users WHERE email = 'staff@smoke.test');
+  mg uuid := (SELECT id FROM public.users WHERE email = 'manager@smoke.test');
+  ad uuid := (SELECT id FROM public.users WHERE email = 'admin@local.test');
+  b uuid; b2 uuid; b3 uuid; svc2 uuid; br uuid; e text; r record; n int;
+  guard text := 'COLUMN_NOT_ALLOWED%';
+BEGIN
+  ASSERT st IS NOT NULL AND mg IS NOT NULL AND ad IS NOT NULL, 'fixture: staff/manager/admin users';
+  SELECT array_agg(id) INTO STRICT r FROM (SELECT id FROM public.bookings WHERE status = 'Pending' AND payment_status = 'unpaid' AND NOT is_locked
+     AND base_amount > 0 AND therapist_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.booking_combo_items c WHERE c.booking_id = bookings.id)
+     AND branch_id = ANY (SELECT branch_id FROM public.user_branches WHERE user_id = st) LIMIT 3) q;
+  b := r.array_agg[1]; b2 := r.array_agg[2]; b3 := r.array_agg[3];
+  ASSERT b3 IS NOT NULL, 'fixture: three bookings';
+  SELECT branch_id INTO br FROM public.bookings WHERE id = b;
+  SELECT id INTO svc2 FROM public.services WHERE id <> (SELECT service_id FROM public.bookings WHERE id = b) AND price_type <> 'tiered'
+     AND org_id = (SELECT org_id FROM public.branches WHERE id = br) AND is_active LIMIT 1;
+  SET LOCAL session_replication_role = replica;
+  UPDATE public.bookings SET base_amount = 3000, final_amount = 3000, discount_amount = 0, discount_status = 'none', discount_reason = NULL, discount_approved_by = NULL, member_discount = NULL WHERE id IN (b, b2, b3);
+  SET LOCAL session_replication_role = origin;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', st, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+
+  -- A. the reported attacks, as staff: each refused with a plain code
+  e := pg_temp.try(format('UPDATE public.bookings SET base_amount = 1 WHERE id = %L', b));                 ASSERT e LIKE guard, 'A1 base_amount=1: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET payment_status = %L WHERE id = %L', 'paid', b));        ASSERT e LIKE 'PAYMENT_STATUS_PROTECTED%', 'A2 payment_status paid: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET service_price_snapshot = 1 WHERE id = %L', b));        ASSERT e LIKE guard, 'A3 snapshot: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET final_amount = 1 WHERE id = %L', b));                  ASSERT e LIKE guard, 'A4 final_amount: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET is_locked = true WHERE id = %L', b));                  ASSERT e LIKE 'DAY_LOCK_PROTECTED%', 'A6 staff lock: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET created_by = CASE WHEN created_by IS NULL THEN %L::uuid END WHERE id = %L', ad, b));             ASSERT e LIKE guard, 'A7 created_by: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET client_request_id = gen_random_uuid() WHERE id = %L', b)); ASSERT e LIKE guard, 'A8 client_request_id: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET base_amount = 1, payment_status = %L, service_price_snapshot = 1 WHERE id = %L', 'paid', b));
+  ASSERT e <> '', 'A9 the exact reported PATCH: ' || e;
+  ASSERT (SELECT base_amount FROM public.bookings WHERE id = b) = 3000, 'A10 nothing changed';
+
+  -- B. the writes the app makes still pass (staff)
+  UPDATE public.bookings SET special_requests = 'x', referred_by = 'y', walk_in_label = NULL WHERE id = b;
+  UPDATE public.bookings SET due_holder_name = 'Asha' WHERE id = b;
+  UPDATE public.bookings SET referral_commission_type = 'percentage', referral_commission_value = 10 WHERE id = b;
+  UPDATE public.bookings SET customer_name = 'Jo', customer_phone = '+9779800000001' WHERE id = b;
+  UPDATE public.bookings SET availability_override_reason = NULL WHERE id = b;
+  UPDATE public.bookings SET discount_amount = 600, discount_reason = 'r', discount_status = 'approved', discount_approved_by = st, member_discount = NULL WHERE id = b;
+  ASSERT (SELECT final_amount FROM public.bookings WHERE id = b) = 2400, 'B1 discount recomputes final';
+  UPDATE public.bookings SET discount_amount = 0, discount_status = 'none', discount_approved_by = NULL, discount_reason = NULL WHERE id = b;
+  IF svc2 IS NOT NULL THEN   -- service change: price, snapshot name, final and payment_status together (updateBookingDetails)
+    UPDATE public.bookings SET service_id = svc2, service_name_snapshot = 'n', base_amount = 2000, final_amount = 2000, payment_status = 'unpaid' WHERE id = b;
+  END IF;
+  UPDATE public.bookings SET status = 'Confirmed' WHERE id = b;
+  e := pg_temp.try(format('UPDATE public.bookings SET status = %L WHERE id = %L', 'Pending', b));   ASSERT e LIKE 'INVALID_STATUS_TRANSITION%', 'A5 Confirmed->Pending goes back: ' || e;
+  UPDATE public.bookings SET status = 'Cancelled', cancellation_reason = 'test' WHERE id IN (b2, b3) AND status = 'Pending';   -- multi-create rollback: Pending -> Cancelled, by id list
+  ASSERT (SELECT count(*) FROM public.bookings WHERE id IN (b2, b3) AND status = 'Cancelled') = 2, 'B2 rollback cancel';
+
+  -- C. payment_status: only the value the payments imply
+  RESET ROLE;
+  UPDATE public.bookings SET status = 'Pending', discount_amount = 0, base_amount = 3000, final_amount = 3000 WHERE id = b2;   -- (trusted writer) reopen b2 for the money tests
+  INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by) VALUES (b2, 1500, 'Cash', st);
+  ASSERT (SELECT payment_status FROM public.bookings WHERE id = b2) = 'partial', 'C0 payment trigger still maintains it (shared function)';
+  SET LOCAL ROLE authenticated;
+  e := pg_temp.try(format('UPDATE public.bookings SET payment_status = %L WHERE id = %L', 'paid', b2));      ASSERT e LIKE 'PAYMENT_STATUS_PROTECTED%', 'C1 paid on a part-paid booking: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET payment_status = %L WHERE id = %L', 'unpaid', b2));    ASSERT e LIKE 'PAYMENT_STATUS_PROTECTED%', 'C2 unpaid on a part-paid booking: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET discount_amount = 1200, discount_reason = %L, discount_status = %L, discount_approved_by = %L, payment_status = %L WHERE id = %L', 'r', 'approved', st, 'paid', b2));
+  ASSERT e LIKE 'PAYMENT_STATUS_PROTECTED%', 'C3 paid while 1800 is still due (1500 collected): ' || e;
+  UPDATE public.bookings SET discount_amount = 1500, discount_reason = 'r', discount_status = 'approved', discount_approved_by = st, payment_status = 'paid' WHERE id = b2;   -- applyDiscount: 1500 collected covers 1500 final
+  ASSERT (SELECT payment_status FROM public.bookings WHERE id = b2) = 'paid', 'C4 applyDiscount flips to paid';
+
+  -- D. day lock: manager can lock (closeDay bulk), staff cannot, nobody unlocks by PATCH
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mg, 'role', 'authenticated')::text, true);
+  UPDATE public.bookings SET is_locked = true WHERE id = b AND is_locked = false;
+  ASSERT (SELECT is_locked FROM public.bookings WHERE id = b), 'D1 manager closeDay lock';
+  e := pg_temp.try(format('UPDATE public.bookings SET is_locked = false WHERE id = %L', b));                  ASSERT e <> '', 'D2 unlock refused: ' || e;
+
+  -- E. a cancelled booking takes no money write
+  e := pg_temp.try(format('UPDATE public.bookings SET discount_amount = 100 WHERE id = %L', b3));            ASSERT e <> '', 'E1 cancelled reprice refused: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET status = %L WHERE id = %L', 'Confirmed', b3));          ASSERT e LIKE 'INVALID_STATUS_TRANSITION%', 'E2 terminal status refused: ' || e;
+
+  -- F. insert: only a pending, unpaid, open booking
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', st, 'role', 'authenticated')::text, true);
+  SELECT * INTO r FROM public.bookings WHERE id = b2;
+  e := pg_temp.try(format($q$INSERT INTO public.bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, status, payment_status)
+       SELECT branch_id, service_id, 'T', '+9779800000002', date, '10:00', 1, 'Completed', 'paid' FROM public.bookings WHERE id = %L$q$, b2));
+  ASSERT e LIKE guard, 'F1 insert Completed/paid: ' || e;
+  e := pg_temp.try(format($q$INSERT INTO public.bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, is_locked)
+       SELECT branch_id, service_id, 'T', '+9779800000002', date, '10:00', 1, true FROM public.bookings WHERE id = %L$q$, b2));
+  ASSERT e LIKE guard, 'F2 insert locked: ' || e;
+  e := pg_temp.try(format($q$INSERT INTO public.bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, special_requests)
+       SELECT branch_id, service_id, 'T', '+9779800000002', date, '10:00', base_amount, 'ok' FROM public.bookings WHERE id = %L$q$, b2));
+  ASSERT e = '', 'F3 a normal create passes: ' || e;
+
+  -- G. trusted writers are not checked: service_role, and a definer function run by staff
+  RESET ROLE; SET LOCAL ROLE service_role;
+  UPDATE public.bookings SET base_amount = 1, payment_status = 'paid' WHERE id = b2;
+  RESET ROLE;
+  ASSERT (SELECT base_amount FROM public.bookings WHERE id = b2) = 1, 'G1 service_role exempt';
+  RAISE NOTICE 'ZNLY-639: all checks passed';
+EXCEPTION WHEN OTHERS THEN RAISE;
+END $$;
+ROLLBACK;
+SELECT 'ALL PASSED';
