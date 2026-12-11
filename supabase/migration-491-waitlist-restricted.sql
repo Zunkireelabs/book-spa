@@ -38,7 +38,9 @@ WHERE w.branch_id = ANY ((SELECT public.get_user_branch_ids())::uuid[])
    OR ((SELECT public.get_user_role()) IN ('admin'::user_role, 'admin_viewer'::user_role)
        AND EXISTS (SELECT 1 FROM public.branches br WHERE br.id = w.branch_id AND br.org_id = (SELECT public.get_user_org_id())));
 
-REVOKE ALL ON public.waitlist_entries_safe FROM PUBLIC, anon;
+-- authenticated gets INSERT/UPDATE/DELETE on a new public relation by default, and a definer view is auto-updatable AS ITS OWNER (RLS bypassed):
+-- without this revoke a hidden-details login could DELETE the whole branch waitlist (the base table has no DELETE policy) or flip status/booking_id.
+REVOKE ALL ON public.waitlist_entries_safe FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.waitlist_entries_safe TO authenticated;
 
 -- Edit / book-in / remove for a login reading through the view. p_patch keys are column names; a missing key leaves the column.

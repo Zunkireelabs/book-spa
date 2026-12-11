@@ -94,5 +94,16 @@ BEGIN
   SELECT count(*) INTO n FROM waitlist_entries_safe WHERE notes IS NOT NULL AND customer_name = 'Anisha Thakuri'; ASSERT n = 1, 'W18 manager sees notes and names via the view';
 END $$;
 RESET ROLE;
+SELECT pg_temp.as_login(1);   -- the view is read-only for everyone: a definer view would write as its owner, past RLS
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE n int;
+BEGIN
+  BEGIN DELETE FROM waitlist_entries_safe; ASSERT false, 'W19 view DELETE must be refused'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN UPDATE waitlist_entries_safe SET status = 'removed'; ASSERT false, 'W20 view UPDATE must be refused'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN INSERT INTO waitlist_entries_safe (org_id, branch_id) VALUES ('51200000-0000-0000-0000-00000000000a', '51200000-0000-0000-0000-0000000000a2'); ASSERT false, 'W21 view INSERT must be refused'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+DO $$ BEGIN ASSERT (SELECT count(*) FROM waitlist_entries) = 3, 'W22 nothing was deleted'; END $$;
 \echo 'ZNLY-512 ALL PASSED'
 ROLLBACK;
