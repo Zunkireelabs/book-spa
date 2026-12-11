@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isTreatmentOnly, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
-  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE,
+  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE,
 } from './checkoutAllocation';
 
 const cash = (amount) => ({ paymentMode: 'Cash', amount });
@@ -147,6 +147,9 @@ describe('friendlyCheckoutError', () => {
       const r = friendlyCheckoutError({ message: `${fn}: booking ${uuid} has already been paid` });
       expect(r).toEqual({ message: ALREADY_PAID_MESSAGE, alreadyPaid: true });
     }
+  });
+  it('maps a cancelled / no-show booking in the payment to plain words (ZNLY-668)', () => {
+    expect(friendlyCheckoutError({ message: `record_group_payment: booking ${uuid} is not in a payable state (Cancelled)` })).toEqual({ message: NOT_PAYABLE_MESSAGE, alreadyPaid: false });
   });
   it('keeps plain server text, minus the function prefix', () => {
     expect(friendlyCheckoutError({ message: 'Enter a payment amount.' }).message).toBe('Enter a payment amount.');

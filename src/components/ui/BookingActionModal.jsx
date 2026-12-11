@@ -564,11 +564,12 @@ const BookingActionModal = ({
       setMemberCtx(MEMBERSHIP_ENABLED ? data.memberCtx[booking.bookingId] || null : null);
       if (booking.paymentStatus === 'paid') setHasExistingInvoice(data.hasInvoice); // ZNLY-207: warn before a refund of an invoiced booking
       if (legacyGroups) setGroupSiblings(data.siblings); else setGroupSiblings([]);
-      if (!relatedChanged) return;
-      // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
+      // ZNLY-668: the list itself is always the fresh one (a sibling cancelled while this panel is open must leave it); only the ticks below wait for relatedChanged.
       const related = data.related;
       relatedRef.current = related;
       setRelatedBookings(related);
+      if (!relatedChanged) return;
+      // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
       // Auto-bundled by default; staff can uncheck individual items, same as previous-due below.
       // ZNLY-402 A3 (setting ON): a service still Pending is not bundled into the payment (the discount still covers it).
       setSelectedRelatedIds(new Set(related.filter(rb => !(multiServiceBookings && rb.status === 'Pending')).map(rb => rb.id)));
@@ -607,6 +608,9 @@ const BookingActionModal = ({
   const payTicked = payTicks || new Set(payOrder);
   const payMainId = payTicked.has(booking?.bookingId) ? booking.bookingId : (payOrder.find((id) => payTicked.has(id)) || booking?.bookingId);
   const payNoneTicked = payOrder.every((id) => !payTicked.has(id));
+  // ZNLY-668: OFF orgs also bundle the related bookings, but never a row of this booking's block: a live one is already in payOrder (listed and paid
+  // twice otherwise) and a cancelled / no-show one (dead) is never payable.
+  const payExtraRelated = relatedBookings.filter((rb) => !block.rows.some((r) => r.id === rb.id));
   // One service as the checkout wants it (the opened booking, or one of the related raw rows).
   const payRowView = (id) => {
     const info = block.rows.find((r) => r.id === id);
@@ -4022,12 +4026,12 @@ const BookingActionModal = ({
           booking={payMainView}
           addOnCandidates={[
             ...payOrder.filter((id) => id !== payMainId).map((id) => payRowView(id)),
-            ...(legacyGroups ? relatedBookings.map((rb) => payRowView(rb.id)) : []),
+            ...(legacyGroups ? payExtraRelated.map((rb) => payRowView(rb.id)) : []),
             ...previousDueBookings,
           ]}
           additionalBookings={[
             ...payOrder.filter((id) => id !== payMainId && payTicked.has(id)).map((id) => payRowView(id)),
-            ...(legacyGroups ? relatedBookings.filter((rb) => selectedRelatedIds.has(rb.id)).map((rb) => payRowView(rb.id)) : []),
+            ...(legacyGroups ? payExtraRelated.filter((rb) => selectedRelatedIds.has(rb.id)).map((rb) => payRowView(rb.id)) : []),
             ...previousDueBookings.filter(pb => selectedPreviousDueIds.has(pb.bookingId)),
           ]}
           dueHolderSuggestions={dueHolderSuggestions}
