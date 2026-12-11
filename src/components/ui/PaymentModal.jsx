@@ -41,6 +41,12 @@ import {
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
 import Tooltip from 'components/ui/Tooltip';
 
+// Each booking once, and never `skipId` (the main booking). Rows without a bookingId are kept as they were.
+const uniqueBookings = (list, skipId) => {
+  const seen = new Set(skipId ? [skipId] : []);
+  return list.filter((b) => { const id = b?.bookingId; if (id == null) return true; if (seen.has(id)) return false; seen.add(id); return true; });
+};
+
 // First immediately-selectable leaf value in the tree — a plain method, or a
 // group's first sub-method (the group name itself isn't selectable once it has
 // sub-methods). Used to seed the default tender payment mode.
@@ -207,7 +213,8 @@ const PaymentModal = ({
     }
     return b;
   }, [bookingProp, lineOverlay, bookingRowInfo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const candidates = useMemo(() => (addOnCandidates || initialAdditional).map(withOverlay), [addOnCandidates, initialAdditional, lineOverlay]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ZNLY-668: one row per booking, never the main one again: a booking listed twice was charged twice (one allocation per row).
+  const candidates = useMemo(() => uniqueBookings(addOnCandidates || initialAdditional, booking?.bookingId).map(withOverlay), [addOnCandidates, initialAdditional, lineOverlay, booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
@@ -864,6 +871,11 @@ const PaymentModal = ({
       return;
     }
     const { primaryTenders, additionalAllocations, skippedBookings } = allocateTenders(productSplit.treatment);
+    const paidIds = [...(mainOff ? [] : [mainBookingId]), ...additionalAllocations.map((x) => x.bookingId)];
+    if (new Set(paidIds).size !== paidIds.length) { // ZNLY-668: never two payments to one booking in one Collect
+      setError('This payment lists a service twice. Nothing was paid; close checkout and open it again.');
+      return;
+    }
     // Safety net: nothing should be left unallocated when the staff entered
     // the full amount due. If it happens anyway (stale balance, rounding),
     // block rather than silently drop a bundled booking's payment.
