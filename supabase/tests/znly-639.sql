@@ -102,6 +102,40 @@ BEGIN
   UPDATE public.bookings SET base_amount = 1, payment_status = 'paid' WHERE id = b2;
   RESET ROLE;
   ASSERT (SELECT base_amount FROM public.bookings WHERE id = b2) = 1, 'G1 service_role exempt';
+
+  -- H. assign (therapist_id + base_amount together) and resize (start/end time) still pass for staff (b was closed in D: a trusted writer reopens it)
+  RESET ROLE;
+  SET LOCAL session_replication_role = replica; UPDATE public.bookings SET is_locked = false WHERE id = b; SET LOCAL session_replication_role = origin;
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', st, 'role', 'authenticated')::text, true);
+  UPDATE public.bookings SET status = 'Pending', payment_status = 'unpaid' WHERE id = b3 AND false;   -- (no-op: b3 stays cancelled)
+  n := 0;
+  FOR r IN SELECT id, name FROM public.therapists WHERE branch_id = br LOOP
+    e := pg_temp.try(format('UPDATE public.bookings SET therapist_id = %L, therapist_name_snapshot = %L, base_amount = 3100 WHERE id = %L', r.id, r.name, b));
+    IF e = '' THEN n := n + 1; EXIT; END IF;
+    ASSERT e NOT LIKE 'COLUMN_NOT_ALLOWED%' AND e NOT LIKE 'PAYMENT_STATUS%', 'H0 assign must not hit the guard: ' || e;
+  END LOOP;
+  ASSERT n = 1, 'H1 assign with a base_amount change passes for staff';
+  e := pg_temp.try(format('UPDATE public.bookings SET base_amount = 1 WHERE id = %L', b));                    ASSERT e LIKE guard, 'H2 base_amount alone still refused after assign: ' || e;
+  e := pg_temp.try(format('UPDATE public.bookings SET start_time = start_time + interval %L, end_time = end_time + interval %L WHERE id = %L', '15 minutes', '15 minutes', b));
+  ASSERT e NOT LIKE 'COLUMN_NOT_ALLOWED%' AND e NOT LIKE 'PAYMENT_STATUS%' AND e NOT LIKE 'BOOKING_IMMUTABLE%', 'H3 resize is not blocked by the guard: ' || e;
+
+  -- J. combo lines: no hand-written lines or prices; a normal combo create still works; the helper cannot be called directly
+  SELECT * INTO r FROM public.booking_combo_items LIMIT 1;
+  e := pg_temp.try(format('UPDATE public.booking_combo_items SET base_share_amount = 1 WHERE id = %L', r.id));  ASSERT e LIKE guard, 'J1 line price PATCH refused: ' || e;
+  e := pg_temp.try(format($q$INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, date, start_time, display_order, base_share_amount)
+        VALUES (%L, %L, %L, %L, '16:00', 9, 1)$q$, b, r.service_id, r.therapist_id, r.date + 1));                    ASSERT e LIKE guard, 'J2 hand-written line refused: ' || e;
+  e := pg_temp.try(format('UPDATE public.booking_combo_items SET availability_override_reason = NULL WHERE id = %L', r.id));
+  ASSERT e NOT LIKE 'COLUMN_NOT_ALLOWED%', 'J3 the override reset the app does is not blocked: ' || e;
+  e := pg_temp.try(format('SELECT public._combo_write_lines(%L, %L::jsonb)', b, '[]'));                         ASSERT e LIKE 'COMBO_NOT_ALLOWED%', 'J4 direct call refused: ' || e;
+  e := pg_temp.try(format($q$INSERT INTO public.bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, base_amount, created_by, combo_items_request)
+        VALUES (%L, %L, 'Combo639', '+9779800000003', %L, '16:00', 1, %L, jsonb_build_array(jsonb_build_object('service_id', %L, 'therapist_id', %L, 'date', %L, 'start_time', '16:00', 'display_order', 1)))$q$,
+        br, r.service_id, r.date + 1, st, r.service_id, r.therapist_id, r.date + 1));
+  ASSERT e = '' OR e NOT LIKE 'COLUMN_NOT_ALLOWED%', 'J5 a normal combo create is not blocked by the guards: ' || e;
+  IF e = '' THEN
+    ASSERT (SELECT base_amount FROM public.bookings WHERE customer_name = 'Combo639' ORDER BY created_at DESC LIMIT 1) = (SELECT base_share_amount FROM public.booking_combo_items WHERE booking_id = (SELECT id FROM public.bookings WHERE customer_name = 'Combo639' ORDER BY created_at DESC LIMIT 1)), 'J6 combo base_amount is the sum of the server-priced lines';
+  END IF;
+  RAISE NOTICE 'combo create result: [%]', e;
   RAISE NOTICE 'ZNLY-639: all checks passed';
 EXCEPTION WHEN OTHERS THEN RAISE;
 END $$;

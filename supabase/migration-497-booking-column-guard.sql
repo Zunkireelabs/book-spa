@@ -2,7 +2,8 @@
 -- Before: the UPDATE policy "Staff can update branch bookings" allows every column and the INSERT policies check none, so a staff REST token could
 -- set base_amount=1, payment_status='paid', service_price_snapshot=1, skip the status machine, or unlock a closed day.
 -- Now: one BEFORE trigger on bookings checks every write made by a client login (current_user authenticated / anon; same rule as migration 496).
--- Skipped for trusted writers: definer functions, service_role, migrations, and nested writes made by other triggers (pg_trigger_depth() > 1).
+-- Skipped for trusted writers: definer functions, service_role, migrations (current_user), and the one invoker function that writes bookings from a
+-- trigger, _combo_write_lines, which marks itself with the transaction flag app.booking_guard_skip = 'combo_lines' (a REST call cannot set it).
 -- Rules (UPDATE):
 --   * booking_number, branch_id, created_by, client_request_id never change.  service_price_snapshot changes only with service/therapist/room.
 --   * base_amount changes only together with service_id or therapist_id.  final_amount must equal base_amount - discount_amount.
@@ -12,7 +13,7 @@
 --   * is_locked only false -> true, manager/admin only.
 -- Rules (INSERT): status Pending, payment_status unpaid, not locked, no cancellation reason (the app sets none of these; defaults apply).
 -- Known gap (ticket follow-up): a service change / create can still carry any base_amount (no price lookup here on purpose).
--- Idempotent. Rollback: DROP TRIGGER trg_zzz_bookings_column_guard ON public.bookings; DROP FUNCTION public.enforce_booking_column_guard();
+-- Idempotent. Rollback: DROP TRIGGER trg_zzz_bookings_column_guard ON public.bookings; DROP FUNCTION public.enforce_booking_column_guard(); DROP TRIGGER trg_zzz_combo_item_column_guard ON public.booking_combo_items; DROP FUNCTION public.enforce_combo_item_column_guard(); restore _combo_write_lines from migration 487;
 --   then restore update_booking_payment_status() from migration 493; DROP FUNCTION booking_implied_payment_status(uuid, numeric), booking_status_transition_ok(text, text);
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -59,8 +60,8 @@ $function$;
 CREATE OR REPLACE FUNCTION public.enforce_booking_column_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $fn$
 BEGIN
-  -- Trusted writers are not the client API: definer functions / service_role / migrations (current_user), and writes made by other triggers.
-  IF current_user NOT IN ('authenticated', 'anon') OR pg_trigger_depth() > 1 THEN RETURN NEW; END IF;
+  -- Trusted writers are not the client API: definer functions / service_role / migrations (current_user), and _combo_write_lines (flag).
+  IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN RETURN NEW; END IF;
 
   IF TG_OP = 'INSERT' THEN
     IF NEW.status::text <> 'Pending' OR NEW.payment_status <> 'unpaid' OR NEW.is_locked OR NEW.cancellation_reason IS NOT NULL THEN
@@ -115,6 +116,136 @@ DROP TRIGGER IF EXISTS trg_zzz_bookings_column_guard ON public.bookings;
 CREATE TRIGGER trg_zzz_bookings_column_guard
   BEFORE INSERT OR UPDATE ON public.bookings
   FOR EACH ROW EXECUTE FUNCTION public.enforce_booking_column_guard();
+
+-- _combo_write_lines is the only SECURITY INVOKER function that writes bookings (all others are definer, so skipped by current_user).
+-- Its base_amount comes from the lines it writes with server prices. It marks itself so the guards let it through.
+CREATE OR REPLACE FUNCTION public._combo_write_lines(p_booking_id uuid, p_items jsonb, p_override text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  -- Callable only from the insert trigger when the caller is a signed-in role. The grant to authenticated exists so the trigger (which runs as
+  -- the inserting staff) can reach this, but PostgREST would expose it as /rpc too: a direct call has pg_trigger_depth() = 0 and is refused, so
+  -- it can never write lines onto, or reprice, an existing booking. (Chosen over "xmin = current transaction": a row inserted inside a
+  -- subtransaction, e.g. a plpgsql EXCEPTION block, carries the subtransaction's xid, so an xmin test is fragile; trigger depth is not.)
+  -- The online RPC is SECURITY DEFINER, so its current_user is the owner and it keeps its own guards (created_by NULL, no lines, not paid).
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF pg_trigger_depth() = 0
+       OR EXISTS (SELECT 1 FROM public.booking_combo_items WHERE booking_id = p_booking_id)
+       OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = p_booking_id AND created_by IS NOT DISTINCT FROM auth.uid()) THEN
+      RAISE EXCEPTION 'COMBO_NOT_ALLOWED: Combo steps can only be written while the booking is being created.';
+    END IF;
+  END IF;
+
+  -- ZNLY-639: from here the column guards (bookings / booking_combo_items) let this function's own writes through; nothing else can set the flag.
+  PERFORM set_config('app.booking_guard_skip', 'combo_lines', true);
+
+  -- A step without a price is refused, never saved at 0 (service_price_for_therapist is NULL only for an unknown service).
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) AS item
+             WHERE public.service_price_for_therapist((item->>'service_id')::uuid, NULLIF(item->>'therapist_id', '')::uuid) IS NULL) THEN
+    RAISE EXCEPTION 'COMBO_PRICE_MISSING: A step in this combo has no price set. Set the service price first.';
+  END IF;
+
+  -- ZNLY-582: a combo's lines are checked as a set before any is written. For an online booking every line's staff is the one copied from the booking. The same rule as
+  -- comboInheritProblems (src/utils/comboLines.js): a copied staff can't take a line overlapping an earlier line of this booking they
+  -- are already on (unless the booking allows overlap), and can't take a line whose service they don't do. Refused with a clear code;
+  -- the booking is written in the same statement (migration 481), so nothing is half-written. Set-based, before any line is written.
+  IF NOT COALESCE((SELECT b.allows_overlap FROM public.bookings b WHERE b.id = p_booking_id), false) AND EXISTS (
+    WITH it AS (
+      SELECT (item->>'display_order')::int AS ord, NULLIF(item->>'therapist_id', '')::uuid AS tid,
+             (item->>'date')::date + (item->>'start_time')::time AS s,
+             (item->>'date')::date + (item->>'start_time')::time + s.duration_minutes * interval '1 minute' AS e
+      FROM jsonb_array_elements(p_items) AS item
+      JOIN public.services s ON s.id = (item->>'service_id')::uuid
+    )
+    SELECT 1 FROM it a JOIN it b ON b.tid = a.tid AND b.ord < a.ord AND b.s < a.e AND a.s < b.e
+  ) THEN
+    RAISE EXCEPTION 'COMBO_STAFF_CLASH: Two steps of this combo run at the same time, so they need two staff members.';
+  END IF;
+
+  -- ZNLY-583: the booking's own lines alone need more places in one room than it has (most lines running at one instant > capacity).
+  -- Same counting as _room_places_used for sibling lines. Other bookings in the room are the line trigger's job (ROOM_AT_CAPACITY).
+  IF EXISTS (
+    WITH it AS (
+      SELECT x.n, NULLIF(x.item->>'room_id', '')::uuid AS rid,
+             (x.item->>'date')::date + (x.item->>'start_time')::time AS s,
+             (x.item->>'date')::date + (x.item->>'start_time')::time + s.duration_minutes * interval '1 minute' AS e
+      FROM jsonb_array_elements(p_items) WITH ORDINALITY AS x(item, n)
+      JOIN public.services s ON s.id = (x.item->>'service_id')::uuid
+    )
+    -- per line a: how many lines (a included) are running in its room at the instant a starts
+    SELECT 1 FROM it a JOIN it b ON b.rid = a.rid AND b.s <= a.s AND a.s < b.e
+    JOIN public.rooms r ON r.id = a.rid
+    GROUP BY a.n, r.capacity
+    HAVING count(*) > COALESCE(r.capacity, 1)
+  ) THEN
+    RAISE EXCEPTION 'COMBO_ROOM_FULL: Steps of this combo running at the same time need more places than the room has.';
+  END IF;
+
+  -- Eligibility is judged by the line's own guard (check_therapist_booking_guards, via trg_0_d_combo_item_availability_check), the one
+  -- authority for it: its refusal is renamed for a combo line. Any other refusal passes through unchanged.
+  -- ORDER BY room: every combo writer takes the room locks in the same order (see header).
+  BEGIN
+    INSERT INTO public.booking_combo_items (
+      booking_id, component_id, service_id, therapist_id, room_id,
+      display_order, date, start_time, commission_weight, base_share_amount, availability_override_reason
+    )
+    SELECT
+      p_booking_id,
+      NULLIF(item->>'component_id', '')::uuid,
+      (item->>'service_id')::uuid,
+      NULLIF(item->>'therapist_id', '')::uuid,
+      NULLIF(item->>'room_id', '')::uuid,
+      (item->>'display_order')::int,
+      (item->>'date')::date,
+      (item->>'start_time')::time,
+      1,
+      public.service_price_for_therapist(
+        (item->>'service_id')::uuid,
+        NULLIF(item->>'therapist_id', '')::uuid
+      ),
+      p_override
+    FROM jsonb_array_elements(p_items) AS item
+    ORDER BY NULLIF(item->>'room_id', '')::uuid NULLS LAST;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'THERAPIST_NOT_ELIGIBLE:%' THEN
+      RAISE EXCEPTION 'COMBO_STAFF_NOT_ELIGIBLE: %', split_part(SQLERRM, 'THERAPIST_NOT_ELIGIBLE: ', 2);
+    END IF;
+    RAISE;
+  END;
+
+  UPDATE public.bookings
+  SET base_amount = (
+    SELECT COALESCE(SUM(base_share_amount), 0)
+    FROM public.booking_combo_items
+    WHERE booking_id = p_booking_id
+  )
+  WHERE id = p_booking_id;
+
+  IF p_override IS NOT NULL THEN
+    UPDATE public.booking_combo_items SET availability_override_reason = NULL
+     WHERE booking_id = p_booking_id AND availability_override_reason IS NOT NULL;
+  END IF;
+  PERFORM set_config('app.booking_guard_skip', 'off', true);
+END;
+$function$;
+
+-- The combo lines carry the money of a combo booking (trg_combo_item_tier_reprice sums base_share_amount into bookings.base_amount), and the
+-- staff policy on booking_combo_items allows every column: so a client cannot set a line price or write lines by hand either.
+CREATE OR REPLACE FUNCTION public.enforce_combo_item_column_guard()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $fn$
+BEGIN
+  IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' OR NEW.base_share_amount IS DISTINCT FROM OLD.base_share_amount THEN
+    RAISE EXCEPTION '%', 'COLUMN_NOT_ALLOWED: The price of a combo step is set by the system.' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+DROP TRIGGER IF EXISTS trg_zzz_combo_item_column_guard ON public.booking_combo_items;
+CREATE TRIGGER trg_zzz_combo_item_column_guard BEFORE INSERT OR UPDATE ON public.booking_combo_items
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_combo_item_column_guard();
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('497', 'booking-column-guard') ON CONFLICT (version) DO NOTHING;
 
