@@ -1,15 +1,33 @@
 -- ZNLY-622 (migration 496): the role discount limit is enforced by the database for every client write. Local DB only, everything rolled back.
 --   psql "$LOCAL_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/znly-622.sql      (last line: ALL PASSED)
--- Writes as the API role (SET LOCAL ROLE authenticated + the login's JWT claims) = what a REST PATCH does. Needs nuad-thai-spa staff@smoke.test + admin@local.test.
+-- Writes as the API role (SET LOCAL ROLE authenticated + the login's JWT claims) = what a REST PATCH does. Makes its own org, logins, team and bookings (no seed rows needed).
 \set ON_ERROR_STOP on
 BEGIN;
+-- own made-up org (a fresh CI database has no seed rows): branch, staff + admin logins, two team members, two services, bookings
+INSERT INTO organizations (id, name, code, slug) VALUES ('62200000-0000-0000-0000-00000000000a', 'ZZ622 Org', 'ZZ622A', 'zz622-org');
+INSERT INTO branches (id, name, org_id) VALUES ('62200000-0000-0000-0000-0000000000a1', 'ZZ622 Branch', '62200000-0000-0000-0000-00000000000a');
+INSERT INTO auth.users (id, email) VALUES ('62200000-0000-0000-0000-000000000101', 'staff@zz622.test'), ('62200000-0000-0000-0000-000000000102', 'admin@zz622.test');
+INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, login_access) VALUES
+  ('62200000-0000-0000-0000-000000000101', 'staff@zz622.test', 'ZZ622 staff', 'staff', '62200000-0000-0000-0000-0000000000a1', '62200000-0000-0000-0000-00000000000a', 'email'),
+  ('62200000-0000-0000-0000-000000000102', 'admin@zz622.test', 'ZZ622 admin', 'admin', '62200000-0000-0000-0000-0000000000a1', '62200000-0000-0000-0000-00000000000a', 'email');
+INSERT INTO public.user_branches (user_id, branch_id) VALUES ('62200000-0000-0000-0000-000000000101', '62200000-0000-0000-0000-0000000000a1'), ('62200000-0000-0000-0000-000000000102', '62200000-0000-0000-0000-0000000000a1');
+INSERT INTO public.therapists (id, branch_id, name, gender, org_id, user_id) VALUES
+  ('62200000-0000-0000-0000-0000000a0001', '62200000-0000-0000-0000-0000000000a1', 'ZZ622 T1', 'Female', '62200000-0000-0000-0000-00000000000a', '62200000-0000-0000-0000-000000000101'), ('62200000-0000-0000-0000-0000000a0002', '62200000-0000-0000-0000-0000000000a1', 'ZZ622 T2', 'Female', '62200000-0000-0000-0000-00000000000a', NULL);
+INSERT INTO public.services (id, name, duration_minutes, price_npr, org_id) VALUES ('62200000-0000-0000-0000-0000000f0001', 'ZZ622 Massage', 60, 3000, '62200000-0000-0000-0000-00000000000a'), ('62200000-0000-0000-0000-0000000f0002', 'ZZ622 Facial', 45, 2000, '62200000-0000-0000-0000-00000000000a');
+SET LOCAL session_replication_role = replica;   -- plain rows, no triggers
+INSERT INTO public.bookings (branch_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_name, customer_phone, booking_number,
+                             date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, status, payment_status)
+SELECT '62200000-0000-0000-0000-0000000000a1', '62200000-0000-0000-0000-0000000f0001', 'ZZ622 Massage', 60, 3000, 'ZZ622 c' || k, '980006220' || k, 'BK-ZZ622-' || k, d, make_time(9 + k, 0, 0), make_time(10 + k, 0, 0),
+       (d + make_time(9 + k, 0, 0)) AT TIME ZONE 'Asia/Kathmandu', (d + make_time(10 + k, 0, 0)) AT TIME ZONE 'Asia/Kathmandu', 3000, 3000, 'Pending', 'unpaid'
+FROM generate_series(1, 3) k, (SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date AS d) t;
+SET LOCAL session_replication_role = origin;
 DO $$
 DECLARE
-  st uuid := (SELECT id FROM public.users WHERE email = 'staff@smoke.test');
-  ad uuid := (SELECT id FROM public.users WHERE email = 'admin@local.test');
+  st uuid := '62200000-0000-0000-0000-000000000101'::uuid;
+  ad uuid := '62200000-0000-0000-0000-000000000102'::uuid;
   b uuid; b2 uuid; vk uuid; rr jsonb; r record; failed boolean; msg text;
 BEGIN
-  ASSERT st IS NOT NULL AND ad IS NOT NULL, 'fixture: staff@smoke.test and admin@local.test';
+  ASSERT st IS NOT NULL AND ad IS NOT NULL, 'fixture: staff and admin users';
   -- two unpaid, unlocked, unfinished bookings of the staff member's branch, priced 3000, no discount
   SELECT array_agg(id) INTO STRICT r FROM (SELECT id FROM public.bookings WHERE status IN ('Pending','Confirmed') AND payment_status = 'unpaid' AND NOT is_locked
      AND base_amount > 0 AND branch_id = ANY (SELECT branch_id FROM public.user_branches WHERE user_id = st) LIMIT 2) q;
