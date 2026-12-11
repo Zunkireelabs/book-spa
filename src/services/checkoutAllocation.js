@@ -124,6 +124,7 @@ export function parseStockError(error) {
 }
 
 export const ALREADY_PAID_MESSAGE = 'This booking was already paid by someone else. Nothing more was charged.';
+export const NOT_PAYABLE_MESSAGE = 'A service in this payment was cancelled or marked no-show. Nothing was charged. Close checkout and open it again.';
 export const CHECKOUT_FALLBACK_MESSAGE = 'Something went wrong recording this payment. Nothing was charged. Please check the booking and try again.';
 
 /**
@@ -135,6 +136,8 @@ export function friendlyCheckoutError(error) {
   if (/has already been paid/i.test(raw) && /record_group_payment/i.test(raw)) {
     return { message: ALREADY_PAID_MESSAGE, alreadyPaid: true };
   }
+  // ZNLY-668: a service in the payment was cancelled / marked no-show after checkout opened. The whole call was refused (nothing saved).
+  if (/not in a payable state/i.test(raw)) return { message: NOT_PAYABLE_MESSAGE, alreadyPaid: false };
   // Server messages are "<function_name>: <text>"; keep plain text only when it carries no id / function name.
   const text = raw.replace(/^\s*[a-z][a-z0-9_]*:\s+/, '').trim();
   const leaky = !text || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text) || /\b[a-z]+_[a-z_]+\b/.test(text) || /\b(SQLSTATE|PGRST|violates|relation|function)\b/i.test(text);
