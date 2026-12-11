@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { friendlyError, GENERIC_SAVE_ERROR_COPY, isNetworkError, NETWORK_ERROR_COPY, NETWORK_CHECK_CALENDAR_COPY } from './friendlyError';
 
+describe('friendlyError: server discount limit (ZNLY-622)', () => {
+  it('shows the trigger refusal as a plain sentence, no code or SQL', () => {
+    expect(friendlyError({ code: 'P0001', message: 'DISCOUNT_LIMIT_EXCEEDED: Discount cannot exceed 50%.' })).toBe('Discount cannot exceed 50%.');
+  });
+});
+
 describe('friendlyError: booking refusals (ZNLY-266)', () => {
   it('ROOM_AT_CAPACITY → plain sentence', () => {
     expect(friendlyError({ message: 'ROOM_AT_CAPACITY: Room is fully booked for this time range.' })).toBe('That room is fully booked at this time. Choose another time or room.');
