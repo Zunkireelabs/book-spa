@@ -443,7 +443,11 @@ const BookingActionModal = ({
   const [rewardError, setRewardError] = useState(null);
 
   // Discount tab: same-day related bookings for combined discount application
+  // ZNLY-668: split once at the read. relatedBookings = today's OTHER unpaid bookings ("Today's services", its ticks, the Grand Total extras, checkout extras);
+  // OFF orgs never put a row of this booking there (it is in the card above). visitRelated (OFF) = this booking's other unpaid services, for checkout rows and
+  // the Discount tab. ON orgs: unchanged, everything stays in relatedBookings.
   const [relatedBookings, setRelatedBookings] = useState([]);
+  const [visitRelated, setVisitRelated] = useState([]);
   // ZNLY-402 piece 4: every row of this booking (visit_id) for the constant "This booking" block. Only fetched when the org setting is ON.
   // ZNLY-435: with the setting OFF the panel LOOKS the same, but group / same-day related bookings keep working as before (related list, discount ticks, paid siblings, checkout bundle).
   const legacyGroups = !multiServiceBookings;
@@ -563,16 +567,20 @@ const BookingActionModal = ({
       setMembership(data.membership);
       setMemberCtx(MEMBERSHIP_ENABLED ? data.memberCtx[booking.bookingId] || null : null);
       if (booking.paymentStatus === 'paid') setHasExistingInvoice(data.hasInvoice); // ZNLY-207: warn before a refund of an invoiced booking
-      if (legacyGroups) setGroupSiblings(data.siblings); else setGroupSiblings([]);
-      // ZNLY-668: the list itself is always the fresh one (a sibling cancelled while this panel is open must leave it); only the ticks below wait for relatedChanged.
+      const inBlock = (id) => data.block.some((r) => r.id === id);
+      if (legacyGroups) setGroupSiblings(data.siblings.filter((s) => !inBlock(s.id))); else setGroupSiblings([]); // ZNLY-668: a paid row of this booking is in the card already
+      // ZNLY-668: the lists are always the fresh ones (a sibling cancelled while this panel is open must leave them); only the ticks below wait for relatedChanged.
       const related = data.related;
+      const others = legacyGroups ? related.filter((rb) => !inBlock(rb.id)) : related;
       relatedRef.current = related;
-      setRelatedBookings(related);
+      setRelatedBookings(others);
+      // a cancelled / no-show row of this booking (dead) is never payable nor discountable
+      setVisitRelated(legacyGroups ? related.filter((rb) => data.block.some((r) => r.id === rb.id && !['cancelled', 'no show'].includes(String(r.status).toLowerCase()))) : []);
       if (!relatedChanged) return;
       // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
       // Auto-bundled by default; staff can uncheck individual items, same as previous-due below.
       // ZNLY-402 A3 (setting ON): a service still Pending is not bundled into the payment (the discount still covers it).
-      setSelectedRelatedIds(new Set(related.filter(rb => !(multiServiceBookings && rb.status === 'Pending')).map(rb => rb.id)));
+      setSelectedRelatedIds(new Set(others.filter(rb => !(multiServiceBookings && rb.status === 'Pending')).map(rb => rb.id)));
       const resetKey = `${booking.bookingId}:${isOpen}`; // a tab switch resets the same state below, from the list already held: no refetch (ZNLY-495)
       if (discountResetKeyRef.current !== resetKey) {
         discountResetKeyRef.current = resetKey;
@@ -601,21 +609,20 @@ const BookingActionModal = ({
   [fetchedRows, usableInstant, booking?.bookingId, booking?.status, booking?.paymentStatus]);
   const blockReady = block.rows.some((r) => r.id === booking?.bookingId);
   // Checkout (ZNLY-402 piece 5, B): every payable service is one equal row; the first TICKED one is the payment's main booking (the opened service when it is ticked).
+  // Every unpaid service the Discount tab and checkout can reach: this booking's other services (OFF) + today's other bookings. Each once.
+  const dayRelated = useMemo(() => [...visitRelated, ...relatedBookings], [visitRelated, relatedBookings]);
   const payOrder = useMemo(() => {
-    const ids = new Set([booking?.bookingId, ...relatedBookings.filter((rb) => !(multiServiceBookings && rb.status === 'Pending')).map((rb) => rb.id)]);
+    const ids = new Set([booking?.bookingId, ...dayRelated.filter((rb) => !(multiServiceBookings && rb.status === 'Pending')).map((rb) => rb.id)]);
     return block.rows.filter((r) => ids.has(r.id) && !r.dead).map((r) => r.id);
-  }, [block.rows, booking?.bookingId, relatedBookings, multiServiceBookings]);
+  }, [block.rows, booking?.bookingId, dayRelated, multiServiceBookings]);
   const payTicked = payTicks || new Set(payOrder);
   const payMainId = payTicked.has(booking?.bookingId) ? booking.bookingId : (payOrder.find((id) => payTicked.has(id)) || booking?.bookingId);
   const payNoneTicked = payOrder.every((id) => !payTicked.has(id));
-  // ZNLY-668: OFF orgs also bundle the related bookings, but never a row of this booking's block: a live one is already in payOrder (listed and paid
-  // twice otherwise) and a cancelled / no-show one (dead) is never payable.
-  const payExtraRelated = relatedBookings.filter((rb) => !block.rows.some((r) => r.id === rb.id));
   // One service as the checkout wants it (the opened booking, or one of the related raw rows).
   const payRowView = (id) => {
     const info = block.rows.find((r) => r.id === id);
     if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, discountReason: booking.discountReason, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: toDbStatus(booking.status), paymentStatus: booking.paymentStatus, isLocked: booking.isLocked };
-    const rb = relatedBookings.find((x) => x.id === id) || {};
+    const rb = dayRelated.find((x) => x.id === id) || {};
     return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, discountReason: rb.discount_reason, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: rb.status, paymentStatus: rb.payment_status, isLocked: rb.is_locked };
   };
   const togglePayTick = (id) => setPayTicks((prev) => { const n = new Set(prev || payOrder); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -1504,9 +1511,9 @@ const BookingActionModal = ({
   const planMV = planBookingDiscount({ rows: mvEligible.map((r) => ({ id: r.id, base: r.base })), type: discountType, value: discountValue, perLine: perService ? rowDiscountOverrides : null });
   const discountRowBase = (id) => id === booking.bookingId
     ? (booking.baseAmount || 0)
-    : Number(relatedBookings.find(rb => rb.id === id)?.base_amount || 0);
+    : Number(dayRelated.find(rb => rb.id === id)?.base_amount || 0);
   const checkedRowIds = legacyGroups
-    ? [booking.bookingId, ...relatedBookings.map(rb => rb.id)].filter(id => selectedDiscountIds.has(id))
+    ? [booking.bookingId, ...dayRelated.map(rb => rb.id)].filter(id => selectedDiscountIds.has(id))
     : [...planMV.lines.filter((l) => l.amount > 0 && l.id !== booking.bookingId), ...planMV.lines.filter((l) => l.amount > 0 && l.id === booking.bookingId)].map((l) => l.id);
   // A3/A2: with ONE or more lines carrying a discount, a line planned at 0 (typed 0 or left blank) that already has a discount is CLEARED.
   const mvClearIds = !legacyGroups && planMV.total > 0 ? planMV.lines.filter((l) => l.amount === 0 && (mvRows.find((r) => r.id === l.id)?.discount || 0) > 0).map((l) => l.id) : [];
@@ -2996,7 +3003,7 @@ const BookingActionModal = ({
                     <div className="bg-surface border border-border rounded-lg p-3 sm:p-4 space-y-2">
                       {(() => {
                         const base = booking.baseAmount || 0;
-                        const multiRow = relatedBookings.length > 0;
+                        const multiRow = dayRelated.length > 0;
                         const primaryChecked = selectedDiscountIds.has(booking.bookingId);
                         const primaryPlan = resolveRowDiscount(booking.bookingId);
                         const primaryLive = primaryChecked && primaryPlan.value > 0;
@@ -3101,7 +3108,7 @@ const BookingActionModal = ({
                             {multiRow && (
                               <>
                                 <div className="border-t border-border my-2" />
-                                {relatedBookings.map(rb => {
+                                {dayRelated.map(rb => {
                                   const rbBase = Number(rb.base_amount || 0);
                                   const rbExistingDiscount = Number(rb.discount_amount || 0);
                                   const rbChecked = selectedDiscountIds.has(rb.id);
@@ -3171,7 +3178,7 @@ const BookingActionModal = ({
                             {booking.paymentStatus !== 'partial' && (() => {
                               let total = primaryLive ? previewFinal : (booking.finalAmount || base);
                               let anyLive = primaryLive;
-                              relatedBookings.forEach(rb => {
+                              dayRelated.forEach(rb => {
                                 const rbChecked = selectedDiscountIds.has(rb.id);
                                 const rbPlan = resolveRowDiscount(rb.id);
                                 const rbLive = rbChecked && rbPlan.value > 0;
@@ -3227,7 +3234,7 @@ const BookingActionModal = ({
                       {!perService && (<>
                       <label className="font-body font-body-medium text-xs sm:text-sm text-text-primary">
                         {discountType === 'percentage' ? 'Discount Percentage' : 'Discount Amount (NPR)'}
-                        {relatedBookings.length > 0 && legacyGroups && (
+                        {dayRelated.length > 0 && legacyGroups && (
                           <span className="font-body font-body-normal text-text-secondary"> (shared default — override any service above for its own rate)</span>
                         )}
                       </label>
@@ -3402,7 +3409,9 @@ const BookingActionModal = ({
               const relatedRemaining = (rb) => Math.max(Number(rb.base_amount || 0) - Number(rb.discount_amount || 0), 0);
               const selectedRelated = relatedBookings.filter(rb => selectedRelatedIds.has(rb.id));
               const relatedBookingsTotal = selectedRelated.reduce((sum, rb) => sum + relatedRemaining(rb), 0);
-              const combinedTotal = (booking.finalAmount || 0) + relatedBookingsTotal + previousDueTotal;
+              // ZNLY-668: this booking's other services (OFF) always count once here, as the card above; ON: visitRelated is empty (unchanged).
+              const visitTotal = visitRelated.reduce((sum, rb) => sum + relatedRemaining(rb), 0);
+              const combinedTotal = (booking.finalAmount || 0) + visitTotal + relatedBookingsTotal + previousDueTotal;
               const paidThisVisit = (booking.payments || [])
                 .filter(p => canonicalMode(p.paymentMode) === 'Membership')
                 .reduce((s, p) => s + p.amount, 0);
@@ -3473,7 +3482,7 @@ const BookingActionModal = ({
                 {/* Current booking */}
                 {showAdminCorrection && (
                 <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2">
-                  {(previousDueBookings.length > 0 || relatedBookings.length > 0) && (
+                  {(previousDueBookings.length > 0 || dayRelated.length > 0) && (
                     <div className="flex items-center gap-2 mb-1">
                       <Icon name="CheckSquare" size={14} className="text-primary" />
                       <span className="font-body font-body-medium text-xs text-text-primary">{booking.service}</span>
@@ -3506,7 +3515,7 @@ const BookingActionModal = ({
                           </div>
                         )}
                         <div className="flex items-center justify-between border-t border-border pt-2">
-                          <span className="font-body font-body-medium text-xs text-text-primary">{(previousDueBookings.length > 0 || relatedBookings.length > 0) ? 'Subtotal' : 'Final Amount'}</span>
+                          <span className="font-body font-body-medium text-xs text-text-primary">{(previousDueBookings.length > 0 || dayRelated.length > 0) ? 'Subtotal' : 'Final Amount'}</span>
                           <span className="font-data font-data-medium text-sm text-text-primary">NPR {payFinal.toLocaleString('en-IN') || '—'}</span>
                         </div>
                       </>
@@ -3649,11 +3658,12 @@ const BookingActionModal = ({
                 )}
 
                 {/* Grand total */}
-                {(legacyGroups ? (selectedRelatedIds.size + selectedPreviousDueIds.size) > 0 : selectedPreviousDueIds.size > 0) && (
+                {/* ZNLY-668: counts only ticks that are on screen (a stale tick of a row no longer listed never adds a service) */}
+                {(legacyGroups ? (selectedRelated.length + selectedPreviousDueIds.size + (showAdminCorrection ? visitRelated.length : 0)) > 0 : selectedPreviousDueIds.size > 0) && (
                   <div className="bg-primary/5 border border-primary/20 rounded-spa p-3">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">
-                        {legacyGroups ? `Grand Total (${1 + selectedRelatedIds.size + selectedPreviousDueIds.size} services)` : 'Total with the other unpaid bookings'}
+                        {legacyGroups ? `Grand Total (${1 + visitRelated.length + selectedRelated.length + selectedPreviousDueIds.size} services)` : 'Total with the other unpaid bookings'}
                       </span>
                       <span className="font-data font-data-medium text-base text-primary">
                         NPR {combinedTotal.toLocaleString('en-IN')}
@@ -4026,12 +4036,12 @@ const BookingActionModal = ({
           booking={payMainView}
           addOnCandidates={[
             ...payOrder.filter((id) => id !== payMainId).map((id) => payRowView(id)),
-            ...(legacyGroups ? payExtraRelated.map((rb) => payRowView(rb.id)) : []),
+            ...(legacyGroups ? relatedBookings.map((rb) => payRowView(rb.id)) : []),
             ...previousDueBookings,
           ]}
           additionalBookings={[
             ...payOrder.filter((id) => id !== payMainId && payTicked.has(id)).map((id) => payRowView(id)),
-            ...(legacyGroups ? payExtraRelated.filter((rb) => selectedRelatedIds.has(rb.id)).map((rb) => payRowView(rb.id)) : []),
+            ...(legacyGroups ? relatedBookings.filter((rb) => selectedRelatedIds.has(rb.id)).map((rb) => payRowView(rb.id)) : []),
             ...previousDueBookings.filter(pb => selectedPreviousDueIds.has(pb.bookingId)),
           ]}
           dueHolderSuggestions={dueHolderSuggestions}
