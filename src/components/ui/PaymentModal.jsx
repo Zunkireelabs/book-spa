@@ -23,6 +23,7 @@ import {
   getPaymentMethodQrs,
   fetchMemberDiscountContext,
   applyMemberDiscount,
+  prefetchLineEditContext,
 } from '../../services/api';
 import { memberDiscountFor, effectOf, defaultOn } from '../../services/memberDiscount';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -357,6 +358,17 @@ const PaymentModal = ({
   };
   // A line can be edited until it is paid (a Completed one too, only through the sheet's own save): never paid, closed-day or cancelled.
   const canEditLine = (v) => !!lineEdit && userRole !== 'admin_viewer' && v?.paymentStatus !== 'paid' && !v?.isLocked && !['Cancelled', 'No Show'].includes(v?.status);
+  // ZNLY-637: the sheet's one read (get_line_edit_context) is warmed in idle time for each line that shows a pencil, one request per line, so a tap reads it from memory.
+  // A write (the save, a payment) drops it again, so the sheet never opens on old money. Changed lines cancel the pending warm-ups (last one wins).
+  const lineRow = (id) => (id === mainBookingId ? booking : visitCandidates.find((x) => x.bookingId === id));
+  const warmIds = [mainBookingId, ...visitCandidates.map((x) => x.bookingId)].filter((id) => canEditLine(lineRow(id))).join(',');
+  useEffect(() => {
+    if (!warmIds) return undefined;
+    let live = true;
+    const idle = (fn) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 300));
+    (async () => { for (const id of warmIds.split(',')) { await new Promise(idle); if (!live) return; await prefetchLineEditContext(id); } })();
+    return () => { live = false; };
+  }, [warmIds]);
   const linePencil = (v) => (canEditLine(v) ? (
     <button type="button" aria-label={`Edit ${svcName(v)}`} data-edit-line-pencil
       onClick={(e) => { e.stopPropagation(); setEditLineId(v.bookingId); }} onKeyDown={(e) => e.stopPropagation()}
@@ -1558,6 +1570,7 @@ const PaymentModal = ({
         <div className={`px-6 max-md:px-4 pt-5 ${Number(tip) > 0 ? 'pb-44' : 'pb-5'} min-[960px]:border-r border-b min-[960px]:border-b-0 border-[#E7E8E6] bg-[#FCFCFB] min-[960px]:overflow-y-auto min-[960px]:min-h-0`}>
           {editLineId && lineEdit && (
             <EditLineSheet bookingId={editLineId} therapists={lineEdit.therapists || []} role={userRole}
+              branchId={lineRow(editLineId)?.branchId || lineRow(editLineId)?.branch_id} date={lineRow(editLineId)?.date}
               onClose={() => setEditLineId(null)} onOpenBooking={lineEdit.onOpenBooking ? () => { setEditLineId(null); lineEdit.onOpenBooking(editLineId); } : null}
               tipNote={({ fromUser, toUser, from, to }) => {
                 const r = fromUser && toUser && tipRecipients.find((x) => x.receivedBy === fromUser && Number(x.amount) > 0);
@@ -1568,6 +1581,7 @@ const PaymentModal = ({
                 const id = editLineId;
                 setEditLineId(null);
                 refreshLine(id, result);
+                prefetchLineEditContext(id); // the save dropped the old read: warm the new one
                 lineEdit.onSaved?.();
               }} />
           )}

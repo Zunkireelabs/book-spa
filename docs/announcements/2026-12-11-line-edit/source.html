@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<!--
+  ZNLY-640 announcement kit source: "the pencil at checkout" (line edit, ZNLY-615). ONE page draws every image and the PDF.
+  Not self-contained on purpose: raw captures are NOT in git. Serve a folder that holds this file plus raw/ and open:
+    ?set=spa|beauty & device=phone|tablet & n=1..5   -> one 1080 px wide card (phone 1080x1920, tablet 1080x1350)
+    ?guide=spa|beauty                                -> the A4 PDF page(s); needs the finished tablet PNGs (<set>-tablet-N.png) beside it
+  raw/ must hold, per set+device+n: <set>-<device>-<n>.png (agent-browser screenshot) and <set>-<device>-<n>.json (element rects, see SOP.md), plus inter.woff2.
+  Pointers are placed from the rects; an entry with `box` uses a fixed rect instead (the big amount has no rect capture).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zennly update · the pencil at checkout</title>
+<style>
+  @font-face { font-family: 'Inter'; src: url('raw/inter.woff2') format('woff2'); font-weight: 100 900; }
+  :root { --primary: #2D5A27; --accent: #DAA520; --bg: #FAFAF9; --border: #E1E3E5; --ink: #1A1A1A; --mute: #515152; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  /* ---- one card ---- */
+  .card { position: relative; width: 1080px; overflow: hidden; background: var(--bg); }
+  .card.phone { height: 1920px; } .card.tablet { height: 1350px; }
+  .cap { position: absolute; left: 64px; right: 64px; top: 64px; }
+  .cap h1 { text-wrap: balance; font-size: 60px; line-height: 1.14; font-weight: 700; letter-spacing: -0.5px; }
+  .cap .sub { margin-top: 14px; font-size: 46px; line-height: 1.2; color: var(--mute); font-weight: 500; }
+  .legend { display: flex; gap: 36px; margin-top: 16px; font-size: 46px; font-weight: 600; color: var(--mute); }
+  .legend span { display: inline-flex; align-items: center; gap: 12px; }
+  .num { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700; font-size: 34px; box-shadow: 0 0 0 5px var(--accent); }
+  .shot { position: absolute; border-radius: 26px; overflow: hidden; border: 2px solid var(--border); box-shadow: 0 14px 40px rgba(0,0,0,.16); background: #fff; }
+  .shot img { display: block; width: 100%; height: 100%; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 36px; text-align: center; font-size: 34px; font-weight: 600; color: var(--mute); }
+  .foot b { color: var(--primary); }
+  svg.over { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .ring { position: absolute; border: 6px solid var(--accent); border-radius: 18px; box-shadow: 0 0 0 3px rgba(255,255,255,.85); }
+  .pin { position: absolute; width: 88px; height: 88px; margin: -44px 0 0 -44px; border-radius: 50%; background: var(--primary); color: #fff;
+         display: grid; place-items: center; font-size: 50px; font-weight: 800; box-shadow: 0 0 0 7px var(--accent), 0 6px 18px rgba(0,0,0,.3); }
+
+  /* ---- the A4 guide ---- */
+  .page { width: 210mm; height: 297mm; padding: 14mm 15mm; page-break-after: always; position: relative; background: #fff; }
+  .page h1 { font-size: 22pt; line-height: 1.15; color: var(--primary); }
+  .page .lead { margin-top: 3mm; font-size: 12pt; color: var(--mute); }
+  .step { display: flex; gap: 8mm; align-items: center; margin-top: 7mm; }
+  .step img { width: 60mm; border-radius: 3mm; border: 0.3mm solid var(--border); flex: none; }
+  .step .n { font-size: 11pt; font-weight: 700; color: var(--primary); letter-spacing: .5pt; }
+  .step p { font-size: 15pt; font-weight: 600; line-height: 1.25; margin-top: 1mm; }
+  .step small { display: block; margin-top: 2mm; font-size: 11.5pt; font-weight: 400; color: var(--mute); }
+  .know { margin-top: 10mm; border: 0.4mm solid var(--accent); border-radius: 3mm; padding: 5mm 6mm; background: #FFFBEF; }
+  .know h2 { font-size: 13pt; color: var(--primary); margin-bottom: 2mm; }
+  .know li { font-size: 12pt; line-height: 1.4; margin-left: 5mm; margin-top: 1.2mm; }
+  .page .foot { bottom: 9mm; font-size: 10pt; }
+  @page { size: A4; margin: 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const P = new URLSearchParams(location.search);
+const GUIDE = P.get('guide'), SET = P.get('set') || (GUIDE && GUIDE !== '1' ? GUIDE : 'spa'), DEV = P.get('device') || 'phone', N = +(P.get('n') || 1);
+// The words are the app's own (sheet text: "Team member", "Price", "Reason", "Apply", "Reset"). No limit numbers anywhere.
+const CAPS = [
+  { t: 'New: fix a price or team member at checkout.' },
+  { t: 'Tap the pencil. This sheet opens.' },
+  { t: 'Change the team member or the price.', legend: ['Team member', 'Price'] },
+  { t: 'Pick a reason, then tap Apply.', legend: ['Reason', 'Apply'] },
+  { t: 'Done. The bill shows the new amount.', sub: 'Wrong price? Pencil → Reset → Apply.' },
+];
+// Pointers: k = rect key in the json (or `box` = fixed rect in CSS px of the capture), d = side the number sits on, len = arrow length (card px).
+const PTR = {
+  phone: [
+    [{ k: 'pencil', d: 'r', len: 24, ring: -1 }],
+    [{ k: 'title', d: 'l', len: 30, ring: 3 }],
+    [{ k: 'team', d: 'l', len: 30, ring: 3 }, { k: 'price', d: 'r', len: 30, ring: -2 }],
+    [{ k: 'chip', d: 'l', len: 30, ring: -2 }, { k: 'apply', d: 'r', len: 18, ring: -2 }],
+    [{ box: { x: 14, y: 506, w: 135, h: 38 }, d: 'r', len: 70, ring: 0 }],
+  ],
+  tablet: [
+    [{ k: 'pencil', d: 't', len: 30, ring: -1 }],
+    [{ k: 'title', d: 'l', len: 40, ring: 3 }],
+    [{ k: 'team', d: 'l', len: 40, ring: 3 }, { k: 'price', d: 'r', len: 40, ring: -2 }],
+    [{ k: 'chip', d: 'l', len: 40, ring: -2 }, { k: 'apply', d: 'r', len: 40, ring: -2 }],
+    [{ box: { x: 799, y: 657, w: 175, h: 37 }, d: 't', len: 60, ring: 0 }],
+  ],
+};
+const CROP = {
+  phone: [null, [0, 259, 390, 844], [0, 259, 390, 844], [0, 259, 390, 844], null],
+  tablet: [null, [120, 50, 904, 720], [120, 50, 904, 720], [120, 50, 904, 720], null],
+};
+const GUIDE_STEPS = [
+  ['Step 1', 'Find the pencil beside a service line at checkout.'],
+  ['Step 2', 'Tap it. The Edit sheet opens.', 'It changes this bill only. The service\'s own price does not change.'],
+  ['Step 3', 'Change the team member or the price.', 'Typed a new price? Reset puts the booked price back.'],
+  ['Step 4', 'Pick a reason, then tap Apply.', 'Reasons are short chips such as Extra service or Agreed price.'],
+  ['Step 5', 'Done. The bill shows the new amount.', 'Wrong price? Tap the pencil again, then Reset, then Apply.'],
+];
+
+const get = (u) => fetch(u).then((r) => r.json()).then((j) => (typeof j === 'string' ? JSON.parse(j) : j));
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+
+async function card() {
+  const phone = DEV === 'phone';
+  const rect = await get(`raw/${SET}-${DEV}-${N}.json`);
+  const c = el('div', `card ${DEV}`);
+  const cap = CAPS[N - 1];
+  const capEl = el('div', 'cap', `<h1>${cap.t}</h1>`);
+  if (cap.sub) capEl.append(el('div', 'sub', cap.sub));
+  if (cap.legend) { const l = el('div', 'legend'); cap.legend.forEach((t, i) => l.append(el('span', '', `<i class="num">${i + 1}</i>${t}`))); capEl.append(l); }
+  c.append(capEl);
+  // the screenshot, scaled to fit under the caption
+  const W = rect.vw, H = rect.vh;
+  const crop = (CROP[DEV][N - 1]) || [0, 0, W, H]; // [x0, y0, x1, y1] in capture px: the sheet screens drop the empty blurred area so the text is readable
+  const cw0 = crop[2] - crop[0], ch0 = crop[3] - crop[1];
+  const cropped = !!CROP[DEV][N - 1];
+  const k = phone ? (cropped ? 2.05 : 1410 / H) : (cropped ? 1000 / cw0 : 1000 / W);
+  const sw = cw0 * k, sh = ch0 * k, ox = (1080 - sw) / 2, oy = phone ? (cropped ? 395 : 372) : (cropped ? 380 : 400);
+  const shot = el('div', 'shot'); Object.assign(shot.style, { left: ox + 'px', top: oy + 'px', width: sw + 'px', height: sh + 'px', borderRadius: phone ? '34px' : '22px' });
+  const img = el('img'); img.src = `raw/${SET}-${DEV}-${N}.png`;
+  Object.assign(img.style, { position: 'absolute', width: W * k + 'px', height: H * k + 'px', left: -crop[0] * k + 'px', top: -crop[1] * k + 'px' });
+  shot.append(img); c.append(shot);
+  // pointers (circle + arrow + ring), in card coordinates
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'over'); svg.setAttribute('width', 1080); svg.setAttribute('height', c.classList.contains('phone') ? 1920 : 1350);
+  svg.innerHTML = '<defs><marker id="ah" markerUnits="userSpaceOnUse" markerWidth="30" markerHeight="30" refX="24" refY="15" orient="auto"><path d="M0,2 L28,15 L0,28 z" fill="#DAA520"/></marker></defs>';
+  c.append(svg);
+  (PTR[DEV][N - 1] || []).forEach((p, i) => {
+    const r = p.box || rect[p.k]; if (!r) return;
+    const g = p.grow || [0, 0, 0, 0]; // extra px (capture px) to grow the ring: left, top, right, bottom
+    const ring = p.ring ?? 3;
+    const x = ox + (r.x - g[0] - crop[0]) * k - ring, y = oy + (r.y - g[1] - crop[1]) * k - ring, w = (r.w + g[0] + g[2]) * k + 2 * ring, h = (r.h + g[1] + g[3]) * k + 2 * ring;
+    const rg = el('div', 'ring'); Object.assign(rg.style, { left: x - 6 + 'px', top: y - 6 + 'px', width: w + 12 + 'px', height: h + 12 + 'px' }); c.append(rg);
+    const R = 44, len = p.len, cx = x + w / 2, cy = y + h / 2;
+    let px, py, ax, ay, bx, by;
+    if (p.d === 'l') { px = x - len - R - 6; py = cy; ax = px + R + 8; ay = py; bx = x - 8; by = cy; }
+    if (p.d === 'r') { px = x + w + len + R + 6; py = cy; ax = px - R - 8; ay = py; bx = x + w + 8; by = cy; }
+    if (p.d === 't') { px = cx; py = y - len - R - 6; ax = px; ay = py + R + 8; bx = cx; by = y - 8; }
+    if (p.d === 'b') { px = cx; py = y + h + len + R + 6; ax = px; ay = py - R - 8; bx = cx; by = y + h + 8; }
+    svg.insertAdjacentHTML('beforeend', `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#DAA520" stroke-width="9" stroke-linecap="butt" marker-end="url(#ah)"/>`);
+    const pin = el('div', 'pin', String(i + 1)); pin.style.left = px + 'px'; pin.style.top = py + 'px'; c.append(pin);
+  });
+  c.append(el('div', 'foot', '<b>Zennly</b> update · 11 Dec 2026'));
+  return c;
+}
+
+function guide() {
+  const root = el('div');
+  const mk = (title) => { const p = el('div', 'page'); if (title) { p.append(el('h1', '', title)); p.append(el('div', 'lead', 'For staff and managers. It takes under a minute.')); } return p; };
+  const step = (i) => { const [n, t, s] = GUIDE_STEPS[i]; const d = el('div', 'step', `<img src="${SET}-tablet-${i + 1}.png" alt="">`); d.append(el('div', '', `<div class="n">${n.toUpperCase()}</div><p>${t}</p>${s ? `<small>${s}</small>` : ''}`)); return d; };
+  const p1 = mk('New: fix a price or team member at checkout');
+  [0, 1, 2].forEach((i) => p1.append(step(i)));
+  p1.append(el('div', 'foot', '<b>Zennly</b> update · 11 Dec 2026'));
+  const p2 = mk();
+  p2.style.paddingTop = '10mm';
+  [3, 4].forEach((i) => p2.append(step(i)));
+  p2.append(el('div', 'know', '<h2>Good to know</h2><ul>' +
+    '<li><b>No pencil?</b> The line is already paid or the booking is closed.</li>' +
+    '<li><b>Over your limit?</b> Ask a manager.</li>' +
+    '<li>Staff and managers can both use the pencil.</li>' +
+    '<li>It changes this bill only. The service\'s own price does not change.</li></ul>'));
+  p2.append(el('div', 'foot', '<b>Zennly</b> update · 11 Dec 2026'));
+  root.append(p1, p2);
+  return root;
+}
+
+(async () => {
+  const root = document.getElementById('root');
+  root.append(GUIDE ? guide() : await card());
+  const imgs = [...document.images]; await Promise.all(imgs.map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))));
+  await document.fonts.ready; document.body.dataset.ready = '1';
+})();
+</script>
+</body>
+</html>

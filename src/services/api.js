@@ -3605,26 +3605,39 @@ export async function editCheckoutLine({ bookingId, therapistIds = null, price =
   }
 }
 
-// Everything the edit sheet needs about one booking in two reads: the booking row (service, staff, money, payments) and its edit history / package
-// shares. Read when the sheet opens, never when checkout opens.
+// Everything the edit sheet needs about one booking in ONE call (migration 495, get_line_edit_context): the booking row (service, staff, money, payments),
+// its last edit / package shares, whether the service is tiered, and the login of each team member. One shared read per booking (10 s): the checkout warms it in
+// idle time (prefetchLineEditContext), so a tap on the pencil reads it from memory. ANY real write (the save itself, a payment...) drops them all (writeBus),
+// so the sheet never opens on stale money. A failed or not-found read is never kept.
+const lineCtxReads = new Map();
+onDataWrite(() => lineCtxReads.clear());
+const lineCtxRead = (bookingId) => {
+  let read = lineCtxReads.get(bookingId);
+  if (!read) {
+    if (lineCtxReads.size >= 30) lineCtxReads.delete(lineCtxReads.keys().next().value);
+    read = createSharedRead(async () => {
+      const { error: authError } = await getAuthenticatedUser();
+      if (authError) throw authError;
+      const { data, error } = await supabase.rpc('get_line_edit_context', { p_booking_id: bookingId });
+      if (error) throw error;
+      if (!data?.found) throw Object.assign(new Error('Could not open this service. Try again.'), { plain: true });
+      return data;
+    }, 10000);
+    lineCtxReads.set(bookingId, read);
+  }
+  return read;
+};
 export async function fetchLineEditContext(bookingId) {
   try {
-    const [{ data: booking, error: bErr }, edits, combo] = await Promise.all([
-      fetchBookingById(bookingId),
-      supabase.from('booking_line_edits').select('booked_price, new_base, edited_at').eq('booking_id', bookingId).order('edited_at', { ascending: false }).limit(1),
-      supabase.from('booking_combo_items').select('id, display_order, base_share_amount, service:services(name), therapist:therapists(name)').eq('booking_id', bookingId).order('display_order'),
-    ]);
-    if (bErr || !booking) throw bErr || new Error('Booking not found');
-    const { data: svc } = await supabase.from('services').select('price_type').eq('id', booking.service_id).maybeSingle();
-    const staffIds = [booking.therapist_id, ...(booking.booking_therapists || []).map((x) => x.therapist_id)].filter(Boolean);
-    const { data: links } = staffIds.length ? await supabase.from('therapists').select('id, user_id').in('id', staffIds) : { data: [] };
-    return { data: { booking, lastEdit: edits.data?.[0] || null, comboItems: combo.data || [], tiered: svc?.price_type === 'tiered',
-      userIdOf: Object.fromEntries((links || []).map((l) => [l.id, l.user_id])) }, error: null };
+    const { found, ...ctx } = await lineCtxRead(bookingId)();
+    return { data: { ...ctx, lastEdit: ctx.lastEdit || null, comboItems: ctx.comboItems || [], userIdOf: ctx.userIdOf || {} }, error: null };
   } catch (error) {
     console.error('[API] fetchLineEditContext error:', error.message);
     return { data: null, error: plainError(error, 'Could not open this service. Try again.') };
   }
 }
+/** Read-only warm-up for the checkout's pencil. Never throws, never writes. */
+export const prefetchLineEditContext = (bookingId) => (bookingId ? lineCtxRead(bookingId)().catch(() => {}) : Promise.resolve());
 
 // The login (users.id) of a team member, if they have one: the tip step's "who got this tip" list is made of logins.
 export async function fetchTherapistUserId(therapistId) {
@@ -21153,7 +21166,7 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
     }
 
     const resolvedBranchId = resolveBranchId(branchId);
-    const { data, error } = await supabase
+    const insert = supabase
       .from('waitlist_entries')
       .insert({
         org_id: profile.org_id,
@@ -21167,15 +21180,27 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
         preferred_therapist_id: preferredTherapistId || null,
         notes: notes || null,
         created_by: profile.id,
-      })
-      .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
-      .single();
+      });
+    // ZNLY-512: a restricted login cannot read the base row back (INSERT ... RETURNING needs SELECT visibility), so it inserts bare.
+    const { data, error } = isReadingViaSafeViews()
+      ? await insert
+      : await insert
+        .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
+        .single();
     if (error) throw error;
     return { data, error: null };
   } catch (error) {
     console.error('[API] addToWaitlist error:', error.message);
     return { data: null, error: plainError(error) };
   }
+}
+
+// ZNLY-512: a restricted login cannot see the base row, so UPDATE ... WHERE finds nothing; it writes through the definer RPC
+// (migration 491), which also keeps the real name/phone/notes when the caller sends back the masked ones it was shown.
+// "Not found" maps to PGRST116 so callers keep one NOT_FOUND branch.
+async function restrictedWaitlistUpdate(id, patch) {
+  const { data, error } = await supabase.rpc('restricted_update_waitlist_entry', { p_id: id, p_patch: patch });
+  return { data, error: error?.code === 'P0002' ? { ...error, code: 'PGRST116' } : error };
 }
 
 // Covers both "Edit" (any field) and the convert-to-booking flip
@@ -21213,12 +21238,14 @@ export async function updateWaitlistEntry({ id, customerId, customerName, custom
       return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
     }
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update(updatePayload)
-      .eq('id', id)
-      .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, updatePayload)
+      : await supabase
+        .from('waitlist_entries')
+        .update(updatePayload)
+        .eq('id', id)
+        .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
@@ -21240,12 +21267,14 @@ export async function removeFromWaitlist(id) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
-      .eq('id', id)
-      .select('id, status')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, { status: 'removed' })  // the RPC stamps removed_at / removed_by
+      : await supabase
+        .from('waitlist_entries')
+        .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
+        .eq('id', id)
+        .select('id, status')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };

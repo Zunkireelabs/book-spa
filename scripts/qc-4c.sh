@@ -155,6 +155,11 @@ psql "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/znly-236.sql >/tmp/qc-4c-236.log
 grep -E "NOTICE|ERROR|DETAIL" /tmp/qc-4c-236.log | sed 's#psql:[^ ]* ##'
 grep -q "236 PASSED" /tmp/qc-4c-236.log || fail "ZNLY-236 SQL test"
 
+echo "== ZNLY-512 SQL test (supabase/tests/znly-512.sql): hidden-details logins read the waitlist masked"
+psql "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/znly-512.sql >/tmp/qc-4c-512.log 2>&1
+grep -E "NOTICE|ERROR|DETAIL" /tmp/qc-4c-512.log | sed 's#psql:[^ ]* ##'
+grep -q "512 ALL PASSED" /tmp/qc-4c-512.log || fail "ZNLY-512 SQL test"
+
 echo "== ZNLY-274 SQL test (supabase/tests/znly-274.sql): anon creates the customer for an online booking"
 psql "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/znly-274.sql >/tmp/qc-4c-274.log 2>&1
 grep -E "NOTICE|ERROR|DETAIL" /tmp/qc-4c-274.log | sed 's#psql:[^ ]* ##'
