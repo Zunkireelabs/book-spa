@@ -295,27 +295,11 @@ const CalendarGrid = ({
   const TIME_COL_WIDTH = isPhone ? PHONE_TIME_COL : TIME_COL_WIDTH_DESKTOP;
   const phoneDay = isPhone && !isMultiDay; // single-day phone grid: 100px-min staff columns, 96px hours, Unassigned as a bar
 
-  // ── Pinch-to-zoom (mobile/touch only) ──────────────────────
-  // Relayouts the grid at a scaled HOUR_HEIGHT/column width rather than a CSS
-  // transform, so drag/tap hit-testing (which reads real DOM pixel positions)
-  // stays correct at any zoom level.
-  // Controlled by the parent toolbar's zoom buttons when onZoomScaleChange is passed; local state otherwise.
-  const [zoomScaleState, setZoomScaleState] = useState(1);
-  const zoomScaleRaw = zoomScaleProp != null ? zoomScaleProp : zoomScaleState;
+  // ── Zoom (toolbar buttons only; ZNLY-695: the two-finger pinch is gone, two fingers on the grid do nothing) ──
+  // Relayouts the grid at a scaled HOUR_HEIGHT/column width rather than a CSS transform, so drag/tap hit-testing stays correct at any zoom level.
+  // Controlled by the parent toolbar's zoom buttons (zoomScale prop).
+  const zoomScaleRaw = zoomScaleProp != null ? zoomScaleProp : 1;
   const zoomScale = isPhone ? clampPhoneZoom(zoomScaleRaw) : zoomScaleRaw; // phones: zoom only goes up (a saved 55% reads as 100%)
-  const isPhoneRef = useRef(isPhone);
-  isPhoneRef.current = isPhone;
-  const zoomScaleRef = useRef(zoomScale);
-  useEffect(() => { zoomScaleRef.current = zoomScale; }, [zoomScale]);
-  const setZoomScale = useCallback((v) => {
-    const clamped = isPhoneRef.current ? clampPhoneZoom(clampZoom(v)) : clampZoom(v);
-    zoomScaleRef.current = clamped;
-    if (onZoomScaleChange) onZoomScaleChange(clamped);
-    else setZoomScaleState(clamped);
-  }, [onZoomScaleChange]);
-  const pinchStateRef = useRef(null); // { startDist, startScale }
-  const pinchAnchorRef = useRef(null); // { viewportX, viewportY, contentX, contentY }
-  const pinchRAFRef = useRef(null);
 
   // ZNLY-302 axis lock, built so nothing fights the browser:
   //  - Phone: the body is `touch-action: pan-y`, so vertical is 100% native and can never drift sideways. A horizontal-dominant
@@ -382,74 +366,6 @@ const CalendarGrid = ({
       el.removeEventListener('wheel', onWheel);
     };
   }, [viewMode]);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    const handleTouchStart = (e) => {
-      if (e.touches.length !== 2) return;
-      pinchStateRef.current = {
-        startDist: touchDistance(e.touches[0], e.touches[1]),
-        startScale: zoomScaleRef.current,
-      };
-    };
-
-    const handleTouchMove = (e) => {
-      if (e.touches.length !== 2 || !pinchStateRef.current) return;
-      e.preventDefault();
-      if (pinchRAFRef.current) return;
-      const touches = e.touches;
-      pinchRAFRef.current = requestAnimationFrame(() => {
-        pinchRAFRef.current = null;
-        const { startDist, startScale } = pinchStateRef.current || {};
-        if (!startDist) return;
-        const dist = touchDistance(touches[0], touches[1]);
-        const nextScale = clampZoom(startScale * (dist / startDist));
-
-        const midX = (touches[0].clientX + touches[1].clientX) / 2;
-        const midY = (touches[0].clientY + touches[1].clientY) / 2;
-        const rect = el.getBoundingClientRect();
-        const viewportX = midX - rect.left;
-        const viewportY = midY - rect.top;
-        const prevScale = zoomScaleRef.current;
-        pinchAnchorRef.current = {
-          viewportX,
-          viewportY,
-          contentX: (el.scrollLeft + viewportX) / prevScale,
-          contentY: (el.scrollTop + viewportY) / prevScale,
-        };
-        setZoomScale(nextScale);
-      });
-    };
-
-    const handleTouchEnd = (e) => {
-      if (e.touches.length < 2) pinchStateRef.current = null;
-    };
-
-    el.addEventListener('touchstart', handleTouchStart, { passive: true });
-    el.addEventListener('touchmove', handleTouchMove, { passive: false });
-    el.addEventListener('touchend', handleTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-
-    return () => {
-      el.removeEventListener('touchstart', handleTouchStart);
-      el.removeEventListener('touchmove', handleTouchMove);
-      el.removeEventListener('touchend', handleTouchEnd);
-      el.removeEventListener('touchcancel', handleTouchEnd);
-      if (pinchRAFRef.current) cancelAnimationFrame(pinchRAFRef.current);
-    };
-  }, [setZoomScale, viewMode]);
-
-  // Re-anchor scroll under the pinch midpoint once the zoomed layout has committed
-  useLayoutEffect(() => {
-    const anchor = pinchAnchorRef.current;
-    const el = scrollRef.current;
-    if (!anchor || !el) return;
-    el.scrollLeft = anchor.contentX * zoomScale - anchor.viewportX;
-    el.scrollTop = anchor.contentY * zoomScale - anchor.viewportY;
-    pinchAnchorRef.current = null;
-  }, [zoomScale]);
 
   // Effective hour height. Phone day view: 96px at 100% (desktop and phone multi-day stay 72px); zoom scales both the same way.
   const eHH = (phoneDay ? PHONE_HOUR_BASE : HOUR_HEIGHT) * zoomScale;
