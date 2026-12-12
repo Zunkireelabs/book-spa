@@ -530,12 +530,14 @@ const BookingActionModal = ({
   // referral, product sales, first-visit flag, membership, member-discount context, invoice yes/no). A hover on the card already warmed it (prefetchBookingPanel), so the
   // open is 0 requests; any write clears the shared read, and a re-run for a changed booking (a realtime change from another session) skips the cache.
   const panelFetchedRef = useRef(null);  // `${bookingId}` the panel was last read for
+  const [panelReadFailed, setPanelReadFailed] = useState(false); // ZNLY-668 part 3: the last panel read failed; checkout blocks Collect until a retry succeeds
   const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
     if (!isOpen || !booking?.bookingId) {
       setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
       setRelatedBookings([]); setVisitRelated([]); // ZNLY-668: a closed panel keeps no other booking's lists
       panelFetchedRef.current = null; relatedKeyRef.current = null;
+      setPanelReadFailed(false);
       setPanelReading(false);
       return undefined;
     }
@@ -544,7 +546,7 @@ const BookingActionModal = ({
     const fresh = panelFetchedRef.current === booking.bookingId;
     panelFetchedRef.current = booking.bookingId;
     // another booking: never show the last one's birthday, nor its lists (Discount, Payment, checkout). The SAME booking refreshing keeps them (QS10).
-    if (!fresh) { setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
+    if (!fresh) { setPanelReadFailed(false); setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey;
     relatedKeyRef.current = relKey;
@@ -553,12 +555,14 @@ const BookingActionModal = ({
       if (cancelled) return;
       setPanelReading(false);
       if (error || !data) {
+        setPanelReadFailed(true);
         setBlockRows([]);
         setPanelDob(null);
         setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); // ZNLY-668: a failed read leaves no stale list to pay or discount
         if (relatedChanged) { setPreviousDueBookings([]); setSelectedPreviousDueIds(new Set()); setSelectedRelatedIds(new Set()); }
         return;
       }
+      setPanelReadFailed(false);
       setBlockRows(data.block);
       setLineEdits(data.lineEdits || []);
       setPanelHistory(data.history);
@@ -579,7 +583,14 @@ const BookingActionModal = ({
       setRelatedBookings(others);
       // a cancelled / no-show row of this booking (dead) is never payable nor discountable
       setVisitRelated(legacyGroups ? related.filter((rb) => data.block.some((r) => r.id === rb.id && !['cancelled', 'no show'].includes(String(r.status).toLowerCase()))) : []);
-      if (!relatedChanged) return;
+      // ZNLY-668 part 3: earlier balances are re-read EVERY time (one cut from 200 to 150 must show 150); the ticks only keep the ids that still exist.
+      const dueRows = excludeRelatedFromPreviousDue(data.due.bookings, related);
+      if (!relatedChanged) {
+        setPreviousDueBookings(dueRows);
+        setPreviousDueFor(booking.bookingId);
+        setSelectedPreviousDueIds((prev) => new Set(dueRows.filter((b) => prev.has(b.bookingId)).map((b) => b.bookingId)));
+        return;
+      }
       // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
       // Auto-bundled by default; staff can uncheck individual items, same as previous-due below.
       // ZNLY-402 A3 (setting ON): a service still Pending is not bundled into the payment (the discount still covers it).
@@ -595,7 +606,7 @@ const BookingActionModal = ({
       }
       // Exclude any booking already shown under "Related Services": a real same-visit sibling that's unpaid always also matches the phone-wide earlier-balance criteria,
       // so without this it would be double-counted in the Grand Total (see BK-20260908-0011/-0012 incident).
-      const bookings = excludeRelatedFromPreviousDue(data.due.bookings, related);
+      const bookings = dueRows;
       setPreviousDueBookings(bookings);
       setPreviousDueFor(booking.bookingId);
       setSelectedPreviousDueIds(new Set(bookings.map(b => b.bookingId)));
@@ -4058,6 +4069,8 @@ const BookingActionModal = ({
           // ZNLY-668: a refusal for out-of-date data (a service cancelled, a price changed, paid elsewhere) re-reads the booking and its lists, so this
           // checkout updates in place with only the live services and the right total (the panel read alone re-runs only when the opened booking changes).
           onStale={() => { setBlockReload((n) => n + 1); onRefreshBooking?.(booking.bookingId); }}
+          readFailed={panelReadFailed}
+          onRetryRead={() => setBlockReload((n) => n + 1)}
           onClose={(res) => {
             setShowPaymentModal(false);
             if (res?.paid || res?.alreadyPaid) setSelectedPreviousDueIds(new Set());

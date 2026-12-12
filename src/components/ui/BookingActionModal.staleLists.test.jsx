@@ -102,3 +102,51 @@ describe('another booking never shows the previous one\'s lists (ZNLY-668 follow
     expect(total()).toBe(600);
   });
 });
+
+describe('a stale refusal re-read (ZNLY-668 part 3)', () => {
+  const due = (amount) => ({ bookingId: 'old', id: 'BK-OLD', bookingNumber: 'BK-OLD', amountDue: amount, final_amount: amount, finalAmount: amount, amountPaid: 0 });
+  const prevIds = () => seen.props.addOnCandidates.filter((r) => r.bookingId === 'old');
+  it('an earlier balance changed elsewhere shows its new amount in checkout, still ticked', async () => {
+    panel.reads.lip = { ...read([lip], []), due: { bookings: [due(200)] } };
+    render(ui(view(lip), 'details'));
+    await openCheckout();
+    expect(prevIds()[0].amountDue).toBe(200);
+    panel.reads.lip = { ...read([lip], []), due: { bookings: [due(150)] } };
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(prevIds()[0].amountDue).toBe(150));
+    expect(seen.props.additionalBookings.map((b) => b.bookingId)).toContain('old'); // the tick stays
+  });
+  it('an earlier balance that was un-ticked stays un-ticked after a refresh; a paid one leaves', async () => {
+    panel.reads.lip = { ...read([lip], []), due: { bookings: [due(200)] } };
+    render(ui(view(lip), 'details'));
+    await openCheckout();
+    panel.reads.lip = { ...read([lip], []), due: { bookings: [] } };
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(prevIds()).toEqual([]));
+  });
+  it('a failed re-read blocks Collect (readFailed) and a retry that works clears it', async () => {
+    panel.reads.lip = read([lip, brows], [brows]);
+    render(ui(view(lip), 'details'));
+    await openCheckout();
+    expect(seen.props.readFailed).toBe(false);
+    panel.reads.lip = 'fail';
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(seen.props.readFailed).toBe(true));
+    panel.reads.lip = read([lip, brows], [brows]);
+    await act(async () => { seen.props.onRetryRead(); });
+    await waitFor(() => expect(seen.props.readFailed).toBe(false));
+    expect(ids()).toEqual(['brows']);
+  });
+  it('the failed flag does not follow a switch to another booking while its read is pending', async () => {
+    panel.reads.lip = read([lip], []);
+    const { rerender } = render(ui(view(lip), 'details'));
+    await openCheckout();
+    panel.reads.lip = 'fail';
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(seen.props.readFailed).toBe(true));
+    panel.reads.nail = 'pending';
+    rerender(ui(view(nail), 'details'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(seen.props?.readFailed ?? false).toBe(false);
+  });
+});

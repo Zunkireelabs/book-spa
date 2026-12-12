@@ -179,6 +179,8 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  readFailed = false,     // ZNLY-668 part 3: the host's re-read failed, so its lists may be missing services: Collect stays off until a retry works
+  onRetryRead = null,
   onStale = null,         // ZNLY-668: Collect was refused because what this screen shows is out of date; the host re-reads the booking and its lists (checkout updates in place)
   lineEdit = null,        // ZNLY-615: { therapists, onSaved, onOpenBooking } turns on the pencil per service line (edit team member + price); null = no pencil
 }) => {
@@ -800,7 +802,13 @@ const PaymentModal = ({
       const f = fresh[id]?.booking;
       return !f || Math.abs(Math.max(0, round2(f.finalAmount - f.amountPaid)) - due) > 0.01;
     });
-    if (off.length) onStale?.(); // the amounts below re-read now
+    if (off.length) {
+      // ZNLY-668 part 3: the member context shown here is out of date too (it re-reads only on a line edit), so take the fresh one and
+      // forget which bookings were saved: the next Collect works from the live amounts and saves/re-checks again if still needed.
+      setMemberCtx((prev) => ({ ...prev, ...fresh }));
+      includedMemberIds.forEach((id) => memberSavedRef.current.delete(id));
+      onStale?.(); // the amounts below re-read now
+    }
     return off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null;
   };
 
@@ -1247,6 +1255,7 @@ const PaymentModal = ({
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
     if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
+    if (readFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
     if (memberOnly) return '';
     if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';
@@ -1602,6 +1611,12 @@ const PaymentModal = ({
                 prefetchLineEditContext(id); // the save dropped the old read: warm the new one
                 lineEdit.onSaved?.();
               }} />
+          )}
+          {readFailed && !editLineId && (
+            <div role="alert" data-testid="read-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
+              <span className="flex-1">Could not read the latest services and amounts. Collect stays off until they are read.</span>
+              {onRetryRead && <button type="button" className="font-medium underline underline-offset-2" onClick={onRetryRead}>Retry</button>}
+            </div>
           )}
           {Object.values(lineStale).includes('failed') && !editLineId && (
             <div role="alert" data-testid="line-refresh-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
