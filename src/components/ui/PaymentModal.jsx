@@ -179,6 +179,7 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  hostReadSeq,            // ZNLY-668 part 4: counts the host's finished re-reads; after a refusal Collect stays off until it moves (the host's amounts are fresh)
   readFailed = false,     // ZNLY-668 part 3: the host's re-read failed, so its lists may be missing services: Collect stays off until a retry works
   onRetryRead = null,
   onStale = null,         // ZNLY-668: Collect was refused because what this screen shows is out of date; the host re-reads the booking and its lists (checkout updates in place)
@@ -257,11 +258,17 @@ const PaymentModal = ({
   const [memberOn, setMemberOn] = useState({});
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
+  const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
+  const hostBehind = staleSeq !== null && hostReadSeq === staleSeq;
+  const [memberStale, setMemberStale] = useState(null); // ZNLY-668 part 4: 'loading' / 'failed' after a refusal for out-of-date data, until the member context is read again
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
     if (!MEMBERSHIP_ENABLED || !memberIds.length) return undefined;
     let cancelled = false;
-    fetchMemberDiscountContext(memberIds).then(({ data }) => { if (!cancelled && data) setMemberCtx(data); });
+    fetchMemberDiscountContext(memberIds).then(({ data }) => {
+      if (cancelled) return;
+      if (data) { setMemberCtx(data); setMemberStale(null); } else setMemberStale((v) => (v ? 'failed' : v));
+    });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberIdsKey, memberTick]);
@@ -788,6 +795,19 @@ const PaymentModal = ({
     .filter((c) => c.action && !memberSavedRef.current.has(c.id));
   const memberOnly = grandTotal <= 0.001 && memberPendingChanges.length > 0; // the member discount leaves nothing to collect
   const staleNote = onStale ? UPDATED_NOTE : REOPEN_NOTE; // ZNLY-668: say what really happens next after a refusal for out-of-date data
+  // ZNLY-668 part 4: THE one path for every refusal for out-of-date data (the amounts after a member save, a service listed twice, a payment the server refused).
+  // The member saving shown here was worked out against old amounts, so forget it (and which bookings were saved), read it again, and ask the host to re-read;
+  // Collect stays off until both are fresh.
+  const refreshStale = () => {
+    memberSavedRef.current.clear();
+    if (hostReadSeq !== undefined) setStaleSeq(hostReadSeq);
+    if (MEMBERSHIP_ENABLED && memberIds.length) {
+      setMemberCtx((c) => (c ? Object.fromEntries(memberIds.map((id) => [id, undefined])) : c));
+      setMemberStale('loading');
+      setMemberTick((n) => n + 1);
+    }
+    onStale?.();
+  };
   const saveMemberChanges = async () => {
     if (!memberPendingChanges.length) return null;
     for (const c of memberPendingChanges) {
@@ -803,11 +823,7 @@ const PaymentModal = ({
       return !f || Math.abs(Math.max(0, round2(f.finalAmount - f.amountPaid)) - due) > 0.01;
     });
     if (off.length) {
-      // ZNLY-668 part 3: the member context shown here is out of date too (it re-reads only on a line edit), so take the fresh one and
-      // forget which bookings were saved: the next Collect works from the live amounts and saves/re-checks again if still needed.
-      setMemberCtx((prev) => ({ ...prev, ...fresh }));
-      includedMemberIds.forEach((id) => memberSavedRef.current.delete(id));
-      onStale?.(); // the amounts below re-read now
+      refreshStale(); // the amounts below re-read now
     }
     return off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null;
   };
@@ -897,7 +913,7 @@ const PaymentModal = ({
     const paidIds = [...(mainOff ? [] : [mainBookingId]), ...additionalAllocations.map((x) => x.bookingId)];
     if (new Set(paidIds).size !== paidIds.length) { // ZNLY-668: never two payments to one booking in one Collect
       setError(`This payment listed a service twice. Nothing was paid. ${staleNote}`);
-      onStale?.();
+      refreshStale();
       return;
     }
     // Safety net: nothing should be left unallocated when the staff entered
@@ -938,7 +954,7 @@ const PaymentModal = ({
       const friendly = friendlyCheckoutError(result.error, { refreshes: !!onStale });
       setError(friendly.message);
       if (friendly.alreadyPaid) setPaidElsewhere(true);
-      if (friendly.stale) onStale?.(); // ZNLY-668: the panel re-reads, so this checkout shows the live services and amounts
+      if (friendly.stale) refreshStale(); // ZNLY-668: the panel re-reads, so this checkout shows the live services and amounts
       return;
     }
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
@@ -1256,6 +1272,7 @@ const PaymentModal = ({
   const blockReason = (() => {
     if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
     if (readFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
+    if (memberStale || hostBehind) return memberStale === 'failed' ? 'Could not read the latest amounts' : 'Reading the latest amounts…';
     if (memberOnly) return '';
     if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';
@@ -1612,10 +1629,10 @@ const PaymentModal = ({
                 lineEdit.onSaved?.();
               }} />
           )}
-          {readFailed && !editLineId && (
+          {(readFailed || memberStale === 'failed') && !editLineId && (
             <div role="alert" data-testid="read-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
               <span className="flex-1">Could not read the latest services and amounts. Collect stays off until they are read.</span>
-              {onRetryRead && <button type="button" className="font-medium underline underline-offset-2" onClick={onRetryRead}>Retry</button>}
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => { if (memberStale === 'failed') { setMemberStale('loading'); setMemberTick((n) => n + 1); } if (readFailed) onRetryRead?.(); }}>Retry</button>
             </div>
           )}
           {Object.values(lineStale).includes('failed') && !editLineId && (
