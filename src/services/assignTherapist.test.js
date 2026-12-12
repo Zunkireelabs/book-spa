@@ -65,4 +65,12 @@ describe('assignTherapist (ZNLY-618)', () => {
     expect(r.data).toBeNull();
     expect(r.error).toEqual({ code: 'BOOKING_CHANGED', message: 'This booking just changed. Move it again.' });
   });
+
+  it('ZNLY-666 R6: a shared move to another person AND time goes in the same call (p_new_date / p_new_start); no time = people only', async () => {
+    rpcResult = { data: { success: true }, error: null };
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], newDate: '2026-12-13', newStartTime: '14:00:00' });
+    expect(calls[0].args).toMatchObject({ p_new_date: '2026-12-13', p_new_start: '14:00:00' });
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'] });
+    expect(calls[1].args).toMatchObject({ p_new_date: null, p_new_start: null });
+  });
 });

@@ -3547,7 +3547,7 @@ async function tieredBaseAmountFor(serviceId, therapistId) {
 
 // ZNLY-618 (migration 493): the whole change (main + extra staff, rooms, companion, re-price, junction rows) is ONE all-or-nothing database call.
 // The database applies the lifecycle / access / availability rules and every guard; a refusal changes nothing. Messages come back in plain words.
-export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason, seen }) {
+export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason, seen, newDate, newStartTime }) {
   try {
     // Support legacy single therapistId param
     const ids = Array.isArray(therapistIds) ? therapistIds.filter(Boolean) : (therapistIds ? [therapistIds] : []);
@@ -3565,6 +3565,8 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       p_set_companion_phone: companionPhone !== undefined,
       p_companion_phone: companionPhone ? toE164(companionPhone) : null,
       p_override_reason: overrideReasonOf(overrideReason),
+      p_new_date: newStartTime ? (newDate || null) : null, // a shared move to another person AND time: both in ONE call (migration 504); no time = people only
+      p_new_start: newStartTime || null,
       p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
     });
     if (error) {
