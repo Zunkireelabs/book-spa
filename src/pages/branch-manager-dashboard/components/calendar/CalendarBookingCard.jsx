@@ -15,6 +15,7 @@ import CardIcon, { MoreChip } from './CardIcon';
 import { useCardIconPrefs } from './cardIconPrefs';
 import { snapLength, lengthLabel } from '../../../../utils/calendarStep';
 import { phoneCardPlan, startNoMeridiem, coupleName } from './phoneCalendarLayout';
+import { useViewOnly } from '../../../../contexts/AuthContext';
 
 // Fixed icon widths for the fit rules (13 px glyphs; the lock is 12; a group icon carries its count; "+N" is one digit).
 const iconWidth = (i) => (i.key === 'lock' ? 12 : i.key === 'group' ? 14 + 6 * String(i.count).length : 13);
@@ -38,7 +39,8 @@ function isTimeLocked(booking) {
 }
 
 // Check if booking can be dragged
-export function canDragBooking(booking) {
+export function canDragBooking(booking, viewOnly = false) {
+  if (viewOnly) return false; // ZNLY-697
   // A couple booking split across two room columns (isRoomShared) has no per-companion drag target: a plain drag would move
   // bookings.room_id only and desync it from the companion's booking_therapists.room_id. Reassign rooms in the booking panel.
   if (booking.isRoomShared) return false;
@@ -62,7 +64,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   // ZNLY-414: switch OFF = exactly the status colours; ON = category fill, status stays the (5 px) left border.
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
-  const isDraggable = canDragBooking(booking);
+  const isDraggable = canDragBooking(booking, useViewOnly());
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
   const prefetch = useBookingPanelPrefetch(booking); // warms the panel's one read on hover / focus (ZNLY-495)

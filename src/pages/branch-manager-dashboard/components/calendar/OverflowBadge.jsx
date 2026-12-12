@@ -5,6 +5,7 @@ import { canDragBooking } from './CalendarBookingCard';
 import { useBookingHover } from './BookingHoverCard';
 import { formatClockRange } from '../../../../utils/clockTime';
 import Tooltip from 'components/ui/Tooltip';
+import { useViewOnly } from '../../../../contexts/AuthContext';
 
 // One row in the overflow popover's hidden-bookings list. Draggable exactly
 // like CalendarBookingCard (same activation constraint tells clicks from
@@ -13,7 +14,7 @@ import Tooltip from 'components/ui/Tooltip';
 // fade out (not unmount — unmounting mid-drag would tear down dnd-kit's
 // active drag) while it's in flight, then close once the drag ends.
 const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensitive }) => {
-  const isDraggable = canDragBooking(booking);
+  const isDraggable = canDragBooking(booking, useViewOnly());
   const dragId = (booking._colTherapistId || booking._colRoomId)
     ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}`
     : (booking.bookingId || booking.id);

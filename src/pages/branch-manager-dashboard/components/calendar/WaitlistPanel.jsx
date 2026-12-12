@@ -6,7 +6,7 @@ import SidePanel from '../../../../components/ui/SidePanel';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useAuth, useViewOnly } from '../../../../contexts/AuthContext';
 import { viewerAccess } from '../../../../services/dataMasking';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
@@ -237,7 +237,7 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
   const added = formatDistanceToNow(new Date(entry.created_at), { addSuffix: true });
   const bookHint = overall ? 'Pick a specific location to book this person in' : undefined;
 
-  const bookBtn = canBook && (
+  const bookBtn = canBook && onBookIn && (
     <Tooltip label={bookHint} className="contents"><button
       type="button"
       onClick={() => !overall && onBookIn(entry)}
@@ -267,13 +267,13 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
       {/* Desktop: Book in + icon buttons. Phone: Book in, Call, and a "⋯" that opens Edit / Remove, every target 44 px. */}
       <div className="flex gap-1.5 pt-0.5 max-lg:hidden">
         {bookBtn}{callBtn}
-        <button type="button" onClick={() => onEdit(entry)} aria-label="Edit" className={ICON_BTN}><Icon name="Pencil" size={15} /></button>
-        <button type="button" onClick={() => onRemove(entry)} aria-label="Remove" className={ICON_BTN}><Icon name="XCircle" size={15} /></button>
+        {onEdit && <button type="button" onClick={() => onEdit(entry)} aria-label="Edit" className={ICON_BTN}><Icon name="Pencil" size={15} /></button>}
+        {onRemove && <button type="button" onClick={() => onRemove(entry)} aria-label="Remove" className={ICON_BTN}><Icon name="XCircle" size={15} /></button>}
       </div>
       <div className="lg:hidden pt-1 space-y-2">
         <div className="flex gap-2">
           {bookBtn}{callBtn}
-          <button type="button" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className={PHONE_BTN}><Icon name="MoreHorizontal" size={18} /></button>
+          {onEdit && <button type="button" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className={PHONE_BTN}><Icon name="MoreHorizontal" size={18} /></button>}
         </div>
         {more && (
           <div className="flex gap-2">
@@ -292,14 +292,16 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
   return (
     <>
       <div className="px-3.5 pb-3 space-y-2 border-b border-border">
-        <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><button
-          type="button"
-          onClick={() => !overall && onAdd()}
-          disabled={overall}
-          className={`w-full h-9 rounded-spa text-[13px] font-body font-body-medium disabled:opacity-40 disabled:cursor-not-allowed ${compactHeader ? 'max-lg:h-11 bg-primary text-white hover:bg-primary/90' : 'border border-border text-text-primary hover:bg-background'}`}
-        >
-          Add to waitlist
-        </button></Tooltip>
+        {onAdd && (
+          <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><button
+            type="button"
+            onClick={() => !overall && onAdd()}
+            disabled={overall}
+            className={`w-full h-9 rounded-spa text-[13px] font-body font-body-medium disabled:opacity-40 disabled:cursor-not-allowed ${compactHeader ? 'max-lg:h-11 bg-primary text-white hover:bg-primary/90' : 'border border-border text-text-primary hover:bg-background'}`}
+          >
+            Add to waitlist
+          </button></Tooltip>
+        )}
         {overall && <p className="text-xs text-text-secondary">Pick a specific {locationLabel.toLowerCase()} to add someone to the waitlist</p>}
         <CustomSelect value={sort} onChange={setSort} options={SORT_OPTIONS} size="sm" />
       </div>
@@ -342,6 +344,7 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
 // full-width sheet from the calendar header's Waitlist button (`sheetOpen` / `onCloseSheet`).
 const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet }) => {
   const { staffLabel, locationLabel } = useIndustry();
+  const viewOnly = useViewOnly();
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
@@ -386,6 +389,8 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
     onAdd: () => { setEditingEntry(null); setFormOpen(true); },
     onEdit: (entry) => { setEditingEntry(entry); setFormOpen(true); },
     onRemove: setConfirmRemove,
+    // ZNLY-697: view-only reads the list, no add / book / edit / remove
+    ...(viewOnly && { onAdd: undefined, onBookIn: undefined, onEdit: undefined, onRemove: undefined }),
   };
 
   const overlays = (

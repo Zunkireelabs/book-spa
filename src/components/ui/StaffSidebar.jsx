@@ -128,7 +128,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   // The FAB is hidden on calendar and dashboard (they have their own New booking) and on everything that belongs to Settings (views and the
   // /services, /locations editors) and on the staff profile (/staff/:id, it covered the Save button): it covered rows and form fields there.
   // Same shared rule as the nav highlight, no hand list.
-  const showNewBookingFab = !isOverall && currentView !== 'calendar' && currentView !== 'dashboard' && active.itemId !== 'settings' && !/\/staff\//.test(location.pathname);
+  const showNewBookingFab = !isOverall && userRole !== 'admin_viewer' && currentView !== 'calendar' && currentView !== 'dashboard' && active.itemId !== 'settings' && !/\/staff\//.test(location.pathname);
 
   const renderNavItem = (item) => {
     const badgeCount = item.id === 'inbox' ? inboxUnread : (item.id === 'dashboard' ? pendingApprovals : 0);

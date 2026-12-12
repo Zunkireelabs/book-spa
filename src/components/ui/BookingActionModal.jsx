@@ -1700,7 +1700,7 @@ const BookingActionModal = ({
     setEditSlot(buildEditSlot({ booking, blockRows: block.rows, referredBy }));
   };
   // The shared form handles started / paid services itself (read-only cards), so a 2+ service booking can be edited unless the day is closed.
-  const editAllowed = !isLocked;
+  const editAllowed = !isViewer && !isLocked;
   const canEditDetails = !restricted && editAllowed && !!onEditBooking;
   // ZNLY-327: a walk-in with no client gets "＋ Add client" instead of View profile / phone / birthday; a walk-in that has one keeps a small tag.
   const walkInNoClient = !!booking.isWalkIn && !booking.customerId;
@@ -1866,7 +1866,7 @@ const BookingActionModal = ({
     })(),
     !isTerminal && !isLocked && (nextStatuses.includes('no show') || visitCanCancel) && { key: 'noshow', label: 'Mark no-show', icon: 'UserX', disabled: noShowGated || !!futureNoShow, reason: futureNoShow || "Available after the booking's scheduled time", run: () => setPendingStatus('no show') },
     !isTerminal && !isLocked && (nextStatuses.includes('cancelled') || visitCanCancel) && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
-  ].filter(Boolean);
+  ].filter((it) => it && !isViewer); // ZNLY-697: no menu actions for a view-only admin (cancel / no-show slipped through for visits)
 
   const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">

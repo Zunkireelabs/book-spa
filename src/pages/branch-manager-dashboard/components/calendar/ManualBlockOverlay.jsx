@@ -34,7 +34,7 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
       {...attributes}
       data-block-overlay="true"
       onClick={(e) => { e.stopPropagation(); if (range.blockId) onClick?.(); }}
-      className={`group absolute inset-x-0.5 ${passThrough ? 'pointer-events-none' : ''} rounded-spa border border-border overflow-hidden px-2 py-1 ${range.blockId ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      className={`group absolute inset-x-0.5 ${passThrough ? 'pointer-events-none' : ''} rounded-spa border border-border overflow-hidden px-2 py-1 ${range.blockId && onDeleteClick ? 'cursor-grab active:cursor-grabbing' : ''}`}
       style={{
         top: blockTop,
         height: blockHeight,
@@ -52,7 +52,7 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
         </div>
       )}
 
-      {range.blockId && (
+      {range.blockId && onDeleteClick && (
         <Tooltip label="Remove block" className="contents"><button
           type="button"
           onClick={onDeleteClick}
@@ -64,7 +64,7 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
         </button></Tooltip>
       )}
 
-      {range.blockId && (
+      {range.blockId && onResizeStart && (
         <Tooltip label="Drag to resize" className="contents"><div
           onMouseDown={onResizeStart}
           onPointerDown={(e) => e.stopPropagation()}
