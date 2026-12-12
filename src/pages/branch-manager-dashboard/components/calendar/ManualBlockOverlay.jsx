@@ -1,5 +1,7 @@
 import React from 'react';
+import { useContext } from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { MoveModeContext } from './moveMode';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
 import { formatClockTime } from './timeFormat';
@@ -11,11 +13,12 @@ import Tooltip from 'components/ui/Tooltip';
 // `pointerdown` propagation because dnd-kit's drag activation listens on it specifically.
 // Own component (not inline in a .map()) because useDraggable is a hook.
 function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onResizeStart, onClick, passThrough = false, use24h = false }) {
+  const { pickedKey } = useContext(MoveModeContext);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     // colId disambiguates a whole-branch block, which renders one instance per column.
     id: `manual-block-${range.blockId}-${range.day}-${range.colId}`,
     data: { type: 'manual-block', block: range },
-    disabled: !range.blockId,
+    disabled: !range.blockId || pickedKey != null, // a card move is pending (picked / draft): nothing else can start a drag or save at once
   });
 
   // Hide the original while dragging — the DragOverlay renders the floating copy.

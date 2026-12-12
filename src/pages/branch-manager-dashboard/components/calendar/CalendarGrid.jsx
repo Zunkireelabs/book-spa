@@ -1881,8 +1881,8 @@ const CalendarGrid = ({
   }, [columns, unassignedOnlineStats]);
   const regularColumns = columns.filter(c => c.type !== 'unassigned');
   const regularMinWidth = regularColumns.length * minColWidth;
-  const canSortHeaders = (columnMode === 'therapist' && !!onTherapistReorder)
-    || (columnMode === 'room' && !!onRoomReorder);
+  const canSortHeaders = movePickedKey == null && ((columnMode === 'therapist' && !!onTherapistReorder)
+    || (columnMode === 'room' && !!onRoomReorder)); // not while a card move is pending
   const regularColumnIds = useMemo(() => regularColumns.map(c => c.id), [regularColumns]);
 
   const handleHeaderDragStart = useCallback(() => {
