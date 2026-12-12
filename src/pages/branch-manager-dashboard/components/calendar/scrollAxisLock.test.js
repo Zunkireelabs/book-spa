@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickTouchAxis, wheelAxis, createWheelBurst, snapTarget, coastTarget } from './scrollAxisLock';
+import { pickTouchAxis, wheelAxis, createWheelBurst, snapTarget, coastTarget, touchSwipeHandlers, edgeThreshold, edgeAcceleration } from './scrollAxisLock';
 
 describe('pickTouchAxis', () => {
   it('waits below the threshold', () => { expect(pickTouchAxis(5, 3)).toBeNull(); expect(pickTouchAxis(0, 7)).toBeNull(); });
@@ -67,5 +67,57 @@ describe('coastTarget', () => {
     expect(coastTarget({ left: 100, velocity: 1, max: 1000, ms: 200 })).toBe(300);
     expect(coastTarget({ left: 100, velocity: -1, max: 1000, ms: 200 })).toBe(0);
     expect(coastTarget({ left: 900, velocity: 2, max: 1000, ms: 200 })).toBe(1000);
+  });
+});
+
+describe('touchSwipeHandlers (ZNLY-666 R5: the swipe yields to a picked card)', () => {
+  const make = (card) => {
+    const el = { scrollLeft: 100, scrollWidth: 2000, clientWidth: 400, closest: () => null, addEventListener() {}, removeEventListener() {} };
+    const st = { touching: false, x0: 0, y0: 0, sl: 0, axis: null, dragging: false, multi: false, lastLeft: 0, lastT: 0, v: 0, raf: null };
+    const calls = [];
+    const h = touchSwipeHandlers({ el, st, isCardActive: () => card.on, getCfg: () => ({ phoneDay: true, colW: 100 }), animateTo: (t) => calls.push(t), cancelAnim: () => calls.push('cancel'), maxLeft: () => 1600 });
+    const t = (x, y, ts) => ({ touches: [{ clientX: x, clientY: y }], timeStamp: ts });
+    return { el, st, h, calls, t };
+  };
+  it('no card: a sideways swipe scrolls and snaps as before', () => {
+    const { el, h, calls, t } = make({ on: false });
+    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16)); h.onMove(t(60, 100, 32));
+    expect(el.scrollLeft).toBe(240);
+    h.onEnd({ touches: [], timeStamp: 400 });
+    expect(calls.filter((c) => typeof c === 'number')).toEqual([200]);
+  });
+  it('card picked: no scrollLeft change, no snap', () => {
+    const { el, h, calls, t } = make({ on: true });
+    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16)); h.onMove(t(60, 100, 32));
+    expect(el.scrollLeft).toBe(100);
+    h.onEnd({ touches: [], timeStamp: 400 });
+    expect(calls.filter((c) => typeof c === 'number')).toEqual([]);
+  });
+  it('card picked mid-swipe: the swipe ends at once, no snap afterwards', () => {
+    const card = { on: false };
+    const { el, st, h, calls, t } = make(card);
+    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16));
+    expect(st.dragging).toBe(true);
+    card.on = true; h.cancel();
+    h.onMove(t(40, 100, 32)); h.onEnd({ touches: [], timeStamp: 400 });
+    expect(el.scrollLeft).toBe(180);
+    expect(calls.filter((c) => typeof c === 'number')).toEqual([]);
+  });
+});
+
+describe('edgeThreshold', () => {
+  it('is a true 48 px strip on any scroll area', () => {
+    for (const [w, h] of [[390, 640], [820, 1100], [924, 565]]) {
+      const th = edgeThreshold(w, h);
+      expect(th.x * w).toBeCloseTo(48); expect(th.y * h).toBeCloseTo(48);
+    }
+  });
+});
+
+describe('edgeAcceleration', () => {
+  it('keeps the edge speed under one column per 400 ms', () => {
+    for (const colW of [100, 115, 130, 190, 400]) expect(edgeAcceleration(colW) * 80).toBeLessThanOrEqual(colW);
+    expect(edgeAcceleration(400)).toBe(2);
+    expect(edgeAcceleration(0)).toBe(2);
   });
 });

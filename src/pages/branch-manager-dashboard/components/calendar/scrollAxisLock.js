@@ -65,3 +65,59 @@ export function snapTarget({ left, velocity = 0, colW, max, flick = FLICK_SPEED 
 export function coastTarget({ left, velocity = 0, max, ms = 220 }) {
   return Math.max(0, Math.min(max, left + velocity * ms));
 }
+
+// ZNLY-666 R5: the finger swipe handlers (moved out of CalendarGrid so the guard is unit-tested). While a card is picked or
+// dragged (isCardActive) the swipe does nothing: no scrollLeft change, no snap/coast. A pick that starts mid-swipe calls cancel().
+export function touchSwipeHandlers({ el, st, isCardActive, getCfg, animateTo, cancelAnim, maxLeft }) {
+  const cancel = () => { st.dragging = false; st.axis = null; cancelAnim(); };
+  const onStart = (e) => {
+    st.touching = true;
+    cancelAnim();
+    if (e.touches.length > 1) { st.multi = true; st.axis = null; st.dragging = false; return; }
+    st.multi = false; st.axis = null; st.dragging = false; st.v = 0;
+    st.x0 = e.touches[0].clientX; st.y0 = e.touches[0].clientY; st.sl = el.scrollLeft;
+    st.lastLeft = st.sl; st.lastT = e.timeStamp;
+  };
+  const onMove = (e) => {
+    if (isCardActive()) { cancel(); return; }
+    if (st.multi || e.touches.length > 1) return;
+    const x = e.touches[0].clientX;
+    if (!st.axis) st.axis = pickTouchAxis(st.x0 - x, st.y0 - e.touches[0].clientY);
+    if (st.axis !== 'x' || el.closest('.scroll-locked')) return;
+    st.dragging = true;
+    const left = Math.max(0, Math.min(maxLeft(), st.sl + (st.x0 - x)));
+    el.scrollLeft = left;
+    const dt = e.timeStamp - st.lastT;
+    if (dt > 0) { st.v = 0.7 * ((left - st.lastLeft) / dt) + 0.3 * st.v; st.lastLeft = left; st.lastT = e.timeStamp; }
+  };
+  const onEnd = (e) => {
+    if (e.touches.length > 0) return;
+    st.touching = false;
+    if (st.multi) { st.multi = false; return; }
+    if (isCardActive()) { st.dragging = false; return; }
+    if (!st.dragging) return;
+    st.dragging = false;
+    // the finger that dragged must not also "tap" the card it lifted from
+    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    el.addEventListener('click', swallow, true);
+    setTimeout(() => el.removeEventListener('click', swallow, true), 350);
+    const cfg = getCfg();
+    const quiet = e.timeStamp - st.lastT > 100; // finger rested before lifting: no flick
+    const v = quiet ? 0 : st.v;
+    animateTo(cfg.phoneDay
+      ? snapTarget({ left: el.scrollLeft, velocity: v, colW: cfg.colW, max: maxLeft() })
+      : coastTarget({ left: el.scrollLeft, velocity: v, max: maxLeft() }));
+  };
+  return { onStart, onMove, onEnd, cancel };
+}
+
+// ZNLY-666 R5: finger auto-scroll strips are a true `px` wide on every device: dnd-kit wants fractions of the scroll area.
+export const EDGE_STRIP_PX = 48;
+export function edgeThreshold(width, height, px = EDGE_STRIP_PX) {
+  return { x: width > 0 ? px / width : 0.05, y: height > 0 ? px / height : 0.085 };
+}
+
+// dnd-kit scrolls `acceleration` px per 5 ms tick at the very edge: keep that under one staff column (colW) per 400 ms (= colW / 80 per tick).
+export function edgeAcceleration(colW, base = 2) {
+  return colW > 0 ? Math.min(base, (0.9 * colW) / 80) : base;
+}

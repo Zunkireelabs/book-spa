@@ -57,11 +57,19 @@ import { offStaffReasons } from '../../../../utils/staffFit';
 import { extendPatch } from './heldBookings';
 import { ErrorBlock } from '../Area/listKit';
 import useScreenReady from 'hooks/useScreenReady';
+import { edgeThreshold, edgeAcceleration } from './scrollAxisLock';
 
 // ── Component ────────────────────────────────────────────────
 
-// ZNLY-666 (C13c): a finger drag scrolls the grid only within ~48 px of an edge, faster the nearer it is, never beyond ~190 px per 400 ms (under one staff column). dnd-kit: speed per 5 ms tick = acceleration x how deep into the zone; zone = fraction of the scroll area (48 / 924 wide, 48 / 565 tall).
+// ZNLY-666 (C13c, R5): a finger drag scrolls the grid only within a true 48 px strip on all four edges, faster the nearer it is, never beyond ~190 px per 400 ms (under one staff column). dnd-kit: speed per 5 ms tick = acceleration x how deep into the zone; the zone is a fraction of the scroll area, so the fractions are computed from the real scroller at drag start (edgeThreshold).
 const TOUCH_AUTOSCROLL = { threshold: { x: 0.05, y: 0.085 }, acceleration: 2, interval: 5 };
+
+// The strip is 48 px of the grid scroller itself (its real width / height), whatever the device.
+const autoScrollFor = (gridEl) => {
+  const r = gridEl?.closest('.calendar-grid-scroll')?.getBoundingClientRect();
+  const colW = gridEl?.querySelector('[data-col-id]')?.getBoundingClientRect().width || 0;
+  return r ? { ...TOUCH_AUTOSCROLL, threshold: edgeThreshold(r.width, r.height), acceleration: edgeAcceleration(colW, TOUCH_AUTOSCROLL.acceleration) } : TOUCH_AUTOSCROLL;
+};
 
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
@@ -144,6 +152,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   // Ref to the grid body for calculating time from cursor position
   const gridRef = useRef(null);
+  const touchAutoRef = useRef(TOUCH_AUTOSCROLL);
 
   // Multi-drag: ref to get selected bookings from CalendarGrid
   const getSelectedBookingsRef = useRef(() => []);
@@ -485,8 +494,8 @@ const OperationalCalendar = ({ branchId }) => {
       <DndContext
         sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
-        autoScroll={touchDrag ? TOUCH_AUTOSCROLL : true}
-        onDragStart={handleDragStart}
+        autoScroll={touchDrag ? touchAutoRef.current : true}
+        onDragStart={(ev) => { touchAutoRef.current = autoScrollFor(gridRef.current); handleDragStart(ev); }}
         onDragMove={handleDragMove}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}

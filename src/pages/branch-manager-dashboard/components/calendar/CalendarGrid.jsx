@@ -19,7 +19,7 @@ import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatu
 import OverflowBadge from './OverflowBadge';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { transferShadeSegments, dedupeAgainst } from '../../../../utils/transferShade';
-import { pickTouchAxis, createWheelBurst, snapTarget, coastTarget } from './scrollAxisLock';
+import { createWheelBurst, snapTarget, touchSwipeHandlers } from './scrollAxisLock';
 import TransferHeaderLine, { describeColumnTransfer, describeTransferOnDay } from './TransferHeaderLine';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import ManualBlockOverlay from './ManualBlockOverlay';
@@ -325,6 +325,8 @@ const CalendarGrid = ({
   //    are applied once per animation frame. Shift+wheel is left to the browser.
   // The values it needs live in a ref (assigned each render, after they are declared) so this effect never reads them early.
   const lockCfgRef = useRef({ phoneDay: false, colW: 0 });
+  const cardActiveRef = useRef(false); // a card is picked or being dragged: the sideways swipe yields to it (ZNLY-666)
+  const swipeCancelRef = useRef(null);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
@@ -346,50 +348,16 @@ const CalendarGrid = ({
     let settleT = null;
     const onScrollSettle = () => {
       const cfg = lockCfgRef.current;
-      if (!cfg.phoneDay || st.touching || st.raf) return;
+      if (!cfg.phoneDay || st.touching || st.raf || cardActiveRef.current) return;
       clearTimeout(settleT);
       settleT = setTimeout(() => {
-        if (st.touching || st.raf) return;
+        if (st.touching || st.raf || cardActiveRef.current) return;
         const target = snapTarget({ left: el.scrollLeft, velocity: 0, colW: cfg.colW, max: maxLeft() });
         if (Math.abs(target - el.scrollLeft) > 1) animateTo(target);
       }, 140);
     };
-    const onStart = (e) => {
-      st.touching = true;
-      cancelAnim();
-      if (e.touches.length > 1) { st.multi = true; st.axis = null; st.dragging = false; return; }
-      st.multi = false; st.axis = null; st.dragging = false; st.v = 0;
-      st.x0 = e.touches[0].clientX; st.y0 = e.touches[0].clientY; st.sl = el.scrollLeft;
-      st.lastLeft = st.sl; st.lastT = e.timeStamp;
-    };
-    const onMove = (e) => {
-      if (st.multi || e.touches.length > 1) return;
-      const x = e.touches[0].clientX;
-      if (!st.axis) st.axis = pickTouchAxis(st.x0 - x, st.y0 - e.touches[0].clientY);
-      if (st.axis !== 'x' || el.closest('.scroll-locked')) return;
-      st.dragging = true;
-      const left = Math.max(0, Math.min(maxLeft(), st.sl + (st.x0 - x)));
-      el.scrollLeft = left;
-      const dt = e.timeStamp - st.lastT;
-      if (dt > 0) { st.v = 0.7 * ((left - st.lastLeft) / dt) + 0.3 * st.v; st.lastLeft = left; st.lastT = e.timeStamp; }
-    };
-    const onEnd = (e) => {
-      if (e.touches.length > 0) return;
-      st.touching = false;
-      if (st.multi) { st.multi = false; return; }
-      if (!st.dragging) return;
-      st.dragging = false;
-      // the finger that dragged must not also "tap" the card it lifted from
-      const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
-      el.addEventListener('click', swallow, true);
-      setTimeout(() => el.removeEventListener('click', swallow, true), 350);
-      const cfg = lockCfgRef.current;
-      const quiet = e.timeStamp - st.lastT > 100; // finger rested before lifting: no flick
-      const v = quiet ? 0 : st.v;
-      animateTo(cfg.phoneDay
-        ? snapTarget({ left: el.scrollLeft, velocity: v, colW: cfg.colW, max: maxLeft() })
-        : coastTarget({ left: el.scrollLeft, velocity: v, max: maxLeft() }));
-    };
+    const { onStart, onMove, onEnd, cancel: cancelSwipe } = touchSwipeHandlers({ el, st, isCardActive: () => cardActiveRef.current, getCfg: () => lockCfgRef.current, animateTo, cancelAnim, maxLeft });
+    swipeCancelRef.current = cancelSwipe;
     let wx = 0; let wy = 0; let wraf = null;
     const burst = createWheelBurst();
     const onWheel = (e) => {
@@ -1235,6 +1203,9 @@ const CalendarGrid = ({
     useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT }), // ZNLY-666: a swipe on the header scrolls; hold, then drag
   );
   const { ghost: moveGhost, pickedKey: movePickedKey } = useContext(MoveModeContext);
+  const cardActive = !!activeDragId || !!movePickedKey;
+  cardActiveRef.current = cardActive;
+  useEffect(() => { if (cardActive) swipeCancelRef.current?.(); }, [cardActive]); // a pick that starts mid-swipe ends the swipe at once, no snap
 
   // ── Column header renderer ────────────────────────────────
   const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the stacked avatar / name / status header
