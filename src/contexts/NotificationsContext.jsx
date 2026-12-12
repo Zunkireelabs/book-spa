@@ -143,18 +143,18 @@ export const NotificationsProvider = ({ children }) => {
           note.onclick = () => { window.focus(); note.close(); openItemRef.current?.(n); };
         } catch { /* some browsers only allow notifications from a service worker */ }
       }
+      // The burst decision is made once here, not inside the updater: React may re-run an updater (StrictMode in dev, rebased updates), so the count must not depend on how often it runs.
+      let burst = 0;
+      if (n.type === 'new_online_booking') {
+        const now = Date.now();
+        arrivals.current = [...arrivals.current.filter((t) => now - t <= 60000), now];
+        if (isBurst(arrivals.current, now)) burst = arrivals.current.length;
+      }
       setPopups((prev) => {
-        let next = prev;
-        if (n.type === 'new_online_booking') {
-          const now = Date.now();
-          arrivals.current = [...arrivals.current.filter((t) => now - t <= 60000), now];
-          if (isBurst(arrivals.current, now)) {
-            const count = arrivals.current.length;
-            next = prev.filter((x) => x.type !== 'new_online_booking');
-            return [{ key: 'burst', burst: count, type: 'new_online_booking', category: n.category, sticky: false }, ...next];
-          }
+        if (burst) {
+          return [{ key: 'burst', burst, type: 'new_online_booking', category: n.category, sticky: false }, ...prev.filter((x) => x.type !== 'new_online_booking')];
         }
-        return [{ key: n.id, item: n, type: n.type, category: n.category, sticky: isSticky(n.category) }, ...next.filter((x) => x.key !== 'burst' || n.type !== 'new_online_booking')];
+        return [{ key: n.id, item: n, type: n.type, category: n.category, sticky: isSticky(n.category) }, ...prev.filter((x) => x.key !== 'burst' || n.type !== 'new_online_booking')];
       });
     }
 

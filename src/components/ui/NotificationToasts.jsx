@@ -82,8 +82,8 @@ const ToastStack = () => {
           </Link>
         )}
         {shown.map((p, i) => (
+          <ToastBoundary key={p.key} onError={() => closePopup(p.key)}>
           <Card
-            key={p.key}
             p={{ ...p, inboxPath }}
             stacked={false}
             desktop={i === 0 && askDesktop ? { allow: allowDesktop, decline: declineDesktop } : null}
@@ -92,6 +92,7 @@ const ToastStack = () => {
             onOpen={(n) => openItem(n)}
             onClose={() => closePopup(p.key)}
           />
+          </ToastBoundary>
         ))}
       </div>
       {soundPill && !pillDismissed && (
@@ -104,11 +105,12 @@ const ToastStack = () => {
   );
 };
 
-// A pop-up must never take the staff app down: on any render error the stack just disappears (the inbox still has the item).
+// A pop-up must never take the staff app down. Around one card: only that card goes, and onError removes it from the list (its own
+// auto-close timer died with it). Around the whole stack: the last resort (the inbox still has every item).
 export class ToastBoundary extends React.Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(error, info) { window.__COMPONENT_ERROR__?.(error, info); }
+  componentDidCatch(error, info) { window.__COMPONENT_ERROR__?.(error, info); this.props.onError?.(); }
   render() { return this.state.failed ? null : this.props.children; }
 }
 

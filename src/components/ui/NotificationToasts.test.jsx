@@ -4,7 +4,10 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { Card, ToastBoundary } from './NotificationToasts';
+const ctx = vi.hoisted(() => ({ value: null }));
+vi.mock('../../contexts/NotificationsContext', () => ({ useNotifications: () => ctx.value }));
+vi.mock('../../hooks/useIndustry', () => ({ useIndustry: () => 'spa' }));
+import NotificationToasts, { Card, ToastBoundary } from './NotificationToasts';
 
 const words = { one: 'booking', many: 'bookings' };
 const show = (p) => render(<MemoryRouter><Card p={{ inboxPath: '/x/inbox', ...p }} words={words} onOpen={() => {}} onClose={() => {}} /></MemoryRouter>);
@@ -35,5 +38,24 @@ describe('ToastBoundary', () => {
     const { container } = render(<ToastBoundary><Bomb /></ToastBoundary>);
     expect(container.innerHTML).toBe('');
     expect(report).toHaveBeenCalled();
+  });
+});
+
+describe('NotificationToasts stack', () => {
+  it('a card that throws is closed on its own and the sibling card still renders', () => {
+    const closePopup = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.__COMPONENT_ERROR__ = vi.fn();
+    ctx.value = {
+      popups: [
+        { key: 'bad', type: 'discount_approved', category: 'approvals', sticky: false }, // no item and not a burst: Card throws
+        { key: 'ok', item: { id: 'ok', title: 'Good one', body: 'x' }, type: 'attendance_gaps', category: 'team', sticky: false },
+      ],
+      soundPill: false, visibleCount: 3, openItem() {}, closePopup, inboxPath: '/x/inbox', branches: [], askDesktop: false,
+    };
+    render(<MemoryRouter><NotificationToasts /></MemoryRouter>);
+    expect(screen.getByText('Good one')).toBeTruthy();
+    expect(closePopup).toHaveBeenCalledWith('bad');
+    expect(closePopup).not.toHaveBeenCalledWith('ok');
   });
 });
