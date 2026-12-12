@@ -60,6 +60,9 @@ import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
 
+// ZNLY-666 (C13c): a finger drag scrolls the grid only within ~48 px of an edge, faster the nearer it is, never beyond ~190 px per 400 ms (under one staff column). dnd-kit: speed per 5 ms tick = acceleration x how deep into the zone; zone = fraction of the scroll area (48 / 924 wide, 48 / 565 tall).
+const TOUCH_AUTOSCROLL = { threshold: { x: 0.05, y: 0.085 }, acceleration: 2, interval: 5 };
+
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
   const canOpenView = useCanOpenView();
@@ -482,6 +485,7 @@ const OperationalCalendar = ({ branchId }) => {
       <DndContext
         sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
+        autoScroll={touchDrag ? TOUCH_AUTOSCROLL : true}
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
         onDragOver={handleDragOver}
