@@ -9,8 +9,7 @@ You are the database engineer for Zenly, a spa booking management system running
 
 ## Environment
 
-- **Supabase Project (production, until the 10 Dec 2026 ~22:30 NPT cutover):** bookspa-nuad-thai (`pmbvogiphelmpjdalmtv`, Seoul) — https://pmbvogiphelmpjdalmtv.supabase.co. Until the cutover, prod SQL goes here.
-- **Supabase Project (production, after the cutover):** zennly-prod (`ampkexqlefnjujvczldb`, Mumbai) — https://ampkexqlefnjujvczldb.supabase.co. Before the cutover it is wiped and re-copied, so never apply prod fixes to it.
+- **Supabase Project (production):** zennly-prod (`ampkexqlefnjujvczldb`, Mumbai) — https://ampkexqlefnjujvczldb.supabase.co. Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489), not a rollback target (ZNLY-630).
 - **Timezone:** Asia/Kathmandu (UTC+5:45)
 - **Extension:** `btree_gist` enabled
 - **MCP Tools Available:** Use `mcp__supabase__apply_migration` for DDL, `mcp__supabase__execute_sql` for queries

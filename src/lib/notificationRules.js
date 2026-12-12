@@ -117,13 +117,26 @@ function minutesIn(tz, now) {
 }
 const toMin = (t) => { const [h, m] = String(t).split(':'); return Number(h) * 60 + Number(m || 0); };
 
-/** Is `now` inside the branch's opening hours? Unknown branch or hours = open (never silence by mistake). */
-export function isWithinOpeningHours(branch, now = new Date()) {
+/** Monday=0 weekday in the branch's timezone: the same mapping as branch_working_hours.day_of_week and the public page (BranchGate). */
+function weekdayIn(tz, now) {
+  const d = new Intl.DateTimeFormat('en-US', { timeZone: tz || NEPAL_TZ, weekday: 'short' }).format(now);
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(d);
+}
+const inRange = (cur, open, close) => (open <= close ? cur >= open && cur < close : cur >= open || cur < close);
+
+/**
+ * Is `now` inside the branch's opening hours? `rows` = the branch's branch_working_hours rows ({ day_of_week, start_time, end_time, is_day_off }).
+ * Today's row wins; a branch with NO rows falls back to branches.open_time/close_time; nothing known (or rows not read) = open (never silence by mistake).
+ */
+export function isWithinOpeningHours(branch, now = new Date(), rows = null) {
+  if (Array.isArray(rows) && rows.length) {
+    const today = rows.find((r) => r.day_of_week === weekdayIn(branch?.timezone, now));
+    if (!today || today.is_day_off) return false;
+    if (!today.start_time || !today.end_time) return true;
+    return inRange(minutesIn(branch?.timezone, now), toMin(today.start_time), toMin(today.end_time));
+  }
   if (!branch?.open_time || !branch?.close_time) return true;
-  const cur = minutesIn(branch.timezone, now);
-  const open = toMin(branch.open_time);
-  const close = toMin(branch.close_time);
-  return open <= close ? cur >= open && cur < close : cur >= open || cur < close;
+  return inRange(minutesIn(branch.timezone, now), toMin(branch.open_time), toMin(branch.close_time));
 }
 
 export const canPlaySound = (lastAt, now = Date.now()) => !lastAt || now - lastAt >= SOUND_MIN_GAP_MS;
@@ -136,13 +149,13 @@ export const heardBranch = (heardIds, branchId) => !heardIds || heardIds.length 
  * row: { category, actorId?, read }.  Returns { popup, sound }; sound here is the pref gate only, the 10 s rate
  * limit and the browser-unlock are applied by the player.
  */
-export function evaluateLiveEvent({ row, userId, prefs, settings, branch, now = new Date() }) {
+export function evaluateLiveEvent({ row, userId, prefs, settings, branch, hours = null, now = new Date() }) {
   const none = { popup: false, sound: false };
   if (!row || row.read) return none;
   if (row.actorId && row.actorId === userId) return none; // never for the user's own actions
   const cfg = { ...DEFAULT_SETTINGS, ...(settings || {}) };
   if (!heardBranch(cfg.heard_branch_ids, row.branchId)) return none;
-  if (cfg.quiet_outside_hours && !isWithinOpeningHours(branch, now)) return none;
+  if (cfg.quiet_outside_hours && !isWithinOpeningHours(branch, now, hours)) return none;
   const pref = prefFor(prefs, row.category);
   const ov = TYPE_OVERRIDES[row.type] || {};
   const popup = ov.popup ?? !!pref.popup;

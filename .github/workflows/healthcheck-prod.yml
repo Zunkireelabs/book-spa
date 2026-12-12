@@ -35,9 +35,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
         run: |
-          # shortcut: both refs accepted during the ZNLY-548 move; drop pmbvogiphelmpjdalmtv after 10 Dec cutover
-          if [[ "$SUPABASE_URL" != *"ampkexqlefnjujvczldb"* && "$SUPABASE_URL" != *"pmbvogiphelmpjdalmtv"* ]]; then
-            echo "FAIL: SUPABASE_URL does not contain a production project ref (ampkexqlefnjujvczldb or pmbvogiphelmpjdalmtv)."
+          if [[ "$SUPABASE_URL" != *"ampkexqlefnjujvczldb"* ]]; then
+            echo "FAIL: SUPABASE_URL does not contain the production project ref (ampkexqlefnjujvczldb)."
             echo "Resolved SUPABASE_URL: $SUPABASE_URL"
             echo "This job is named 'Production Health Check' but the secret it resolved points at a"
             echo "non-production database (likely staging). Check which GitHub Environment this job"

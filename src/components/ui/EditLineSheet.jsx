@@ -32,10 +32,11 @@ const Note = ({ tone = 'info', icon = 'Info', children }) => (
 );
 
 /**
- * bookingId: the service line. therapists: the branch's staff [{id, name}]. role: the caller's role. tipNote(oldId, newId) => string | null
+ * bookingId: the service line. branchId / date (optional): the line's branch and day when the host already has them, so the staff list and the free/busy read start with the sheet
+ * instead of after the context arrives (the context's own values win once it is there). therapists: the branch's staff [{id, name}]. role: the caller's role. tipNote(oldId, newId) => string | null
  * ({fromUser, toUser, from, to}: the checkout's own tip, so the sheet can say it moves). onSaved({ oldIds, newIds }) runs after a successful save (the host reloads).
  */
-const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
+const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate = null, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
   const { allowStaffOverlap } = useOrg();
   const [ctx, setCtx] = useState(null);
   const [loadedStaff, setLoadedStaff] = useState([]); // hosts that have no staff list: read the booking's branch once the sheet is open
@@ -69,10 +70,11 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   }, [bookingId]);
 
   const b = ctx?.booking;
+  const branchId = b?.branch_id || hostBranch; const dayDate = b?.date || hostDate;
   useEffect(() => {
-    if (hostStaff.length || !b?.branch_id) return;
-    fetchTherapists(b.branch_id).then(({ data }) => setLoadedStaff((data || []).map((t) => ({ id: t.id, name: t.name }))));
-  }, [hostStaff.length, b?.branch_id]);
+    if (hostStaff.length || !branchId) return;
+    fetchTherapists(branchId).then(({ data }) => setLoadedStaff((data || []).map((t) => ({ id: t.id, name: t.name }))));
+  }, [hostStaff.length, branchId]);
   const oldIds = useMemo(() => {
     if (!b) return [];
     return [b.therapist_id, ...(b.booking_therapists || []).map((x) => x.therapist_id).filter((t) => t !== b.therapist_id)].filter(Boolean);
@@ -102,8 +104,8 @@ const EditLineSheet = ({ bookingId, therapists: hostStaff = [], role = 'staff', 
   const priceChanged = b && (verdict.kind === 'up' || verdict.kind === 'down' || verdict.kind === 'blocked');
 
   // Who is free at that time (the same day data the Staff tab reads), only while the sheet is open.
-  const day = useDayAvailability({ branchId: b?.branch_id, date: b?.date, enabled: !!b });
-  const eligibility = useServiceEligibility(!!b);
+  const day = useDayAvailability({ branchId, date: dayDate, enabled: !!(branchId && dayDate) });
+  const eligibility = useServiceEligibility(true);
   // The database counts a Completed booking as taking that person's time (only Cancelled / No Show free it); the Staff tab's free/busy ignores Completed.
   const dayBookings = useMemo(() => day.bookings?.map((x) => (/^completed$/i.test(x.status || '') ? { ...x, status: 'Confirmed' } : x)), [day.bookings]);
   const s = clockToMin(b?.start_time); const e = clockToMin(b?.end_time);

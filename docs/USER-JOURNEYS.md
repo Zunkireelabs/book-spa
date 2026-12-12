@@ -83,7 +83,7 @@ State machine: Pending → Confirmed → In-Progress → Completed; Pending/Conf
 
 ### J-S5. Checkout and money (CP4)
 1. Open the booking → Checkout. Tenders: cash / card / QR / custom methods (mig 052, 337), split across methods, the remainder left as a **due** owned by a named person (mig 042).
-2. Discounts: staff up to **50% direct (temporary, since 2026-08-31)**, manager/admin up to 100%; above a limit → request → approve or reject (mig 029). **API only** for the role limits (gap G-11).
+2. Discounts: staff up to **50% direct (temporary, since 2026-08-31)**, manager/admin up to 100%; above a limit → request → approve or reject (mig 029). The role limits are enforced by the database for every client write (trigger `trg_zz_bookings_discount_limit`, migration 496, ZNLY-622).
 3. Member discount **[ours, DB RPC mig 343: who may change it, branch-scoped, `NOTHING_TO_DISCOUNT` when already covered]**.
 4. Prepaid: voucher / wallet / membership / package session / referral wallet, each through its own SECURITY DEFINER RPC with balance and race checks **[DB: `record_voucher_wallet_payment(_pooled)`, `record_membership_payment`, `redeem_package_session`, `record_referral_wallet_payment`, `claim_voucher`; race fixes mig 091/096/140]**.
 5. Products at checkout **[ours, mig 346: stock, commission, `product_sales.booking_id`]**.
@@ -118,7 +118,7 @@ Open items: ZNLY-155 (tomorrow's working count), ZNLY-162 (branch revenue vs pul
 Day close sheet (cash basis: `payment_status = 'paid'`), payment-method breakdown, Money owed (unpaid and part-paid, by responsible person). Closing locks the day **[DB: `is_locked`, `trg_enforce_attendance_day_lock`]**.
 
 ### J-O3. Approve discounts
-Inbox / booking → approve or reject a request; rejection resets to `none`; big discounts notify the owner (`trg_notify_big_discount_fyi`) **[DB]**. Role limits are API-only (G-11).
+Inbox / booking → approve or reject a request; rejection resets to `none`; big discounts notify the owner (`trg_notify_big_discount_fyi`) **[DB]**. Role limits are enforced in the database (migration 496, ZNLY-622).
 
 ### J-O4. Corrections and refunds
 Admin-only payment amount / mode correction with a reason (≥10 characters) **[DB RPC]**; package session and voucher balance corrections (`admin_correct_*`); product sale refund (mig 192); booking refund on cancel (J-S4). Every correction is audited.
@@ -183,7 +183,7 @@ Sitemap gaps G-1 to G-5 are in `docs/SITEMAP.md` §9. New ones from the journeys
 | G-8 | Client data in the public repo's history | **P0** (privacy) | ZNLY-203 |
 | G-9 | Notifications search builds a PostgREST `or()` filter from raw input | P2 | ZNLY-211 |
 | G-10 | Cancelled / No Show are terminal only in the API, not the DB | P2 | ZNLY-211 |
-| G-11 | Discount role limits are API-only | P2 | ZNLY-211 |
+| G-11 | ~~Discount role limits are API-only~~ closed: DB trigger, migration 496 | done | ZNLY-622 |
 | G-12 | Single-booking `recordPayment`: read-then-insert with no row lock, so a double submit can over-collect | **P1** | ZNLY-206 |
 | G-13 | VAT invoice ignores product sales at checkout (combined effect of our products and Anish's invoices) | **P1** | ZNLY-207 |
 | G-14 | Reschedule doesn't re-price tiered bookings | **P1** | ZNLY-208 |

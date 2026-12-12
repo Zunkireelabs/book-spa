@@ -71,7 +71,7 @@ docker build --build-arg VITE_SUPABASE_URL=... --build-arg VITE_SUPABASE_ANON_KE
 
 **`npm test` (vitest) runs the test suite** — a small but growing set of unit tests for pure logic modules (`src/services/*.test.js`). **No linter is configured.** Use `npm run build` as the primary validation gate for anything not covered by a unit test.
 
-**Feature flags (`VITE_ENABLE_*`) live in `.env.staging` / `.env.production` — never in the Dockerfile or a workflow's `build-args`.** Vite loads the matching file automatically via `--mode staging`/`--mode production` (the Dockerfile's `BUILD_MODE` build-arg controls this; defaults to `production`). This replaced an earlier pattern (an `ARG`/build-arg pair per flag, duplicated across `Dockerfile` and both `deploy*.yml` workflows) after it silently shipped two features dark on staging in a row — a flag added to one file but not the other fails silently rather than erroring, since Docker just drops an undeclared build-arg. To add a new flag: add one line to `.env.staging` (and later, once verified, move it into `.env.production` to promote) — nothing else to touch. Real secrets (Supabase URL/key, PostHog) still go through GitHub Environment secrets → Docker build-args, since those can't be committed.
+**Feature flags (`VITE_ENABLE_*`) live in `.env.staging` / `.env.production` — never in the Dockerfile or a workflow's `build-args`.** Vite loads the matching file automatically via `--mode staging`/`--mode production` (the Dockerfile's `BUILD_MODE` build-arg controls this; defaults to `production`). This replaced an earlier pattern (an `ARG`/build-arg pair per flag, duplicated across `Dockerfile` and both `deploy*.yml` workflows) after it silently shipped two features dark on staging in a row — a flag added to one file but not the other fails silently rather than erroring, since Docker just drops an undeclared build-arg. To add a new flag: add one line to `.env.staging` (and later, once verified, move it into `.env.production` to promote) — nothing else to touch. Real secrets (Supabase URL/key, PostHog) still go through GitHub Environment secrets → Docker build-args, since those can't be committed. `VERSION_IMPORTANT` is the one deliberate exception: a per-release GitHub environment variable (set it to `1` before the merge, delete it after), not a feature flag, so it is never committed "on".
 
 ---
 
@@ -82,16 +82,16 @@ Two Supabase projects exist — **staging** (default for local dev) and **produc
 | Env | Supabase Project | Domain |
 |-----|-----------------|--------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| Production | `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. | `app.zennly.io` / `zenly.zunkireelabs.com` |
+| Production | `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489) and is not a rollback target; decision in ZNLY-630. | `app.zennly.io` |
 
-Seoul (`pmbvogiphelmpjdalmtv`) is still live production until the 10 Dec 2026 ~22:30 NPT cutover; Seoul is retired only after that (kept for rollback only). Mumbai (`ampkexqlefnjujvczldb`) is wiped and re-copied at the cutover, so nothing written there before then survives.
+Production moved from Seoul to Mumbai (`ampkexqlefnjujvczldb`) on 10 Dec 2026 22:21 NPT. Code rollback = an older Mumbai-built image (`rollback.yml`); migrations stay.
 
 **These are two completely separate databases — they share no data.** Git branch → database:
 
 | Git branch(es) | Supabase database |
 |----------------|-------------------|
 | `feature/*`, `stage` | Staging (`snzcckzfmpboeqkktmwy`) |
-| `main` (production) | Production: `pmbvogiphelmpjdalmtv` (Seoul) until the 10 Dec 2026 ~22:30 NPT cutover; `ampkexqlefnjujvczldb` (Mumbai) after. Until the cutover, prod SQL goes to `pmbvogiphelmpjdalmtv`. |
+| `main` (production) | Production: `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489) and is not a rollback target; decision in ZNLY-630. |
 
 Deploys ship **frontend code only** — they do **NOT** copy rows between the two databases.
 Any data created in staging (branches/outlets, rooms, staff, services, logins, exclusions,
@@ -366,7 +366,7 @@ Tokens live in the `@theme` block (Tailwind 4, no tailwind.config.js); z-index t
 |----------|---------|--------|
 | `ci.yml` | PR checks | Lint + build validation |
 | `deploy-staging.yml` | Push to `stage` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| `deploy.yml` | Push to `main` | `app.zennly.io` / `zenly.zunkireelabs.com` (production) |
+| `deploy.yml` | Push to `main` | `app.zennly.io` (production) |
 | `rollback.yml` | Manual | Rollback production |
 
 Deploy process: CI builds the Docker image and pushes it to GHCR
