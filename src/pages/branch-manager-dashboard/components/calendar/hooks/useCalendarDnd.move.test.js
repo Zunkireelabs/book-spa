@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
-vi.mock('../../../../../services/api', () => ({ updateBlock: vi.fn(), rescheduleBooking: vi.fn(), assignTherapist: vi.fn(), updateTherapistTime: vi.fn() }));
+vi.mock('../../../../../services/api', () => ({ updateBlock: vi.fn(), rescheduleBooking: vi.fn(), assignTherapist: vi.fn(), updateTherapistTime: vi.fn(), SEEN_COLUMNS: ['date', 'start_time', 'end_time', 'therapist_id', 'room_id', 'status', 'payment_status'] }));
 vi.mock('../CalendarGrid', () => ({ HOUR_HEIGHT: 72 }));
 vi.mock('../refreshLight', () => ({ refreshLight: vi.fn() }));
 vi.mock('../../../../../contexts/AvailabilityOverrideContext', () => ({ useAvailabilityGuard: () => ({ guard: (run) => run(undefined) }) }));
@@ -112,5 +112,41 @@ describe('touch move mode', () => {
     expect(p.sourceColId).toBe('tA');
     expect(p.isSharedReassign).toBe(true);
     expect(p.therapistIdsBefore).toEqual(['tA', 'tC']);
+  });
+
+  it('S1: a shared booking\'s second drag (drag id now carries the new column) is still read from the original column', () => {
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, booking } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 9, 'tB');
+    drop(hook, { ...booking, _colTherapistId: 'tB' }, 11, 'tB', 'b1__tB'); // real id shape after the first draft
+    const p = hook.result.current.pendingReassign;
+    expect(p.sourceColId).toBe('tA');
+    expect(p.targetColId).toBe('tB');
+    expect(p.isSharedReassign).toBe(true);
+    expect(p.newStartTime).toBe('11:00');
+  });
+
+  it('S2: a hold on another card sends the first home (no dialog) and picks the second', () => {
+    const { hook, booking, props } = setup([raw(), raw({ id: 'b2' })]);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    const b2 = bk({ id: 'b2', bookingId: 'b2' });
+    act(() => hook.result.current.handleDragStart({ active: { id: 'b2__tA', data: { current: { booking: b2, type: 'booking' } } }, activatorEvent: { clientY: 0, type: 'touchstart', touches: [{ identifier: 1, clientY: 0 }], target: { closest: () => ({}) } } }));
+    expect(hook.result.current.picked.bookingId).toBe('b2');
+    expect(hook.result.current.pendingReassign).toBe(null);
+    expect(releases[0]).toHaveBeenCalledWith(false);
+  });
+
+  it('S4: a finger that drifted under 8 px makes no draft; the snap is to the NEAREST 5 minutes', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    act(() => hook.result.current.handleDragStart({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, activatorEvent: { clientY: 0, type: 'touchstart', touches: [{ identifier: 1, clientY: 0 }], target: { closest: () => ({}) } } }));
+    act(() => { document.dispatchEvent(new TouchEvent('touchmove', { touches: [{ identifier: 1, clientY: -1 }] })); });
+    act(() => hook.result.current.handleDragEnd({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, delta: { x: 0, y: -1 }, activatorEvent: { type: 'touchstart' }, over: { data: { current: { day: '2026-12-12', colId: 'tA', openHour: 9 } } } }));
+    expect(hook.result.current.pendingReassign).toBe(null);
+    // 72 px/h: 7 px = 5.8 min -> 5 min later, 4 px = 3.3 min -> stays
+    drop(hook, booking, 9 + (7 / 72), 'tA');
+    expect(hook.result.current.pendingReassign.newStartTime).toBe('09:05');
   });
 });

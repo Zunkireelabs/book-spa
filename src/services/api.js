@@ -4893,7 +4893,20 @@ export async function saveNotificationSettings(patch) {
  * Optionally reassign to a different therapist or room (cross-column drag).
  * Validates lifecycle, checks room/therapist availability, and updates the booking.
  */
-export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason }) {
+// ZNLY-666 (C16): the values a drag/confirm SAW, turned into conditions of the update itself, so a colleague's change in between is never
+// overwritten (0 rows = refused). Columns: date, start_time, end_time, therapist_id, room_id, status, payment_status; null matches null.
+export const SEEN_COLUMNS = ['date', 'start_time', 'end_time', 'therapist_id', 'room_id', 'status', 'payment_status'];
+export const BOOKING_CHANGED = { code: 'BOOKING_CHANGED', message: 'This booking just changed. Move it again.' };
+export function applySeen(query, seen) {
+  if (!seen) return query;
+  return SEEN_COLUMNS.reduce((q, col) => {
+    const v = seen[col];
+    if (v === undefined) return q;
+    return v === null ? q.is(col, null) : q.eq(col, v);
+  }, query);
+}
+
+export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason, seen }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
     // 1. Fetch booking with service duration, room, therapist, and branch
@@ -5092,14 +5105,15 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     }
 
     // 8. Update the booking
-    const { data: updated, error: updateError } = await supabase
+    const { data: updated, error: updateError } = await applySeen(supabase
       .from('bookings')
       .update(updatePayload)
-      .eq('id', bookingId)
+      .eq('id', bookingId), seen)
       .select('id, date, start_time, end_time, therapist_id, room_id')
       .single();
 
     if (updateError) {
+      if (seen && updateError.code === 'PGRST116') return { data: null, error: BOOKING_CHANGED }; // 0 rows matched: someone changed it first
       const availabilityErr = availabilityFailure(updateError);
       if (availabilityErr) return availabilityErr;
       // GIST exclusion: therapist double-booking
