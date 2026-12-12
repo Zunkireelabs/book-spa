@@ -7,6 +7,7 @@
 //   * Plain money methods (cash, card, digital wallet, mobile banking, any other org method) fill the PRODUCTS FIRST, in the order they are
 //     listed; the membership wallet only covers what they leave unpaid on the products; the treatment gets what is left.
 //   * Products are always paid in full today; only the treatment can stay due.
+import { serverErrorText, GENERIC_SAVE_ERROR_COPY } from '../utils/friendlyError';
 
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -120,26 +121,35 @@ export function parseStockError(error) {
   const hint = String(error.hint || '');
   const m = hint.match(/^STOCK:([0-9a-f-]{36}):(\d+)$/i);
   if (!m) return null;
-  return { variantId: m[1], left: Number(m[2]), message: String(error.message || '').replace(/^\s*[a-z][a-z0-9_]*:\s+/, '') };
+  return { variantId: m[1], left: Number(m[2]), message: serverErrorText(error).replace(/^\s*[a-z][a-z0-9_]*:\s+/, '') };
 }
 
 export const ALREADY_PAID_MESSAGE = 'This booking was already paid by someone else. Nothing more was charged.';
-export const NOT_PAYABLE_MESSAGE = 'A service in this payment was cancelled or marked no-show. Nothing was charged. Close checkout and open it again.';
+export const NOT_PAYABLE_MESSAGE = 'A service in this payment was cancelled or marked no-show. Nothing was charged.';
+export const PRICE_CHANGED_MESSAGE = 'A price in this payment changed. Nothing was charged.';
 export const CHECKOUT_FALLBACK_MESSAGE = 'Something went wrong recording this payment. Nothing was charged. Please check the booking and try again.';
+// What staff do next after a refusal for out-of-date data: the host re-read the lists (checkout updated in place), or they reopen it themselves.
+export const UPDATED_NOTE = 'The list is now up to date: check it and collect again.';
+export const REOPEN_NOTE = 'Close checkout and open it again.';
 
 /**
  * Turns a checkout error (server / RPC / thrown) into words staff can read. Never returns a UUID or a SQL function name:
- * the raw detail is the caller's to log. Returns { message, alreadyPaid }.
+ * the raw detail is the caller's to log. Returns { message, alreadyPaid, stale }: stale = the screen is out of date (the caller re-reads it).
+ * `refreshes`: the caller re-reads on a stale refusal, so the words say the list is updated; otherwise they say to reopen.
  */
-export function friendlyCheckoutError(error) {
-  const raw = String((error && (error.message ?? error)) || '');
+export function friendlyCheckoutError(error, { refreshes = false } = {}) {
+  const raw = serverErrorText(error); // the server's wording: the api wrapper keeps it in rawMessage
   if (/has already been paid/i.test(raw) && /record_group_payment/i.test(raw)) {
-    return { message: ALREADY_PAID_MESSAGE, alreadyPaid: true };
+    return { message: ALREADY_PAID_MESSAGE, alreadyPaid: true, stale: true };
   }
+  const next = refreshes ? UPDATED_NOTE : REOPEN_NOTE;
   // ZNLY-668: a service in the payment was cancelled / marked no-show after checkout opened. The whole call was refused (nothing saved).
-  if (/not in a payable state/i.test(raw)) return { message: NOT_PAYABLE_MESSAGE, alreadyPaid: false };
-  // Server messages are "<function_name>: <text>"; keep plain text only when it carries no id / function name.
-  const text = raw.replace(/^\s*[a-z][a-z0-9_]*:\s+/, '').trim();
-  const leaky = !text || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text) || /\b[a-z]+_[a-z_]+\b/.test(text) || /\b(SQLSTATE|PGRST|violates|relation|function)\b/i.test(text);
-  return { message: leaky ? CHECKOUT_FALLBACK_MESSAGE : text, alreadyPaid: false };
+  if (/not in a payable state/i.test(raw)) return { message: `${NOT_PAYABLE_MESSAGE} ${next}`, alreadyPaid: false, stale: true };
+  // ZNLY-615 guard: a price changed on another device after checkout opened.
+  if (/OVERPAYMENT_PRICE_CHANGED|exceeds remaining balance/i.test(raw)) return { message: `${PRICE_CHANGED_MESSAGE} ${next}`, alreadyPaid: false, stale: true };
+  // Anything else: the api wrapper's screen copy when there is one (friendlyError's known mappings), else the server text without its
+  // "<function_name>: " prefix. Either is kept only when it carries no id / function name; the wrapper's generic copy gets the checkout one.
+  const text = (error?.plain && error.message ? error.message : raw.replace(/^\s*[a-z][a-z0-9_]*:\s+/, '')).trim();
+  const leaky = !text || text === GENERIC_SAVE_ERROR_COPY || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text) || /\b[a-z]+_[a-z_]+\b/.test(text) || /\b(SQLSTATE|PGRST|violates|relation|function)\b/i.test(text);
+  return { message: leaky ? CHECKOUT_FALLBACK_MESSAGE : text, alreadyPaid: false, stale: false };
 }

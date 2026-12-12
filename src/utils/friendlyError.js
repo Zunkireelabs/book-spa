@@ -13,7 +13,11 @@ export const NETWORK_ERROR_COPY = "Couldn't reach the server. Check your connect
 // For non-idempotent writes (reschedule, rebook) whose request may have committed before the connection dropped.
 export const NETWORK_CHECK_CALENDAR_COPY = 'Connection lost. The booking may have saved. Check the calendar before trying again.';
 
-export const isNetworkError = (err) => NETWORK.test((typeof err === 'string' ? err : err?.message) || '');
+// The server's own text of an error. plainError (api.js) moves it to rawMessage and puts screen copy in message, so a parser that
+// matches server wording ("<function>: …", "has already been paid") reads this, never message alone. Works on wrapped, raw and string errors.
+export const serverErrorText = (err) => String((typeof err === 'string' ? err : (err?.rawMessage ?? err?.message)) || '');
+
+export const isNetworkError = (err) =>NETWORK.test((typeof err === 'string' ? err : err?.message) || '');
 
 // Generic copy for anything that reads like database/engine text (snake_case identifiers, constraint / schema /
 // permission wording, PostgREST codes). The technical detail goes to the console only, never on screen.
