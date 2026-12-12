@@ -351,7 +351,7 @@ const CalendarGrid = ({
     ro?.observe(el); if (el.firstElementChild) ro?.observe(el.firstElementChild);
     const noTimeline = !(window.CSS?.supports?.('animation-timeline: scroll()'));
     const onScrollX = () => el.style.setProperty('--cal-x', `${el.scrollLeft}px`);
-    if (noTimeline) el.addEventListener('scroll', onScrollX, { passive: true });
+    if (noTimeline) { onScrollX(); el.addEventListener('scroll', onScrollX, { passive: true }); } // start from the current scroll, not a stale value
     return () => { ro?.disconnect(); el.removeEventListener('scroll', onScrollX); };
   }, [nested, viewMode]);
 
@@ -392,11 +392,12 @@ const CalendarGrid = ({
   // getSelectedBookings and onMultiDrag effect are below bookingsByDayAndCol
 
   // Expose grid body ref to parent for position calculation
+  // No dependency list: the body element is replaced when the wrapper (touch / mouse) or the view changes, so the exported ref follows every commit.
   useEffect(() => {
     if (gridRef) {
       gridRef.current = gridBodyRef.current;
     }
-  }, [gridRef]);
+  });
 
   // Visible hour range: branch hours padded by 1h each side, extended to include
   // any booking on a displayed day that falls outside it. Falls back to 9–21.
@@ -729,6 +730,11 @@ const CalendarGrid = ({
   const gridScrolledRef = useRef(false);
   const [gridScrolled, setGridScrolled] = useState(false); // drives the pinned Unassigned column's right shadow
   const draftSpacer = spacerActive ? spacerW : 0;
+  // The draft spacer widens (and, closed, narrows) the scroll range without resizing an observed box: the pinned gutter's travel is re-read after it.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (nested && el) el.style.setProperty('--cal-maxx', `${Math.max(0, el.scrollWidth - el.clientWidth)}px`);
+  }, [nested, draftSpacer]);
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
@@ -874,7 +880,7 @@ const CalendarGrid = ({
   // Dashed "New booking" ghost for the quick-create draft (follows the panel's date / time / therapist / service).
   // ZNLY-666: while a move is waiting to be confirmed, the booking's original spot keeps a faded, non-interactive copy.
   const renderMoveGhost = (colId, day) => {
-    if (!moveGhost || moveGhost.date !== day || moveGhost.colId !== colId) return null;
+    if (!moveGhost || moveGhost.date !== day || (colId !== 'all' && moveGhost.colId !== colId)) return null; // a merged day column ('all', week / 4-day) matches by date only
     const b = moveGhost.booking;
     return (
       <div data-move-ghost="true" aria-hidden="true" className="absolute left-0.5 right-0.5 rounded-spa pointer-events-none overflow-hidden border border-dashed border-text-tertiary bg-text-tertiary/10 px-[9px] py-[3px] opacity-60"

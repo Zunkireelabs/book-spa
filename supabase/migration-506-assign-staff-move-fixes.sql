@@ -1,8 +1,8 @@
 -- Migration 506 (ZNLY-666, CodeRabbit fixes on #601): assign_booking_staff, two fixes to what 504 shipped (504 itself is already applied on staging, so this is a new file).
 --  1. ANY effective date/time change is a move (a date without a start counted as "people only" and skipped the paid / In-Progress refusals).
 --  2. A people-only call writes NO date / start_time / end_time (that fired trg_compute_datetimes and rewrote end_time from the CURRENT service length,
---     leaving the junction rows on the old end). A move keeps the BOOKED length: after the compute trigger runs, end_time / end_datetime are set back to
---     start + the booked length, and every junction row is shifted to match.
+--     leaving the junction rows on the old end). A move takes the end the compute trigger stores (start + the service's current length + extra_minutes:
+--     the same rule reschedule_booking gives a moved booking), read back from the row, and every junction row is made to agree with it.
 -- Same signature, same grants as 504.
 BEGIN;
 
@@ -143,7 +143,7 @@ BEGIN
 
   -- 1. The booking: main person, room, companion, override reason. The guards (overlap, availability, override role) and trg_bookings_tier_reprice
   -- (the charge follows whoever delivers; locked once paid; a 'Price edited' discount is void for a new main person) run on this write.
-  -- A move writes date + start_time with the people in ONE update (the guards judge the new time with the new people), then puts the booked end back.
+  -- A move writes date + start_time with the people in ONE update (the guards judge the new time with the new people); the trigger sets the end.
   -- No move: date / start_time / end_time are not in the SET list, so trg_compute_datetimes does not run.
   IF v_move THEN
     UPDATE public.bookings
@@ -156,7 +156,7 @@ BEGIN
            companion_phone = CASE WHEN p_set_companion_phone THEN NULLIF(btrim(COALESCE(p_companion_phone, '')), '') ELSE companion_phone END,
            availability_override_reason = COALESCE(v_override, availability_override_reason)
      WHERE id = p_booking_id;
-    UPDATE public.bookings SET end_time = v_ne, end_datetime = (v_nd + v_ne) AT TIME ZONE 'Asia/Kathmandu' WHERE id = p_booking_id;
+    SELECT b.end_time INTO v_ne FROM public.bookings b WHERE b.id = p_booking_id;   -- what the compute trigger stored
   ELSE
     UPDATE public.bookings
        SET therapist_id = v_ids[1],
@@ -180,7 +180,9 @@ BEGIN
       IF extract(epoch FROM v_os) + extract(epoch FROM v_delta) < 0 OR extract(epoch FROM v_oe) + extract(epoch FROM v_delta) >= 86400 THEN
         RAISE EXCEPTION 'BOOKING_CROSSES_MIDNIGHT: This time would extend past midnight.' USING ERRCODE = 'P0001';
       END IF;
-      v_os := v_os + v_delta; v_oe := v_oe + v_delta;
+      -- a person who worked the whole booking ends with it; a person with a shorter slice keeps their length (never past the booking's end)
+      v_oe := CASE WHEN v_oe = v_b.end_time THEN v_ne ELSE LEAST(v_oe + v_delta, v_ne) END;
+      v_os := v_os + v_delta;
     ELSIF v_move THEN
       v_os := v_ns; v_oe := v_ne;   -- someone new takes the booking's own time
     END IF;

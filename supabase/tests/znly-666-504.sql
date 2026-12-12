@@ -163,15 +163,29 @@ DO $$
 BEGIN
   PERFORM pg_temp.no('D1 date only on a PAID booking', 'BOOKING_IMMUTABLE', 2, 3, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(3) + 30, NULL);
   PERFORM pg_temp.no('D2 date only on an IN-PROGRESS booking', 'BOOKING_IN_PROGRESS', 2, 14, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(14) + 30, NULL);
-  -- the service is made longer AFTER the booking was made (60 -> 90): the booked length stays 60
+  -- the service is made longer AFTER the booking was made (60 -> 90): a people-only call leaves the booking's end alone
   UPDATE services SET duration_minutes = 90 WHERE id = '66600000-0000-0000-0000-0000000f0001';
   PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(2)], pg_temp.seen(13));
   ASSERT (SELECT end_time FROM bookings WHERE id = pg_temp.b(13)) = '12:00', 'L1 people only: booking end untouched ' || pg_temp.snap(13);
   ASSERT (SELECT end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(2)) = '12:00', 'L2 people only: the new person ends with the booking ' || pg_temp.snap(13);
   PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(3)], pg_temp.seen(13), pg_temp.day(13) + 30, '13:00');
-  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(13)) = '13:00:00-14:00:00', 'L3 move keeps the booked 60 min ' || pg_temp.snap(13);
-  ASSERT (SELECT end_datetime FROM bookings WHERE id = pg_temp.b(13)) = ((pg_temp.day(13) + 30 + time '14:00') AT TIME ZONE 'Asia/Kathmandu'), 'L4 end_datetime follows';
-  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(3)) = '13:00:00-14:00:00', 'L5 junction row agrees with the booking ' || pg_temp.snap(13);
+  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(13)) = '13:00:00-14:30:00', 'L3 a move takes the end the compute trigger stores (current service length, as reschedule_booking) ' || pg_temp.snap(13);
+  ASSERT (SELECT end_datetime FROM bookings WHERE id = pg_temp.b(13)) = ((pg_temp.day(13) + 30 + time '14:30') AT TIME ZONE 'Asia/Kathmandu'), 'L4 end_datetime follows';
+  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(3)) = '13:00:00-14:30:00', 'L5 junction row agrees with the booking ' || pg_temp.snap(13);
+  UPDATE services SET duration_minutes = 60 WHERE id = '66600000-0000-0000-0000-0000000f0001';
+END $$;
+
+-- ===== a move next to a neighbour, service lengthened since booking: judged on the end the booking will really have (one write, same as reschedule) =====
+SELECT pg_temp.mk(15, 1), pg_temp.mk(16, 2, '15:00');
+UPDATE bookings SET date = pg_temp.day(15) + 40 WHERE id = pg_temp.b(16);   -- the neighbour: that day, 15:00-16:00, same room 1
+DO $$
+BEGIN
+  UPDATE services SET duration_minutes = 90 WHERE id = '66600000-0000-0000-0000-0000000f0001';
+  -- 14:00 + 90 min runs into the 15:00 neighbour: refused, nothing changed (the same answer reschedule_booking gives)
+  PERFORM pg_temp.no('N1 move whose real end hits the neighbour', 'P0003', 2, 15, ARRAY[pg_temp.t(3)], pg_temp.seen(15), pg_temp.day(15) + 40, '14:00');
+  -- 13:00 + 90 min ends at 14:30, before the neighbour: saved
+  PERFORM pg_temp.go(2, 15, ARRAY[pg_temp.t(3)], pg_temp.seen(15), pg_temp.day(15) + 40, '13:00');
+  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(15)) = '13:00:00-14:30:00', 'N2 fits before the neighbour ' || pg_temp.snap(15);
   UPDATE services SET duration_minutes = 60 WHERE id = '66600000-0000-0000-0000-0000000f0001';
 END $$;
 

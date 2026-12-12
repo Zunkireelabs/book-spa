@@ -26,10 +26,12 @@ const setup = (rawBookings = [raw()], bookingProps = {}) => {
   return { hook, props, holdBooking, showToast, booking: bk(bookingProps) };
 };
 // drop the picked card at `hour:00` (grid is 72 px per hour from 9:00) in column colId; the finger grabs it by its top edge
-const drop = (hook, booking, hour, colId, id = 'b1__tA') => {
-  act(() => hook.result.current.handleDragStart({ active: { id, data: { current: { booking, type: 'booking' } } }, activatorEvent: { clientY: (Number(booking.startTime.slice(0, 2)) - 9) * 72, type: 'touchstart', target: { closest: () => ({}) } } }));
-  act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientY: (hour - 9) * 72 })); });
-  act(() => hook.result.current.handleDragEnd({ active: { id, data: { current: { booking, type: 'booking' } } }, over: { data: { current: { day: '2026-12-12', colId, openHour: 9 } } } }));
+const drop = (hook, booking, hour, colId, id = 'b1__tA', { delta } = {}) => {
+  const y0 = (Number(booking.startTime.slice(0, 2)) - 9) * 72; const y1 = (hour - 9) * 72;
+  const activatorEvent = { clientY: y0, type: 'touchstart', touches: [{ identifier: 7, clientY: y0 }], target: { closest: () => ({}) } };
+  act(() => hook.result.current.handleDragStart({ active: { id, data: { current: { booking, type: 'booking' } } }, activatorEvent }));
+  act(() => { const ev = new Event('touchmove'); ev.touches = [{ identifier: 7, clientX: 0, clientY: y1 }]; document.dispatchEvent(ev); }); // the finger that started it (jsdom builds no Touch objects)
+  act(() => hook.result.current.handleDragEnd({ active: { id, data: { current: { booking, type: 'booking' } } }, activatorEvent, delta: delta || { x: 0, y: y1 - y0 || 8 }, over: { data: { current: { day: '2026-12-12', colId, openHour: 9 } } } }));
 };
 
 describe('touch move mode', () => {
@@ -145,8 +147,10 @@ describe('touch move mode', () => {
     act(() => { document.dispatchEvent(new TouchEvent('touchmove', { touches: [{ identifier: 1, clientY: -1 }] })); });
     act(() => hook.result.current.handleDragEnd({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, delta: { x: 0, y: -1 }, activatorEvent: { type: 'touchstart' }, over: { data: { current: { day: '2026-12-12', colId: 'tA', openHour: 9 } } } }));
     expect(hook.result.current.pendingReassign).toBe(null);
-    // 72 px/h, floor snap as on desktop: 7 px = 5.8 min -> 09:05
-    drop(hook, booking, 9 + (7 / 72), 'tA');
+    drop(hook, booking, 9 + (7 / 72), 'tA'); // a real finger: 7 px is rejected
+    expect(hook.result.current.pendingReassign).toBe(null);
+    // 72 px/h, nearest-5 snap as on desktop: 8.1 px = 6.75 min -> 09:05 (8 px is the smallest a finger may move; float rounding makes 8 / 72 land just under)
+    drop(hook, booking, 9 + (8.1 / 72), 'tA');
     expect(hook.result.current.pendingReassign.newStartTime).toBe('09:05');
   });
 
@@ -219,5 +223,13 @@ describe('touch move mode', () => {
       expect(p.newStartTime).toBe('13:00');
       expect(p.newEndTime).toBe('15:00');
     });
+  });
+  it('a mouse drag of booking B never takes the snapshot of the picked booking A', () => {
+    const rawA = raw({ id: 'bA', start_time: '09:00', end_time: '09:45' }); const rawB = raw({ id: 'bB', start_time: '11:00', end_time: '11:45' });
+    const { hook } = setup([rawA, rawB]);
+    act(() => hook.result.current.pickBooking(bk({ id: 'bA', bookingId: 'bA' }), 'bA__tA'));
+    const b = bk({ id: 'bB', bookingId: 'bB', startTime: '11:00', endTime: '11:45' });
+    act(() => hook.result.current.setPendingReassign({ booking: b, bookingId: 'bB', newDate: '2026-12-12', newStartTime: '12:00', newEndTime: '12:45', targetColId: 'tB', sourceColId: 'tA', type: 'therapist' }));
+    expect(hook.result.current.pendingReassign.seen.start_time).toBe('11:00');
   });
 });

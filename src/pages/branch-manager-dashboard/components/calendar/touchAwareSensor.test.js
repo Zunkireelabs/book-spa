@@ -13,7 +13,6 @@ describe('sensors: who may start a drag', () => {
   it('a mouse drags; a finger is not the pointer sensor\'s business', () => {
     expect(run(MouseOnlyPointerSensor, pointer('mouse'))).toBe(true);
     expect(run(MouseOnlyPointerSensor, pointer('touch'))).toBe(false);
-    expect(run(MouseOnlyPointerSensor, pointer('pen'))).toBe(false); // a pen follows the finger rule
   });
   it('a finger on a card / block / "+N" row may start a drag; on the empty grid nothing starts (it scrolls)', () => {
     expect(run(FingerSensor, touch(el([CARD])))).toBe(true);
@@ -24,5 +23,9 @@ describe('sensors: who may start a drag', () => {
     const make = (target) => new FingerSensor({ event: { target, touches: [{ clientX: 0, clientY: 0 }] }, options: {}, active: 'a', activeNode: {}, context: { current: {} }, onStart() {}, onMove() {}, onEnd() {}, onCancel() {}, onAbort() {}, onPending() {} });
     expect(make(el([CARD])).props.options.activationConstraint).toEqual(HOLD_CONSTRAINT);
     expect(make(el([PICKED, CARD])).props.options.activationConstraint).toEqual(PICKED_CONSTRAINT);
+  });
+  it('(last: it stamps the pen clock) a pen drags with the mouse rule, and its touchstart (iOS / Chrome) never starts a second sensor', () => {
+    expect(run(MouseOnlyPointerSensor, pointer('pen'))).toBe(true);
+    expect(run(FingerSensor, touch(el([CARD])))).toBe(false); // right after the pen's pointerdown
   });
 });
