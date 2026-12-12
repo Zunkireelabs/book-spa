@@ -548,8 +548,7 @@ const BookingActionModal = ({
     // another booking: never show the last one's birthday, nor its lists (Discount, Payment, checkout). The SAME booking refreshing keeps them (QS10).
     if (!fresh) { setPanelReadFailed(false); setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
-    const relatedChanged = relatedKeyRef.current !== relKey;
-    relatedKeyRef.current = relKey;
+    const relatedChanged = relatedKeyRef.current !== relKey; // recorded only after a read succeeds (below): a failed first read must still get the default ticks on Retry
     setPanelReading(true);
     getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
       if (cancelled) return;
@@ -563,6 +562,7 @@ const BookingActionModal = ({
         return;
       }
       setPanelReadFailed(false);
+      relatedKeyRef.current = relKey;
       setBlockRows(data.block);
       setLineEdits(data.lineEdits || []);
       setPanelHistory(data.history);
@@ -635,7 +635,9 @@ const BookingActionModal = ({
   // One service as the checkout wants it (the opened booking, or one of the related raw rows).
   const payRowView = (id) => {
     const info = block.rows.find((r) => r.id === id);
-    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: booking.baseAmount, discount_amount: booking.discountAmount, discountReason: booking.discountReason, final_amount: booking.finalAmount, amountPaid: booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: toDbStatus(booking.status), paymentStatus: booking.paymentStatus, isLocked: booking.isLocked };
+    // ZNLY-668 part 4: the amounts come from the panel's own fresh read of this booking (a failed booking re-read must not leave the old price); the prop only until that read lands.
+    const fresh = fetchedRows && !panelReadFailed ? info : null;
+    if (id === booking?.bookingId) return { id: booking.id, bookingId: booking.bookingId, bookingNumber: booking.id, booking_number: booking.id, branchId: booking.branchId, service: booking.service, base_amount: fresh ? fresh.base : booking.baseAmount, discount_amount: fresh ? fresh.discount : booking.discountAmount, discountReason: booking.discountReason, final_amount: fresh ? fresh.final : booking.finalAmount, amountPaid: fresh ? fresh.paid : booking.amountPaid, dueHolderName: booking.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: toDbStatus(booking.status), paymentStatus: booking.paymentStatus, isLocked: booking.isLocked };
     const rb = dayRelated.find((x) => x.id === id) || {};
     return { id: rb.booking_number, bookingId: rb.id, bookingNumber: rb.booking_number, booking_number: rb.booking_number, branchId: booking?.branchId, service: rb.service?.name, base_amount: rb.base_amount, discount_amount: rb.discount_amount, discountReason: rb.discount_reason, final_amount: rb.final_amount, amountPaid: 0, dueHolderName: booking?.dueHolderName, minutes: info?.minutes, staff: info?.staff?.join(', '), status: rb.status, paymentStatus: rb.payment_status, isLocked: rb.is_locked };
   };

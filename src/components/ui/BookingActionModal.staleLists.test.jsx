@@ -150,3 +150,22 @@ describe('a stale refusal re-read (ZNLY-668 part 3)', () => {
     expect(seen.props?.readFailed ?? false).toBe(false);
   });
 });
+
+describe('stale recovery, part 4 (ZNLY-668)', () => {
+  const due = (amount) => ({ bookingId: 'old', id: 'BK-OLD', bookingNumber: 'BK-OLD', amountDue: amount, final_amount: amount, finalAmount: amount, amountPaid: 0 });
+  it('the first panel read fails: Retry gives the default ticks (earlier balance ticked), not an empty selection', async () => {
+    panel.reads.lip = 'fail';
+    const { rerender } = render(ui(view(lip), 'details'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    panel.reads.lip = { ...read([lip], []), due: { bookings: [due(200)] } };
+    rerender(ui(view(lip, { finalAmount: 100 }), 'details')); // the retry: the same booking, read again
+    await openCheckout();
+    expect(seen.props.additionalBookings.map((b) => b.bookingId)).toContain('old');
+  });
+  it('the amounts come from the panel read, not the possibly stale booking prop', async () => {
+    panel.reads.lip = read([{ ...lip, base_amount: 120, final_amount: 120 }], []); // the price changed elsewhere; the prop still says 99
+    render(ui(view(lip), 'details'));
+    await openCheckout();
+    await waitFor(() => expect(Number(seen.props.booking.final_amount)).toBe(120));
+  });
+});

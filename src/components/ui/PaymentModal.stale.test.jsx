@@ -115,3 +115,31 @@ describe('Member discount mismatch refreshes the member context too (ZNLY-668 pa
     expect(document.body.textContent).not.toMatch(/150/);
   });
 });
+
+describe('One stale-refusal path (ZNLY-668 part 4)', () => {
+  afterEach(cleanup);
+  it('payment refused after the member change was saved and verified: next Collect offers 60 (80 - 20), not 50', async () => {
+    const api = await import('../../services/api');
+    const ctx = (base, disc, memberDiscount) => ({ bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'partial', baseAmount: base, discountAmount: disc, memberDiscount, amountPaid: 20, finalAmount: base - disc, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 10 } } } });
+    api.fetchMemberDiscountContext.mockReset();
+    api.applyMemberDiscount.mockReset();
+    api.applyMemberDiscount.mockResolvedValue({ data: {}, error: null });
+    api.fetchMemberDiscountContext.mockResolvedValueOnce({ data: ctx(100, 0, null) }); // opened: 10% = 10 off 100, due 70
+    const mk = (final) => ({ bookingId: 'bk1', id: 'BK-1', service: { name: 'Facial' }, base_amount: 100, final_amount: final, discount_amount: 100 - final, amountPaid: 20, amountDue: undefined, paymentStatus: 'partial', status: 'Confirmed' });
+    const onConfirm = vi.fn(async () => ({ error: plainError({ code: 'P0001', message: 'OVERPAYMENT_PRICE_CHANGED: amount exceeds remaining balance' }) }));
+    const onStale = vi.fn();
+    const props = (b) => ({ booking: b, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale });
+    const { rerender } = render(React.createElement(PaymentModal, props(mk(100))));
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Member saves NPR 10/));
+    api.fetchMemberDiscountContext.mockResolvedValueOnce({ data: ctx(100, 10, 'applied') }); // the verify read: final 90, due 70 = what the screen shows
+    api.fetchMemberDiscountContext.mockResolvedValue({ data: ctx(100, 20, 'applied') }); // the read after the refusal: another session set the final to 80
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1)); // the RPC refused
+    rerender(React.createElement(PaymentModal, props(mk(80)))); // what the host's re-read hands over
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    expect(document.body.textContent).toMatch(/60/);
+    expect(document.body.textContent).not.toMatch(/\b50\b/);
+  });
+});
