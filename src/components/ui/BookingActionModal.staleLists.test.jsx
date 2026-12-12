@@ -137,4 +137,16 @@ describe('a stale refusal re-read (ZNLY-668 part 3)', () => {
     await waitFor(() => expect(seen.props.readFailed).toBe(false));
     expect(ids()).toEqual(['brows']);
   });
+  it('the failed flag does not follow a switch to another booking while its read is pending', async () => {
+    panel.reads.lip = read([lip], []);
+    const { rerender } = render(ui(view(lip), 'details'));
+    await openCheckout();
+    panel.reads.lip = 'fail';
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(seen.props.readFailed).toBe(true));
+    panel.reads.nail = 'pending';
+    rerender(ui(view(nail), 'details'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(seen.props?.readFailed ?? false).toBe(false);
+  });
 });

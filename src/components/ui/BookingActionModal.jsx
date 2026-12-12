@@ -537,6 +537,7 @@ const BookingActionModal = ({
       setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
       setRelatedBookings([]); setVisitRelated([]); // ZNLY-668: a closed panel keeps no other booking's lists
       panelFetchedRef.current = null; relatedKeyRef.current = null;
+      setPanelReadFailed(false);
       setPanelReading(false);
       return undefined;
     }
@@ -545,7 +546,7 @@ const BookingActionModal = ({
     const fresh = panelFetchedRef.current === booking.bookingId;
     panelFetchedRef.current = booking.bookingId;
     // another booking: never show the last one's birthday, nor its lists (Discount, Payment, checkout). The SAME booking refreshing keeps them (QS10).
-    if (!fresh) { setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
+    if (!fresh) { setPanelReadFailed(false); setPanelDob(undefined); setRelatedBookings([]); setVisitRelated([]); setGroupSiblings([]); }
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey;
     relatedKeyRef.current = relKey;
