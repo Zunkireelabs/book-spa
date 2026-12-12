@@ -4,10 +4,13 @@ import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from './ca
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { slotVerdict } from '../../../../services/availabilityShading';
+import { useCategoryColors } from './categoryColors';
+import { isNoShow } from '../../../../services/bookingTransformers';
 
 // Floating preview that follows the pointer while a booking or block is dragged.
 const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
   const [use24h] = useUse24h();
+  const { colorsFor } = useCategoryColors();
   return (
   <DragOverlay>
     {activeDragBlock && (() => {
@@ -46,6 +49,17 @@ const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBook
         : null;
       const refused = !!verdict && enforce && !(canOverride && verdict.overridable);
 
+      if (touchDrag) { // a finger sees the card itself move, with its live time (the mouse keeps the label below)
+        const colors = colorsFor(activeDragBooking, isNoShow(activeDragBooking) ? 'No Show' : activeDragBooking.status);
+        return (
+          <div data-touch-preview className="relative w-full h-full rounded-spa overflow-hidden ring-2 ring-primary shadow-spa-elevated pl-[9px] pr-2 py-[3px]" style={{ backgroundColor: colors.fill }}>
+            <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: colors.bar }} />
+            <div className="font-data text-[11px] text-text-secondary whitespace-nowrap">{formatClockRange(previewStartTime, previewEndTime, use24h)}</div>
+            <div className="font-body font-semibold text-[12.5px] text-text-primary truncate">{activeDragBooking.customerName}</div>
+            {verdict && <div data-drag-reason={refused ? 'refused' : 'warn'} className="font-body text-[10.5px] font-medium leading-snug" style={{ color: refused ? '#DC2626' : '#B45309' }}>{verdict.message}</div>}
+          </div>
+        );
+      }
       return (
         <div className={`bg-white rounded-md border-2 shadow-lg px-3 py-2 opacity-95 min-w-[140px] ${verdict ? '' : 'border-primary'}`} style={verdict ? { borderColor: refused ? '#DC2626' : '#D97706' } : undefined}>
           {/* Time display - prominent */}
@@ -62,7 +76,7 @@ const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBook
             <span className="font-caption text-[10px] text-text-secondary">
               {duration} mins
             </span>
-            {overSlotData && !verdict && !touchDrag && ( // a finger sees the card itself move; the "Drop here" label is for the mouse
+            {overSlotData && !verdict && (
               <span className="font-caption text-[10px] text-primary font-medium">
                 Drop here
               </span>

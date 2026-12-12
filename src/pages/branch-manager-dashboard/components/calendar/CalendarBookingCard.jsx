@@ -2,7 +2,6 @@ import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefet
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
 import { MoveModeContext } from './moveMode';
-import { HOLD_MS } from './touchAwareSensor';
 import { nameForList } from '../../../../services/dataMasking';
 import { useDraggable } from '@dnd-kit/core';
 
@@ -75,11 +74,11 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const toMinutes = (t) => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
   const lenNow = toMinutes(booking.endTime) != null && toMinutes(booking.startTime) != null ? toMinutes(booking.endTime) - toMinutes(booking.startTime) : null;
   const baseLen = booking.serviceMinutes ?? booking.serviceDuration; // the calendar's rows carry serviceDuration, the panel's carry serviceMinutes
-  // ZNLY-666: a finger long-press picks the card (touch move mode). Only the picked card shows its end grip on a touch screen, so a scroll can't catch it.
+  // ZNLY-666: a finger hold picks the card (touch move mode; see useCalendarDnd). Only the picked card shows its end grip on a touch screen, so a scroll can't catch it.
   const dragId = (booking._colTherapistId || booking._colRoomId)
     ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
     : (booking.bookingId || booking.id);
-  const { pickedKey, pick } = useContext(MoveModeContext);
+  const { pickedKey } = useContext(MoveModeContext);
   const isPicked = pickedKey != null && pickedKey === dragId;
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const canExtendThis = extendEnabled && (isPicked || (!phone && !coarse)) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
@@ -149,30 +148,6 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     },
     disabled: !isDraggable,
   });
-
-  // Long press (finger only, 250 ms): a move or lift before it fires is a scroll or a tap. The click that ends the press is swallowed.
-  const pressRef = useRef(null);
-  const swallowClick = useRef(false);
-  const clearPress = () => { if (pressRef.current) { clearTimeout(pressRef.current.timer); pressRef.current = null; } };
-  useEffect(() => clearPress, []);
-  const pressHandlers = pick && isDraggable && !isPicked ? {
-    onPointerDown: (e) => {
-      if (e.pointerType !== 'touch' || e.target.closest?.('[data-extend-grip]')) return;
-      clearPress();
-      pressRef.current = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
-        pressRef.current = null;
-        swallowClick.current = true;
-        setTimeout(() => { swallowClick.current = false; }, 600);
-        navigator.vibrate?.(10);
-        hideNow();
-        pick(booking, dragId);
-      }, HOLD_MS) };
-    },
-    onPointerMove: (e) => { const p = pressRef.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) clearPress(); },
-    onPointerUp: clearPress,
-    onPointerCancel: clearPress,
-    onContextMenu: (e) => { if (pressRef.current || swallowClick.current) e.preventDefault(); },
-  } : {};
 
   const rangeLabel = formatClockRange(booking.startTime, booking.endTime, use24h);
   const cardHeight = typeof style?.height === 'number' ? style.height : parseFloat(style?.height) || 0;
@@ -337,9 +312,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Same visit as the hovered / focused / open booking (ZNLY-402): brand outline; same client but another visit: faint outline (sameClient.js); a linked (spa) copy keeps its own status-colour outline.
         ...(sameClient && !isLinkedActive && !isPanelSelected && !isDragging ? { outline: sameClient === 'client' ? '1.5px solid rgba(45, 90, 39, 0.35)' : '2px solid #2D5A27', outlineOffset: 1 } : {}),
       }}
-      {...pressHandlers}
+      onContextMenu={(e) => { if (isPicked || isDragging) e.preventDefault(); }} // no OS long-press menu on a card being moved
       onClick={(e) => {
-        if (swallowClick.current || isPicked) { e.stopPropagation(); return; } // the end of the long press / a tap on the card being moved
+        if (isPicked) { e.stopPropagation(); return; } // the click that ends a hold, or a tap on the card being moved
         if (pickedKey != null) { e.stopPropagation(); return; } // another card is being moved: a tap elsewhere does nothing
         if (!isDragging && !isResizing) {
           e.stopPropagation();

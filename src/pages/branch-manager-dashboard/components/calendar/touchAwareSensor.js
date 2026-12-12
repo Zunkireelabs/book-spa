@@ -1,26 +1,33 @@
 import { PointerSensor, TouchSensor } from '@dnd-kit/core';
 
 // ZNLY-666: one rule for every drag: a mouse drags as it always did; a finger never starts a drag by swiping.
-// Bookings: a finger drags only the card that was long-pressed ("picked", data-picked). Blocks / "+N" rows / reorder lists:
-// a finger holds 250 ms, then drags (data-hold-drag). Anything else returns false so the browser scrolls.
-const fingerOn = (e) => e.pointerType === 'touch';
+//  - mouse / pen: PointerSensor, 5 px (a finger is ignored here; FingerSensor owns it).
+//  - FingerSensor: on a booking card (or a block / "+N" row, data-hold-drag) the finger HOLDS 250 ms, then drags in the same movement
+//    (the card is picked = move mode when the drag starts); a move before 250 ms is a scroll. On the PICKED card (data-picked, touch-action
+//    none) it drags after 5 px with no hold. One class, because dnd-kit keeps only one onTouchStart handler per draggable.
 export const inPicked = (target) => !!target?.closest?.('[data-picked="true"]');
+const touchable = (target) => !!target?.closest?.('[data-booking-card],[data-hold-drag]');
 
 const pointerDown = PointerSensor.activators[0];
-export class TouchAwarePointerSensor extends PointerSensor {
+export class MouseOnlyPointerSensor extends PointerSensor {
   static activators = [{
     eventName: 'onPointerDown',
-    handler: (event, options) => (fingerOn(event.nativeEvent) && !inPicked(event.nativeEvent.target) ? false : pointerDown.handler(event, options)),
-  }];
-}
-
-const touchStart = TouchSensor.activators[0];
-export class HoldTouchSensor extends TouchSensor {
-  static activators = [{
-    eventName: 'onTouchStart',
-    handler: (event, options) => (event.nativeEvent.target?.closest?.('[data-hold-drag]') ? touchStart.handler(event, options) : false),
+    handler: (event, options) => (event.nativeEvent.pointerType === 'touch' ? false : pointerDown.handler(event, options)),
   }];
 }
 
 export const HOLD_MS = 250;
-export const HOLD_CONSTRAINT = { delay: HOLD_MS, tolerance: 5 };
+export const HOLD_CONSTRAINT = { delay: HOLD_MS, tolerance: 8 };
+export const PICKED_CONSTRAINT = { distance: 5 };
+
+const touchStart = TouchSensor.activators[0];
+export class FingerSensor extends TouchSensor {
+  static activators = [{
+    eventName: 'onTouchStart',
+    handler: (event, options) => (touchable(event.nativeEvent.target) ? touchStart.handler(event, options) : false),
+  }];
+
+  constructor(props) {
+    super({ ...props, options: { ...props.options, activationConstraint: inPicked(props.event?.target) ? PICKED_CONSTRAINT : HOLD_CONSTRAINT } });
+  }
+}

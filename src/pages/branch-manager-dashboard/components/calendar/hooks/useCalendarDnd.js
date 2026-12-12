@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
 import { useSensor, useSensors } from '@dnd-kit/core';
-import { TouchAwarePointerSensor, HoldTouchSensor, HOLD_CONSTRAINT } from '../touchAwareSensor';
+import { MouseOnlyPointerSensor, FingerSensor } from '../touchAwareSensor';
 import {
   updateBlock,
   rescheduleBooking,
@@ -59,10 +59,10 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
 
   const [activeDragBlock, setActiveDragBlock] = useState(null);
 
-  // ZNLY-666: mouse / pen = 5 px as always; a finger drags only the picked card (long-press first), blocks / "+N" rows after a 250 ms hold.
+  // ZNLY-666: mouse / pen = 5 px as always; a finger holds 250 ms to pick + drag in one movement, the picked card then drags after 5 px.
   const sensors = useSensors(
-    useSensor(TouchAwarePointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(HoldTouchSensor, { activationConstraint: HOLD_CONSTRAINT }),
+    useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(FingerSensor),
   );
 
   // ── Touch move mode (ZNLY-666) ────────────────────────────
@@ -111,11 +111,12 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     }
 
     const handlePointerMove = (e) => {
-      pointerYRef.current = e.clientY;
+      pointerYRef.current = e.clientY ?? e.touches?.[0]?.clientY;
     };
 
     document.addEventListener('pointermove', handlePointerMove);
-    return () => document.removeEventListener('pointermove', handlePointerMove);
+    document.addEventListener('touchmove', handlePointerMove, { passive: true }); // a finger drag may lose its pointer events to the browser
+    return () => { document.removeEventListener('pointermove', handlePointerMove); document.removeEventListener('touchmove', handlePointerMove); };
   }, [activeDragId]);
 
   // Calculate time slot from pointer Y position
@@ -154,7 +155,14 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
   const handleDragStart = useCallback((event) => {
     const { active, activatorEvent } = event;
     setActiveDragId(active.id);
-    setTouchDrag(activatorEvent?.pointerType === 'touch' || activatorEvent?.type === 'touchstart');
+    const finger = activatorEvent?.type === 'touchstart';
+    setTouchDrag(finger);
+    const startY = activatorEvent?.clientY ?? activatorEvent?.touches?.[0]?.clientY;
+    // a finger's hold on a booking card picks it (move mode) and the same movement carries on dragging it
+    if (finger && active.data.current?.booking && activatorEvent.target?.closest?.('[data-booking-card]') && !pickedRef.current) {
+      navigator.vibrate?.(10);
+      pickBooking(active.data.current.booking, active.id);
+    }
 
     if (active.data.current?.type === 'manual-block') {
       setActiveDragBlock(active.data.current.block);
@@ -167,7 +175,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         const hourHeight = parseFloat(gridRef.current.dataset?.hourHeight || '72');
         const [bh, bm] = blk.fromTime.split(':').map(Number);
         const expectedTop = gridRect.top + (((bh - openHour) * 60 + bm) / 60) * hourHeight;
-        setDragGrabOffset((activatorEvent?.clientY ?? expectedTop) - expectedTop);
+        setDragGrabOffset((startY ?? expectedTop) - expectedTop);
       } else {
         setDragGrabOffset(0);
       }
@@ -181,7 +189,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
 
     // Calculate how far down the card the user grabbed
     // This offset is used to align the card's TOP edge with the time slot
-    const cursorY = activatorEvent?.clientY ?? 0;
+    const cursorY = startY ?? 0;
 
     // Calculate expected card top position based on booking's start time
     // This is more reliable than trying to get the DOM element's position
@@ -199,7 +207,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     } else {
       setDragGrabOffset(0);
     }
-  }, []);
+  }, [pickBooking]);
 
   // Called on every mouse move during drag - calculates time from position
   const handleDragMove = useCallback((event) => {
