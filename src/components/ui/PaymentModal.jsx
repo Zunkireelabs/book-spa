@@ -179,6 +179,7 @@ const PaymentModal = ({
   mainTicked = true,      // false only when NO service is ticked: nothing to collect
   headerNumber = '',      // the booking's ONE reference number (the first service's), so the header never changes when the paying service does
   onVisitToggle = null,   // (bookingId) => the host keeps the ticks; unticking the paying (main) service makes another ticked one the main
+  hostReadSeq,            // ZNLY-668 part 4: counts the host's finished re-reads; after a refusal Collect stays off until it moves (the host's amounts are fresh)
   readFailed = false,     // ZNLY-668 part 3: the host's re-read failed, so its lists may be missing services: Collect stays off until a retry works
   onRetryRead = null,
   onStale = null,         // ZNLY-668: Collect was refused because what this screen shows is out of date; the host re-reads the booking and its lists (checkout updates in place)
@@ -257,6 +258,8 @@ const PaymentModal = ({
   const [memberOn, setMemberOn] = useState({});
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
+  const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
+  const hostBehind = staleSeq !== null && hostReadSeq === staleSeq;
   const [memberStale, setMemberStale] = useState(null); // ZNLY-668 part 4: 'loading' / 'failed' after a refusal for out-of-date data, until the member context is read again
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -797,7 +800,8 @@ const PaymentModal = ({
   // Collect stays off until both are fresh.
   const refreshStale = () => {
     memberSavedRef.current.clear();
-    if (MEMBERSHIP_ENABLED) {
+    if (hostReadSeq !== undefined) setStaleSeq(hostReadSeq);
+    if (MEMBERSHIP_ENABLED && memberIds.length) {
       setMemberCtx((c) => (c ? Object.fromEntries(memberIds.map((id) => [id, undefined])) : c));
       setMemberStale('loading');
       setMemberTick((n) => n + 1);
@@ -1268,7 +1272,7 @@ const PaymentModal = ({
   const blockReason = (() => {
     if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
     if (readFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
-    if (memberStale) return memberStale === 'failed' ? 'Could not read the latest amounts' : 'Reading the latest amounts…';
+    if (memberStale || hostBehind) return memberStale === 'failed' ? 'Could not read the latest amounts' : 'Reading the latest amounts…';
     if (memberOnly) return '';
     if (Object.keys(lineStale).length) return 'Saved. Reading the new amount…';
     if (mainOff && additionalBookings.length === 0) return 'Pick at least one service';

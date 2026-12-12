@@ -168,4 +168,12 @@ describe('stale recovery, part 4 (ZNLY-668)', () => {
     await openCheckout();
     await waitFor(() => expect(Number(seen.props.booking.final_amount)).toBe(120));
   });
+  it('hostReadSeq moves once per finished panel read (the checkout waits for it after a refusal)', async () => {
+    panel.reads.lip = read([lip], []);
+    render(ui(view(lip), 'details'));
+    await openCheckout();
+    const before = seen.props.hostReadSeq;
+    await act(async () => { seen.props.onStale(); });
+    await waitFor(() => expect(seen.props.hostReadSeq).toBe(before + 1));
+  });
 });

@@ -531,6 +531,7 @@ const BookingActionModal = ({
   // open is 0 requests; any write clears the shared read, and a re-run for a changed booking (a realtime change from another session) skips the cache.
   const panelFetchedRef = useRef(null);  // `${bookingId}` the panel was last read for
   const [panelReadFailed, setPanelReadFailed] = useState(false); // ZNLY-668 part 3: the last panel read failed; checkout blocks Collect until a retry succeeds
+  const [panelReadSeq, setPanelReadSeq] = useState(0); // ZNLY-668 part 4: counts finished panel reads (the checkout waits for one after a refusal)
   const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
     if (!isOpen || !booking?.bookingId) {
@@ -553,6 +554,7 @@ const BookingActionModal = ({
     getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
       if (cancelled) return;
       setPanelReading(false);
+      setPanelReadSeq((n) => n + 1);
       if (error || !data) {
         setPanelReadFailed(true);
         setBlockRows([]);
@@ -4072,6 +4074,7 @@ const BookingActionModal = ({
           // checkout updates in place with only the live services and the right total (the panel read alone re-runs only when the opened booking changes).
           onStale={() => { setBlockReload((n) => n + 1); onRefreshBooking?.(booking.bookingId); }}
           readFailed={panelReadFailed}
+          hostReadSeq={panelReadSeq}
           onRetryRead={() => setBlockReload((n) => n + 1)}
           onClose={(res) => {
             setShowPaymentModal(false);
