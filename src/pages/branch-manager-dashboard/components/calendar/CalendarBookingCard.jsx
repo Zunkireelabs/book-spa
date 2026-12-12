@@ -17,7 +17,7 @@ import CardIcon, { MoreChip } from './CardIcon';
 import { useCardIconPrefs } from './cardIconPrefs';
 import { snapLength, lengthLabel } from '../../../../utils/calendarStep';
 import { phoneCardPlan, startNoMeridiem, coupleName } from './phoneCalendarLayout';
-import { useViewOnly } from '../../../../contexts/AuthContext';
+import { useViewOnly, useOwnBookingsOnly } from '../../../../contexts/AuthContext';
 
 // Fixed icon widths for the fit rules (13 px glyphs; the lock is 12; a group icon carries its count; "+N" is one digit).
 const iconWidth = (i) => (i.key === 'lock' ? 12 : i.key === 'group' ? 14 + 6 * String(i.count).length : 13);
@@ -41,8 +41,8 @@ function isTimeLocked(booking) {
 }
 
 // Check if booking can be dragged
-export function canDragBooking(booking, viewOnly = false) {
-  if (viewOnly) return false; // ZNLY-697
+export function canDragBooking(booking, viewOnly = false, ownOnly = false) {
+  if (viewOnly || ownOnly) return false; // ZNLY-697 view-only; ZNLY-701 own-bookings-only (cannot read the moved row back)
   // A couple booking split across two room columns (isRoomShared) has no per-companion drag target: a plain drag would move
   // bookings.room_id only and desync it from the companion's booking_therapists.room_id. Reassign rooms in the booking panel.
   if (booking.isRoomShared) return false;
@@ -67,7 +67,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
   const viewOnly = useViewOnly();
-  const isDraggable = canDragBooking(booking, viewOnly);
+  const ownOnly = useOwnBookingsOnly();
+  const isDraggable = canDragBooking(booking, viewOnly, ownOnly);
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
   const prefetch = useBookingPanelPrefetch(booking); // warms the panel's one read on hover / focus (ZNLY-495)
@@ -159,7 +160,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const refuseHandlers = !isDraggable && !viewOnly && notify ? { // a view-only login is simply not given a move: no "can't be moved" hint either
     onPointerDown: (e) => {
       if (e.pointerType !== 'touch') return;
-      refuseHold.current.start(e.clientX, e.clientY, () => notify(`${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
+      refuseHold.current.start(e.clientX, e.clientY, () => notify(ownOnly ? 'Ask a manager to move this booking.' : `${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
     },
     onPointerMove: (e) => refuseHold.current.move(e.clientX, e.clientY),
     onPointerUp: () => refuseHold.current.cancel(),
