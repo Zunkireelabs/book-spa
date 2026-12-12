@@ -80,8 +80,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const dragId = (booking._colTherapistId || booking._colRoomId)
     ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
     : (booking.bookingId || booking.id);
-  const { pickedKey, hasDraft, notify } = useContext(MoveModeContext);
-  const isPicked = pickedKey != null && pickedKey === dragId;
+  const { pickedKey, heldKey, hasDraft, notify } = useContext(MoveModeContext);
+  const isPicked = pickedKey != null && (pickedKey === dragId || heldKey === dragId);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const canExtendThis = showEndGrip({ extendEnabled, isPicked, hasDraft, phone, coarse }) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
     && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;

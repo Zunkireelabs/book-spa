@@ -21,7 +21,7 @@ import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
-import { MoveModeContext } from './moveMode';
+import { MoveModeContext, movedCardKey } from './moveMode';
 import { MoveTopBar, MoveBottomBar } from './MoveBars';
 import QuickCreatePanel from './QuickCreatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
@@ -269,10 +269,11 @@ const OperationalCalendar = ({ branchId }) => {
   const pendingBooking = pendingReassign?.booking;
   const moveCtx = useMemo(() => ({
     pickedKey: picked?.cardKey ?? null,
+    heldKey: picked && pendingReassign && !pendingReassign.timeOnly ? movedCardKey(picked.cardKey, pendingReassign.bookingId, pendingReassign.targetColId) : null, // the picked card, now drawn in its new column
     ghost: pendingBooking ? { date: pendingBooking.date, colId: pendingReassign.sourceColId, booking: pendingBooking } : null,
     hasDraft: !!pendingReassign?.draft,
     notify: (msg) => showToast(msg, 'error'),
-  }), [picked?.cardKey, pendingBooking, pendingReassign?.sourceColId, pendingReassign?.draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [picked?.cardKey, pendingBooking, pendingReassign?.sourceColId, pendingReassign?.draft, pendingReassign?.targetColId, pendingReassign?.timeOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
   useEffect(() => {
     if (!picked) return undefined;
