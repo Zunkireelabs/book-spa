@@ -223,6 +223,17 @@ const PaymentModal = ({
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
+  // ZNLY-668 part 5: an earlier balance that arrives after mount (the host's first read failed, then Retry worked) opens ticked like a normal open when the host ticks it;
+  // a row already seen keeps staff's choice through every later refresh.
+  const seenCandidatesRef = useRef(null);
+  if (seenCandidatesRef.current === null) seenCandidatesRef.current = new Set(candidates.map((b) => b.bookingId));
+  useEffect(() => {
+    const fresh = candidates.filter((b) => !seenCandidatesRef.current.has(b.bookingId));
+    if (!fresh.length) return;
+    fresh.forEach((b) => seenCandidatesRef.current.add(b.bookingId));
+    const ticked = fresh.filter((b) => initialAdditional.some((x) => x.bookingId === b.bookingId)).map((b) => b.bookingId);
+    if (ticked.length) setCheckedAddOns((prev) => new Set([...prev, ...ticked]));
+  }, [candidates, initialAdditional]); // eslint-disable-line react-hooks/exhaustive-deps
   const isVisitRow = (b) => visitList && (b.amountDue === undefined || b.amountDue === null);
   const hostTicked = useMemo(() => new Set(initialAdditional.map((b) => b.bookingId)), [initialAdditional]);
   const isOn = (b) => (isVisitRow(b) ? hostTicked.has(b.bookingId) : checkedAddOns.has(b.bookingId));
