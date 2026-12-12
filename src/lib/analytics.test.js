@@ -118,6 +118,17 @@ describe('scrubUrl', () => {
     expect(e.$set_once.$initial_current_url).toBe('https://a.io/s');
     expect(scrubEvent(null)).toBe(null);
   });
+  it('scrubs the real $web_vitals_LCP_event shape: $current_url, navigationURL and attribution.url', () => {
+    const bill = `https://app.zennly.io/samis/bill/${TOKEN}`;
+    const e = scrubEvent({ properties: { $current_url: bill, $web_vitals_LCP_event: { name: 'LCP', navigationURL: bill, $current_url: bill, attribution: { url: bill, element: 'img' } } } });
+    expect(JSON.stringify(e)).not.toContain(TOKEN);
+    expect(e.properties.$web_vitals_LCP_event).toMatchObject({ navigationURL: 'https://app.zennly.io/samis/bill/:id', attribution: { url: 'https://app.zennly.io/samis/bill/:id', element: 'img' } });
+  });
+  it('keeps an org slug with digits, still redacts later segments', () => {
+    expect(scrubUrl('/nuad-thai-spa-2026/dashboard')).toBe('/nuad-thai-spa-2026/dashboard');
+    expect(scrubUrl(`https://a.io/nuad-thai-spa-2026/bill/${TOKEN}`)).toBe('https://a.io/nuad-thai-spa-2026/bill/:id');
+    expect(scrubUrl(`/samis/customers/${U}`)).toBe('/samis/customers/:id');
+  });
 });
 
 describe('captureApiError expected refusals', () => {

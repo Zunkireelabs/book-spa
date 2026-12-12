@@ -209,6 +209,19 @@ describe('rum: hidden page', () => {
     await vi.advanceTimersByTimeAsync(SLOW_MS + 1300); await p;
     expect(events.filter((x) => x[0] === 'slow_request')).toHaveLength(1);
   });
+  it('a cold load is skipped when the page was hidden and restored before the watcher mounted', async () => {
+    const f = rum.trackFetch(slow(300));
+    hidden = true; change(); hidden = false; change(); // before watchScreen (ProtectedRoute still waiting for the profile)
+    rum.watchScreen('bookings'); f('a');
+    await vi.advanceTimersByTimeAsync(300 + QUIET_MS + 10);
+    expect(events).toHaveLength(0);
+  });
+  it('a cold load visible throughout still reports', async () => {
+    const f = rum.trackFetch(slow(300));
+    rum.watchScreen('bookings'); f('a');
+    await vi.advanceTimersByTimeAsync(300 + QUIET_MS + 10);
+    expect(events.map((e) => e[1].screen)).toEqual(['bookings']);
+  });
   it('a screen that loaded across a hidden spell emits no screen_ready; the next screen still does', async () => {
     const f = rum.trackFetch(slow(300));
     rum.watchScreen('bookings'); f('a'); hidden = true; change(); hidden = false; change();

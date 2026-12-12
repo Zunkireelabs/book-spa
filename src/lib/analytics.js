@@ -12,12 +12,13 @@ const URL_ID_SEGMENT = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export function scrubUrl(url) {
   if (typeof url !== 'string') return url;
   const [, origin = '', path] = url.split(/[?#]/)[0].match(/^([a-z][a-z\d+.-]*:\/\/[^/]*)?(.*)$/is);
-  return origin + path.split('/').map((seg) => (URL_ID_SEGMENT.test(seg) ? ':id' : seg)).join('/');
+  // The first segment is always the org slug or a route word (Routes.jsx), so it is never redacted: a slug may hold digits.
+  return origin + path.split('/').map((seg, i) => (i > 1 && URL_ID_SEGMENT.test(seg) ? ':id' : seg)).join('/');
 }
 
 // $current_url, $referrer, $pathname and their $initial_* / $session_entry_* / $prev_pageview_* forms, at any depth
-// (web vitals nest a $current_url inside each metric), in properties, $set and $set_once.
-const URL_KEY = /^\$.*(?:url|referrer|pathname)$/;
+// (web vitals nest a $current_url, a plain navigationURL and an attribution.url inside each metric), in properties, $set and $set_once.
+const URL_KEY = /^\$.*(?:url|referrer|pathname)$|^(?:url|navigationURL)$/;
 function scrubDeep(obj, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 3) return;
   for (const k of Object.keys(obj)) {

@@ -54,7 +54,10 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
   // One listener per tracker (the app has one): every visibility change bumps visEpoch; a request or screen that saw the page hidden
   // at its start, or a change before it ended, emits nothing. Chosen: emit nothing (no hidden count), so PE's numbers are only awake time.
   let visEpoch = 0;
-  try { onVisibilityChange(() => { visEpoch++; }); } catch { /* analytics must never break the app */ }
+  // A cold screen is timed from the page origin, before this tracker existed: remember if the page was ever hidden since then (hidden now, or any change seen).
+  let everHidden = false;
+  try { everHidden = isHidden(); } catch { /* ignore */ }
+  try { onVisibilityChange(() => { visEpoch++; everHidden = true; }); } catch { /* analytics must never break the app */ }
   const visMark = () => { try { return isHidden() ? -1 : visEpoch; } catch { return visEpoch; } };
   const wasHidden = (mark) => mark !== visEpoch; // -1 never equals an epoch
   let inflight = 0;
@@ -73,7 +76,7 @@ export function createRum({ now = () => performance.now(), emit, setTimer = setT
   const fire = (timedOut = false, readyAt = now()) => {
     const w = watcher; if (!w || w.done) return;
     w.done = true; w.fired = true; clearTimer(w.timer); clearTimer(w.maxTimer);
-    if (wasHidden(w.vis)) { cold = false; waiters.forEach((f) => f()); return; } // the screen loaded while hidden: its time is not a load time
+    if (wasHidden(w.vis) || (cold && everHidden)) { cold = false; waiters.forEach((f) => f()); return; } // the screen loaded while hidden: its time is not a load time
     const ms = Math.max(0, Math.round(readyAt - (cold ? 0 : Math.max(navStart, 0))));
     out('screen_ready', { screen: w.screen, ms, cold, request_count: requestsSinceNav, connection: connection(), ready_basis: w.explicit ? 'screen_flag' : 'network_settled', ...(timedOut ? { timed_out: true } : {}), ...(typeof w.props === 'function' ? w.props() : w.props) });
     cold = false;
