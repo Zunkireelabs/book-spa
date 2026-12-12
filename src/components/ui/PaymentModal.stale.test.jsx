@@ -183,4 +183,22 @@ describe('One stale-refusal path (ZNLY-668 part 4)', () => {
     await waitFor(() => expect(collect().disabled).toBe(false));
     expect(document.body.textContent).toMatch(/115/);
   });
+  it('a read finished while the submit ran: the refusal still waits for the NEXT read (ZNLY-668 part 6)', async () => {
+    const api = await import('../../services/api');
+    api.fetchMemberDiscountContext.mockReset();
+    api.fetchMemberDiscountContext.mockResolvedValue({ data: {} });
+    let rerenderFn;
+    const onConfirm = vi.fn(async () => { rerenderFn(2); await new Promise((r) => setTimeout(r, 20)); return { error: plainError({ code: 'P0001', message: 'OVERPAYMENT_PRICE_CHANGED: amount exceeds remaining balance' }) }; }); // a read lands (seq 2) before the refusal is handled
+    const props = (seq) => ({ booking: lip, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale: vi.fn(), hostReadSeq: seq });
+    const { rerender } = render(React.createElement(PaymentModal, props(1)));
+    rerenderFn = (seq) => rerender(React.createElement(PaymentModal, props(seq)));
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(collect().disabled).toBe(true); // seq is still 2: the read the refusal asked for has not finished
+    rerender(React.createElement(PaymentModal, props(3)));
+    await waitFor(() => expect(collect().disabled).toBe(false));
+  });
 });
