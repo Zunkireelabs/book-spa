@@ -21,6 +21,8 @@ import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
+import { MoveModeContext } from './moveMode';
+import { MoveTopBar, MoveBottomBar } from './MoveBars';
 import QuickCreatePanel from './QuickCreatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
 import { GuideNotice } from '../../../../components/ui/GuideCard';
@@ -187,7 +189,7 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, rawCalendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
@@ -248,8 +250,24 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  // ZNLY-666: touch move mode + the faded copy at a booking's original spot while its move waits for a Confirm (desktop and touch)
+  const pendingBooking = pendingReassign?.booking;
+  const moveCtx = useMemo(() => ({
+    pickedKey: picked?.cardKey ?? null,
+    pick: pickBooking,
+    ghost: pendingBooking ? { date: pendingBooking.date, colId: pendingReassign.sourceColId, booking: pendingBooking } : null,
+  }), [picked?.cardKey, pickBooking, pendingBooking, pendingReassign?.sourceColId]);
+  // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
+  useEffect(() => {
+    if (!picked) return undefined;
+    document.body.classList.add('mobile-panel-open');
+    return () => document.body.classList.remove('mobile-panel-open');
+  }, [!!picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // another day, view, branch or grouping: the move is over
+  useEffect(() => { cancelMove(); }, [currentDate, viewMode, branchId, columnMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
@@ -279,7 +297,7 @@ const OperationalCalendar = ({ branchId }) => {
   // (the tab-hidden skip lives in the hook). fetchData swaps calendarData in place,
   // so scroll position, popovers and the hover label are untouched.
   const autoRefreshPaused = modalOpen || blockPanelOpen || !!activeDragId || isRescheduling || !!quickCreateSlot
-    || !!pendingReassign || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
+    || (!!pendingReassign && !pendingReassign.draft) || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
   useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
   // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
@@ -455,6 +473,7 @@ const OperationalCalendar = ({ branchId }) => {
   return (
     <>
       <UnlinkedLoginNotice />
+      <MoveModeContext.Provider value={moveCtx}>
       <DndContext
         sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
@@ -471,6 +490,9 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={handleRebookCancel} aria-label="Stop moving this booking" className="p-1.5 rounded-spa hover:bg-success/10"><Icon name="X" size={16} /></button>
             </div>
           )}
+          {picked ? (
+            <MoveTopBar booking={picked.origin.booking} draft={pendingReassign?.draft ? pendingReassign : null} use24h={use24h} hideSensitive={hideSensitive} onCancel={cancelMove} />
+          ) : (
           <CalendarToolbar
             staffLabel={staffLabel}
             staffLabelPlural={staffLabelPlural}
@@ -518,6 +540,7 @@ const OperationalCalendar = ({ branchId }) => {
             hideSensitive={hideSensitive}
             setHideSensitive={setHideSensitive}
           />
+          )}
 
           {focusTherapistId && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-focus>
@@ -577,6 +600,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
                   // Phones (ZNLY-285): with the booking sheet open, a tap on the empty grid only closes the sheet (through its dirty guard).
                   onEmptySlotClick={viewOnly ? undefined : (slot) => {
+                    if (picked) return; // moving a booking: a tap on the empty grid starts nothing
                     if (modalOpen && window.innerWidth < 768) { runThroughPanelGuard(handleModalClose); return; }
                     handleEmptySlotClick(slot);
                   }}
@@ -665,12 +689,14 @@ const OperationalCalendar = ({ branchId }) => {
             />
           </div>
           {!isPhoneView && <CategoryColorLegend />}
+          {picked && <MoveBottomBar phone={isPhoneView} hasDraft={!!pendingReassign?.draft} onCancel={cancelMove} onConfirm={confirmMove} />}
         </div>
 
         <DragPreviewOverlay
           activeDragBlock={activeDragBlock}
           activeDragBooking={activeDragBooking}
           overSlotData={overSlotData}
+          touchDrag={touchDrag}
           columnMode={columnMode}
           shiftsByTherapist={shiftsByTherapist}
           therapists={calendarData?.therapists}
@@ -678,6 +704,7 @@ const OperationalCalendar = ({ branchId }) => {
           canOverride={['manager', 'admin'].includes(profile?.role)}
         />
       </DndContext>
+      </MoveModeContext.Provider>
 
       {visitMove && (
         <MoveBookingDialog
@@ -953,13 +980,14 @@ const OperationalCalendar = ({ branchId }) => {
         />
       )}
 
-      {pendingReassign && (
+      {pendingReassign && !pendingReassign.draft && (
         <ReassignConfirmDialog
           pendingReassign={pendingReassign}
           calendarData={calendarData}
           staffLabel={staffLabel}
           locationLabel={locationLabel}
-          onCancel={() => setPendingReassign(null)}
+          sheet={isPhoneView}
+          onCancel={() => (picked ? backToDraft() : setPendingReassign(null))}
           onConfirm={handleConfirmReassign}
         />
       )}

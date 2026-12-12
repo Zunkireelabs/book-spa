@@ -33,6 +33,7 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
       {...listeners}
       {...attributes}
       data-block-overlay="true"
+      data-hold-drag="true"
       onClick={(e) => { e.stopPropagation(); if (range.blockId) onClick?.(); }}
       className={`group absolute inset-x-0.5 ${passThrough ? 'pointer-events-none' : ''} rounded-spa border border-border overflow-hidden px-2 py-1 ${range.blockId && onDeleteClick ? 'cursor-grab active:cursor-grabbing' : ''}`}
       style={{

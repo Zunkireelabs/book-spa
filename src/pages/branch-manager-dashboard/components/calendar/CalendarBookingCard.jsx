@@ -1,9 +1,10 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
-import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
+import { MoveModeContext } from './moveMode';
+import { HOLD_MS } from './touchAwareSensor';
 import { nameForList } from '../../../../services/dataMasking';
 import { useDraggable } from '@dnd-kit/core';
-import { CSS } from '@dnd-kit/utilities';
 
 import { useCategoryColors } from './categoryColors';
 import { useBookingHover, HOVER_CARD_ID } from './BookingHoverCard';
@@ -74,7 +75,14 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const toMinutes = (t) => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
   const lenNow = toMinutes(booking.endTime) != null && toMinutes(booking.startTime) != null ? toMinutes(booking.endTime) - toMinutes(booking.startTime) : null;
   const baseLen = booking.serviceMinutes ?? booking.serviceDuration; // the calendar's rows carry serviceDuration, the panel's carry serviceMinutes
-  const canExtendThis = extendEnabled && !phone && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
+  // ZNLY-666: a finger long-press picks the card (touch move mode). Only the picked card shows its end grip on a touch screen, so a scroll can't catch it.
+  const dragId = (booking._colTherapistId || booking._colRoomId)
+    ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
+    : (booking.bookingId || booking.id);
+  const { pickedKey, pick } = useContext(MoveModeContext);
+  const isPicked = pickedKey != null && pickedKey === dragId;
+  const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+  const canExtendThis = extendEnabled && (isPicked || (!phone && !coarse)) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
     && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;
   const startExtend = (e) => {
     if (e.button != null && e.button !== 0) return;
@@ -132,12 +140,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     attributes,
     listeners,
     setNodeRef,
-    transform,
     isDragging,
   } = useDraggable({
-    id: (booking._colTherapistId || booking._colRoomId)
-      ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
-      : (booking.bookingId || booking.id),
+    id: dragId,
     data: {
       booking,
       type: 'booking',
@@ -145,11 +150,28 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     disabled: !isDraggable,
   });
 
-  const dragStyle = transform ? {
-    transform: CSS.Translate.toString(transform),
-    zIndex: 9999,
-    opacity: isDragging ? 0.9 : 1,
-    boxShadow: isDragging ? '0 8px 24px rgba(0,0,0,0.2)' : undefined,
+  // Long press (finger only, 250 ms): a move or lift before it fires is a scroll or a tap. The click that ends the press is swallowed.
+  const pressRef = useRef(null);
+  const swallowClick = useRef(false);
+  const clearPress = () => { if (pressRef.current) { clearTimeout(pressRef.current.timer); pressRef.current = null; } };
+  useEffect(() => clearPress, []);
+  const pressHandlers = pick && isDraggable && !isPicked ? {
+    onPointerDown: (e) => {
+      if (e.pointerType !== 'touch' || e.target.closest?.('[data-extend-grip]')) return;
+      clearPress();
+      pressRef.current = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+        pressRef.current = null;
+        swallowClick.current = true;
+        setTimeout(() => { swallowClick.current = false; }, 600);
+        navigator.vibrate?.(10);
+        hideNow();
+        pick(booking, dragId);
+      }, HOLD_MS) };
+    },
+    onPointerMove: (e) => { const p = pressRef.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) clearPress(); },
+    onPointerUp: clearPress,
+    onPointerCancel: clearPress,
+    onContextMenu: (e) => { if (pressRef.current || swallowClick.current) e.preventDefault(); },
   } : {};
 
   const rangeLabel = formatClockRange(booking.startTime, booking.endTime, use24h);
@@ -287,8 +309,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       }}
       className={`group/card absolute left-0.5 right-0.5 rounded-spa overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-3 shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_--theme(--color-warning/40%)]' : ''}`}
+      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected || isPicked ? 'ring-2 ring-primary z-3 shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_--theme(--color-warning/40%)]' : ''}`}
       data-booking-card="true"
+      data-picked={isPicked ? 'true' : undefined}
       data-booking-key={booking.bookingId || booking.id}
       data-outside-hours={outsideHours ? 'true' : undefined}
       data-booking-id={(booking.isShared || booking.isRoomShared || booking.isCombo) ? booking.bookingId : undefined}
@@ -296,14 +319,17 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       data-bar={(booking.isShared || booking.isRoomShared || booking.isCombo) ? colors.bar : undefined}
       style={{
         ...style,
-        ...(isResizing ? {} : dragStyle),
+        ...(isPicked ? { touchAction: 'none' } : {}),
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
         ...(extLen != null ? { height: Math.max((style?.height || 60) + (extLen - lenNow) * pxPerMin, 24), zIndex: 9999 } : {}),
         ...(isResizing && resizeDir === 'bottom' ? { height: Math.max((style?.height || 60) + resizeDelta, 20), zIndex: 9999 } : {}),
         ...(isResizing && resizeDir === 'top' ? { top: (style?.top || 0) + resizeDelta, height: Math.max((style?.height || 60) - resizeDelta, 20), zIndex: 9999 } : {}),
         // Secondary copies of a shared booking stay readable: a lighter fill and a softer bar, not ghosted.
         // The open booking: one step deeper than its own status fill (ZNLY-285), so it stands out from same-client outlines.
         backgroundColor: isPanelSelected ? `color-mix(in srgb, ${colors.fill} 80%, ${colors.bar})` : booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
-        opacity: isDragging ? 0.3 : 1,
+        opacity: isDragging ? 0.3 : 1, // the original stays where it was (faded) while its copy follows the pointer in the DragOverlay
         // Booked before the therapist's hours / break / leave changed: left where it is, flagged (ZNLY-100).
         ...(outsideHours && !isDragging ? { boxShadow: `inset 0 0 0 1.5px ${OUTSIDE_HOURS_OUTLINE}` } : {}),
         // Linked highlight (all copies of the hovered/focused/open shared booking); the panel ring wins on the open card.
@@ -311,7 +337,10 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Same visit as the hovered / focused / open booking (ZNLY-402): brand outline; same client but another visit: faint outline (sameClient.js); a linked (spa) copy keeps its own status-colour outline.
         ...(sameClient && !isLinkedActive && !isPanelSelected && !isDragging ? { outline: sameClient === 'client' ? '1.5px solid rgba(45, 90, 39, 0.35)' : '2px solid #2D5A27', outlineOffset: 1 } : {}),
       }}
+      {...pressHandlers}
       onClick={(e) => {
+        if (swallowClick.current || isPicked) { e.stopPropagation(); return; } // the end of the long press / a tap on the card being moved
+        if (pickedKey != null) { e.stopPropagation(); return; } // another card is being moved: a tap elsewhere does nothing
         if (!isDragging && !isResizing) {
           e.stopPropagation();
           hideNow();
@@ -413,7 +442,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         <>
           <div data-extend-grip role="separator" aria-label="Drag to make this longer" onPointerDown={startExtend} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
             className="absolute left-0 right-0 bottom-[-3px] h-[9px] z-10 cursor-ns-resize touch-none flex items-end justify-center group/grip">
-            <span className={`mb-[3px] h-[3px] w-6 rounded-full bg-text-secondary/60 transition-opacity ${extLen != null ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'}`} />
+            <span className={`mb-[3px] h-[3px] w-6 rounded-full bg-text-secondary/60 transition-opacity ${extLen != null || isPicked ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'}`} />
           </div>
           {extLen != null && (
             <div data-extend-label className="absolute left-1 top-full mt-1 z-10000 whitespace-nowrap px-1.5 py-0.5 rounded-spa bg-surface border border-border font-data text-[11px] text-text-primary shadow-spa-resting pointer-events-none">

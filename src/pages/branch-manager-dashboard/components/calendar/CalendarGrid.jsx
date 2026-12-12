@@ -1,8 +1,10 @@
 import { buildClientIndex, customerIdOf, isSameClient } from './sameClient';
 import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo } from './sameVisit';
 import { useOrg } from '../../../../contexts/OrgContext';
-import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
+import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { MoveModeContext } from './moveMode';
+import { HOLD_CONSTRAINT } from './touchAwareSensor';
 import { SortableContext, horizontalListSortingStrategy, arrayMove, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useDroppable } from '@dnd-kit/core';
@@ -996,6 +998,19 @@ const CalendarGrid = ({
   };
 
   // Dashed "New booking" ghost for the quick-create draft (follows the panel's date / time / therapist / service).
+  // ZNLY-666: while a move is waiting to be confirmed, the booking's original spot keeps a faded, non-interactive copy.
+  const renderMoveGhost = (colId, day) => {
+    if (!moveGhost || moveGhost.date !== day || moveGhost.colId !== colId) return null;
+    const b = moveGhost.booking;
+    return (
+      <div data-move-ghost="true" aria-hidden="true" className="absolute left-0.5 right-0.5 rounded-spa pointer-events-none overflow-hidden border border-dashed border-text-tertiary bg-text-tertiary/10 px-[9px] py-[3px] opacity-60"
+        style={{ top: timeToTop(b.startTime), height: timeToHeight(b.startTime, b.endTime) - CARD_GAP }}>
+        <div className="font-data text-[11px] text-text-secondary whitespace-nowrap">{formatClockRange(b.startTime, b.endTime, use24h)}</div>
+        <div className="font-body font-semibold text-[12.5px] text-text-primary truncate">{hideSensitive ? '•••••' : b.customerName}</div>
+      </div>
+    );
+  };
+
   const renderDraftGhost = (colId, day, colType) => {
     if (!draftGhost) return null;
     if (draftGhost.kind === 'transfer') return renderTransferPreview(colId, day, colType);
@@ -1215,8 +1230,10 @@ const CalendarGrid = ({
 
   // ── Header drag-to-reorder (nested DndContext) ────────────
   const headerSensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT }), // ZNLY-666: a swipe on the header scrolls; hold, then drag
   );
+  const { ghost: moveGhost } = useContext(MoveModeContext);
 
   // ── Column header renderer ────────────────────────────────
   const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the stacked avatar / name / status header
@@ -1915,6 +1932,7 @@ const CalendarGrid = ({
       {v.checkoutOverlay && renderCheckoutOverlay(col, day)}
       {renderManualBlocks(col, day)}
       {renderDraftGhost(col.id, day, col.type)}
+      {renderMoveGhost(col.id, day)}
       {renderClusteredCards(col, day, colBookings, v)}
     </>
   );

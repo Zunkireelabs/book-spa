@@ -44,6 +44,7 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
       <button
         ref={(node) => { rowRef.current = node; setNodeRef(node); }}
         type="button"
+        data-hold-drag="true"
         className={`w-full text-left px-2.5 py-1.5 border-b border-border/50 last:border-b-0 hover:bg-background/80 transition-colors ${
           isDraggable ? 'cursor-grab active:cursor-grabbing' : ''
         }`}

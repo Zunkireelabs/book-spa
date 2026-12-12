@@ -6,7 +6,7 @@ import { useUse24h } from '../../../../hooks/useUse24h';
 import { slotVerdict } from '../../../../services/availabilityShading';
 
 // Floating preview that follows the pointer while a booking or block is dragged.
-const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
+const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
   const [use24h] = useUse24h();
   return (
   <DragOverlay>
@@ -62,7 +62,7 @@ const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData, 
             <span className="font-caption text-[10px] text-text-secondary">
               {duration} mins
             </span>
-            {overSlotData && !verdict && (
+            {overSlotData && !verdict && !touchDrag && ( // a finger sees the card itself move; the "Drop here" label is for the mouse
               <span className="font-caption text-[10px] text-primary font-medium">
                 Drop here
               </span>
