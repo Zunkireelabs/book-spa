@@ -27,7 +27,7 @@ INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, 
 -- booking n: day = today + 20 + n, 11:00-12:00 unless said; main person ther (1..3), room 1
 CREATE FUNCTION pg_temp.mk(n int, ther int, t time DEFAULT '11:00', st text DEFAULT 'Confirmed', room int DEFAULT 1) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE v_id uuid := ('66600000-0000-0000-0000-0000000b' || lpad(n::text, 4, '0'))::uuid;
-        v_d date := (now() AT TIME ZONE 'Asia/Kathmandu')::date + CASE WHEN n = 5 THEN 0 ELSE 20 + n END;   -- 5 is started: only today may be
+        v_d date := (now() AT TIME ZONE 'Asia/Kathmandu')::date + CASE WHEN n IN (5, 14) THEN 0 ELSE 20 + n END;   -- 5 is started: only today may be
 BEGIN
   INSERT INTO bookings (id, branch_id, room_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time,
                         start_datetime, end_datetime, base_amount, discount_amount, final_amount, created_by, status, payment_status)
@@ -42,7 +42,7 @@ CREATE FUNCTION pg_temp.t(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('666000
 CREATE FUNCTION pg_temp.seen(bk int) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('date', date, 'start_time', start_time, 'end_time', end_time, 'therapist_id', therapist_id, 'room_id', room_id, 'status', status, 'payment_status', payment_status)
     FROM bookings WHERE id = pg_temp.b(bk) $$;
-CREATE FUNCTION pg_temp.day(n int) RETURNS date LANGUAGE sql AS $$ SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date + CASE WHEN n = 5 THEN 0 ELSE 20 + n END $$;
+CREATE FUNCTION pg_temp.day(n int) RETURNS date LANGUAGE sql AS $$ SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date + CASE WHEN n IN (5, 14) THEN 0 ELSE 20 + n END $$;
 -- Everything the move writes, in one string.
 CREATE FUNCTION pg_temp.snap(bk int) RETURNS text LANGUAGE sql AS $$
   SELECT COALESCE((SELECT date::text || ' ' || start_time || '-' || end_time || ' main=' || COALESCE(therapist_id::text, '-') FROM bookings WHERE id = pg_temp.b(bk)), '') || ' | ' ||
@@ -138,19 +138,12 @@ END $$;
 SELECT pg_temp.mk(10, 3, '16:00');
 UPDATE bookings SET date = pg_temp.day(6) WHERE id = pg_temp.b(10);
 DO $$
-DECLARE ok boolean;
 BEGIN
   -- room 1 capacity 1: 10 holds 16:00-17:00 on 6's day, so 6 (room 1) cannot move to 16:00 there
   PERFORM pg_temp.no('C1 room clash at the new time', 'P0003', 2, 6, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(6), '16:00');
   -- staff clash: T3 is on booking 10 at 16:00; booking 6 (room 1) asking for T3 at 16:00 is refused by the staff guard when overlap is not allowed
   UPDATE organizations SET allow_staff_overlap = false WHERE id = '66600000-0000-0000-0000-00000000000a';
-  BEGIN
-    PERFORM pg_temp.go(2, 7, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(6), '16:00');
-    RAISE WARNING 'ZNLY-666-504 note: allow_staff_overlap=false did NOT refuse a staff double booking at the new time (saved)';
-  EXCEPTION WHEN others THEN
-    RESET ROLE;
-    RAISE WARNING 'ZNLY-666-504 note: allow_staff_overlap=false refused a staff double booking at the new time: % (%)', left(SQLERRM, 80), SQLSTATE;
-  END;
+  PERFORM pg_temp.no('C3 staff double booking at the new time (overlap off)', '23P01', 2, 7, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(6), '16:00');
 END $$;
 
 -- with overlap ALLOWED (stamped on a booking when it is created) the same move is saved
@@ -161,6 +154,25 @@ DO $$
 BEGIN
   PERFORM pg_temp.go(2, 12, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(11), '16:00');
   ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(12)) = pg_temp.t(3) AND (SELECT start_time FROM bookings WHERE id = pg_temp.b(12)) = '16:00', 'C2 allow_staff_overlap=true saves the double booking';
+END $$;
+
+-- ===== CodeRabbit on #601 (migration 506): date-only is a move; people-only leaves the end alone; a move keeps the booked length =====
+SELECT pg_temp.mk(13, 1), pg_temp.mk(14, 1, '15:00');
+UPDATE bookings SET status = 'In-Progress' WHERE id = pg_temp.b(14);
+DO $$
+BEGIN
+  PERFORM pg_temp.no('D1 date only on a PAID booking', 'BOOKING_IMMUTABLE', 2, 3, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(3) + 30, NULL);
+  PERFORM pg_temp.no('D2 date only on an IN-PROGRESS booking', 'BOOKING_IN_PROGRESS', 2, 14, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(14) + 30, NULL);
+  -- the service is made longer AFTER the booking was made (60 -> 90): the booked length stays 60
+  UPDATE services SET duration_minutes = 90 WHERE id = '66600000-0000-0000-0000-0000000f0001';
+  PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(2)], pg_temp.seen(13));
+  ASSERT (SELECT end_time FROM bookings WHERE id = pg_temp.b(13)) = '12:00', 'L1 people only: booking end untouched ' || pg_temp.snap(13);
+  ASSERT (SELECT end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(2)) = '12:00', 'L2 people only: the new person ends with the booking ' || pg_temp.snap(13);
+  PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(3)], pg_temp.seen(13), pg_temp.day(13) + 30, '13:00');
+  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(13)) = '13:00:00-14:00:00', 'L3 move keeps the booked 60 min ' || pg_temp.snap(13);
+  ASSERT (SELECT end_datetime FROM bookings WHERE id = pg_temp.b(13)) = ((pg_temp.day(13) + 30 + time '14:00') AT TIME ZONE 'Asia/Kathmandu'), 'L4 end_datetime follows';
+  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(3)) = '13:00:00-14:00:00', 'L5 junction row agrees with the booking ' || pg_temp.snap(13);
+  UPDATE services SET duration_minutes = 60 WHERE id = '66600000-0000-0000-0000-0000000f0001';
 END $$;
 
 -- ===== old 10-argument callers still resolve (znly-618 / 615 style) =====

@@ -22,6 +22,9 @@ import { movePatch, reassignPatch, resizePatch } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
+const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+
 export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
@@ -383,6 +386,17 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setOverSlotData(null);
     setDragGrabOffset(0);
 
+    // A shared card carries the PERSON's own times. The booking itself moves by the card's own movement, so its interval is the booking's, shifted by the same delta.
+    let stageStart = newStartTime;
+    let stageEnd = newEndTime;
+    if (isCrossColumn && booking.isShared && columnMode === 'therapist' && booking._bookingStartTime && booking._bookingEndTime) {
+      const delta = toMin(newStartTime) - toMin(booking.startTime);
+      const s = toMin(booking._bookingStartTime) + delta;
+      const e = toMin(booking._bookingEndTime) + delta;
+      if (s < 0 || e >= 1440) { showToast('This time would extend past midnight.', 'error'); return; }
+      stageStart = hhmm(s); stageEnd = hhmm(e);
+    }
+
     if (columnMode === 'therapist' && isCrossColumn) {
       if (isCheckedOutBlockedSlot(calendarData?.checkedOutByTherapistAndDate, effectiveTargetColId, newDate, hour, minute)) {
         showToast(`This ${teamMemberLower()} has already checked out for the day and is not bookable after their check-out time.`, 'error');
@@ -408,8 +422,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         booking,
         bookingId,
         newDate,
-        newStartTime,
-        newEndTime,
+        newStartTime: stageStart,
+        newEndTime: stageEnd,
         durationMinutes,
         targetColId: effectiveTargetColId,
         sourceColId,
@@ -498,7 +512,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const go = (run) => guard((overrideReason) => run(overrideReason ?? presetReason));
 
     setPicked(null); // the move is being saved: move mode ends
-    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule, therapistIdsBefore, seen, release = () => {} } = takePending();
+    const { bookingId, newDate, newStartTime, timeChanged, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule, therapistIdsBefore, seen, release = () => {} } = takePending();
     setIsRescheduling(true);
     let saved = false;
 
@@ -520,7 +534,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)
           const newIds = currentTherapistIds.filter(id => id !== sourceColId);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, newDate, newStartTime }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, ...(timeChanged ? { newDate, newStartTime } : {}) }));
           if (result.error) {
             if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to consolidate assignment.');
           } else if (result.data?.warning) {
@@ -532,7 +546,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         } else {
           // Dragged to a new therapist → replace source with target
           const newIds = currentTherapistIds.map(id => id === sourceColId ? targetColId : id);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, newDate, newStartTime }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, ...(timeChanged ? { newDate, newStartTime } : {}) }));
           if (result.error) {
             if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
           } else if (result.data?.warning) {

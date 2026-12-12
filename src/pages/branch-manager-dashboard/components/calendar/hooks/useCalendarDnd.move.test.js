@@ -183,4 +183,41 @@ describe('touch move mode', () => {
     expect(hook.result.current.picked).not.toBe(null);
     expect(showToast).not.toHaveBeenCalled();
   });
+
+  // CodeRabbit #601 (Major): a shared card carries the PERSON's own times; the booking's time moves only by the card's own movement.
+  describe('shared booking: people-only vs combined move', () => {
+    const sharedRaw = () => raw({ start_time: '10:00', end_time: '12:00', booking_therapists: [{ therapist_id: 'tA', start_time: '11:00', end_time: '12:00' }, { therapist_id: 'tC', start_time: '10:00', end_time: '11:00' }] });
+    const card = { isShared: true, _colTherapistId: 'tA', startTime: '11:00', endTime: '12:00', _bookingStartTime: '10:00', _bookingEndTime: '12:00' };
+    const run = async (hour, consolidate) => {
+      const api = await import('../../../../../services/api');
+      api.assignTherapist.mockResolvedValue({ data: {} });
+      const raws = consolidate ? raw({ start_time: '10:00', end_time: '12:00', booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tB' }] }) : sharedRaw();
+      const { hook, booking } = setup([raws], card);
+      drop(hook, booking, hour, consolidate ? 'tB' : 'tB');
+      act(() => hook.result.current.confirmMove());
+      await act(async () => { await hook.result.current.handleConfirmReassign(); });
+      return { api, p: hook.result.current };
+    };
+    it('P1: dragging A sideways at the same time sends no time (booking stays 10:00-12:00)', async () => {
+      const { api } = await run(11, false);
+      const args = api.assignTherapist.mock.calls[0][0];
+      expect(args.newStartTime).toBeUndefined();
+      expect(args.newDate).toBeUndefined();
+    });
+    it('P2: a combined move sends the booking start moved by the card delta (A 11:00 -> 13:00 = booking 12:00)', async () => {
+      const { api } = await run(13, false);
+      expect(api.assignTherapist.mock.calls[0][0].newStartTime).toBe('12:00');
+    });
+    it('P3: consolidation sideways sends no time either', async () => {
+      const { api } = await run(11, true);
+      expect(api.assignTherapist.mock.calls[0][0].newStartTime).toBeUndefined();
+    });
+    it('P4: the hold and dialog show the full booking interval (10:00-12:00 + 3 h = 13:00-15:00)', () => {
+      const { hook, booking } = setup([sharedRaw()], card);
+      drop(hook, booking, 14, 'tB');
+      const p = hook.result.current.pendingReassign;
+      expect(p.newStartTime).toBe('13:00');
+      expect(p.newEndTime).toBe('15:00');
+    });
+  });
 });
