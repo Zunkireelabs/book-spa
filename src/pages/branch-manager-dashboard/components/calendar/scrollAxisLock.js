@@ -1,9 +1,20 @@
-// Axis-lock maths for the calendar scroller (ZNLY-302). Pure helpers, unit-tested. Touch axis lock is native since ZNLY-696 (nested scrollers).
+// Axis-lock maths for the calendar scroller (ZNLY-302). Pure helpers: no DOM, so they are unit-tested.
+// Vertical is favoured: hours are what people scroll most, and a thumb swipe is rarely a clean horizontal line.
 
+export const TOUCH_THRESHOLD = 8;    // px of finger travel before a swipe picks its axis
 export const HORIZONTAL_BIAS = 1.2;  // horizontal only when |dx| > 1.2 * |dy|
 export const WHEEL_IDLE_MS = 120;    // a gap this long ends a wheel / trackpad burst
 export const WHEEL_LOCK_PX = 6;      // accumulated travel before a wheel burst commits to an axis
 export const DIAGONAL_RATIO = 0.3;   // a wheel event is "diagonal" (and gets intercepted) only when minor/major is above this
+export const FLICK_SPEED = 0.3;      // px per ms: a release faster than this moves on to the next column
+
+// Which axis does a finger drag of (dx, dy) belong to? null = not decided yet (still under the threshold).
+export function pickTouchAxis(dx, dy, { threshold = TOUCH_THRESHOLD, bias = HORIZONTAL_BIAS } = {}) {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  if (Math.max(ax, ay) < threshold) return null;
+  return ax > bias * ay ? 'x' : 'y';
+}
 
 // Dominant axis of a single wheel event (same bias), or null for no movement.
 export function wheelAxis(dx, dy, bias = HORIZONTAL_BIAS) {
@@ -40,32 +51,17 @@ export function createWheelBurst({ idleMs = WHEEL_IDLE_MS, lockPx = WHEEL_LOCK_P
   };
 }
 
-// ZNLY-696 Lock B: on a touch screen the grid is two native scrollers (outer = sideways, inner = up/down); on a mouse screen they are one
-// element. These two write to the right one(s). With one element a single call keeps a smooth scroll in one piece.
-export function scrollGridBy(outer, inner, dx, dy, behavior) {
-  if (outer === inner) { if (dx || dy) outer.scrollBy({ left: dx, top: dy, behavior }); return; }
-  if (dx) outer.scrollBy({ left: dx, behavior });
-  if (dy) inner.scrollBy({ top: dy, behavior });
-}
-export function scrollGridTo(outer, inner, left, top, behavior) {
-  if (outer === inner) { outer.scrollTo({ left, top, behavior }); return; }
-  outer.scrollTo({ left, behavior });
-  inner.scrollTo({ top, behavior });
+// Where a horizontal drag settles on release (phone Day view): the nearest whole column, or the next one in the
+// direction of a quick flick. `left` = scrollLeft now, `velocity` = px/ms of scrollLeft (positive = moving to later columns).
+export function snapTarget({ left, velocity = 0, colW, max, flick = FLICK_SPEED }) {
+  if (!colW || colW <= 0) return Math.max(0, Math.min(max, left));
+  const at = left / colW;
+  let k = Math.round(at);
+  if (Math.abs(velocity) > flick) k = velocity > 0 ? Math.ceil(at - 1e-6) : Math.floor(at + 1e-6);
+  return Math.max(0, Math.min(max, k * colW));
 }
 
-// ZNLY-666 R5/R6: the finger auto-scroll strips are a true EDGE_STRIP_PX wide, measured on the part of the scroller that shows times and staff
-// (below the sticky header, right of the sticky time gutter), not on the scroller box.
-export const EDGE_STRIP_PX = 48;
-// Signed speed in px per ms for a finger at `pos` on one axis of the visible area [lo, hi]: 0 outside the strips, rising to `accel` px per 5 ms
-// tick at the very edge (negative towards lo, positive towards hi).
-export function edgeSpeed(pos, lo, hi, accel, strip = EDGE_STRIP_PX) {
-  if (pos == null || hi - lo < 2 * strip) return 0;
-  if (pos < lo + strip) return -(accel * Math.min(1, (lo + strip - pos) / strip)) / 5;
-  if (pos > hi - strip) return (accel * Math.min(1, (pos - (hi - strip)) / strip)) / 5;
-  return 0;
-}
-
-// dnd-kit scrolls `acceleration` px per 5 ms tick at the very edge: keep that under one staff column (colW) per 400 ms (= colW / 80 per tick).
-export function edgeAcceleration(colW, base = 2) {
-  return colW > 0 ? Math.min(base, (0.9 * colW) / 80) : base;
+// Free release (Week / 4-day on a phone: no snap): coast a little way in the direction of travel.
+export function coastTarget({ left, velocity = 0, max, ms = 220 }) {
+  return Math.max(0, Math.min(max, left + velocity * ms));
 }

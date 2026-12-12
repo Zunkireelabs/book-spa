@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { viewerAccess } from '../services/dataMasking';
 import { supabase, retryingFetch } from '../lib/supabase';
 import { identify, reset, setGroup } from '../lib/analytics';
 import { isTransientStatus, ServiceUnavailableError } from '../lib/supabaseRetry';
@@ -47,8 +46,6 @@ export const useOptionalAuth = () => useContext(AuthContext);
 
 // ZNLY-697: a view-only admin never sees a write action as available (the database refuses it too, migration 505).
 export const useViewOnly = () => useContext(AuthContext)?.profile?.role === 'admin_viewer';
-// ZNLY-701: an own-bookings-only staff login reads through bookings_safe, so it cannot read a moved row back: it is not given a move (yet).
-export const useOwnBookingsOnly = () => viewerAccess(useContext(AuthContext)?.profile).ownOnly;
 
 export const useAuth = () => {
   const context = useOptionalAuth();

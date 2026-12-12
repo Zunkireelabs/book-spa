@@ -210,7 +210,7 @@ export function useCalendarData({ branchId, currentDate, viewMode }) {
 
 
   return {
-    calendarData: shownData, rawCalendarData: calendarData, setCalendarData, holdBooking: holdStore.current.hold, loading, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData: shownData, setCalendarData, holdBooking: holdStore.current.hold, loading, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   };
 }
