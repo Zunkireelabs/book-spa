@@ -14,6 +14,7 @@ import {
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
 import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes, dropColumnId } from '../calendarDates';
+import { movedCardKey } from '../moveMode';
 import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
@@ -22,9 +23,6 @@ import { movePatch, reassignPatch, resizePatch } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
-const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
-const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-
 export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
@@ -91,6 +89,14 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setPendingReassign(null); // a previous pick's draft goes home first
     setPicked({ cardKey, bookingId, origin: { booking, therapistIds: (raw?.booking_therapists || []).map((bt) => bt.therapist_id) }, sig: sigOf(raw), seen: seenRow(bookingId) });
   }, [setPendingReassign]);
+  // is this drag the PICKED card (or the picked card drawn in its new column)? By card, never by booking: another card of the same booking is its own pick.
+  const isPickedCard = (id) => {
+    const pk = pickedRef.current; if (!pk) return false;
+    if (id === pk.cardKey) return true;
+    const pd = pendingRef.current;
+    return !!pd && !pd.timeOnly && id === movedCardKey(pk.cardKey, pd.bookingId, pd.targetColId);
+  };
+  const dragFromPickRef = useRef(false); // this drag began on a picked card
   const confirmMove = useCallback(() => { const p = pendingRef.current; if (p?.draft) setPendingReassign({ ...p, draft: false }); }, [setPendingReassign]);
   const backToDraft = useCallback(() => { const p = pendingRef.current; if (p) setPendingReassign({ ...p, draft: true }); }, [setPendingReassign]);
   // sig is read from the data without holds (our own hold must not look like someone else's change)
@@ -189,10 +195,13 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     // a finger's hold on a booking card picks it (move mode) and the same movement carries on dragging it
     const heldBooking = active.data.current?.booking;
     // one move at a time: a hold on ANOTHER card first sends the picked one home, then picks this one (no dialog for either)
-    if (finger && heldBooking && activatorEvent.target?.closest?.('[data-booking-card]') && pickedRef.current?.bookingId !== (heldBooking.bookingId || heldBooking.id)) {
+    // (a card or an overflow "+N" row that holds a booking: both are picked the same way)
+    const startsPick = !!(finger && heldBooking && activatorEvent.target?.closest?.('[data-booking-card],[data-hold-drag]'));
+    if (startsPick && !isPickedCard(active.id)) {
       navigator.vibrate?.(10);
       pickBooking(active.data.current.booking, active.id);
     }
+    dragFromPickRef.current = startsPick;
 
     if (active.data.current?.type === 'manual-block') {
       setActiveDragBlock(active.data.current.block);
@@ -339,7 +348,12 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     }
 
     // ZNLY-666: a picked card's later drags still read "from" where it started (its card is drawn at the held spot)
-    const pk = pickedRef.current && pickedRef.current.bookingId === (active.data.current?.booking?.bookingId || active.data.current?.booking?.id) ? pickedRef.current : null; // by booking, not by the column-bearing drag id
+    const pk = pickedRef.current && isPickedCard(active.id) ? pickedRef.current : null; // by card (its key follows its column once it is held there)
+    if (!pk && dragFromPickRef.current) { // the pick was cancelled while the finger was down (the booking changed): this drop stages nothing
+      dragFromPickRef.current = false;
+      setActiveDragId(null); setActiveDragBooking(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      return;
+    }
     const booking = pk ? pk.origin.booking : active.data.current.booking;
     const stage = (p) => setPendingReassign(pk ? { ...p, draft: true, therapistIdsBefore: pk.origin.therapistIds } : p);
     const { day: newDate, colId: targetColId, hour, minute } = finalTimeData;
@@ -386,16 +400,12 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setOverSlotData(null);
     setDragGrabOffset(0);
 
-    // A shared card carries the PERSON's own times. The booking itself moves by the card's own movement, so its interval is the booking's, shifted by the same delta.
-    let stageStart = newStartTime;
-    let stageEnd = newEndTime;
-    if (isCrossColumn && booking.isShared && columnMode === 'therapist' && booking._bookingStartTime && booking._bookingEndTime) {
-      const delta = toMin(newStartTime) - toMin(booking.startTime);
-      const s = toMin(booking._bookingStartTime) + delta;
-      const e = toMin(booking._bookingEndTime) + delta;
-      if (s < 0 || e >= 1440) { showToast('This time would extend past midnight.', 'error'); return; }
-      stageStart = hhmm(s); stageEnd = hhmm(e);
-    }
+    // A booking with 2+ staff only changes PEOPLE by drag: the time never moves (change it from the booking panel). Its card carries the person's own slice,
+    // so the booking's own date / start / end are kept for the held card, the dialog and the save.
+    const sharedPeopleOnly = columnMode === 'therapist' && !!booking.isShared && !!booking._colTherapistId;
+    const stageDate = sharedPeopleOnly ? booking.date : newDate;
+    const stageStart = sharedPeopleOnly ? (booking._bookingStartTime || booking.startTime).slice(0, 5) : newStartTime;
+    const stageEnd = sharedPeopleOnly ? (booking._bookingEndTime || booking.endTime).slice(0, 5) : newEndTime;
 
     if (columnMode === 'therapist' && isCrossColumn) {
       if (isCheckedOutBlockedSlot(calendarData?.checkedOutByTherapistAndDate, effectiveTargetColId, newDate, hour, minute)) {
@@ -421,7 +431,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       stage({
         booking,
         bookingId,
-        newDate,
+        newDate: stageDate,
         newStartTime: stageStart,
         newEndTime: stageEnd,
         durationMinutes,
@@ -430,7 +440,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         targetColName: colNameMap[effectiveTargetColId] || effectiveTargetColId,
         sourceColName: colNameMap[sourceColId] || sourceColId,
         type: columnMode,
-        timeChanged: oldTime !== newStartTime || oldDate !== newDate,
+        timeChanged: !sharedPeopleOnly && (oldTime !== newStartTime || oldDate !== newDate),
         isSharedReassign: booking.isShared && columnMode === 'therapist',
       });
     } else if (booking.isShared && booking._colTherapistId) {
@@ -466,23 +476,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
           refreshLight(refreshCalendar);
         })();
       } else {
-        // Default: show confirmation dialog to reschedule entire booking (moves all therapists)
-        stage({
-          booking,
-          bookingId,
-          newDate,
-          newStartTime,
-          newEndTime,
-          durationMinutes,
-          targetColId: effectiveTargetColId,
-          sourceColId,
-          targetColName: colNameMap[effectiveTargetColId] || effectiveTargetColId,
-          sourceColName: colNameMap[sourceColId] || sourceColId,
-          type: columnMode,
-          timeChanged: true,
-          timeOnly: true,
-          isSharedReschedule: true,
-        });
+        // A shared booking's time is not moved by dragging: people only. Same column = nothing to change (a held draft stays as it is).
+        showToast('To change the time of a shared booking, open it and use Reschedule.', 'info');
       }
       return;
     } else {
@@ -512,21 +507,12 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const go = (run) => guard((overrideReason) => run(overrideReason ?? presetReason));
 
     setPicked(null); // the move is being saved: move mode ends
-    const { bookingId, newDate, newStartTime, timeChanged, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule, therapistIdsBefore, seen, release = () => {} } = takePending();
+    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, therapistIdsBefore, seen, release = () => {} } = takePending();
     setIsRescheduling(true);
     let saved = false;
 
     try {
-      if (isSharedReschedule) {
-        // Shared booking time-only reschedule: moves all therapists together
-        const result = await go((overrideReason) => rescheduleBooking({ bookingId, newDate, newStartTime, overrideReason, seen }));
-        if (result.error) {
-          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to reschedule.');
-        } else {
-          saved = true;
-          showToast(`Rescheduled to ${newStartTime}`, 'success');
-        }
-      } else if (isSharedReassign) {
+      if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
         // Get current therapist IDs from the booking_therapists
         const currentTherapistIds = therapistIdsBefore || (calendarData?.bookings?.find(b => b.id === bookingId)?.booking_therapists || []).map(bt => bt.therapist_id);
@@ -534,7 +520,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)
           const newIds = currentTherapistIds.filter(id => id !== sourceColId);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, ...(timeChanged ? { newDate, newStartTime } : {}) }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
             if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to consolidate assignment.');
           } else if (result.data?.warning) {
@@ -546,7 +532,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         } else {
           // Dragged to a new therapist → replace source with target
           const newIds = currentTherapistIds.map(id => id === sourceColId ? targetColId : id);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen, ...(timeChanged ? { newDate, newStartTime } : {}) }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
             if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
           } else if (result.data?.warning) {

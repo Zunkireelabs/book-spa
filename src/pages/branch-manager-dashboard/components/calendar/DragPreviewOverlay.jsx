@@ -8,6 +8,7 @@ import { useCategoryColors } from './categoryColors';
 import { isNoShow } from '../../../../services/bookingTransformers';
 
 // Floating preview that follows the pointer while a booking or block is dragged.
+const clockMinutes = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
 const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
   const [use24h] = useUse24h();
   const { colorsFor } = useCategoryColors();
@@ -32,18 +33,23 @@ const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBook
       // Calculate preview time based on hovered slot
       const duration = bookingLengthMinutes(activeDragBooking);
 
-      const previewStartTime = overSlotData
+      // A booking with 2+ staff moves people only: the preview keeps the booking's own time wherever the card is hovered.
+      const keepsTime = columnMode === 'therapist' && !!activeDragBooking.isShared && !!activeDragBooking._colTherapistId;
+      const ownStart = (activeDragBooking._bookingStartTime || activeDragBooking.startTime)?.slice(0, 5) || '';
+      const ownEnd = (activeDragBooking._bookingEndTime || activeDragBooking.endTime)?.slice(0, 5) || '';
+
+      const previewStartTime = keepsTime ? ownStart : overSlotData
         ? formatTimeFromSlot(overSlotData.hour, overSlotData.minute)
         : activeDragBooking.startTime?.slice(0, 5) || '';
 
-      const previewEndTime = overSlotData
+      const previewEndTime = keepsTime ? ownEnd : overSlotData
         ? calculateEndTime(overSlotData.hour, overSlotData.minute, duration)
         : activeDragBooking.endTime?.slice(0, 5) || '';
 
       // Why the hovered time isn't free for that therapist (ZNLY-100). Red = refused; amber = a manager/admin may book anyway
       // (or the tenant's rule is switched off, so it is only a warning).
       const verdict = overSlotData && columnMode === 'therapist' && overSlotData.colId && overSlotData.colId !== 'unassigned'
-        ? slotVerdict(shiftsByTherapist?.[overSlotData.colId]?.[overSlotData.day], overSlotData.hour * 60 + overSlotData.minute, overSlotData.hour * 60 + overSlotData.minute + duration, {
+        ? slotVerdict(shiftsByTherapist?.[overSlotData.colId]?.[overSlotData.day], keepsTime ? clockMinutes(ownStart) : overSlotData.hour * 60 + overSlotData.minute, keepsTime ? clockMinutes(ownEnd) : overSlotData.hour * 60 + overSlotData.minute + duration, {
           therapistName: therapists.find((t) => t.id === overSlotData.colId)?.name,
         })
         : null;

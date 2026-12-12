@@ -1,4 +1,4 @@
--- ZNLY-666 (migration 504): assign_booking_staff takes p_expected (compare-on-write) and the TIME of a shared move (p_new_date, p_new_start).
+-- ZNLY-666 (migrations 504 + 506): assign_booking_staff takes p_expected (compare-on-write); it changes PEOPLE only and never moves the time (506).
 -- Scratch / CI database only. Everything runs in ONE transaction and ROLLS BACK.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -99,31 +99,30 @@ BEGIN
   ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(6)) = pg_temp.t(2), 'E7 admin, fresh';
 END $$;
 
--- ===== staff AND time in one call =====
+-- ===== people only: every slice stays exactly as it was; the time is never moved =====
 DO $$
-DECLARE r jsonb;
 BEGIN
-  -- booking 1: T1 + T2 (own times); move to 14:00 and replace T1 with T3: the booking and everyone shift +3 h, each keeps their own length; T3 takes the booking's own time.
-  r := pg_temp.go(2, 1, ARRAY[pg_temp.t(3), pg_temp.t(2)], pg_temp.seen(1), pg_temp.day(1), '14:00');
-  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(1)) = '14:00:00-15:00:00', 'M1 booking time ' || pg_temp.snap(1);
+  -- booking 1: T1 11:00-12:00 + T2 11:15-11:45 (a slice inside the booking). Replace T1 with T3: T2's slice is untouched, T3 takes the booking's own time.
+  PERFORM pg_temp.go(2, 1, ARRAY[pg_temp.t(3), pg_temp.t(2)], pg_temp.seen(1));
+  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(1)) = '11:00:00-12:00:00', 'M1 booking time unchanged ' || pg_temp.snap(1);
   ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(1)) = pg_temp.t(3), 'M2 main person';
-  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(1) AND therapist_id = pg_temp.t(2)) = '14:15:00-14:45:00', 'M3 T2 keeps their own 30 min, shifted ' || pg_temp.snap(1);
-  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(1) AND therapist_id = pg_temp.t(3)) = '14:00:00-15:00:00', 'M4 the new person takes the booking time ' || pg_temp.snap(1);
-  -- the same time again = people only (nothing else moves)
-  PERFORM pg_temp.go(2, 1, ARRAY[pg_temp.t(1), pg_temp.t(2)], pg_temp.seen(1), pg_temp.day(1), '14:00');
-  ASSERT (SELECT start_time FROM bookings WHERE id = pg_temp.b(1)) = '14:00', 'M5 same time: unchanged';
-  -- another day too
-  PERFORM pg_temp.go(2, 8, ARRAY[pg_temp.t(2)], pg_temp.seen(8), pg_temp.day(8) + 1, '10:00');
-  ASSERT (SELECT date FROM bookings WHERE id = pg_temp.b(8)) = pg_temp.day(8) + 1, 'M6 date moves with the time';
+  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(1) AND therapist_id = pg_temp.t(2)) = '11:15:00-11:45:00', 'M3 T2 keeps their own slice exactly ' || pg_temp.snap(1);
+  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(1) AND therapist_id = pg_temp.t(3)) = '11:00:00-12:00:00', 'M4 the new person takes the booking time ' || pg_temp.snap(1);
+  -- the booking's own date and start sent along = still people only
+  PERFORM pg_temp.go(2, 1, ARRAY[pg_temp.t(1), pg_temp.t(2)], pg_temp.seen(1), pg_temp.day(1), '11:00');
+  ASSERT (SELECT start_time FROM bookings WHERE id = pg_temp.b(1)) = '11:00', 'M5 same time sent: unchanged';
 END $$;
 
 -- ===== refusals leave nothing behind =====
 DO $$
 BEGIN
-  PERFORM pg_temp.no('R1 paid booking moved in time', 'BOOKING_IMMUTABLE', 2, 3, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(3), '15:00');
-  PERFORM pg_temp.no('R2 in-progress booking moved in time', 'BOOKING_IN_PROGRESS', 2, 5, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(5), '15:00');
-  PERFORM pg_temp.no('R3 past midnight', 'BOOKING_CROSSES_MIDNIGHT', 2, 9, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(9), '23:30');
-  PERFORM pg_temp.no('R4 viewer', 'LINE_EDIT_FORBIDDEN', 4, 9, ARRAY[pg_temp.t(2)], pg_temp.seen(9), pg_temp.day(9), '15:00');
+  PERFORM pg_temp.no('R1 a time on a paid booking', 'MOVE_NOT_SUPPORTED', 2, 3, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(3), '15:00');
+  PERFORM pg_temp.no('R2 a time on an in-progress booking', 'MOVE_NOT_SUPPORTED', 2, 5, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(5), '15:00');
+  PERFORM pg_temp.no('R3 a time on an ordinary booking', 'MOVE_NOT_SUPPORTED', 2, 9, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(9), '12:00');
+  PERFORM pg_temp.no('R3b another day, same start', 'MOVE_NOT_SUPPORTED', 2, 9, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(9) + 1, '11:00');
+  PERFORM pg_temp.no('R3c a date only (no start): not a way round', 'MOVE_NOT_SUPPORTED', 2, 3, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(3) + 30, NULL);
+  PERFORM pg_temp.no('R3d a start only', 'MOVE_NOT_SUPPORTED', 2, 9, ARRAY[pg_temp.t(2)], NULL, NULL, '12:00');
+  PERFORM pg_temp.no('R4 viewer', 'LINE_EDIT_FORBIDDEN', 4, 9, ARRAY[pg_temp.t(2)], pg_temp.seen(9), pg_temp.day(9), '11:00');
   PERFORM pg_temp.no('R5 viewer, people only', 'LINE_EDIT_FORBIDDEN', 4, 9, ARRAY[pg_temp.t(2)]);
   -- people-only swap on a PAID booking still works (no time change = no reschedule rule)
   PERFORM pg_temp.go(2, 3, ARRAY[pg_temp.t(2)], pg_temp.seen(3));
@@ -132,60 +131,34 @@ BEGIN
   ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(3)) = pg_temp.t(3), 'R7 paid, same time sent: still people only';
 END $$;
 
--- ===== room and staff clash are judged at the NEW time =====
--- booking 7 (room 2, T1) sits at 11:00 on its day.  Move booking 6 (room 1) onto 7's day at 11:00 with room 2? No: rooms are the booking's own; use a room clash by
--- putting booking 10 in room 1 at 16:00 on booking 6's day, then moving 6 to 16:00.
-SELECT pg_temp.mk(10, 3, '16:00');
-UPDATE bookings SET date = pg_temp.day(6) WHERE id = pg_temp.b(10);
+-- ===== the staff clash guard still judges a person change, and the end is never rewritten =====
+SELECT pg_temp.mk(23, 1, '16:00'), pg_temp.mk(24, 3, '16:00', 'Confirmed', 2);
+UPDATE bookings SET date = pg_temp.day(23) WHERE id = pg_temp.b(24);   -- T3 works 16:00-17:00 that day in room 2
 DO $$
 BEGIN
-  -- room 1 capacity 1: 10 holds 16:00-17:00 on 6's day, so 6 (room 1) cannot move to 16:00 there
-  PERFORM pg_temp.no('C1 room clash at the new time', 'P0003', 2, 6, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(6), '16:00');
-  -- staff clash: T3 is on booking 10 at 16:00; booking 6 (room 1) asking for T3 at 16:00 is refused by the staff guard when overlap is not allowed
   UPDATE organizations SET allow_staff_overlap = false WHERE id = '66600000-0000-0000-0000-00000000000a';
-  PERFORM pg_temp.no('C3 staff double booking at the new time (overlap off)', '23P01', 2, 7, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(6), '16:00');
+  PERFORM pg_temp.no('C3 staff double booking (overlap off)', '23P01', 2, 23, ARRAY[pg_temp.t(3)]);
 END $$;
-
--- with overlap ALLOWED (stamped on a booking when it is created) the same move is saved
+-- with overlap ALLOWED (stamped on a booking when it is created) the same assignment is saved
 UPDATE organizations SET allow_staff_overlap = true WHERE id = '66600000-0000-0000-0000-00000000000a';
-SELECT pg_temp.mk(11, 3, '16:00'), pg_temp.mk(12, 1, '09:00', 'Confirmed', 2);
-UPDATE bookings SET date = pg_temp.day(11) WHERE id = pg_temp.b(12);
+SELECT pg_temp.mk(26, 3, '09:00'), pg_temp.mk(25, 1, '09:00', 'Confirmed', 2);
+UPDATE bookings SET date = pg_temp.day(25) WHERE id = pg_temp.b(26);   -- T3 works 09:00-10:00 that day too
 DO $$
 BEGIN
-  PERFORM pg_temp.go(2, 12, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(11), '16:00');
-  ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(12)) = pg_temp.t(3) AND (SELECT start_time FROM bookings WHERE id = pg_temp.b(12)) = '16:00', 'C2 allow_staff_overlap=true saves the double booking';
+  PERFORM pg_temp.go(2, 25, ARRAY[pg_temp.t(3)]);
+  ASSERT (SELECT therapist_id FROM bookings WHERE id = pg_temp.b(25)) = pg_temp.t(3), 'C2 allow_staff_overlap=true saves the double booking';
 END $$;
 
--- ===== CodeRabbit on #601 (migration 506): date-only is a move; people-only leaves the end alone; a move keeps the booked length =====
-SELECT pg_temp.mk(13, 1), pg_temp.mk(14, 1, '15:00');
-UPDATE bookings SET status = 'In-Progress' WHERE id = pg_temp.b(14);
+-- the service is made longer AFTER the booking was made (60 -> 90): a people-only call leaves the booking's end and every slice alone
+SELECT pg_temp.mk(13, 1);
+INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (pg_temp.b(13), pg_temp.t(2), '11:30', '12:00');
 DO $$
 BEGIN
-  PERFORM pg_temp.no('D1 date only on a PAID booking', 'BOOKING_IMMUTABLE', 2, 3, ARRAY[pg_temp.t(3)], NULL, pg_temp.day(3) + 30, NULL);
-  PERFORM pg_temp.no('D2 date only on an IN-PROGRESS booking', 'BOOKING_IN_PROGRESS', 2, 14, ARRAY[pg_temp.t(2)], NULL, pg_temp.day(14) + 30, NULL);
-  -- the service is made longer AFTER the booking was made (60 -> 90): a people-only call leaves the booking's end alone
   UPDATE services SET duration_minutes = 90 WHERE id = '66600000-0000-0000-0000-0000000f0001';
-  PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(2)], pg_temp.seen(13));
+  PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(3), pg_temp.t(2)], pg_temp.seen(13));
   ASSERT (SELECT end_time FROM bookings WHERE id = pg_temp.b(13)) = '12:00', 'L1 people only: booking end untouched ' || pg_temp.snap(13);
-  ASSERT (SELECT end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(2)) = '12:00', 'L2 people only: the new person ends with the booking ' || pg_temp.snap(13);
-  PERFORM pg_temp.go(2, 13, ARRAY[pg_temp.t(3)], pg_temp.seen(13), pg_temp.day(13) + 30, '13:00');
-  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(13)) = '13:00:00-14:30:00', 'L3 a move takes the end the compute trigger stores (current service length, as reschedule_booking) ' || pg_temp.snap(13);
-  ASSERT (SELECT end_datetime FROM bookings WHERE id = pg_temp.b(13)) = ((pg_temp.day(13) + 30 + time '14:30') AT TIME ZONE 'Asia/Kathmandu'), 'L4 end_datetime follows';
-  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(3)) = '13:00:00-14:30:00', 'L5 junction row agrees with the booking ' || pg_temp.snap(13);
-  UPDATE services SET duration_minutes = 60 WHERE id = '66600000-0000-0000-0000-0000000f0001';
-END $$;
-
--- ===== a move next to a neighbour, service lengthened since booking: judged on the end the booking will really have (one write, same as reschedule) =====
-SELECT pg_temp.mk(15, 1), pg_temp.mk(16, 2, '15:00');
-UPDATE bookings SET date = pg_temp.day(15) + 40 WHERE id = pg_temp.b(16);   -- the neighbour: that day, 15:00-16:00, same room 1
-DO $$
-BEGIN
-  UPDATE services SET duration_minutes = 90 WHERE id = '66600000-0000-0000-0000-0000000f0001';
-  -- 14:00 + 90 min runs into the 15:00 neighbour: refused, nothing changed (the same answer reschedule_booking gives)
-  PERFORM pg_temp.no('N1 move whose real end hits the neighbour', 'P0003', 2, 15, ARRAY[pg_temp.t(3)], pg_temp.seen(15), pg_temp.day(15) + 40, '14:00');
-  -- 13:00 + 90 min ends at 14:30, before the neighbour: saved
-  PERFORM pg_temp.go(2, 15, ARRAY[pg_temp.t(3)], pg_temp.seen(15), pg_temp.day(15) + 40, '13:00');
-  ASSERT (SELECT start_time || '-' || end_time FROM bookings WHERE id = pg_temp.b(15)) = '13:00:00-14:30:00', 'N2 fits before the neighbour ' || pg_temp.snap(15);
+  ASSERT (SELECT start_time || '-' || end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(2)) = '11:30:00-12:00:00', 'L2 retained slice exact ' || pg_temp.snap(13);
+  ASSERT (SELECT end_time FROM booking_therapists WHERE booking_id = pg_temp.b(13) AND therapist_id = pg_temp.t(3)) = '12:00', 'L3 the new person ends with the booking ' || pg_temp.snap(13);
   UPDATE services SET duration_minutes = 60 WHERE id = '66600000-0000-0000-0000-0000000f0001';
 END $$;
 

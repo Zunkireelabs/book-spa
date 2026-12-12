@@ -1,9 +1,10 @@
--- Migration 506 (ZNLY-666, CodeRabbit fixes on #601): assign_booking_staff, two fixes to what 504 shipped (504 itself is already applied on staging, so this is a new file).
---  1. ANY effective date/time change is a move (a date without a start counted as "people only" and skipped the paid / In-Progress refusals).
+-- Migration 506 (ZNLY-666, CodeRabbit on #601 / #603): assign_booking_staff changes PEOPLE only; it never moves the booking's time.
+--  1. 504 carried an optional p_new_date / p_new_start (a combined people + time move). Time moves of a booking with 2+ staff are cut (the time is changed
+--     from the booking panel): a call whose date / start differs from the booking's now raises MOVE_NOT_SUPPORTED and writes nothing. A date without
+--     a start is a difference too, so it can no longer slip past the paid / In-Progress rules.
 --  2. A people-only call writes NO date / start_time / end_time (that fired trg_compute_datetimes and rewrote end_time from the CURRENT service length,
---     leaving the junction rows on the old end). A move takes the end the compute trigger stores (start + the service's current length + extra_minutes:
---     the same rule reschedule_booking gives a moved booking), read back from the row, and every junction row is made to agree with it.
--- Same signature, same grants as 504.
+--     leaving the junction rows on the old end). Every retained person keeps their own slice exactly; a new person takes the booking's own time.
+-- Same signature, same grants as 504 (the optional arguments stay so every 504 caller still resolves). 504 itself is untouched.
 BEGIN;
 
 
@@ -34,13 +35,10 @@ DECLARE
   v_res       record;
   v_hide      boolean := public.caller_hides_prices();
   v_row       jsonb;
-  v_move      boolean;
-  v_delta     interval;
   v_os        time;
   v_oe        time;
   v_nd        date;
   v_ns        time;
-  v_ne        time;
   v_col       text;
   i           int;
 BEGIN
@@ -75,20 +73,8 @@ BEGIN
   -- the people, so a refusal changes nothing. No p_new_start, or the same time = people only, as before.
   v_nd := COALESCE(p_new_date, v_b.date);
   v_ns := COALESCE(p_new_start, v_b.start_time);
-  v_move := (v_nd, v_ns) IS DISTINCT FROM (v_b.date, v_b.start_time);   -- a date alone is a move too
-  v_ne := v_b.end_time;
-  IF v_move THEN
-    IF v_b.payment_status = 'paid' THEN
-      RAISE EXCEPTION 'BOOKING_IMMUTABLE: Cannot reschedule a paid booking.' USING ERRCODE = 'P0001';
-    END IF;
-    IF v_b.status = 'In-Progress' THEN
-      RAISE EXCEPTION 'BOOKING_IN_PROGRESS: This service has already started: it can no longer be rescheduled.' USING ERRCODE = 'P0001';
-    END IF;
-    IF extract(epoch FROM v_ns) + extract(epoch FROM (v_b.end_time - v_b.start_time)) >= 86400 THEN
-      RAISE EXCEPTION 'BOOKING_CROSSES_MIDNIGHT: This time would extend past midnight.' USING ERRCODE = 'P0001';
-    END IF;
-    v_ne := v_ns + (v_b.end_time - v_b.start_time);
-    v_delta := v_ns - v_b.start_time;   -- every person's own times shift by this (their own duration is kept)
+  IF (v_nd, v_ns) IS DISTINCT FROM (v_b.date, v_b.start_time) THEN
+    RAISE EXCEPTION 'MOVE_NOT_SUPPORTED: Change the time from the booking panel.' USING ERRCODE = 'P0001';
   END IF;
   IF length(COALESCE(v_override, '')) > 200 THEN
     RAISE EXCEPTION 'REASON_TOO_LONG: keep the reason under 200 characters.' USING ERRCODE = '22023';
@@ -143,31 +129,15 @@ BEGIN
 
   -- 1. The booking: main person, room, companion, override reason. The guards (overlap, availability, override role) and trg_bookings_tier_reprice
   -- (the charge follows whoever delivers; locked once paid; a 'Price edited' discount is void for a new main person) run on this write.
-  -- A move writes date + start_time with the people in ONE update (the guards judge the new time with the new people); the trigger sets the end.
-  -- No move: date / start_time / end_time are not in the SET list, so trg_compute_datetimes does not run.
-  IF v_move THEN
-    UPDATE public.bookings
-       SET date = v_nd, start_time = v_ns,
-           therapist_id = v_ids[1],
-           therapist_name_snapshot = (SELECT t.name FROM public.therapists t WHERE t.id = v_ids[1]),
-           room_id = v_room_id,
-           room_name_snapshot = v_room_name,
-           companion_name = CASE WHEN p_set_companion_name THEN NULLIF(btrim(COALESCE(p_companion_name, '')), '') ELSE companion_name END,
-           companion_phone = CASE WHEN p_set_companion_phone THEN NULLIF(btrim(COALESCE(p_companion_phone, '')), '') ELSE companion_phone END,
-           availability_override_reason = COALESCE(v_override, availability_override_reason)
-     WHERE id = p_booking_id;
-    SELECT b.end_time INTO v_ne FROM public.bookings b WHERE b.id = p_booking_id;   -- what the compute trigger stored
-  ELSE
-    UPDATE public.bookings
-       SET therapist_id = v_ids[1],
-           therapist_name_snapshot = (SELECT t.name FROM public.therapists t WHERE t.id = v_ids[1]),
-           room_id = v_room_id,
-           room_name_snapshot = v_room_name,
-           companion_name = CASE WHEN p_set_companion_name THEN NULLIF(btrim(COALESCE(p_companion_name, '')), '') ELSE companion_name END,
-           companion_phone = CASE WHEN p_set_companion_phone THEN NULLIF(btrim(COALESCE(p_companion_phone, '')), '') ELSE companion_phone END,
-           availability_override_reason = COALESCE(v_override, availability_override_reason)
-     WHERE id = p_booking_id;
-  END IF;
+  UPDATE public.bookings
+     SET therapist_id = v_ids[1],
+         therapist_name_snapshot = (SELECT t.name FROM public.therapists t WHERE t.id = v_ids[1]),
+         room_id = v_room_id,
+         room_name_snapshot = v_room_name,
+         companion_name = CASE WHEN p_set_companion_name THEN NULLIF(btrim(COALESCE(p_companion_name, '')), '') ELSE companion_name END,
+         companion_phone = CASE WHEN p_set_companion_phone THEN NULLIF(btrim(COALESCE(p_companion_phone, '')), '') ELSE companion_phone END,
+         availability_override_reason = COALESCE(v_override, availability_override_reason)
+   WHERE id = p_booking_id;   -- date / start_time / end_time are not in the SET list, so trg_compute_datetimes does not run
 
   -- 2. The junction rows: keep each person's own times and room where they stay; a room override replaces it; the main person never has one.
   SELECT COALESCE(jsonb_object_agg(bt.therapist_id, jsonb_build_object('s', bt.start_time, 'e', bt.end_time, 'r', bt.room_id)), '{}'::jsonb)
@@ -176,16 +146,6 @@ BEGIN
   FOR i IN 1 .. cardinality(v_ids) LOOP
     v_os := COALESCE((v_old -> v_ids[i]::text ->> 's')::time, v_b.start_time);
     v_oe := COALESCE((v_old -> v_ids[i]::text ->> 'e')::time, v_b.end_time);
-    IF v_move AND (v_old ? v_ids[i]::text) THEN
-      IF extract(epoch FROM v_os) + extract(epoch FROM v_delta) < 0 OR extract(epoch FROM v_oe) + extract(epoch FROM v_delta) >= 86400 THEN
-        RAISE EXCEPTION 'BOOKING_CROSSES_MIDNIGHT: This time would extend past midnight.' USING ERRCODE = 'P0001';
-      END IF;
-      -- a person who worked the whole booking ends with it; a person with a shorter slice keeps their length (never past the booking's end)
-      v_oe := CASE WHEN v_oe = v_b.end_time THEN v_ne ELSE LEAST(v_oe + v_delta, v_ne) END;
-      v_os := v_os + v_delta;
-    ELSIF v_move THEN
-      v_os := v_ns; v_oe := v_ne;   -- someone new takes the booking's own time
-    END IF;
     INSERT INTO public.booking_therapists (booking_id, therapist_id, start_time, end_time, room_id, availability_override_reason)
     VALUES (p_booking_id, v_ids[i], v_os, v_oe,
             CASE WHEN i = 1 THEN NULL

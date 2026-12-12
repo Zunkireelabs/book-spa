@@ -782,7 +782,7 @@ const CalendarGrid = ({
       const el0 = sheetEl();
       const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(applyPad) : null;
       if (el0 && ro) ro.observe(el0);
-      return () => { clearTimeout(t1); ro?.disconnect(); };
+      return () => { clearTimeout(t1); ro?.disconnect(); vs.style.paddingBottom = ''; }; // the old scroller must not keep the sheet's padding
     }
     const ensureVisible = () => {
       const panelW = panelWidthNow();
@@ -809,7 +809,7 @@ const CalendarGrid = ({
     }, 80);
     return () => { clearTimeout(timer); clearTimeout(timer2); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey]);
+  }, [draftKey, nested]); // the vertical scroller is replaced when the pointer type changes: rebind to the new one
 
   // Live preview of the block being added/edited, in its final hatched neutral style; the edge turns red when it sits on
   // existing bookings. Whole-location blocks show on every column; therapist/room blocks only on their own column (therapist /
