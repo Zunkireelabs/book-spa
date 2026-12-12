@@ -50,4 +50,27 @@ describe('assignTherapist (ZNLY-618)', () => {
     expect(r.error.message).toMatch(/already booked/i);
     expect(r.error.message).not.toMatch(/constraint/i);
   });
+
+  it('ZNLY-666 (migration 504): sends what the client saw as p_expected; none = null (old callers unchanged)', async () => {
+    rpcResult = { data: { success: true }, error: null };
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'] });
+    expect(calls[0].args.p_expected).toBeNull();
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], seen: { date: '2026-12-12', start_time: '09:00:00', therapist_id: null, extra: 'x' } });
+    expect(calls[1].args.p_expected).toEqual({ date: '2026-12-12', start_time: '09:00:00', therapist_id: null });
+  });
+
+  it('ZNLY-666: a stale booking is refused with the same friendly error as the other move paths (no raw text)', async () => {
+    rpcResult = { data: null, error: { code: 'P0001', message: 'BOOKING_CHANGED: This booking just changed. Move it again.' } };
+    const r = await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], seen: { date: '2026-12-12' } });
+    expect(r.data).toBeNull();
+    expect(r.error).toEqual({ code: 'BOOKING_CHANGED', message: 'This booking just changed. Move it again.' });
+  });
+
+  it('ZNLY-666 R6: a shared move to another person AND time goes in the same call (p_new_date / p_new_start); no time = people only', async () => {
+    rpcResult = { data: { success: true }, error: null };
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], newDate: '2026-12-13', newStartTime: '14:00:00' });
+    expect(calls[0].args).toMatchObject({ p_new_date: '2026-12-13', p_new_start: '14:00:00' });
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'] });
+    expect(calls[1].args).toMatchObject({ p_new_date: null, p_new_start: null });
+  });
 });

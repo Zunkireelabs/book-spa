@@ -37,7 +37,7 @@ const useNotListed = (pr, calendarData) => {
   return { name: pr.targetColName, service: index.labels?.[serviceId] || pr.booking?.serviceName || 'this service' };
 };
 
-const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, locationLabel, onCancel, onConfirm }) => {
+const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, locationLabel, onCancel, onConfirm, sheet = false }) => {
   const overlap = useDropOverlap(pendingReassign, calendarData);
   const notListed = useNotListed(pendingReassign, calendarData);
   const { canOverride } = useAvailabilityGuard();
@@ -45,7 +45,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
   const needsReason = !!notListed && canOverride;
   const blocked = !!notListed && !canOverride;
   return (
-  <ModalShell onClose={onCancel} className="max-w-sm p-6">
+  <ModalShell onClose={onCancel} sheet={sheet} className="max-w-sm p-6">
       <div className="flex items-center gap-2 mb-4">
         <Icon name={pendingReassign.timeOnly ? 'Clock' : pendingReassign.isSharedReassign ? 'Users' : (pendingReassign.type === 'therapist' ? 'UserCheck' : 'DoorOpen')} size={20} className={pendingReassign.isSharedReassign ? 'text-primary' : 'text-primary'} />
         <h3 className="font-heading font-heading-semibold text-base text-text-primary">

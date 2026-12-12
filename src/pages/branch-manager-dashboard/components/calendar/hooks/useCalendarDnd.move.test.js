@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+// ZNLY-666: touch move mode in useCalendarDnd: draft drops keep the FIRST origin, a drop back on the origin clears, Cancel puts it back,
+// the dialog stays hidden while a draft exists, a change to the picked booking cancels it (+ toast), a shared booking keeps its column.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+
+vi.mock('../../../../../services/api', () => ({ updateBlock: vi.fn(), rescheduleBooking: vi.fn(), assignTherapist: vi.fn(), updateTherapistTime: vi.fn(), SEEN_COLUMNS: ['date', 'start_time', 'end_time', 'therapist_id', 'room_id', 'status', 'payment_status'] }));
+vi.mock('../CalendarGrid', () => ({ HOUR_HEIGHT: 72 }));
+vi.mock('../refreshLight', () => ({ refreshLight: vi.fn() }));
+vi.mock('../../../../../contexts/AvailabilityOverrideContext', () => ({ useAvailabilityGuard: () => ({ guard: (run) => run(undefined) }) }));
+
+import { useCalendarDnd } from './useCalendarDnd';
+
+const bk = (over = {}) => ({ id: 'b1', bookingId: 'b1', customerName: 'Walk-in', date: '2026-12-12', startTime: '09:00', endTime: '09:45', therapistId: 'tA', status: 'Confirmed', ...over });
+const raw = (over = {}) => ({ id: 'b1', date: '2026-12-12', start_time: '09:00', end_time: '09:45', therapist_id: 'tA', status: 'Confirmed', booking_therapists: [], ...over });
+const data = (bookings) => ({ therapists: [{ id: 'tA', name: 'Asha' }, { id: 'tB', name: 'Mina' }], rooms: [], bookings, blockOccurrences: [], transferOccurrences: [] });
+
+let releases;
+const setup = (rawBookings = [raw()], bookingProps = {}) => {
+  releases = [];
+  const holdBooking = vi.fn(() => { const r = vi.fn(); releases.push(r); return r; });
+  const showToast = vi.fn();
+  const gridRef = { current: { getBoundingClientRect: () => ({ top: 0 }), dataset: { hourHeight: '72', openHour: '9' } } };
+  const props = { calendarData: data(rawBookings), rawCalendarData: data(rawBookings), setCalendarData: vi.fn(), holdBooking, columnMode: 'therapist', refreshCalendar: vi.fn(), showToast, gridRef, getSelectedBookingsRef: { current: () => [] } };
+  const hook = renderHook((p) => useCalendarDnd(p), { initialProps: props });
+  return { hook, props, holdBooking, showToast, booking: bk(bookingProps) };
+};
+// drop the picked card at `hour:00` (grid is 72 px per hour from 9:00) in column colId; the finger grabs it by its top edge
+const drop = (hook, booking, hour, colId, id = 'b1__tA') => {
+  act(() => hook.result.current.handleDragStart({ active: { id, data: { current: { booking, type: 'booking' } } }, activatorEvent: { clientY: (Number(booking.startTime.slice(0, 2)) - 9) * 72, type: 'touchstart', target: { closest: () => ({}) } } }));
+  act(() => { document.dispatchEvent(new MouseEvent('pointermove', { clientY: (hour - 9) * 72 })); });
+  act(() => hook.result.current.handleDragEnd({ active: { id, data: { current: { booking, type: 'booking' } } }, over: { data: { current: { day: '2026-12-12', colId, openHour: 9 } } } }));
+};
+
+describe('touch move mode', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('three drops keep the first origin; the dialog stays hidden while it is a draft', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    const held = { ...booking, startTime: '11:00', endTime: '11:45', therapistId: 'tB' }; // the card drawn at its held spot
+    drop(hook, held, 13, 'tA');
+    drop(hook, { ...held, startTime: '13:00', endTime: '13:45', therapistId: 'tA' }, 14, 'tB');
+    const p = hook.result.current.pendingReassign;
+    expect(p.draft).toBe(true);
+    expect(p.sourceColId).toBe('tA'); // from where it started, never from the held spot
+    expect(p.booking.startTime).toBe('09:00');
+    expect(p.newStartTime).toBe('14:00');
+    expect(p.targetColId).toBe('tB');
+  });
+
+  it('a drop back on the origin clears the draft and releases the hold', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    expect(hook.result.current.pendingReassign.draft).toBe(true);
+    drop(hook, { ...booking, startTime: '11:00', therapistId: 'tB' }, 9, 'tA');
+    expect(hook.result.current.pendingReassign).toBe(null);
+    expect(releases.every((r) => r.mock.calls.length === 1 && r.mock.calls[0][0] === false)).toBe(true);
+  });
+
+  it('Cancel after several drops releases every hold (the card is back exactly) and ends move mode', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    drop(hook, { ...booking, startTime: '11:00', therapistId: 'tB' }, 12, 'tB');
+    act(() => hook.result.current.cancelMove());
+    expect(hook.result.current.pendingReassign).toBe(null);
+    expect(hook.result.current.picked).toBe(null);
+    expect(releases.length).toBe(2);
+    expect(releases.every((r) => r.mock.calls.length === 1 && r.mock.calls[0][0] === false)).toBe(true);
+  });
+
+  it('Confirm opens the dialog (draft false); the dialog\'s Cancel goes back to the draft', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    act(() => hook.result.current.confirmMove());
+    expect(hook.result.current.pendingReassign.draft).toBe(false);
+    act(() => hook.result.current.backToDraft());
+    expect(hook.result.current.pendingReassign.draft).toBe(true);
+    expect(hook.result.current.picked).not.toBe(null);
+  });
+
+  it('a change to the picked booking from elsewhere cancels the move and says so', () => {
+    const { hook, props, showToast, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    hook.rerender({ ...props, rawCalendarData: data([raw({ start_time: '10:00', end_time: '10:45' })]) });
+    expect(hook.result.current.picked).toBe(null);
+    expect(hook.result.current.pendingReassign).toBe(null);
+    expect(showToast).toHaveBeenCalledWith('This booking just changed. Move it again.', 'info');
+  });
+
+  it('a refresh with the same data does not cancel', () => {
+    const { hook, props, showToast, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    hook.rerender({ ...props, rawCalendarData: data([raw()]) });
+    expect(hook.result.current.picked).not.toBe(null);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a shared booking keeps the column the drag started from', () => {
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, booking } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 9, 'tB'); // same time, another column
+    const held = { ...booking, _colTherapistId: 'tB' };
+    drop(hook, held, 10, 'tB');
+    const p = hook.result.current.pendingReassign;
+    expect(p.sourceColId).toBe('tA');
+    expect(p.isSharedReassign).toBe(true);
+    expect(p.therapistIdsBefore).toEqual(['tA', 'tC']);
+  });
+
+  it('S1: a shared booking\'s second drag (drag id now carries the new column) is still read from the original column', () => {
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, booking } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 9, 'tB');
+    drop(hook, { ...booking, _colTherapistId: 'tB' }, 11, 'tB', 'b1__tB'); // real id shape after the first draft
+    const p = hook.result.current.pendingReassign;
+    expect(p.sourceColId).toBe('tA');
+    expect(p.targetColId).toBe('tB');
+    expect(p.isSharedReassign).toBe(true);
+    expect(p.newStartTime).toBe('11:00');
+  });
+
+  it('S2: a hold on another card sends the first home (no dialog) and picks the second', () => {
+    const { hook, booking, props } = setup([raw(), raw({ id: 'b2' })]);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    const b2 = bk({ id: 'b2', bookingId: 'b2' });
+    act(() => hook.result.current.handleDragStart({ active: { id: 'b2__tA', data: { current: { booking: b2, type: 'booking' } } }, activatorEvent: { clientY: 0, type: 'touchstart', touches: [{ identifier: 1, clientY: 0 }], target: { closest: () => ({}) } } }));
+    expect(hook.result.current.picked.bookingId).toBe('b2');
+    expect(hook.result.current.pendingReassign).toBe(null);
+    expect(releases[0]).toHaveBeenCalledWith(false);
+  });
+
+  it('S4: a finger that drifted under 8 px makes no draft (the snap stays the desktop floor to 5 minutes)', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    act(() => hook.result.current.handleDragStart({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, activatorEvent: { clientY: 0, type: 'touchstart', touches: [{ identifier: 1, clientY: 0 }], target: { closest: () => ({}) } } }));
+    act(() => { document.dispatchEvent(new TouchEvent('touchmove', { touches: [{ identifier: 1, clientY: -1 }] })); });
+    act(() => hook.result.current.handleDragEnd({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, delta: { x: 0, y: -1 }, activatorEvent: { type: 'touchstart' }, over: { data: { current: { day: '2026-12-12', colId: 'tA', openHour: 9 } } } }));
+    expect(hook.result.current.pendingReassign).toBe(null);
+    // 72 px/h, floor snap as on desktop: 7 px = 5.8 min -> 09:05
+    drop(hook, booking, 9 + (7 / 72), 'tA');
+    expect(hook.result.current.pendingReassign.newStartTime).toBe('09:05');
+  });
+
+  it('A2: a stale multi-select never saves a touch move without the dialog', async () => {
+    const api = await import('../../../../../services/api');
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, props, booking } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    hook.rerender({ ...props, getSelectedBookingsRef: { current: () => [{ ...booking, _colTherapistId: 'tA' }] } }); // the booking is still selected from a Ctrl-click
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tA'); // same column, later: the branch that used to save the selection at once
+    expect(api.updateTherapistTime).not.toHaveBeenCalled();
+    expect(hook.result.current.pendingReassign.draft).toBe(true);
+  });
+
+  it('A4: the page going hidden cancels a draft but not an open confirm', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    act(() => hook.result.current.confirmMove()); // the dialog is open
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(hook.result.current.picked).not.toBe(null);
+    act(() => hook.result.current.backToDraft());
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(hook.result.current.picked).toBe(null);
+    delete document.hidden;
+  });
+
+  it('A9: a different row order from the server is not a change', () => {
+    const rows = [{ therapist_id: 'tA', start_time: '09:00', end_time: '09:45' }, { therapist_id: 'tC', start_time: '09:00', end_time: '09:45' }];
+    const { hook, props, showToast, booking } = setup([raw({ booking_therapists: rows })]);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    hook.rerender({ ...props, rawCalendarData: data([raw({ booking_therapists: [...rows].reverse() })]) });
+    expect(hook.result.current.picked).not.toBe(null);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
