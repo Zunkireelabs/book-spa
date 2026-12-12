@@ -257,9 +257,10 @@ const OperationalCalendar = ({ branchId }) => {
   const pendingBooking = pendingReassign?.booking;
   const moveCtx = useMemo(() => ({
     pickedKey: picked?.cardKey ?? null,
-    pick: pickBooking,
     ghost: pendingBooking ? { date: pendingBooking.date, colId: pendingReassign.sourceColId, booking: pendingBooking } : null,
-  }), [picked?.cardKey, pickBooking, pendingBooking, pendingReassign?.sourceColId]);
+    hasDraft: !!pendingReassign?.draft,
+    notify: (msg) => showToast(msg, 'error'),
+  }), [picked?.cardKey, pendingBooking, pendingReassign?.sourceColId, pendingReassign?.draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
   useEffect(() => {
     if (!picked) return undefined;

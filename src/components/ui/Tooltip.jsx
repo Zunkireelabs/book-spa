@@ -26,6 +26,7 @@ export default function Tooltip({ label, children, className = 'inline-flex', wr
 
   const show = useCallback((instant) => {
     clearTimeout(timer.current);
+    if (typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches) return; // a touch-only screen never hovers (Safari fires pointerover after a touch and never a leave)
     const go = () => setOpen(true);
     if (instant || Date.now() - lastHideAt < WARM_WINDOW) go(); else timer.current = setTimeout(go, SHOW_DELAY);
   }, []);

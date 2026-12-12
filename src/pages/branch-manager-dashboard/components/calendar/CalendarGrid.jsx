@@ -1233,7 +1233,7 @@ const CalendarGrid = ({
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT }), // ZNLY-666: a swipe on the header scrolls; hold, then drag
   );
-  const { ghost: moveGhost } = useContext(MoveModeContext);
+  const { ghost: moveGhost, pickedKey: movePickedKey } = useContext(MoveModeContext);
 
   // ── Column header renderer ────────────────────────────────
   const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the stacked avatar / name / status header
@@ -1727,7 +1727,7 @@ const CalendarGrid = ({
       const look = SHADE_STYLES[seg.kind];
       const tip = seg.label || (row && slotVerdict(row, seg.startMin, seg.endMin, { therapistName: name })?.message) || undefined;
       return (
-        <Tooltip key={`shade-${seg.kind}-${seg.startMin}-${i}`} label={selectedBookingId || draftGhost ? undefined : tip} className="contents"><div
+        <Tooltip key={`shade-${seg.kind}-${seg.startMin}-${i}`} label={selectedBookingId || draftGhost || movePickedKey != null || activeDragId ? undefined : tip} className="contents"><div
           data-shade={seg.kind}
           onClick={seg.kind === 'branch' && onEditTransfer && (col.transferredOut || col.transferredIn || col.scheduledTransfer)
             ? (e) => { e.stopPropagation(); onEditTransfer(col); }

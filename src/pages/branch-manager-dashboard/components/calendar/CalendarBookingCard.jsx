@@ -1,7 +1,8 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
-import { MoveModeContext } from './moveMode';
+import { MoveModeContext, showEndGrip } from './moveMode';
+import { HOLD_MS } from './touchAwareSensor';
 import { nameForList } from '../../../../services/dataMasking';
 import { useDraggable } from '@dnd-kit/core';
 
@@ -78,10 +79,10 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const dragId = (booking._colTherapistId || booking._colRoomId)
     ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
     : (booking.bookingId || booking.id);
-  const { pickedKey } = useContext(MoveModeContext);
+  const { pickedKey, hasDraft, notify } = useContext(MoveModeContext);
   const isPicked = pickedKey != null && pickedKey === dragId;
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-  const canExtendThis = extendEnabled && (isPicked || (!phone && !coarse)) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
+  const canExtendThis = showEndGrip({ extendEnabled, isPicked, hasDraft, phone, coarse }) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
     && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;
   const startExtend = (e) => {
     if (e.button != null && e.button !== 0) return;
@@ -148,6 +149,22 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     },
     disabled: !isDraggable,
   });
+
+  // A finger held on a card that cannot be moved says why (once), instead of doing nothing.
+  const refuseTimer = useRef(null);
+  useEffect(() => () => clearTimeout(refuseTimer.current), []);
+  const refuseHandlers = !isDraggable && notify ? {
+    onPointerDown: (e) => {
+      if (e.pointerType !== 'touch') return;
+      const x = e.clientX; const y = e.clientY;
+      clearTimeout(refuseTimer.current);
+      refuseTimer.current = setTimeout(() => notify(`${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`), HOLD_MS);
+      refuseTimer.current.x = x; refuseTimer.current.y = y;
+    },
+    onPointerMove: (e) => { const t = refuseTimer.current; if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) clearTimeout(t); },
+    onPointerUp: () => clearTimeout(refuseTimer.current),
+    onPointerCancel: () => clearTimeout(refuseTimer.current),
+  } : {};
 
   const rangeLabel = formatClockRange(booking.startTime, booking.endTime, use24h);
   const cardHeight = typeof style?.height === 'number' ? style.height : parseFloat(style?.height) || 0;
@@ -312,6 +329,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // Same visit as the hovered / focused / open booking (ZNLY-402): brand outline; same client but another visit: faint outline (sameClient.js); a linked (spa) copy keeps its own status-colour outline.
         ...(sameClient && !isLinkedActive && !isPanelSelected && !isDragging ? { outline: sameClient === 'client' ? '1.5px solid rgba(45, 90, 39, 0.35)' : '2px solid #2D5A27', outlineOffset: 1 } : {}),
       }}
+      {...refuseHandlers}
       onContextMenu={(e) => { if (isPicked || isDragging) e.preventDefault(); }} // no OS long-press menu on a card being moved
       onClick={(e) => {
         if (isPicked) { e.stopPropagation(); return; } // the click that ends a hold, or a tap on the card being moved
