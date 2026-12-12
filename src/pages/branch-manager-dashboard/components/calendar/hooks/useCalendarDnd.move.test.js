@@ -138,14 +138,14 @@ describe('touch move mode', () => {
     expect(releases[0]).toHaveBeenCalledWith(false);
   });
 
-  it('S4: a finger that drifted under 8 px makes no draft; the snap is to the NEAREST 5 minutes', () => {
+  it('S4: a finger that drifted under 8 px makes no draft (the snap stays the desktop floor to 5 minutes)', () => {
     const { hook, booking } = setup();
     act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
     act(() => hook.result.current.handleDragStart({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, activatorEvent: { clientY: 0, type: 'touchstart', touches: [{ identifier: 1, clientY: 0 }], target: { closest: () => ({}) } } }));
     act(() => { document.dispatchEvent(new TouchEvent('touchmove', { touches: [{ identifier: 1, clientY: -1 }] })); });
     act(() => hook.result.current.handleDragEnd({ active: { id: 'b1__tA', data: { current: { booking, type: 'booking' } } }, delta: { x: 0, y: -1 }, activatorEvent: { type: 'touchstart' }, over: { data: { current: { day: '2026-12-12', colId: 'tA', openHour: 9 } } } }));
     expect(hook.result.current.pendingReassign).toBe(null);
-    // 72 px/h: 7 px = 5.8 min -> 5 min later, 4 px = 3.3 min -> stays
+    // 72 px/h, floor snap as on desktop: 7 px = 5.8 min -> 09:05
     drop(hook, booking, 9 + (7 / 72), 'tA');
     expect(hook.result.current.pendingReassign.newStartTime).toBe('09:05');
   });

@@ -145,10 +145,9 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     // static constant, so drag-drop stays accurate at any zoom level.
     const effectiveHourHeight = parseFloat(gridRef.current.dataset.hourHeight) || HOUR_HEIGHT;
     const minutesFromTop = (relativeY / effectiveHourHeight) * 60;
-    // ZNLY-666: snap to the NEAREST 5 minutes from where the card's top is (a 1 px drift never moves it a whole step)
-    const snapped = Math.round(minutesFromTop / CAL_STEP_MIN) * CAL_STEP_MIN;
-    const hour = Math.floor(snapped / 60) + openHour;
-    const minute = ((snapped % 60) + 60) % 60;
+    const hour = Math.floor(minutesFromTop / 60) + openHour;
+    const rawMinute = minutesFromTop % 60;
+    const minute = Math.floor(rawMinute / CAL_STEP_MIN) * CAL_STEP_MIN; // Snap to 5-minute intervals (matches click + hover label)
 
     // Clamp to valid hours
     if (hour < openHour || minute < 0) {
