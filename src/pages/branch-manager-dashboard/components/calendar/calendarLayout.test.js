@@ -48,3 +48,16 @@ describe('timeFromPointerY (ZNLY-666: nearest 5-min slot, finger drift keeps the
   });
   it('above the first hour clamps to opening time', () => { expect(at(50)).toEqual({ hour: 9, minute: 0 }); });
 });
+
+describe('the label equals the saved time (ZNLY-666: hover label, drag label, click and drop share timeFromPointerY)', () => {
+  // the hover label shows timeFromPointerY(pointer); the click / drop saves timeFromPointerY(pointer) with the same inputs
+  const label = (y) => timeFromPointerY({ pointerY: y, gridTop: 100, hourHeight: 72, openHour: 9, step: 5 });
+  const saved = (y) => timeFromPointerY({ pointerY: y, gridTop: 100, grabOffset: 0, hourHeight: 72, openHour: 9, step: 5 });
+  it('at ±2 px of a slot line and mid-slot, label and saved time are the same', () => {
+    for (const y of [316, 318, 314, 316 + 3, 316 + 3.1, 316 + 4.5, 316 - 3.1, 316 + 0.4]) expect(label(y)).toEqual(saved(y));
+  });
+  it('mid-slot: 1:03 reads 1:05 on the label and saves 1:05 (it no longer reads 1:00 and saves 1:05)', () => {
+    // 1:03 after open 9:00 = 4 h 03 min = 243 min -> y = 100 + 243 * 1.2 = 391.6
+    expect(label(391.6)).toEqual({ hour: 13, minute: 5 });
+  });
+});

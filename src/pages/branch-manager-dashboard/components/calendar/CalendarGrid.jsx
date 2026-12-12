@@ -31,6 +31,7 @@ import {
   clusterEndTime,
   earliestStartTime,
   getOverlapLayout,
+  timeFromPointerY,
 } from './calendarLayout';
 import { bookingPanelPx } from '../../../../components/ui/SidePanel';
 import { scrollIntoTopBand } from '../../../../utils/gestures';
@@ -1393,14 +1394,14 @@ const CalendarGrid = ({
     }
     const body = e.currentTarget.getBoundingClientRect();
     const colRect = col.getBoundingClientRect();
-    const minutesFromTop = ((e.clientY - body.top - TOP_PAD) / eHH) * 60;
-    const snapped = Math.floor(minutesFromTop / HOVER_SNAP_MIN) * HOVER_SNAP_MIN;
-    const hour = openHour + Math.floor(snapped / 60);
-    if (snapped < 0 || hour >= closeHour) {
+    // the same helper as the move drop and the click below (nearest 5 min), so the label IS the time that gets saved
+    const gridTop = body.top + TOP_PAD;
+    const { hour, minute } = timeFromPointerY({ pointerY: e.clientY, gridTop, hourHeight: eHH, openHour, step: HOVER_SNAP_MIN });
+    const snapped = (hour - openHour) * 60 + minute;
+    if (e.clientY < gridTop || hour >= closeHour) {
       hideHoverTime();
       return;
     }
-    const minute = snapped % 60;
     const top = TOP_PAD + (snapped / 60) * eHH;
     const left = colRect.left - body.left;
     line.style.display = 'block';
@@ -1449,12 +1450,12 @@ const CalendarGrid = ({
     dragCreateRef.current = { colEl, startY: e.clientY, dragging: false };
     const st = dragCreateRef.current;
 
-    const toMinutes = (clientY) => openHour * 60 + ((clientY - colEl.getBoundingClientRect().top - TOP_PAD) / eHH) * 60;
+    const toMinutes = (clientY) => { const t = timeFromPointerY({ pointerY: clientY, gridTop: colEl.getBoundingClientRect().top + TOP_PAD, hourHeight: eHH, openHour, step: HOVER_SNAP_MIN }); return t.hour * 60 + t.minute; };
     const range = (clientY) => {
       const lo = openHour * 60;
       const hi = closeHour * 60;
-      const a = Math.floor(toMinutes(st.startY) / HOVER_SNAP_MIN) * HOVER_SNAP_MIN;
-      const b = Math.floor(toMinutes(clientY) / HOVER_SNAP_MIN) * HOVER_SNAP_MIN;
+      const a = toMinutes(st.startY); // nearest 5 min, like the hover label and the move drop
+      const b = toMinutes(clientY);
       let s0 = clientY >= st.startY ? a : b;
       let e0 = (clientY >= st.startY ? b : a) + HOVER_SNAP_MIN;
       s0 = Math.max(lo, Math.min(s0, hi - HOVER_SNAP_MIN));
@@ -1568,11 +1569,9 @@ const CalendarGrid = ({
 
   const handleColumnClick = (e, day, col) => {
     if (activeDragId || !onEmptySlotClick) return;
-    const relativeY = e.clientY - e.currentTarget.getBoundingClientRect().top - TOP_PAD;
-    const minutesFromTop = (relativeY / eHH) * 60;
-    const hour = Math.floor(minutesFromTop / 60) + openHour;
-    const minute = Math.floor((minutesFromTop % 60) / HOVER_SNAP_MIN) * HOVER_SNAP_MIN;
-    if (hour < openHour || hour >= closeHour) return;
+    const gridTop = e.currentTarget.getBoundingClientRect().top + TOP_PAD;
+    const { hour, minute } = timeFromPointerY({ pointerY: e.clientY, gridTop, hourHeight: eHH, openHour, step: HOVER_SNAP_MIN });
+    if (e.clientY < gridTop || hour >= closeHour) return;
     openSlot({ day, colId: col.id, colName: col.name, colType: col.type, hour, minute, clientX: e.clientX, clientY: e.clientY });
   };
 
