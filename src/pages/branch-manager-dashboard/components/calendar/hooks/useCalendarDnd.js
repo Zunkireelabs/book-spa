@@ -76,7 +76,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
   const pickedRef = useRef(null);
   pickedRef.current = picked;
   const [touchDrag, setTouchDrag] = useState(false);
-  const sigOf = (b) => JSON.stringify(b ? [b.date, b.start_time, b.end_time, b.therapist_id, b.room_id, b.status, b.payment_status, b.is_locked, (b.booking_therapists || []).map((x) => [x.therapist_id, x.start_time, x.end_time])] : null);
+  const sigOf = (b) => JSON.stringify(b ? [b.date, b.start_time, b.end_time, b.therapist_id, b.room_id, b.status, b.payment_status, b.is_locked, (b.booking_therapists || []).map((x) => [x.therapist_id, x.start_time, x.end_time]).sort((x, y) => String(x[0]).localeCompare(String(y[0])))] : null); // rows sorted: the server's row order never counts as a change
   const cancelMove = useCallback(() => { setPendingReassign(null); setPicked(null); }, [setPendingReassign]);
   const pickBooking = useCallback((booking, cardKey) => {
     if (pendingRef.current && !pendingRef.current.draft) return; // a confirm is open
@@ -93,12 +93,12 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
   useEffect(() => {
     if (!picked) return;
     const raw = rawCalendarData?.bookings?.find((b) => b.id === picked.bookingId);
-    if (!raw || sigOf(raw) !== picked.sig) { cancelMove(); showToast('This booking just changed. Move it again.', 'error'); }
+    if (!raw || sigOf(raw) !== picked.sig) { cancelMove(); showToast('This booking just changed. Move it again.', 'info'); }
   }, [rawCalendarData]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!picked) return undefined;
     const onKey = (e) => { if (e.key === 'Escape' && !(pendingRef.current && !pendingRef.current.draft)) cancelMove(); };
-    const onHide = () => { if (document.hidden) cancelMove(); };
+    const onHide = () => { if (document.hidden && !(pendingRef.current && !pendingRef.current.draft)) cancelMove(); }; // an open confirm keeps its typed reason (the write is compared, so a late Confirm is safe)
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onHide);
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onHide); };
@@ -417,7 +417,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       // Cmd/Ctrl selected = move only selected ones independently
       const selectedBookings = getSelectedBookingsRef.current();
       const draggedKey = `${booking.id}__${booking._colTherapistId}`;
-      const isPartOfSelection = selectedBookings.length > 0 && selectedBookings.some(b => `${b.id}__${b._colTherapistId}` === draggedKey);
+      const isPartOfSelection = !pk && selectedBookings.length > 0 && selectedBookings.some(b => `${b.id}__${b._colTherapistId}` === draggedKey);
 
       if (isPartOfSelection) {
         // Cmd/Ctrl selected: move only selected cards independently
@@ -500,7 +500,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         // Shared booking time-only reschedule: moves all therapists together
         const result = await go((overrideReason) => rescheduleBooking({ bookingId, newDate, newStartTime, overrideReason, seen }));
         if (result.error) {
-          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'error'); else failWith(result.error, 'Failed to reschedule.');
+          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to reschedule.');
         } else {
           saved = true;
           showToast(`Rescheduled to ${newStartTime}`, 'success');
@@ -546,7 +546,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         // The card already shows here (the hold made at the drop); no separate optimistic write (ZNLY-546).
         const result = await go((overrideReason) => rescheduleBooking({ ...apiParams, overrideReason, seen }));
         if (result.error) {
-          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'error'); else failWith(result.error, 'Failed to reassign booking.');
+          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to reassign booking.');
         } else {
           saved = true;
           showToast(timeOnly ? `Rescheduled to ${newStartTime}` : `Reassigned to ${targetColName}`, 'success');

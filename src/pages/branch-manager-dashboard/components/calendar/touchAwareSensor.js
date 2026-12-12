@@ -1,7 +1,7 @@
 import { PointerSensor, TouchSensor } from '@dnd-kit/core';
 
 // ZNLY-666: one rule for every drag: a mouse drags as it always did; a finger never starts a drag by swiping.
-//  - mouse / pen: PointerSensor, 5 px (a finger is ignored here; FingerSensor owns it).
+//  - mouse: PointerSensor, 5 px (fingers and the pen are ignored here; FingerSensor owns them).
 //  - FingerSensor: on a booking card (or a block / "+N" row, data-hold-drag) the finger HOLDS 250 ms, then drags in the same movement
 //    (the card is picked = move mode when the drag starts); a move before 250 ms is a scroll. On the PICKED card (data-picked, touch-action
 //    none) it drags after 5 px with no hold. One class, because dnd-kit keeps only one onTouchStart handler per draggable.
@@ -12,7 +12,7 @@ const pointerDown = PointerSensor.activators[0];
 export class MouseOnlyPointerSensor extends PointerSensor {
   static activators = [{
     eventName: 'onPointerDown',
-    handler: (event, options) => (event.nativeEvent.pointerType === 'touch' ? false : pointerDown.handler(event, options)),
+    handler: (event, options) => (event.nativeEvent.pointerType !== 'mouse' ? false : pointerDown.handler(event, options)), // a pen follows the finger rule (iOS sends it as touch)
   }];
 }
 

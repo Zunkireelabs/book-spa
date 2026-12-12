@@ -13,6 +13,7 @@ describe('sensors: who may start a drag', () => {
   it('a mouse drags; a finger is not the pointer sensor\'s business', () => {
     expect(run(MouseOnlyPointerSensor, pointer('mouse'))).toBe(true);
     expect(run(MouseOnlyPointerSensor, pointer('touch'))).toBe(false);
+    expect(run(MouseOnlyPointerSensor, pointer('pen'))).toBe(false); // a pen follows the finger rule
   });
   it('a finger on a card / block / "+N" row may start a drag; on the empty grid nothing starts (it scrolls)', () => {
     expect(run(FingerSensor, touch(el([CARD])))).toBe(true);

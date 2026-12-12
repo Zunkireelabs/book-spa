@@ -4,6 +4,7 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
 import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { MoveModeContext } from './moveMode';
+import { nameForList } from '../../../../services/dataMasking';
 import { HOLD_CONSTRAINT } from './touchAwareSensor';
 import { SortableContext, horizontalListSortingStrategy, arrayMove, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -1006,7 +1007,7 @@ const CalendarGrid = ({
       <div data-move-ghost="true" aria-hidden="true" className="absolute left-0.5 right-0.5 rounded-spa pointer-events-none overflow-hidden border border-dashed border-text-tertiary bg-text-tertiary/10 px-[9px] py-[3px] opacity-60"
         style={{ top: timeToTop(b.startTime), height: timeToHeight(b.startTime, b.endTime) - CARD_GAP }}>
         <div className="font-data text-[11px] text-text-secondary whitespace-nowrap">{formatClockRange(b.startTime, b.endTime, use24h)}</div>
-        <div className="font-body font-semibold text-[12.5px] text-text-primary truncate">{hideSensitive ? '•••••' : b.customerName}</div>
+        <div className="font-body font-semibold text-[12.5px] text-text-primary truncate">{hideSensitive ? '•••••' : nameForList(b.customerName, b.customerPhone)}</div>
       </div>
     );
   };

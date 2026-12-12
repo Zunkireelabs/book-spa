@@ -264,8 +264,12 @@ const OperationalCalendar = ({ branchId }) => {
   // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
   useEffect(() => {
     if (!picked) return undefined;
-    document.body.classList.add('mobile-panel-open');
-    return () => document.body.classList.remove('mobile-panel-open');
+    const cls = document.body.classList;
+    cls.add('mobile-panel-open');
+    // another panel closing removes the shared class: put it back while a move is on
+    const mo = new MutationObserver(() => { if (!cls.contains('mobile-panel-open')) cls.add('mobile-panel-open'); });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => { mo.disconnect(); cls.remove('mobile-panel-open'); };
   }, [!!picked]); // eslint-disable-line react-hooks/exhaustive-deps
   // another day, view, branch or grouping: the move is over
   useEffect(() => { cancelMove(); }, [currentDate, viewMode, branchId, columnMode]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -353,7 +357,7 @@ const OperationalCalendar = ({ branchId }) => {
 
   useGoTodaySignal(goToday);
   const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen });
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen, disabled: !!picked }); // no panel opens under a move
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
@@ -492,7 +496,7 @@ const OperationalCalendar = ({ branchId }) => {
             </div>
           )}
           {picked ? (
-            <MoveTopBar booking={picked.origin.booking} draft={pendingReassign?.draft ? pendingReassign : null} use24h={use24h} hideSensitive={hideSensitive} onCancel={cancelMove} />
+            <MoveTopBar booking={picked.origin.booking} draft={pendingReassign || null} use24h={use24h} hideSensitive={hideSensitive} onCancel={cancelMove} />
           ) : (
           <CalendarToolbar
             staffLabel={staffLabel}
@@ -984,7 +988,7 @@ const OperationalCalendar = ({ branchId }) => {
       {pendingReassign && !pendingReassign.draft && (
         <ReassignConfirmDialog
           pendingReassign={pendingReassign}
-          calendarData={calendarData}
+          calendarData={rawCalendarData || calendarData} // the server's rows, not the card held at its new spot: the wording must describe the save
           staffLabel={staffLabel}
           locationLabel={locationLabel}
           sheet={isPhoneView}

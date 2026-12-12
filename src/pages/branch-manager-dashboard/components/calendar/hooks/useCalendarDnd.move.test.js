@@ -90,7 +90,7 @@ describe('touch move mode', () => {
     hook.rerender({ ...props, rawCalendarData: data([raw({ start_time: '10:00', end_time: '10:45' })]) });
     expect(hook.result.current.picked).toBe(null);
     expect(hook.result.current.pendingReassign).toBe(null);
-    expect(showToast).toHaveBeenCalledWith('This booking just changed. Move it again.', 'error');
+    expect(showToast).toHaveBeenCalledWith('This booking just changed. Move it again.', 'info');
   });
 
   it('a refresh with the same data does not cancel', () => {
@@ -148,5 +148,39 @@ describe('touch move mode', () => {
     // 72 px/h: 7 px = 5.8 min -> 5 min later, 4 px = 3.3 min -> stays
     drop(hook, booking, 9 + (7 / 72), 'tA');
     expect(hook.result.current.pendingReassign.newStartTime).toBe('09:05');
+  });
+
+  it('A2: a stale multi-select never saves a touch move without the dialog', async () => {
+    const api = await import('../../../../../services/api');
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, props, booking } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    hook.rerender({ ...props, getSelectedBookingsRef: { current: () => [{ ...booking, _colTherapistId: 'tA' }] } }); // the booking is still selected from a Ctrl-click
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tA'); // same column, later: the branch that used to save the selection at once
+    expect(api.updateTherapistTime).not.toHaveBeenCalled();
+    expect(hook.result.current.pendingReassign.draft).toBe(true);
+  });
+
+  it('A4: the page going hidden cancels a draft but not an open confirm', () => {
+    const { hook, booking } = setup();
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    drop(hook, booking, 11, 'tB');
+    act(() => hook.result.current.confirmMove()); // the dialog is open
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(hook.result.current.picked).not.toBe(null);
+    act(() => hook.result.current.backToDraft());
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(hook.result.current.picked).toBe(null);
+    delete document.hidden;
+  });
+
+  it('A9: a different row order from the server is not a change', () => {
+    const rows = [{ therapist_id: 'tA', start_time: '09:00', end_time: '09:45' }, { therapist_id: 'tC', start_time: '09:00', end_time: '09:45' }];
+    const { hook, props, showToast, booking } = setup([raw({ booking_therapists: rows })]);
+    act(() => hook.result.current.pickBooking(booking, 'b1__tA'));
+    hook.rerender({ ...props, rawCalendarData: data([raw({ booking_therapists: [...rows].reverse() })]) });
+    expect(hook.result.current.picked).not.toBe(null);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
