@@ -2006,6 +2006,7 @@ const CalendarGrid = ({
       {/* Scrollable grid body */}
       <div
         ref={scrollRef}
+        data-sticky-left={TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0)}
         className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
         style={{ ...(isPhone ? { touchAction: 'pan-y' } : null), ...(!isMultiDay ? { scrollPaddingLeft: TIME_COL_WIDTH + (pinUnassigned ? unassignedW : 0), scrollPaddingTop: phoneDay ? 76 : 72 } : null) }}
         onScroll={(e) => {
@@ -2130,6 +2131,7 @@ const CalendarGrid = ({
       {/* Scrollable grid body */}
       <div
         ref={scrollRef}
+        data-sticky-left={TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0)}
         className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
         style={isPhone ? { touchAction: 'pan-y' } : undefined}
         onScroll={(e) => {

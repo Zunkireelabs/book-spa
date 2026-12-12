@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
 import { grabOffset } from '../calendarLayout';
+import { edgeSpeed, edgeAcceleration } from '../scrollAxisLock';
 import { useSensor, useSensors } from '@dnd-kit/core';
 import { MouseOnlyPointerSensor, FingerSensor } from '../touchAwareSensor';
 import {
@@ -107,6 +108,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
 
   // Ref to track current pointer Y position during drag (synchronous updates)
   const pointerYRef = useRef(null);
+  const pointerXRef = useRef(null);
   const fingerIdRef = useRef(null); // identifier of the touch that started the current drag
 
   // Track pointer position during drag
@@ -120,12 +122,35 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const onPointer = (e) => { if (e.pointerType !== 'touch') pointerYRef.current = e.clientY; };
     const onTouch = (e) => {
       const t = [...(e.touches || [])].find((x) => x.identifier === fingerIdRef.current);
-      if (t) pointerYRef.current = t.clientY;
+      if (t) { pointerYRef.current = t.clientY; pointerXRef.current = t.clientX; }
     };
     document.addEventListener('pointermove', onPointer);
     document.addEventListener('touchmove', onTouch, { passive: true });
     return () => { document.removeEventListener('pointermove', onPointer); document.removeEventListener('touchmove', onTouch); };
   }, [activeDragId]);
+
+  // ZNLY-666 R6: a finger near an edge of the VISIBLE times / staff area scrolls the grid (strips a true 48 px: below the sticky header, right of the
+  // sticky time gutter), faster nearer the edge, never more than one staff column per 400 ms, and it stops the moment the finger leaves.
+  useEffect(() => {
+    if (!activeDragId || !touchDrag) return undefined;
+    const sc = gridRef.current?.closest?.('.calendar-grid-scroll');
+    if (!sc) return undefined;
+    let raf = null; let last = null;
+    const tick = (now) => {
+      raf = requestAnimationFrame(tick);
+      const dt = last == null ? 0 : Math.min(50, now - last); last = now;
+      const r = sc.getBoundingClientRect();
+      const lo = { x: r.left + (Number(sc.dataset.stickyLeft) || 0), y: r.top + (sc.querySelector('.sticky.top-0')?.getBoundingClientRect().height || 0) };
+      const colW = sc.querySelector('[data-col-id]')?.getBoundingClientRect().width || 0;
+      const accel = edgeAcceleration(colW);
+      const sx = edgeSpeed(pointerXRef.current, lo.x, r.right, accel);
+      const sy = edgeSpeed(pointerYRef.current, lo.y, r.bottom, accel);
+      if (sx) sc.scrollLeft += sx * dt;
+      if (sy) sc.scrollTop += sy * dt;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [activeDragId, touchDrag, gridRef]);
 
   // Calculate time slot from pointer Y position
   const calculateTimeFromPointer = useCallback((overData) => {
@@ -168,6 +193,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const startY = activatorEvent?.clientY ?? activatorEvent?.touches?.[0]?.clientY;
     fingerIdRef.current = finger ? activatorEvent.touches?.[0]?.identifier ?? null : null;
     pointerYRef.current = startY ?? null;
+    pointerXRef.current = activatorEvent?.clientX ?? activatorEvent?.touches?.[0]?.clientX ?? null;
     // a finger's hold on a booking card picks it (move mode) and the same movement carries on dragging it
     const heldBooking = active.data.current?.booking;
     // one move at a time: a hold on ANOTHER card first sends the picked one home, then picks this one (no dialog for either)

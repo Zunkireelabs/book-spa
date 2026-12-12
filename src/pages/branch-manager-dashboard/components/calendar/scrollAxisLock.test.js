@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickTouchAxis, wheelAxis, createWheelBurst, snapTarget, coastTarget, touchSwipeHandlers, edgeThreshold, edgeAcceleration } from './scrollAxisLock';
+import { pickTouchAxis, wheelAxis, createWheelBurst, snapTarget, coastTarget, touchSwipeHandlers, edgeSpeed, edgeAcceleration } from './scrollAxisLock';
 
 describe('pickTouchAxis', () => {
   it('waits below the threshold', () => { expect(pickTouchAxis(5, 3)).toBeNull(); expect(pickTouchAxis(0, 7)).toBeNull(); });
@@ -105,13 +105,24 @@ describe('touchSwipeHandlers (ZNLY-666 R5: the swipe yields to a picked card)', 
   });
 });
 
-describe('edgeThreshold', () => {
-  it('is a true 48 px strip on any scroll area', () => {
-    for (const [w, h] of [[390, 640], [820, 1100], [924, 565]]) {
-      const th = edgeThreshold(w, h);
-      expect(th.x * w).toBeCloseTo(48); expect(th.y * h).toBeCloseTo(48);
-    }
+describe('edgeSpeed (the strips are a true 48 px of the visible times / staff area)', () => {
+  it('is 0 in the middle and 48 px inside each edge', () => {
+    expect(edgeSpeed(500, 100, 900, 2)).toBe(0);
+    expect(edgeSpeed(148, 100, 900, 2)).toBe(0);   // exactly 48 px from the top edge: still outside
+    expect(edgeSpeed(147, 100, 900, 2)).toBeLessThan(0);
+    expect(edgeSpeed(853, 100, 900, 2)).toBeGreaterThan(0);
   });
+  it('the top strip starts BELOW the sticky header (lo = scroller top + header height)', () => {
+    const lo = 20 + 72; // scroller top + sticky header
+    expect(edgeSpeed(lo + 10, lo, 800, 2)).toBeLessThan(0);
+    expect(edgeSpeed(20 + 30, lo, 800, 2)).toBe(-2 / 5); // over the header itself: the strongest push up
+  });
+  it('rises towards the edge, capped at accel per 5 ms', () => {
+    expect(Math.abs(edgeSpeed(124, 100, 900, 2))).toBeCloseTo(2 * 0.5 / 5);
+    expect(edgeSpeed(0, 100, 900, 2)).toBe(-2 / 5);
+    expect(edgeSpeed(2000, 100, 900, 2)).toBe(2 / 5);
+  });
+  it('an area narrower than two strips never scrolls', () => { expect(edgeSpeed(10, 0, 80, 2)).toBe(0); });
 });
 
 describe('edgeAcceleration', () => {

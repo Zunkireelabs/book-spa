@@ -111,10 +111,16 @@ export function touchSwipeHandlers({ el, st, isCardActive, getCfg, animateTo, ca
   return { onStart, onMove, onEnd, cancel };
 }
 
-// ZNLY-666 R5: finger auto-scroll strips are a true `px` wide on every device: dnd-kit wants fractions of the scroll area.
+// ZNLY-666 R5/R6: the finger auto-scroll strips are a true EDGE_STRIP_PX wide, measured on the part of the scroller that shows times and staff
+// (below the sticky header, right of the sticky time gutter), not on the scroller box.
 export const EDGE_STRIP_PX = 48;
-export function edgeThreshold(width, height, px = EDGE_STRIP_PX) {
-  return { x: width > 0 ? px / width : 0.05, y: height > 0 ? px / height : 0.085 };
+// Signed speed in px per ms for a finger at `pos` on one axis of the visible area [lo, hi]: 0 outside the strips, rising to `accel` px per 5 ms
+// tick at the very edge (negative towards lo, positive towards hi).
+export function edgeSpeed(pos, lo, hi, accel, strip = EDGE_STRIP_PX) {
+  if (pos == null || hi - lo < 2 * strip) return 0;
+  if (pos < lo + strip) return -(accel * Math.min(1, (lo + strip - pos) / strip)) / 5;
+  if (pos > hi - strip) return (accel * Math.min(1, (pos - (hi - strip)) / strip)) / 5;
+  return 0;
 }
 
 // dnd-kit scrolls `acceleration` px per 5 ms tick at the very edge: keep that under one staff column (colW) per 400 ms (= colW / 80 per tick).
