@@ -1,0 +1,28 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest';
+import { MouseOnlyPointerSensor, FingerSensor, HOLD_CONSTRAINT, PICKED_CONSTRAINT } from './touchAwareSensor';
+
+const el = (inside) => ({ closest: (sel) => (inside.some((i) => sel.includes(i)) ? {} : null) });
+const run = (S, nativeEvent) => S.activators[0].handler({ nativeEvent }, { onActivation: () => {} });
+const pointer = (pointerType) => ({ pointerType, isPrimary: true, button: 0 });
+const touch = (target) => ({ target, touches: [{}] });
+const PICKED = '[data-picked="true"]';
+const CARD = '[data-booking-card]';
+
+describe('sensors: who may start a drag', () => {
+  it('a mouse drags; a finger is not the pointer sensor\'s business', () => {
+    expect(run(MouseOnlyPointerSensor, pointer('mouse'))).toBe(true);
+    expect(run(MouseOnlyPointerSensor, pointer('touch'))).toBe(false);
+    expect(run(MouseOnlyPointerSensor, pointer('pen'))).toBe(false); // a pen follows the finger rule
+  });
+  it('a finger on a card / block / "+N" row may start a drag; on the empty grid nothing starts (it scrolls)', () => {
+    expect(run(FingerSensor, touch(el([CARD])))).toBe(true);
+    expect(run(FingerSensor, touch(el(['[data-hold-drag]'])))).toBe(true);
+    expect(run(FingerSensor, touch(el([])))).toBe(false);
+  });
+  it('a finger on an unpicked card needs the 250 ms hold; on the picked card 5 px and no hold', () => {
+    const make = (target) => new FingerSensor({ event: { target, touches: [{ clientX: 0, clientY: 0 }] }, options: {}, active: 'a', activeNode: {}, context: { current: {} }, onStart() {}, onMove() {}, onEnd() {}, onCancel() {}, onAbort() {}, onPending() {} });
+    expect(make(el([CARD])).props.options.activationConstraint).toEqual(HOLD_CONSTRAINT);
+    expect(make(el([PICKED, CARD])).props.options.activationConstraint).toEqual(PICKED_CONSTRAINT);
+  });
+});

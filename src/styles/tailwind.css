@@ -747,8 +747,31 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
   }
 }
 
-/* Calendar scroller: never chains scroll to the page. Phone column snapping is done in JS (CalendarGrid axis lock), not CSS snap. */
+/* Calendar scroller: never chains scroll to the page. */
 .calendar-grid-scroll { overscroll-behavior: contain; }
+
+/* ZNLY-696 Lock B (touch screens): the outer scroller moves sideways only, .cal-vscroll inside it moves up/down only, so the browser holds one
+   direction per stroke until the finger lifts. NO overscroll-behavior on .cal-vscroll: it would stop a sideways stroke chaining to the outer one.
+   Column snap is native (CalendarGrid sets scroll-snap-type, the header cells are the targets). Parts that must stay at the left edge while the
+   columns scroll (time gutter, pinned Unassigned) live in the inner scroller, so they follow the outer one by a transform on the compositor. */
+.calendar-grid-scroll.cal-nested { display: flex; flex-direction: column; overscroll-behavior-y: contain; }
+.cal-nest-wrap { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; width: 100%; }
+.cal-vscroll { flex: 1 1 0; min-height: 0; width: 100%; overflow-x: hidden; overflow-y: auto; }
+/* Always 1px taller than its box, even when the day is shorter than the screen (tablet): an up/down stroke then always has something to scroll and never chains sideways. */
+.cal-vscroll { position: relative; }
+.cal-vscroll::after { content: ''; position: absolute; top: 0; left: 0; width: 1px; height: calc(100% + 1px); pointer-events: none; }
+.cal-xpin, .cal-xpin-r { will-change: transform; }
+@supports (animation-timeline: scroll()) {
+  .cal-nested { scroll-timeline: --calX x; }
+  .cal-nested .cal-xpin { animation: cal-xpin linear both; animation-timeline: --calX; }
+  .cal-nested .cal-xpin-r { animation: cal-xpin-r linear both; animation-timeline: --calX; }
+}
+@supports not (animation-timeline: scroll()) {
+  .cal-nested .cal-xpin { transform: translateX(var(--cal-x, 0px)); }
+  .cal-nested .cal-xpin-r { transform: translateX(calc(var(--cal-x, 0px) - var(--cal-maxx, 0px))); }
+}
+@keyframes cal-xpin { from { transform: translateX(0); } to { transform: translateX(var(--cal-maxx, 0px)); } }
+@keyframes cal-xpin-r { from { transform: translateX(calc(-1 * var(--cal-maxx, 0px))); } to { transform: translateX(0); } }
 
 /* ── Calendar grid scroller — thicker horizontal bar, always visible ── */
 .calendar-grid-scroll {
@@ -811,7 +834,8 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
    ends with clearance = pill + its offset + safe area (+ the FAB), so the last item scrolls fully clear of both. */
 @media (max-width: 1023.98px) {
   .app-shell .content-scroll,
-  .app-shell .calendar-grid-scroll {
+  .app-shell .calendar-grid-scroll:not(.cal-nested),
+  .app-shell .cal-vscroll {
     padding-bottom: calc(6rem + env(safe-area-inset-bottom));
   }
 }
@@ -819,7 +843,8 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
 /* While any overlay holds the scroll lock (BottomSheet.jsx lockScroll), the page scrollers inside the app shell freeze too: on phone
    .content-scroll and the calendar grid scroll, not the body. overflow:hidden keeps scrollTop, so unlocking restores the position. */
 .scroll-locked .content-scroll,
-.scroll-locked .calendar-grid-scroll {
+.scroll-locked .calendar-grid-scroll,
+.scroll-locked .cal-vscroll {
   overflow: hidden !important;
   overscroll-behavior: none;
 }
