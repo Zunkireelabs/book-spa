@@ -11,6 +11,7 @@ vi.mock('../../services/api', async (orig) => {
   const quiet = Object.fromEntries(Object.keys(real).filter((k) => /^(fetch|get|search|resolve|apply)/.test(k)).map((k) => [k, vi.fn(async () => ({ data: null, error: null }))]));
   return { ...real, ...quiet };
 });
+vi.mock('../../lib/featureFlags', async (orig) => ({ ...(await orig()), MEMBERSHIP_ENABLED: true }));
 vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ paymentMethods: ['Cash'], orgName: 'T', multiServiceBookings: false }) }));
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ branchName: 'B' }) }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }) }));
@@ -73,5 +74,44 @@ describe('Checkout refused for out-of-date data (ZNLY-668 follow-up 1)', () => {
     await collectWith(`record_group_payment: booking ${uuid} is not in a payable state (Cancelled)`, undefined);
     await waitFor(() => expect(document.body.textContent).toContain(REOPEN_NOTE));
     expect(document.body.textContent).not.toContain(UPDATED_NOTE);
+  });
+});
+
+describe('Collect stays off while the host re-read has failed (ZNLY-668 part 3)', () => {
+  afterEach(cleanup);
+  it('readFailed: Collect disabled, the alert shows, Retry calls the host', async () => {
+    const onRetryRead = vi.fn();
+    render(React.createElement(PaymentModal, { booking: lip, addOnCandidates: [], additionalBookings: [], onConfirm: vi.fn(), onClose: () => {}, readFailed: true, onRetryRead }));
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect|^Leave/.test(b.textContent.trim()));
+    await waitFor(() => expect(document.querySelector('[data-testid="read-failed"]')).toBeTruthy());
+    expect(collect().disabled).toBe(true);
+    fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry'));
+    expect(onRetryRead).toHaveBeenCalled();
+  });
+});
+
+describe('Member discount mismatch refreshes the member context too (ZNLY-668 part 3)', () => {
+  afterEach(cleanup);
+  it('after the stale refusal the next Collect charges the live due (160), not the old one (150)', async () => {
+    const api = await import('../../services/api');
+    const ctx = (base, disc, memberDiscount) => ({ bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'partial', baseAmount: base, discountAmount: disc, memberDiscount, amountPaid: 20, finalAmount: base - disc, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 10 } } } });
+    api.fetchMemberDiscountContext.mockResolvedValueOnce({ data: ctx(100, 0, null) }); // what checkout opened with: 10% = 10 off base 100
+    api.applyMemberDiscount.mockResolvedValue({ data: {}, error: null });
+    const mk = (final) => ({ bookingId: 'bk1', id: 'BK-1', service: { name: 'Facial' }, base_amount: final, final_amount: final, discount_amount: 0, amountPaid: 20, amountDue: undefined, paymentStatus: 'partial', status: 'Confirmed' });
+    const onConfirm = vi.fn(async () => ({ data: {}, error: null }));
+    const onStale = vi.fn();
+    const props = (b) => ({ booking: b, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale });
+    const { rerender } = render(React.createElement(PaymentModal, props(mk(100))));
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Member saves NPR 10/));
+    api.fetchMemberDiscountContext.mockResolvedValue({ data: ctx(200, 20, 'applied') }); // base raised to 200 elsewhere: server due is 160
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
+    expect(onConfirm).not.toHaveBeenCalled();
+    rerender(React.createElement(PaymentModal, props({ ...mk(180), base_amount: 200, discount_amount: 20 }))); // what the host's re-read hands over
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    expect(document.body.textContent).toMatch(/160/);
+    expect(document.body.textContent).not.toMatch(/150/);
   });
 });
