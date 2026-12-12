@@ -1,15 +1,20 @@
 import React from 'react';
 import { DragOverlay } from '@dnd-kit/core';
 import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from './calendarDates';
+import { swapSlice } from './heldBookings';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { slotVerdict } from '../../../../services/availabilityShading';
+import { useCategoryColors } from './categoryColors';
+import { isNoShow } from '../../../../services/bookingTransformers';
 
 // Floating preview that follows the pointer while a booking or block is dragged.
-const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
+const clockMinutes = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBooking, overSlotData, columnMode = 'therapist', shiftsByTherapist = {}, therapists = [], enforce = false, canOverride = false }) => {
   const [use24h] = useUse24h();
+  const { colorsFor } = useCategoryColors();
   return (
-  <DragOverlay>
+  <DragOverlay dropAnimation={touchDrag ? { duration: 120, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' } : undefined}>
     {activeDragBlock && (() => {
       const [fh, fm] = activeDragBlock.fromTime.split(':').map(Number);
       const [th, tm] = activeDragBlock.toTime.split(':').map(Number);
@@ -29,23 +34,38 @@ const DragPreviewOverlay = ({ activeDragBlock, activeDragBooking, overSlotData, 
       // Calculate preview time based on hovered slot
       const duration = bookingLengthMinutes(activeDragBooking);
 
-      const previewStartTime = overSlotData
+      // A booking with 2+ staff moves people only: the preview keeps the dragged person's own slice (what the new person takes, migration 507) wherever the card is hovered.
+      const keepsTime = columnMode === 'therapist' && !!activeDragBooking.isShared && !!activeDragBooking._colTherapistId;
+      const [ownStart = '', ownEnd = ''] = keepsTime ? swapSlice(activeDragBooking) : [];
+
+      const previewStartTime = keepsTime ? ownStart : overSlotData
         ? formatTimeFromSlot(overSlotData.hour, overSlotData.minute)
         : activeDragBooking.startTime?.slice(0, 5) || '';
 
-      const previewEndTime = overSlotData
+      const previewEndTime = keepsTime ? ownEnd : overSlotData
         ? calculateEndTime(overSlotData.hour, overSlotData.minute, duration)
         : activeDragBooking.endTime?.slice(0, 5) || '';
 
       // Why the hovered time isn't free for that therapist (ZNLY-100). Red = refused; amber = a manager/admin may book anyway
       // (or the tenant's rule is switched off, so it is only a warning).
       const verdict = overSlotData && columnMode === 'therapist' && overSlotData.colId && overSlotData.colId !== 'unassigned'
-        ? slotVerdict(shiftsByTherapist?.[overSlotData.colId]?.[overSlotData.day], overSlotData.hour * 60 + overSlotData.minute, overSlotData.hour * 60 + overSlotData.minute + duration, {
+        ? slotVerdict(shiftsByTherapist?.[overSlotData.colId]?.[overSlotData.day], keepsTime ? clockMinutes(ownStart) : overSlotData.hour * 60 + overSlotData.minute, keepsTime ? clockMinutes(ownEnd) : overSlotData.hour * 60 + overSlotData.minute + duration, {
           therapistName: therapists.find((t) => t.id === overSlotData.colId)?.name,
         })
         : null;
       const refused = !!verdict && enforce && !(canOverride && verdict.overridable);
 
+      if (touchDrag) { // a finger sees the card itself move, with its live time (the mouse keeps the label below)
+        const colors = colorsFor(activeDragBooking, isNoShow(activeDragBooking) ? 'No Show' : activeDragBooking.status);
+        return (
+          <div data-touch-preview className="relative w-full h-full rounded-spa overflow-hidden ring-2 ring-primary shadow-spa-elevated pl-[9px] pr-2 py-[3px]" style={{ backgroundColor: colors.fill }}>
+            <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: colors.bar }} />
+            <div className="font-data text-[11px] text-text-secondary whitespace-nowrap">{formatClockRange(previewStartTime, previewEndTime, use24h)}</div>
+            <div className="font-body font-semibold text-[12.5px] text-text-primary truncate">{activeDragBooking.customerName}</div>
+            {verdict && <div data-drag-reason={refused ? 'refused' : 'warn'} className="font-body text-[10.5px] font-medium leading-snug" style={{ color: refused ? '#DC2626' : '#B45309' }}>{verdict.message}</div>}
+          </div>
+        );
+      }
       return (
         <div className={`bg-white rounded-md border-2 shadow-lg px-3 py-2 opacity-95 min-w-[140px] ${verdict ? '' : 'border-primary'}`} style={verdict ? { borderColor: refused ? '#DC2626' : '#D97706' } : undefined}>
           {/* Time display - prominent */}

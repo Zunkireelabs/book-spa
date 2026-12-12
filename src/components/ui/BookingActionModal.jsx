@@ -835,7 +835,9 @@ const BookingActionModal = ({
   const lengthBase = booking?.serviceMinutes || null;
   const lengthExtra = lengthNow != null && lengthBase ? Math.max(0, lengthNow - lengthBase) : 0;
   const isPhone = useIsPhone();
-  const hideLength = hasDragLength && !isPhone;
+  // A touch screen has no always-on drag grip (the card shows it only once picked, and a started booking can't be picked): it keeps this stepper.
+  const coarsePointer = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+  const hideLength = hasDragLength && !isPhone && !coarsePointer;
   const canChangeLength = !hideLength && !!canExtend && !!onRefreshBooking && !!lengthBase && lengthNow > 0 && userRole !== 'admin_viewer' && !booking?.isLocked && !booking?.isCombo
     && ['pending', 'confirmed', 'in-progress'].includes(String(booking?.status || '').toLowerCase());
   const changeLengthOf = async (bookingId, currentExtra, delta) => {

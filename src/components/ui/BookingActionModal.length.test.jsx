@@ -55,4 +55,12 @@ describe('Length stepper (ZNLY-624)', () => {
     show(1024, { hasDragLength: false });
     await waitFor(() => expect(stepper()).toBeTruthy());
   });
+  it('from the calendar at 1024 on a touch screen (coarse pointer): shown', async () => {
+    const orig = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: q.includes('pointer: coarse'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+    try {
+      show(1024, { hasDragLength: true });
+      await waitFor(() => expect(stepper()).toBeTruthy());
+    } finally { window.matchMedia = orig; }
+  });
 });

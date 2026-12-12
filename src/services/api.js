@@ -3547,7 +3547,7 @@ async function tieredBaseAmountFor(serviceId, therapistId) {
 
 // ZNLY-618 (migration 493): the whole change (main + extra staff, rooms, companion, re-price, junction rows) is ONE all-or-nothing database call.
 // The database applies the lifecycle / access / availability rules and every guard; a refusal changes nothing. Messages come back in plain words.
-export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason }) {
+export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason, seen }) {
   try {
     // Support legacy single therapistId param
     const ids = Array.isArray(therapistIds) ? therapistIds.filter(Boolean) : (therapistIds ? [therapistIds] : []);
@@ -3565,8 +3565,10 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       p_set_companion_phone: companionPhone !== undefined,
       p_companion_phone: companionPhone ? toE164(companionPhone) : null,
       p_override_reason: overrideReasonOf(overrideReason),
+      p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
     });
     if (error) {
+      if (bookingChangedError(error)) return { data: null, error: BOOKING_CHANGED };
       const availabilityErr = availabilityFailure(error);
       if (availabilityErr) return availabilityErr;
       if (error.code === '23P01') {
@@ -4893,7 +4895,22 @@ export async function saveNotificationSettings(patch) {
  * Optionally reassign to a different therapist or room (cross-column drag).
  * Validates lifecycle, checks room/therapist availability, and updates the booking.
  */
-export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason }) {
+// ZNLY-666 (C16): the values a drag/confirm SAW, turned into conditions of the update itself, so a colleague's change in between is never
+// overwritten (0 rows = refused). Columns: date, start_time, end_time, therapist_id, room_id, status, payment_status; null matches null.
+export const SEEN_COLUMNS = ['date', 'start_time', 'end_time', 'therapist_id', 'room_id', 'status', 'payment_status'];
+export const BOOKING_CHANGED = { code: 'BOOKING_CHANGED', message: 'This booking just changed. Move it again.' };
+// The database's own refusal of a stale write (migration 504) reads "BOOKING_CHANGED: ...": it maps to the same friendly error as the 0-rows case.
+export const bookingChangedError = (error) => /^\s*BOOKING_CHANGED:/.test(error?.message || '');
+export function applySeen(query, seen) {
+  if (!seen) return query;
+  return SEEN_COLUMNS.reduce((q, col) => {
+    const v = seen[col];
+    if (v === undefined) return q;
+    return v === null ? q.is(col, null) : q.eq(col, v);
+  }, query);
+}
+
+export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason, seen }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
     // 1. Fetch booking with service duration, room, therapist, and branch
@@ -5092,14 +5109,15 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     }
 
     // 8. Update the booking
-    const { data: updated, error: updateError } = await supabase
+    const { data: updated, error: updateError } = await applySeen(supabase
       .from('bookings')
       .update(updatePayload)
-      .eq('id', bookingId)
+      .eq('id', bookingId), seen)
       .select('id, date, start_time, end_time, therapist_id, room_id')
       .single();
 
     if (updateError) {
+      if (seen && updateError.code === 'PGRST116') return { data: null, error: BOOKING_CHANGED }; // 0 rows matched: someone changed it first
       const availabilityErr = availabilityFailure(updateError);
       if (availabilityErr) return availabilityErr;
       // GIST exclusion: therapist double-booking
