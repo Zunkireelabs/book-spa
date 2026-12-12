@@ -512,9 +512,9 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)
           const newIds = currentTherapistIds.filter(id => id !== sourceColId);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
-            failWith(result.error, 'Failed to consolidate assignment.');
+            if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to consolidate assignment.');
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
@@ -524,9 +524,9 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         } else {
           // Dragged to a new therapist → replace source with target
           const newIds = currentTherapistIds.map(id => id === sourceColId ? targetColId : id);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
-            failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
+            if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
