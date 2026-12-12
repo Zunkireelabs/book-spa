@@ -22,6 +22,7 @@ import DragPreviewOverlay from './DragPreviewOverlay';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
 import { MoveModeContext, movedCardKey } from './moveMode';
+import { canReorderColumns } from './calendarLayout';
 import { MoveTopBar, MoveBottomBar } from './MoveBars';
 import QuickCreatePanel from './QuickCreatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
@@ -366,7 +367,7 @@ const OperationalCalendar = ({ branchId }) => {
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
   // staff can rearrange columns for their own branch only.
-  const canReorderTherapists = ['staff', 'manager', 'admin'].includes(profile?.role);
+  const canReorderTherapists = canReorderColumns(profile?.role); // not a view-only login: no header grip, no hold-drag
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 

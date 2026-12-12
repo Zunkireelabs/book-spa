@@ -131,3 +131,6 @@ export function grabOffset({ cursorY, gridTop, openHour, hourHeight, startTime }
   const cardTop = gridTop + (((h - openHour) * 60 + m) / 60) * hh;
   return cursorY - cardTop;
 }
+
+// Who may reorder the staff / room column headers (it saves the branch's own order, which a view-only login can never write: ZNLY-697, migration 505).
+export const canReorderColumns = (role) => ['staff', 'manager', 'admin'].includes(role);
