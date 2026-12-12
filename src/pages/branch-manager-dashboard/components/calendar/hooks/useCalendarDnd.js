@@ -45,8 +45,9 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     let next = p;
     const seen = p ? (p.seen || pickedRef.current?.seen || seenRow(p.bookingId)) : null; // what the user saw, for the write's conditions (C16)
     if (p && holdBooking) {
+      // a shared move shows the new people AND the new time (the save writes both: migration 504), so the held card sits where the dialog says
       const patch = p.isSharedReassign
-        ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
+        ? (b) => movePatch({ date: p.newDate, start: p.newStartTime, end: p.newEndTime })(reassignPatch({ from: p.sourceColId, to: p.targetColId })(b))
         : movePatch({
           date: p.newDate, start: p.newStartTime, end: p.newEndTime,
           ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
