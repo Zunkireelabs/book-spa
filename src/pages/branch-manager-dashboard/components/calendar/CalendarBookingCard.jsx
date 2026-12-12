@@ -66,7 +66,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   // ZNLY-414: switch OFF = exactly the status colours; ON = category fill, status stays the (5 px) left border.
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
-  const isDraggable = canDragBooking(booking, useViewOnly());
+  const viewOnly = useViewOnly();
+  const isDraggable = canDragBooking(booking, viewOnly);
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
   const prefetch = useBookingPanelPrefetch(booking); // warms the panel's one read on hover / focus (ZNLY-495)
@@ -155,7 +156,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const refuseHold = useRef(null);
   if (!refuseHold.current) refuseHold.current = createRefuseHold({ ms: HOLD_MS });
   useEffect(() => () => refuseHold.current.cancel(), []);
-  const refuseHandlers = !isDraggable && notify ? {
+  const refuseHandlers = !isDraggable && !viewOnly && notify ? { // a view-only login is simply not given a move: no "can't be moved" hint either
     onPointerDown: (e) => {
       if (e.pointerType !== 'touch') return;
       refuseHold.current.start(e.clientX, e.clientY, () => notify(`${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
