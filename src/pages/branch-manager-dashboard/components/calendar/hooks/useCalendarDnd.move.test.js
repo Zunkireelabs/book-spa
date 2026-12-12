@@ -230,6 +230,27 @@ describe('touch move mode', () => {
       expect(pend.timeChanged).toBe(false);
     });
   });
+  describe('shared swap list order (migration 507)', () => {
+    const rawBM = () => raw({ start_time: '13:00', end_time: '15:00', therapist_id: 'tM', booking_therapists: [{ therapist_id: 'tB', start_time: '14:00', end_time: '15:00' }, { therapist_id: 'tM', start_time: '13:00', end_time: '15:00' }] });
+    it('S1: junction [B, M], main M: dragging B to N sends [M, N] (main first)', async () => {
+      const api = await import('../../../../../services/api');
+      api.assignTherapist.mockResolvedValue({ data: {} });
+      const card = { isShared: true, _colTherapistId: 'tB', startTime: '14:00', endTime: '15:00', _bookingStartTime: '13:00', _bookingEndTime: '15:00' };
+      const { hook, booking } = setup([rawBM()], card);
+      drop(hook, booking, 14, 'tN');
+      expect(hook.result.current.pendingReassign.newStartTime).toBe('14:00'); // the replaced person's own slice
+      act(() => hook.result.current.confirmMove());
+      await act(async () => { await hook.result.current.handleConfirmReassign(); });
+      expect(api.assignTherapist.mock.calls.at(-1)[0].therapistIds).toEqual(['tM', 'tN']);
+    });
+    it('S2: dragging the MAIN card shows the booking time (what the new main takes)', () => {
+      const card = { isShared: true, _isMainCard: true, _colTherapistId: 'tM', startTime: '13:30', endTime: '14:30', _bookingStartTime: '13:00', _bookingEndTime: '15:00' };
+      const { hook, booking } = setup([rawBM()], card);
+      drop(hook, booking, 14, 'tN');
+      expect(hook.result.current.pendingReassign.newStartTime).toBe('13:00');
+      expect(hook.result.current.pendingReassign.newEndTime).toBe('15:00');
+    });
+  });
   it('a mouse drag of booking B never takes the snapshot of the picked booking A', () => {
     const rawA = raw({ id: 'bA', start_time: '09:00', end_time: '09:45' }); const rawB = raw({ id: 'bB', start_time: '11:00', end_time: '11:45' });
     const { hook } = setup([rawA, rawB]);

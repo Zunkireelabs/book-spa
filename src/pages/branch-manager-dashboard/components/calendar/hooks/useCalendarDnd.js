@@ -19,7 +19,7 @@ import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
-import { movePatch, reassignPatch, resizePatch } from '../heldBookings';
+import { movePatch, reassignPatch, resizePatch, peopleMainFirst, swapSlice } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
@@ -55,7 +55,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
           ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
         });
       // the people on the booking BEFORE the hold changes what the grid shows (the confirm computes the new list from these)
-      const therapistIdsBefore = p.therapistIdsBefore || (dataRef.current?.bookings?.find((b) => b.id === p.bookingId)?.booking_therapists || []).map((bt) => bt.therapist_id);
+      const therapistIdsBefore = p.therapistIdsBefore || peopleMainFirst(dataRef.current?.bookings?.find((b) => b.id === p.bookingId));
       next = { ...p, seen, therapistIdsBefore, release: holdBooking(p.bookingId, patch) };
     } else if (p) next = { ...p, seen };
     pendingRef.current = next;
@@ -87,7 +87,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const bookingId = booking.bookingId || booking.id;
     const raw = rawRef.current?.bookings?.find((b) => b.id === bookingId); // data without holds: what the server has
     setPendingReassign(null); // a previous pick's draft goes home first
-    setPicked({ cardKey, bookingId, origin: { booking, therapistIds: (raw?.booking_therapists || []).map((bt) => bt.therapist_id) }, sig: sigOf(raw), seen: seenRow(bookingId) });
+    setPicked({ cardKey, bookingId, origin: { booking, therapistIds: peopleMainFirst(raw) }, sig: sigOf(raw), seen: seenRow(bookingId) });
   }, [setPendingReassign]);
   // is this drag the PICKED card (or the picked card drawn in its new column)? By card, never by booking: another card of the same booking is its own pick.
   const isPickedCard = (id) => {
@@ -404,8 +404,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     // so the dialog shows that slice: the person it moves to takes it (migration 507). The date is the booking's own; no time is sent.
     const sharedPeopleOnly = columnMode === 'therapist' && !!booking.isShared && !!booking._colTherapistId;
     const stageDate = sharedPeopleOnly ? booking.date : newDate;
-    const stageStart = sharedPeopleOnly ? booking.startTime.slice(0, 5) : newStartTime;
-    const stageEnd = sharedPeopleOnly ? booking.endTime.slice(0, 5) : newEndTime;
+    const stageStart = sharedPeopleOnly ? swapSlice(booking)[0] : newStartTime;
+    const stageEnd = sharedPeopleOnly ? swapSlice(booking)[1] : newEndTime;
 
     if (columnMode === 'therapist' && isCrossColumn) {
       if (isCheckedOutBlockedSlot(calendarData?.checkedOutByTherapistAndDate, effectiveTargetColId, newDate, hour, minute)) {
@@ -515,7 +515,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
         // Get current therapist IDs from the booking_therapists
-        const currentTherapistIds = therapistIdsBefore || (calendarData?.bookings?.find(b => b.id === bookingId)?.booking_therapists || []).map(bt => bt.therapist_id);
+        const currentTherapistIds = therapistIdsBefore || peopleMainFirst(calendarData?.bookings?.find(b => b.id === bookingId));
 
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)

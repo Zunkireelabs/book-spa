@@ -1,6 +1,7 @@
 import React from 'react';
 import { DragOverlay } from '@dnd-kit/core';
 import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes } from './calendarDates';
+import { swapSlice } from './heldBookings';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import { slotVerdict } from '../../../../services/availabilityShading';
@@ -35,8 +36,7 @@ const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBook
 
       // A booking with 2+ staff moves people only: the preview keeps the dragged person's own slice (what the new person takes, migration 507) wherever the card is hovered.
       const keepsTime = columnMode === 'therapist' && !!activeDragBooking.isShared && !!activeDragBooking._colTherapistId;
-      const ownStart = activeDragBooking.startTime?.slice(0, 5) || '';
-      const ownEnd = activeDragBooking.endTime?.slice(0, 5) || '';
+      const [ownStart = '', ownEnd = ''] = keepsTime ? swapSlice(activeDragBooking) : [];
 
       const previewStartTime = keepsTime ? ownStart : overSlotData
         ? formatTimeFromSlot(overSlotData.hour, overSlotData.minute)

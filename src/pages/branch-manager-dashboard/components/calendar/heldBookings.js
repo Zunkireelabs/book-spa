@@ -24,6 +24,17 @@ export const extendPatch = ({ deltaMinutes }) => (b) => ({
   ...(b.booking_therapists?.length ? { booking_therapists: b.booking_therapists.map((bt) => ({ ...bt, end_time: shift(bt.end_time, deltaMinutes) })) } : {}),
 });
 
+// The people on a booking in the order assign_booking_staff expects: the main person first (position 1 = main), the rest as they are. Raw junction order is not main-first.
+export const peopleMainFirst = (raw) => {
+  const ids = (raw?.booking_therapists || []).map((bt) => bt.therapist_id);
+  return raw?.therapist_id && ids.includes(raw.therapist_id) ? [raw.therapist_id, ...ids.filter((id) => id !== raw.therapist_id)] : ids;
+};
+
+// What a swapped-in person takes (migration 507): the replaced person's own slice; the main card's replacement takes the booking's time.
+export const swapSlice = (card) => (card._isMainCard
+  ? [card._bookingStartTime || card.startTime, card._bookingEndTime || card.endTime]
+  : [card.startTime, card.endTime]).map((t) => t.slice(0, 5));
+
 // A shared booking's person swapped (from -> to), or dropped onto someone already on it (from removed).
 export const reassignPatch = ({ from, to }) => (b) => {
   const bts = b.booking_therapists || [];
