@@ -39,7 +39,7 @@ const KNOWN = [
   [/VIEW_ONLY/, () => VIEW_ONLY_COPY],
   // ZNLY-703: the RPCs' own role checks. A refusal that allows staff can only be a view-only account; a manager / admin one may be a staff login.
   [/staff, manager, or admin role required|manager, admin, or staff role required/i, () => VIEW_ONLY_COPY],
-  [/(?:manager or admin|admin or manager|admin) role required/i, () => "Your account isn't allowed to do this."],
+  [/role required|requires manager or admin role|(?:^|: )(?:manager or admin|managers and admins|admins?) only\b/i, () => "Your account isn't allowed to do this."],
   // ZNLY-545: Postgres cancelled a slow query (57014). The server was reached, so not the network copy; the statement rolled back.
   [/statement timeout/i, () => 'The server took too long to answer. Please try again.'],
   [/P0275|FUTURE_BOOKING/, (raw) => String(raw).replace(/^[\s\S]*?(This booking is for [^.]+\. Move it to today to [^.]+\.)[\s\S]*$/, '$1')],

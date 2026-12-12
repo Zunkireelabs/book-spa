@@ -167,6 +167,9 @@ describe('friendlyError: role refusals (ZNLY-703)', () => {
     expect(friendlyError({ message: 'VIEW_ONLY: View-only account: you cannot make changes' })).toBe(line);
   });
   it('a manager-only refusal never tells a staff login it is view-only', () => {
-    expect(friendlyError({ message: 'some_fn: manager or admin role required' })).toBe("Your account isn't allowed to do this.");
+    for (const message of ['some_fn: manager or admin role required', 'fetch_duplicate_candidates: requires manager or admin role', 'some_fn: admin only', 'manager or admin only']) {
+      expect(friendlyError({ message })).toBe("Your account isn't allowed to do this.");
+    }
+    expect(friendlyError({ message: 'only admin can backdate activation' })).toBe('Only admin can backdate activation');
   });
 });
