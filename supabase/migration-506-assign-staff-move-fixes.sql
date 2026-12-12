@@ -68,9 +68,8 @@ BEGIN
   IF v_b.status IN ('Completed', 'Cancelled', 'No Show') THEN
     RAISE EXCEPTION 'BOOKING_IMMUTABLE: % bookings cannot be modified.', v_b.status USING ERRCODE = 'P0001';
   END IF;
-  -- The time that goes with the people (a shared booking dragged to another person AND another time): the same rules as rescheduleBooking
-  -- (paid / started bookings are not moved, the day does not cross midnight), the duration is kept, and the time is written in the SAME update as
-  -- the people, so a refusal changes nothing. No p_new_start, or the same time = people only, as before.
+  -- This function changes PEOPLE only. A date / start that differs from the booking's (a date alone counts) is refused, before anything is written;
+  -- the same date and start, or none, is people only. The time is changed from the booking panel.
   v_nd := COALESCE(p_new_date, v_b.date);
   v_ns := COALESCE(p_new_start, v_b.start_time);
   IF (v_nd, v_ns) IS DISTINCT FROM (v_b.date, v_b.start_time) THEN
