@@ -38,6 +38,9 @@ DECLARE
   v_hide      boolean := public.caller_hides_prices();
   v_row       jsonb;
   v_move      boolean;
+  v_delta     interval;
+  v_os        time;
+  v_oe        time;
   v_nd        date;
   v_ns        time;
   v_ne        time;
@@ -88,6 +91,7 @@ BEGIN
       RAISE EXCEPTION 'BOOKING_CROSSES_MIDNIGHT: This time would extend past midnight.' USING ERRCODE = 'P0001';
     END IF;
     v_ne := v_ns + (v_b.end_time - v_b.start_time);
+    v_delta := v_ns - v_b.start_time;   -- every person's own times shift by this (their own duration is kept)
   END IF;
   IF length(COALESCE(v_override, '')) > 200 THEN
     RAISE EXCEPTION 'REASON_TOO_LONG: keep the reason under 200 characters.' USING ERRCODE = '22023';
@@ -158,10 +162,18 @@ BEGIN
     INTO v_old FROM public.booking_therapists bt WHERE bt.booking_id = p_booking_id;
   DELETE FROM public.booking_therapists WHERE booking_id = p_booking_id;
   FOR i IN 1 .. cardinality(v_ids) LOOP
+    v_os := COALESCE((v_old -> v_ids[i]::text ->> 's')::time, v_b.start_time);
+    v_oe := COALESCE((v_old -> v_ids[i]::text ->> 'e')::time, v_b.end_time);
+    IF v_move AND (v_old ? v_ids[i]::text) THEN
+      IF extract(epoch FROM v_os) + extract(epoch FROM v_delta) < 0 OR extract(epoch FROM v_oe) + extract(epoch FROM v_delta) >= 86400 THEN
+        RAISE EXCEPTION 'BOOKING_CROSSES_MIDNIGHT: This time would extend past midnight.' USING ERRCODE = 'P0001';
+      END IF;
+      v_os := v_os + v_delta; v_oe := v_oe + v_delta;
+    ELSIF v_move THEN
+      v_os := v_ns; v_oe := v_ne;   -- someone new takes the booking's own time
+    END IF;
     INSERT INTO public.booking_therapists (booking_id, therapist_id, start_time, end_time, room_id, availability_override_reason)
-    VALUES (p_booking_id, v_ids[i],
-            CASE WHEN v_move THEN v_ns ELSE COALESCE((v_old -> v_ids[i]::text ->> 's')::time, v_b.start_time) END,
-            CASE WHEN v_move THEN v_ne ELSE COALESCE((v_old -> v_ids[i]::text ->> 'e')::time, v_b.end_time) END,
+    VALUES (p_booking_id, v_ids[i], v_os, v_oe,
             CASE WHEN i = 1 THEN NULL
                  WHEN p_room_overrides IS NOT NULL AND p_room_overrides ? v_ids[i]::text THEN NULLIF(p_room_overrides ->> v_ids[i]::text, '')::uuid
                  ELSE (v_old -> v_ids[i]::text ->> 'r')::uuid END,
