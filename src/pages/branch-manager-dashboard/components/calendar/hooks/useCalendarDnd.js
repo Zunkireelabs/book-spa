@@ -401,11 +401,11 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setDragGrabOffset(0);
 
     // A booking with 2+ staff only changes PEOPLE by drag: the time never moves (change it from the booking panel). Its card carries the person's own slice,
-    // so the booking's own date / start / end are kept for the held card, the dialog and the save.
+    // so the dialog shows that slice: the person it moves to takes it (migration 507). The date is the booking's own; no time is sent.
     const sharedPeopleOnly = columnMode === 'therapist' && !!booking.isShared && !!booking._colTherapistId;
     const stageDate = sharedPeopleOnly ? booking.date : newDate;
-    const stageStart = sharedPeopleOnly ? (booking._bookingStartTime || booking.startTime).slice(0, 5) : newStartTime;
-    const stageEnd = sharedPeopleOnly ? (booking._bookingEndTime || booking.endTime).slice(0, 5) : newEndTime;
+    const stageStart = sharedPeopleOnly ? booking.startTime.slice(0, 5) : newStartTime;
+    const stageEnd = sharedPeopleOnly ? booking.endTime.slice(0, 5) : newEndTime;
 
     if (columnMode === 'therapist' && isCrossColumn) {
       if (isCheckedOutBlockedSlot(calendarData?.checkedOutByTherapistAndDate, effectiveTargetColId, newDate, hour, minute)) {

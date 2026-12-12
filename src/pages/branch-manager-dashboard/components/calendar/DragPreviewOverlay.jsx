@@ -33,10 +33,10 @@ const DragPreviewOverlay = ({ touchDrag = false, activeDragBlock, activeDragBook
       // Calculate preview time based on hovered slot
       const duration = bookingLengthMinutes(activeDragBooking);
 
-      // A booking with 2+ staff moves people only: the preview keeps the booking's own time wherever the card is hovered.
+      // A booking with 2+ staff moves people only: the preview keeps the dragged person's own slice (what the new person takes, migration 507) wherever the card is hovered.
       const keepsTime = columnMode === 'therapist' && !!activeDragBooking.isShared && !!activeDragBooking._colTherapistId;
-      const ownStart = (activeDragBooking._bookingStartTime || activeDragBooking.startTime)?.slice(0, 5) || '';
-      const ownEnd = (activeDragBooking._bookingEndTime || activeDragBooking.endTime)?.slice(0, 5) || '';
+      const ownStart = activeDragBooking.startTime?.slice(0, 5) || '';
+      const ownEnd = activeDragBooking.endTime?.slice(0, 5) || '';
 
       const previewStartTime = keepsTime ? ownStart : overSlotData
         ? formatTimeFromSlot(overSlotData.hour, overSlotData.minute)

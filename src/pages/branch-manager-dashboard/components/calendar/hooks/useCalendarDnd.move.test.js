@@ -221,11 +221,11 @@ describe('touch move mode', () => {
       const { api } = await run(11, true);
       expect(api.assignTherapist.mock.calls[0][0].newStartTime).toBeUndefined();
     });
-    it('P4: the held card and the dialog keep the booking\'s own time (10:00-12:00), whatever the drop time', () => {
+    it('P4: the held card and the dialog show the dragged person\'s own slice (11:00-12:00, what the new person takes), whatever the drop time', () => {
       const { hook, booking } = setup([sharedRaw()], card);
       drop(hook, booking, 14, 'tB');
       const pend = hook.result.current.pendingReassign;
-      expect(pend.newStartTime).toBe('10:00');
+      expect(pend.newStartTime).toBe('11:00');
       expect(pend.newEndTime).toBe('12:00');
       expect(pend.timeChanged).toBe(false);
     });
