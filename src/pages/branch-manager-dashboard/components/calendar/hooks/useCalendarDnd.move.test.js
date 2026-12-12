@@ -164,7 +164,7 @@ describe('touch move mode', () => {
     expect(api.updateTherapistTime).not.toHaveBeenCalled();
     expect(api.rescheduleBooking).not.toHaveBeenCalled();
     expect(hook.result.current.pendingReassign).toBe(null);
-    expect(showToast).toHaveBeenCalledWith('To change the time of a shared booking, open it and use Reschedule.', 'info');
+    expect(showToast).toHaveBeenCalledWith("A booking with more than one staff member can't change time by dragging yet.", 'info');
   });
 
   it('A4: the page going hidden cancels a draft but not an open confirm', () => {
@@ -221,13 +221,34 @@ describe('touch move mode', () => {
       const { api } = await run(11, true);
       expect(api.assignTherapist.mock.calls[0][0].newStartTime).toBeUndefined();
     });
-    it('P4: the held card and the dialog keep the booking\'s own time (10:00-12:00), whatever the drop time', () => {
+    it('P4: the held card and the dialog show the dragged person\'s own slice (11:00-12:00, what the new person takes), whatever the drop time', () => {
       const { hook, booking } = setup([sharedRaw()], card);
       drop(hook, booking, 14, 'tB');
       const pend = hook.result.current.pendingReassign;
-      expect(pend.newStartTime).toBe('10:00');
+      expect(pend.newStartTime).toBe('11:00');
       expect(pend.newEndTime).toBe('12:00');
       expect(pend.timeChanged).toBe(false);
+    });
+  });
+  describe('shared swap list order (migration 507)', () => {
+    const rawBM = () => raw({ start_time: '13:00', end_time: '15:00', therapist_id: 'tM', booking_therapists: [{ therapist_id: 'tB', start_time: '14:00', end_time: '15:00' }, { therapist_id: 'tM', start_time: '13:00', end_time: '15:00' }] });
+    it('S1: junction [B, M], main M: dragging B to N sends [M, N] (main first)', async () => {
+      const api = await import('../../../../../services/api');
+      api.assignTherapist.mockResolvedValue({ data: {} });
+      const card = { isShared: true, _colTherapistId: 'tB', startTime: '14:00', endTime: '15:00', _bookingStartTime: '13:00', _bookingEndTime: '15:00' };
+      const { hook, booking } = setup([rawBM()], card);
+      drop(hook, booking, 14, 'tN');
+      expect(hook.result.current.pendingReassign.newStartTime).toBe('14:00'); // the replaced person's own slice
+      act(() => hook.result.current.confirmMove());
+      await act(async () => { await hook.result.current.handleConfirmReassign(); });
+      expect(api.assignTherapist.mock.calls.at(-1)[0].therapistIds).toEqual(['tM', 'tN']);
+    });
+    it('S2: dragging the MAIN card shows the booking time (what the new main takes)', () => {
+      const card = { isShared: true, _isMainCard: true, _colTherapistId: 'tM', startTime: '13:30', endTime: '14:30', _bookingStartTime: '13:00', _bookingEndTime: '15:00' };
+      const { hook, booking } = setup([rawBM()], card);
+      drop(hook, booking, 14, 'tN');
+      expect(hook.result.current.pendingReassign.newStartTime).toBe('13:00');
+      expect(hook.result.current.pendingReassign.newEndTime).toBe('15:00');
     });
   });
   it('a mouse drag of booking B never takes the snapshot of the picked booking A', () => {
@@ -258,7 +279,7 @@ describe('touch move mode', () => {
       act(() => hook.result.current.pickBooking(B, 'b1__tC'));
       drop(hook, B, 13.25, 'tC', 'b1__tC');
       expect(hook.result.current.pendingReassign).toBe(null);
-      expect(showToast).toHaveBeenCalledWith('To change the time of a shared booking, open it and use Reschedule.', 'info');
+      expect(showToast).toHaveBeenCalledWith("A booking with more than one staff member can't change time by dragging yet.", 'info');
     });
     it('R3: a pick cancelled by a refresh while the finger is still down stages nothing when it lifts', () => {
       const { hook, props } = setup([rawShared()]);

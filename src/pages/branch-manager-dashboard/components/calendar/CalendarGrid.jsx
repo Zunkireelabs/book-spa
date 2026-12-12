@@ -628,6 +628,7 @@ const CalendarGrid = ({
           map[bookingDate][colId].push({
             ...baseEntry,
             _colTherapistId: colId,
+            _isMainCard: colId === b.therapist_id,
             _isFaded: colId !== leftmostId,
             startTime: bt.start_time || startTime,
             endTime: bt.end_time || endTime,
