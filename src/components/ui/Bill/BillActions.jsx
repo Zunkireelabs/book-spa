@@ -17,6 +17,7 @@ import { buildBill, billSource } from '../../../utils/buildBill';
 import { buildBillEmailHtml } from '../../../utils/billEmail';
 import { Bill, BILL_CSS, printBill } from './Bill';
 import { useMenuNav } from '../useMenuNav';
+import { useViewOnly } from '../../../contexts/AuthContext';
 
 export const PRINT_CHOICES = [['a4', 'A4 page'], ['thermal', 'Receipt printer (80 mm)']];
 
@@ -137,12 +138,13 @@ export const BillInDialog = ({ bookingId, extraIds }) => <BillDocBody state={use
 
 const BillPanel = ({ bookingId, extraIds, onClose, onPrint, busy }) => {
   const { state, link, setLink } = useBillDoc(bookingId, extraIds, true);
+  const viewOnly = useViewOnly();
   const turnOff = async () => { const r = await turnOffBillLink(link.token); if (!r.error) setLink(null); };
   const { bill } = state;
   return (
     <SidePanel isOpen title={bill ? `${bill.title === 'Tax invoice' ? 'Tax invoice' : 'Bill'} ${bill.number}` : 'Bill'} onClose={onClose}
       width="min(560px, 100vw)"
-      footer={<div className="flex items-center justify-end gap-2 w-full">{link && <LinkMenu token={link.token} onOff={turnOff} />}<PrintMenu onPick={onPrint} busy={busy} up /></div>}>
+      footer={<div className="flex items-center justify-end gap-2 w-full">{link && !viewOnly && <LinkMenu token={link.token} onOff={turnOff} />}<PrintMenu onPick={onPrint} busy={busy} up /></div>}>
       <BillDocBody state={state} />
     </SidePanel>
   );
@@ -153,6 +155,7 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
   const { multi, billingOn, orgInfo } = useBillOrg();
   const [viewing, setViewing] = useState(false);
   const [invoiceLayout, setInvoiceLayout] = useState(null); // set = the tax-invoice dialog is open (issue + Original/Copy logging stay exactly as before)
+  const viewOnly = useViewOnly(); // ZNLY-697: prints an existing bill; never sends, never fixes a number
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { org } = useOrg();
@@ -229,7 +232,7 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
       // A checkout of several bookings is one bill: its number is the first booking number among them, fixed on that booking.
       const bundled = (extraIds || []).length > 0;
       const anchor = bundled ? [...data.rows].sort((a, b) => String(a.bookingNumber).localeCompare(String(b.bookingNumber)))[0].id : bookingId;
-      const { data: number, error: numErr } = await fixBillNumber(anchor, bundled);
+      const { data: number, error: numErr } = viewOnly ? { data: data.billNumber } : await fixBillNumber(anchor, bundled);
       if (numErr) throw numErr;
       const ok = await printBill(buildBill(billSource({ ...data, billNumber: number }, orgInfo)), layout);
       if (!ok) setError('The print window was blocked. Allow pop-ups for this site and try again.');
@@ -241,24 +244,26 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
   return (
     <span className={`inline-flex flex-wrap items-center gap-2 ${className}`} data-bill-actions>
       {!hideView && <button type="button" onClick={() => (onView ? onView() : setViewing(true))} className="inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background"><Icon name="Eye" size={13} />View</button>}
-      <span className="relative inline-block">
-        <button ref={sendTriggerRef} type="button" onClick={openSend} disabled={sending} aria-haspopup="menu" aria-expanded={sendMenu}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background disabled:opacity-50">
-          <Icon name="Send" size={13} />{sending ? 'Sending…' : 'Send to'}<Icon name="ChevronDown" size={11} />
-        </button>
-        {sendMenu && (
-          <div ref={sendMenuRef} role="menu" aria-label="Send to" className={`absolute left-0 z-dropdown min-w-[240px] bg-surface border border-border rounded-spa spa-shadow-modal py-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
-            {!info && <p className="px-3 py-2 text-[13px] text-text-secondary">Checking…</p>}
-            {info?.error && <p className="px-3 py-2 text-[13px] text-text-secondary">Couldn&apos;t check this customer. Close and try again.</p>}
-            {info && !info.error && (info.emailReady === false
-              ? <p role="menuitem" aria-disabled="true" className="px-3 py-2 text-[13px] text-text-secondary">Email isn&apos;t set up yet. Ask Zennly support.</p>
-              : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">
-                  Email{info.email ? ` · ${info.email}` : ''}
-                  {info.last && SEND_WORDS[info.last.status] && <span className={`block text-[11px] ${info.last.status === 'failed' ? 'text-error' : 'text-text-secondary'}`}>{SEND_WORDS[info.last.status]}</span>}
-                </button>)}
-          </div>
-        )}
-      </span>
+      {!viewOnly && (
+        <span className="relative inline-block">
+          <button ref={sendTriggerRef} type="button" onClick={openSend} disabled={sending} aria-haspopup="menu" aria-expanded={sendMenu}
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background disabled:opacity-50">
+            <Icon name="Send" size={13} />{sending ? 'Sending…' : 'Send to'}<Icon name="ChevronDown" size={11} />
+          </button>
+          {sendMenu && (
+            <div ref={sendMenuRef} role="menu" aria-label="Send to" className={`absolute left-0 z-dropdown min-w-[240px] bg-surface border border-border rounded-spa spa-shadow-modal py-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
+              {!info && <p className="px-3 py-2 text-[13px] text-text-secondary">Checking…</p>}
+              {info?.error && <p className="px-3 py-2 text-[13px] text-text-secondary">Couldn&apos;t check this customer. Close and try again.</p>}
+              {info && !info.error && (info.emailReady === false
+                ? <p role="menuitem" aria-disabled="true" className="px-3 py-2 text-[13px] text-text-secondary">Email isn&apos;t set up yet. Ask Zennly support.</p>
+                : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">
+                    Email{info.email ? ` · ${info.email}` : ''}
+                    {info.last && SEND_WORDS[info.last.status] && <span className={`block text-[11px] ${info.last.status === 'failed' ? 'text-error' : 'text-text-secondary'}`}>{SEND_WORDS[info.last.status]}</span>}
+                  </button>)}
+            </div>
+          )}
+        </span>
+      )}
       <PrintMenu onPick={print} busy={busy} up={up} />
       {createPortal(toastNode, document.body)}
       {askEmail && <EmailDialog onSend={sendEmail} onClose={() => setAskEmail(false)} busy={sending} error={dialogError} />}
