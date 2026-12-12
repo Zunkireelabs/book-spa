@@ -136,6 +136,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     if (!activeDragId || !touchDrag) return undefined;
     const sc = gridRef.current?.closest?.('.calendar-grid-scroll');
     if (!sc) return undefined;
+    // ZNLY-696: touch screens have two scrollers (sideways = sc, up/down = .cal-vscroll); a mouse screen has one (sc). Column snap is switched off while a card is carried by CalendarGrid (scroll-snap-type follows `cardActive`).
+    const vs = sc.querySelector('.cal-vscroll') || sc;
     let raf = null; let last = null;
     const tick = (now) => {
       raf = requestAnimationFrame(tick);
@@ -147,7 +149,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       const sx = edgeSpeed(pointerXRef.current, lo.x, r.right, accel);
       const sy = edgeSpeed(pointerYRef.current, lo.y, r.bottom, accel);
       if (sx) sc.scrollLeft += sx * dt;
-      if (sy) sc.scrollTop += sy * dt;
+      if (sy) vs.scrollTop += sy * dt;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

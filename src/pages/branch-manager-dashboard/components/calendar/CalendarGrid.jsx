@@ -1,7 +1,7 @@
 import { buildClientIndex, customerIdOf, isSameClient } from './sameClient';
 import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo } from './sameVisit';
 import { useOrg } from '../../../../contexts/OrgContext';
-import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
+import React, { Fragment, useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
 import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { MoveModeContext } from './moveMode';
 import { nameForList } from '../../../../services/dataMasking';
@@ -19,7 +19,7 @@ import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatu
 import OverflowBadge from './OverflowBadge';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { transferShadeSegments, dedupeAgainst } from '../../../../utils/transferShade';
-import { createWheelBurst, snapTarget, touchSwipeHandlers } from './scrollAxisLock';
+import { createWheelBurst, scrollGridBy, scrollGridTo } from './scrollAxisLock';
 import TransferHeaderLine, { describeColumnTransfer, describeTransferOnDay } from './TransferHeaderLine';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import ManualBlockOverlay from './ManualBlockOverlay';
@@ -247,6 +247,21 @@ const CalendarGrid = ({
   const { locationLabel } = useIndustry();
   const scrollRef = useRef(null);
   const gridBodyRef = useRef(null);
+  // ZNLY-696 Lock B (touch screens): two native scrollers. `scrollRef` (.calendar-grid-scroll) scrolls SIDEWAYS only and holds the header row;
+  // `vRef` (.cal-vscroll) scrolls UP/DOWN only. The browser latches one of them per stroke until the finger lifts, so no JS touch code is needed.
+  // A mouse screen keeps the one scroller as before (no vRef, the wrapper divs are plain fragments).
+  const vRef = useRef(null);
+  const [nested, setNested] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    if (!mq) return undefined;
+    const on = () => setNested(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const NestWrap = nested ? 'div' : Fragment;
+  const NestV = nested ? 'div' : Fragment;
+  const PIN_L = nested ? 'cal-xpin' : 'sticky left-0'; // stays at the left edge while the columns scroll sideways
 
   // Linked highlight for shared bookings: the booking under the pointer/focus (cleared after a short delay so moving
   // between its copies doesn't flicker), falling back to the one open in the side panel.
@@ -294,6 +309,7 @@ const CalendarGrid = ({
   const viewportW = useViewportWidth();
   const isPhone = viewportW <= PHONE_MAX;
   const TIME_COL_WIDTH = isPhone ? PHONE_TIME_COL : TIME_COL_WIDTH_DESKTOP;
+  const snapCols = nested && !isMultiDay; // native column snap: the header cells are the snap targets
   const phoneDay = isPhone && !isMultiDay; // single-day phone grid: 100px-min staff columns, 96px hours, Unassigned as a bar
 
   // ── Zoom (toolbar buttons only; ZNLY-695: the two-finger pinch is gone, two fingers on the grid do nothing) ──
@@ -302,47 +318,13 @@ const CalendarGrid = ({
   const zoomScaleRaw = zoomScaleProp != null ? zoomScaleProp : 1;
   const zoomScale = isPhone ? clampPhoneZoom(zoomScaleRaw) : zoomScaleRaw; // phones: zoom only goes up (a saved 55% reads as 100%)
 
-  // ZNLY-302 axis lock, built so nothing fights the browser:
-  //  - Phone: the body is `touch-action: pan-y`, so vertical is 100% native and can never drift sideways. A horizontal-dominant
-  //    drag is ours: it moves scrollLeft with the finger (header and gutter live in the same scroller, so nothing can lag),
-  //    and on release eases to the nearest staff column (or the next one on a flick; Week / 4-day coast instead of snapping).
-  //  - Desktop wheel / trackpad: events pass through untouched unless clearly diagonal; those get the minor axis dropped and
-  //    are applied once per animation frame. Shift+wheel is left to the browser.
-  // The values it needs live in a ref (assigned each render, after they are declared) so this effect never reads them early.
+  // ZNLY-302 / ZNLY-696 axis lock. Touch: native (see `nested` above), no JS. Mouse wheel / trackpad: events pass through untouched
+  // unless clearly diagonal; those get the minor axis dropped and are applied once per animation frame. Shift+wheel is left to the browser.
   const lockCfgRef = useRef({ phoneDay: false, colW: 0 });
-  const cardActiveRef = useRef(false); // a card is picked or being dragged: the sideways swipe yields to it (ZNLY-666)
-  const swipeCancelRef = useRef(null);
+  const cardActiveRef = useRef(false); // a card is picked or being dragged (ZNLY-666)
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const st = { touching: false, x0: 0, y0: 0, sl: 0, axis: null, dragging: false, multi: false, lastLeft: 0, lastT: 0, v: 0, raf: null };
-    const cancelAnim = () => { if (st.raf) { cancelAnimationFrame(st.raf); st.raf = null; } };
-    const maxLeft = () => Math.max(0, el.scrollWidth - el.clientWidth);
-    const animateTo = (target) => {
-      const from = el.scrollLeft;
-      if (Math.abs(target - from) < 1) { el.scrollLeft = target; return; }
-      const t0 = performance.now();
-      const step = (now) => {
-        const k = Math.min(1, (now - t0) / 220);
-        el.scrollLeft = from + (target - from) * (1 - Math.pow(1 - k, 3));
-        st.raf = k < 1 ? requestAnimationFrame(step) : null;
-      };
-      st.raf = requestAnimationFrame(step);
-    };
-    // Phone Day: after any scroll that wasn't a finger drag (Assign scroll-to-card, retarget...) settle on a whole column.
-    let settleT = null;
-    const onScrollSettle = () => {
-      const cfg = lockCfgRef.current;
-      if (!cfg.phoneDay || st.touching || st.raf || cardActiveRef.current) return;
-      clearTimeout(settleT);
-      settleT = setTimeout(() => {
-        if (st.touching || st.raf || cardActiveRef.current) return;
-        const target = snapTarget({ left: el.scrollLeft, velocity: 0, colW: cfg.colW, max: maxLeft() });
-        if (Math.abs(target - el.scrollLeft) > 1) animateTo(target);
-      }, 140);
-    };
-    const { onStart, onMove, onEnd, cancel: cancelSwipe } = touchSwipeHandlers({ el, st, isCardActive: () => cardActiveRef.current, getCfg: () => lockCfgRef.current, animateTo, cancelAnim, maxLeft });
-    swipeCancelRef.current = cancelSwipe;
     let wx = 0; let wy = 0; let wraf = null;
     const burst = createWheelBurst();
     const onWheel = (e) => {
@@ -352,21 +334,26 @@ const CalendarGrid = ({
       e.preventDefault();
       wx += r.dx; wy += r.dy;
       if (wraf) return;
-      wraf = requestAnimationFrame(() => { wraf = null; el.scrollBy(wx, wy); wx = 0; wy = 0; });
+      wraf = requestAnimationFrame(() => { wraf = null; scrollGridBy(el, vRef.current || el, wx, wy); wx = 0; wy = 0; });
     };
-    el.addEventListener('touchstart', onStart, { passive: true });
-    el.addEventListener('touchmove', onMove, { passive: true });
-    el.addEventListener('touchend', onEnd, { passive: true });
-    el.addEventListener('touchcancel', onEnd, { passive: true });
     el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('scroll', onScrollSettle, { passive: true });
-    return () => {
-      cancelAnim(); clearTimeout(settleT); el.removeEventListener('scroll', onScrollSettle); if (wraf) cancelAnimationFrame(wraf);
-      el.removeEventListener('touchstart', onStart); el.removeEventListener('touchmove', onMove);
-      el.removeEventListener('touchend', onEnd); el.removeEventListener('touchcancel', onEnd);
-      el.removeEventListener('wheel', onWheel);
-    };
+    return () => { if (wraf) cancelAnimationFrame(wraf); el.removeEventListener('wheel', onWheel); };
   }, [viewMode]);
+
+  // Touch: the sideways pinned parts (time gutter, pinned Unassigned) follow the outer scroller on the compositor (CSS scroll-driven
+  // animation); --cal-maxx is its travel. Where animation-timeline is missing, --cal-x is written from the scroll event instead.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!nested || !el) return undefined;
+    const setMax = () => el.style.setProperty('--cal-maxx', `${Math.max(0, el.scrollWidth - el.clientWidth)}px`);
+    setMax();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(setMax) : null;
+    ro?.observe(el); if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    const noTimeline = !(window.CSS?.supports?.('animation-timeline: scroll()'));
+    const onScrollX = () => el.style.setProperty('--cal-x', `${el.scrollLeft}px`);
+    if (noTimeline) el.addEventListener('scroll', onScrollX, { passive: true });
+    return () => { ro?.disconnect(); el.removeEventListener('scroll', onScrollX); };
+  }, [nested, viewMode]);
 
   // Effective hour height. Phone day view: 96px at 100% (desktop and phone multi-day stay 72px); zoom scales both the same way.
   const eHH = (phoneDay ? PHONE_HOUR_BASE : HOUR_HEIGHT) * zoomScale;
@@ -745,13 +732,14 @@ const CalendarGrid = ({
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
+    const vs = vRef.current || scroller; // the up/down scroller (the same element on a mouse screen)
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const behavior = smooth ? 'smooth' : 'auto';
     if (!draftKey) {
       const saved = draftScrollRestoreRef.current;
       draftScrollRestoreRef.current = null;
-      scroller.style.paddingBottom = '';
-      if (saved) scroller.scrollTo({ left: saved.left, top: saved.top ?? scroller.scrollTop, behavior });
+      vs.style.paddingBottom = '';
+      if (saved) scrollGridTo(scroller, vs, saved.left, saved.top ?? vs.scrollTop, behavior);
       const t = setTimeout(() => setSpacerActive(false), saved && smooth ? 450 : 0);
       return () => clearTimeout(t);
     }
@@ -761,12 +749,12 @@ const CalendarGrid = ({
       // ZNLY-285 phone: the open booking sits in a bottom sheet. A bottom spacer (= sheet height) lets any card scroll clear of it,
       // and the card is scrolled into the visible top 38%. Quick-create / block drafts have their own full-screen sheet: untouched.
       if (draftGhost || !selectedBookingId) return undefined;
-      if (draftScrollRestoreRef.current && draftScrollRestoreRef.current.top == null) draftScrollRestoreRef.current.top = scroller.scrollTop;
+      if (draftScrollRestoreRef.current && draftScrollRestoreRef.current.top == null) draftScrollRestoreRef.current.top = vs.scrollTop;
       const sheetEl = () => document.querySelector('[data-detent-sheet]');
       const applyPad = () => {
         const el = sheetEl();
         const h = el && el.getAttribute('data-detent-sheet') === 'half' ? Math.round(el.getBoundingClientRect().height) : 0;
-        scroller.style.paddingBottom = h ? `${h}px` : '';
+        vs.style.paddingBottom = h ? `${h}px` : '';
         return h;
       };
       const ensureVisibleY = () => {
@@ -782,7 +770,7 @@ const CalendarGrid = ({
         const stickyLeft = TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0);
         if (g.left < sr.left + stickyLeft + 12) dx = g.left - (sr.left + stickyLeft + 12);
         else if (g.right > sr.right - 12) dx = g.right - (sr.right - 12);
-        if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior });
+        if (dx || dy) scrollGridBy(scroller, vs, dx, dy, behavior);
       };
       const t1 = setTimeout(ensureVisibleY, 260); // after the sheet has slid in and settled at its fixed 62% height
       const el0 = sheetEl();
@@ -805,7 +793,7 @@ const CalendarGrid = ({
       let dy = 0;
       if (g.top < sr.top + 12) dy = g.top - sr.top - 48;
       else if (g.bottom > sr.bottom - 12) dy = g.bottom - sr.bottom + 48;
-      if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior });
+      if (dx || dy) scrollGridBy(scroller, vs, dx, dy, behavior);
     };
     // Measure the real panel, size the spacer to it, then (after the spacer rendered) scroll into view.
     let timer2;
@@ -1060,10 +1048,10 @@ const CalendarGrid = ({
     if (hasScrolledToNowRef.current || !days.includes(todayStr)) return;
     let raf1, raf2, timer;
     const tryScroll = () => {
-      const el = scrollRef.current;
+      const el = vRef.current || scrollRef.current;
       if (!el || el.clientHeight === 0 || el.scrollHeight <= el.clientHeight) return false;
-      // The sticky header sits inside the scroller: centre the now-line in the part of the view below it.
-      const headerH = el.firstElementChild?.offsetHeight || 0;
+      // One scroller: the sticky header sits inside it, so centre the now-line below the header. Nested: the header is outside the up/down scroller.
+      const headerH = vRef.current ? 0 : (el.firstElementChild?.offsetHeight || 0);
       el.scrollTop = Math.max(0, (nowTop || 0) - (el.clientHeight - headerH) / 2);
       hasScrolledToNowRef.current = true;
       return true;
@@ -1122,7 +1110,6 @@ const CalendarGrid = ({
   const { ghost: moveGhost, pickedKey: movePickedKey } = useContext(MoveModeContext);
   const cardActive = !!activeDragId || !!movePickedKey;
   cardActiveRef.current = cardActive;
-  useEffect(() => { if (cardActive) swipeCancelRef.current?.(); }, [cardActive]); // a pick that starts mid-swipe ends the swipe at once, no snap
 
   // ── Column header renderer ────────────────────────────────
   const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the stacked avatar / name / status header
@@ -1163,7 +1150,7 @@ const CalendarGrid = ({
         key={col.id}
         data-col-header
         className={`relative flex-1 border-r border-border last:border-r-0 ${phoneDay ? 'h-[76px]' : stackedHeader ? 'h-[72px]' : 'h-10'} flex items-center justify-center px-2 ${stackedHeader && isUnassigned && columnMode !== 'room' && assignCount > 0 ? 'bg-warning/10' : ''}`}
-        style={{ minWidth: minColWidth }}
+        style={{ minWidth: minColWidth, ...(snapCols && !(isUnassigned && pinUnassigned) ? { scrollSnapAlign: 'start', scrollSnapStop: phoneDay ? 'always' : undefined } : null) }}
         onMouseEnter={(e) => showHeaderTooltip(e, onlineUnassignedTooltip || [col.name, hdrShift?.full, trDesc?.sentence].filter(Boolean).join(' · '))}
         onMouseLeave={hideHeaderTooltip}
         onClick={staffDayActions && col.type === 'therapist' && viewMode === 'day' ? (e) => {
@@ -1299,7 +1286,7 @@ const CalendarGrid = ({
   const renderTimeLabels = () => {
     const showNow = days.includes(todayStr) && nowTop >= 0 && nowTop <= totalHeight;
     return (
-      <div className="shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
+      <div className={`shrink-0 border-r border-border relative bg-surface ${PIN_L} z-header`} style={{ width: TIME_COL_WIDTH }}>
         {hours.map((hour) => {
           const top = (hour - openHour) * eHH + TOP_PAD;
           if (showNow && Math.abs(top - nowTop) < 14) return null; // the now pill replaces the hour label it would collide with
@@ -1828,7 +1815,7 @@ const CalendarGrid = ({
     <div
       key={col.id}
       className="flex-1 relative border-r border-border last:border-r-0 cursor-pointer"
-      style={{ minWidth: minColWidth, height: totalHeight, ...(!isMultiDay ? { scrollSnapAlign: 'start' } : null) }}
+      style={{ minWidth: minColWidth, height: totalHeight }}
       data-cal-column="true"
       data-day={day} data-col-id={col.id} data-col-type={col.type} data-col-name={col.name}
       onClick={(e) => handleColumnClick(e, day, col)}
@@ -1922,16 +1909,17 @@ const CalendarGrid = ({
       <div
         ref={scrollRef}
         data-sticky-left={TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0)}
-        className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
-        style={{ ...(isPhone ? { touchAction: 'pan-y' } : null), ...(!isMultiDay ? { scrollPaddingLeft: TIME_COL_WIDTH + (pinUnassigned ? unassignedW : 0), scrollPaddingTop: phoneDay ? 76 : 72 } : null) }}
+        className={`flex-1 overflow-x-scroll calendar-grid-scroll ${nested ? 'cal-nested overflow-y-hidden' : 'overflow-y-auto'}`}
+        style={{ ...(snapCols ? { scrollSnapType: cardActive ? 'none' : (phoneDay ? 'x mandatory' : 'x proximity') } : null), ...(!isMultiDay ? { scrollPaddingLeft: TIME_COL_WIDTH + (pinUnassigned ? unassignedW : 0), scrollPaddingTop: phoneDay ? 76 : 72 } : null) }}
         onScroll={(e) => {
           const scrolled = e.target.scrollLeft > 0;
           if (scrolled !== gridScrolledRef.current) { gridScrolledRef.current = scrolled; setGridScrolled(scrolled); }
           if (phoneDay) updateMoreRight();
         }}
       >
+      <NestWrap {...(nested ? { className: 'cal-nest-wrap', style: { minWidth: TIME_COL_WIDTH + columnsMinWidth } } : null)}>
       <div
-        className="sticky top-0 z-sidebar bg-background border-b border-border"
+        className="sticky top-0 z-sidebar bg-background border-b border-border shrink-0"
         style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}>
@@ -1971,6 +1959,7 @@ const CalendarGrid = ({
           )}
         </div>
       </div>
+        <NestV {...(nested ? { ref: vRef, className: 'cal-vscroll' } : null)}>
         <div
           ref={gridBodyRef}
           className="flex relative"
@@ -1988,10 +1977,10 @@ const CalendarGrid = ({
           {unassignedCol && (
             <div
               className={`shrink-0 relative border-r border-border bg-surface overflow-hidden cursor-pointer ${
-                pinUnassigned ? 'sticky z-header' : ''
+                pinUnassigned ? `${nested ? 'cal-xpin' : 'sticky'} z-header` : ''
               }`}
               style={pinUnassigned
-                ? { left: TIME_COL_WIDTH, width: unassignedW, height: totalHeight, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
+                ? { ...(nested ? null : { left: TIME_COL_WIDTH }), width: unassignedW, height: totalHeight, boxShadow: gridScrolled ? PINNED_SHADOW : undefined }
                 : { minWidth: minColWidth, height: totalHeight }
               }
               data-cal-column="true"
@@ -2008,18 +1997,20 @@ const CalendarGrid = ({
             {regularColumns.map(col => renderColumn(col, currentDate))}
           </div>
           {phoneDay && moreRight && (
-            <div aria-hidden="true" data-more-right="true" className="sticky right-0 shrink-0 pointer-events-none z-5"
+            <div aria-hidden="true" data-more-right="true" className={`${nested ? 'cal-xpin-r' : 'sticky right-0'} shrink-0 pointer-events-none z-5`}
               style={{ width: 14, marginLeft: -14, height: totalHeight, background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(0,0,0,0.07))' }} />
           )}
         </div>
         {phoneDayNote && (
-          <div className="sticky left-0 pointer-events-none flex justify-center px-3 z-5" style={{ width: viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
+          <div className={`${PIN_L} pointer-events-none flex justify-center px-3 z-5`} style={{ width: viewportW, top: 96, marginTop: -totalHeight + 96, height: 0 }}>
             <div data-day-note="true" className="pointer-events-none max-w-[300px] text-center rounded-spa-lg border border-border bg-surface shadow-spa-resting px-4 py-3 font-body" style={{ marginLeft: TIME_COL_WIDTH }}>
               <div className="text-[13px] font-semibold text-text-primary">{phoneDayNote.title}</div>
               <div className="text-[12px] text-text-secondary mt-0.5">{phoneDayNote.sub}</div>
             </div>
           </div>
         )}
+        </NestV>
+        </NestWrap>
       </div>
       <BottomSheet isOpen={!!overflowSheet} title={`${overflowSheet ? overflowSheet.length : 0} more booking${overflowSheet && overflowSheet.length === 1 ? '' : 's'}`} onClose={() => setOverflowSheet(null)}>
         <div className="divide-y divide-border">
@@ -2047,15 +2038,15 @@ const CalendarGrid = ({
       <div
         ref={scrollRef}
         data-sticky-left={TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0)}
-        className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
-        style={isPhone ? { touchAction: 'pan-y' } : undefined}
+        className={`flex-1 overflow-x-scroll calendar-grid-scroll ${nested ? 'cal-nested overflow-y-hidden' : 'overflow-y-auto'}`}
         onScroll={(e) => {
           const scrolled = e.target.scrollLeft > 0;
           if (scrolled !== gridScrolledRef.current) { gridScrolledRef.current = scrolled; setGridScrolled(scrolled); }
         }}
       >
+      <NestWrap {...(nested ? { className: 'cal-nest-wrap', style: { minWidth: TIME_COL_WIDTH + daysMinWidth } } : null)}>
       <div
-        className="sticky top-0 z-sidebar bg-background border-b border-border"
+        className="sticky top-0 z-sidebar bg-background border-b border-border shrink-0"
         style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}>
@@ -2091,6 +2082,7 @@ const CalendarGrid = ({
           </div>
         </div>
       </div>
+        <NestV {...(nested ? { ref: vRef, className: 'cal-vscroll' } : null)}>
         <div
           ref={gridBodyRef}
           className="flex relative"
@@ -2129,6 +2121,8 @@ const CalendarGrid = ({
             })}
           </div>
         </div>
+        </NestV>
+        </NestWrap>
       </div>
     </div>
   );

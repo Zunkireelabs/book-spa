@@ -1,17 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickTouchAxis, wheelAxis, createWheelBurst, snapTarget, coastTarget, touchSwipeHandlers, edgeSpeed, edgeAcceleration } from './scrollAxisLock';
-
-describe('pickTouchAxis', () => {
-  it('waits below the threshold', () => { expect(pickTouchAxis(5, 3)).toBeNull(); expect(pickTouchAxis(0, 7)).toBeNull(); });
-  it('picks vertical for a vertical swipe', () => { expect(pickTouchAxis(2, 20)).toBe('y'); });
-  it('picks horizontal for a clearly horizontal swipe', () => { expect(pickTouchAxis(30, 5)).toBe('x'); });
-  it('is biased towards vertical on a diagonal', () => {
-    expect(pickTouchAxis(20, 20)).toBe('y');
-    expect(pickTouchAxis(23, 20)).toBe('y');
-    expect(pickTouchAxis(25, 20)).toBe('x');
-  });
-  it('threshold is inclusive', () => { expect(pickTouchAxis(8, 0)).toBe('x'); });
-});
+import { wheelAxis, createWheelBurst, scrollGridBy, scrollGridTo, edgeSpeed, edgeAcceleration } from './scrollAxisLock';
 
 describe('wheelAxis', () => {
   it('null for nothing', () => expect(wheelAxis(0, 0)).toBeNull());
@@ -42,66 +30,21 @@ describe('createWheelBurst', () => {
   });
 });
 
-describe('snapTarget', () => {
-  const base = { colW: 100, max: 500 };
-  it('settles on the nearest column when slow', () => {
-    expect(snapTarget({ ...base, left: 140, velocity: 0.1 })).toBe(100);
-    expect(snapTarget({ ...base, left: 160, velocity: -0.1 })).toBe(200);
+describe('scrollGridBy / scrollGridTo (ZNLY-696: one element or two)', () => {
+  const mk = () => { const calls = []; return { calls, scrollBy: (o) => calls.push(['by', o]), scrollTo: (o) => calls.push(['to', o]) }; };
+  it('one element: one call with both axes', () => {
+    const el = mk(); scrollGridBy(el, el, 5, 7, 'auto');
+    expect(el.calls).toEqual([['by', { left: 5, top: 7, behavior: 'auto' }]]);
   });
-  it('a quick flick moves on to the next column in that direction', () => {
-    expect(snapTarget({ ...base, left: 120, velocity: 0.5 })).toBe(200);
-    expect(snapTarget({ ...base, left: 180, velocity: -0.5 })).toBe(100);
+  it('two elements: sideways to the outer, up/down to the inner, nothing for a zero', () => {
+    const o = mk(); const i = mk(); scrollGridBy(o, i, 5, 0, 'auto'); scrollGridBy(o, i, 0, 9, 'auto');
+    expect(o.calls).toEqual([['by', { left: 5, behavior: 'auto' }]]);
+    expect(i.calls).toEqual([['by', { top: 9, behavior: 'auto' }]]);
   });
-  it('a flick exactly on a column stays there', () => {
-    expect(snapTarget({ ...base, left: 200, velocity: 0.5 })).toBe(200);
-  });
-  it('clamps to the scroll range', () => {
-    expect(snapTarget({ ...base, left: 490, velocity: 0.6 })).toBe(500);
-    expect(snapTarget({ ...base, left: 20, velocity: -0.6 })).toBe(0);
-    expect(snapTarget({ ...base, left: 330, velocity: 0 })).toBe(300);
-  });
-});
-
-describe('coastTarget', () => {
-  it('coasts in the direction of travel and clamps', () => {
-    expect(coastTarget({ left: 100, velocity: 1, max: 1000, ms: 200 })).toBe(300);
-    expect(coastTarget({ left: 100, velocity: -1, max: 1000, ms: 200 })).toBe(0);
-    expect(coastTarget({ left: 900, velocity: 2, max: 1000, ms: 200 })).toBe(1000);
-  });
-});
-
-describe('touchSwipeHandlers (ZNLY-666 R5: the swipe yields to a picked card)', () => {
-  const make = (card) => {
-    const el = { scrollLeft: 100, scrollWidth: 2000, clientWidth: 400, closest: () => null, addEventListener() {}, removeEventListener() {} };
-    const st = { touching: false, x0: 0, y0: 0, sl: 0, axis: null, dragging: false, multi: false, lastLeft: 0, lastT: 0, v: 0, raf: null };
-    const calls = [];
-    const h = touchSwipeHandlers({ el, st, isCardActive: () => card.on, getCfg: () => ({ phoneDay: true, colW: 100 }), animateTo: (t) => calls.push(t), cancelAnim: () => calls.push('cancel'), maxLeft: () => 1600 });
-    const t = (x, y, ts) => ({ touches: [{ clientX: x, clientY: y }], timeStamp: ts });
-    return { el, st, h, calls, t };
-  };
-  it('no card: a sideways swipe scrolls and snaps as before', () => {
-    const { el, h, calls, t } = make({ on: false });
-    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16)); h.onMove(t(60, 100, 32));
-    expect(el.scrollLeft).toBe(240);
-    h.onEnd({ touches: [], timeStamp: 400 });
-    expect(calls.filter((c) => typeof c === 'number')).toEqual([200]);
-  });
-  it('card picked: no scrollLeft change, no snap', () => {
-    const { el, h, calls, t } = make({ on: true });
-    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16)); h.onMove(t(60, 100, 32));
-    expect(el.scrollLeft).toBe(100);
-    h.onEnd({ touches: [], timeStamp: 400 });
-    expect(calls.filter((c) => typeof c === 'number')).toEqual([]);
-  });
-  it('card picked mid-swipe: the swipe ends at once, no snap afterwards', () => {
-    const card = { on: false };
-    const { el, st, h, calls, t } = make(card);
-    h.onStart(t(200, 100, 0)); h.onMove(t(120, 100, 16));
-    expect(st.dragging).toBe(true);
-    card.on = true; h.cancel();
-    h.onMove(t(40, 100, 32)); h.onEnd({ touches: [], timeStamp: 400 });
-    expect(el.scrollLeft).toBe(180);
-    expect(calls.filter((c) => typeof c === 'number')).toEqual([]);
+  it('scrollGridTo splits left / top the same way', () => {
+    const o = mk(); const i = mk(); scrollGridTo(o, i, 3, 4, 'smooth');
+    expect(o.calls).toEqual([['to', { left: 3, behavior: 'smooth' }]]);
+    expect(i.calls).toEqual([['to', { top: 4, behavior: 'smooth' }]]);
   });
 });
 

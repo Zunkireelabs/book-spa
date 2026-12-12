@@ -1,20 +1,9 @@
-// Axis-lock maths for the calendar scroller (ZNLY-302). Pure helpers: no DOM, so they are unit-tested.
-// Vertical is favoured: hours are what people scroll most, and a thumb swipe is rarely a clean horizontal line.
+// Axis-lock maths for the calendar scroller (ZNLY-302). Pure helpers, unit-tested. Touch axis lock is native since ZNLY-696 (nested scrollers).
 
-export const TOUCH_THRESHOLD = 8;    // px of finger travel before a swipe picks its axis
 export const HORIZONTAL_BIAS = 1.2;  // horizontal only when |dx| > 1.2 * |dy|
 export const WHEEL_IDLE_MS = 120;    // a gap this long ends a wheel / trackpad burst
 export const WHEEL_LOCK_PX = 6;      // accumulated travel before a wheel burst commits to an axis
 export const DIAGONAL_RATIO = 0.3;   // a wheel event is "diagonal" (and gets intercepted) only when minor/major is above this
-export const FLICK_SPEED = 0.3;      // px per ms: a release faster than this moves on to the next column
-
-// Which axis does a finger drag of (dx, dy) belong to? null = not decided yet (still under the threshold).
-export function pickTouchAxis(dx, dy, { threshold = TOUCH_THRESHOLD, bias = HORIZONTAL_BIAS } = {}) {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  if (Math.max(ax, ay) < threshold) return null;
-  return ax > bias * ay ? 'x' : 'y';
-}
 
 // Dominant axis of a single wheel event (same bias), or null for no movement.
 export function wheelAxis(dx, dy, bias = HORIZONTAL_BIAS) {
@@ -51,64 +40,17 @@ export function createWheelBurst({ idleMs = WHEEL_IDLE_MS, lockPx = WHEEL_LOCK_P
   };
 }
 
-// Where a horizontal drag settles on release (phone Day view): the nearest whole column, or the next one in the
-// direction of a quick flick. `left` = scrollLeft now, `velocity` = px/ms of scrollLeft (positive = moving to later columns).
-export function snapTarget({ left, velocity = 0, colW, max, flick = FLICK_SPEED }) {
-  if (!colW || colW <= 0) return Math.max(0, Math.min(max, left));
-  const at = left / colW;
-  let k = Math.round(at);
-  if (Math.abs(velocity) > flick) k = velocity > 0 ? Math.ceil(at - 1e-6) : Math.floor(at + 1e-6);
-  return Math.max(0, Math.min(max, k * colW));
+// ZNLY-696 Lock B: on a touch screen the grid is two native scrollers (outer = sideways, inner = up/down); on a mouse screen they are one
+// element. These two write to the right one(s). With one element a single call keeps a smooth scroll in one piece.
+export function scrollGridBy(outer, inner, dx, dy, behavior) {
+  if (outer === inner) { if (dx || dy) outer.scrollBy({ left: dx, top: dy, behavior }); return; }
+  if (dx) outer.scrollBy({ left: dx, behavior });
+  if (dy) inner.scrollBy({ top: dy, behavior });
 }
-
-// Free release (Week / 4-day on a phone: no snap): coast a little way in the direction of travel.
-export function coastTarget({ left, velocity = 0, max, ms = 220 }) {
-  return Math.max(0, Math.min(max, left + velocity * ms));
-}
-
-// ZNLY-666 R5: the finger swipe handlers (moved out of CalendarGrid so the guard is unit-tested). While a card is picked or
-// dragged (isCardActive) the swipe does nothing: no scrollLeft change, no snap/coast. A pick that starts mid-swipe calls cancel().
-export function touchSwipeHandlers({ el, st, isCardActive, getCfg, animateTo, cancelAnim, maxLeft }) {
-  const cancel = () => { st.dragging = false; st.axis = null; cancelAnim(); };
-  const onStart = (e) => {
-    st.touching = true;
-    cancelAnim();
-    if (e.touches.length > 1) { st.multi = true; st.axis = null; st.dragging = false; return; }
-    st.multi = false; st.axis = null; st.dragging = false; st.v = 0;
-    st.x0 = e.touches[0].clientX; st.y0 = e.touches[0].clientY; st.sl = el.scrollLeft;
-    st.lastLeft = st.sl; st.lastT = e.timeStamp;
-  };
-  const onMove = (e) => {
-    if (isCardActive()) { cancel(); return; }
-    if (st.multi || e.touches.length > 1) return;
-    const x = e.touches[0].clientX;
-    if (!st.axis) st.axis = pickTouchAxis(st.x0 - x, st.y0 - e.touches[0].clientY);
-    if (st.axis !== 'x' || el.closest('.scroll-locked')) return;
-    st.dragging = true;
-    const left = Math.max(0, Math.min(maxLeft(), st.sl + (st.x0 - x)));
-    el.scrollLeft = left;
-    const dt = e.timeStamp - st.lastT;
-    if (dt > 0) { st.v = 0.7 * ((left - st.lastLeft) / dt) + 0.3 * st.v; st.lastLeft = left; st.lastT = e.timeStamp; }
-  };
-  const onEnd = (e) => {
-    if (e.touches.length > 0) return;
-    st.touching = false;
-    if (st.multi) { st.multi = false; return; }
-    if (isCardActive()) { st.dragging = false; return; }
-    if (!st.dragging) return;
-    st.dragging = false;
-    // the finger that dragged must not also "tap" the card it lifted from
-    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
-    el.addEventListener('click', swallow, true);
-    setTimeout(() => el.removeEventListener('click', swallow, true), 350);
-    const cfg = getCfg();
-    const quiet = e.timeStamp - st.lastT > 100; // finger rested before lifting: no flick
-    const v = quiet ? 0 : st.v;
-    animateTo(cfg.phoneDay
-      ? snapTarget({ left: el.scrollLeft, velocity: v, colW: cfg.colW, max: maxLeft() })
-      : coastTarget({ left: el.scrollLeft, velocity: v, max: maxLeft() }));
-  };
-  return { onStart, onMove, onEnd, cancel };
+export function scrollGridTo(outer, inner, left, top, behavior) {
+  if (outer === inner) { outer.scrollTo({ left, top, behavior }); return; }
+  outer.scrollTo({ left, behavior });
+  inner.scrollTo({ top, behavior });
 }
 
 // ZNLY-666 R5/R6: the finger auto-scroll strips are a true EDGE_STRIP_PX wide, measured on the part of the scroller that shows times and staff
