@@ -531,6 +531,11 @@ const BookingActionModal = ({
   // open is 0 requests; any write clears the shared read, and a re-run for a changed booking (a realtime change from another session) skips the cache.
   const panelFetchedRef = useRef(null);  // `${bookingId}` the panel was last read for
   const [panelReadFailed, setPanelReadFailed] = useState(false); // ZNLY-668 part 3: the last panel read failed; checkout blocks Collect until a retry succeeds
+  // ZNLY-668 part 6: the inputs the panel read depends on. A read counts as in flight from the SAME render the inputs change in (key now != key last read),
+  // so checkout never offers the old panel row's amounts for one render, nor while the new read runs.
+  const panelInputKey = [isOpen, booking?.bookingId, booking?.visitId, booking?.customerId, booking?.customerPhone, booking?.status, booking?.paymentStatus, booking?.finalAmount, booking?.discountAmount, booking?.amountPaid, booking?.therapist?.id, booking?.startTime, booking?.date, branchId, multiServiceBookings, blockReload].join('|');
+  const [panelReadKey, setPanelReadKey] = useState(null); // the input key of the last finished read
+  const hostReading = !!isOpen && !!booking?.bookingId && (panelReading || panelReadKey !== panelInputKey);
   const [panelReadSeq, setPanelReadSeq] = useState(0); // ZNLY-668 part 4: counts finished panel reads (the checkout waits for one after a refusal)
   const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
@@ -551,9 +556,11 @@ const BookingActionModal = ({
     const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
     const relatedChanged = relatedKeyRef.current !== relKey; // recorded only after a read succeeds (below): a failed first read must still get the default ticks on Retry
     setPanelReading(true);
+    const readKeyAtStart = panelInputKey;
     getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
       if (cancelled) return;
       setPanelReading(false);
+      setPanelReadKey(readKeyAtStart);
       setPanelReadSeq((n) => n + 1);
       if (error || !data) {
         setPanelReadFailed(true);
@@ -4075,6 +4082,7 @@ const BookingActionModal = ({
           onStale={() => { setBlockReload((n) => n + 1); onRefreshBooking?.(booking.bookingId); }}
           readFailed={panelReadFailed}
           hostReadSeq={panelReadSeq}
+          hostReading={hostReading}
           onRetryRead={() => setBlockReload((n) => n + 1)}
           onClose={(res) => {
             setShowPaymentModal(false);

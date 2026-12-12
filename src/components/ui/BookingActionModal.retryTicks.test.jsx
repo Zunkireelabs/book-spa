@@ -20,6 +20,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   getBookingPanel: vi.fn(async ({ booking }) => {
     const r = panel.reads[booking.bookingId];
     if (r === 'pending') return new Promise(() => {});
+    if (typeof r === 'function') return r();
     if (r === 'fail') return { data: null, error: { message: 'Failed to fetch' } };
     return { data: r, error: null };
   }),
@@ -75,5 +76,24 @@ describe('the earlier balance is ticked in the real checkout (ZNLY-668 part 5)',
     await act(async () => { fireEvent.click(retry); });
     await waitFor(() => expect(document.body.textContent).toMatch(/BK-OLD/));
     await waitFor(() => expect(collectBtn().textContent).toMatch(/139/));
+  });
+});
+
+describe('Collect is off while the panel re-reads (ZNLY-668 part 6)', () => {
+  it('the booking changes 100 -> 150: Collect is off at once and while the read is pending, then offers 150', async () => {
+    const row = (n) => ({ ...lip, base_amount: n, final_amount: n });
+    panel.reads.lip = read([row(100)], []);
+    const view100 = view(lip, { finalAmount: 100, baseAmount: 100 });
+    const { rerender } = render(ui(view100, 'details'));
+    await openCheckout();
+    await waitFor(() => expect(collectBtn().textContent).toMatch(/100/));
+    let land; panel.reads.lip = () => new Promise((res) => { land = () => res({ data: read([row(150)], []), error: null }); });
+    rerender(ui(view(lip, { finalAmount: 150, baseAmount: 150 }), 'details')); // the parent refresh
+    expect(collectBtn().disabled).toBe(true); // the same render: no gap with the old 100
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(collectBtn().disabled).toBe(true); // read still pending
+    await act(async () => { land(); });
+    await waitFor(() => expect(collectBtn().disabled).toBe(false));
+    expect(collectBtn().textContent).toMatch(/150/);
   });
 });
