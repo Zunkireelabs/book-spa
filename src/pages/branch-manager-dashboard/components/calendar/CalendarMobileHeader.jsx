@@ -267,6 +267,7 @@ const CalendarMobileHeader = ({
         <SheetSection title="Gestures">
           <ul className="text-[14px] text-text-secondary leading-relaxed space-y-2">
             <li>Swipe left or right on the date at the top to change day (or 4 days, week, month).</li>
+            <li>Pinch the grid to zoom the time scale.</li>
             <li>Scroll sideways to see more {(staffLabel || 'staff').toLowerCase()}; the Unassigned strip stays pinned on the left.</li>
             <li>Drag a booking to reschedule it (Pending, or before its start time; not paid, in progress or closed). Drag on an empty column to start a new booking.</li>
           </ul>

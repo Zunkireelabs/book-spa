@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react';
 
 // Keyboard shortcuts (calendar view only; ignored while typing or when a modal dialog is open).
 // The handler is re-pointed every render so the single document listener always sees current state.
-export function useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen, disabled = false }) {
+export function useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen }) {
   const shortcutRef = useRef(null);
   shortcutRef.current = (e) => {
-    if (disabled || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     const tag = t?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return;

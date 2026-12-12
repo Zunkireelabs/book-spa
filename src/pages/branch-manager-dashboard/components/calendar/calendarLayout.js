@@ -122,24 +122,3 @@ export function getOverlapLayout(clusterSize) {
 
   return { cards, badge };
 }
-
-// ZNLY-666 R6: where the card's top sits when the drag starts, and how far down the card the pointer grabbed it. The grid's hour height is a
-// FRACTION when zoomed (e.g. "57.6"): it must be read with parseFloat, or the offset is off and the dropped time lands 5 min early.
-export function grabOffset({ cursorY, gridTop, openHour, hourHeight, startTime }) {
-  const [h, m] = String(startTime).split(':').map(Number);
-  const hh = parseFloat(hourHeight);
-  const cardTop = gridTop + (((h - openHour) * 60 + m) / 60) * hh;
-  return cursorY - cardTop;
-}
-
-// Who may reorder the staff / room column headers (it saves the branch's own order, which a view-only login can never write: ZNLY-697, migration 505).
-export const canReorderColumns = (role) => ['staff', 'manager', 'admin'].includes(role);
-
-// ZNLY-666 (QE warning 1): the time under the pointer, to the NEAREST `step` minutes (not the floor): a finger that drifts a few px while it moves
-// sideways keeps the time; it takes half a slot of travel to move it one slot. One helper for mouse and touch, drag label and drop.
-export function timeFromPointerY({ pointerY, gridTop, grabOffset: grab = 0, hourHeight, openHour, step = 5 }) {
-  const minutesFromTop = ((pointerY - gridTop - grab) / hourHeight) * 60;
-  const snapped = Math.round(minutesFromTop / step) * step;
-  if (snapped < 0) return { hour: openHour, minute: 0 };
-  return { hour: Math.floor(snapped / 60) + openHour, minute: snapped % 60 };
-}

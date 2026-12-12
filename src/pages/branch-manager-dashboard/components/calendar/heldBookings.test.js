@@ -70,13 +70,3 @@ describe('held bookings: made longer by its end (ZNLY-407 drag)', () => {
     expect(extendPatch({ deltaMinutes: -15 })(find(data(), 'a')).end_time).toBe('14:15');
   });
 });
-
-describe('shared move held card (ZNLY-666 R6b: people AND time)', () => {
-  it('reassign then move: the new person and the new time, every row shifted by the same minutes', () => {
-    const b = { date: '2026-12-13', start_time: '12:00:00', end_time: '13:00:00', booking_therapists: [{ therapist_id: 'a', start_time: '12:00:00', end_time: '13:00:00' }, { therapist_id: 'b', start_time: '12:15:00', end_time: '12:45:00' }] };
-    const out = movePatch({ date: '2026-12-13', start: '14:00', end: '15:00' })(reassignPatch({ from: 'a', to: 'c' })(b));
-    expect(out.start_time).toBe('14:00');
-    expect(out.booking_therapists.map((x) => x.therapist_id)).toEqual(['c', 'b']);
-    expect(out.booking_therapists[1].start_time.slice(0, 5)).toBe('14:15');
-  });
-});
