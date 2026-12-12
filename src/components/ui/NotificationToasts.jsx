@@ -7,7 +7,7 @@ import { bookingWords } from './NotificationBell';
 
 const VISIBLE_MS = 8000;
 
-const Card = ({ p, onOpen, onClose, branchName, words, stacked, desktop }) => {
+export const Card = ({ p, onOpen, onClose, branchName, words, stacked, desktop }) => {
   const [left, setLeft] = useState(VISIBLE_MS);
   const hover = useRef(false);
   useEffect(() => {
@@ -32,8 +32,8 @@ const Card = ({ p, onOpen, onClose, branchName, words, stacked, desktop }) => {
       onMouseLeave={() => { hover.current = false; }}
       className={`relative overflow-hidden bg-white border border-gray-200 rounded-spa-lg shadow-spa-modal p-3.5 flex gap-3 ${stacked ? 'scale-[0.96] opacity-90' : ''}`}
     >
-      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${isApproval ? 'bg-warning/10 text-warning' : n.type === 'attendance_gaps' ? 'bg-blue-50 text-blue-600' : 'bg-primary/10 text-primary'}`}>
-        <Icon name={isApproval ? 'Percent' : n.type === 'attendance_gaps' ? 'Clock' : 'Globe'} size={15} />
+      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${isApproval ? 'bg-warning/10 text-warning' : p.type === 'attendance_gaps' ? 'bg-blue-50 text-blue-600' : 'bg-primary/10 text-primary'}`}>
+        <Icon name={isApproval ? 'Percent' : p.type === 'attendance_gaps' ? 'Clock' : 'Globe'} size={15} />
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-[13.5px] font-body-medium text-text-primary pr-6 flex items-center gap-2 flex-wrap">
@@ -63,7 +63,7 @@ const Card = ({ p, onOpen, onClose, branchName, words, stacked, desktop }) => {
   );
 };
 
-const NotificationToasts = () => {
+const ToastStack = () => {
   const { popups, soundPill, visibleCount, openItem, closePopup, inboxPath, branches, askDesktop, allowDesktop, declineDesktop } = useNotifications();
   const industry = useIndustry();
   const words = bookingWords(industry);
@@ -103,5 +103,15 @@ const NotificationToasts = () => {
     </>
   );
 };
+
+// A pop-up must never take the staff app down: on any render error the stack just disappears (the inbox still has the item).
+export class ToastBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error, info) { window.__COMPONENT_ERROR__?.(error, info); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+const NotificationToasts = () => <ToastBoundary><ToastStack /></ToastBoundary>;
 
 export default NotificationToasts;
