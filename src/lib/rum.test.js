@@ -178,3 +178,44 @@ describe('screenForView', () => {
     expect(screenForView(undefined)).toBe('dashboard');
   });
 });
+
+// ZNLY-617: a phone that slept (or a hidden tab) must not report its sleep as request or screen time
+describe('rum: hidden page', () => {
+  let events; let rum; let hidden; let change;
+  beforeEach(() => {
+    vi.useFakeTimers(); events = []; hidden = false;
+    const t0 = Date.now();
+    rum = createRum({ now: () => Date.now() - t0, emit: (e, p) => events.push([e, p]), protocolOf: () => null,
+      isHidden: () => hidden, onVisibilityChange: (fn) => { change = () => { fn(); }; } });
+  });
+  afterEach(() => vi.useRealTimers());
+  const slow = (ms) => () => new Promise((res) => setTimeout(() => res({ ok: true }), ms));
+
+  it('a request that saw the page hidden emits no slow_request', async () => {
+    const f = rum.trackFetch(slow(SLOW_MS * 10));
+    const p = f('https://x/rest/v1/a');
+    hidden = true; change(); await vi.advanceTimersByTimeAsync(SLOW_MS * 5); hidden = false; change();
+    await vi.advanceTimersByTimeAsync(SLOW_MS * 5 + 1100); await p;
+    expect(events.filter((x) => x[0] === 'slow_request')).toHaveLength(0);
+  });
+  it('a request started while hidden emits no slow_request', async () => {
+    hidden = true;
+    const p = rum.trackFetch(slow(SLOW_MS + 100))('https://x/rest/v1/a');
+    await vi.advanceTimersByTimeAsync(SLOW_MS + 1300); await p;
+    expect(events.filter((x) => x[0] === 'slow_request')).toHaveLength(0);
+  });
+  it('a visible slow request still emits slow_request', async () => {
+    const p = rum.trackFetch(slow(SLOW_MS + 100))('https://x/rest/v1/a');
+    await vi.advanceTimersByTimeAsync(SLOW_MS + 1300); await p;
+    expect(events.filter((x) => x[0] === 'slow_request')).toHaveLength(1);
+  });
+  it('a screen that loaded across a hidden spell emits no screen_ready; the next screen still does', async () => {
+    const f = rum.trackFetch(slow(300));
+    rum.watchScreen('bookings'); f('a'); hidden = true; change(); hidden = false; change();
+    await vi.advanceTimersByTimeAsync(300 + QUIET_MS + 10);
+    expect(events).toHaveLength(0);
+    rum.markNavigation(); rum.watchScreen('calendar'); f('b');
+    await vi.advanceTimersByTimeAsync(300 + QUIET_MS + 10);
+    expect(events.map((e) => e[1].screen)).toEqual(['calendar']);
+  });
+});
