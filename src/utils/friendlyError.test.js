@@ -159,3 +159,14 @@ describe('friendlyError: payment above the price (ZNLY-615)', () => {
     expect(friendlyError({ message: 'record_group_payment: booking 1 — payment (NPR 1500) exceeds remaining balance (NPR 1000)' })).toBe(copy);
   });
 });
+
+describe('friendlyError: role refusals (ZNLY-703)', () => {
+  it('a view-only refusal is one plain line, from either source', () => {
+    const line = "View-only account: you can't change this.";
+    expect(friendlyError({ message: 'staff_update_customer_contact: staff, manager, or admin role required' })).toBe(line);
+    expect(friendlyError({ message: 'VIEW_ONLY: View-only account: you cannot make changes' })).toBe(line);
+  });
+  it('a manager-only refusal never tells a staff login it is view-only', () => {
+    expect(friendlyError({ message: 'some_fn: manager or admin role required' })).toBe("Your account isn't allowed to do this.");
+  });
+});
