@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
+import { grabOffset } from '../calendarLayout';
 import { useSensor, useSensors } from '@dnd-kit/core';
 import { MouseOnlyPointerSensor, FingerSensor } from '../touchAwareSensor';
 import {
@@ -205,16 +206,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     // Calculate expected card top position based on booking's start time
     // This is more reliable than trying to get the DOM element's position
     if (booking?.startTime && gridRef.current) {
-      const gridRect = gridRef.current.getBoundingClientRect();
-      const openHour = parseInt(gridRef.current.dataset?.openHour || '9', 10);
-      const hourHeight = parseInt(gridRef.current.dataset?.hourHeight || '120', 10);
-
-      const [bookingHour, bookingMinute] = booking.startTime.split(':').map(Number);
-      const minutesFromOpen = (bookingHour - openHour) * 60 + bookingMinute;
-      const expectedCardTop = gridRect.top + (minutesFromOpen / 60) * hourHeight;
-
-      const grabOffset = cursorY - expectedCardTop;
-      setDragGrabOffset(grabOffset);
+      const ds = gridRef.current.dataset;
+      setDragGrabOffset(grabOffset({ cursorY, gridTop: gridRef.current.getBoundingClientRect().top, openHour: parseInt(ds?.openHour || '9', 10), hourHeight: ds?.hourHeight || '120', startTime: booking.startTime }));
     } else {
       setDragGrabOffset(0);
     }

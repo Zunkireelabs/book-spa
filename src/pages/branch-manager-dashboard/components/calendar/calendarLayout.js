@@ -122,3 +122,12 @@ export function getOverlapLayout(clusterSize) {
 
   return { cards, badge };
 }
+
+// ZNLY-666 R6: where the card's top sits when the drag starts, and how far down the card the pointer grabbed it. The grid's hour height is a
+// FRACTION when zoomed (e.g. "57.6"): it must be read with parseFloat, or the offset is off and the dropped time lands 5 min early.
+export function grabOffset({ cursorY, gridTop, openHour, hourHeight, startTime }) {
+  const [h, m] = String(startTime).split(':').map(Number);
+  const hh = parseFloat(hourHeight);
+  const cardTop = gridTop + (((h - openHour) * 60 + m) / 60) * hh;
+  return cursorY - cardTop;
+}
