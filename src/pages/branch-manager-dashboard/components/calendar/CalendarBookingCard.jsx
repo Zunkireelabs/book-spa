@@ -1,4 +1,5 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
+import { createRefuseHold } from './refuseHold';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
 import { MoveModeContext, showEndGrip } from './moveMode';
@@ -151,19 +152,17 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   });
 
   // A finger held on a card that cannot be moved says why (once), instead of doing nothing.
-  const refuseTimer = useRef(null);
-  useEffect(() => () => clearTimeout(refuseTimer.current), []);
+  const refuseHold = useRef(null);
+  if (!refuseHold.current) refuseHold.current = createRefuseHold({ ms: HOLD_MS });
+  useEffect(() => () => refuseHold.current.cancel(), []);
   const refuseHandlers = !isDraggable && notify ? {
     onPointerDown: (e) => {
       if (e.pointerType !== 'touch') return;
-      const x = e.clientX; const y = e.clientY;
-      clearTimeout(refuseTimer.current);
-      refuseTimer.current = setTimeout(() => notify(`${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`), HOLD_MS);
-      refuseTimer.current.x = x; refuseTimer.current.y = y;
+      refuseHold.current.start(e.clientX, e.clientY, () => notify(`${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
     },
-    onPointerMove: (e) => { const t = refuseTimer.current; if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8) clearTimeout(t); },
-    onPointerUp: () => clearTimeout(refuseTimer.current),
-    onPointerCancel: () => clearTimeout(refuseTimer.current),
+    onPointerMove: (e) => refuseHold.current.move(e.clientX, e.clientY),
+    onPointerUp: () => refuseHold.current.cancel(),
+    onPointerCancel: () => refuseHold.current.cancel(),
   } : {};
 
   const rangeLabel = formatClockRange(booking.startTime, booking.endTime, use24h);
