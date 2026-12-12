@@ -477,7 +477,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         })();
       } else {
         // A shared booking's time is not moved by dragging: people only. Same column = nothing to change (a held draft stays as it is).
-        showToast('To change the time of a shared booking, open it and use Reschedule.', 'info');
+        showToast('A booking with more than one staff member can't change time by dragging yet.', 'info');
       }
       return;
     } else {

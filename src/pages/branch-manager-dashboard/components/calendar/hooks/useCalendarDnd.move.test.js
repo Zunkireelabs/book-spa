@@ -164,7 +164,7 @@ describe('touch move mode', () => {
     expect(api.updateTherapistTime).not.toHaveBeenCalled();
     expect(api.rescheduleBooking).not.toHaveBeenCalled();
     expect(hook.result.current.pendingReassign).toBe(null);
-    expect(showToast).toHaveBeenCalledWith('To change the time of a shared booking, open it and use Reschedule.', 'info');
+    expect(showToast).toHaveBeenCalledWith('A booking with more than one staff member can't change time by dragging yet.', 'info');
   });
 
   it('A4: the page going hidden cancels a draft but not an open confirm', () => {
@@ -279,7 +279,7 @@ describe('touch move mode', () => {
       act(() => hook.result.current.pickBooking(B, 'b1__tC'));
       drop(hook, B, 13.25, 'tC', 'b1__tC');
       expect(hook.result.current.pendingReassign).toBe(null);
-      expect(showToast).toHaveBeenCalledWith('To change the time of a shared booking, open it and use Reschedule.', 'info');
+      expect(showToast).toHaveBeenCalledWith('A booking with more than one staff member can't change time by dragging yet.', 'info');
     });
     it('R3: a pick cancelled by a refresh while the finger is still down stages nothing when it lifts', () => {
       const { hook, props } = setup([rawShared()]);
