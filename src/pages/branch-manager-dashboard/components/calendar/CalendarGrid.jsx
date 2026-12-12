@@ -1118,8 +1118,8 @@ const CalendarGrid = ({
           range={{ ...range, colId: range.isWholeBranch ? col.id : range.colId }}
           blockTop={timeToTop(range.fromTime)}
           blockHeight={blockHeight}
-          onDeleteClick={(e) => handleDeleteBlockClick(e, range, range.day)}
-          onResizeStart={(e) => handleBlockResizeStart(e, range, range.day)}
+          onDeleteClick={onDeleteManualBlock ? (e) => handleDeleteBlockClick(e, range, range.day) : undefined}
+          onResizeStart={onResizeManualBlock ? (e) => handleBlockResizeStart(e, range, range.day) : undefined}
           onClick={() => onEditManualBlock?.(range)}
           passThrough={pickMode}
           use24h={use24h}

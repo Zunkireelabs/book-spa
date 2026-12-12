@@ -333,7 +333,8 @@ const OperationalCalendar = ({ branchId }) => {
   const goNext = () => setCurrentDate(viewMode === 'month' ? addMonths(currentDate, 1) : addDays(currentDate, getStepDays(viewMode)));
 
   useGoTodaySignal(goToday);
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen });
+  const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen });
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
@@ -455,7 +456,7 @@ const OperationalCalendar = ({ branchId }) => {
     <>
       <UnlinkedLoginNotice />
       <DndContext
-        sensors={sensors}
+        sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
@@ -498,14 +499,14 @@ const OperationalCalendar = ({ branchId }) => {
             hiddenStaffIds={hiddenStaffIds}
             setHiddenStaffIds={setHiddenStaffIds}
             calendarPositionOptions={calendarPositionOptions}
-            onNewBooking={isOverallBranch(branchId) ? undefined : handleNewBooking}
+            onNewBooking={isOverallBranch(branchId) || viewOnly ? undefined : handleNewBooking}
             onOpenWaitlist={() => setWaitlistSheetOpen(true)}
             waitlistCount={waitlist.entries.length}
             branchId={branchId}
             userRole={userRole}
             onPrint={() => setPrintReportOpen(true)}
             onEditRoster={isOverallBranch(branchId) || !canOpenView('roster') ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
-            onBlockWholeCalendar={isOverallBranch(branchId) ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
+            onBlockWholeCalendar={isOverallBranch(branchId) || viewOnly ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
             onCalendarSettings={() => navigate(`/${orgSlug}/dashboard?view=calendar-settings`)}
             onClosedDates={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)}
             zoomScale={zoomScale}
@@ -570,12 +571,12 @@ const OperationalCalendar = ({ branchId }) => {
                   shiftsByTherapist={shiftsByTherapist}
                   checkedOutByTherapistAndDate={calendarData.checkedOutByTherapistAndDate}
                   onBookingClick={handleBookingClick}
-                  onBookingResize={handleBookingResize}
-                  canExtend={canExtend}
+                  onBookingResize={viewOnly ? undefined : handleBookingResize}
+                  canExtend={canExtend && !viewOnly}
                   onExtendBooking={handleExtendBooking}
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
                   // Phones (ZNLY-285): with the booking sheet open, a tap on the empty grid only closes the sheet (through its dirty guard).
-                  onEmptySlotClick={(slot) => {
+                  onEmptySlotClick={viewOnly ? undefined : (slot) => {
                     if (modalOpen && window.innerWidth < 768) { runThroughPanelGuard(handleModalClose); return; }
                     handleEmptySlotClick(slot);
                   }}
@@ -591,14 +592,14 @@ const OperationalCalendar = ({ branchId }) => {
                   onRoomReorder={canReorderTherapists ? handleRoomReorder : undefined}
                   blockOccurrences={calendarData.blockOccurrences}
                   overlapOccurrences={overlapOccurrences}
-                  onDragCreate={handleDragCreate}
-                  onDeleteManualBlock={setBlockDeleteRequest}
-                  onResizeManualBlock={handleResizeManualBlock}
+                  onDragCreate={viewOnly ? undefined : handleDragCreate}
+                  onDeleteManualBlock={viewOnly ? undefined : setBlockDeleteRequest}
+                  onResizeManualBlock={viewOnly ? undefined : handleResizeManualBlock}
                   draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}
                   selectedBookingId={modalOpen ? (selectedBooking?.bookingId || previewBooking?.bookingId || previewBooking?.id || null) : null}
                   pickMode={!!rebookSource}
-                  onEditManualBlock={(range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
-                  onEditTransfer={transfersAvailable ? (col) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingTransferTherapist({ id: col.id, name: col.name }))) : undefined}
+                  onEditManualBlock={viewOnly ? undefined : (range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
+                  onEditTransfer={transfersAvailable && !viewOnly ? (col) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingTransferTherapist({ id: col.id, name: col.name }))) : undefined}
                   staffDayActions={['manager', 'admin'].includes(userRole) && !isOverallBranch(branchId) ? {
                     changeHours: openDayHours,
                     usualHours: (col) => navigate(`/${orgSlug}/staff/${col.id}#working-hours`),
