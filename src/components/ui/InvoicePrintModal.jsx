@@ -7,6 +7,7 @@ import { buildBill, billSource } from '../../utils/buildBill';
 import { printBill } from './Bill/Bill';
 import { useBillOrg } from './Bill/useBillOrg';
 import { useIndustry } from '../../hooks/useIndustry';
+import { useViewOnly } from '../../contexts/AuthContext';
 
 const LAYOUT_OPTIONS = [
   { value: 'a4', title: 'A4 page', detail: 'Full page. For a customer who asks for a bill with PAN.' },
@@ -38,6 +39,7 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
   const [error, setError] = useState(null);
   const [layout, setLayout] = useState(initialLayout);
   const [working, setWorking] = useState(false);
+  const viewOnly = useViewOnly(); // ZNLY-697: may reprint an issued invoice (logged), never issue one
 
   useEffect(() => {
     let alive = true;
@@ -68,9 +70,9 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
     const recorded = await recordInvoicePrint({ invoiceId: inv.id, printType: layout });
     if (recorded.error) { setError("Couldn't record the print. Nothing was printed. Try again."); setWorking(false); return; }
     // The invoice stays one per booking row (frozen at issue); only the drawing is the shared bill. fix_bill_number adds the booking number.
-    const [unit, num] = await Promise.all([fetchBillUnit({ bookingId, single: true }), fixBillNumber(bookingId, true)]);
+    const [unit, num] = await Promise.all([fetchBillUnit({ bookingId, single: true }), viewOnly ? null : fixBillNumber(bookingId, true)]);
     if (!unit.data) { setError("Couldn't prepare the invoice for printing. It was issued and logged: print it again from the booking."); setWorking(false); return; }
-    const ok = await printBill(buildBill(billSource({ ...unit.data, billNumber: num.data }, orgInfo, recorded.data.copyLabel)), layout);
+    const ok = await printBill(buildBill(billSource({ ...unit.data, billNumber: num ? num.data : unit.data.billNumber }, orgInfo, recorded.data.copyLabel)), layout);
     setWorking(false);
     if (!ok) { setError('The print window was blocked. Allow pop-ups for this site and try again.'); return; }
     onClose();
@@ -116,12 +118,13 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
           </>
         )}
         <InlineError message={error} />
+        {viewOnly && info && !invoice && <p className="text-[13px] text-text-secondary">View-only account: no invoice has been issued for this booking yet.</p>}
       </div>
 
       <div className="flex justify-end gap-2 p-5 border-t border-border">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={working}>Cancel</Button>
-        <Button variant="primary" size="sm" onClick={handlePrint} loading={working} disabled={loading || !info}>
-          {invoice ? 'Print' : 'Issue and print'}
+        <Button variant="primary" size="sm" onClick={handlePrint} loading={working} disabled={loading || !info || (viewOnly && !invoice)}>
+          {invoice || viewOnly ? 'Print' : 'Issue and print'}
         </Button>
       </div>
     </ModalShell>

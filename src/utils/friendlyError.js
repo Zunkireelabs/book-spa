@@ -33,6 +33,8 @@ const TECHNICAL = new RegExp([
 
 // Known booking / customer failures that reach the screen as raw Postgres text, mapped to the sentence staff need.
 const KNOWN = [
+  // ZNLY-697: a view-only admin's write, refused by the database (migration 505).
+  [/VIEW_ONLY/, () => "View-only account: you can't change this."],
   // ZNLY-545: Postgres cancelled a slow query (57014). The server was reached, so not the network copy; the statement rolled back.
   [/statement timeout/i, () => 'The server took too long to answer. Please try again.'],
   [/P0275|FUTURE_BOOKING/, (raw) => String(raw).replace(/^[\s\S]*?(This booking is for [^.]+\. Move it to today to [^.]+\.)[\s\S]*$/, '$1')],

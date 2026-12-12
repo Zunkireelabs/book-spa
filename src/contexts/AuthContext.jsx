@@ -44,6 +44,9 @@ const AuthContext = createContext(null);
 // null outside an AuthProvider (isolated renders) instead of throwing.
 export const useOptionalAuth = () => useContext(AuthContext);
 
+// ZNLY-697: a view-only admin never sees a write action as available (the database refuses it too, migration 505).
+export const useViewOnly = () => useContext(AuthContext)?.profile?.role === 'admin_viewer';
+
 export const useAuth = () => {
   const context = useOptionalAuth();
   if (!context) {
