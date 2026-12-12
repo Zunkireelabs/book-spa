@@ -134,3 +134,12 @@ export function grabOffset({ cursorY, gridTop, openHour, hourHeight, startTime }
 
 // Who may reorder the staff / room column headers (it saves the branch's own order, which a view-only login can never write: ZNLY-697, migration 505).
 export const canReorderColumns = (role) => ['staff', 'manager', 'admin'].includes(role);
+
+// ZNLY-666 (QE warning 1): the time under the pointer, to the NEAREST `step` minutes (not the floor): a finger that drifts a few px while it moves
+// sideways keeps the time; it takes half a slot of travel to move it one slot. One helper for mouse and touch, drag label and drop.
+export function timeFromPointerY({ pointerY, gridTop, grabOffset: grab = 0, hourHeight, openHour, step = 5 }) {
+  const minutesFromTop = ((pointerY - gridTop - grab) / hourHeight) * 60;
+  const snapped = Math.round(minutesFromTop / step) * step;
+  if (snapped < 0) return { hour: openHour, minute: 0 };
+  return { hour: Math.floor(snapped / 60) + openHour, minute: snapped % 60 };
+}

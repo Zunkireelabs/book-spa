@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clusterOverlapping, getOverlapLayout, grabOffset } from './calendarLayout';
+import { clusterOverlapping, getOverlapLayout, grabOffset, timeFromPointerY } from './calendarLayout';
 
 const b = (id, startTime, endTime) => ({ id, startTime, endTime });
 describe('clusterOverlapping with the shortest drawn card (ZNLY-265c)', () => {
@@ -28,4 +28,23 @@ describe('grabOffset (ZNLY-666 R6: a zoomed grid has a fractional hour height)',
   it('a whole hour height gives the same answer as before', () => {
     expect(grabOffset({ cursorY: 300, gridTop: 100, openHour: 9, hourHeight: '60', startTime: '12:30:00' })).toBeCloseTo(300 - (100 + 3.5 * 60), 5);
   });
+});
+
+describe('timeFromPointerY (ZNLY-666: nearest 5-min slot, finger drift keeps the time)', () => {
+  // grid top 100, 72 px per hour (1.2 px per minute), open at 9: a card at 12:00 has its top at 100 + 3 * 72 = 316
+  const at = (y) => timeFromPointerY({ pointerY: y, gridTop: 100, grabOffset: 0, hourHeight: 72, openHour: 9, step: 5 });
+  it('a card dropped exactly where it started keeps its time', () => { expect(at(316)).toEqual({ hour: 12, minute: 0 }); });
+  it('+2 px and -2 px of drift keep the time (the floor used to give 11:55 on -2 px)', () => {
+    expect(at(318)).toEqual({ hour: 12, minute: 0 });
+    expect(at(314)).toEqual({ hour: 12, minute: 0 });
+  });
+  it('half a slot (3 px) moves one slot, a whole slot moves one slot', () => {
+    expect(at(316 + 3.1)).toEqual({ hour: 12, minute: 5 });
+    expect(at(316 - 3.1)).toEqual({ hour: 11, minute: 55 });
+    expect(at(316 + 6)).toEqual({ hour: 12, minute: 5 });
+  });
+  it('works on a fractional (zoomed) hour height and the grab offset', () => {
+    expect(timeFromPointerY({ pointerY: 300, gridTop: 100, grabOffset: 27.2, hourHeight: 57.6, openHour: 9 })).toEqual({ hour: 12, minute: 0 });
+  });
+  it('above the first hour clamps to opening time', () => { expect(at(50)).toEqual({ hour: 9, minute: 0 }); });
 });

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
-import { grabOffset } from '../calendarLayout';
+import { grabOffset, timeFromPointerY } from '../calendarLayout';
 import { edgeSpeed, edgeAcceleration } from '../scrollAxisLock';
 import { useSensor, useSensors } from '@dnd-kit/core';
 import { MouseOnlyPointerSensor, FingerSensor } from '../touchAwareSensor';
@@ -162,24 +162,10 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const { day, colId, openHour } = overData;
     const gridRect = gridRef.current.getBoundingClientRect();
 
-    // Get cursor position relative to the grid body element
-    // Subtract dragGrabOffset so the card's TOP edge aligns with the time slot
-    // (not the cursor position which could be anywhere on the card)
-    const relativeY = pointerYRef.current - gridRect.top - dragGrabOffset;
-
-    // Calculate hour and minute from Y position — read the live (possibly
-    // pinch-zoomed) effective hour height off the grid DOM rather than the
-    // static constant, so drag-drop stays accurate at any zoom level.
+    // The card's TOP edge (pointer minus where it was grabbed) decides the slot, to the nearest 5 minutes (matches click + hover label). The live
+    // effective hour height is read off the grid DOM, so drag-drop stays accurate at any zoom level.
     const effectiveHourHeight = parseFloat(gridRef.current.dataset.hourHeight) || HOUR_HEIGHT;
-    const minutesFromTop = (relativeY / effectiveHourHeight) * 60;
-    const hour = Math.floor(minutesFromTop / 60) + openHour;
-    const rawMinute = minutesFromTop % 60;
-    const minute = Math.floor(rawMinute / CAL_STEP_MIN) * CAL_STEP_MIN; // Snap to 5-minute intervals (matches click + hover label)
-
-    // Clamp to valid hours
-    if (hour < openHour || minute < 0) {
-      return { day, colId, hour: openHour, minute: 0 };
-    }
+    const { hour, minute } = timeFromPointerY({ pointerY: pointerYRef.current, gridTop: gridRect.top, grabOffset: dragGrabOffset, hourHeight: effectiveHourHeight, openHour, step: CAL_STEP_MIN });
 
     return { day, colId, hour, minute };
   }, [dragGrabOffset]);
