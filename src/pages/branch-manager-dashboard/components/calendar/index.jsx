@@ -21,6 +21,9 @@ import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
+import { MoveModeContext, movedCardKey } from './moveMode';
+import { canReorderColumns } from './calendarLayout';
+import { MoveTopBar, MoveBottomBar } from './MoveBars';
 import QuickCreatePanel from './QuickCreatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
 import { GuideNotice } from '../../../../components/ui/GuideCard';
@@ -57,6 +60,9 @@ import { ErrorBlock } from '../Area/listKit';
 import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
+
+// ZNLY-666 (C13c, R6): a finger drag auto-scrolls through our own loop (hooks/useCalendarDnd.js, edgeSpeed), not dnd-kit's: dnd-kit measures the
+// scroller box (the top 48 px are the sticky header) and the card's edge, not the finger over the visible times.
 
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
@@ -187,7 +193,7 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, rawCalendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
@@ -248,8 +254,30 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  // ZNLY-666: touch move mode + the faded copy at a booking's original spot while its move waits for a Confirm (desktop and touch)
+  const pendingBooking = pendingReassign?.booking;
+  const moveCtx = useMemo(() => ({
+    pickedKey: picked?.cardKey ?? null,
+    heldKey: picked && pendingReassign && !pendingReassign.timeOnly ? movedCardKey(picked.cardKey, pendingReassign.bookingId, pendingReassign.targetColId) : null, // the picked card, now drawn in its new column
+    ghost: pendingBooking ? { date: pendingBooking.date, colId: pendingReassign.sourceColId, booking: pendingBooking } : null,
+    hasDraft: !!pendingReassign?.draft,
+    notify: (msg) => showToast(msg, 'error'),
+  }), [picked?.cardKey, pendingBooking, pendingReassign?.sourceColId, pendingReassign?.draft, pendingReassign?.targetColId, pendingReassign?.timeOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
+  useEffect(() => {
+    if (!picked) return undefined;
+    const cls = document.body.classList;
+    cls.add('mobile-panel-open');
+    // another panel closing removes the shared class: put it back while a move is on
+    const mo = new MutationObserver(() => { if (!cls.contains('mobile-panel-open')) cls.add('mobile-panel-open'); });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => { mo.disconnect(); cls.remove('mobile-panel-open'); };
+  }, [!!picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // another day, view, branch or grouping: the move is over
+  useEffect(() => { cancelMove(); }, [currentDate, viewMode, branchId, columnMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
@@ -279,7 +307,7 @@ const OperationalCalendar = ({ branchId }) => {
   // (the tab-hidden skip lives in the hook). fetchData swaps calendarData in place,
   // so scroll position, popovers and the hover label are untouched.
   const autoRefreshPaused = modalOpen || blockPanelOpen || !!activeDragId || isRescheduling || !!quickCreateSlot
-    || !!pendingReassign || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
+    || (!!pendingReassign && !pendingReassign.draft) || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
   useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
   // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
@@ -334,12 +362,12 @@ const OperationalCalendar = ({ branchId }) => {
 
   useGoTodaySignal(goToday);
   const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen });
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen, disabled: !!picked }); // no panel opens under a move
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
   // staff can rearrange columns for their own branch only.
-  const canReorderTherapists = ['staff', 'manager', 'admin'].includes(profile?.role);
+  const canReorderTherapists = canReorderColumns(profile?.role); // not a view-only login: no header grip, no hold-drag
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 
@@ -455,9 +483,11 @@ const OperationalCalendar = ({ branchId }) => {
   return (
     <>
       <UnlinkedLoginNotice />
+      <MoveModeContext.Provider value={moveCtx}>
       <DndContext
         sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
+        autoScroll={!touchDrag}
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
         onDragOver={handleDragOver}
@@ -471,6 +501,9 @@ const OperationalCalendar = ({ branchId }) => {
               <button type="button" onClick={handleRebookCancel} aria-label="Stop moving this booking" className="p-1.5 rounded-spa hover:bg-success/10"><Icon name="X" size={16} /></button>
             </div>
           )}
+          {picked ? (
+            <MoveTopBar booking={picked.origin.booking} draft={pendingReassign || null} use24h={use24h} hideSensitive={hideSensitive} onCancel={cancelMove} />
+          ) : (
           <CalendarToolbar
             staffLabel={staffLabel}
             staffLabelPlural={staffLabelPlural}
@@ -518,6 +551,7 @@ const OperationalCalendar = ({ branchId }) => {
             hideSensitive={hideSensitive}
             setHideSensitive={setHideSensitive}
           />
+          )}
 
           {focusTherapistId && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-focus>
@@ -577,6 +611,7 @@ const OperationalCalendar = ({ branchId }) => {
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
                   // Phones (ZNLY-285): with the booking sheet open, a tap on the empty grid only closes the sheet (through its dirty guard).
                   onEmptySlotClick={viewOnly ? undefined : (slot) => {
+                    if (picked) return; // moving a booking: a tap on the empty grid starts nothing
                     if (modalOpen && window.innerWidth < 768) { runThroughPanelGuard(handleModalClose); return; }
                     handleEmptySlotClick(slot);
                   }}
@@ -665,12 +700,14 @@ const OperationalCalendar = ({ branchId }) => {
             />
           </div>
           {!isPhoneView && <CategoryColorLegend />}
+          {picked && <MoveBottomBar phone={isPhoneView} hasDraft={!!pendingReassign?.draft} onCancel={cancelMove} onConfirm={confirmMove} />}
         </div>
 
         <DragPreviewOverlay
           activeDragBlock={activeDragBlock}
           activeDragBooking={activeDragBooking}
           overSlotData={overSlotData}
+          touchDrag={touchDrag}
           columnMode={columnMode}
           shiftsByTherapist={shiftsByTherapist}
           therapists={calendarData?.therapists}
@@ -678,6 +715,7 @@ const OperationalCalendar = ({ branchId }) => {
           canOverride={['manager', 'admin'].includes(profile?.role)}
         />
       </DndContext>
+      </MoveModeContext.Provider>
 
       {visitMove && (
         <MoveBookingDialog
@@ -953,13 +991,14 @@ const OperationalCalendar = ({ branchId }) => {
         />
       )}
 
-      {pendingReassign && (
+      {pendingReassign && !pendingReassign.draft && (
         <ReassignConfirmDialog
           pendingReassign={pendingReassign}
-          calendarData={calendarData}
+          calendarData={rawCalendarData || calendarData} // the server's rows, not the card held at its new spot: the wording must describe the save
           staffLabel={staffLabel}
           locationLabel={locationLabel}
-          onCancel={() => setPendingReassign(null)}
+          sheet={isPhoneView}
+          onCancel={() => (picked ? backToDraft() : setPendingReassign(null))}
           onConfirm={handleConfirmReassign}
         />
       )}

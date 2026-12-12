@@ -340,8 +340,8 @@ END $$;
 -- ===== grants =====
 DO $$
 BEGIN
-  ASSERT NOT has_function_privilege('anon', 'assign_booking_staff(uuid,uuid[],boolean,uuid,jsonb,boolean,text,boolean,text,text)', 'EXECUTE'), 'G1 anon cannot call it';
-  ASSERT has_function_privilege('authenticated', 'assign_booking_staff(uuid,uuid[],boolean,uuid,jsonb,boolean,text,boolean,text,text)', 'EXECUTE'), 'G2 signed-in users can';
+  ASSERT NOT has_function_privilege('anon', 'assign_booking_staff(uuid,uuid[],boolean,uuid,jsonb,boolean,text,boolean,text,text,jsonb,date,time)', 'EXECUTE'), 'G1 anon cannot call it';
+  ASSERT has_function_privilege('authenticated', 'assign_booking_staff(uuid,uuid[],boolean,uuid,jsonb,boolean,text,boolean,text,text,jsonb,date,time)', 'EXECUTE'), 'G2 signed-in users can';
   ASSERT NOT has_function_privilege('authenticated', '_booking_staff_edit_access(uuid)', 'EXECUTE'), 'G3 the access helper is internal';
   ASSERT NOT has_function_privilege('authenticated', '_assert_staff_pickable(uuid[],uuid)', 'EXECUTE'), 'G4 the staff helper is internal';
 END $$;
