@@ -17,6 +17,7 @@ import { formatClockTime, formatHourLabel, formatClockRange } from '../../../../
 import SharedBookingLines from './SharedBookingLines';
 import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatusLine';
 import OverflowBadge from './OverflowBadge';
+import { overflowListBox } from './overflowList';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { transferShadeSegments, dedupeAgainst } from '../../../../utils/transferShade';
 import { createWheelBurst, scrollGridBy, scrollGridTo } from './scrollAxisLock';
@@ -361,6 +362,7 @@ const CalendarGrid = ({
 
   // Multi-select for shared booking cards (Cmd/Ctrl + click)
   const [selectedCardIds, setSelectedCardIds] = useState(new Set());
+  const [openOverflowKey, setOpenOverflowKey] = useState(null); // the cluster whose "+N more" list is open (ZNLY-712)
 
   const handleCardSelect = useCallback((booking, e) => {
     if (!booking.isShared) return false; // only shared cards are multi-selectable
@@ -1376,13 +1378,15 @@ const CalendarGrid = ({
 
   // A dnd-kit drag (booking/block) hides the label immediately, not just on the next mousemove.
   useEffect(() => { if (activeDragId) hideHoverTime(); }, [activeDragId, hideHoverTime]);
+  // An open "+N more" list hides the label (it would draw across the list's rows, ZNLY-712).
+  useEffect(() => { if (openOverflowKey) hideHoverTime(); }, [openOverflowKey, hideHoverTime]);
 
   const handleGridMouseMove = (e) => {
     const line = hoverLineRef.current;
     const pill = hoverPillRef.current;
     if (!line || !pill) return;
     const col = e.target.closest ? e.target.closest('[data-cal-column]') : null;
-    if (activeDragId || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
+    if (activeDragId || openOverflowKey || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
       hideHoverTime();
       return;
     }
@@ -1665,10 +1669,13 @@ const CalendarGrid = ({
       );
       const cardsToDraw = phoneLanes ? phoneLanes.placed : cluster.slice(0, MAX_VISIBLE_OVERLAP).map((booking, idx) => ({ booking, idx }));
       const laneW = `calc((100% - ${OVERLAP_PADDING * 2 + 2}px) / ${PHONE_MAX_LANES})`;
+      const clusterKey = `${day}|${col.id}|cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`;
       return (
         <div
           key={`cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`}
-          className="group absolute inset-x-0 isolate"
+          // the cluster holding the open list rises above later columns, clusters, the now line and the hover label, but stays
+          // under the sticky column header (z-sidebar) and pinned columns (z-header): z-sticky-filter sits between them (ZNLY-712)
+          className={`group absolute inset-x-0 isolate ${openOverflowKey === clusterKey ? 'z-sticky-filter' : ''}`}
           style={{ top: clusterTop, height: clusterHeight }}
         >
           {cardsToDraw.map(({ booking, idx, lane }) => {
@@ -1764,9 +1771,9 @@ const CalendarGrid = ({
                 width: layout.badge.width,
                 right: 'auto',
               }}
+              onOpenChange={(open) => setOpenOverflowKey(k => (open ? clusterKey : (k === clusterKey ? null : k)))}
               expandedStyle={{
-                top: 0,
-                height: clusterHeight,
+                ...overflowListBox({ rows: hidden.length, clusterTop, clusterHeight, gridHeight: totalHeight }),
                 left: OVERLAP_PADDING,
                 width: `calc(100% - ${OVERLAP_PADDING * 2}px)`,
                 right: 'auto',

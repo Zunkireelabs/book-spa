@@ -91,10 +91,26 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
 // NOT the 2 already-visible ones too: they're already rendered as their own
 // draggable CalendarBookingCard, and dnd-kit doesn't allow two draggable
 // elements sharing the same id in one DndContext.
-const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onAdd, use24h, hideSensitive }) => {
+const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onAdd, use24h, hideSensitive, onOpenChange }) => {
   const [expanded, setExpanded] = useState(false);
+  // The grid lifts this cluster above its neighbours and hides the hover time label while the list is open (ZNLY-712).
+  useEffect(() => { onOpenChange?.(expanded); }, [expanded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onOpenChange?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [rowDragging, setRowDragging] = useState(false);
   const wrapRef = useRef(null);
+
+  // A list opened in a column scrolled partly under the pinned column or the header is brought fully into view (ZNLY-712).
+  // Day view's scroll-padding keeps it clear of those sticky parts; 4-Day has none, so the sticky header is measured
+  // (as useCalendarDnd does) and the grid scrolled up by what is still under it.
+  useEffect(() => {
+    const el = expanded ? wrapRef.current : null;
+    if (!el?.scrollIntoView) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const sc = el.closest('[data-sticky-left]');
+    const hdr = sc?.querySelector('.sticky.top-0');
+    const under = hdr ? hdr.getBoundingClientRect().bottom - el.getBoundingClientRect().top : 0;
+    if (under > 0) sc.scrollBy?.(0, -under);
+  }, [expanded]);
 
   useEffect(() => {
     if (!expanded) return undefined;
@@ -117,6 +133,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
     return (
       <div
         ref={wrapRef}
+        data-overflow-list="true"
         className="absolute overflow-hidden border-2 border-primary/50 bg-surface rounded-sm flex flex-col z-dropdown shadow-spa-elevated"
         style={{ ...(expandedStyle || style), opacity: rowDragging ? 0 : 1, pointerEvents: rowDragging ? 'none' : 'auto' }}
         onMouseDown={(e) => e.stopPropagation()}
