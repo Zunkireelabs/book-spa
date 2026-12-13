@@ -171,7 +171,7 @@ export function BookingHoverContent({ booking, draggable }) {
   const { flagOn: byCategory, categories } = useCategoryColors();
   const catFill = byCategory ? categoryFill(findCategory(categories, booking.serviceCategory)?.color) : null;
   const range = compactRange(booking.startTime, booking.endTime, use24h);
-  const names = (booking.therapistName || '').split(/,\s*/).filter(Boolean);
+  const names = [...new Set((booking.therapistName || '').split(/,\s*/).filter(Boolean))]; // one person on two steps shows once
   const shownNames = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
   const amount = booking.finalAmount ?? booking.baseAmount;
   const phone = formatPhone(booking.customerPhone);
