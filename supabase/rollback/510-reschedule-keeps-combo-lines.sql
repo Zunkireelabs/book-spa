@@ -2,6 +2,14 @@
 -- The ledger row is removed so 510 can be applied again.
 BEGIN;
 
+-- Guard (ZNLY-707): a newer migration that redefines reschedule_booking would be overwritten by this body. Add new redefiners to the list.
+DO $guard$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE version IN ('511')) THEN
+    RAISE EXCEPTION 'Roll back 511+ first (newest first): a newer migration also redefines reschedule_booking';
+  END IF;
+END $guard$;
+
 CREATE OR REPLACE FUNCTION public.reschedule_booking(p_booking_id uuid, p_date date, p_start_time time without time zone, p_therapist_id uuid, p_room_id uuid, p_reason text, p_override_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
