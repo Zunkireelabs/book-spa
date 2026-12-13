@@ -64,7 +64,7 @@ describe('every PaymentModal host saves products', () => {
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   const hosts = walk('src').filter((f) => /\.jsx$/.test(f) && !f.endsWith('PaymentModal.jsx') && /<PaymentModal[\s>]/.test(fs.readFileSync(f, 'utf8')));
 
-  it('finds the known hosts', () => { expect(hosts.length).toBeGreaterThanOrEqual(7); });
+  it('finds the known hosts', () => { expect(hosts.length).toBeGreaterThanOrEqual(5); });
 
   it.each(hosts)('%s routes its confirm through submitCheckout and passes savesProducts', (f) => {
     const src = fs.readFileSync(f, 'utf8');

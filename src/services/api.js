@@ -2422,51 +2422,6 @@ export async function setDueHolder({ bookingId, dueHolderName }) {
   }
 }
 
-// Outstanding balances grouped by responsible person: DUE only (the one money model, utils/bookingMoney). Only rendered visits
-// (In-Progress / Completed) can be owed; upcoming bookings never are; paid = payments − refunds, never payment_status (its trigger can
-// go stale), so the status is NOT a filter here. Rows are paged with .range() and summed in paisa. from/to are ISO dates (inclusive).
-export async function getOutstandingByStaff({ branchId, from, to } = {}) {
-  try {
-    const rows = await pageAllRows(() => {
-      let query = supabase
-        .from('bookings')
-        .select('id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, due_holder_name, service_name_snapshot, is_locked, payments(amount), payment_refunds(amount)')
-        .in('status', ['In-Progress', 'Completed'])
-        .order('id');
-      if (from) query = query.gte('date', from);
-      if (to) query = query.lte('date', to);
-      return withBranch(query, branchId);
-    });
-    const m = summarizeMoney(rows, { today: nepalNow().today });
-    const groups = {};
-    for (const b of m.dueBookings) {
-      const rawName = (b.due_holder_name || '').trim();
-      const key = rawName || '__unassigned__';
-      if (!groups[key]) groups[key] = { dueHolderName: rawName || null, totalDue: 0, bookingCount: 0, bookings: [] };
-      groups[key].totalDue = roundMoney(groups[key].totalDue + b.money.due); // paisa-exact
-      groups[key].bookingCount += 1;
-      groups[key].bookings.push({
-        bookingId: b.id,
-        bookingNumber: b.booking_number,
-        customerId: b.customer_id || null,
-        customerName: b.customer_name,
-        customerPhone: b.customer_phone,
-        date: b.date,
-        serviceName: b.service_name_snapshot || '—',
-        finalAmount: b.money.price,
-        amountPaid: b.money.paid,
-        amountDue: b.money.due,
-        paymentStatus: b.payment_status,
-        isLocked: !!b.is_locked,
-      });
-    }
-    return { data: Object.values(groups).sort((x, y) => y.totalDue - x.totalDue), error: null };
-  } catch (error) {
-    console.error('[API] getOutstandingByStaff error:', error.message);
-    return { data: null, error };
-  }
-}
-
 // Close a past Pending/Confirmed booking that never got a status ("Needs closing"). Uses the normal status path (updateBookingStatus),
 // so locks, terminal-status, role and No Show reason rules all apply. The state machine has no direct Confirmed → Completed, so completing
 // walks Pending → Confirmed → In-Progress → Completed one valid step at a time.
@@ -2519,7 +2474,7 @@ export async function countPaymentStatusMismatches({ branchId } = {}) {
 }
 
 // Outstanding report extras: past Pending/Confirmed bookings that were never closed ("Needs closing", plus visits left In-Progress from an
-// earlier day) and the total of upcoming unpaid bookings (not owed yet). Same date-filter semantics as getOutstandingByStaff.
+// earlier day) and the total of upcoming unpaid bookings (not owed yet). Date filter is inclusive on from/to.
 export async function getNeedsClosing({ branchId, from, to } = {}) {
   try {
     const today = nepalNow().today;
@@ -2545,62 +2500,6 @@ export async function getNeedsClosing({ branchId, from, to } = {}) {
     return { data: { unclosed, unclosedAtStake: m.unclosedAtStake, upcoming: m.upcoming, upcomingCount: m.upcomingCount }, error: null };
   } catch (error) {
     console.error('[API] getNeedsClosing error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Org-wide outstanding (unpaid + partial) balances, grouped by branch — admin-only
-// report. Relies on RLS: role='admin' already bypasses the branch_id check on
-// "bookings" (migration-224), so an unfiltered query here returns every branch
-// in the admin's org without needing branchId/withBranch. from/to are ISO dates
-// (inclusive); omit for all-time.
-export async function getDueReportByBranch({ from, to } = {}) {
-  try {
-    const bookings = await fetchAllPages((opts) => {
-      let query = supabase
-        .from('bookings')
-        .select(
-          'id, booking_number, branch_id, branches(name), customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, therapist_name_snapshot, client_request_id, created_by, creator:users!created_by(full_name), payments(amount)', opts)
-        .in('payment_status', ['unpaid', 'partial'])
-        .not('status', 'in', '("Cancelled","No Show")');
-      if (from) query = query.gte('date', from);
-      if (to) query = query.lte('date', to);
-      return query.order('id'); // total order — see getOutstandingByStaff
-    });
-
-    const groups = {};
-    for (const b of bookings || []) {
-      const collected = (b.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
-      const due = Math.round((Number(b.final_amount) - collected) * 100) / 100;
-      if (due <= 0) continue;
-      const branchId = b.branch_id;
-      if (!groups[branchId]) {
-        groups[branchId] = { branchId, branchName: b.branches?.name || 'Unknown Branch', totalDue: 0, bookingCount: 0, bookings: [] };
-      }
-      groups[branchId].totalDue = Math.round((groups[branchId].totalDue + due) * 100) / 100;
-      groups[branchId].bookingCount += 1;
-      groups[branchId].bookings.push({
-        bookingId: b.id,
-        bookingNumber: b.booking_number,
-        date: b.date,
-        status: b.status,
-        paymentStatus: b.payment_status,
-        customerId: b.customer_id || null,
-        customerName: b.customer_name,
-        customerPhone: b.customer_phone,
-        therapistName: b.therapist_name_snapshot || null,
-        createdByName: b.creator?.full_name || null,
-        isOnlineBooking: !b.created_by && Boolean(b.client_request_id),
-        finalAmount: Number(b.final_amount),
-        amountPaid: collected,
-        amountDue: due,
-      });
-    }
-
-    const result = Object.values(groups).sort((a, b) => b.totalDue - a.totalDue);
-    return { data: result, error: null };
-  } catch (error) {
-    console.error('[API] getDueReportByBranch error:', error.message);
     return { data: null, error };
   }
 }
@@ -3291,7 +3190,7 @@ export async function getServiceRevenueByBranch({ branchId, from, to } = {}) {
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+      return withBranch(query, branchId).order('id'); // total order (stable paging)
     });
 
     const branchMap = new Map();     // branch_id -> branch name
@@ -3355,7 +3254,7 @@ export async function getCategoryRevenueByBranch({ branchId, from, to } = {}) {
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+      return withBranch(query, branchId).order('id'); // total order (stable paging)
     });
 
     const branchMap = new Map();     // branch_id -> branch name
@@ -12652,7 +12551,7 @@ export async function getCustomerIntelligence({ branchId }) {
           .select('customer_id, status, payment_status, final_amount, discount_amount, date, service_name_snapshot', opts)
           .not('customer_id', 'is', null)
           .in('branch_id', orgBranchIds)
-          .order('id') // total order — see getOutstandingByStaff
+          .order('id') // total order (stable paging)
       ),
       MEMBERSHIP_ENABLED ? fetchMembershipStatus() : Promise.resolve({ data: [] }),
     ]);
@@ -15399,7 +15298,7 @@ export async function generatePayroll({ branchId, periodMonth }) {
         .in('status', ['Sick Leave', 'Annual Leave'])
         .gte('date', yearStart)
         .lte('date', lastDay)
-        .order('id') // total order — see getOutstandingByStaff
+        .order('id') // total order (stable paging)
     );
 
     const ytdMap = {};
