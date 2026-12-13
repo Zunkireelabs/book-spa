@@ -159,3 +159,14 @@ describe('friendlyError: payment above the price (ZNLY-615)', () => {
     expect(friendlyError({ message: 'record_group_payment: booking 1 — payment (NPR 1500) exceeds remaining balance (NPR 1000)' })).toBe(copy);
   });
 });
+
+describe('friendlyError: reschedule keeps every person (ZNLY-706)', () => {
+  it('ALREADY_ON_BOOKING → the plain sentence, no code', () => {
+    expect(friendlyError({ code: 'P0707', message: 'ALREADY_ON_BOOKING: Maya is already on this booking. Pick another person, or swap them first.' }))
+      .toBe('Maya is already on this booking. Pick another person, or swap them first.');
+  });
+  it('SLICE_PAST_MIDNIGHT → the plain sentence, no code', () => {
+    expect(friendlyError({ code: 'P0706', message: 'SLICE_PAST_MIDNIGHT: Maya would start before midnight or run past it at that time. Choose an earlier or later start time.' }))
+      .toBe('Maya would start before midnight or run past it at that time. Choose an earlier or later start time.');
+  });
+});
