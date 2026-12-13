@@ -123,6 +123,15 @@ BEGIN
   r := checkout_booking_with_products(p_booking_id := b8, p_tenders := cash1000, p_products := '[]'::jsonb);
   ASSERT (r->'payments'->0->>'fully_paid')::boolean, 'T8b named call without p_expected_final works';
 
+  -- T9 a garbage expected_final ('abc') is a cast error, NOT treated as NULL (which would skip the price check): nothing written
+  BEGIN
+    PERFORM record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', b3, 'expected_final', 'abc', 'tenders', cash1000)));
+    ASSERT false, 'T9 a non-numeric expected_final must raise, not pass as NULL';
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+  SELECT count(*) INTO n FROM payments WHERE booking_id = b3; ASSERT n = 0, 'T9 no payment written, got ' || n;
+
   RAISE NOTICE 'ZNLY-691 group + checkout cases PASSED';
 END $$;
 

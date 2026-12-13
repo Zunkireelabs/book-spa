@@ -5,7 +5,7 @@ import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-libra
 
 // ZNLY-615: after a line edit the checkout must never show or take the OLD amount, even when the re-read fails,
 // and the member discount read for the old price must not survive the edit.
-const api = vi.hoisted(() => ({ fetchBookingById: vi.fn(), fetchMemberDiscountContext: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchBookingById: vi.fn(), fetchMemberDiscountContext: vi.fn(), savedFinal: 2000 }));
 vi.mock('../../services/api', async (orig) => {
   const real = await orig();
   const quiet = Object.fromEntries(Object.keys(real).filter((k) => /^(fetch|get|search|resolve|apply)/.test(k)).map((k) => [k, vi.fn(async () => ({ data: null, error: null }))]));
@@ -13,12 +13,12 @@ vi.mock('../../services/api', async (orig) => {
 });
 vi.mock('../../lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ then: (f) => f({ data: [] }) }) }) }), rpc: async () => ({ data: null }) } }));
 vi.mock('../../lib/featureFlags', async (orig) => ({ ...(await orig()), MEMBERSHIP_ENABLED: true }));
-vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ paymentMethods: [{ value: 'Cash', label: 'Cash' }], orgName: 'T', multiServiceBookings: false }) }));
+vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ paymentMethods: ['Cash'], orgName: 'T', multiServiceBookings: false }) }));
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ branchName: 'B' }) }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }) }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }), useViewOnly: () => false }));
 vi.mock('../../hooks/useIndustry', () => ({ useIndustry: () => ({ treatmentWord: 'Treatment', treatmentWordLower: 'treatment' }) }));
 vi.mock('./EditLineSheet', () => ({ default: ({ onSaved }) => (
-  <button onClick={() => onSaved({ result: { changed: true, base_amount: 2000, discount_amount: 0, final_amount: 2000, already_paid: 0 } })}>save-edit</button>
+  <button onClick={() => onSaved({ result: { changed: true, base_amount: api.savedFinal, discount_amount: 0, final_amount: api.savedFinal, already_paid: 0 } })}>save-edit</button>
 ) }));
 
 import PaymentModal from './PaymentModal';
@@ -31,7 +31,7 @@ const pencil = () => document.querySelector('[data-edit-line-pencil]');
 
 describe('PaymentModal after a line edit', () => {
   afterEach(cleanup);
-  beforeEach(() => { vi.clearAllMocks(); api.fetchMemberDiscountContext.mockResolvedValue({ data: {} }); });
+  beforeEach(() => { vi.clearAllMocks(); api.savedFinal = 2000; api.fetchMemberDiscountContext.mockResolvedValue({ data: {} }); });
 
   it('shows the committed amount at once and blocks Collect while the re-read has failed', async () => {
     api.fetchBookingById.mockResolvedValue({ data: null, error: new Error('offline') });
@@ -62,5 +62,19 @@ describe('PaymentModal after a line edit', () => {
     expect(document.body.textContent).not.toMatch(/Member saves NPR 300/);   // no stale 300 while the new read is in flight
     await act(async () => { release({ data: { bk1: { ...memberCtx.bk1, booking: { ...memberCtx.bk1.booking, baseAmount: 2000, discountAmount: 0, discountReason: null, memberDiscount: null, finalAmount: 2000 } } } }); });
     await waitFor(() => expect(document.body.textContent).toMatch(/Member saves NPR 400/));   // 20% of the new 2,000
+  });
+
+  it('ZNLY-691: after a line edit 100 → 80 through the sheet, Collect names 80 as the price it showed', async () => {
+    api.savedFinal = 80;
+    api.fetchBookingById.mockResolvedValue({ data: { id: 'bk1', base_amount: 80, discount_amount: 0, final_amount: 80, discount_reason: null, payments: [] } });
+    const onConfirm = vi.fn(async () => ({ data: {}, error: null }));
+    render(React.createElement(PaymentModal, { booking: { ...booking, base_amount: 100, final_amount: 100, amountDue: 100 }, lineEdit: {}, onConfirm, onClose: () => {} }));
+    fireEvent.click(pencil());
+    await act(async () => { fireEvent.click(await screen.findByText('save-edit')); });
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(collect() && collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0][0].expectedFinals.bk1).toBe(80);
   });
 });
