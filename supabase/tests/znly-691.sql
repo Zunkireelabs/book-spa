@@ -126,6 +126,41 @@ BEGIN
   RAISE NOTICE 'ZNLY-691 group + checkout cases PASSED';
 END $$;
 
+-- the wallet: a stale price is refused BEFORE the membership wallet is touched; the fresh price pays and the balance goes down
+DO $$
+DECLARE
+  w constant uuid := '69100000-0000-0000-0000-0000000b00a1';
+  n int; msg text; r jsonb; bal numeric;
+BEGIN
+  EXECUTE 'RESET ROLE';
+  INSERT INTO customers (id, org_id, branch_id, full_name, phone) VALUES ('69100000-0000-0000-0000-0000000c0001', '69100000-0000-0000-0000-00000000000a', '69100000-0000-0000-0000-0000000000a1', 'ZZ691 Member', '9800006910');
+  INSERT INTO membership_tiers (id, org_id, name, advance_amount, code_prefix) VALUES ('69100000-0000-0000-0000-0000000d00a1', '69100000-0000-0000-0000-00000000000a', 'ZZ691 Gold', 5000, 'ZQ');
+  INSERT INTO memberships (id, org_id, customer_id, tier_id) VALUES ('69100000-0000-0000-0000-0000000a00a1', '69100000-0000-0000-0000-00000000000a', '69100000-0000-0000-0000-0000000c0001', '69100000-0000-0000-0000-0000000d00a1');
+  INSERT INTO membership_transactions (membership_id, org_id, kind, amount, payment_mode) VALUES ('69100000-0000-0000-0000-0000000a00a1', '69100000-0000-0000-0000-00000000000a', 'deposit', 9000, 'Cash');
+  INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+  VALUES (w, '69100000-0000-0000-0000-0000000000a1', '69100000-0000-0000-0000-0000000e0001', '69100000-0000-0000-0000-0000000f0001', 'ZZ691 Service', 60, 1000, '69100000-0000-0000-0000-0000000c0001', 'ZZ691 Member', '9800006910',
+          current_date + 90, '11:00', '12:00', ((current_date + 90) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 90) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, '69100000-0000-0000-0000-000000000101', 'Confirmed');
+  SELECT balance INTO bal FROM memberships WHERE id = '69100000-0000-0000-0000-0000000a00a1'; ASSERT bal = 9000, 'W0 wallet starts at 9000, got ' || bal;
+  UPDATE bookings SET base_amount = 1300, final_amount = 1300 WHERE id = w;   -- another device raised the price
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN
+    PERFORM record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', w, 'expected_final', 1000, 'tenders', '[{"amount":1000,"payment_mode":"Membership"}]'::jsonb)));
+    ASSERT false, 'W1 stale price with a wallet tender must be refused';
+  EXCEPTION WHEN raise_exception THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'W1 wrong error: ' || msg;
+  END;
+  EXECUTE 'RESET ROLE';
+  SELECT balance INTO bal FROM memberships WHERE id = '69100000-0000-0000-0000-0000000a00a1'; ASSERT bal = 9000, 'W1 wallet unchanged, got ' || bal;
+  SELECT count(*) INTO n FROM payments WHERE booking_id = w; ASSERT n = 0, 'W1 no payment row';
+  SELECT count(*) INTO n FROM membership_transactions WHERE membership_id = '69100000-0000-0000-0000-0000000a00a1'; ASSERT n = 1, 'W1 no wallet transaction, got ' || n;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  r := record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', w, 'expected_final', 1300, 'tenders', '[{"amount":1300,"payment_mode":"Membership"}]'::jsonb)));
+  ASSERT (r->0->>'fully_paid')::boolean, 'W2 fresh price pays from the wallet';
+  EXECUTE 'RESET ROLE';
+  SELECT balance INTO bal FROM memberships WHERE id = '69100000-0000-0000-0000-0000000a00a1'; ASSERT bal = 7700, 'W2 wallet down by 1300, got ' || bal;
+  RAISE NOTICE 'ZNLY-691 wallet cases PASSED';
+END $$;
+
 -- record_booking_payment (single booking): stale refused, fresh pays, 4 positional args still work (visit-close "No Charge" calls it that way)
 SELECT set_config('request.jwt.claims', '{"sub":"69100000-0000-0000-0000-000000000101","role":"authenticated"}', true);
 DO $$
