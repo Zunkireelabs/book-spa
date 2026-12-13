@@ -2,10 +2,10 @@ import { buildClientIndex, customerIdOf, isSameClient } from './sameClient';
 import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo } from './sameVisit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import React, { Fragment, useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
-import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, closestCenter, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { MoveModeContext } from './moveMode';
 import { nameForList } from '../../../../services/dataMasking';
-import { HOLD_CONSTRAINT } from './touchAwareSensor';
+import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from './touchAwareSensor';
 import { SortableContext, horizontalListSortingStrategy, arrayMove, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useDroppable } from '@dnd-kit/core';
@@ -1111,7 +1111,7 @@ const CalendarGrid = ({
 
   // ── Header drag-to-reorder (nested DndContext) ────────────
   const headerSensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT }), // ZNLY-666: a swipe on the header scrolls; hold, then drag
   );
   const { ghost: moveGhost, pickedKey: movePickedKey } = useContext(MoveModeContext);
