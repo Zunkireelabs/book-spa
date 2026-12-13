@@ -1803,9 +1803,10 @@ export async function updateOrgBranding({ logoUrl, heroImageUrl }) {
 function subKey(key, n) {
   return n === 0 ? key : key.slice(0, -4) + (n + 4096).toString(16).slice(-4);
 }
-async function writeBookingPayment(bookingId, rows, key, notes) {
+async function writeBookingPayment(bookingId, rows, key, notes, expectedFinal = null) {
   const { data, error } = await supabase.rpc('record_booking_payment', {
     p_booking_id: bookingId, p_rows: rows, p_idempotency_key: key, p_notes: notes || null,
+    ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: only sent when the screen knows its price
   });
   if (error) {
     const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED):\s*(.*)$/s.exec(error.message || '');
@@ -1822,7 +1823,7 @@ async function writeBookingPayment(bookingId, rows, key, notes) {
 // Backward-compatible single full payment: { bookingId, paymentMode, notes }.
 const WALK_IN_NEEDS_CLIENT_MSG = 'Packages, memberships, vouchers and wallets belong to a client. Add a client to this booking first.';
 const WALK_IN_PAY_IN_FULL_MSG = 'A walk-in with no client has to pay in full. Collect the whole amount, or add a client to leave a balance.';
-export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey }) {
+export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey, expectedFinal = null }) {
   const attemptKey = idempotencyKey || crypto.randomUUID();
   try {
     // 1. Fetch booking
@@ -1847,6 +1848,12 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
     // 2. (ZNLY-234) A closed day no longer blocks a payment: a balance on a closed-day booking stays collectable and lands on the day it is
     //    received; the closed report never changes. Every other edit of a locked booking is still refused by the database.
+
+    // ZNLY-691: the price the caller's screen showed must still be the booking's price. Checked here too (not only in the database) so the
+    // wallet / membership tenders, which write through their own functions, are refused before anything is touched. Compares final_amount, never the balance.
+    if (expectedFinal != null && Math.round(Number(expectedFinal) * 100) !== Math.round(Number(booking.final_amount) * 100)) {
+      throw Object.assign(new Error('PRICE_CHANGED: the price changed since this screen was read'), { code: 'PRICE_CHANGED' });
+    }
 
     // 3. Already fully paid check (partial/unpaid may still receive tenders)
     if (booking.payment_status === 'paid') {
@@ -1882,7 +1889,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       await writeBookingPayment(bookingId, [{
         amount: 0,
         payment_mode: (Array.isArray(tenders) && tenders[0]?.paymentMode) || paymentMode || 'No Charge',
-      }], attemptKey, notes || 'Auto-settled — no balance due');
+      }], attemptKey, notes || 'Auto-settled — no balance due', expectedFinal);
       return { data: { success: true, settledWithoutPayment: true }, error: null };
     }
 
@@ -2012,7 +2019,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
     if (otherTenders.length > 0) {
       const ids = await writeBookingPayment(
-        bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes);
+        bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes, expectedFinal);
       insertedIds.push(...ids);
     }
 
@@ -2114,7 +2121,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
         const ids = await writeBookingPayment(
           bookingId, [{ amount: sessionPackageAmounts[i], payment_mode: 'SessionPackage' }], subKey(attemptKey, i + 1),
-          (!priorTendersExist && i === 0) ? notes : null);
+          (!priorTendersExist && i === 0) ? notes : null, expectedFinal);
         insertedIds.push(...ids);
       }
     }
@@ -2474,10 +2481,10 @@ export async function closePastBooking({ bookingId, outcome, reason }) {
 
 // "Honest Collect": record each bundled booking's allocation and CHECK every result. Returns the bookings that were NOT recorded (so the
 // caller can name them) — a failed bundled payment must never be swallowed.
-export async function recordBundledAllocations({ allocations = [], notes, bookings = [] }) {
+export async function recordBundledAllocations({ allocations = [], notes, bookings = [], expectedFinals = {} }) {
   const failures = [];
   for (const alloc of allocations) {
-    const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
+    const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes, expectedFinal: expectedFinals[alloc.bookingId] });
     if (res.error) {
       const row = bookings.find((o) => o.bookingId === alloc.bookingId);
       failures.push(`${row?.bookingNumber || alloc.bookingNumber || alloc.bookingId}${res.error.message ? ` (${res.error.message})` : ''}`);
@@ -2619,6 +2626,18 @@ export async function getCustomerOutstandingBalance({ customerPhone, customerId,
     console.error('[API] getCustomerOutstandingBalance error:', error.message);
     return { data: null, error };
   }
+}
+
+// ZNLY-691: after the server refuses a payment because the price changed, the open checkout re-reads the money of the bookings it is paying
+// (ONE query for all of them) and shows the new amounts in place. Same rule as the due rows above: price - (payments - refunds).
+export const withFreshMoney = (row, fresh, idKey = 'bookingId') => (fresh[row[idKey]] ? { ...row, ...fresh[row[idKey]] } : row);
+export async function fetchPayMoney(bookingIds) {
+  const ids = [...new Set((bookingIds || []).filter(Boolean))];
+  if (!ids.length) return {};
+  const { data, error } = await supabase.from('bookings').select(DUE_COLUMNS).in('id', ids);
+  if (error || !data) return {};
+  const today = nepalNow().today;
+  return Object.fromEntries(data.map((b) => { const m = classifyBooking(b, { today }); return [b.id, { finalAmount: m.price, amountPaid: m.paid, amountDue: m.due }]; }));
 }
 
 // ONE key rule (utils/earlierBalance.js): the customer when the caller knows one, else the full normalised phone. A stray phone fragment must not sweep up unrelated bookings.

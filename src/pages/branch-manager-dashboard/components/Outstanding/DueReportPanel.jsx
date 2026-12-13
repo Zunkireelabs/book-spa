@@ -7,7 +7,7 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance } from '../../../../services/api';
+import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance, fetchPayMoney, withFreshMoney } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import { recordTips } from '../../../../services/recordTips';
@@ -190,23 +190,32 @@ const DueReportPanel = () => {
 
   // ZNLY-233: every checkout goes through the one shared submit, so products on the bill are saved (never dropped); no products => the treatment-only path below.
   const handleRecordPayment = (payload) => submitCheckout({ bookingId: payingRow?.bookingId, payload, treatment: recordTreatmentOnly, onSaved: () => load() });
-  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits }) => {
+  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!payingRow) return { error: { message: 'No booking selected.' } };
     setPaymentSubmitting(true);
-    const result = await recordPayment({ bookingId: payingRow.bookingId, tenders, dueHolderName, notes });
+    const result = await recordPayment({ bookingId: payingRow.bookingId, tenders, dueHolderName, notes, expectedFinal: expectedFinals[payingRow.bookingId] });
     if (result.error) {
       setPaymentSubmitting(false);
       return { error: result.error };
     }
     const tipNote = await recordTips({ bookingId: payingRow.bookingId, tipSplits });
     for (const alloc of (additionalAllocations || [])) {
-      await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
+      await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes, expectedFinal: expectedFinals[alloc.bookingId] });
     }
     setPaymentSubmitting(false);
     setPayingRow(null);
     setOtherDueBookings([]);
     await load();
     return { error: null, tipNote };
+  };
+
+  // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the list.
+  const refreshPaying = async () => {
+    if (!payingRow) return;
+    const fresh = await fetchPayMoney([payingRow.bookingId, ...otherDueBookings.map((o) => o.bookingId)]);
+    setPayingRow((r) => (r ? withFreshMoney(r, fresh) : r));
+    setOtherDueBookings((list) => list.map((o) => withFreshMoney(o, fresh)));
+    load();
   };
 
   const handleExportCSV = () => {
@@ -430,6 +439,7 @@ const DueReportPanel = () => {
             service: payingRow.serviceName,
           }}
           additionalBookings={otherDueBookings}
+          onStale={refreshPaying}
           onConfirm={handleRecordPayment}
           savesProducts
           onClose={() => { setPayingRow(null); setOtherDueBookings([]); }}

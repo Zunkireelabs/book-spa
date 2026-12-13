@@ -6,7 +6,7 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations } from '../../../../services/api';
+import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations, fetchPayMoney, withFreshMoney } from '../../../../services/api';
 import Spotlight from '../../../../components/ui/Spotlight';
 import { SHIPPED_AT, NOTICE_DAYS } from '../CRM/CustomersSpotlight';
 import { daysBetween, nepalNow } from '../../../../utils/customerDirectory';
@@ -221,13 +221,21 @@ const OutstandingReportPanel = ({ branchId }) => {
 
   // ZNLY-233: every checkout goes through the one shared submit, so products on the bill are saved (never dropped); no products => the treatment-only path below.
   const handleRecordPayment = (payload) => submitCheckout({ bookingId: payingRow?.bookingId, payload, treatment: recordTreatmentOnly, onSaved: async () => { await load(); fetchDueHolderNames(branchId).then(({ data }) => { if (Array.isArray(data)) setSuggestions(data); }); } });
-  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits }) => {
+  // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the list.
+  const refreshPaying = async () => {
+    if (!payingRow) return;
+    const fresh = await fetchPayMoney([payingRow.bookingId, ...otherDueBookings.map((o) => o.bookingId)]);
+    setPayingRow((r) => (r ? withFreshMoney(r, fresh) : r));
+    setOtherDueBookings((list) => list.map((o) => withFreshMoney(o, fresh)));
+    load();
+  };
+  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!payingRow) return { error: { message: 'No booking selected.' } };
     setPaymentSubmitting(true);
     // Pay the clicked row with its allocated tenders, then pay each bundled
     // other-outstanding booking with its own allocated tenders — PaymentModal
     // splits the entered amount across bookings and payment methods.
-    const result = await recordPayment({ bookingId: payingRow.bookingId, tenders, dueHolderName, notes });
+    const result = await recordPayment({ bookingId: payingRow.bookingId, tenders, dueHolderName, notes, expectedFinal: expectedFinals[payingRow.bookingId] });
     if (result.error) {
       setPaymentSubmitting(false);
       return { error: result.error };
@@ -236,7 +244,7 @@ const OutstandingReportPanel = ({ branchId }) => {
     // other-outstanding bookings. Best-effort — must never undo a successful payment.
     const tipNote = await recordTips({ bookingId: payingRow.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was not recorded.
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: otherDueBookings });
+    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: otherDueBookings, expectedFinals });
     const failureMessage = failures.length ? `Payment recorded for ${payingRow.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
     setPaymentSubmitting(false);
     // Checkout stays open on its success state; onClose (Done) clears payingRow.
@@ -559,6 +567,7 @@ const OutstandingReportPanel = ({ branchId }) => {
             dueHolderName: payingRow.isUnassigned ? '' : payingRow.responsible,
           }}
           additionalBookings={otherDueBookings}
+          onStale={refreshPaying}
           dueHolderSuggestions={suggestions}
           onConfirm={handleRecordPayment}
           savesProducts

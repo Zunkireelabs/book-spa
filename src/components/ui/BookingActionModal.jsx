@@ -1252,7 +1252,7 @@ const BookingActionModal = ({
           return { data: data?.[0], error: null, tipNote };
         }
 
-        const result = await onRecordPayment(payId, { tenders, dueHolderName, notes: paymentNotes, tipSplits });
+        const result = await onRecordPayment(payId, { tenders, dueHolderName, notes: paymentNotes, tipSplits, expectedFinal: expectedFinals[payId] });
         if (result?.error) return result;
 
         // Pay each bundled previous-due/related booking with its own allocated
@@ -1263,7 +1263,7 @@ const BookingActionModal = ({
         // incident: a bundled Jacuzzi payment failed silently and stayed unpaid).
         const failedAllocations = [];
         for (const alloc of (additionalAllocations || [])) {
-          const allocResult = await onRecordPayment(alloc.bookingId, { tenders: alloc.tenders, notes: paymentNotes });
+          const allocResult = await onRecordPayment(alloc.bookingId, { tenders: alloc.tenders, notes: paymentNotes, expectedFinal: expectedFinals[alloc.bookingId] });
           if (allocResult?.error) {
             failedAllocations.push(alloc.bookingNumber || alloc.bookingId);
           }
