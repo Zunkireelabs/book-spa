@@ -33,7 +33,7 @@ import { useOrg } from '../../contexts/OrgContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { pendingQrRows, qrSignature, isQrConfirmed } from '../../utils/paymentQr';
 import BillActions, { BillInDialog } from './Bill/BillActions';
-import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl } from '../../utils/checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl, withNotRecorded } from '../../utils/checkoutReceipt';
 import { useAuth } from '../../contexts/AuthContext';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import {
@@ -821,6 +821,8 @@ const PaymentModal = ({
       setMemberStale('loading');
       setMemberTick((n) => n + 1);
     }
+    // The service line shows base/discount from the booking row read once for the header: read it again so the line shows the new price too (one read, the main booking).
+    if (bookingId) fetchBookingById(bookingId).then(({ data }) => { if (data) setBookingRowInfo(data); }).catch(() => {});
     onStale?.();
   };
   const saveMemberChanges = async () => {
@@ -981,7 +983,9 @@ const PaymentModal = ({
       return;
     }
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
-    setReceipt({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null });
+    const notRecorded = Array.isArray(result?.notRecorded) ? result.notRecorded : []; // ZNLY-691: bundled bookings that were NOT saved; the screen must say so
+    const built = { ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null };
+    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded) : built);
   };
 
   // ───────────────────────── Checkout UI state (no money logic below this line) ─────────────────────────
@@ -1540,7 +1544,7 @@ const PaymentModal = ({
       </>) : (
       <div className="px-7 py-7 text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col justify-center">
         <div className="w-10 h-10 rounded-full bg-[#EEF3EC] text-primary grid place-items-center mx-auto"><Icon name="Check" size={20} strokeWidth={2.2} /></div>
-        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
+        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : receipt.notRecorded?.length ? 'Payment only partly collected' : 'Payment collected'}</div>
         <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
         <div className="text-[13px] text-[#515152] mt-0.5">
           {receipt.guestName && <>{receipt.guestName} · </>}

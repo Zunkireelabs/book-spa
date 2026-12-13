@@ -31,9 +31,19 @@ export function quickCashOptions(cashAmount) {
   return [...new Set(next)].filter((v) => v > c).sort((a, b) => a - b).slice(0, 3);
 }
 
+/** A bundled payment where some bookings were NOT saved: the receipt shows only what was really paid, names what was not recorded, and counts it as still to pay. */
+export function withNotRecorded(r, notRecorded = []) {
+  const missed = round2(notRecorded.reduce((n, f) => n + (Number(f.amount) || 0), 0));
+  return { ...r, notRecorded, tenders: [], total: round2(r.total - missed), leftover: round2((r.leftover || 0) + missed) };
+}
+
 /** The success line under the amount. `leftover` is everything still to pay on the booking (this checkout's shortfall + services left unticked), never a waiting-for-confirmation one. */
 export function receiptStatus(r) {
   // `waiting` = NPR of services of this booking still waiting for confirmation: never say "fully paid" while one is open.
+  if (r.notRecorded?.length) {
+    const names = r.notRecorded.map((f) => `${f.bookingNumber}${f.reason ? ` (${f.reason})` : ''}`).join('; ');
+    return { due: true, text: `Paid NPR ${fmtNum(r.total)}. NOT recorded: ${names}. NPR ${fmtNum(r.leftover)} still to pay` };
+  }
   const waiting = r.waiting > 0 ? ` · NPR ${fmtNum(r.waiting)} waiting for confirmation` : '';
   if (r.leftover > 0) return { due: true, text: `Paid NPR ${fmtNum(r.total)} · NPR ${fmtNum(r.leftover)} still to pay${waiting}` };
   if (r.waiting > 0) return { due: true, text: `Paid NPR ${fmtNum(r.total)}${waiting}` };

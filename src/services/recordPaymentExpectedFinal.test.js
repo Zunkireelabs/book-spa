@@ -21,7 +21,7 @@ vi.mock('lib/supabase', () => ({
   supabasePlatform: {},
 }));
 
-const { recordPayment, recordBundledAllocations, fetchPayMoney } = await import('./api');
+const { recordPayment, recordBundledAllocations, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney } = await import('./api');
 const tenders = [{ amount: 1000, paymentMode: 'Cash' }];
 beforeEach(() => {
   rpcMock.mockReset(); rpcMock.mockResolvedValue({ data: { payment_ids: ['p1'] }, error: null });
@@ -62,5 +62,18 @@ describe('recordPayment expectedFinal', () => {
   it('fetchPayMoney: one read returns the current price, paid and due per booking', async () => {
     booking.payments = [{ amount: 300 }];
     expect(await fetchPayMoney(['bk1'])).toEqual({ bk1: { finalAmount: 1000, amountPaid: 300, amountDue: 700 } });
+  });
+  it('assertPricesCurrent: one stale price refuses the whole payment, before any write', async () => {
+    expect(await assertPricesCurrent({ bk1: 1000 })).toBeNull();
+    const r = await assertPricesCurrent({ bk1: 900 });
+    expect(r.error.code).toBe('PRICE_CHANGED');
+    expect(r.error.message).toMatch(/price changed/i);
+    expect(paymentCalls()).toHaveLength(0);
+  });
+  it('a failed bundled booking is reported with its number, amount and reason', async () => {
+    const f = await recordBundledAllocationsDetailed({ allocations: [{ bookingId: 'bk1', tenders: [{ amount: 400, paymentMode: 'Cash' }, { amount: 600, paymentMode: 'Card' }] }], bookings: [{ bookingId: 'bk1', bookingNumber: 'BK-9' }], expectedFinals: { bk1: 900 } });
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ bookingNumber: 'BK-9', amount: 1000 });
+    expect(f[0].reason).toMatch(/price changed/i);
   });
 });

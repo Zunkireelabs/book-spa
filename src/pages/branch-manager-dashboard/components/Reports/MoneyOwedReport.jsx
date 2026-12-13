@@ -8,7 +8,7 @@ import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { downloadCsv } from 'utils/csvExport';
-import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations, fetchPayMoney, withFreshMoney } from 'services/api';
+import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from 'services/api';
 import { moneyOwedInsights, reminderText, reminderAllText } from 'lib/reportInsights';
 import ReportFrame, { InsightList } from './ReportFrame';
 import SettledDueHistoryPanel from '../Outstanding/SettledDueHistoryPanel';
@@ -129,15 +129,18 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   };
   const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!paying) return { error: { message: 'No booking selected.' } };
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setSubmitting(true);
     const result = await recordPayment({ bookingId: paying.id, tenders, dueHolderName, notes, expectedFinal: expectedFinals[paying.id] });
     if (result.error) { setSubmitting(false); return { error: result.error }; }
     const tipNote = await recordTips({ bookingId: paying.id, tipSplits });
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: others, expectedFinals });
+    const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: others, expectedFinals });
+    const failures = notRecorded.map((f) => f.text);
     setSubmitting(false);
     await load(); // refresh after payment
     if (failures.length) flash(`Payment recorded for ${paying.ref}, but NOT recorded for: ${failures.join('; ')}. Those still show as owed.`);
-    return { error: null, tipNote };
+    return { error: null, tipNote, notRecorded };
   };
 
   const insightList = (

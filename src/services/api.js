@@ -2482,15 +2482,29 @@ export async function closePastBooking({ bookingId, outcome, reason }) {
 // "Honest Collect": record each bundled booking's allocation and CHECK every result. Returns the bookings that were NOT recorded (so the
 // caller can name them) — a failed bundled payment must never be swallowed.
 export async function recordBundledAllocations({ allocations = [], notes, bookings = [], expectedFinals = {} }) {
+  return (await recordBundledAllocationsDetailed({ allocations, notes, bookings, expectedFinals })).map((f) => f.text);
+}
+// Same, but each failure says which booking, how much was NOT recorded and why: the checkout's success screen shows the true state from it (ZNLY-691).
+export async function recordBundledAllocationsDetailed({ allocations = [], notes, bookings = [], expectedFinals = {} }) {
   const failures = [];
   for (const alloc of allocations) {
     const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes, expectedFinal: expectedFinals[alloc.bookingId] });
     if (res.error) {
       const row = bookings.find((o) => o.bookingId === alloc.bookingId);
-      failures.push(`${row?.bookingNumber || alloc.bookingNumber || alloc.bookingId}${res.error.message ? ` (${res.error.message})` : ''}`);
+      const number = row?.bookingNumber || alloc.bookingNumber || alloc.bookingId;
+      failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: Math.round((alloc.tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0) * 100) / 100, text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
     }
   }
   return failures;
+}
+// ZNLY-691: ONE read of every booking in a payment (the main one and every bundled one) BEFORE the first write. If any price is not the one the
+// screen showed, the whole payment is refused (PRICE_CHANGED, nothing written), so a visit is never left half paid. The database re-checks each call.
+export async function assertPricesCurrent(expectedFinals = {}) {
+  const ids = Object.keys(expectedFinals).filter((id) => expectedFinals[id] != null);
+  if (!ids.length) return null;
+  const fresh = await fetchPayMoney(ids);
+  const stale = ids.some((id) => fresh[id] && Math.round(Number(fresh[id].finalAmount) * 100) !== Math.round(Number(expectedFinals[id]) * 100));
+  return stale ? { data: null, error: plainError(Object.assign(new Error('PRICE_CHANGED: the price changed since this screen was read'), { code: 'PRICE_CHANGED' })) } : null;
 }
 
 // Local-DB audit helper: how many bookings have a payment_status that disagrees with their recorded payments (payments − refunds)?

@@ -6,7 +6,7 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations, fetchPayMoney, withFreshMoney } from '../../../../services/api';
+import { getOutstandingByStaff, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../../../services/api';
 import Spotlight from '../../../../components/ui/Spotlight';
 import { SHIPPED_AT, NOTICE_DAYS } from '../CRM/CustomersSpotlight';
 import { daysBetween, nepalNow } from '../../../../utils/customerDirectory';
@@ -231,6 +231,8 @@ const OutstandingReportPanel = ({ branchId }) => {
   };
   const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!payingRow) return { error: { message: 'No booking selected.' } };
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setPaymentSubmitting(true);
     // Pay the clicked row with its allocated tenders, then pay each bundled
     // other-outstanding booking with its own allocated tenders — PaymentModal
@@ -244,7 +246,8 @@ const OutstandingReportPanel = ({ branchId }) => {
     // other-outstanding bookings. Best-effort — must never undo a successful payment.
     const tipNote = await recordTips({ bookingId: payingRow.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was not recorded.
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: otherDueBookings, expectedFinals });
+    const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: otherDueBookings, expectedFinals });
+    const failures = notRecorded.map((f) => f.text);
     const failureMessage = failures.length ? `Payment recorded for ${payingRow.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
     setPaymentSubmitting(false);
     // Checkout stays open on its success state; onClose (Done) clears payingRow.
@@ -253,7 +256,7 @@ const OutstandingReportPanel = ({ branchId }) => {
     fetchDueHolderNames(branchId).then(({ data }) => {
       if (Array.isArray(data)) setSuggestions(data);
     });
-    return { error: null, tipNote };
+    return { error: null, tipNote, notRecorded };
   };
 
   const handleExportCSV = () => {

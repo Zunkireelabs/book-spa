@@ -7,7 +7,7 @@ import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../../services/checkoutSubmit';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
-import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance, fetchPayMoney, withFreshMoney } from '../../../../services/api';
+import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import { recordTips } from '../../../../services/recordTips';
@@ -192,6 +192,8 @@ const DueReportPanel = () => {
   const handleRecordPayment = (payload) => submitCheckout({ bookingId: payingRow?.bookingId, payload, treatment: recordTreatmentOnly, onSaved: () => load() });
   const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!payingRow) return { error: { message: 'No booking selected.' } };
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setPaymentSubmitting(true);
     const result = await recordPayment({ bookingId: payingRow.bookingId, tenders, dueHolderName, notes, expectedFinal: expectedFinals[payingRow.bookingId] });
     if (result.error) {

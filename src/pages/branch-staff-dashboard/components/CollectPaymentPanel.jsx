@@ -5,7 +5,7 @@ import Button from '../../../components/ui/Button';
 import PhoneField from '../../../components/ui/PhoneField';
 import PaymentModal from '../../../components/ui/PaymentModal';
 import { submitCheckout } from '../../../services/checkoutSubmit';
-import { getCustomerOutstandingBalance, recordPayment, fetchDueHolderNames, recordBundledAllocations, fetchPayMoney, withFreshMoney } from '../../../services/api';
+import { getCustomerOutstandingBalance, recordPayment, fetchDueHolderNames, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../../services/api';
 import { useBranch } from '../../../contexts/BranchContext';
 import { oneOwner } from '../../../utils/earlierBalance';
 import { recordTips } from '../../../services/recordTips';
@@ -104,6 +104,8 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     if (!payingBookings || payingBookings.length === 0) {
       return { error: { message: 'No booking selected.' } };
     }
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setPaymentSubmitting(true);
     const [primary] = payingBookings;
     const result = await recordPayment({ bookingId: primary.bookingId, tenders, dueHolderName, notes, expectedFinal: expectedFinals[primary.bookingId] });
@@ -115,12 +117,13 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     // allocations. Best-effort — must never undo a payment that already succeeded.
     const tipNote = await recordTips({ bookingId: primary.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was NOT recorded.
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: additionalBookings, expectedFinals });
+    const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: additionalBookings, expectedFinals });
+    const failures = notRecorded.map((f) => f.text);
     setPaymentSubmitting(false);
     // Checkout stays open on its success state; it's dismissed via onClose (Done).
     if (!failures.length) onSuccess?.('Payment recorded successfully.');
     pendingFailureRef.current = failures.length ? `Payment recorded for ${primary.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
-    return { error: null, tipNote };
+    return { error: null, tipNote, notRecorded };
   };
 
   const [primaryBooking, ...additionalBookings] = payingBookings || [];

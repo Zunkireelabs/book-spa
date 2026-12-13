@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import PaymentModal from './PaymentModal';
 import { PanelShell, FormBody, InfoRows } from './PanelFormKit';
 import { submitCheckout } from '../../services/checkoutSubmit';
-import { recordPayment, recordBundledAllocations, fetchPayMoney, withFreshMoney } from '../../services/api';
+import { recordPayment, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../services/api';
 import { shortDate } from '../../utils/customerDirectory';
 import { recordTips } from '../../services/recordTips';
 
@@ -38,18 +38,21 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
     onChanged?.();
   };
   const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setPaySubmitting(true);
     const result = await recordPayment({ bookingId: paying.primary.bookingId, tenders, dueHolderName, notes, expectedFinal: expectedFinals[paying.primary.bookingId] });
     if (result.error) { setPaySubmitting(false); return { error: result.error }; }
     const tipNote = await recordTips({ bookingId: paying.primary.bookingId, tipSplits });
     // Every bundled booking is its own payment: check each one and name any that was NOT recorded (never swallow a failure).
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: paying.others, expectedFinals });
+    const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: paying.others, expectedFinals });
+    const failures = notRecorded.map((f) => f.text);
     const primaryNumber = paying.primary.bookingNumber;
     setPaySubmitting(false);
     // Checkout stays open on its success state; onClose (Done) returns to the caller's main view.
     onNotice?.(failures.length ? `Payment recorded for ${primaryNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : `Payment recorded for ${customer.fullName}.`);
     onChanged?.();
-    return { error: null, tipNote };
+    return { error: null, tipNote, notRecorded };
   };
 
   return (
