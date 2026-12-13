@@ -19,7 +19,7 @@ import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
-import { movePatch, reassignPatch, resizePatch, peopleMainFirst, swapSlice } from '../heldBookings';
+import { heldPatchFor, resizePatch, peopleMainFirst, swapSlice } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
@@ -46,14 +46,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     let next = p;
     const seen = p ? (p.seen || (pickedRef.current?.bookingId === p.bookingId ? pickedRef.current.seen : null) || seenRow(p.bookingId)) : null; // what the user saw, for the write's conditions (C16)
     if (p && holdBooking) {
-      // a shared move shows the new people AND the new time (the save writes both: migration 504), so the held card sits where the dialog says
-      const patch = p.isSharedReassign
-        ? (b) => movePatch({ date: p.newDate, start: p.newStartTime, end: p.newEndTime })(reassignPatch({ from: p.sourceColId, to: p.targetColId })(b))
-        : movePatch({
-          date: p.newDate, start: p.newStartTime, end: p.newEndTime,
-          ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
-          ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
-        });
+      // what the held card shows while the dialog waits (a shared drag changes people only: migration 507)
+      const patch = heldPatchFor(p);
       // the people on the booking BEFORE the hold changes what the grid shows (the confirm computes the new list from these)
       const therapistIdsBefore = p.therapistIdsBefore || peopleMainFirst(dataRef.current?.bookings?.find((b) => b.id === p.bookingId));
       next = { ...p, seen, therapistIdsBefore, release: holdBooking(p.bookingId, patch) };

@@ -44,6 +44,16 @@ export const reassignPatch = ({ from, to }) => (b) => {
   return { ...b, booking_therapists: next };
 };
 
+// The patch the held card wears while the confirm dialog waits. A shared drag changes PEOPLE only (migration 507: the newcomer keeps the replaced
+// person's own slice, the time never moves), so it is the reassign alone: p.newStartTime is a person's slice there, not a new booking time.
+export const heldPatchFor = (p) => (p.isSharedReassign
+  ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
+  : movePatch({
+    date: p.newDate, start: p.newStartTime, end: p.newEndTime,
+    ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+    ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+  }));
+
 // Resized: one person only (therapistId), or the whole shared booking (every person + the booking row).
 export const resizePatch = ({ start, end, therapistId = null }) => (b) => {
   const bts = (b.booking_therapists || []).map((bt) => (therapistId == null || bt.therapist_id === therapistId ? { ...bt, start_time: start, end_time: end } : bt));

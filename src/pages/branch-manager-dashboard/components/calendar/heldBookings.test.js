@@ -1,6 +1,6 @@
 // ZNLY-546: the dropped / resized card is kept until the save is confirmed, and returns on a refusal or failure.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch } from './heldBookings';
+import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice } from './heldBookings';
 
 const data = () => ({
   rooms: [],
@@ -78,5 +78,28 @@ describe('shared move held card (ZNLY-666 R6b: people AND time)', () => {
     expect(out.start_time).toBe('14:00');
     expect(out.booking_therapists.map((x) => x.therapist_id)).toEqual(['c', 'b']);
     expect(out.booking_therapists[1].start_time.slice(0, 5)).toBe('14:15');
+  });
+});
+
+describe('heldPatchFor (ZNLY-708: a held swap never moves anyone\'s time)', () => {
+  const shared = () => ({ date: '2026-12-13', start_time: '13:00', end_time: '15:00', therapist_id: 'a', booking_therapists: [{ therapist_id: 'a', start_time: '13:00', end_time: '15:00' }, { therapist_id: 'b', start_time: '14:00', end_time: '15:00' }] });
+  const rows = (o) => o.booking_therapists.map((x) => [x.therapist_id, x.start_time, x.end_time]);
+  const pending = (card, from, to) => { const [s, e] = swapSlice(card); return { isSharedReassign: true, newDate: '2026-12-13', newStartTime: s, newEndTime: e, sourceColId: from, targetColId: to, type: 'therapist' }; };
+
+  it('second person B -> C: A stays 13-15, C takes B\'s 14-15, booking stays 13-15', () => {
+    const out = heldPatchFor(pending({ _isMainCard: false, startTime: '14:00:00', endTime: '15:00:00' }, 'b', 'c'))(shared());
+    expect(rows(out)).toEqual([['a', '13:00', '15:00'], ['c', '14:00', '15:00']]);
+    expect([out.start_time, out.end_time]).toEqual(['13:00', '15:00']);
+  });
+  it('main person A -> C: C takes the booking time, B stays 14-15', () => {
+    const out = heldPatchFor(pending({ _isMainCard: true, _bookingStartTime: '13:00:00', _bookingEndTime: '15:00:00', startTime: '13:00:00', endTime: '15:00:00' }, 'a', 'c'))(shared());
+    expect(rows(out)).toEqual([['c', '13:00', '15:00'], ['b', '14:00', '15:00']]);
+    expect([out.start_time, out.end_time]).toEqual(['13:00', '15:00']);
+  });
+  it('non-shared move is unchanged: new time and column', () => {
+    const b = { date: '2026-12-13', start_time: '10:00', end_time: '11:00', therapist_id: 'a' };
+    const out = heldPatchFor({ newDate: '2026-12-14', newStartTime: '12:00', newEndTime: '13:00', targetColId: 'c', type: 'therapist' })(b);
+    expect(out).toMatchObject({ date: '2026-12-14', start_time: '12:00', end_time: '13:00', therapist_id: 'c' });
+    expect(heldPatchFor({ newDate: '2026-12-13', newStartTime: '12:00', newEndTime: '13:00', timeOnly: true, type: 'therapist', targetColId: 'a' })(b).therapist_id).toBe('a');
   });
 });
