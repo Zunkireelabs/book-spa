@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
-import { canDragBooking } from './CalendarBookingCard';
+import { canDragBooking, cardDragId } from './CalendarBookingCard';
 import { useBookingHover } from './BookingHoverCard';
 import { formatClockRange } from '../../../../utils/clockTime';
 import Tooltip from 'components/ui/Tooltip';
@@ -15,9 +15,7 @@ import { useViewOnly, useOwnBookingsOnly } from '../../../../contexts/AuthContex
 // active drag) while it's in flight, then close once the drag ends.
 const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensitive }) => {
   const isDraggable = canDragBooking(booking, useViewOnly(), useOwnBookingsOnly());
-  const dragId = (booking._colTherapistId || booking._colRoomId)
-    ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}`
-    : (booking.bookingId || booking.id);
+  const dragId = cardDragId(booking);
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: dragId,
@@ -120,7 +118,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
         <div className="flex-1 min-h-0 overflow-y-auto">
           {(bookings || []).map((booking) => (
             <OverflowPopoverRow
-              key={booking._colRoomId ? `${booking.id}__${booking._colRoomId}` : booking.id}
+              key={cardDragId(booking)}
               booking={booking}
               use24h={use24h}
               hideSensitive={hideSensitive}

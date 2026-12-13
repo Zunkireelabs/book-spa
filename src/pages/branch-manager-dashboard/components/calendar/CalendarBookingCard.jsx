@@ -40,6 +40,11 @@ function isTimeLocked(booking) {
   return getNepalNow() >= start;
 }
 
+// One id per drawn card: the draggable's id and the key of its row in the "+N" list. Combo parts can share a column, so each carries its index (ZNLY-707).
+export const cardDragId = (booking) => ((booking._colTherapistId || booking._colRoomId)
+  ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}`
+  : (booking.bookingId || booking.id));
+
 // Check if booking can be dragged
 export function canDragBooking(booking, viewOnly = false, ownOnly = false) {
   if (viewOnly || ownOnly) return false; // ZNLY-697 view-only; ZNLY-701 own-bookings-only (cannot read the moved row back)
@@ -79,9 +84,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const lenNow = toMinutes(booking.endTime) != null && toMinutes(booking.startTime) != null ? toMinutes(booking.endTime) - toMinutes(booking.startTime) : null;
   const baseLen = booking.serviceMinutes ?? booking.serviceDuration; // the calendar's rows carry serviceDuration, the panel's carry serviceMinutes
   // ZNLY-666: a finger hold picks the card (touch move mode; see useCalendarDnd). Only the picked card shows its end grip on a touch screen, so a scroll can't catch it.
-  const dragId = (booking._colTherapistId || booking._colRoomId)
-    ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
-    : (booking.bookingId || booking.id);
+  const dragId = cardDragId(booking);
   const { pickedKey, heldKey, hasDraft, notify } = useContext(MoveModeContext);
   const isPicked = pickedKey != null && (pickedKey === dragId || heldKey === dragId);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
