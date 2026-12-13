@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useAuth, useViewOnly } from '../../../../contexts/AuthContext';
 import CustomersList from './CustomersList';
 import DuplicateCustomersPanel from './DuplicateCustomersPanel';
 import ManualMergeCustomersPanel from './ManualMergeCustomersPanel';
@@ -8,6 +8,7 @@ import ManualMergeCustomersPanel from './ManualMergeCustomersPanel';
 // Customers: the list (V11), plus "possible duplicates" / "manual merge" reached from the list's duplicates link
 // (`?view=customers&segment=duplicates[&dup=manual]`).
 const CustomersPanel = ({ branchId, readOnly = false }) => {
+  const viewOnly = useViewOnly(); // ZNLY-703: no Manual Merge tab
   const navigate = useNavigate();
   const { orgSlug } = useParams();
   const { profile } = useAuth();
@@ -27,7 +28,7 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
       <div className="space-y-4">
         <div className="flex items-center gap-1 border-b border-border">
           <button onClick={() => setView({ segment: '', dup: '' })} className="px-3 py-2 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary border-b-2 border-transparent -mb-px">← Customers</button>
-          {[{ key: 'candidates', label: 'Potential Duplicates' }, { key: 'manual', label: 'Manual Merge' }].map((t) => (
+          {[{ key: 'candidates', label: 'Potential Duplicates' }, ...(viewOnly ? [] : [{ key: 'manual', label: 'Manual Merge' }])].map((t) => (
             <button
               key={t.key}
               onClick={() => setView({ dup: t.key === 'manual' ? 'manual' : '' })}
@@ -37,7 +38,7 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
             </button>
           ))}
         </div>
-        {dup === 'manual'
+        {dup === 'manual' && !viewOnly
           ? <ManualMergeCustomersPanel branchId={profile?.branch_id || branchId} isOverall={readOnly} />
           : <DuplicateCustomersPanel orgId={profile?.org_id} role={profile?.role} branchId={profile?.branch_id} />}
       </div>
