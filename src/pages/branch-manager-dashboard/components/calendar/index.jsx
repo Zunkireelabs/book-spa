@@ -256,7 +256,7 @@ const OperationalCalendar = ({ branchId }) => {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
     picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef });
   // ZNLY-666: touch move mode + the faded copy at a booking's original spot while its move waits for a Confirm (desktop and touch)
   const pendingBooking = pendingReassign?.booking;
   const moveCtx = useMemo(() => ({
