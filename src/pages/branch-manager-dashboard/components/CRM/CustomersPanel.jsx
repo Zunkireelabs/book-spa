@@ -19,7 +19,8 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
     if (customerParam) navigate(`/${orgSlug}/customers/${customerParam}`, { replace: true });
   }, [customerParam, orgSlug, navigate]);
 
-  const showDuplicates = searchParams.get('segment') === 'duplicates';
+  // ZNLY-720: view-only accounts are refused by the duplicates RPC, so the view is hidden and a typed URL lands on the list.
+  const showDuplicates = !viewOnly && searchParams.get('segment') === 'duplicates';
   const dup = searchParams.get('dup') === 'manual' ? 'manual' : 'candidates';
   const setView = (patch) => { const next = new URLSearchParams(searchParams); Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k))); setSearchParams(next); };
 
@@ -45,7 +46,7 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
     );
   }
 
-  return <CustomersList branchId={branchId} readOnly={readOnly} onShowDuplicates={() => setView({ segment: 'duplicates', page: '' })} />;
+  return <CustomersList branchId={branchId} readOnly={readOnly} onShowDuplicates={viewOnly ? undefined : () => setView({ segment: 'duplicates', page: '' })} />;
 };
 
 export default CustomersPanel;
