@@ -114,7 +114,8 @@ describe('ZNLY-707: who gets the end grip', () => {
 
 // ZNLY-726: a room column never chooses the people.
 describe('slotMainPerson', () => {
-  const resched = { isReschedule: true, booking: { therapistId: 'tA' } };
+  // real shape of a calendar booking (transformBooking): the main person is `therapist`; `therapists` lists the extras too, not main-first
+  const resched = { isReschedule: true, booking: { therapist: { id: 'tA' }, therapists: [{ id: 'tB' }, { id: 'tA' }] } };
   it('reschedule from a room column keeps the booking\'s main person', () => {
     expect(slotMainPerson({ colType: 'room', colId: 'r1' }, resched)).toBe('tA');
   });
@@ -122,7 +123,7 @@ describe('slotMainPerson', () => {
     expect(slotMainPerson({ colType: 'therapist', colId: 'tB' }, resched)).toBe('tB');
   });
   it('a rebook from a room column has no person; a booking with none stays none', () => {
-    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { booking: { therapistId: 'tA' } })).toBeNull();
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { booking: { therapist: { id: 'tA' } } })).toBeNull();
     expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { isReschedule: true, booking: {} })).toBeNull();
   });
 });
