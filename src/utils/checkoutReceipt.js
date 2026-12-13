@@ -41,8 +41,8 @@ export function withNotRecorded(r, notRecorded = []) {
 export function receiptStatus(r) {
   // `waiting` = NPR of services of this booking still waiting for confirmation: never say "fully paid" while one is open.
   if (r.notRecorded?.length) {
-    const names = r.notRecorded.map((f) => `${f.bookingNumber}${f.reason ? ` (${f.reason})` : ''}`).join('; ');
-    return { due: true, text: `Paid NPR ${fmtNum(r.total)}. NOT recorded: ${names}. NPR ${fmtNum(r.leftover)} still to pay` };
+    const names = r.notRecorded.map((f) => `${f.bookingNumber}${f.reason ? ` (${String(f.reason).replace(/[.\s]+$/, '')})` : ''}`).join('; ');
+    return { due: true, text: `Paid NPR ${fmtNum(r.total)}. Not recorded: ${names}. NPR ${fmtNum(r.leftover)} still to pay` };
   }
   const waiting = r.waiting > 0 ? ` · NPR ${fmtNum(r.waiting)} waiting for confirmation` : '';
   if (r.leftover > 0) return { due: true, text: `Paid NPR ${fmtNum(r.total)} · NPR ${fmtNum(r.leftover)} still to pay${waiting}` };

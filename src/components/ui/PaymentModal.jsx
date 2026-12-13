@@ -1543,7 +1543,7 @@ const PaymentModal = ({
         <div className="overflow-y-auto flex-1 min-h-0"><BillInDialog bookingId={multiServiceBookings ? mainBookingId : (receipt.billIds?.[0] || mainBookingId)} extraIds={multiServiceBookings ? [] : (receipt.billIds || []).slice(1)} /></div>
       </>) : (
       <div className="px-7 py-7 text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col justify-center">
-        <div className="w-10 h-10 rounded-full bg-[#EEF3EC] text-primary grid place-items-center mx-auto"><Icon name="Check" size={20} strokeWidth={2.2} /></div>
+        <div className={`w-10 h-10 rounded-full grid place-items-center mx-auto ${receipt.notRecorded?.length ? 'bg-warning/10 text-warning' : 'bg-[#EEF3EC] text-primary'}`}><Icon name={receipt.notRecorded?.length ? 'AlertTriangle' : 'Check'} size={20} strokeWidth={2.2} /></div>
         <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : receipt.notRecorded?.length ? 'Payment only partly collected' : 'Payment collected'}</div>
         <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
         <div className="text-[13px] text-[#515152] mt-0.5">
