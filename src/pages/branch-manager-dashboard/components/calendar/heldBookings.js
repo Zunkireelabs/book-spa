@@ -30,6 +30,11 @@ export const peopleMainFirst = (raw) => {
   return raw?.therapist_id && ids.includes(raw.therapist_id) ? [raw.therapist_id, ...ids.filter((id) => id !== raw.therapist_id)] : ids;
 };
 
+// The end grip changes the BOOKING's length, so it shows only on a card that covers the booking's whole time: a single-person card, or a shared card whose
+// own slice equals the booking's (a staggered one is lengthened from the booking panel, ZNLY-707).
+export const spansBooking = (card) => !card.isShared
+  || ((card.startTime || '').slice(0, 5) === (card._bookingStartTime || '').slice(0, 5) && (card.endTime || '').slice(0, 5) === (card._bookingEndTime || '').slice(0, 5));
+
 // What a swapped-in person takes (migration 507): the replaced person's own slice; the main card's replacement takes the booking's time.
 export const swapSlice = (card) => (card._isMainCard
   ? [card._bookingStartTime || card.startTime, card._bookingEndTime || card.endTime]

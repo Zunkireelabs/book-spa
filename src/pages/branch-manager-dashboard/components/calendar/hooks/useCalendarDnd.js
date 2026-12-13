@@ -9,7 +9,6 @@ import {
   rescheduleBooking,
   SEEN_COLUMNS,
   assignTherapist,
-  updateTherapistTime,
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
@@ -19,11 +18,11 @@ import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
-import { heldPatchFor, resizePatch, peopleMainFirst, swapSlice } from '../heldBookings';
+import { heldPatchFor, peopleMainFirst, swapSlice } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
-export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
+export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
   const { guard } = useAvailabilityGuard();
@@ -438,41 +437,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
         isSharedReassign: booking.isShared && columnMode === 'therapist',
       });
     } else if (booking.isShared && booking._colTherapistId) {
-      // Shared booking, same column — default: move ALL therapists together (reschedule whole booking)
-      // Cmd/Ctrl selected = move only selected ones independently
-      const selectedBookings = getSelectedBookingsRef.current();
-      const draggedKey = `${booking.id}__${booking._colTherapistId}`;
-      const isPartOfSelection = !pk && selectedBookings.length > 0 && selectedBookings.some(b => `${b.id}__${b._colTherapistId}` === draggedKey);
-
-      if (isPartOfSelection) {
-        // Cmd/Ctrl selected: move only selected cards independently
-        const [oldH, oldM] = (booking.startTime || '').split(':').map(Number);
-        const [newH, newM] = newStartTime.split(':').map(Number);
-        const deltaMins = (newH * 60 + newM) - (oldH * 60 + oldM);
-
-        const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-        const updates = selectedBookings.map(b => {
-          const [sh, sm] = (b.startTime || '').split(':').map(Number);
-          const [eh, em] = (b.endTime || '').split(':').map(Number);
-          const startTime = hhmm(sh * 60 + sm + deltaMins);
-          const endTime = hhmm(eh * 60 + em + deltaMins);
-          // ZNLY-546: each selected card stays where it was dropped until its own save answers
-          const release = holdBooking ? holdBooking(b.bookingId || b.id, resizePatch({ start: startTime, end: endTime, therapistId: b._colTherapistId })) : () => {};
-          return { release, run: () => guard((overrideReason) => updateTherapistTime({ bookingId: b.bookingId || b.id, therapistId: b._colTherapistId, startTime, endTime, overrideReason })) };
-        });
-        // one at a time: a "Book anyway" prompt may open for any of them
-        (async () => {
-          const results = [];
-          for (const u of updates) { const r = await u.run(); u.release(!r.error); results.push(r); }
-          const failed = results.find(r => r.error);
-          if (failed) failWith(failed.error, 'Failed to update.');
-          else showToast(`Moved ${selectedBookings.length} selected`, 'success');
-          refreshLight(refreshCalendar);
-        })();
-      } else {
-        // A shared booking's time is not moved by dragging: people only. Same column = nothing to change (a held draft stays as it is).
-        showToast("A booking with more than one staff member can't change time by dragging yet.", 'info');
-      }
+      // A shared booking's time is not moved by dragging, Ctrl-selected cards included (ZNLY-707): people only. Same column = nothing to change (a held draft stays as it is).
+      showToast("A booking with more than one staff member can't change time by dragging yet.", 'info');
       return;
     } else {
       // Same column — time-only reschedule, show confirmation dialog
