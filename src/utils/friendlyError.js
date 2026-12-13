@@ -35,6 +35,8 @@ const TECHNICAL = new RegExp([
 const KNOWN = [
   // ZNLY-697: a view-only admin's write, refused by the database (migration 505).
   [/VIEW_ONLY/, () => "View-only account: you can't change this."],
+  // ZNLY-706 (migration 508): reschedule_booking refusals. The server sentence is already plain; show it without the code prefix.
+  [/ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT/, (raw) => String(raw).replace(/^[\s\S]*?(?:ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT):\s*/, '')],
   // ZNLY-545: Postgres cancelled a slow query (57014). The server was reached, so not the network copy; the statement rolled back.
   [/statement timeout/i, () => 'The server took too long to answer. Please try again.'],
   [/P0275|FUTURE_BOOKING/, (raw) => String(raw).replace(/^[\s\S]*?(This booking is for [^.]+\. Move it to today to [^.]+\.)[\s\S]*$/, '$1')],
