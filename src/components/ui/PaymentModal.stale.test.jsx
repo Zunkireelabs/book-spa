@@ -14,7 +14,7 @@ vi.mock('../../services/api', async (orig) => {
 vi.mock('../../lib/featureFlags', async (orig) => ({ ...(await orig()), MEMBERSHIP_ENABLED: true }));
 vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ paymentMethods: ['Cash'], orgName: 'T', multiServiceBookings: false }) }));
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ branchName: 'B' }) }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }) }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }), useViewOnly: () => false }));
 vi.mock('../../hooks/useIndustry', () => ({ useIndustry: () => ({ treatmentWord: 'Treatment', treatmentWordLower: 'treatment' }) }));
 
 import PaymentModal from './PaymentModal';
@@ -33,6 +33,7 @@ const collectWith = async (serverMessage, onStale) => {
   await waitFor(() => expect(collect().disabled).toBe(false));
   await act(async () => { fireEvent.click(collect()); });
   await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  return onConfirm;
 };
 
 describe('Checkout refused for out-of-date data (ZNLY-668 follow-up 1)', () => {
@@ -49,6 +50,14 @@ describe('Checkout refused for out-of-date data (ZNLY-668 follow-up 1)', () => {
     await collectWith('OVERPAYMENT_PRICE_CHANGED: amount exceeds remaining balance', onStale);
     await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
     expect(document.body.textContent).toContain(UPDATED_NOTE);
+  });
+  it('ZNLY-691: Collect names the price each booking showed; the server\'s PRICE_CHANGED re-reads and says so in plain words', async () => {
+    const onStale = vi.fn();
+    const onConfirm = await collectWith('PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.', onStale);
+    expect(onConfirm.mock.calls[0][0].expectedFinals).toEqual({ lip: 99, brows: 349 });
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
+    expect(document.body.textContent).toContain('The price changed while you were paying. Check the new total and pay again.');
+    expect(document.body.textContent).not.toMatch(/PRICE_CHANGED/);
   });
   it('paid in another tab: the already-paid words, Close instead of Collect, and a re-read', async () => {
     const onStale = vi.fn();
@@ -142,6 +151,24 @@ describe('One stale-refusal path (ZNLY-668 part 4)', () => {
     await waitFor(() => expect(collect().disabled).toBe(false));
     expect(document.body.textContent).toMatch(/60/);
     expect(document.body.textContent).not.toMatch(/\b50\b/);
+  });
+  it('ZNLY-691: a member discount saved at Collect: the price sent is the server\'s answer after the save (90), not the screen\'s old 100', async () => {
+    const api = await import('../../services/api');
+    const ctx = (base, disc, memberDiscount) => ({ bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'partial', baseAmount: base, discountAmount: disc, memberDiscount, amountPaid: 20, finalAmount: base - disc, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 10 } } } });
+    api.fetchMemberDiscountContext.mockReset();
+    api.applyMemberDiscount.mockReset();
+    let phase = 0;
+    api.fetchMemberDiscountContext.mockImplementation(async () => ({ data: [ctx(100, 0, null), ctx(100, 10, 'applied')][phase] }));
+    api.applyMemberDiscount.mockImplementation(async () => { phase = 1; return { data: {}, error: null }; });
+    const onConfirm = vi.fn(async () => ({ data: {}, error: null }));
+    const b = { bookingId: 'bk1', id: 'BK-1', service: { name: 'Facial' }, base_amount: 100, final_amount: 100, discount_amount: 0, amountPaid: 20, paymentStatus: 'partial', status: 'Confirmed' };
+    render(React.createElement(PaymentModal, { booking: b, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale: vi.fn() }));
+    const collect = () => [...document.querySelectorAll('button')].find((x) => /^Collect/.test(x.textContent.trim()));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Member saves NPR 10/));
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0][0].expectedFinals).toEqual({ bk1: 90 });
   });
   it('a booking with no member: after a refusal Collect is off until the host has re-read, then on again', async () => {
     const api = await import('../../services/api');

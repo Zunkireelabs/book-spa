@@ -184,3 +184,12 @@ describe('friendlyError: reschedule keeps every person (ZNLY-706)', () => {
       .toBe('Maya would start before midnight or run past it at that time. Choose an earlier or later start time.');
   });
 });
+
+describe('friendlyError: payment against a stale price (ZNLY-691)', () => {
+  it('PRICE_CHANGED says the price changed in plain words; the older over-payment text keeps its own copy', () => {
+    const copy = 'The price changed while you were paying. Check the new total and pay again.';
+    expect(friendlyError({ message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' })).toBe(copy);
+    expect(friendlyError({ message: 'record_group_payment: PRICE_CHANGED' })).toBe(copy);
+    expect(friendlyError({ message: 'OVERPAYMENT_PRICE_CHANGED: x' })).toBe('The price changed. Reopen checkout to see the new amount.');
+  });
+});

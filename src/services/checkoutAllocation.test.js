@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isTreatmentOnly, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
-  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
+  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, PRICE_CHANGED_NOW_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
 } from './checkoutAllocation';
 
 const cash = (amount) => ({ paymentMode: 'Cash', amount });
@@ -162,5 +162,14 @@ describe('friendlyCheckoutError', () => {
       expect(r.message).toBe(CHECKOUT_FALLBACK_MESSAGE);
       expect(r.alreadyPaid).toBe(false);
     }
+  });
+});
+
+describe('friendlyCheckoutError: PRICE_CHANGED (ZNLY-691)', () => {
+  it('is plain, asks the host to re-read (stale) and is not the older over-payment copy', () => {
+    const r = friendlyCheckoutError({ message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' }, { refreshes: true });
+    expect(r).toEqual({ message: PRICE_CHANGED_NOW_MESSAGE, alreadyPaid: false, stale: true });
+    expect(PRICE_CHANGED_NOW_MESSAGE).toBe('The price changed while you were paying. Check the new total and pay again.');
+    expect(friendlyCheckoutError({ message: 'OVERPAYMENT_PRICE_CHANGED: x' }).message).not.toBe(PRICE_CHANGED_NOW_MESSAGE);
   });
 });

@@ -1808,7 +1808,7 @@ async function writeBookingPayment(bookingId, rows, key, notes) {
     p_booking_id: bookingId, p_rows: rows, p_idempotency_key: key, p_notes: notes || null,
   });
   if (error) {
-    const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT):\s*(.*)$/s.exec(error.message || '');
+    const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED):\s*(.*)$/s.exec(error.message || '');
     if (m) { const e = new Error(m[2] || m[1]); e.code = m[1]; throw e; }
     throw error;
   }
@@ -2342,6 +2342,7 @@ export async function recordGroupPayment(payments) {
         })),
         due_holder_name: p.dueHolderName || null,
         notes: p.notes || null,
+        ...(p.expectedFinal != null ? { expected_final: Number(p.expectedFinal) } : {}), // ZNLY-691: the server refuses a payment against a different price
       })),
     });
     if (error) throw error;
@@ -18943,7 +18944,7 @@ export async function fetchGuestVisitsToday({ customerId, branchId, date }) {
  * the guest pays with, in order, for the main booking (money for the products first); `products` = [{ variantId, qty, soldByTherapistId }].
  * Prices and stock are checked by the server. On a stock problem the error has `hint` "STOCK:<variantId>:<left>" (see checkoutAllocation.parseStockError).
  */
-export async function checkoutWithProducts({ bookingId, tenders, products, dueHolderName, notes, additional = [] }) {
+export async function checkoutWithProducts({ bookingId, tenders, products, dueHolderName, notes, additional = [], expectedFinal = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -18960,7 +18961,8 @@ export async function checkoutWithProducts({ bookingId, tenders, products, dueHo
       p_products: (products || []).map((l) => ({ variant_id: l.variantId, qty: l.qty, sold_by_therapist_id: l.soldByTherapistId || null })),
       p_notes: notes || null,
       p_due_holder_name: dueHolderName || null,
-      p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null })),
+      p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null, ...(a.expectedFinal != null ? { expected_final: Number(a.expectedFinal) } : {}) })),
+      ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: only sent when known, so an older database still answers
     });
     if (error) throw error;
     capture('staff_checkout_with_products', { products: (products || []).length, total: Number(data?.products_total || 0) });

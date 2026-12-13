@@ -1212,7 +1212,7 @@ const BookingActionModal = ({
   };
 
   const handlePaymentConfirm = async (payload) => {
-    const { tenders, additionalAllocations, dueHolderName, notes: paymentNotes, tipSplits } = payload;
+    const { tenders, additionalAllocations, dueHolderName, notes: paymentNotes, tipSplits, expectedFinals = {} } = payload;
     const payId = payMainId || booking.bookingId;   // the main (first ticked) service pays first, the others follow as allocations
     if (!booking || !onRecordPayment) return { error: { message: 'No payment handler available.' } };
     setPaymentSubmitting(true);
@@ -1234,8 +1234,8 @@ const BookingActionModal = ({
         treatment: async () => {
         if (onGroupPaymentRecorded) {
           const { data, error } = await recordGroupPayment([
-            { bookingId: payId, tenders, dueHolderName, notes: paymentNotes },
-            ...(additionalAllocations || []).map((alloc) => ({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes: paymentNotes })),
+            { bookingId: payId, tenders, dueHolderName, notes: paymentNotes, expectedFinal: expectedFinals[payId] },
+            ...(additionalAllocations || []).map((alloc) => ({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes: paymentNotes, expectedFinal: expectedFinals[alloc.bookingId] })),
           ]);
           if (error) return { error };
 

@@ -270,6 +270,7 @@ const PaymentModal = ({
   const [memberOn, setMemberOn] = useState({});
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
+  const memberFinalsRef = useRef({}); // ZNLY-691: the final_amount the server answered after the member save (the price we then expect at payment)
   const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
   const hostReadSeqRef = useRef(hostReadSeq);
   hostReadSeqRef.current = hostReadSeq;
@@ -831,6 +832,7 @@ const PaymentModal = ({
     }
     const { data: fresh, error: freshError } = await fetchMemberDiscountContext(includedMemberIds);
     if (freshError || !fresh) return 'Could not re-check the amounts after the member discount. Nothing was paid; close checkout and open it again.';
+    memberFinalsRef.current = Object.fromEntries(Object.entries(fresh).filter(([, v]) => v?.booking?.finalAmount != null).map(([id, v]) => [id, round2(Number(v.booking.finalAmount))]));
     const expected = [[mainBookingId, remaining], ...additionalBookings.map((b) => [b.bookingId, bookingDue(b)])];
     const off = expected.filter(([id, due]) => {
       const f = fresh[id]?.booking;
@@ -947,9 +949,16 @@ const PaymentModal = ({
     const memberError = await saveMemberChanges();
     if (memberError) { setError(memberError); return; }
 
+    // ZNLY-691: the price this screen last had from the server (the member save's answer, else the host's read / the line edit's answer), per booking
+    // being paid. The server refuses the payment if the booking's final_amount is now different (PRICE_CHANGED, nothing written).
+    const memberFinals = memberFinalsRef.current; memberFinalsRef.current = {};
+    const shownFinal = (b) => { const f = b?.final_amount ?? b?.finalAmount; return f == null || f === '' || !Number.isFinite(Number(f)) ? undefined : round2(Number(f)); };
+    const expectedFinals = {};
+    paidIds.forEach((id) => { const f = memberFinals[id] ?? shownFinal(id === mainBookingId ? booking : additionalBookings.find((b) => b.bookingId === id)); if (f !== undefined) expectedFinals[id] = f; });
     if (!attemptKeyRef.current) attemptKeyRef.current = crypto.randomUUID();
     const result = await onConfirm({
       idempotencyKey: attemptKeyRef.current,
+      expectedFinals,
       tenders: primaryTenders,
       additionalAllocations,
       dueHolderName: leftover > 0 ? dueHolderName.trim() : '',
