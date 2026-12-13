@@ -99,6 +99,19 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
   const [rowDragging, setRowDragging] = useState(false);
   const wrapRef = useRef(null);
 
+  // A list opened in a column scrolled partly under the pinned column or the header is brought fully into view (ZNLY-712).
+  // Day view's scroll-padding keeps it clear of those sticky parts; 4-Day has none, so the sticky header is measured
+  // (as useCalendarDnd does) and the grid scrolled up by what is still under it.
+  useEffect(() => {
+    const el = expanded ? wrapRef.current : null;
+    if (!el?.scrollIntoView) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const sc = el.closest('[data-sticky-left]');
+    const hdr = sc?.querySelector('.sticky.top-0');
+    const under = hdr ? hdr.getBoundingClientRect().bottom - el.getBoundingClientRect().top : 0;
+    if (under > 0) sc.scrollBy?.(0, -under);
+  }, [expanded]);
+
   useEffect(() => {
     if (!expanded) return undefined;
     const close = (e) => {

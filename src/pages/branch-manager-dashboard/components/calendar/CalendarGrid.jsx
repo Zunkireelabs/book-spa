@@ -1673,8 +1673,9 @@ const CalendarGrid = ({
       return (
         <div
           key={`cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`}
-          // the cluster holding the open list rises above later columns, clusters and the hover label (ZNLY-712)
-          className={`group absolute inset-x-0 isolate ${openOverflowKey === clusterKey ? 'z-dropdown' : ''}`}
+          // the cluster holding the open list rises above later columns, clusters, the now line and the hover label, but stays
+          // under the sticky column header (z-sidebar) and pinned columns (z-header): z-sticky-filter sits between them (ZNLY-712)
+          className={`group absolute inset-x-0 isolate ${openOverflowKey === clusterKey ? 'z-sticky-filter' : ''}`}
           style={{ top: clusterTop, height: clusterHeight }}
         >
           {cardsToDraw.map(({ booking, idx, lane }) => {
