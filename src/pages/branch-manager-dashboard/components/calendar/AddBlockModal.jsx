@@ -1,5 +1,6 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import Button from '../../../../components/ui/Button';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { createBlock } from '../../../../services/api';
 import { useAvailabilityConflictGuard } from '../../../../hooks/useAvailabilityConflictGuard';
@@ -166,8 +167,8 @@ const AddBlockModal = ({
       <p className="flex-1 min-w-0 text-[13px] text-text-primary">
         Move this block to {[formatShortDate(moveConfirm.day), clock(slotTime(moveConfirm))].filter(Boolean).join(' · ')}?
       </p>
-      <button type="button" onClick={() => setMoveConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background whitespace-nowrap">Keep here</button>
-      <button type="button" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }} className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 whitespace-nowrap">Move</button>
+      <Button variant="secondary" onClick={() => setMoveConfirm(null)}>Keep here</Button>
+      <Button variant="primary" onClick={() => { applyRetarget(moveConfirm); setMoveConfirm(null); }}>Move</Button>
     </div>
   ) : null;
 

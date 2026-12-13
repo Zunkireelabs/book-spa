@@ -6,6 +6,7 @@ import { useIndustry } from '../../../../hooks/useIndustry';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { CATEGORY_PALETTE, nextUnusedColor } from '../../../../utils/calendarCategoryColors';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // "New category" / "Edit category" in the right-hand panel. Callbacks: onClose(), onSaved(id, isNew).
 const CategoryFormPanel = ({ category, categories = [], onClose, onSaved }) => {
   const { examples } = useIndustry();
@@ -72,10 +73,7 @@ const CategoryFormPanel = ({ category, categories = [], onClose, onSaved }) => {
           <TextInput {...controlA11y('cat-name', errors.name)} error={!!errors.name} value={form.name} onChange={(e) => { set({ name: e.target.value }); clear('name'); }} placeholder={`e.g. ${examples.category}`} />
         </Field>
         <Field label="Description" id="cat-description">
-          <textarea
-            id="cat-description" value={form.description} onChange={(e) => set({ description: e.target.value })} rows={3} placeholder="Optional"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-          />
+          <Textarea id="cat-description" value={form.description ?? ''} onChange={(v) => set({ description: v })} rows={3} placeholder="Optional" />
         </Field>
         <Field label="Calendar colour" id="cat-color" hint="Shown on the calendar when &quot;Colour calendar cards by category&quot; is on.">
           <CustomSelect

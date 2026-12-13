@@ -1,10 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import ScrollRow from 'components/ui/ScrollRow';
+import Toast from 'components/ui/Toast';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CONTROL } from '../../../../components/ui/control';
+import { useMediaQuery } from 'components/ui/BottomSheet';
 import { viewerAccess } from 'services/dataMasking';
 import { Link } from 'react-router-dom';
+import { tabItemClass, tabLabelClass, tabCountClass, tabUnderlineClass } from 'components/base/tabs/tabs';
 import { localizeBranch } from '../../../../utils/industryTerms';
 import Icon from '../../../../components/AppIcon';
-import { Menu } from '../../../../components/ui/ListToolbarKit';
+import { Menu, MENU_CHECK } from '../../../../components/ui/ListToolbarKit';
+import { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
+import { DateField } from '../../../../components/ui/PanelFormKit';
+import Button from '../../../../components/ui/Button';
+import { Switch } from 'components/base/switch/switch';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { getAreaForView, getVisibleTabs } from './areaTabsRegistry';
@@ -51,9 +59,7 @@ export const useToast = () => {
     return () => clearTimeout(t);
   }, [toast]);
   const toastNode = toast ? (
-    <div role="status" className={`fixed toast-top left-1/2 -translate-x-1/2 z-toast px-4 py-2.5 rounded-lg shadow-lg text-[13px] font-medium ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-text-primary text-white'}`}>
-      {toast.msg}
-    </div>
+    <Toast tone={toast.type === 'error' ? 'error' : 'neutral'} title={toast.msg} onClose={() => setToast(null)} />
   ) : null;
   return { notify, toastNode };
 };
@@ -68,15 +74,10 @@ export const useExportSlot = () => {
 };
 
 export const ExportButton = ({ onClick, disabled, icon = 'Download', children = 'Export' }) => (
-  <button type="button" onClick={onClick} disabled={disabled}
-    className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] disabled:opacity-50 disabled:cursor-not-allowed">
-    <Icon name={icon} size={14} />{children}
-  </button>
+  <Button variant="secondary" iconName={icon} onClick={onClick} disabled={disabled}>{children}</Button>
 );
 export const PrimaryButton = ({ icon = 'Plus', children, ...props }) => (
-  <button type="button" {...props} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] hover:bg-primary/95">
-    <Icon name={icon} size={15} />{children}
-  </button>
+  <Button variant="primary" iconName={icon} {...props}>{children}</Button>
 );
 
 /** Lead sentence parts ([{ strong } | { text }]) → nodes. */
@@ -106,24 +107,39 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
   }, [view]);
   const area = getAreaForView(view);
   const tabs = area ? getVisibleTabs(area, { role: profile?.role, isOverall, productLabel, hidePrices: !viewerAccess(profile).canViewPrices }) : [];
+  // Desktop: title, lead and actions sit in the app header bar beside the bell (same as Bookings, Reports, Settings), so no page
+  // carries an empty bar above its own title. Phone keeps the stacked header.
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [slot, setSlot] = useState(null);
+  useLayoutEffect(() => { setSlot(document.getElementById('app-header-slot')); }, []);
+  const inBar = desktop && !!slot;
   return (
     <div ref={rootRef} className="pb-6">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold tracking-[-0.45px] text-text-primary">{title}</h1>
-          <p className="text-[13px] text-text-tertiary mt-[3px] tabular-nums" data-lead>{lead}</p>
+      {inBar ? createPortal(
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
+          <span className="hidden xl:block truncate text-body-regular text-text-tertiary tabular-nums" data-lead>{lead}</span>
+          <div className="ml-auto flex items-center gap-2 shrink-0">{actions}</div>
+        </div>, slot,
+      ) : (
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <h1 className="text-title-2-medium text-text-primary">{title}</h1>
+            <p className="text-body-regular text-text-tertiary mt-[3px] tabular-nums" data-lead>{lead}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full">{actions}</div>
         </div>
-        <ScrollRow className="flex-wrap md:flex-wrap max-md:flex-nowrap" wrapperClassName="max-md:w-full">{actions}</ScrollRow>
-      </div>
-      <div ref={tabsRef} className="sticky top-0 z-sticky-filter bg-white pt-[14px]">
-        <div role="tablist" aria-label={title} className="flex items-center gap-[22px] border-b border-border overflow-x-auto overflow-y-hidden">
+      )}
+      <div ref={tabsRef} className={`sticky top-0 z-sticky-filter bg-surface pt-1 ${tabs.length > 1 ? 'border-b border-border-button-default' : ''}`}>
+        <div role="tablist" aria-label={title} className="flex items-center gap-1 -ml-2.5 overflow-x-auto overflow-y-hidden">
           {tabs.map((t) => {
             const on = t.view === view;
             return (
               <Link key={t.view} role="tab" aria-selected={on} to={{ search: `?view=${t.view}` }}
-                className={`h-[38px] max-md:h-11 flex items-center gap-[7px] text-[13px] font-medium relative whitespace-nowrap shrink-0 ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-                {t.label}{counts[t.view] != null && <span className="text-text-tertiary tabular-nums" data-count={t.view}>{counts[t.view]}</span>}
-                {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
+                className={`${tabItemClass} shrink-0 max-md:min-h-touch`}>
+                <span className={tabLabelClass(on)}>{t.label}</span>
+                {counts[t.view] != null && <span className={`${tabCountClass(on)} tabular-nums`} data-count={t.view}>{counts[t.view]}</span>}
+                {on && <span aria-hidden className={tabUnderlineClass} />}
               </Link>
             );
           })}
@@ -136,21 +152,22 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
 
 // Lifecycle strip (Customers pattern): one button per segment with a count, a sub-line and a hint. `onPick(id, on)`.
 export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' }) => (
-  <div className={`grid ${gridClass} border border-border rounded-[10px] mt-4 overflow-hidden`} role="group" aria-label={ariaLabel}>
+  // BoardUI KPI card: soft grey tile, white icon chip (the segment colour), label, big figure + pill. Same look on every list page.
+  <div className={`grid ${gridClass} gap-3 mt-4 mb-3`} role="group" aria-label={ariaLabel}>
     {segments.map((s) => {
       const st = stats[s.id] || {};
       const on = selected === s.id;
       const hint = st.hint !== undefined ? st.hint : s.hint;
       return (
         <button key={s.id} type="button" aria-pressed={on} data-seg={s.id} onClick={() => onPick(s.id, on)}
-          className={`text-left px-4 pt-[11px] pb-3 relative shadow-[1px_0_0_0_#E7E8E6,0_1px_0_0_#E7E8E6] ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'} ${s.className || ''}`}>
-          <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-text-tertiary'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
-          <span className="flex items-baseline gap-2 mt-1">
-            <b className="text-[20px] font-semibold tracking-[-0.4px] tabular-nums" data-seg-count>{loading ? '—' : st.count}</b>
-            {!loading && st.sub && <span className="text-[12px] text-text-tertiary tabular-nums truncate">{st.sub}</span>}
+          className={`text-left p-4 rounded-2xl bg-background-secondary-default spa-transition-fast ${on ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : 'hover:bg-background-secondary-hover'} ${s.className || ''}`}>
+          <span className="flex size-8 items-center justify-center rounded-lg bg-white"><i className="size-3 rounded-[3px]" style={{ background: s.color }} /></span>
+          <span className="block mt-3 text-body-2-medium text-text-secondary">{s.label}</span>
+          <span className="flex items-center gap-2 mt-0.5">
+            <b className="text-title-1-semibold tabular-nums text-text-primary" data-seg-count>{loading ? '—' : st.count}</b>
+            {!loading && st.sub && <span className="text-caption-1-medium rounded-md bg-white px-1.5 py-0.5 text-text-secondary tabular-nums truncate">{st.sub}</span>}
           </span>
-          <span className="block text-[11.5px] text-text-tertiary mt-0.5 lg:truncate min-h-[16px]">{loading ? '' : hint}</span>
-          {on && <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-primary" />}
+          <span className="block text-caption-2-regular text-text-tertiary mt-1 lg:truncate min-h-[16px]">{loading ? '' : hint}</span>
         </button>
       );
     })}
@@ -166,25 +183,29 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
   useEffect(() => { setCf(from); setCt(to); }, [from, to]);
   return (
     <Menu title="Date range" trigger={(open, toggle) => (
-      <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-range
-        className="h-[34px] px-3 rounded-[7px] border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] whitespace-nowrap">
-        <Icon name="Calendar" size={14} className="text-text-tertiary" />{rangeLabel(id, from, to)}<Icon name="ChevronDown" size={13} className="text-text-tertiary" />
-      </button>)}>
+      <Button variant="secondary" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-range className={`whitespace-nowrap ${open ? 'bg-background-primary-hover!' : ''}`}
+        icon={<Icon name="Calendar" />} trailingIcon={<Icon name="ChevronDown" className={`spa-transition-fast`} />}>
+        {rangeLabel(id, from, to)}
+      </Button>)}>
       {(close) => (
-        <div className="min-w-[230px]">
-          {RANGES.map((r) => (
-            <button key={r.id} type="button" onClick={() => { onPick(r.id); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${id === r.id ? 'font-medium' : ''}`}>
-              {r.label}{id === r.id && <Icon name="Check" size={13} />}
-            </button>
-          ))}
-          <div className="border-t border-border mt-1 pt-2 px-3 pb-2.5 space-y-2">
-            <p className="text-[11.5px] font-medium text-text-tertiary uppercase tracking-wider">Custom</p>
-            <div className="grid grid-cols-2 gap-2">
-              <input type="date" aria-label="From" value={cf} max={today} onChange={(e) => setCf(e.target.value)} className="h-8 px-2 border border-border rounded-md text-[12.5px]" />
-              <input type="date" aria-label="To" value={ct} max={today} onChange={(e) => setCt(e.target.value)} className="h-8 px-2 border border-border rounded-md text-[12.5px]" />
-            </div>
-            <button type="button" disabled={!isDate(cf) || !isDate(ct) || cf > ct} onClick={() => { onPick('custom', cf, ct); close(); }}
-              className="w-full h-8 rounded-md bg-primary text-white text-[12.5px] font-medium disabled:opacity-50">Apply</button>
+        // Presets left, custom dates right (stacked on the phone sheet): the From/To pickers sit near the top, so their month popover fits on a short page.
+        <div className="flex flex-col sm:flex-row gap-1">
+          <div className="min-w-[200px] flex flex-col gap-1">
+            {RANGES.map((r) => (
+              <Button key={r.id} variant="ghost" size="small" role="menuitemradio" aria-checked={id === r.id} onClick={() => { onPick(r.id); close(); }} className="w-full justify-start">
+                {MENU_CHECK(id === r.id)}{r.label}
+              </Button>
+            ))}
+          </div>
+          <div className="sm:hidden">{MENU_DIVIDER}</div>
+          <div className="hidden sm:block -my-1 w-px bg-border" />
+          {/* The phone sheet pads every button/label as a 44px row; the date fields' labels and calendar icon keep their own spacing. */}
+          <div className="sm:w-[220px] px-2 pt-1 pb-2 flex flex-col gap-2 [&_[aria-haspopup=dialog]]:ps-9! [&_label]:p-0! [&_label]:min-h-0!">
+            <p className="text-caption-1-medium text-text-tertiary uppercase tracking-wide">Custom</p>
+            {/* The app's date picker (mini month), not the browser's native date input. */}
+            <DateField label="From" value={cf} max={today} onChange={setCf} />
+            <DateField label="To" value={ct} min={cf} max={today} onChange={setCt} />
+            <Button variant="secondary" fullWidth disabled={!isDate(cf) || !isDate(ct) || cf > ct} onClick={() => { onPick('custom', cf, ct); close(); }}>Apply</Button>
           </div>
         </div>
       )}
@@ -192,35 +213,27 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
   );
 };
 
-export const SearchBox = React.forwardRef(({ value, onChange, placeholder, ariaLabel, className = 'w-full sm:w-[300px]' }, ref) => (
-  <div className={`relative ${className}`}>
-    <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
-    <input ref={ref} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={ariaLabel}
-      className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-    <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
-  </div>
-));
-
-SearchBox.displayName = 'SearchBox';
+export { default as SearchBox } from 'components/ui/SearchBox';
 
 /** "Sort <b>Label</b> ▾" menu over `{ id: { label } }`. */
 export const SortMenu = ({ sorts, value, onChange, label = 'Sort' }) => (
   <Menu title="Sort by" trigger={(open, toggle) => (
-    <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className="h-7 px-2 rounded-md text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] whitespace-nowrap">
-      {label} <b className="text-text-primary font-medium">{localizeBranch(sorts[value].label)}</b><Icon name="ChevronDown" size={13} />
-    </button>)}>
+    <Button variant="ghost" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-button-ghost-hover!' : ''}
+      trailingIcon={<Icon name="ChevronDown" className={`spa-transition-fast`} />}>
+      {label} <b className="text-body-medium text-text-primary">{localizeBranch(sorts[value].label)}</b>
+    </Button>)}>
     {(close) => Object.entries(sorts).map(([id, s]) => (
-      <button key={id} type="button" onClick={() => { onChange(id); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${value === id ? 'font-medium' : ''}`}>
-        {localizeBranch(s.label)}{value === id && <Icon name="Check" size={13} />}
-      </button>))}
+      <Button key={id} variant="ghost" size="small" role="menuitemradio" aria-checked={value === id} onClick={() => { onChange(id); close(); }} className="w-full justify-start">
+        {MENU_CHECK(value === id)}{localizeBranch(s.label)}
+      </Button>))}
   </Menu>
 );
 
 /** A set filter that can only be removed ("Has due", a member from "See all"). */
 export const ClearableChip = ({ label, onClear }) => (
-  <span className="h-7 rounded-full inline-flex items-center text-[12.5px] font-medium border border-border bg-[#FAFAF9] text-text-primary">
+  <span className="h-7 rounded-full inline-flex items-center text-caption-1-medium border border-border bg-[#FAFAF9] text-text-primary">
     <span className="pl-2.5 pr-2">{label}</span>
-    <button type="button" onClick={onClear} aria-label={`Clear ${label}`} className="h-full pr-2 -ml-1 text-text-tertiary hover:text-text-primary"><Icon name="X" size={12} /></button>
+    <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={onClear} aria-label={`Clear ${label}`} className="-ml-1" />
   </span>
 );
 
@@ -258,7 +271,37 @@ export const useStickyBlock = (stickyTop) => {
   }, [stickyTop]);
   return { blockRef, sentinelRef, blockH, stuck, scrollToListTop };
 };
-export const thClass = (stuck) => `h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+/** The list card (Customers look): toolbar = CARD_TOP (sticky block), table + its empty/error blocks sit in CARD_BODY, the footer is CARD_FOOT (or <CardBottom /> when a page has no footer). Card only from sm; phone stays edge to edge. */
+export const CARD_TOP = 'sm:border sm:border-b-0 sm:border-border sm:rounded-t-2xl sm:px-3';
+export const CARD_BODY = 'sm:border-x sm:border-border';
+export const CARD_FOOT = 'px-4 border-t border-border sm:border sm:rounded-b-2xl';
+export const CardBottom = () => <div aria-hidden="true" className="hidden sm:block h-3 border-x border-b border-border rounded-b-2xl" />;
+/** Page numbers with gaps: 1 … 4 5 6 … 20 (at most 7 slots). */
+export const pageWindow = (page, count) => {
+  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1);
+  const keep = new Set([1, count, page - 1, page, page + 1]);
+  const out = [];
+  [...keep].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push('…'); out.push(n); });
+  return out;
+};
+/** Previous · 1 2 3 … · Next (BoardUI data table footer). Hidden when there is one page. */
+export const PageNav = ({ page, pageCount, onPage }) => pageCount > 1 && (
+  <nav aria-label="Pagination" className="flex items-center gap-1">
+    <Button variant="secondary" size="sm" iconName="ArrowLeft" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page"><span className="hidden sm:inline">Previous</span></Button>
+    <span className="hidden sm:flex items-center gap-0.5 mx-1">
+      {pageWindow(page, pageCount).map((n, i) => (n === '…'
+        ? <span key={`g${i}`} className="w-8 text-center text-text-tertiary">…</span>
+        : <Button key={n} variant={n === page ? 'secondary' : 'ghost'} size="sm" aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`} onClick={() => onPage(n)} className="min-w-8 tabular-nums">{n}</Button>))}
+    </span>
+    <span className="sm:hidden px-2 text-caption-1-regular text-text-tertiary tabular-nums">{page} / {pageCount}</span>
+    <Button variant="secondary" size="sm" iconName="ArrowRight" iconPosition="right" disabled={page >= pageCount} onClick={() => onPage(page + 1)} aria-label="Next page"><span className="hidden sm:inline">Next</span></Button>
+  </nav>
+);
+export const thClass = (stuck) => `h-[34px] text-caption-1-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+/** For a TableColumn of the BoardUI Table (it already paints bg, border and type); only the page-sticky part. Pair with style={{ top }} and containerClassName="overflow-visible". */
+/** Spread on a wrapper of buttons/switches inside a TableRow with onAction: the row is a react-aria press, so click-stopPropagation alone no longer keeps the row from opening. */
+export const rowStop = { onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() };
+export const stickyThClass = (stuck) => `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
 
 // ── Row bits ─────────────────────────────────────────────────────────────────────────────────────
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -301,10 +344,15 @@ export const Avatar = ({ name, size = 32 }) => (
 );
 
 /** Status pill from a `{ [status]: { label, dot, pill } }` config. */
+/** Active / Inactive (is_active) for StatusPill. */
+export const ACTIVE_STATUS = {
+  active: { label: 'Active', dot: '#10B981', pill: 'bg-[#ECFDF5] text-[#065F46]' },
+  inactive: { label: 'Inactive', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
+};
 export const StatusPill = ({ status, config }) => {
   const s = config[status] || Object.values(config)[0];
   return (
-    <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${s.pill}`}>
+    <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-caption-2-medium inline-flex items-center gap-1.5 whitespace-nowrap ${s.pill}`}>
       <i className="w-1.5 h-1.5 rounded-full" style={{ background: s.dot }} />{s.label}
     </span>
   );
@@ -312,26 +360,21 @@ export const StatusPill = ({ status, config }) => {
 
 // The small bordered row button ("Remind", "Renew", "Book session", "Sell", "Top up").
 export const MiniButton = ({ children, primary = false, icon = null, ...props }) => (
-  <button type="button" {...props}
-    className={`h-[26px] px-[9px] rounded-md border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] whitespace-nowrap hover:bg-[#FAFAF9] ${primary ? 'text-primary border-[#CFDCCC]' : 'text-text-primary border-border'}`}>
-    {icon}{children}
-  </button>
+  <Button variant={primary ? 'ghost' : 'secondary'} size="xs" icon={icon} {...props}>{children}</Button>
 );
 /** Same look as MiniButton, as an external link (wa.me). */
 export const MiniLink = ({ href, icon, children, ...props }) => (
   <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} {...props}
-    className="h-[26px] px-[9px] rounded-md border border-border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] text-text-primary hover:bg-[#FAFAF9] whitespace-nowrap">
+    className="h-[26px] px-[9px] rounded-md border border-border bg-white text-caption-1-medium inline-flex items-center gap-[5px] text-text-primary hover:bg-[#FAFAF9] whitespace-nowrap">
     {icon && <Icon name={icon} size={13} />}{children}
   </a>
 );
 
 /** Small on/off switch for a table row (the panel kit's SwitchRow is a full-width settings row). */
 export const RowSwitch = ({ checked, onChange, label, busy }) => (
-  <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={busy}
-    onClick={(e) => { e.stopPropagation(); onChange(!checked); }}
-    className={`relative inline-flex w-[30px] h-[18px] rounded-full transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
-    <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow-xs transition-all ${checked ? 'left-[14px]' : 'left-[2px]'}`} />
-  </button>
+  <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+    <Switch size="sm" isSelected={!!checked} onChange={onChange} isDisabled={busy} aria-label={label} />
+  </span>
 );
 
 export const csvDownload = (name, head, rows) => {
@@ -348,14 +391,14 @@ export const csvDownload = (name, head, rows) => {
 export const EmptyBlock = ({ icon = 'Layers', title, hint, action }) => (
   <div className="text-center py-16">
     <Icon name={icon} size={28} className="text-[#B4B4BA] mx-auto mb-3" />
-    <p className="text-[14px] font-medium text-text-primary">{title}</p>
-    {hint && <p className="text-[13px] text-text-tertiary mt-1">{hint}</p>}
-    {action && <button type="button" onClick={action.run} className="mt-3 text-[13px] font-medium text-primary hover:underline">{action.label}</button>}
+    <p className="text-body-medium text-text-primary">{title}</p>
+    {hint && <p className="text-body-2-regular text-text-tertiary mt-1">{hint}</p>}
+    {action && <Button variant="secondary" size="sm" className="mt-3" onClick={action.run}>{action.label}</Button>}
   </div>
 );
 export const ErrorBlock = ({ error, onRetry }) => (
-  <div className="border border-error/20 bg-error/5 rounded-lg p-4 mt-2 flex items-center gap-3 text-[13px] text-error">
+  <div className="border border-error/20 bg-error/5 rounded-lg p-4 mt-2 flex items-center gap-3 text-body-2-regular text-error">
     <Icon name="AlertCircle" size={16} />{error}
-    <button type="button" onClick={onRetry} className="ml-auto underline font-medium">Retry</button>
+    <Button variant="secondary" size="sm" className="ml-auto" onClick={onRetry}>Retry</Button>
   </div>
 );

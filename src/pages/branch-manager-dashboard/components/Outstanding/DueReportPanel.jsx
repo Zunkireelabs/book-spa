@@ -1,7 +1,8 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import FilterBar from '../../../../components/ui/FilterBar';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
@@ -11,6 +12,8 @@ import { getDueReportByBranch, recordPayment, getCustomerOutstandingBalance } fr
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import { recordTips } from '../../../../services/recordTips';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -161,6 +164,9 @@ const DueReportPanel = () => {
     });
   }, [filtered, sortKey, sortDir]);
 
+  const sel = useRowSelection(useMemo(() => sortedRows.map((r) => String(r.bookingId)), [sortedRows]));
+  const tableRef = useRef(null);
+
   const handleSort = (key) => {
     if (sortKey === key) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -248,13 +254,7 @@ const DueReportPanel = () => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" className="shrink-0" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -338,83 +338,68 @@ const DueReportPanel = () => {
         </div>
       ) : (
         <div className="bg-surface border border-border rounded-spa overflow-hidden">
-          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full">
-              <thead className="sticky top-0 z-sticky-filter">
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-2.5">
-                    <button onClick={() => handleSort('branch')} className="inline-flex items-center gap-1 font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      {wordBranchCap()} <Icon name={sortIcon('branch')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-2.5">
-                    <button onClick={() => handleSort('date')} className="inline-flex items-center gap-1 font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      Date <Icon name={sortIcon('date')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Booking #</th>
-                  <th className="text-left px-4 py-2.5">
-                    <button onClick={() => handleSort('stage')} className="inline-flex items-center gap-1 font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      Stage <Icon name={sortIcon('stage')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-2.5">
-                    <button onClick={() => handleSort('due')} className="inline-flex items-center gap-1 ml-auto font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      Due <Icon name={sortIcon('due')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-2.5">
-                    <button onClick={() => handleSort('customer')} className="inline-flex items-center gap-1 font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      Customer <Icon name={sortIcon('customer')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">{staffLabel}</th>
-                  <th className="text-left px-4 py-2.5">
-                    <button onClick={() => handleSort('createdBy')} className="inline-flex items-center gap-1 font-body font-body-medium text-xs text-text-secondary hover:text-text-primary spa-transition-fast">
-                      Created By <Icon name={sortIcon('createdBy')} size={13} />
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Action</th>
-                </tr>
-              </thead>
-              <tbody>
+          <>
+            <BulkBar sel={sel} tableRef={tableRef} name="outstanding-dues" />
+            <Table ref={tableRef} {...sel.props} aria-label="Outstanding dues" size="sm" containerClassName="max-h-[70vh] overflow-y-auto">
+              <TableHeader>
+                  {selectColumn('sticky top-0 z-sticky-filter')}
+                  <TableColumn id="c1" isRowHeader className="sticky top-0 z-sticky-filter">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('branch')} iconName={sortIcon('branch')} iconPosition="right">{wordBranchCap()}</Button>
+                  </TableColumn>
+                  <TableColumn id="c2" className="sticky top-0 z-sticky-filter">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('date')} iconName={sortIcon('date')} iconPosition="right">Date</Button>
+                  </TableColumn>
+                  <TableColumn id="c3" className="sticky top-0 z-sticky-filter">Booking #</TableColumn>
+                  <TableColumn id="c4" className="sticky top-0 z-sticky-filter">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('stage')} iconName={sortIcon('stage')} iconPosition="right">Stage</Button>
+                  </TableColumn>
+                  <TableColumn id="c5" className="sticky top-0 z-sticky-filter text-end">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('due')} iconName={sortIcon('due')} iconPosition="right">Due</Button>
+                  </TableColumn>
+                  <TableColumn id="c6" className="sticky top-0 z-sticky-filter">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('customer')} iconName={sortIcon('customer')} iconPosition="right">Customer</Button>
+                  </TableColumn>
+                  <TableColumn id="c7" className="sticky top-0 z-sticky-filter">{staffLabel}</TableColumn>
+                  <TableColumn id="c8" className="sticky top-0 z-sticky-filter">
+                    <Button variant="ghost" size="xs" onClick={() => handleSort('createdBy')} iconName={sortIcon('createdBy')} iconPosition="right">Created By</Button>
+                  </TableColumn>
+                  {actionColumn('sticky top-0 z-sticky-filter')}
+              </TableHeader>
+              <TableBody>
                 {sortedRows.map((r) => (
-                  <tr
+                  <TableRow
                     key={r.bookingId}
-                    onClick={() => navigate(`/${orgSlug}/bookings/${r.bookingId}`)}
-                    className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast cursor-pointer"
+                    id={String(r.bookingId)}
+                    onAction={() => navigate(`/${orgSlug}/bookings/${r.bookingId}`)}
+                    className="cursor-pointer hover:bg-background-secondary-hover"
                   >
-                    <td className="px-4 py-2.5 font-body font-body-medium text-sm text-text-primary whitespace-nowrap">{r.branchName}</td>
-                    <td className="px-4 py-2.5 font-body text-sm text-text-primary whitespace-nowrap">{formatDateOnly(r.date)}</td>
-                    <td className="px-4 py-2.5 font-data text-sm text-text-primary whitespace-nowrap">{r.bookingNumber}</td>
-                    <td className="px-4 py-2.5">
+                    {selectCell(r.bookingNumber)}
+                    <TableCell className="font-body font-body-medium text-sm text-text-primary whitespace-nowrap">{r.branchName}</TableCell>
+                    <TableCell className="font-body text-sm text-text-primary whitespace-nowrap">{formatDateOnly(r.date)}</TableCell>
+                    <TableCell className=" text-sm text-text-primary whitespace-nowrap">{r.bookingNumber}</TableCell>
+                    <TableCell>
                       <span className={`inline-block px-2 py-0.5 rounded-spa text-xs font-body-medium ${STAGE_STYLE[r.status] || 'bg-background text-text-secondary'}`}>{r.status}</span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-data font-data-medium text-sm text-warning font-semibold whitespace-nowrap">{formatNPR(r.amountDue)}</td>
-                    <td className="px-4 py-2.5">
+                    </TableCell>
+                    <TableCell className="text-end tabular-nums-medium text-sm text-warning font-semibold whitespace-nowrap">{formatNPR(r.amountDue)}</TableCell>
+                    <TableCell>
                       <div className="font-body font-body-medium text-sm text-text-primary">{r.customerName}</div>
                       <div className="font-caption text-xs text-text-tertiary">{r.customerPhone || '—'}</div>
-                    </td>
-                    <td className="px-4 py-2.5 font-body text-sm text-text-secondary whitespace-nowrap">{r.therapistName || 'Unassigned'}</td>
-                    <td className="px-4 py-2.5 font-body text-sm whitespace-nowrap">
+                    </TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary whitespace-nowrap">{r.therapistName || 'Unassigned'}</TableCell>
+                    <TableCell className="font-body text-sm whitespace-nowrap">
                       <span className={r.createdByName ? 'text-text-primary' : r.isOnlineBooking ? 'text-primary font-body-medium' : 'text-text-tertiary italic'}>
                         {createdByLabel(r)}
                       </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={() => openPay(r)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-spa bg-success text-white text-xs font-body-medium hover:bg-success/90 spa-transition-fast"
-                      >
-                        <Icon name="CreditCard" size={13} />
-                        Pay
-                      </button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                    {actionCell(<RowMenu label={r.bookingNumber} items={[
+                      { label: 'Pay', icon: 'CreditCard', onClick: () => openPay(r) },
+                      { label: 'Open booking', icon: 'ExternalLink', onClick: () => navigate(`/${orgSlug}/bookings/${r.bookingId}`) },
+                    ]} />)}
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </>
         </div>
       )}
 

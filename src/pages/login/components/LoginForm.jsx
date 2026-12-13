@@ -1,9 +1,12 @@
 import { friendlyError } from '../../../utils/friendlyError';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import Button from 'components/ui/Button';
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../components/AppIcon';
 import { useAuth, getDashboardPath, getSafeRedirect } from '../../../contexts/AuthContext';
 import { loginWithPin } from '../../../services/pinAuth';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 // Helper: get saved emails for an org from localStorage
 function getSavedEmails(orgSlug) {
@@ -159,53 +162,40 @@ const LoginForm = () => {
   };
 
   const isDisabled = isLoading;
-  const inputBase = 'block h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-[#111] outline-hidden placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]';
+  const inputBase = 'block h-12 w-full rounded-[10px] border bg-white px-3.5 text-[15px] text-text-primary outline-hidden placeholder:text-text-tertiary focus:border-primary disabled:cursor-not-allowed disabled:bg-background';
   const isPinMode = mode === 'pin';
 
   return (
     <div className="w-full">
       {/* Org Confirmation Chip */}
       {urlOrgSlug && (
-        <div className="mb-3 flex items-center justify-between rounded-[10px] border border-[#dcdcdc] bg-[#F7F7F7] px-3.5 py-3 text-sm">
+        <div className="mb-3 flex items-center justify-between rounded-[10px] border border-border bg-background px-3.5 py-3 text-sm">
           <div className="flex items-center gap-2">
-            <Icon name="CheckCircle" size={16} className="text-[#111]" />
+            <Icon name="CheckCircle" size={16} className="text-text-primary" />
             <span className="font-medium">{urlOrgSlug}</span>
           </div>
-          <button
+          <LinkButton
             type="button"
-            onClick={() => navigate('/login')}
-            className="text-[13px] text-[#555] underline underline-offset-2 hover:text-[#111]"
+            onClick={() => navigate('/login')} variant="secondary" size="small"
           >
             Change
-          </button>
+          </LinkButton>
         </div>
       )}
 
       {/* Error Message */}
       {errors.submit && (
-        <div role="alert" className="mb-3.5 rounded-[10px] bg-[#FDECEC] px-3.5 py-3 text-sm leading-snug text-[#B42318]">
+        <div role="alert" className="mb-3.5 rounded-[10px] bg-error/10 px-3.5 py-3 text-sm leading-snug text-error">
           {errors.submit}
         </div>
       )}
 
       {/* Password / PIN toggle (label + keypad only; login logic unchanged) */}
-      <div className="mb-3 inline-flex rounded-[10px] bg-[#F1F1F1] p-[3px]" role="tablist">
+      <SegmentedControl className="mb-3" aria-label="Sign in with" isDisabled={isDisabled} selectedKeys={[mode]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setMode(v); }}>
         {[['password', 'Password'], ['pin', 'PIN']].map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={mode === key}
-            onClick={() => setMode(key)}
-            disabled={isDisabled}
-            className={`rounded-lg px-4 py-1.5 text-[13px] transition-colors ${
-              mode === key ? 'bg-white font-medium text-[#111] shadow-[0_1px_2px_rgba(0,0,0,0.13)]' : 'text-[#555]'
-            }`}
-          >
-            {label}
-          </button>
+          <SegmentedControlItem key={key} id={key}>{label}</SegmentedControlItem>
         ))}
-      </div>
+      </SegmentedControl>
 
       <form onSubmit={handleSubmit} autoComplete="off">
         <div className="mb-3">
@@ -234,21 +224,23 @@ const LoginForm = () => {
               }}
               placeholder="Enter your email address"
               disabled={isDisabled}
-              className={`${inputBase} ${errors.email ? 'border-error' : 'border-[#dcdcdc]'}`}
+              className={`${inputBase} ${errors.email ? 'border-error' : 'border-border'}`}
             />
             {/* Autocomplete dropdown for saved emails */}
             {showSavedEmails && savedEmails.filter(se => (!email || se.toLowerCase().includes(email.toLowerCase())) && se !== email).length > 0 && (
-              <div className="absolute z-dropdown mt-1 w-full overflow-hidden rounded-[10px] border border-[#dcdcdc] bg-white shadow-spa-elevated">
+              <div className="absolute z-dropdown mt-1 w-full overflow-hidden rounded-[10px] border border-border bg-white shadow-spa-elevated">
                 {savedEmails.filter(se => (!email || se.toLowerCase().includes(email.toLowerCase())) && se !== email).map((savedEmail) => (
-                  <button
+                  <Button
                     key={savedEmail}
-                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
+                    iconName="User"
+                    className="justify-start"
                     onMouseDown={() => handleSelectSavedEmail(savedEmail)}
-                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm hover:bg-[#F1F1F1]"
                   >
-                    <Icon name="User" size={14} className="text-[#777]" />
                     {savedEmail}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -269,51 +261,46 @@ const LoginForm = () => {
               }}
               placeholder={isPinMode ? 'Enter your PIN' : 'Enter your password'}
               disabled={isDisabled}
-              className={`${inputBase} pr-16 ${errors.password ? 'border-error' : 'border-[#dcdcdc]'}`}
+              className={`${inputBase} pr-16 ${errors.password ? 'border-error' : 'border-border'}`}
             />
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
               onClick={() => setShowPassword(!showPassword)}
               disabled={isDisabled}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#777] hover:text-[#111] disabled:opacity-50"
+              className="absolute right-2 top-1/2 -translate-y-1/2"
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
               {showPassword ? 'Hide' : 'Show'}
-            </button>
+            </Button>
           </div>
           {errors.password && <p className="mt-1.5 text-xs text-error">{errors.password}</p>}
         </div>
 
         {/* Remember Me & Forgot Password */}
-        <div className="mb-4 mt-0.5 flex items-center justify-between text-[13px] text-[#555]">
+        <div className="mb-4 mt-0.5 flex items-center justify-between text-[13px] text-text-secondary">
           <label className="flex cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="h-4 w-4 rounded-sm border-[#dcdcdc] text-[#111] focus:ring-[#111]/20"
+              className="h-4 w-4 rounded-sm border-border text-text-primary focus:ring-primary/20"
             />
             Remember me
           </label>
-          <button type="button" className="font-medium text-[#111] underline underline-offset-2">
+          <LinkButton type="button" variant="secondary" size="small">
             Forgot password?
-          </button>
+          </LinkButton>
         </div>
 
-        <button
-          type="submit"
-          disabled={isDisabled}
-          className="h-12 w-full rounded-[10px] bg-[#111] text-[15px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isLoading ? 'Signing in...' : 'Login'}
-        </button>
+        <Button fullWidth loading={isLoading} type="submit" disabled={isDisabled}>{isLoading ? 'Signing in...' : 'Login'}</Button>
       </form>
 
       {/* Social sign-in: disabled for now (no handlers) */}
-      <div className="my-5 flex items-center gap-3.5 text-[13px] text-[#666]">
-        <span className="h-px flex-1 bg-[#e3e3e3]" />
+      <div className="my-5 flex items-center gap-3.5 text-[13px] text-text-secondary">
+        <span className="h-px flex-1 bg-border" />
         Or continue with
-        <span className="h-px flex-1 bg-[#e3e3e3]" />
+        <span className="h-px flex-1 bg-border" />
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {[
@@ -327,10 +314,10 @@ const LoginForm = () => {
             role="button"
             aria-disabled="true"
             aria-label={`${name} sign-in — coming soon`}
-            className="group relative flex h-12 cursor-not-allowed select-none items-center justify-center gap-2 rounded-[10px] bg-[#F1F1F1] text-sm font-medium opacity-55 outline-hidden"
+            className="group relative flex h-12 cursor-not-allowed select-none items-center justify-center gap-2 rounded-[10px] bg-background text-sm font-medium opacity-55 outline-hidden"
           >
             {icon} {name}
-            <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-dropdown hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-[#111] px-2 py-1 text-xs text-white group-hover:block group-focus:block">
+            <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-dropdown hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-text-primary px-2 py-1 text-xs text-white group-hover:block group-focus:block">
               Coming soon
             </span>
           </div>
@@ -339,12 +326,12 @@ const LoginForm = () => {
 
       {/* Demo Credentials - Dev Only */}
       {import.meta.env.DEV && (
-        <div className="mt-6 rounded-[10px] border border-[#dcdcdc] bg-[#F7F7F7] p-4">
+        <div className="mt-6 rounded-[10px] border border-border bg-background p-4">
           <div className="mb-2 flex items-center gap-2">
-            <Icon name="Info" size={16} className="text-[#777]" />
+            <Icon name="Info" size={16} className="text-text-tertiary" />
             <span className="text-sm font-medium">Demo Credentials</span>
           </div>
-          <div className="space-y-1 font-mono text-xs text-[#555]">
+          <div className="space-y-1 font-mono text-xs text-text-secondary">
             <div><strong>Staff:</strong> staff@zenly.app / Zennly@Staff123</div>
             <div><strong>Manager:</strong> manager@zenly.app / Zennly@Manager123</div>
             <div><strong>Admin:</strong> admin@zenly.app / Zennly@Admin123</div>

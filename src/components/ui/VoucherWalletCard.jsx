@@ -46,7 +46,7 @@ const VoucherWalletCard = ({ vouchers, poolBalance = 0, poolPendingDeduction = 0
             </div>
           </div>
           {poolPendingDeduction > 0 && (
-            <p className="mt-1.5 font-caption text-[11px] text-text-secondary">
+            <p className="mt-1.5 font-caption text-caption-2-regular text-text-secondary">
               Left after this payment: {formatNPR(poolProjected)}
             </p>
           )}
@@ -74,7 +74,7 @@ const VoucherWalletCard = ({ vouchers, poolBalance = 0, poolPendingDeduction = 0
               </div>
             </div>
             {v.pendingDeduction > 0 && (
-              <p className="mt-1.5 font-caption text-[11px] text-text-secondary">
+              <p className="mt-1.5 font-caption text-caption-2-regular text-text-secondary">
                 Left after this payment: {formatNPR(projectedBalance)}
               </p>
             )}

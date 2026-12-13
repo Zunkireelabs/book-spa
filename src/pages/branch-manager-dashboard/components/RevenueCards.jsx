@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { getRevenueIntelligence, getRevenueForPeriod } from '../../../services/api';
 import { PERIOD_PRESETS } from '../../../utils/periodPresets';
+import Button from 'components/ui/Button';
 
 const PERIOD_LABELS = { ...Object.fromEntries(PERIOD_PRESETS.map(p => [p.id, p.label])), daily: 'Today' };
 function periodLabel(period) {
@@ -94,9 +95,7 @@ const RevenueCards = ({ branchId, period, todayOnly = false }) => {
           <Icon name="AlertCircle" size={18} className="text-red-600 shrink-0" />
           <p className="text-xs sm:text-sm text-red-600">{error}</p>
         </div>
-        <button onClick={loadRevenue} className="sm:ml-auto text-xs sm:text-sm font-medium text-red-600 underline self-start sm:self-auto">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadRevenue} className="sm:ml-auto self-start sm:self-auto">Retry</Button>
       </div>
     );
   }

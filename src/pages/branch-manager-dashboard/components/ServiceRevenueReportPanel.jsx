@@ -1,10 +1,13 @@
 import { friendlyError } from '../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
 import FilterBar from '../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/periodPresets';
 import { getServiceRevenueByBranch } from '../../../services/api';
 import { wordBranchCap } from '../../../utils/industryTerms';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -88,6 +91,9 @@ const ServiceRevenueReportPanel = ({ branchId }) => {
     return arr;
   }, [filtered, sortKey, sortDir]);
 
+  const sel = useRowSelection(useMemo(() => sorted.map((r) => r.serviceName), [sorted]));
+  const tableRef = useRef(null);
+
   const handleSort = (key) => {
     if (sortKey === key) {
       setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
@@ -148,13 +154,7 @@ const ServiceRevenueReportPanel = ({ branchId }) => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -202,89 +202,92 @@ const ServiceRevenueReportPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-3">
-                    <button type="button" onClick={() => handleSort('name')} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary whitespace-nowrap">
-                      <span>Service</span>{sortIcon('name')}
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <button type="button" onClick={() => handleSort('total')} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary whitespace-nowrap ml-auto">
-                      <span>Total</span>{sortIcon('total')}
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <span className="font-body font-body-medium text-sm text-text-secondary whitespace-nowrap"># Bookings</span>
-                  </th>
-                  <th className="w-10" />
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((s) => {
+          <>
+          <BulkBar sel={sel} tableRef={tableRef} name="service-revenue" />
+          <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Revenue by service" size="sm">
+            <TableHeader>
+              {selectColumn()}
+              <TableColumn id="name" isRowHeader>
+                <Button variant="ghost" size="xs" onClick={() => handleSort('name')}>
+                  <span>Service</span>{sortIcon('name')}
+                </Button>
+              </TableColumn>
+              <TableColumn id="total" className="text-end">
+                <Button variant="ghost" size="xs" onClick={() => handleSort('total')} className="ml-auto">
+                  <span>Total</span>{sortIcon('total')}
+                </Button>
+              </TableColumn>
+              <TableColumn id="count" className="text-end"># Bookings</TableColumn>
+              <TableColumn id="chevron" className="w-10" />
+              {actionColumn()}
+            </TableHeader>
+            <TableBody>
+              {[
+                ...sorted.flatMap((s) => {
                   const key = s.serviceName;
                   const isOpen = expanded.has(key);
                   const branchRows = data.branches.filter(b => s.byBranch[b.id]);
-                  return (
-                    <React.Fragment key={key}>
-                      <tr
-                        className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast cursor-pointer"
-                        onClick={() => toggleExpand(key)}
-                      >
-                        <td className="px-4 py-3">
-                          <span className="font-body font-body-medium text-sm text-text-primary">{s.serviceName}</span>
-                        </td>
-                        <td className="px-4 py-3 text-right font-data font-data-medium text-sm text-success font-semibold whitespace-nowrap">
-                          {formatNPR(s.totalRevenue)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-data text-sm text-text-secondary whitespace-nowrap">
-                          {s.totalCount}
-                        </td>
-                        <td className="px-2 py-3 text-text-tertiary">
-                          <Icon name={isOpen ? 'ChevronUp' : 'ChevronDown'} size={16} />
-                        </td>
-                      </tr>
-
-                      {isOpen && branchRows.map((b) => (
-                        <tr key={b.id} className="border-b border-border last:border-b-0 bg-background/30">
-                          <td colSpan={4} className="px-4 py-2.5">
-                            <div className="flex items-center justify-between gap-3 flex-wrap pl-4">
-                              <span className="inline-flex items-center gap-1.5 font-body text-sm text-text-primary">
-                                <Icon name="Building2" size={14} className="text-primary" />
-                                {b.name}
+                  return [
+                    <TableRow
+                      key={key}
+                      id={key}
+                      onAction={() => toggleExpand(key)}
+                      className="cursor-pointer hover:bg-background-secondary-hover"
+                    >
+                      {selectCell(s.serviceName)}
+                      <TableCell>
+                        <span className="font-body font-body-medium text-sm text-text-primary">{s.serviceName}</span>
+                      </TableCell>
+                      <TableCell className="text-end tabular-nums-medium text-sm text-success font-semibold whitespace-nowrap">
+                        {formatNPR(s.totalRevenue)}
+                      </TableCell>
+                      <TableCell className="text-end tabular-nums text-sm text-text-secondary whitespace-nowrap">
+                        {s.totalCount}
+                      </TableCell>
+                      <TableCell className="text-text-tertiary">
+                        <Icon name={isOpen ? 'ChevronUp' : 'ChevronDown'} size={16} />
+                      </TableCell>
+                      {actionCell(<RowMenu label={s.serviceName} items={[{ label: isOpen ? 'Hide breakdown' : 'Show breakdown', icon: isOpen ? 'ChevronUp' : 'ChevronDown', onClick: () => toggleExpand(key) }]} />)}
+                    </TableRow>,
+                    ...(isOpen ? branchRows : []).map((b) => (
+                      <TableRow key={`${key}::${b.id}`} id={`${key}::${b.id}`} className="bg-background-secondary-default" isDisabled>
+                        <TableCell />
+                        <TableCell colSpan={5}>
+                          <div className="flex items-center justify-between gap-3 flex-wrap pl-4">
+                            <span className="inline-flex items-center gap-1.5 font-body text-sm text-text-primary">
+                              <Icon name="Building2" size={14} className="text-primary" />
+                              {b.name}
+                            </span>
+                            <div className="flex items-center gap-4 shrink-0">
+                              <span className="font-body text-xs text-text-secondary">
+                                {s.byBranch[b.id].count} booking{s.byBranch[b.id].count !== 1 ? 's' : ''}
                               </span>
-                              <div className="flex items-center gap-4 shrink-0">
-                                <span className="font-body text-xs text-text-secondary">
-                                  {s.byBranch[b.id].count} booking{s.byBranch[b.id].count !== 1 ? 's' : ''}
-                                </span>
-                                <span className="font-data text-sm text-success font-semibold w-24 text-right">
-                                  {formatNPR(s.byBranch[b.id].revenue)}
-                                </span>
-                              </div>
+                              <span className="font-data text-sm text-success font-semibold w-24 text-right tabular-nums">
+                                {formatNPR(s.byBranch[b.id].revenue)}
+                              </span>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-background border-t-2 border-border">
-                  <td className="px-4 py-3 font-body font-body-semibold text-sm text-text-primary">Total</td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-success whitespace-nowrap">
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )),
+                  ];
+                }),
+                <TableRow key="__total" id="__total" isDisabled className="bg-background-secondary-default">
+                  <TableCell />
+                  <TableCell className="font-body font-body-semibold text-sm text-text-primary">Total</TableCell>
+                  <TableCell className="text-end tabular-nums-semibold text-sm text-success whitespace-nowrap">
                     {formatNPR(data.grandTotalRevenue)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-text-secondary whitespace-nowrap">
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums-semibold text-sm text-text-secondary whitespace-nowrap">
                     {data.grandTotalCount}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </TableCell>
+                  <TableCell>{null}</TableCell>
+                  <TableCell />
+                </TableRow>,
+              ]}
+            </TableBody>
+          </Table>
+          </>
         )}
       </div>
     </div>

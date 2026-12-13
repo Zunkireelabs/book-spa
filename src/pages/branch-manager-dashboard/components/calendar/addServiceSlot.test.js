@@ -83,8 +83,9 @@ describe('nextFreeStart chain', () => {
     expect(start([own('a', '12:30:00', '13:00:00'), raw({ id: 'z', customer_id: 'c2', start_time: '12:45:00', end_time: '13:30:00', therapist_id: 't-a' })])[2]).toEqual([]);
   });
   it('carries the source booking back and the visit summary (dead rows ignored)', () => {
-    const s = buildAddServiceSlot({ booking: me, blockRows: [{ start: '11:00', end: '11:45', final: 500 }, { start: '12:00', end: '12:30', final: 250.5 }, { dead: true, start: '09:00', end: '10:00', final: 99 }] });
+    const s = buildAddServiceSlot({ booking: me, blockRows: [{ id: 'a', name: 'Brow', staff: ['Sami'], start: '11:00', end: '11:45', final: 500 }, { id: 'b', name: 'Tint', start: '12:00', end: '12:30', final: 250.5 }, { dead: true, start: '09:00', end: '10:00', final: 99 }] });
     expect(s.returnToBooking).toBe(me);
-    expect(s.visit).toEqual({ count: 2, start: '11:00', end: '12:30', total: 750.5 });
+    expect(s.visit).toEqual({ count: 2, start: '11:00', end: '12:30', total: 750.5, rows: [
+      { id: 'a', name: 'Brow', start: '11:00', end: '11:45', minutes: 0, final: 500, staff: 'Sami' }, { id: 'b', name: 'Tint', start: '12:00', end: '12:30', minutes: 0, final: 250.5, staff: '' }] });
   });
 });

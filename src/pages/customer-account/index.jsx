@@ -1,4 +1,6 @@
 import { daysBetween } from '../../utils/customerDirectory';
+import '../provider-profile-flow/zennly-theme.css'; // tenant button colours (.zn-buttons)
+import Button from 'components/ui/Button';
 import { nepalToday } from '../../utils/nepalTime';
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
@@ -93,7 +95,7 @@ const StatTile = ({ icon, label, value, tone = 'primary', empty, emptyLabel, sho
           <p className="font-data font-data-semibold text-lg text-text-primary leading-6 truncate">{value}</p>
         )
       )}
-      <p className={`font-caption text-[11px] text-text-secondary uppercase tracking-wide ${showValue ? 'mt-0.5' : ''}`}>{label}</p>
+      <p className={`font-caption text-caption-2-regular text-text-secondary uppercase tracking-wide ${showValue ? 'mt-0.5' : ''}`}>{label}</p>
     </div>
   );
   if (to) return <Link to={to}>{content}</Link>;
@@ -114,9 +116,7 @@ const StatDetailModal = ({ title, onClose, children, topOffset = 0 }) => (
       <h2 id="stat-detail-title" className="font-heading font-heading-semibold text-base text-text-primary text-center truncate">
         {title}
       </h2>
-      <button type="button" onClick={onClose} className="p-1.5 -mr-1.5 rounded-spa hover:bg-background spa-transition-fast justify-self-end">
-        <Icon name="X" size={18} className="text-text-secondary" />
-      </button>
+      <Button variant="ghost" size="sm" className="justify-self-end" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
     </div>
     <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 max-w-2xl w-full mx-auto">{children}</div>
   </div>
@@ -386,22 +386,8 @@ const CustomerAccount = () => {
           </span>
         )}
         <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowProfileEdit(true)}
-            className="flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary transition-colors"
-          >
-            <Icon name="UserCog" size={16} />
-            <span className="hidden sm:inline">Edit profile</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary transition-colors"
-          >
-            <Icon name="LogOut" size={16} />
-            <span className="hidden sm:inline">Sign out</span>
-          </button>
+          <Button variant="ghost" size="sm" iconName="UserCog" onClick={() => setShowProfileEdit(true)}><span className="hidden sm:inline">Edit profile</span></Button>
+          <Button variant="ghost" size="sm" iconName="LogOut" onClick={handleSignOut}><span className="hidden sm:inline">Sign out</span></Button>
         </div>
       </header>
 

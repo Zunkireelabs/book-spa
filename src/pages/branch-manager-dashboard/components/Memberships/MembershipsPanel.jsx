@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import {
@@ -12,11 +13,13 @@ import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, StatusPill, MiniButton, MiniLink,
-  longDate, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, StatusPill,
+  longDate, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
 } from '../Area/listKit';
 import { TierPill } from './memberBits';
 import { wordBranch } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const uniqueOptions = (list, idOf, labelOf) => {
   const seen = new Map();
@@ -162,6 +165,8 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   }, [openId]);
 
   // ── Render ───────────────────────────────────────────────────────────────────────────────────────
+  const sel = useRowSelection(useMemo(() => filtered.map((m) => String(m.id)), [filtered]));
+  const tableRef = useRef(null);
   const loading = !members && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
   const chips = (
@@ -171,9 +176,9 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
       {bday
         ? <ClearableChip label={BIRTHDAY_FILTER.label} onClear={() => patch({ bday: '' })} />
         : (
-          <button type="button" onClick={() => patch({ bday: '1', seg: 'all' }, { push: true })} className="h-7 px-2.5 rounded-full inline-flex items-center gap-[5px] text-[12.5px] font-medium border border-dashed border-[#D3D5D0] text-[#515152] hover:bg-[#FAFAF9]">
-            <Icon name="Plus" size={13} />{BIRTHDAY_FILTER.label}
-          </button>
+          <Button variant="secondary" size="sm" onClick={() => patch({ bday: '1', seg: 'all' }, { push: true })} icon={<Icon name="Plus" />}>
+            {BIRTHDAY_FILTER.label}
+          </Button>
         )}
     </>
   );
@@ -186,17 +191,16 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   const showTier = isLg;
   const showValid = isMd;
   const showHome = isLg && isOverall;
-  const showActions = isLg;
-  const colCount = 3 + (showTier ? 1 : 0) + (showValid ? 1 : 0) + (showHome ? 1 : 0) + (isSm ? 1 : 0);
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const colCount = 3 + (showTier ? 1 : 0) + (showValid ? 1 : 0) + (showHome ? 1 : 0) + (isSm ? 1 : 0) + 1;
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.tier || filters.home || bday);
   const clearAll = () => { setSearchText(''); patch({ q: '', tier: '', hb: '', bday: '', seg: 'all' }, { push: true }); };
 
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = filtered.map((m) => {
@@ -204,7 +208,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
       const dim = status === 'usedUp' || status === 'lapsed';
       const fade = dim ? 'opacity-[.55]' : '';
       const selected = m.id === openId;
-      const action = showActions ? rowAction(m, status) : null;
+      const action = rowAction(m, status);
       const d = m.expiryDate ? daysUntil(m.expiryDate, today) : null;
       const warn = status === 'endsSoon' || (m.status === 'active' && d != null && d >= 0 && d <= ENDS_SOON_DAYS);
       const bdayTag = isBirthdaySoon(m, today) ? birthdayTag(m, today) : '';
@@ -220,61 +224,55 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
           : status === 'usedUp' ? null : relativeUntil(m.expiryDate, today);
       const phone = m.customerPhone ? (formatPhoneGrouped(m.customerPhone) || m.customerPhone) : '';
       return (
-        <tr key={m.id} data-member-id={m.id} data-status={status} tabIndex={0} aria-selected={selected || undefined}
-          onClick={() => onOpen(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(m.id); }}
+        <TableRow key={m.id} id={m.id} data-member-id={m.id} data-status={status}
+          onAction={() => onOpen(m.id)}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
-          <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
+          className={`group cursor-pointer ${selected ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          {selectCell(m.customerName || 'member')}
+          <TableCell className={selected ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
             <div className={`flex items-center gap-3 pl-2 ${fade}`}>
               <Avatar name={m.customerName} />
               <div className="min-w-0">
-                <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
+                <div className=" tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
                   <span className="truncate">{m.customerName || '—'}</span>
-                  {bdayTag && <span className="h-5 rounded-full px-1.5 text-[11.5px] font-medium inline-flex items-center gap-1 bg-[#FDF2F8] text-[#BE185D] shrink-0" data-bday>{<Icon name="Cake" size={11} />}{bdayTag}</span>}
+                  {bdayTag && <span className="h-5 rounded-full px-1.5 text-caption-2-medium inline-flex items-center gap-1 bg-[#FDF2F8] text-[#BE185D] shrink-0" data-bday>{<Icon name="Cake" size={11} />}{bdayTag}</span>}
                 </div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate tabular-nums">
                   {showTier ? <><span className="font-data">{m.membershipNumber || '—'}</span>{phone ? ` · ${phone}` : ''}</> : <><span className="font-data">{m.membershipNumber || '—'}</span> · {m.tierName}</>}
                 </div>
               </div>
             </div>
-          </td>
+          </TableCell>
           {showTier && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className={fade}>
                 <TierPill name={m.tierName} gold={m.tierId === gold} />
-                {headlineDiscount(m.tierDiscountRules) && <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{headlineDiscount(m.tierDiscountRules)}</div>}
+                {headlineDiscount(m.tierDiscountRules) && <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{headlineDiscount(m.tierDiscountRules)}</div>}
               </div>
-            </td>
+            </TableCell>
           )}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+          <TableCell>
             <div className={`flex flex-col gap-1.5 ${fade}`}>
-              <div className="text-[13px] font-semibold text-text-primary tabular-nums whitespace-nowrap truncate" data-wallet>{wallet}</div>
+              <div className=" text-text-primary tabular-nums whitespace-nowrap truncate" data-wallet>{wallet}</div>
               <WalletMeter m={m} status={status} width={isSm ? 200 : 110} />
             </div>
-          </td>
+          </TableCell>
           {showValid && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className={fade}>
-                <div className="text-[13px] font-medium text-text-primary tabular-nums whitespace-nowrap">{validMain}</div>
-                {validSub && <div className={`text-[12.5px] mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`} data-valid-hint>{validSub}</div>}
+                <div className=" text-text-primary tabular-nums whitespace-nowrap">{validMain}</div>
+                {validSub && <div className={`text-caption-1-regular mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`} data-valid-hint>{validSub}</div>}
               </div>
-            </td>
+            </TableCell>
           )}
-          {showHome && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-[#515152] truncate"><span className={fade}>{m.customerBranchName || '—'}</span></td>}
-          {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} config={DISPLAY_STATUS} /></span></td>}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
-              {action && (
-                <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
-                  {action.href
-                    ? <MiniLink href={action.href} icon={action.icon} data-row-action={action.label}>{action.label}</MiniLink>
-                    : <MiniButton primary={action.primary} data-row-action={action.label} onClick={(e) => { e.stopPropagation(); action.run(); }}>{action.label}</MiniButton>}
-                </span>
-              )}
-              <Icon name="ChevronRight" size={15} />
-            </div>
-          </td>
-        </tr>
+          {showHome && <TableCell className="text-text-secondary  truncate"><span className={fade}>{m.customerBranchName || '—'}</span></TableCell>}
+          {isSm && <TableCell><span className={fade}><StatusPill status={status} config={DISPLAY_STATUS} /></span></TableCell>}
+          {actionCell(<RowMenu label={m.customerName || 'member'} items={[
+            { label: 'Open', icon: 'ExternalLink', onClick: () => onOpen(m.id) },
+            action && { label: action.label, icon: action.icon || 'Wallet',
+              onClick: action.href ? () => window.open(action.href, '_blank', 'noopener,noreferrer') : action.run },
+          ]} />)}
+        </TableRow>
       );
     });
   }
@@ -287,41 +285,34 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>{toolbar}</div>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
 
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col />
-            {showTier && <col style={{ width: '17%' }} />}
-            <col style={{ width: isSm ? 236 : 132 }} />
-            {showValid && <col style={{ width: 150 }} />}
-            {showHome && <col style={{ width: 104 }} />}
-            {isSm && <col style={{ width: 120 }} />}
-            <col style={{ width: showActions ? 116 : 28 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Member</th>
-              {showTier && <th scope="col" className={`${th} text-left`} style={thTop}>Tier</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>Wallet</th>
-              {showValid && <th scope="col" className={`${th} text-left`} style={thTop}>Valid until</th>}
-              {showHome && <th scope="col" className={`${th} text-left`} style={thTop}>Home {wordBranch()}</th>}
-              {isSm && <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Status</th>}
-              <th scope="col" className={th} style={thTop}><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="memberships" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Memberships" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Member</TableColumn>
+              {showTier && <TableColumn id="c2" className={`${th}`} style={thTop}>Tier</TableColumn>}
+              <TableColumn id="c3" className={`${th} `} style={thTop}>Wallet</TableColumn>
+              {showValid && <TableColumn id="c4" className={`${th}`} style={thTop}>Valid until</TableColumn>}
+              {showHome && <TableColumn id="c5" className={`${th}`} style={thTop}>Home {wordBranch()}</TableColumn>}
+              {isSm && <TableColumn id="c6" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {actionColumn(th)}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && filtered.length === 0 && (all.length === 0
         ? <EmptyBlock icon="CreditCard" title="No members yet" hint="Members you enroll appear here." />
         : <EmptyBlock icon="CreditCard" title="No members match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nobody is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
-      {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} member{filtered.length === 1 ? '' : 's'}</div>
-      )}
+      </div>
+      {!loading && !error && filtered.length > 0 ? (
+        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} member{filtered.length === 1 ? '' : 's'}</div>
+      ) : <CardBottom />}
     </div>
   );
 };

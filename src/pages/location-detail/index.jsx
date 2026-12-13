@@ -1,15 +1,17 @@
 import PhoneField, { usePhoneState } from '../../components/ui/PhoneField';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useBranch } from '../../contexts/BranchContext';
 import Icon from '../../components/AppIcon';
 import { Field, TextInput, InlineError } from '../../components/ui/PanelFormKit';
-import StaffSidebar from '../../components/ui/StaffSidebar';
+import AppShell from '../../components/ui/AppShell';
+import HeaderSlot from '../../components/ui/HeaderSlot';
 import BranchHoursEditor, { closesBeforeOpens } from './components/BranchHoursEditor';
 import LocationPhotoField from './components/LocationPhotoField';
 import { useAuth } from '../../contexts/AuthContext';
-import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import { useOrg } from '../../contexts/OrgContext';
 import {
   fetchBranchesForManagement,
@@ -45,7 +47,6 @@ const LocationDetailPage = () => {
   const userRole = profile?.role || 'staff';
   const isEdit = !!branchId;
 
-  const [sidebarCollapsed] = useSidebarCollapsed();
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [loadError, setLoadError] = useState(null);
 
@@ -183,33 +184,29 @@ const LocationDetailPage = () => {
 
   const pageTitle = `${isEdit ? 'Edit' : 'Add'} location`;
   return (
-    <div className="min-h-screen bg-background">
-      <StaffSidebar userRole={userRole} />
-
-      <div className={`${sidebarCollapsed ? 'lg:ml-16' : 'lg:ml-60'} lg:mb-0 mb-16 spa-transition-slow`}>
-        <div className="sticky top-0 z-header bg-surface border-b border-border px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 min-w-0 text-[13px] font-body">
-            <button type="button" onClick={goBack} className="text-primary hover:underline h-9 max-lg:h-11 px-1 flex items-center gap-1 shrink-0">
+    <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
+      <div className="bg-background min-h-full">
+        <HeaderSlot><div className="w-full flex items-center justify-between gap-3 max-lg:sticky max-lg:top-0 max-lg:z-header max-lg:bg-surface max-lg:border-b max-lg:border-border max-lg:px-4 max-lg:py-3">
+          <div className="flex items-center gap-1.5 min-w-0 text-body-2-regular font-body">
+            <LinkButton size="small" onClick={goBack} className="h-9 max-lg:h-11 px-1 shrink-0">
               <Icon name="ChevronLeft" size={16} />Locations
-            </button>
+            </LinkButton>
             <Icon name="ChevronRight" size={14} className="text-text-tertiary shrink-0" />
-            <h1 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{pageTitle}</h1>
+            <h1 className="text-headline-medium text-text-primary truncate">{pageTitle}</h1>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={goBack} disabled={saving} className="h-9 max-lg:h-11 px-3.5 rounded-spa border border-border text-[13px] font-body-medium text-text-primary hover:bg-background disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={handleSave} disabled={saving || pageLoading || !!loadError} className="h-9 max-lg:h-11 px-4 rounded-spa bg-primary text-white text-[13px] font-body-medium hover:bg-primary/90 disabled:opacity-50">
-              {saving ? 'Saving…' : 'Save'}
-            </button>
+            <Button variant="secondary" onClick={goBack} disabled={saving}>Cancel</Button>
+            <Button loading={saving} onClick={handleSave} disabled={saving || pageLoading || !!loadError}>{saving ? 'Saving…' : 'Save'}</Button>
           </div>
-        </div>
+        </div></HeaderSlot>
 
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+        <div className="py-5 space-y-4">
           {pageLoading ? (
             <div className="space-y-4">{[0, 1, 2].map(i => <div key={i} className="h-32 rounded-spa-lg bg-surface animate-pulse" />)}</div>
           ) : loadError ? (
-            <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 bg-error/10 border border-error/20 rounded-spa text-error text-[13px]">
+            <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 bg-error/10 border border-error/20 rounded-spa text-error text-body-2-regular">
               <span>{loadError}</span>
-              <button type="button" onClick={loadBranch} className="underline font-body-medium h-9 max-lg:h-11 px-2">Retry</button>
+              <LinkButton size="small" onClick={loadBranch} className="h-9 max-lg:h-11 px-2">Retry</LinkButton>
             </div>
           ) : (
             <>
@@ -253,7 +250,7 @@ const LocationDetailPage = () => {
           )}
         </div>
       </div>
-    </div>
+    </AppShell>
   );
 };
 

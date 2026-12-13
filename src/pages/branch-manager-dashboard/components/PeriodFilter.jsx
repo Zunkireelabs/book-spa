@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Icon from '../../../components/AppIcon';
 import CustomSelect from '../../../components/ui/CustomSelect';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/periodPresets';
+import Button from 'components/ui/Button';
 
 // Header wording override — the shared PERIOD_PRESETS list (also used by ~11 other
 // report panels) labels the same preset 'Daily'; here in the dashboard's global
@@ -83,15 +84,7 @@ const PeriodFilter = ({ value, onChange }) => {
               />
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleApplyCustom}
-            disabled={!customFrom || !customTo}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-white text-sm font-medium disabled:opacity-40"
-          >
-            <Icon name="Check" size={14} />
-            Apply
-          </button>
+          <Button variant="primary" fullWidth iconName="Check" onClick={handleApplyCustom} disabled={!customFrom || !customTo}>Apply</Button>
         </div>
       )}
     </div>

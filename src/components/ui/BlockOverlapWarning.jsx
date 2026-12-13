@@ -7,7 +7,7 @@ const BlockOverlapWarning = ({ message, className = '' }) => {
   return (
     <div role="alert" className={`flex items-start gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20 ${className}`}>
       <Icon name="Ban" size={14} className="text-error mt-0.5 shrink-0" />
-      <span className="font-body text-[13px] text-error">{message}. Pick another time or resource.</span>
+      <span className="font-body text-body-2-regular text-error">{message}. Pick another time or resource.</span>
     </div>
   );
 };

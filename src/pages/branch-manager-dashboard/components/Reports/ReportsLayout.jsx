@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Button from 'components/ui/Button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import { useSearchParams } from 'react-router-dom';
 import Icon from 'components/AppIcon';
+import { SearchBox } from '../Area/listKit';
 import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
@@ -15,6 +18,7 @@ import { DeltaChip, PeriodPicker } from './ReportFrame';
 import { buildTiles, num, isEmptyPeriod, hasPreviousData } from './businessHealthView';
 import { wordBranch, wordBranches } from '../../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import HeaderSlot from 'components/ui/HeaderSlot';
 
 const MENU_KEY = 'zennly.reports.menu';
 const favKey = (userId) => `zennly.reports.favs.${userId || 'anon'}`;
@@ -23,15 +27,16 @@ const readJSON = (key, fallback) => { try { return JSON.parse(localStorage.getIt
 const writeJSON = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ } };
 
 const Star = ({ on, onToggle, label, className = '' }) => (
-  <Tooltip label={on ? 'Remove from favourites' : 'Add to favourites'} className="contents"><button
-    type="button"
+  <Tooltip label={on ? 'Remove from favourites' : 'Add to favourites'} className="contents"><Button
+    variant="ghost"
+    size="sm"
+    iconOnly
+    icon={<Icon name="Star" size={16} fill={on ? 'currentColor' : 'none'} />}
     onClick={(e) => { e.stopPropagation(); onToggle(); }}
     aria-pressed={on}
     aria-label={on ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
-    className={`p-1.5 rounded-spa hover:bg-black/5 spa-transition-fast ${on ? 'text-warning' : 'text-text-tertiary hover:text-text-secondary'} ${className}`}
-  >
-    <Icon name="Star" size={16} fill={on ? 'currentColor' : 'none'} />
-  </button></Tooltip>
+    className={`${on ? 'text-warning' : ''} ${className}`}
+  /></Tooltip>
 );
 
 // Sparkline of Sales by day for the Start here card (this period solid, previous dashed).
@@ -39,9 +44,9 @@ const Spark = ({ cur = [], prev = [] }) => {
   const max = Math.max(1, ...cur.map((d) => Number(d.sales)), ...prev.map((d) => Number(d.sales)));
   const pts = (a) => a.map((d, i) => `${a.length < 2 ? 150 : (i / (a.length - 1)) * 300},${30 - (Number(d.sales) / max) * 26}`).join(' ');
   return (
-    <svg className="w-full h-[34px]" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
-      <polyline fill="none" stroke="#C9C9CF" strokeWidth="1.5" strokeDasharray="3 3" points={pts(prev)} vectorEffect="non-scaling-stroke" />
-      <polyline fill="none" stroke="#2D5A27" strokeWidth="2" points={pts(cur)} vectorEffect="non-scaling-stroke" />
+    <svg className="w-full h-[34px] mt-auto" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
+      <polyline fill="none" className="stroke-text-tertiary" strokeWidth="1.5" strokeDasharray="3 3" points={pts(prev)} vectorEffect="non-scaling-stroke" />
+      <polyline fill="none" className="stroke-accent-600" strokeWidth="2" points={pts(cur)} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 };
@@ -88,16 +93,12 @@ const ReportsLayout = ({ view, renderReport }) => {
 
   const menuTop = (
     <>
-      <button type="button" className={menuRow(view === 'all-reports' && tab !== 'favourites')} onClick={openHome}>
-        <Icon name="LayoutList" size={15} className="shrink-0" />
-        <span className="flex-1">All reports</span>
-        <span className="text-[11px] text-text-tertiary tabular-nums">{visible.length}</span>
-      </button>
-      <button type="button" className={`${menuRow(view === 'all-reports' && tab === 'favourites')} mt-0.5`} onClick={() => go('all-reports', { tab: 'favourites' })}>
-        <Icon name="Star" size={15} className="shrink-0" />
-        <span className="flex-1">Favourites</span>
-        <span className="text-[11px] text-text-tertiary tabular-nums">{favCount}</span>
-      </button>
+      <Button variant="ghost" size="sm" iconName="LayoutList" className={menuRow(view === 'all-reports' && tab !== 'favourites')} onClick={openHome}>
+        <span className="flex w-full items-center gap-2"><span className="flex-1 text-left">All reports</span><span className="text-caption-2-regular text-text-tertiary tabular-nums">{visible.length}</span></span>
+      </Button>
+      <Button variant="ghost" size="sm" iconName="Star" className={`${menuRow(view === 'all-reports' && tab === 'favourites')} mt-0.5`} onClick={() => go('all-reports', { tab: 'favourites' })}>
+        <span className="flex w-full items-center gap-2"><span className="flex-1 text-left">Favourites</span><span className="text-caption-2-regular text-text-tertiary tabular-nums">{favCount}</span></span>
+      </Button>
       <div className="h-px bg-border my-3" />
     </>
   );
@@ -121,21 +122,21 @@ const ReportsLayout = ({ view, renderReport }) => {
     const isHealth = r.id === 'business-health';
     return (
       <div role="button" tabIndex={0} onClick={() => go(r.view)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-        className="bg-surface border border-border rounded-spa-lg px-4 py-4 flex flex-col gap-1.5 cursor-pointer hover:border-primary/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30">
-        <div className="flex items-center gap-2 font-medium text-[13px] text-text-secondary">
-          <span className="w-[26px] h-[26px] rounded-spa bg-primary/10 text-primary flex items-center justify-center"><Icon name={r.icon} size={15} /></span>
+        className="bg-background-secondary-default rounded-2xl p-4 min-h-[232px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+        <div className="flex items-center gap-2 text-body-2-medium text-text-secondary">
+          <span className="size-8 rounded-lg bg-white text-accent-600 flex items-center justify-center"><Icon name={r.icon} size={16} /></span>
           {L(r.title)}
           <Icon name="ChevronRight" size={14} className="ml-auto text-text-tertiary" />
         </div>
         {isHealth && healthNumbers ? (
           <>
-            <div className="flex items-baseline gap-2"><span className={`font-data tabular-nums text-2xl font-semibold tracking-tight`}>NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
-            <div className="text-xs text-text-tertiary">Sales (earned){healthNumbers.t.sales.prevText ? ` · ${healthNumbers.t.sales.prevText.replace('vs ', 'vs NPR ')} previous ${health.range.days} days` : ''}</div>
+            <div className="flex items-baseline gap-2"><span className="font-data tabular-nums text-title-1-semibold text-text-primary">NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
+            <div className="text-caption-1-regular text-text-tertiary">Sales (earned){healthNumbers.t.sales.prevText ? ` · ${healthNumbers.t.sales.prevText.replace('vs ', 'vs NPR ')} previous ${health.range.days} days` : ''}</div>
             <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} />
-            <div className="grid grid-cols-4 gap-2 mt-1.5 pt-2.5 border-t border-black/5">
+            <div className="grid grid-cols-4 gap-2 mt-1.5 pt-2.5 border-t border-separator-border">
               {[['Bookings', 'bookings'], ['Avg ticket', 'avg_ticket'], ['Busy', 'busy'], ['Return rate', 'return_rate']].map(([label, k]) => (
-                <div key={k} className="text-[11px] text-text-tertiary whitespace-nowrap">{label}
-                  <b className={`block font-data tabular-nums text-[13.5px] text-text-primary font-semibold mt-0.5`}>{healthNumbers.t[k].value}</b>
+                <div key={k} className="text-caption-1-regular text-text-tertiary whitespace-nowrap">{label}
+                  <b className="block font-data tabular-nums text-body-medium text-text-primary mt-0.5">{healthNumbers.t[k].value}</b>
                   <DeltaChip delta={healthNumbers.t[k].delta} />
                 </div>
               ))}
@@ -143,11 +144,11 @@ const ReportsLayout = ({ view, renderReport }) => {
           </>
         ) : r.id === 'money-owed' && owed ? (
           <>
-            <div className={`font-data tabular-nums text-2xl font-semibold tracking-tight`}>NPR {num(owed.amount)}</div>
-            <div className="text-xs text-text-tertiary">{owed.count} booking{owed.count === 1 ? '' : 's'} · Completed, not fully paid</div>
+            <div className="font-data tabular-nums text-title-1-semibold text-text-primary">NPR {num(owed.amount)}</div>
+            <div className="text-caption-1-regular text-text-tertiary">{owed.count} booking{owed.count === 1 ? '' : 's'} · Completed, not fully paid</div>
           </>
         ) : (
-          <div className="text-[13px] text-text-secondary">
+          <div className="text-caption-1-regular text-text-tertiary">
             {isHealth && health.loading ? 'Loading…' : isHealth && health.data && isEmptyPeriod(health.data) ? 'Nothing recorded for this period yet.' : L(r.subtitle)}
           </div>
         )}
@@ -163,47 +164,45 @@ const ReportsLayout = ({ view, renderReport }) => {
     const startHere = !q && tab !== 'favourites' ? START_HERE.map((id) => visible.find((r) => r.id === id)).filter(Boolean) : [];
     return (
       <>
-        <div className="px-4 sm:px-6 lg:px-8 pt-5 pb-4 border-b border-border shrink-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            {reopen}
-            <h1 className="font-heading font-heading-semibold text-xl text-text-primary">{tab === 'favourites' ? 'Favourites' : 'Reports'}</h1>
-            <span className="px-2 py-0.5 rounded-full bg-black/5 text-[11px] font-medium text-text-secondary tabular-nums">{base.length}</span>
-            {needsHealth && PeriodPick}
-          </div>
-          <p className="mt-1 text-[13px] text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
-          <div className="relative mt-4 max-w-md">
-            <Icon name="Search" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
-            <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search reports" aria-label="Search reports"
-              className="w-full h-9 pl-9 pr-3 rounded-spa-lg border border-border bg-surface text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
-          </div>
+        <div className="pt-4 lg:pt-1 pb-4 shrink-0">
+          <HeaderSlot>
+            <div className="flex items-center gap-2 flex-wrap">
+              {reopen}
+              <h1 className="text-title-2-medium text-text-primary">{tab === 'favourites' ? 'Favourites' : 'Reports'}</h1>
+              <span className="px-2 py-0.5 rounded-full bg-black/5 text-caption-2-medium text-text-secondary tabular-nums">{base.length}</span>
+              {needsHealth && <div className="ml-auto">{PeriodPick}</div>}
+            </div>
+          </HeaderSlot>
+          <p className="mt-1 text-body-2-regular text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
+          <SearchBox value={query} onChange={setQuery} placeholder="Search reports" className="mt-4 w-full max-w-md" />
         </div>
-        <div className="content-scroll flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
+        <div className="content-scroll flex-1 min-h-0 overflow-y-auto py-5">
           {matches.length === 0 ? (
             <p className="py-12 text-center text-sm text-text-secondary">{q ? `No reports match “${query.trim()}”.` : 'Star a report to pin it here.'}</p>
           ) : (
             <>
               {startHere.length > 0 && (
                 <section className="mb-6">
-                  <div className="mb-2 flex items-baseline gap-2"><b className="text-[13px] font-semibold">Start here</b><span className="text-xs text-text-tertiary">The reports owners open most</span></div>
-                  <div className="grid gap-3 md:grid-cols-[1.3fr_1fr_1fr]">{startHere.map((r) => <StartHere key={r.id} r={r} />)}</div>
+                  <div className="mb-2 flex items-baseline gap-2"><b className="text-body-medium text-text-primary">Start here</b><span className="text-caption-1-regular text-text-tertiary">The reports owners open most</span></div>
+                  <div className="grid gap-3 md:grid-cols-3">{startHere.map((r) => <StartHere key={r.id} r={r} />)}</div>
                 </section>
               )}
               {shown.map((g) => (
                 <section key={g.id} className="mb-6">
-                  <div className="mb-2 flex items-baseline gap-2"><b className="text-[13px] font-semibold">{g.label}</b><span className="text-xs text-text-tertiary">{g.items.length} report{g.items.length > 1 ? 's' : ''}</span></div>
+                  <div className="mb-2 flex items-baseline gap-2"><b className="text-body-medium text-text-primary">{g.label}</b><span className="text-caption-1-regular text-text-tertiary">{g.items.length} report{g.items.length > 1 ? 's' : ''}</span></div>
                   <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
                     {g.items.map((r) => (
                       <div key={r.id} role="button" tabIndex={0} onClick={() => go(r.view)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-                        className="bg-surface border border-border rounded-spa-lg px-3.5 py-3 min-h-[96px] flex flex-col gap-1 cursor-pointer hover:border-primary/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30">
-                        <div className="flex items-center gap-2 font-semibold text-[13px]">
-                          <span className="w-[26px] h-[26px] rounded-spa bg-black/5 text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={14} /></span>
+                        className="bg-background-secondary-default rounded-2xl p-4 min-h-[148px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+                        <div className="flex items-center gap-2 text-body-medium text-text-primary">
+                          <span className="size-8 rounded-lg bg-white text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={16} /></span>
                           <span className="truncate">{L(r.title)}</span>
                           <Star on={favs.includes(r.id)} onToggle={() => toggleFav(r.id)} label={L(r.title)} className="ml-auto" />
                         </div>
-                        <div className="text-[11.5px] text-text-tertiary leading-snug">{L(r.subtitle)}</div>
+                        <div className="text-caption-1-regular text-text-tertiary">{L(r.subtitle)}</div>
                         {r.id === 'business-health' && healthNumbers && (
-                          <div className="mt-auto pt-1.5 flex items-baseline gap-1.5"><b className={`font-data tabular-nums text-[15px] font-semibold`}>NPR {healthNumbers.t.sales.value}</b><small className="text-[11px] text-text-tertiary">sales</small></div>
+                          <div className="mt-auto pt-1.5 flex items-baseline gap-1.5"><b className="font-data tabular-nums text-body-medium text-text-primary">NPR {healthNumbers.t.sales.value}</b><small className="text-caption-1-regular text-text-tertiary">sales</small></div>
                         )}
                       </div>
                     ))}
@@ -237,12 +236,11 @@ const ReportsLayout = ({ view, renderReport }) => {
         onBack={openHome}
         reopen={reopen}
         tabs={tabs.length > 1 ? (
-          <div className="flex gap-5 mt-2 border-b border-border -mb-3" role="tablist">
-            {tabs.map((t) => (
-              <button key={t.view} type="button" role="tab" aria-selected={view === t.view} onClick={() => go(t.view)}
-                className={`py-2 -mb-px text-[13px] font-medium border-b-2 ${view === t.view ? 'text-text-primary border-primary' : 'text-text-tertiary border-transparent hover:text-text-secondary'}`}>{t.label}</button>
-            ))}
-          </div>
+          <Tabs selectedKey={view} onSelectionChange={(k) => go(String(k))} aria-label="Report views" className="-ml-2.5 mt-2 -mb-3">
+            <TabList>
+              {tabs.map((t) => <Tab key={t.view} id={t.view}>{t.label}</Tab>)}
+            </TabList>
+          </Tabs>
         ) : null}
       >
         {allowed ? renderReport(view) : (

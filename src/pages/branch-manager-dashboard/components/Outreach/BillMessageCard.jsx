@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { BILL_PLACEHOLDERS } from '../../../../utils/billMessage';
 import { fetchBillMessages, saveBillMessage } from '../../../../services/api';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const FIELD = 'w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary';
 
 // One channel's wording: a box plus chips that drop {placeholder} at the cursor. Saved on its own.
@@ -45,19 +47,17 @@ function ChannelEditor({ channel, title, initial, note, onSaved }) {
         </>
       )}
       <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Message</label>
-      <textarea ref={bodyRef} rows={4} value={body} onChange={(e) => { setBody(e.target.value); setMsg(null); }} className={FIELD} />
+      <Textarea ref={bodyRef} rows={4} aria-label="Message" value={body} onChange={(v) => { setBody(v); setMsg(null); }} />
       <div className="mt-2 flex flex-wrap items-center gap-1.5 font-caption text-xs text-text-secondary">
         <span>Insert:</span>
         {BILL_PLACEHOLDERS.map((p) => (
-          <button key={p.key} type="button" onClick={() => insert(p.key)} className="h-7 px-2 rounded-spa border border-border bg-surface hover:bg-background spa-transition-fast">{p.label}</button>
+          <Button key={p.key} variant="secondary" size="xs" onClick={() => insert(p.key)}>{p.label}</Button>
         ))}
       </div>
       <p className="font-caption text-xs text-text-tertiary mt-1.5">The <b>View bill</b> button is always added. No amounts are ever put in the message.</p>
       {msg && <p className={`font-body text-xs mt-2 ${msg.ok ? 'text-success' : 'text-error'}`}>{msg.text}</p>}
       <div className="mt-3 flex justify-end">
-        <button type="button" onClick={save} disabled={saving || !dirty} className="inline-flex items-center px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast">
-          {saving ? 'Saving…' : 'Save'}
-        </button>
+        <Button variant="primary" size="sm" onClick={save} loading={saving} disabled={!dirty}>{saving ? 'Saving…' : 'Save'}</Button>
       </div>
     </div>
   );
@@ -80,7 +80,7 @@ const BillMessageCard = () => {
     <div className="bg-surface rounded-spa-lg border border-border p-4">
       <h4 className="font-body font-body-semibold text-sm text-text-primary">Bill</h4>
       <p className="font-caption text-xs text-text-tertiary mt-0.5 mb-3">The message that goes with a bill when staff press Send to.</p>
-      {error && <p className="font-body text-xs text-error">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
+      {error && <p className="font-body text-xs text-error">{error} <Button variant="ghost" size="sm" onClick={load}>Retry</Button></p>}
       {!data && !error && <div className="h-24 bg-background rounded-sm animate-pulse" />}
       {data && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3" key={version}>

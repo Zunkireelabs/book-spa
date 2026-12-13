@@ -80,7 +80,7 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
     <ModalShell onClose={working ? undefined : onClose} className="max-w-md" aria-label="Print invoice">
       <div className="flex items-center justify-between p-5 border-b border-border">
         <h3 className="font-heading font-heading-semibold text-base text-text-primary">Print invoice</h3>
-        <span className="text-[13px] text-text-secondary">{info?.booking?.booking_number ? `${sessionLabel} ${info.booking.booking_number}` : ''}</span>
+        <span className="text-body-2-regular text-text-secondary">{info?.booking?.booking_number ? `${sessionLabel} ${info.booking.booking_number}` : ''}</span>
       </div>
 
       <div className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
@@ -109,7 +109,7 @@ const InvoicePrintModal = ({ bookingId, onClose, initialLayout = 'a4' }) => {
             <div>
               <FieldLabel>Bill to</FieldLabel>
               <div className="border border-border rounded-spa px-3 py-2.5">
-                <p className="text-[13px] font-body-medium text-text-primary">{buyerName || 'Customer'}</p>
+                <p className="text-body-2-regular font-body-medium text-text-primary">{buyerName || 'Customer'}</p>
                 <p className="text-xs text-text-secondary">{[maskPhone(buyerPhone), invoice?.buyer_pan ? `PAN: ${invoice.buyer_pan}` : ''].filter(Boolean).join(' · ')}</p>
               </div>
             </div>

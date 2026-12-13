@@ -2,6 +2,7 @@ import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { getRiskIndicators } from '../../../services/api';
+import Button from 'components/ui/Button';
 
 function RiskBadge({ level }) {
   const styles = {
@@ -11,7 +12,7 @@ function RiskBadge({ level }) {
   };
 
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-medium ${styles[level] || styles.Low}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-caption-2-medium ${styles[level] || styles.Low}`}>
       {level}
     </span>
   );
@@ -97,9 +98,7 @@ const RiskIndicatorsPanel = ({ branchId }) => {
       <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-red-600 shrink-0" />
         <p className="text-sm text-red-600">{error}</p>
-        <button onClick={loadData} className="ml-auto text-sm font-medium text-red-600 underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -190,12 +189,12 @@ const RiskIndicatorsPanel = ({ branchId }) => {
             {card.trend !== undefined && (
               <div className="flex items-center space-x-1">
                 <TrendIndicator value={card.trend} />
-                <span className="text-[11px] text-gray-400">vs prev 7d</span>
+                <span className="text-caption-2-regular text-gray-400">vs prev 7d</span>
               </div>
             )}
 
             {card.extra && (
-              <p className="text-[11px] text-gray-400 mt-1">
+              <p className="text-caption-2-regular text-gray-400 mt-1">
                 {card.extra}
               </p>
             )}

@@ -3,6 +3,7 @@ import { useTenant } from '../../contexts/TenantContext';
 import LoginForm from './components/LoginForm';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
 import { warmPostLoginChunks } from '../../lib/warmPostLogin';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 const StaffLoginAuthentication = () => {
   const { organization } = useTenant();
@@ -49,9 +50,9 @@ const StaffLoginAuthentication = () => {
       bottom={
         <>
           Don't have an account?{' '}
-          <button type="button" className="font-medium text-[#111] hover:underline">
+          <LinkButton type="button" variant="secondary" size="small">
             Contact admin
-          </button>
+          </LinkButton>
         </>
       }
     >

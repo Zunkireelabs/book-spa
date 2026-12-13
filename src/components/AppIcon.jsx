@@ -1,6 +1,10 @@
 import React from 'react';
 import { HelpCircle } from 'lucide-react';
+import { MaleAvatar, FemaleAvatar } from './GenderAvatars';
 import iconRegistry from './iconRegistry';
+
+// Names lucide has no icon for: the avatar pictures every gender control uses.
+const EXTRA_ICONS = { Male: MaleAvatar, Female: FemaleAvatar };
 
 // Icons come from an explicit generated registry rather than a `import * as
 // LucideIcons` namespace import. The namespace form defeats tree-shaking, so
@@ -15,7 +19,7 @@ function Icon({
     strokeWidth = 2,
     ...props
 }) {
-    const IconComponent = iconRegistry[name];
+    const IconComponent = iconRegistry[name] || EXTRA_ICONS[name];
 
     if (!IconComponent) {
         return <HelpCircle size={size} color="gray" strokeWidth={strokeWidth} className={className} {...props} />;

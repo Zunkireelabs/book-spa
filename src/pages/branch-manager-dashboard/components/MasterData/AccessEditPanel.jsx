@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { RadioGroup, Radio } from 'components/base/radio/radio';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import Icon from '../../../../components/AppIcon';
 import { PanelShell, FormBody, Field, SwitchRow, TextInput, InlineError, controlA11y } from '../../../../components/ui/PanelFormKit';
@@ -11,7 +12,7 @@ import {
   ROLE_LABELS, calendarOptionsFor, isViewOnlyCalendar, VIEW_ONLY_NOTE, initialAccessForm, branchIdsToSave, showsHideOptions, validateAccessForm, saveErrorCopy,
 } from '../../../../services/staffAccessRules';
 
-const SEC = 'text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary';
+const SEC = 'text-caption-2-medium uppercase tracking-wider text-text-tertiary';
 const HELP = 'mt-1.5 text-xs text-text-secondary leading-snug';
 
 const roleDetail = (role, bw) => ({
@@ -80,7 +81,7 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
         <p className="text-xs text-text-secondary -mb-3" data-access-subtitle>{personName} · {staffLabel}</p>
         <InlineError message={error} />
         {isNew && (
-          <p className="text-[13px] text-[#515152] border border-border rounded-lg px-3.5 py-3 leading-relaxed">
+          <p className="text-body-2-regular text-[#515152] border border-border rounded-lg px-3.5 py-3 leading-relaxed">
             {first} has no login yet. They are on the calendar, but cannot sign in. Create one so they see their own day, appointments and tips.
           </p>
         )}
@@ -93,7 +94,7 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
           <Field label="Email" id="access-email" hint={isNew ? 'If this email already has a login in your business, it is linked instead of creating a second one.' : 'To use a different email, create the login again under that email.'}>
             {isNew
               ? <TextInput {...controlA11y('access-email')} type="email" autoComplete="off" value={form.email} onChange={(e) => set({ email: e.target.value })} placeholder="name@yourbusiness.com" />
-              : <p className="h-10 px-3 flex items-center text-[13px] text-text-primary bg-background border border-border rounded-spa" data-access-email>{access.user.email}</p>}
+              : <p className="h-10 px-3 flex items-center text-body-2-regular text-text-primary bg-background border border-border rounded-spa" data-access-email>{access.user.email}</p>}
           </Field>
           {isNew ? (
             <Field label="Password" id="access-password" hint="At least 6 characters. Left blank, nobody knows it: they set theirs with “Forgot password” on the sign-in page, or sign in with the PIN.">
@@ -101,7 +102,7 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
             </Field>
           ) : (
             <div>
-              <span className="block text-[13px] font-body-medium text-text-primary mb-1.5">Password</span>
+              <span className="block text-body-2-regular font-body-medium text-text-primary mb-1.5">Password</span>
               <p className="text-xs text-text-secondary border border-border rounded-spa px-3 py-2.5 leading-snug" data-access-password-note>Set when the login was created. To change it, {first} uses “Forgot password” on the sign-in page.</p>
             </div>
           )}
@@ -114,15 +115,14 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
 
         <section className="space-y-2.5">
           <h3 className={SEC}>Role</h3>
-          <div role="radiogroup" aria-label="Role" className="space-y-2">
+          <RadioGroup aria-label="Role" value={form.role} onChange={(r) => set({ role: r })} className="space-y-2">
             {roles.map((r) => (
-              <button key={r} type="button" role="radio" aria-checked={form.role === r} disabled={roleLocked(r)} onClick={() => set({ role: r })}
-                className={`w-full text-left flex items-start gap-2.5 px-3 py-2.5 rounded-spa border disabled:opacity-60 ${form.role === r ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}>
-                <span className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${form.role === r ? 'border-primary' : 'border-border'}`} aria-hidden="true">{form.role === r && <span className="w-2 h-2 rounded-full bg-primary" />}</span>
-                <span><b className="block text-[13.5px] font-semibold text-text-primary">{ROLE_LABELS[r]}</b><span className="block text-xs text-text-secondary">{roleDetail(r, branchWord)}</span></span>
-              </button>
+              <Radio key={r} value={r} isDisabled={roleLocked(r)}
+                className="w-full items-start px-3 py-2.5 rounded-spa border border-border-button-default data-[selected]:border-accent-500 data-[selected]:bg-accent-50">
+                <span><b className="block text-body-medium">{ROLE_LABELS[r]}</b><span className="block text-caption-1-regular text-text-secondary">{roleDetail(r, branchWord)}</span></span>
+              </Radio>
             ))}
-          </div>
+          </RadioGroup>
           <p className="text-xs text-text-secondary">{isNew ? 'More choices appear only if your own role can grant them.' : 'You can only give roles up to your own.'}</p>
         </section>
 
@@ -134,9 +134,9 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
           </Field>
           {showsHideOptions(form.role) && (
             <>
-              <label className="flex items-start gap-2.5 text-[13px] cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4 accent-primary" checked={form.hideClientDetails} onChange={(e) => set({ hideClientDetails: e.target.checked })} />
+              <label className="flex items-start gap-2.5 text-body-2-regular cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4 accent-primary" checked={form.hideClientDetails} onChange={(e) => set({ hideClientDetails: e.target.checked })} />
                 <span>Hide client names and numbers<span className="block text-xs text-text-secondary mt-0.5">Names show as {maskCustomerName('Sadin Shrestha')}, phones as {maskPhone('9812345094')}. Email and notes are withheld.</span></span></label>
-              <label className="flex items-start gap-2.5 text-[13px] cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4 accent-primary" checked={form.hidePrices} onChange={(e) => set({ hidePrices: e.target.checked })} />
+              <label className="flex items-start gap-2.5 text-body-2-regular cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4 accent-primary" checked={form.hidePrices} onChange={(e) => set({ hidePrices: e.target.checked })} />
                 <span>Hide prices<span className="block text-xs text-text-secondary mt-0.5">All money hidden everywhere, including at payment.</span></span></label>
               <p className={HELP}>Shown for the Staff role only. Enforced by not sending the data, not by hiding it on screen.</p>
             </>
@@ -151,15 +151,15 @@ const AccessEditPanel = ({ therapistId, personName, homeBranchId, branches, acce
         ) : (
         <section className="space-y-2.5">
           <h3 className={SEC}>{bwpCap}</h3>
-          <label className="flex items-start gap-2.5 text-[13px] cursor-pointer"><input type="radio" name="access-br" className="mt-0.5 accent-primary" checked={form.branchMode === 'all'} onChange={() => set({ branchMode: 'all' })} /><span>All {branchWordPlural}</span></label>
-          <label className="flex items-start gap-2.5 text-[13px] cursor-pointer"><input type="radio" name="access-br" className="mt-0.5 accent-primary" checked={form.branchMode === 'selected'} onChange={() => set({ branchMode: 'selected' })} />
+          <label className="flex items-start gap-2.5 text-body-2-regular cursor-pointer"><input type="radio" name="access-br" className="mt-0.5 accent-primary" checked={form.branchMode === 'all'} onChange={() => set({ branchMode: 'all' })} /><span>All {branchWordPlural}</span></label>
+          <label className="flex items-start gap-2.5 text-body-2-regular cursor-pointer"><input type="radio" name="access-br" className="mt-0.5 accent-primary" checked={form.branchMode === 'selected'} onChange={() => set({ branchMode: 'selected' })} />
             <span>Selected {branchWordPlural}<span className="block text-xs text-text-secondary mt-0.5">The home {branchWord} is always included.</span></span></label>
           {form.branchMode === 'selected' && (
             <div className="grid grid-cols-2 gap-2 pl-6">
               {branches.map((b) => {
                 const home = b.id === homeBranchId;
                 return (
-                  <label key={b.id} className="flex items-center gap-2 text-[13px]">
+                  <label key={b.id} className="flex items-center gap-2 text-body-2-regular">
                     <input type="checkbox" className="accent-primary" checked={home || form.branchIds.includes(b.id)} disabled={home} onChange={() => toggleBranch(b.id)} />
                     <span>{b.name}{home && <i className="text-xs text-text-secondary ml-1">(home)</i>}</span>
                   </label>

@@ -9,10 +9,12 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { isDenied, amt, SALE_STATUS, SALE_STATUS_OPTIONS, SALE_TYPES, SALE_SORTS, BILL_STATUSES, SALES_SEGMENTS, salesStats, salesSelected, saleWhat, rowTarget, salesCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
 import SummaryRow from './SummaryRow';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Sales > All sales: one row per sale (a bill, or a stand-alone product / voucher / package / membership top-up), the server filters, sorts, pages and totals
 // (get_sales_rows). The cards are the whole range's totals AND the status filter. Row click opens the booking panel or the voucher / package / member page.
@@ -78,36 +80,39 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
   }, [patch]);
 
   const showWhat = isMd; const showWhen = isSm; const showMoney = isLg; const showBranch = isOverall && isLg;
-  const colCount = 1 + (showWhen ? 1 : 0) + (showWhat ? 2 : 0) + (showMoney ? 3 : 0) + (showBranch ? 1 : 0) + 1;
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
-  const cell = 'h-[58px] border-b border-[#F1F1EF] pr-3';
+  const colCount = 1 + (showWhen ? 1 : 0) + (showWhat ? 2 : 0) + (showMoney ? 3 : 0) + (showBranch ? 1 : 0) + 1 + 2; // + checkbox and ⋯ columns
+  const th = stickyThClass(stuck);
+  const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.sale_key)), [rows]));
+  const tableRef = useRef(null);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const clear = () => { setSearchText(''); patch({ q: '', type: '', status: '', by: '', br: '' }); };
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 8 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>);
+    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>);
   } else if (!error) {
     body = rows.map((r) => {
       const w = whenLabel(r.sold_at, today);
       const target = rowTarget(r.kind, r.ref_id);
       const open = target ? () => onOpen(target) : undefined;
       return (
-        <tr key={r.sale_key} data-sale-id={r.sale_key} data-kind={r.kind} tabIndex={target ? 0 : undefined} onClick={open} onKeyDown={(e) => { if (open && e.key === 'Enter') open(); }}
-          className={`${target ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}`}>
-          <td className={`${cell} pl-2`}>
-            <div className="text-[13px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</div>
-            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate"><span className="font-data">{r.sale_no}</span>{!showWhen ? ` · ${w.day} ${w.time}` : ''}{!showWhat ? ` · ${r.status}` : ''}</div>
-          </td>
-          {showWhen && <td className={cell}><div className="text-[13px] text-text-primary whitespace-nowrap">{w.day}</div><div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{w.time}</div></td>}
-          {showWhat && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{saleWhat(r)}</td>}
-          {showWhat && <td className={cell}><StatusPill status={r.status} config={SALE_STATUS} /></td>}
-          {showBranch && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{r.branch_name}</td>}
-          <td className={`${cell} text-right text-[13px] font-semibold tabular-nums whitespace-nowrap`} data-gross>{amt(r.gross)}</td>
-          {showMoney && <td className={`${cell} text-right text-[13px] tabular-nums`}>{r.status === 'Prepaid' ? '–' : amt(r.paid)}</td>}
-          {showMoney && <td className={`${cell} text-right text-[13px] tabular-nums ${r.due > 0 ? 'text-[#B45309] font-medium' : 'text-[#B4B4BA]'}`}>{r.status === 'Prepaid' ? '–' : (r.due > 0 ? amt(r.due) : '0')}</td>}
-          {showMoney && <td className={`${cell} text-right text-[13px] tabular-nums ${r.tips > 0 ? '' : 'text-[#B4B4BA]'}`}>{r.tips > 0 ? amt(r.tips) : '–'}</td>}
-        </tr>
+        <TableRow key={r.sale_key} id={String(r.sale_key)} data-sale-id={r.sale_key} data-kind={r.kind} onAction={open}
+          className={target ? 'cursor-pointer hover:bg-background-secondary-hover' : ''}>
+          {selectCell(r.sale_no)}
+          <TableCell>
+            <div className=" text-text-primary truncate">{r.customer_name || 'Walk-in'}</div>
+            <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate"><span className="font-data">{r.sale_no}</span>{!showWhen ? ` · ${w.day} ${w.time}` : ''}{!showWhat ? ` · ${r.status}` : ''}</div>
+          </TableCell>
+          {showWhen && <TableCell><div className=" text-text-primary whitespace-nowrap">{w.day}</div><div className=" text-text-tertiary mt-0.5 tabular-nums">{w.time}</div></TableCell>}
+          {showWhat && <TableCell className={`text-text-secondary  truncate`}>{saleWhat(r)}</TableCell>}
+          {showWhat && <TableCell><StatusPill status={r.status} config={SALE_STATUS} /></TableCell>}
+          {showBranch && <TableCell className={`text-text-secondary  truncate`}>{r.branch_name}</TableCell>}
+          <TableCell className={`text-end tabular-nums whitespace-nowrap`} data-gross>{amt(r.gross)}</TableCell>
+          {showMoney && <TableCell className={`text-end tabular-nums`}>{r.status === 'Prepaid' ? '–' : amt(r.paid)}</TableCell>}
+          {showMoney && <TableCell className={`text-end tabular-nums ${r.due > 0 ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`}>{r.status === 'Prepaid' ? '–' : (r.due > 0 ? amt(r.due) : '0')}</TableCell>}
+          {showMoney && <TableCell className={`text-end tabular-nums ${r.tips > 0 ? '' : 'text-text-tertiary'}`}>{r.tips > 0 ? amt(r.tips) : '–'}</TableCell>}
+          {actionCell(<RowMenu label={r.sale_no} items={[{ label: 'Open', icon: 'ExternalLink', hidden: !target, onClick: open }]} />)}
+        </TableRow>
       );
     });
   }
@@ -121,8 +126,8 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
         return (
           <div key={r.sale_key} data-sale-id={r.sale_key} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
             className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
-            <div className="flex items-baseline justify-between gap-3"><span className="text-[14px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span><b className="text-[14px] tabular-nums whitespace-nowrap">{amt(r.gross)}</b></div>
-            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-text-tertiary"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
+            <div className="flex items-baseline justify-between gap-3"><span className="text-body-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span><b className="text-body-regular tabular-nums whitespace-nowrap">{amt(r.gross)}</b></div>
+            <div className="flex items-center justify-between gap-3 mt-1 text-caption-1-regular text-text-tertiary"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
           </div>
         );
       })}
@@ -131,9 +136,12 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
 
   return (
     <div>
+      {isSm
+        ? <LifecycleStrip segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />
+        : <SummaryRow segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3.5 pb-3 flex-wrap">
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
+        <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
           <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
           <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />
           {isMd && chips}
@@ -141,45 +149,33 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
         </div>
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
-      {isSm
-        ? <LifecycleStrip segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />
-        : <SummaryRow segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
-
+      <div className={CARD_BODY}>
       {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : !isSm ? phoneList : (
-        <table className={`w-full border-collapse table-fixed mt-2 ${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`}>
-          <colgroup>
-            <col style={{ width: isSm ? '19%' : undefined }} />
-            {showWhen && <col style={{ width: 104 }} />}
-            {showWhat && <col />}
-            {showWhat && <col style={{ width: 128 }} />}
-            {showBranch && <col style={{ width: 128 }} />}
-            <col style={{ width: 112 }} />
-            {showMoney && <col style={{ width: 104 }} />}
-            {showMoney && <col style={{ width: 88 }} />}
-            {showMoney && <col style={{ width: 80 }} />}
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Customer</th>
-              {showWhen && <th scope="col" className={`${th} text-left`} style={thTop}>When</th>}
-              {showWhat && <th scope="col" className={`${th} text-left`} style={thTop}>What</th>}
-              {showWhat && <th scope="col" className={`${th} text-left`} style={thTop}>Status</th>}
-              {showBranch && <th scope="col" className={`${th} text-left`} style={thTop}>{wordBranchCap()}</th>}
-              <th scope="col" className={`${th} text-right`} style={thTop}>Gross</th>
-              {showMoney && <th scope="col" className={`${th} text-right`} style={thTop}>Paid</th>}
-              {showMoney && <th scope="col" className={`${th} text-right`} style={thTop}>Due</th>}
-              {showMoney && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Tips</th>}
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="sales" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Sales" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`} containerClassName="mt-2 overflow-visible">
+          <TableHeader>
+              {React.cloneElement(selectColumn(th), { style: thTop })}
+              <TableColumn id="c1" isRowHeader className={`${th}  pl-2`} style={thTop}>Customer</TableColumn>
+              {showWhen && <TableColumn id="c2" className={`${th} `} style={thTop}>When</TableColumn>}
+              {showWhat && <TableColumn id="c3" className={`${th} `} style={thTop}>What</TableColumn>}
+              {showWhat && <TableColumn id="c4" className={`${th} `} style={thTop}>Status</TableColumn>}
+              {showBranch && <TableColumn id="c5" className={`${th} `} style={thTop}>{wordBranchCap()}</TableColumn>}
+              <TableColumn id="c6" className={`${th} text-end`} style={thTop}>Gross</TableColumn>
+              {showMoney && <TableColumn id="c7" className={`${th} text-end`} style={thTop}>Paid</TableColumn>}
+              {showMoney && <TableColumn id="c8" className={`${th} text-end`} style={thTop}>Due</TableColumn>}
+              {showMoney && <TableColumn id="c9" className={`${th} text-end pr-3`} style={thTop}>Tips</TableColumn>}
+              {React.cloneElement(actionColumn(th), { style: thTop })}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && rows.length === 0 && (anyFilter
         ? <EmptyBlock icon="Receipt" title="No sales match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clear }} />
         : <EmptyBlock icon="Receipt" title="Nothing sold in this period" hint="Completed bills, fees kept, products and prepaid sold show up here." />)}
-      {!loading && !error && <Pager page={page} total={totals?.count || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="sales" />}
-      <p className="text-[12.5px] text-text-tertiary leading-relaxed">
+      </div>
+      {!loading && !error ? <Pager page={page} total={totals?.count || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="sales" /> : <CardBottom />}
+      <p className="text-caption-1-regular text-text-tertiary leading-relaxed">
         Click a row: a bill opens the booking, a voucher, package or member opens its own page. Open and upcoming bookings are not here (not sales yet): see Bookings and Money owed.
       </p>
     </div>

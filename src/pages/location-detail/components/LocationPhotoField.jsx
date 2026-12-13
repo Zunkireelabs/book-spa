@@ -1,4 +1,5 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import { wordBranchCap } from '../../../utils/industryTerms';
 
@@ -35,14 +36,7 @@ const LocationPhotoField = ({ preview, onFileSelected, onRemove, uploading }) =>
               Replace
               <input type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} onChange={handleChange} className="hidden" />
             </label>
-            <button
-              type="button"
-              onClick={onRemove}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-error/30 bg-error/5 hover:bg-error/10 spa-transition-fast text-sm text-error"
-            >
-              <Icon name="Trash2" size={14} />
-              Remove
-            </button>
+            <Button variant="secondary" size="sm" iconName="Trash2" onClick={onRemove}>Remove</Button>
           </div>
         </div>
       ) : (

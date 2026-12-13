@@ -1,4 +1,6 @@
 import { NEPAL_TZ } from '../../../utils/nepalTime';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import Button from 'components/ui/Button';
 import React from 'react';
 import Icon from '../../../components/AppIcon';
 import { Card, Loading, Problem } from './ui';
@@ -35,7 +37,7 @@ const HistorySection = ({
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
               {Object.keys(TONE_CLASS).filter((t) => t !== 'none').map((t) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded-xs ${TONE_CLASS[t]}`} />{TONE_LABEL[t]}</span>)}
-              <button type="button" onClick={openAttendance} className="ml-auto text-primary hover:underline">Open attendance</button>
+              <Button variant="ghost" size="xs" className="ml-auto" onClick={openAttendance}>Open attendance</Button>
             </div>
           </>
         )}
@@ -43,11 +45,9 @@ const HistorySection = ({
 
       {!hideChanges && <div>
         <p className="text-sm font-medium text-text-primary mb-3">Changes <span className="font-normal text-text-secondary">· to {firstName}'s record, transfers and status, newest first</span></p>
-        <div className="flex flex-wrap gap-2 mb-3">
-          {chips.map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setFilter(id)} className={`px-3 h-8 rounded-full border text-sm spa-transition-fast ${filter === id ? 'bg-text-primary text-white border-text-primary' : 'bg-surface text-text-secondary border-border hover:border-text-tertiary'}`}>{label}</button>
-          ))}
-        </div>
+        <SegmentedControl aria-label="History filter" className="mb-3 max-w-full overflow-x-auto" selectedKeys={[filter]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setFilter(v); }}>
+          {chips.map(([id, label]) => <SegmentedControlItem key={id} id={id}>{label}</SegmentedControlItem>)}
+        </SegmentedControl>
         {activityLoading ? <Loading /> : activityError ? <Problem message={activityError} onRetry={onRetry} /> : items.length === 0 ? (
           <Card className="py-8 text-center text-sm text-text-secondary">
             {activity?.since ? `History is recorded from ${fmtDate(activity.since)}.` : 'Nothing recorded yet.'}{filter !== 'all' ? ' Nothing in this filter yet.' : ''}

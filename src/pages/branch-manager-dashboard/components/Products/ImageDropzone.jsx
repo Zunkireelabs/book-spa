@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -46,9 +47,9 @@ const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disab
         <div className="w-16 h-16 rounded-spa overflow-hidden border border-border bg-background shrink-0">
           <img src={previewUrl} alt="Product preview" className="w-full h-full object-cover" />
         </div>
-        <div className="flex items-center gap-3 text-[13px] font-body-medium">
-          <button type="button" disabled={disabled} onClick={() => inputRef.current?.click()} className="text-primary hover:underline disabled:opacity-60">Replace</button>
-          <button type="button" disabled={disabled} onClick={onRemove} className="text-error hover:underline disabled:opacity-60">Remove</button>
+        <div className="flex items-center gap-3 text-body-2-regular font-body-medium">
+          <Button variant="ghost" size="xs" disabled={disabled} onClick={() => inputRef.current?.click()}>Replace</Button>
+          <Button variant="ghost" size="xs" disabled={disabled} onClick={onRemove}>Remove</Button>
         </div>
         {input}
       </div>
@@ -72,7 +73,7 @@ const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disab
       }`}
     >
       <Icon name="Upload" size={18} className="text-text-tertiary" />
-      <span className="text-[13px] text-text-secondary">Drop an image here, or <span className="text-primary font-body-medium">browse</span></span>
+      <span className="text-body-2-regular text-text-secondary">Drop an image here, or <span className="text-primary font-body-medium">browse</span></span>
       <span className="text-xs text-text-tertiary">JPEG, PNG, WebP or GIF · up to 5 MB</span>
       {input}
     </div>

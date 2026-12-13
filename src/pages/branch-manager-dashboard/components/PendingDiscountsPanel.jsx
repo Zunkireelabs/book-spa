@@ -94,12 +94,7 @@ const PendingDiscountsPanel = ({ branchId, highlightBookingId }) => {
             </p>
           </div>
         </div>
-        <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
-          onClick={loadPending}
-          className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-        >
-          <Icon name="RefreshCw" size={16} className="text-gray-500" />
-        </button></Tooltip>
+        <Tooltip label="Refresh" className="contents"><Button variant="ghost" iconOnly iconName="RefreshCw" aria-label="Refresh" onClick={loadPending} /></Tooltip>
       </div>
 
       {error && (

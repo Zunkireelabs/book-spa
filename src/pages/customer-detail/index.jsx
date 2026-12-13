@@ -1,4 +1,7 @@
+import Toast from 'components/ui/Toast';
 import React, { useState, useEffect, useCallback } from 'react';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
+import Button from 'components/ui/Button';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -107,7 +110,7 @@ const CustomerDetailPage = () => {
   return (
     <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="bg-background min-h-full">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-44 sm:pb-6 space-y-5">
+        <div className="pt-6 pb-44 sm:pb-6 space-y-5">
           <CustomerHeader
             loading={loading} data={data} readOnly={readOnly} isAdmin={userRole === 'admin'} showMessages={OUTREACH_ENABLED}
             onBack={goBack} onNewBooking={newBooking} onEdit={() => setShowEditModal(true)}
@@ -117,7 +120,7 @@ const CustomerDetailPage = () => {
             onDelete={() => { setActionError(null); setConfirmAction('delete'); }}
           />
 
-          {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
+          {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
 
           {loading && !data ? (
             <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading customer">
@@ -128,24 +131,18 @@ const CustomerDetailPage = () => {
           ) : error ? (
             <div role="alert" className="text-center py-16">
               <p className="text-sm font-medium text-text-primary">Couldn't load this customer.</p>
-              <p className="text-[13px] text-text-secondary mt-1">Check the connection and try again.</p>
-              <button type="button" onClick={loadProfile} className="mt-4 h-9 px-3.5 rounded-md border border-border bg-surface text-[13px] font-medium hover:bg-background">Try again</button>
+              <p className="text-body-2-regular text-text-secondary mt-1">Check the connection and try again.</p>
+              <Button variant="secondary" className="mt-4" onClick={loadProfile}>Try again</Button>
             </div>
           ) : data && (
             <>
               <CustomerTiles stats={data.stats} today={detail?.today} canCollect={!readOnly} collectable={collectable} onCollect={() => setCollecting(true)} />
 
-              <div className="flex items-center gap-6 border-b border-border overflow-x-auto scrollbar-hide">
-                {TABS.map((tab) => (
-                  <button
-                    key={tab.key}
-                    onClick={() => setActiveTab(tab.key)}
-                    className={`h-10 inline-flex items-center gap-1.5 whitespace-nowrap text-[13.5px] border-b-2 -mb-px ${activeTab === tab.key ? 'border-primary text-text-primary font-semibold' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
-                  >
-                    {tab.label}{tab.count > 0 && <span className="text-[11.5px] text-text-secondary bg-background border border-border rounded-full px-[7px]">{tab.count}</span>}
-                  </button>
-                ))}
-              </div>
+              <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="-ml-2.5 overflow-x-auto scrollbar-hide">
+                <TabList aria-label="Customer sections">
+                  {TABS.map((tab) => <Tab key={tab.key} id={tab.key} count={tab.count > 0 ? tab.count : undefined}>{tab.label}</Tab>)}
+                </TabList>
+              </Tabs>
 
               {activeTab === 'overview' && <CustomerOverviewTab data={data} detail={detail} onOpenBooking={setOpenBookingId} onNavigateTab={setActiveTab} onEdit={() => setShowEditModal(true)} onNewBooking={newBooking} readOnly={readOnly} />}
               {activeTab === 'visits' && <CustomerVisitsTab data={data} detail={detail} onOpenBooking={setOpenBookingId} />}
@@ -213,10 +210,7 @@ const CustomerDetailPage = () => {
       )}
 
       {actionError && confirmAction && (
-        <div className="fixed toast-bottom [--toast-lg:1rem] right-4 z-notification flex items-center gap-2 px-4 py-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm shadow-spa-elevated">
-          <Icon name="AlertCircle" size={16} />
-          <span>{actionError}</span>
-        </div>
+        <Toast tone="error" title={actionError} onClose={() => setActionError(null)} />
       )}
     </AppShell>
   );

@@ -17,6 +17,7 @@ import { buildBill, billSource } from '../../../utils/buildBill';
 import { buildBillEmailHtml } from '../../../utils/billEmail';
 import { Bill, BILL_CSS, printBill } from './Bill';
 import { useMenuNav } from '../useMenuNav';
+import { MENU_CARD } from '../ListToolbarKit';
 
 export const PRINT_CHOICES = [['a4', 'A4 page'], ['thermal', 'Receipt printer (80 mm)']];
 
@@ -27,14 +28,11 @@ const PrintMenu = ({ onPick, busy, up, className = '' }) => {
   useMenuNav({ open, onClose: () => setOpen(false), menuRef, triggerRef });
   return (
     <span className="relative inline-block">
-      <button ref={triggerRef} type="button" onClick={() => setOpen((o) => !o)} disabled={busy} aria-haspopup="menu" aria-expanded={open}
-        className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background disabled:opacity-50 ${className}`}>
-        <Icon name="Printer" size={13} />{busy ? 'Printing…' : 'Print'}<Icon name="ChevronDown" size={11} />
-      </button>
+      <Button ref={triggerRef} variant="secondary" size="sm" iconName="Printer" trailingIcon={<Icon name="ChevronDown" size={14} />} onClick={() => setOpen((o) => !o)} disabled={busy} aria-haspopup="menu" aria-expanded={open} className={className}>{busy ? 'Printing…' : 'Print'}</Button>
       {open && (
-        <div ref={menuRef} role="menu" aria-label="Print" className={`absolute right-0 z-dropdown min-w-[200px] bg-surface border border-border rounded-spa spa-shadow-modal py-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
+        <div ref={menuRef} role="menu" aria-label="Print" className={`absolute right-0 z-dropdown min-w-[200px] ${MENU_CARD} ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
           {PRINT_CHOICES.map(([v, label]) => (
-            <button key={v} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(v); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">{label}</button>
+            <Button key={v} role="menuitem" onClick={() => { setOpen(false); onPick(v); }} variant="ghost" size="sm" fullWidth className="justify-start">{label}</Button>
           ))}
         </div>
       )}
@@ -60,19 +58,19 @@ const LinkMenu = ({ token, onOff }) => {
     return (
       <span className="flex items-center gap-2 text-xs text-text-secondary mr-auto" data-link-off-confirm>
         Turn off the customer&apos;s link? It stops working.
-        <button type="button" onClick={onOff} className="h-8 px-2.5 rounded-spa bg-error text-white font-medium">Turn off</button>
-        <button type="button" onClick={() => setSure(false)} className="h-8 px-2.5 rounded-spa border border-border font-medium text-text-primary">Back</button>
+        <Button variant="danger" size="sm" onClick={onOff}>Turn off</Button>
+        <Button variant="secondary" size="sm" onClick={() => setSure(false)}>Back</Button>
       </span>
     );
   }
   return (
     <span className="relative mr-auto flex items-center gap-2">
-      <button ref={triggerRef} type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="More" className="h-8 w-8 inline-flex items-center justify-center rounded-spa border border-border hover:bg-background"><Icon name="MoreHorizontal" size={15} /></button>
+      <Button ref={triggerRef} variant="secondary" size="sm" iconOnly iconName="MoreHorizontal" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="More" />
       {note && <span className="text-xs text-text-secondary break-all max-w-[260px]" role="status">{note}</span>}
       {open && (
         <div ref={menuRef} role="menu" aria-label="Customer link" className="absolute left-0 bottom-full mb-1 z-dropdown min-w-[180px] bg-surface border border-border rounded-spa spa-shadow-modal py-1">
-          <button type="button" role="menuitem" onClick={copy} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">Copy link</button>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); setSure(true); }} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">Turn off link</button>
+          <Button role="menuitem" onClick={copy} variant="ghost" size="sm" fullWidth className="justify-start">Copy link</Button>
+          <Button role="menuitem" onClick={() => { setOpen(false); setSure(true); }} variant="ghost" size="sm" fullWidth className="justify-start">Turn off link</Button>
         </div>
       )}
     </span>
@@ -91,11 +89,11 @@ const EmailDialog = ({ onSend, onClose, busy, error }) => {
     <ModalShell onClose={onClose} className="max-w-sm max-sm:fixed max-sm:bottom-0 max-sm:left-0 max-sm:right-0 max-sm:max-w-none max-sm:rounded-b-none">
       <div className="p-5 space-y-3">
         <h2 className="font-heading font-heading-semibold text-base text-text-primary">Send the bill by email</h2>
-        <label className="block text-[13px] text-text-secondary">This customer has no email yet. Type one:
+        <label className="block text-body-2-regular text-text-secondary">This customer has no email yet. Type one:
           <input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" className="mt-1 w-full h-10 px-3 rounded-spa border border-border text-sm text-text-primary bg-surface" />
         </label>
-        <label className="flex items-center gap-2 text-[13px] text-text-primary"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to profile</label>
-        {error && <p role="alert" className="text-xs text-error">{error}</p>}
+        <label className="flex items-center gap-2 text-body-2-regular text-text-primary"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to profile</label>
+        {error && <p role="alert" className="text-caption-1-regular text-error">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={() => onSend(email.trim(), save)} disabled={!valid || busy}>{busy ? 'Sending…' : 'Send'}</Button>
@@ -126,8 +124,8 @@ function useBillDoc(bookingId, extraIds, withLink) {
 const BillDocBody = ({ state }) => (
   <>
     <style data-bill-panel>{BILL_CSS}</style>
-    {state.loading && <p className="p-6 text-sm text-text-secondary">Preparing the bill…</p>}
-    {state.error && <p className="p-6 text-sm text-text-secondary">Couldn&apos;t load this bill. Go back and try again.</p>}
+    {state.loading && <p className="p-6 text-body-regular text-text-secondary">Preparing the bill…</p>}
+    {state.error && <p className="p-6 text-body-regular text-text-secondary">Couldn&apos;t load this bill. Go back and try again.</p>}
     {state.bill && <div className="border border-border rounded-spa m-4 overflow-hidden text-left"><Bill bill={state.bill} layout="a4" /></div>}
   </>
 );
@@ -240,21 +238,18 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
 
   return (
     <span className={`inline-flex flex-wrap items-center gap-2 ${className}`} data-bill-actions>
-      {!hideView && <button type="button" onClick={() => (onView ? onView() : setViewing(true))} className="inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background"><Icon name="Eye" size={13} />View</button>}
+      {!hideView && <Button variant="secondary" size="sm" iconName="Eye" onClick={() => (onView ? onView() : setViewing(true))}>View</Button>}
       <span className="relative inline-block">
-        <button ref={sendTriggerRef} type="button" onClick={openSend} disabled={sending} aria-haspopup="menu" aria-expanded={sendMenu}
-          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-spa border border-border text-xs font-medium text-text-primary hover:bg-background disabled:opacity-50">
-          <Icon name="Send" size={13} />{sending ? 'Sending…' : 'Send to'}<Icon name="ChevronDown" size={11} />
-        </button>
+        <Button ref={sendTriggerRef} variant="secondary" size="sm" iconName="Send" trailingIcon={<Icon name="ChevronDown" size={14} />} onClick={openSend} disabled={sending} aria-haspopup="menu" aria-expanded={sendMenu}>{sending ? 'Sending…' : 'Send to'}</Button>
         {sendMenu && (
           <div ref={sendMenuRef} role="menu" aria-label="Send to" className={`absolute left-0 z-dropdown min-w-[240px] bg-surface border border-border rounded-spa spa-shadow-modal py-1 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
-            {!info && <p className="px-3 py-2 text-[13px] text-text-secondary">Checking…</p>}
-            {info?.error && <p className="px-3 py-2 text-[13px] text-text-secondary">Couldn&apos;t check this customer. Close and try again.</p>}
+            {!info && <p className="px-3 py-2 text-body-2-regular text-text-secondary">Checking…</p>}
+            {info?.error && <p className="px-3 py-2 text-body-2-regular text-text-secondary">Couldn&apos;t check this customer. Close and try again.</p>}
             {info && !info.error && (info.emailReady === false
-              ? <p role="menuitem" aria-disabled="true" className="px-3 py-2 text-[13px] text-text-secondary">Email isn&apos;t set up yet. Ask Zennly support.</p>
-              : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-background focus:bg-background outline-hidden">
+              ? <p role="menuitem" aria-disabled="true" className="px-3 py-2 text-body-2-regular text-text-secondary">Email isn&apos;t set up yet. Ask Zennly support.</p>
+              : <button type="button" role="menuitem" onClick={pickEmail} className="w-full text-left px-3 py-2 text-body-2-regular text-text-primary hover:bg-background focus:bg-background outline-hidden">
                   Email{info.email ? ` · ${info.email}` : ''}
-                  {info.last && SEND_WORDS[info.last.status] && <span className={`block text-[11px] ${info.last.status === 'failed' ? 'text-error' : 'text-text-secondary'}`}>{SEND_WORDS[info.last.status]}</span>}
+                  {info.last && SEND_WORDS[info.last.status] && <span className={`block text-caption-2-regular ${info.last.status === 'failed' ? 'text-error' : 'text-text-secondary'}`}>{SEND_WORDS[info.last.status]}</span>}
                 </button>)}
           </div>
         )}
@@ -262,7 +257,7 @@ const BillActions = ({ bookingId, extraIds, up = false, onView, hideView = false
       <PrintMenu onPick={print} busy={busy} up={up} />
       {createPortal(toastNode, document.body)}
       {askEmail && <EmailDialog onSend={sendEmail} onClose={() => setAskEmail(false)} busy={sending} error={dialogError} />}
-      {error && <span role="alert" className="basis-full text-xs text-error">{error}</span>}
+      {error && <span role="alert" className="basis-full text-caption-1-regular text-error">{error}</span>}
       {viewing && <BillPanel bookingId={bookingId} extraIds={extraIds} onClose={() => setViewing(false)} onPrint={print} busy={busy} />}
       {invoiceLayout && <InvoicePrintModal bookingId={bookingId} initialLayout={invoiceLayout} onClose={() => setInvoiceLayout(null)} />}
     </span>

@@ -59,10 +59,10 @@
 }
 
 @theme {
-  --color-primary: #2d5a27;
+  --color-primary: #309d4b; /* owner 2026-12-10: one brand green = accent-500 */
   --color-primary-foreground: #ffffff;
-  --color-primary-tint: #e8f1e4;
-  --color-primary-deep: #1f3d1b;
+  --color-primary-tint: #eef7f1;
+  --color-primary-deep: #226e34;
   --color-secondary: #8b4513;
   --color-secondary-foreground: #ffffff;
   --color-accent: #daa520;
@@ -420,6 +420,38 @@
   color utility to any element that depends on these defaults.
 */
 @layer base {
+  /* @tailwindcss/forms fills a checked radio/checkbox with currentColor (blue by default): make it the brand green everywhere. */
+  input[type="radio"], input[type="checkbox"] { color: var(--color-accent-500); }
+  /* BoardUI checkbox (components/base/checkbox) for EVERY native checkbox: 16px, 4px radius, white box + border; checked / mixed = accent gradient + white tick. Size/radius utilities on an input still win. */
+  input[type="checkbox"] {
+    appearance: none; flex-shrink: 0; width: 1rem; height: 1rem; border-radius: var(--radius-sm); cursor: pointer;
+    background-color: var(--color-background-primary-default); background-size: 100% 100%; background-repeat: no-repeat;
+    border: 1px solid var(--color-border-checkbox-default); box-shadow: var(--shadow-xs);
+    transition: background-color .15s, border-color .15s, box-shadow .15s;
+  }
+  input[type="checkbox"]:hover:not(:disabled) { border-color: var(--color-border-checkbox-hover, var(--color-neutral-400)); }
+  input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate {
+    border-color: transparent; box-shadow: var(--shadow-checkbox-selected);
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 7.7l2.65 2.65a.5.5 0 0 0 .7 0L12 5.7' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(180deg, var(--color-accent-500), var(--color-accent-600));
+  }
+  input[type="checkbox"]:indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4.5 8h7' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"), linear-gradient(180deg, var(--color-accent-500), var(--color-accent-600));
+  }
+  input[type="checkbox"]:checked:hover:not(:disabled) { background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 7.7l2.65 2.65a.5.5 0 0 0 .7 0L12 5.7' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(180deg, var(--color-accent-400), var(--color-accent-500)); }
+  input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+  input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-background-primary-default), 0 0 0 4px var(--color-border-focus-ring); }
+  /* BoardUI Input look, in white, for EVERY plain text field and textarea: no border, 1px inset outline at rest, 2px inset ring (grey on hover, accent on focus). Classes on a field (utilities layer) still win. */
+  input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="tel"], input[type="url"], input[type="search"], input[type="date"], input[type="time"], input[type="datetime-local"], textarea {
+    background-color: var(--color-background-primary-default); border: 0; border-radius: var(--radius-2lg);
+    box-shadow: inset 0 0 0 1px var(--color-border-button-default); transition: background-color .2s, box-shadow .2s;
+  }
+  input[type="text"]:hover:not(:disabled), input[type="email"]:hover:not(:disabled), input[type="password"]:hover:not(:disabled), input[type="number"]:hover:not(:disabled), input[type="tel"]:hover:not(:disabled), input[type="url"]:hover:not(:disabled), input[type="search"]:hover:not(:disabled), input[type="date"]:hover:not(:disabled), input[type="time"]:hover:not(:disabled), input[type="datetime-local"]:hover:not(:disabled), textarea:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--color-border-button-hover); }
+  input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, input[type="number"]:focus, input[type="tel"]:focus, input[type="url"]:focus, input[type="search"]:focus, input[type="date"]:focus, input[type="time"]:focus, input[type="datetime-local"]:focus, textarea:focus { box-shadow: inset 0 0 0 2px var(--color-border-button-active); outline: none; }
+  /* ...and its focus ring on text fields is Tailwind blue by default: brand green. Higher specificity than the plugin's `[type=text]:focus`; a field's own `focus:ring-*` utility still wins (utilities layer). */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus, textarea:focus, select:focus { --tw-ring-color: var(--color-primary); }
+}
+
+@layer base {
   *,
   ::after,
   ::before,
@@ -428,6 +460,12 @@
     border-color: var(--color-gray-200, currentcolor);
   }
 }
+
+/* ONE page gutter: left/right of every page's content, the header bar and the shared page layouts (BoardUI look). Tune here only. */
+:root { --page-gutter: 16px; }
+@media (min-width: 640px) { :root { --page-gutter: 24px; } }
+@media (min-width: 1024px) { :root { --page-gutter: 32px; } }
+@utility px-gutter { padding-inline: var(--page-gutter); }
 
 @utility spa-shadow-resting {
   box-shadow: var(--shadow-md);
@@ -567,7 +605,7 @@
     --version-strip-bg: linear-gradient(90deg, #EEF5EB 0%, #E8F1E4 50%, #DFEBDA 100%); /* the version strip and the area behind the app card's corners */
     --app-banner-h: 0px; /* height of the top strip (VersionBanner); the fixed sidebar, shell and side panel start below it */
     /* Primary Colors */
-    --color-primary: #2D5A27; /* deep forest green */
+    --color-primary: #309d4b; /* owner 2026-12-10: accent-500 */
     --color-primary-foreground: #FFFFFF; /* white */
     
     /* Secondary Colors */
@@ -894,3 +932,80 @@ html[data-app-banner] body::before {
 /* top padding 10px; the bottom 12px more than that sits under the app card (see .version-banner) */
 .version-banner[data-notice] { padding-top: 10px; padding-bottom: 22px; }
 .notice-preview { position: relative; display: flex; align-items: flex-start; justify-content: center; gap: 8px; padding: 10px 48px; font-size: 13.5px; border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 8px; }
+
+/* ---------------------------------------------------------------------------
+ * Table primitive (components/base/table)
+ *
+ * React Aria's collection components (Column/Row/Cell/…) can't be wrapped in
+ * custom components without losing collection behaviour, so the primitive
+ * re-exports them untouched and styling lives here, scoped to `.bui-table`.
+ * React Aria renders real <table>/<thead>/<th>/<tr>/<td> elements.
+ * --------------------------------------------------------------------------- */
+.bui-table {
+  @apply w-full border-collapse text-start text-text-primary;
+}
+/* Header background + border-y live on the cells: with border-collapse the
+ * browser doesn't paint backgrounds/borders set on the <thead> row group.
+ * Backgrounds/borders are set with explicit CSS (theme vars) rather than
+ * @apply, which drops border-width/bg on these row-group cells. */
+.bui-table th {
+  @apply px-3 py-2.5 text-start align-middle text-body-medium text-text-tertiary whitespace-nowrap outline-none;
+  background-color: var(--color-background-secondary-default);
+  border-top: 1px solid var(--color-separator-border);
+  border-bottom: 1px solid var(--color-separator-border);
+  transition: padding 200ms ease, font-size 200ms ease;
+}
+/* `.bui-table th` sets text-start; the plain text-end / text-right / text-center utilities lose to it, so numeric headers stayed left of their values. */
+.bui-table th.text-end, .bui-table th.text-right { text-align: end; }
+.bui-table th.text-center { text-align: center; }
+.bui-table td {
+  @apply px-3 py-2.5 align-middle text-body-medium outline-none; /* colour inherits from .bui-table so a cell can set text-text-secondary */
+  transition: padding 200ms ease, font-size 200ms ease;
+}
+/* Separators sit *between* rows only: the trailing row's boundary is drawn by
+ * whatever follows the table (the container's bottom edge, or the pagination
+ * footer's own border-top), so a filtered-down table never doubles up lines. */
+.bui-table tbody tr:not(:last-child) {
+  border-bottom: 1px solid var(--color-separator-border);
+}
+.bui-table tbody tr {
+  @apply transition-colors duration-150;
+}
+/* Selected rows (TableKit): same tint as BoardUI's data table. */
+.bui-table tbody tr[data-selected="true"] { background-color: var(--color-background-secondary-default); }
+.bui-table tbody tr[data-focus-visible] {
+  @apply ring-2 ring-inset ring-border-focus-ring;
+}
+.bui-table.bui-table-sm th,
+.bui-table.bui-table-sm td {
+  @apply px-2.5 py-1.5 text-body-2-medium;
+}
+/* The table's scroll container hides the native scrollbar: Table draws an
+ * overlay thumb instead (transparent track, no reserved gutter, visible only
+ * while the table scrolls sideways). While the
+ * columns overflow, Table sets --bui-table-fade-left/-right from the scroll
+ * position (physical sides, so RTL needs nothing extra) and the mask fades
+ * whichever edge still hides content. overscroll-behavior keeps a trackpad
+ * swipe at the end of the table from turning into browser back/forward. */
+.bui-table-scroller {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.bui-table-scroller::-webkit-scrollbar {
+  display: none;
+}
+[data-overflow] > .bui-table-scroller {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--bui-table-fade-left, 0px),
+    #000 calc(100% - var(--bui-table-fade-right, 0px)),
+    transparent
+  );
+}
+
+/* A table that draws its own bottom edge: the last row gets the same hairline as the rows above, so the table never reads as unclosed.
+ * Opt-in for hand-built tables (the BoardUI Table's container already closes it). */
+.bui-closed tbody tr:last-child > td {
+  border-bottom: 1px solid var(--color-separator-border);
+}

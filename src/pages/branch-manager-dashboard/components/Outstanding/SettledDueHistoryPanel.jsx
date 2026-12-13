@@ -1,10 +1,13 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import FilterBar from '../../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
 import { getSettledDueHistory } from '../../../../services/api';
 import { humanizePaymentMethod } from '../../../../services/paymentMethods';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -84,6 +87,8 @@ const SettledDueHistoryPanel = ({ branchId }) => {
     );
   }, [rows, searchQuery]);
 
+  const sel = useRowSelection(useMemo(() => filtered.map((r) => String(r.bookingId)), [filtered]));
+  const tableRef = useRef(null);
   const totalSettled = useMemo(
     () => filtered.reduce((s, r) => s + Number(r.finalAmount || 0), 0),
     [filtered]
@@ -128,13 +133,7 @@ const SettledDueHistoryPanel = ({ branchId }) => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" className="shrink-0" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -177,34 +176,35 @@ const SettledDueHistoryPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className={`overflow-x-auto ${filtered.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}`}>
-            <table className="w-full">
-              <thead className="sticky top-0 z-sticky-filter">
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Customer</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Responsible Person</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Settled On</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Paid Via</th>
-                  <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
+          <>
+<BulkBar sel={sel} tableRef={tableRef} name="settled-dues" />
+            <Table ref={tableRef} {...sel.props} aria-label="Settled dues" size="sm" containerClassName={filtered.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}>
+              <TableHeader>
+                  {selectColumn('sticky top-0 z-sticky-filter')}
+                  <TableColumn id="c1" isRowHeader className="sticky top-0 z-sticky-filter">Customer</TableColumn>
+                  <TableColumn id="c2" className="sticky top-0 z-sticky-filter">Responsible Person</TableColumn>
+                  <TableColumn id="c3" className="sticky top-0 z-sticky-filter">Settled On</TableColumn>
+                  <TableColumn id="c4" className="sticky top-0 z-sticky-filter">Paid Via</TableColumn>
+                  <TableColumn id="c5" className="sticky top-0 z-sticky-filter text-end">Amount</TableColumn>
+              </TableHeader>
+              <TableBody>
                 {filtered.map((r) => (
-                  <tr key={r.bookingId} className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast">
-                    <td className="px-4 py-3">
+                  <TableRow key={r.bookingId} id={String(r.bookingId)}>
+                    {selectCell(r.customerName)}
+                    <TableCell>
                       <div className="font-body font-body-medium text-sm text-text-primary">{r.customerName}</div>
                       <div className="font-caption text-xs text-text-tertiary">{r.customerPhone || '—'}</div>
                       <div className="font-body text-xs text-text-secondary">
                         #{r.bookingNumber} · {r.serviceName} · {formatDateOnly(r.date)}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       <span className="font-body font-body-medium text-sm text-text-primary">{r.dueHolderName}</span>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       <span className="font-body text-sm text-text-primary">{formatDateOnly(r.settledAt)}</span>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {r.paymentModes.map((m) => (
                           <span
@@ -215,15 +215,15 @@ const SettledDueHistoryPanel = ({ branchId }) => {
                           </span>
                         ))}
                       </div>
-                    </td>
-                    <td className="px-4 py-3 text-right font-data text-sm text-text-primary">
+                    </TableCell>
+                    <TableCell className="text-end tabular-nums text-sm text-text-primary">
                       {formatNPR(r.finalAmount)}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </>
         )}
       </div>
     </div>

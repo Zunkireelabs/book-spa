@@ -1,3 +1,4 @@
+import Toast from 'components/ui/Toast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
@@ -37,7 +38,7 @@ const QrSlot = ({ method, qr, busy, onPick, onRemove }) => {
       <input ref={inputRef} type="file" accept={QR_MIME_TYPES.join(',')} className="hidden" aria-label={`QR image for ${method}`}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onPick(method, f); }} />
       {busy ? (
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-text-secondary"><Icon name="Loader2" size={13} className="animate-spin" />Uploading…</span>
+        <span className="inline-flex items-center gap-1.5 text-caption-1-regular text-text-secondary"><Icon name="Loader2" size={13} className="animate-spin" />Uploading…</span>
       ) : qr ? (
         <>
           {broken || !qr.url ? (
@@ -45,13 +46,11 @@ const QrSlot = ({ method, qr, busy, onPick, onRemove }) => {
           ) : (
             <img src={qr.url} alt={`${method} QR`} onError={() => setBroken(true)} className="w-10 h-10 rounded-spa border border-border bg-white object-contain" />
           )}
-          <button type="button" onClick={pick} className="text-[12.5px] font-body-medium text-primary hover:underline">Replace</button>
-          <button type="button" onClick={() => onRemove(method)} className="text-[12.5px] text-text-secondary hover:text-error">Remove</button>
+          <Button variant="ghost" size="xs" onClick={pick}>Replace</Button>
+          <Button variant="ghost" size="xs" onClick={() => onRemove(method)}>Remove</Button>
         </>
       ) : (
-        <button type="button" onClick={pick} className="inline-flex items-center gap-1.5 text-[12.5px] text-text-secondary hover:text-text-primary">
-          <Icon name="QrCode" size={13} strokeWidth={1.6} />Add QR
-        </button>
+        <Button variant="ghost" size="xs" iconName="QrCode" onClick={pick}>Add QR</Button>
       )}
     </div>
   );
@@ -145,7 +144,7 @@ const PaymentMethodsPanel = () => {
             {paymentMethods.length} method{paymentMethods.length !== 1 ? 's' : ''} configured — offered when recording booking payments
           </p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => setPanel({})}>
+        <Button variant="primary" iconName="Plus" onClick={() => setPanel({})}>
           Add Payment Method
         </Button>
       </div>
@@ -154,18 +153,18 @@ const PaymentMethodsPanel = () => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
       {paymentMethods.length === 0 && (
         <div className="bg-surface border border-border rounded-spa py-10 text-center text-sm text-text-secondary">
-          No payment methods yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first payment method</button>
+          No payment methods yet. <Button variant="ghost" size="sm" onClick={() => setPanel({})}>Add the first payment method</Button>
         </div>
       )}
 
       {isAdmin && paymentMethods.length > 0 && (
-        <p className="font-body text-[13px] text-text-secondary inline-flex items-start gap-2">
+        <p className="font-body text-body-2-regular text-text-secondary inline-flex items-start gap-2">
           <Icon name="QrCode" size={15} className="mt-0.5 flex-none text-primary" />
           <span>Add your Fonepay, eSewa or bank QR so staff can show it to the guest at checkout. It's shown as-is; staff confirm the money arrived.</span>
         </p>
@@ -197,33 +196,17 @@ const PaymentMethodsPanel = () => {
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {subs.length > 0 && (
-                    <Tooltip label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'} className="contents"><button aria-label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'}
-                      onClick={() => toggleExpanded(index)}
-                      className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                    >
-                      <Icon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={16} />
-                    </button></Tooltip>
+                    <Tooltip label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'} className="contents"><Button variant="ghost" size="sm" iconOnly iconName={isExpanded ? 'ChevronUp' : 'ChevronDown'} aria-label={isExpanded ? 'Collapse sub-options' : 'Show sub-options'} onClick={() => toggleExpanded(index)} /></Tooltip>
                   )}
-                  <Tooltip label="Edit" className="contents"><button aria-label="Edit"
-                    onClick={() => setPanel({ index })}
-                    className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                  >
-                    <Icon name="Pencil" size={16} />
-                  </button></Tooltip>
-                  <Tooltip label="Delete" className="contents"><button aria-label="Delete"
-                    onClick={() => setConfirmDelete(index)}
-                    className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                    disabled={paymentMethods.length <= 1}
-                  >
-                    <Icon name="Trash2" size={16} className={paymentMethods.length <= 1 ? 'opacity-30' : ''} />
-                  </button></Tooltip>
+                  <Tooltip label="Edit" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Pencil" aria-label="Edit" onClick={() => setPanel({ index })} /></Tooltip>
+                  <Tooltip label="Delete" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Delete" onClick={() => setConfirmDelete(index)} disabled={paymentMethods.length <= 1} /></Tooltip>
                 </div>
               </div>
               {subs.length > 0 && isExpanded && (isAdmin ? (
                 <ul className="border-t border-border divide-y divide-border">
                   {subs.map((sub) => (
                     <li key={sub} className="px-4 py-1.5 flex items-center justify-between gap-3">
-                      <span className="text-[13px] text-text-primary truncate">{sub}</span>
+                      <span className="text-body-2-regular text-text-primary truncate">{sub}</span>
                       {isQrCapableMethod(sub) && (
                         <QrSlot method={sub} qr={qrs[sub]} busy={qrBusy === sub} onPick={handleQrPick} onRemove={setConfirmQrRemove} />
                       )}
@@ -239,7 +222,7 @@ const PaymentMethodsPanel = () => {
               ))}
               {subs.length === 0 && isAdmin && isQrCapableMethod(label) && (
                 <div className="px-4 py-1.5 border-t border-border flex items-center justify-between gap-3">
-                  <span className="text-[12.5px] text-text-secondary">QR code</span>
+                  <span className="text-caption-1-regular text-text-secondary">QR code</span>
                   <QrSlot method={label} qr={qrs[label]} busy={qrBusy === label} onPick={handleQrPick} onRemove={setConfirmQrRemove} />
                 </div>
               )}
@@ -288,12 +271,7 @@ const PaymentMethodsPanel = () => {
       )}
 
       {toast && (
-        <div role="status" className={`fixed toast-top left-1/2 transform -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center space-x-2 ${
-          toast.type === 'error' ? 'bg-error text-white' : 'bg-success text-white'
-        }`}>
-          <Icon name={toast.type === 'error' ? 'AlertCircle' : 'CheckCircle'} size={16} />
-          <span className="font-body font-body-medium text-sm">{toast.msg}</span>
-        </div>
+        <Toast tone={toast.type === 'error' ? 'error' : 'success'} title={toast.msg} onClose={() => setToast(null)} />
       )}
     </div>
   );

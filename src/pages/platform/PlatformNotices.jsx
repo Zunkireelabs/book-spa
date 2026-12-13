@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import PlatformNav from './components/PlatformNav';
 import NoticeContent from 'components/ui/NoticeContent';
 import ConfirmDialog from 'components/ui/ConfirmDialog';
@@ -6,6 +7,9 @@ import { Checkbox } from 'components/ui/Checkbox';
 import { CONTROL, CONTROL_ERROR } from 'components/ui/PanelFormKit';
 import { NOTICE_MAX, TONES, validateNotice, nepalToIso, isoToNepal, fmtNepal, inOrAgo, statusOf } from 'lib/notices';
 import { listAllNotices, listOrgs, createNotice, updateNotice, endNoticeNow, removeNotice } from 'services/noticesApi';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Platform admin: post, edit, end and remove the notices staff see in the top strip (ZNLY-466).
 const TONE_LABEL = { celebration: 'Celebration', info: 'Info', warning: 'Warning' };
@@ -15,17 +19,17 @@ const STATUS = {
   ended: ['Ended', 'bg-gray-100 text-gray-600'],
 };
 const EMPTY = { id: null, title: 'New notice', message: '', tone: 'info', emoji: '', link_url: '', link_label: '', starts: '', ends: '', who: 'all', org_ids: [] };
-const btn = 'inline-flex items-center rounded-spa border border-border bg-surface px-3 h-9 max-md:h-11 text-[13px] font-body text-text-primary hover:bg-background whitespace-nowrap';
 
-const Chip = ({ on, onClick, children }) => (
-  <button type="button" role="radio" aria-checked={on} onClick={onClick}
-    className={`rounded-spa border px-3 h-9 text-[13px] font-body ${on ? 'border-primary bg-primary/10 text-primary font-medium' : 'border-border bg-surface text-text-primary hover:bg-background'}`}>{children}</button>
+const Choice = ({ label, value, options, onChange }) => (
+  <SegmentedControl aria-label={label} selectedKeys={[value]} onSelectionChange={(k) => { const v = [...k][0]; if (v) onChange(v); }}>
+    {options.map(([id, text]) => <SegmentedControlItem key={id} id={id}>{text}</SegmentedControlItem>)}
+  </SegmentedControl>
 );
 const Field = ({ label, required, hint, error, children }) => (
   <div>
-    <div className="font-body text-[13px] font-medium text-text-primary mb-1">{label}{required && <span className="text-error"> *</span>}</div>
+    <div className="font-body text-body-2-medium text-text-primary mb-1">{label}{required && <span className="text-error"> *</span>}</div>
     {children}
-    {(error || hint) && <div className={`font-body text-[12.5px] mt-1 ${error ? 'text-error' : 'text-text-secondary'}`}>{error || hint}</div>}
+    {(error || hint) && <div className={`font-body text-caption-1-regular mt-1 ${error ? 'text-error' : 'text-text-secondary'}`}>{error || hint}</div>}
   </div>
 );
 
@@ -38,6 +42,8 @@ export default function PlatformNotices() {
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(null); // { kind: 'end' | 'remove', row }
   const [now, setNow] = useState(() => Date.now());
+  const sel = useRowSelection(useMemo(() => rows.map((n) => String(n.id)), [rows]));
+  const tableRef = useRef(null);
 
   const load = useCallback(async () => {
     try { setRows((await listAllNotices()) || []); setError(''); } catch (e) { setError(e.message || 'Could not load the notices.'); } finally { setLoading(false); }
@@ -85,16 +91,25 @@ export default function PlatformNotices() {
   };
 
   const distance = (n) => { const st = statusOf(n, now); return st === 'scheduled' ? `starts ${inOrAgo(Date.parse(n.starts_at), now)}` : st === 'live' ? `ends ${inOrAgo(Date.parse(n.ends_at), now)}` : `ended ${inOrAgo(Date.parse(n.ends_at), now)}`; };
-  const StatusChip = ({ n }) => { const st = statusOf(n, now); return <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${STATUS[st][1]}`}>{STATUS[st][0]}</span>; };
+  const StatusChip = ({ n }) => { const st = statusOf(n, now); return <span className={`rounded-full px-2 py-0.5 text-caption-2-semibold ${STATUS[st][1]}`}>{STATUS[st][0]}</span>; };
   const RowButtons = ({ n }) => {
     const st = statusOf(n, now);
     return (
       <>
-        {st === 'ended' ? <button type="button" className={btn} onClick={() => copyAsNew(n)}>Use again</button> : <button type="button" className={btn} onClick={() => startEdit(n)}>Edit</button>}
-        {st === 'live' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'end', row: n })}>End now</button>}
-        {st === 'scheduled' && <button type="button" className={`${btn} text-error`} onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</button>}
+        {st === 'ended' ? <Button variant="secondary" size="sm" onClick={() => copyAsNew(n)}>Use again</Button> : <Button variant="secondary" size="sm" onClick={() => startEdit(n)}>Edit</Button>}
+        {st === 'live' && <Button variant="secondary" size="sm" onClick={() => setConfirm({ kind: 'end', row: n })}>End now</Button>}
+        {st === 'scheduled' && <Button variant="secondary" size="sm" onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</Button>}
       </>
     );
+  };
+
+  const noticeItems = (n) => {
+    const st = statusOf(n, now);
+    return [
+      st === 'ended' ? { label: 'Use again', icon: 'Copy', onClick: () => copyAsNew(n) } : { label: 'Edit', icon: 'Pencil', onClick: () => startEdit(n) },
+      { label: 'End now', icon: 'Square', onClick: () => setConfirm({ kind: 'end', row: n }), hidden: st !== 'live' },
+      { label: 'Remove', icon: 'Trash2', danger: true, onClick: () => setConfirm({ kind: 'remove', row: n }), hidden: st !== 'scheduled' },
+    ];
   };
 
   const preview = form && form.message.trim() ? { ...form, message: form.message.trim(), emoji: form.emoji.trim(), link_url: form.link_url.trim(), link_label: form.link_label.trim() } : null;
@@ -109,8 +124,8 @@ export default function PlatformNotices() {
             <p className="font-body text-sm text-text-secondary">Shown in the top strip of the staff app. One at a time; a version update shows first.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[13px] font-body font-semibold">Now: {fmtNepal(new Date(now).toISOString())} Nepal</span>
-            {!form && <button type="button" onClick={startNew} className="inline-flex items-center rounded-spa bg-primary text-primary-foreground px-4 h-9 text-[13px] font-medium hover:bg-primary/90">+ New notice</button>}
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-body-2-semibold font-body">Now: {fmtNepal(new Date(now).toISOString())} Nepal</span>
+            {!form && <Button variant="primary" onClick={startNew}>+ New notice</Button>}
           </div>
         </div>
         {error && <p role="alert" className="font-body text-sm text-error">{error}</p>}
@@ -122,7 +137,7 @@ export default function PlatformNotices() {
               <input className={`${CONTROL} ${shown.message ? CONTROL_ERROR : ''}`} value={form.message} onChange={(e) => set({ message: e.target.value })} aria-label="Message" />
             </Field>
             <Field label="Tone" required>
-              <div role="radiogroup" aria-label="Tone" className="flex gap-2">{TONES.map((t) => <Chip key={t} on={form.tone === t} onClick={() => set({ tone: t })}>{TONE_LABEL[t]}</Chip>)}</div>
+              <Choice label="Tone" value={form.tone} options={TONES.map((t) => [t, TONE_LABEL[t]])} onChange={(tone) => set({ tone })} />
             </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Emoji (optional)"><input className={CONTROL} value={form.emoji} maxLength={8} onChange={(e) => set({ emoji: e.target.value })} aria-label="Emoji" /></Field>
@@ -142,10 +157,7 @@ export default function PlatformNotices() {
               </Field>
             </div>
             <Field label="Who sees it" required>
-              <div role="radiogroup" aria-label="Who sees it" className="flex gap-2">
-                <Chip on={form.who === 'all'} onClick={() => set({ who: 'all' })}>All tenants</Chip>
-                <Chip on={form.who === 'chosen'} onClick={() => set({ who: 'chosen' })}>Chosen tenants</Chip>
-              </div>
+              <Choice label="Who sees it" value={form.who} options={[['all', 'All tenants'], ['chosen', 'Chosen tenants']]} onChange={(who) => set({ who })} />
               {form.who === 'chosen' && (
                 <div className={`mt-2 rounded-spa border px-3 py-1 space-y-1 ${shown.org_ids ? 'border-error' : 'border-border'}`}>
                   {orgs.map((o) => (
@@ -156,45 +168,50 @@ export default function PlatformNotices() {
                   ))}
                 </div>
               )}
-              {form.who === 'chosen' && <div className={`font-body text-[12.5px] mt-1 ${shown.org_ids ? 'text-error' : 'text-text-secondary'}`}>{shown.org_ids || `${form.org_ids.length} of ${orgs.length} tenants`}</div>}
+              {form.who === 'chosen' && <div className={`font-body text-caption-1-regular mt-1 ${shown.org_ids ? 'text-error' : 'text-text-secondary'}`}>{shown.org_ids || `${form.org_ids.length} of ${orgs.length} tenants`}</div>}
             </Field>
             {preview && <Field label="Preview (what staff see)"><div className="notice-preview" data-tone={preview.tone}><NoticeContent notice={preview} /></div></Field>}
             <div className="flex justify-end gap-2">
-              <button type="button" className={btn} onClick={() => setForm(null)}>Cancel</button>
-              <button type="button" disabled={invalid || saving} onClick={save}
-                className="inline-flex items-center rounded-spa bg-primary text-primary-foreground px-4 h-9 text-[13px] font-medium hover:bg-primary/90 disabled:bg-gray-400 disabled:cursor-not-allowed">
+              <Button variant="secondary" size="sm" onClick={() => setForm(null)}>Cancel</Button>
+              <Button variant="primary" disabled={invalid || saving} onClick={save}>
                 {form.id ? 'Save' : 'Publish notice'}{invalid && hintFor()}
-              </button>
+              </Button>
             </div>
           </section>
         )}
 
         {loading ? <p className="font-body text-sm text-text-secondary">Loading…</p> : (
           <>
-          <div className="hidden md:block overflow-x-auto bg-surface rounded-spa-lg shadow-spa-resting border border-border">
-            <table className="w-full text-[13px] font-body">
-              <thead className="text-text-secondary border-b border-border bg-background text-left text-[12px]">
-                <tr><th className="px-3 py-2 font-medium">Notice</th><th className="px-3 py-2 font-medium">Shows (Nepal time)</th><th className="px-3 py-2 font-medium">Status</th><th /></tr>
-              </thead>
-              <tbody>
+          <div className="hidden md:block bg-surface rounded-spa-lg shadow-spa-resting border border-border">
+            <BulkBar sel={sel} tableRef={tableRef} name="notices" />
+            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Notices" size="sm" className="font-body">
+              <TableHeader>
+                {selectColumn()}
+                <TableColumn id="notice" isRowHeader>Notice</TableColumn>
+                <TableColumn id="shows">Shows (Nepal time)</TableColumn>
+                <TableColumn id="status">Status</TableColumn>
+                {actionColumn()}
+              </TableHeader>
+              <TableBody>
                 {rows.map((n) => (
-                  <tr key={n.id} className="border-b border-border last:border-0 align-top">
-                    <td className="px-3 py-2.5"><div className="font-medium text-text-primary">{n.message}</div><div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div></td>
-                    <td className="px-3 py-2.5 text-[12.5px]">{fmtNepal(n.starts_at)} → {fmtNepal(n.ends_at)}<br /><span className="text-text-secondary">{distance(n)}</span></td>
-                    <td className="px-3 py-2.5"><StatusChip n={n} /></td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5"><RowButtons n={n} /></td>
-                  </tr>
+                  <TableRow key={n.id} id={n.id} className="align-top">
+                    {selectCell(n.message)}
+                    <TableCell><div className="font-medium text-text-primary">{n.message}</div><div className=" text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div></TableCell>
+                    <TableCell className="">{fmtNepal(n.starts_at)} → {fmtNepal(n.ends_at)}<br /><span className="text-text-secondary">{distance(n)}</span></TableCell>
+                    <TableCell><StatusChip n={n} /></TableCell>
+                    {actionCell(<RowMenu label={n.message} items={noticeItems(n)} />)}
+                  </TableRow>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-text-secondary">No notices yet.</td></tr>}
-              </tbody>
-            </table>
+                {rows.length === 0 && <TableRow id="empty" isDisabled><TableCell colSpan={6} className="py-6 text-center text-text-secondary">No notices yet.</TableCell></TableRow>}
+              </TableBody>
+            </Table>
           </div>
           <ul className="md:hidden space-y-3" aria-label="Notices">
             {rows.map((n) => (
-              <li key={n.id} className="bg-surface rounded-spa-lg shadow-spa-resting border border-border p-3 space-y-2 font-body text-[13px]">
+              <li key={n.id} className="bg-surface rounded-spa-lg shadow-spa-resting border border-border p-3 space-y-2 font-body text-body-2-regular">
                 <div className="flex items-start justify-between gap-2"><div className="font-medium text-text-primary wrap-break-word min-w-0">{n.message}</div><StatusChip n={n} /></div>
-                <div className="text-[12.5px] text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div>
-                <div className="text-[12.5px]"><div>Starts {fmtNepal(n.starts_at)}</div><div>Ends {fmtNepal(n.ends_at)}</div><div className="text-text-secondary">{distance(n)}</div></div>
+                <div className="text-caption-1-regular text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div>
+                <div className="text-caption-1-regular"><div>Starts {fmtNepal(n.starts_at)}</div><div>Ends {fmtNepal(n.ends_at)}</div><div className="text-text-secondary">{distance(n)}</div></div>
                 <div className="flex flex-wrap gap-2 pt-1"><RowButtons n={n} /></div>
               </li>
             ))}

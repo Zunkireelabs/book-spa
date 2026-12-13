@@ -7,6 +7,7 @@ import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import ImageDropzone from '../Products/ImageDropzone';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const shortDate = (ymd) => new Date(`${ymd}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 const dayCount = (a, b) => Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000) + 1;
@@ -16,7 +17,7 @@ const Checklist = ({ items, selected, onToggle, empty, maxH }) => (
     {items.length === 0 ? <p className="text-xs text-text-secondary px-2 py-1">{empty}</p> : items.map((it) => (
       <label key={it.id} className={`flex items-center gap-2 px-2 py-1.5 rounded-sm cursor-pointer hover:bg-background ${selected.includes(it.id) ? 'bg-primary/5' : ''}`}>
         <input type="checkbox" checked={selected.includes(it.id)} onChange={(e) => onToggle(it.id, e.target.checked)} className="w-3.5 h-3.5 rounded-sm text-primary" />
-        <span className="text-[13px] text-text-primary">{it.name}</span>
+        <span className="text-body-2-regular text-text-primary">{it.name}</span>
       </label>
     ))}
   </div>
@@ -124,10 +125,7 @@ const CampaignFormPanel = ({ campaign, services, categories, onClose, onSaved })
           <TextInput {...controlA11y('cmp-name', errors.name)} error={!!errors.name} value={form.name} onChange={(e) => { set({ name: e.target.value }); clear('name'); }} placeholder="e.g. Dashain Offer" />
         </Field>
         <Field label="Message" id="cmp-message" hint="Optional banner text.">
-          <textarea
-            id="cmp-message" value={form.message} onChange={(e) => set({ message: e.target.value })} rows={2} placeholder="Celebrate with us — special prices for a limited time"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-          />
+          <Textarea id="cmp-message" value={form.message ?? ''} onChange={(v) => set({ message: v })} rows={2} placeholder="Celebrate with us — special prices for a limited time" />
         </Field>
         <div id="cmp-dates" tabIndex={-1} className="space-y-1.5">
           <div className="grid grid-cols-2 gap-3">

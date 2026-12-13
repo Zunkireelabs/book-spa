@@ -87,12 +87,7 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Th
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-spa hover:bg-background spa-transition-fast"
-          >
-            <Icon name="X" size={20} className="text-text-secondary" />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
         </div>
 
         {/* Content */}
@@ -119,17 +114,14 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Th
             </h3>
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {dates.map(d => (
-                <button
+                <Button
                   key={d.fullDate}
+                  variant={selectedDate === d.fullDate ? 'ghost' : 'secondary'}
+                  aria-pressed={selectedDate === d.fullDate}
                   onClick={() => { setSelectedDate(d.fullDate); setSelectedTime(''); }}
-                  className={`p-2 rounded-spa text-sm font-body spa-transition-fast spa-touch-target text-center ${
-                    selectedDate === d.fullDate
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-background hover:bg-border text-text-primary'
-                  }`}
                 >
                   {d.display}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -142,17 +134,14 @@ const RescheduleModal = ({ isOpen, onClose, booking, onConfirm, staffLabel = 'Th
               </h3>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {timeSlots.map(s => (
-                  <button
+                  <Button
                     key={s.time24}
+                    variant={selectedTime === s.time24 ? 'ghost' : 'secondary'}
+                    aria-pressed={selectedTime === s.time24}
                     onClick={() => setSelectedTime(s.time24)}
-                    className={`p-2 rounded-spa text-sm font-body spa-transition-fast spa-touch-target ${
-                      selectedTime === s.time24
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-background hover:bg-border text-text-primary'
-                    }`}
                   >
                     {s.time12}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>

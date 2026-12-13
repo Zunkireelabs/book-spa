@@ -1,3 +1,4 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from 'contexts/AuthContext';
 import { useOrg } from 'contexts/OrgContext';
@@ -8,6 +9,8 @@ import SidePanel from 'components/ui/SidePanel';
 import PinBoxes from 'components/ui/PinBoxes';
 import { SwitchButton, InlineError } from 'components/ui/PanelFormKit';
 import { useToast } from '../Area/listKit';
+import Button from 'components/ui/Button';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // ZNLY-411: Settings → Roles & access. The admin takes away what a role can open (never adds), and can ask for a PIN before Reports.
 const ROLE_WORD = { manager: 'Managers', admin_viewer: 'Admin viewers' };
@@ -37,19 +40,19 @@ const SetPinPanel = ({ isOpen, onClose, onSaved }) => {
       onClose={onClose}
       footer={(
         <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 border border-border rounded-spa text-sm">Cancel</button>
-          <button type="button" onClick={save} disabled={!ready} className="px-3 py-1.5 bg-primary text-white rounded-spa text-sm disabled:opacity-50">{busy ? 'Saving…' : 'Save PIN'}</button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save} disabled={!ready}>{busy ? 'Saving…' : 'Save PIN'}</Button>
         </div>
       )}
     >
       <div className="px-5 py-5 space-y-5 text-sm">
         <p className="text-text-secondary">4 digits. Anyone who opens Reports will need it.</p>
         <div>
-          <div className="font-medium mb-2 text-[13px]">New PIN</div>
+          <div className="mb-2 text-body-2-medium">New PIN</div>
           <PinBoxes value={pin} onChange={setPin} label="New PIN" idPrefix="newpin" autoFocus align="start" nextId="againpin-0" />
         </div>
         <div>
-          <div className="font-medium mb-2 text-[13px]">Again</div>
+          <div className="mb-2 text-body-2-medium">Again</div>
           <PinBoxes value={again} onChange={setAgain} error={mismatch} label="Repeat the PIN" idPrefix="againpin" align="start" />
           {mismatch && <p role="alert" className="text-xs text-error mt-2">The two PINs don't match.</p>}
         </div>
@@ -110,24 +113,22 @@ const RolesAccessPanel = () => {
 
       {/* Desktop: a table */}
       <div className="hidden md:block bg-surface border border-border rounded-spa-lg overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-background text-text-secondary border-b border-border">
-              <th className="text-left font-medium px-4 py-3">Can open</th>
-              <th className="text-center font-medium px-4 py-3">Admin</th>
-              {EDITABLE_ROLES.map((r) => <th key={r} className="text-center font-medium px-4 py-3">{ROLE_HEAD[r]}</th>)}
-            </tr>
-          </thead>
-          <tbody>
+        <Table aria-label="What each role can open" size="sm">
+          <TableHeader>
+            <TableColumn id="area" isRowHeader>Can open</TableColumn>
+            <TableColumn id="admin" className="text-center">Admin</TableColumn>
+            {EDITABLE_ROLES.map((r) => <TableColumn key={r} id={r} className="text-center">{ROLE_HEAD[r]}</TableColumn>)}
+          </TableHeader>
+          <TableBody>
             {ACCESS_AREAS.map((a) => (
-              <tr key={a} className="border-t border-border first:border-t-0">
-                <td className="px-4 py-3 font-medium">{areaLabel[a]}</td>
-                <td className="px-4 py-3 text-center text-text-secondary">Always</td>
-                {EDITABLE_ROLES.map((r) => <td key={r} className="px-4 py-3 text-center">{cell(r, a)}</td>)}
-              </tr>
+              <TableRow key={a} id={a}>
+                <TableCell className="font-medium">{areaLabel[a]}</TableCell>
+                <TableCell className="text-center text-text-secondary">Always</TableCell>
+                {EDITABLE_ROLES.map((r) => <TableCell key={r} className="text-center">{cell(r, a)}</TableCell>)}
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       {/* Phone: one card per area */}
       <div className="md:hidden space-y-3">
@@ -153,8 +154,8 @@ const RolesAccessPanel = () => {
           <SwitchButton checked={!!pinStatus?.required} disabled={!canEdit || !pinStatus?.has_pin} labelledBy="reports-pin-label" onChange={setRequired} />
         </div>
         {pinStatus && (pinStatus.has_pin
-          ? <div className="mt-3 text-sm text-text-secondary">PIN set · {canEdit ? <button type="button" onClick={() => setPanelOpen(true)} className="text-primary underline">Change PIN</button> : 'Change PIN'}</div>
-          : <button type="button" disabled={!canEdit} onClick={() => setPanelOpen(true)} className="mt-3 px-3 py-1.5 rounded-spa bg-primary text-white text-sm disabled:opacity-50">Set PIN</button>)}
+          ? <div className="mt-3 text-sm text-text-secondary">PIN set · {canEdit ? <LinkButton type="button" onClick={() => setPanelOpen(true)} variant="primary" size="small">Change PIN</LinkButton> : 'Change PIN'}</div>
+          : <Button variant="primary" disabled={!canEdit} onClick={() => setPanelOpen(true)}>Set PIN</Button>)}
       </section>
 
       <SetPinPanel isOpen={panelOpen} onClose={() => setPanelOpen(false)} onSaved={async () => { // the first PIN also switched the PIN on (server side); a change leaves the switch alone

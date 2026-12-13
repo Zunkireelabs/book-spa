@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import Icon from '../../../../components/AppIcon';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import {
@@ -12,10 +11,12 @@ import NeedsYouNow from '../Bookings/NeedsYouNow';
 import PackageDetailPanel from './PackageDetailPanel';
 import { StatusPill, SessionMeter, relativeUntil, phoneOf, phoneLabel } from './packageBits';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, MiniButton, MiniLink,
-  longDate, shortDate, npr, csvDownload, EmptyBlock, ErrorBlock,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar,
+  CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom, longDate, shortDate, npr, csvDownload, EmptyBlock, ErrorBlock,
 } from '../Area/listKit';
 import { wordBranchCap } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const uniqueOptions = (list, idOf, labelOf) => {
   const seen = new Map();
@@ -153,6 +154,8 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   }, [openId]);
 
   // ── Render ───────────────────────────────────────────────────────────────────────────────────────
+  const sel = useRowSelection(useMemo(() => filtered.map((p) => String(p.id)), [filtered]));
+  const tableRef = useRef(null);
   const loading = !packages && !error;
   const strip = (
     <LifecycleStrip segments={SEGMENTS} stats={stats} selected={seg} loading={loading} ariaLabel="Package lifecycle"
@@ -180,10 +183,9 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   const showValid = isMd;
   const showPaid = isLg;
   const showBranch = isLg && isOverall;
-  const showActions = isLg;
-  const colCount = 3 + (showPackage ? 1 : 0) + (showValid ? 1 : 0) + (showBranch ? 1 : 0) + (showPaid ? 1 : 0) + (isSm ? 1 : 0);
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const colCount = 3 + (showPackage ? 1 : 0) + (showValid ? 1 : 0) + (showBranch ? 1 : 0) + (showPaid ? 1 : 0) + (isSm ? 1 : 0) + 1;
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
 
   const anyFilter = !!(query || filters.type || filters.service || filters.seller || filters.branch || hasDue);
   const clearAll = () => { setSearchText(''); patch({ q: '', pt: '', sv: '', by: '', br: '', due: '', seg: 'all' }, { push: true }); };
@@ -191,14 +193,14 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = filtered.map((p) => {
       const status = displayStatus(p, today);
       const dim = status === 'usedUp' || status === 'expired';
       const selected = p.id === openId;
-      const action = showActions ? rowAction(p, status) : null;
+      const action = rowAction(p, status);
       const d = daysUntil(p.expiryDate, today);
       const warn = !dim && d != null && d >= 0 && d <= ENDS_SOON_DAYS;
       const fade = dim ? 'opacity-[.55]' : '';
@@ -208,72 +210,64 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
       const validMain = status === 'usedUp' ? `Used up ${shortDate(p.lastRedeemedDate || p.expiryDate, today)}` : status === 'expired' ? `Ended ${shortDate(p.expiryDate, today)}` : longDate(p.expiryDate);
       const validSub = status === 'usedUp' ? `valid to ${longDate(p.expiryDate)}` : status === 'expired' ? `${p.sessionsRemaining} session${p.sessionsRemaining === 1 ? '' : 's'} unused` : relativeUntil(p.expiryDate, today);
       return (
-        <tr key={p.id} data-package-id={p.id} data-status={status} tabIndex={0} aria-selected={selected || undefined}
-          onClick={() => patch({ open: p.id })} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) patch({ open: p.id }); }}
+        <TableRow key={p.id} id={p.id} data-package-id={p.id} data-status={status}
+          onAction={() => patch({ open: p.id })}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
-          <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
+          className={`group cursor-pointer ${selected ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          {selectCell(p.guestName)}
+          <TableCell className={selected ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
             <div className={`flex items-center gap-3 pl-2 ${fade}`}>
               <Avatar name={p.guestName} />
               <div className="min-w-0">
-                <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary truncate">{p.guestName}</div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate tabular-nums">{showPackage ? (phoneLabel(p) || '—') : p.packageTypeName}</div>
+                <div className=" tracking-[-0.1px] text-text-primary truncate">{p.guestName}</div>
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate tabular-nums">{showPackage ? (phoneLabel(p) || '—') : p.packageTypeName}</div>
               </div>
             </div>
-          </td>
+          </TableCell>
           {showPackage && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className={fade}>
-                <div className="font-medium text-[13px] text-text-primary truncate">{p.packageTypeName}</div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{p.serviceName}{p.serviceDurationMinutes ? ` · ${p.serviceDurationMinutes} min` : ''}</div>
+                <div className=" text-text-primary truncate">{p.packageTypeName}</div>
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{p.serviceName}{p.serviceDurationMinutes ? ` · ${p.serviceDurationMinutes} min` : ''}</div>
               </div>
-            </td>
+            </TableCell>
           )}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+          <TableCell>
             <div className={`flex flex-col gap-1.5 ${fade}`}>
-              <div className="text-[13px] font-medium text-text-primary tabular-nums whitespace-nowrap" data-sessions>{sessionsLabel}</div>
+              <div className=" text-text-primary tabular-nums whitespace-nowrap" data-sessions>{sessionsLabel}</div>
               <SessionMeter total={p.sessionsTotal} remaining={p.sessionsRemaining} status={status} width={isSm ? 150 : 96} />
             </div>
-          </td>
+          </TableCell>
           {showValid && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className={fade}>
-                <div className="text-[13px] font-medium text-text-primary tabular-nums whitespace-nowrap">{validMain}</div>
-                {validSub && <div className={`text-[12.5px] mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`} data-valid-hint>{validSub}</div>}
+                <div className=" text-text-primary tabular-nums whitespace-nowrap">{validMain}</div>
+                {validSub && <div className={`text-caption-1-regular mt-0.5 whitespace-nowrap ${warn ? 'text-[#B45309] font-medium' : 'text-text-tertiary'}`} data-valid-hint>{validSub}</div>}
               </div>
-            </td>
+            </TableCell>
           )}
-          {showBranch && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-[#515152] truncate"><span className={fade}>{p.branchName}</span></td>}
+          {showBranch && <TableCell className="text-text-secondary  truncate"><span className={fade}>{p.branchName}</span></TableCell>}
           {showPaid && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right">
+            <TableCell className="text-end">
               <div className={fade}>
-                <div className="text-[13px] font-medium text-text-primary tabular-nums whitespace-nowrap">{npr(p.paidAmount)}</div>
+                <div className=" text-text-primary tabular-nums whitespace-nowrap">{npr(p.paidAmount)}</div>
                 {(p.dueAmount > 0 || p.paymentMethod) && (
-                  <div className="text-[12.5px] mt-0.5 whitespace-nowrap" data-paid-sub>
+                  <div className="text-caption-1-regular mt-0.5 whitespace-nowrap" data-paid-sub>
                     {p.dueAmount > 0
                       ? <span className="inline-flex items-center gap-1.5 font-medium text-text-primary tabular-nums" data-due><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(p.dueAmount)} due</span>
                       : <span className="text-text-tertiary">{p.paymentMethod}</span>}
                   </div>
                 )}
               </div>
-            </td>
+            </TableCell>
           )}
-          {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pl-2"><span className={fade}><StatusPill status={status} /></span></td>}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
-              {action && (
-                <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
-                  {action.href ? (
-                    <MiniLink href={action.href} icon={action.icon} data-row-action={action.label}>{action.label}</MiniLink>
-                  ) : (
-                    <MiniButton primary={action.primary} data-row-action={action.label} onClick={(e) => { e.stopPropagation(); action.run(); }}>{action.label}</MiniButton>
-                  )}
-                </span>
-              )}
-              <Icon name="ChevronRight" size={15} />
-            </div>
-          </td>
-        </tr>
+          {isSm && <TableCell><span className={fade}><StatusPill status={status} /></span></TableCell>}
+          {actionCell(<RowMenu label={p.guestName} items={[
+            { label: 'Open', icon: 'ExternalLink', onClick: () => patch({ open: p.id }) },
+            action && { label: action.label, icon: action.icon || (action.label === 'Renew' ? 'RefreshCw' : 'CalendarPlus'),
+              onClick: action.href ? () => window.open(action.href, '_blank', 'noopener,noreferrer') : action.run },
+          ]} />)}
+        </TableRow>
       );
     });
   }
@@ -285,45 +279,37 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>{toolbar}</div>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
 
+      <div className={CARD_BODY}>
       {error ? (
         <ErrorBlock error={error} onRetry={onRetry} />
       ) : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col style={{ width: isLg ? '22%' : undefined }} />
-            {showPackage && <col style={{ width: '20%' }} />}
-            <col style={{ width: isSm ? 172 : 112 }} />
-            {showValid && <col style={{ width: isLg ? 132 : 120 }} />}
-            {showBranch && <col style={{ width: 104 }} />}
-            {showPaid && <col style={{ width: 124 }} />}
-            {isSm && <col style={{ width: 124 }} />}
-            <col style={{ width: showActions ? 144 : 28 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Guest</th>
-              {showPackage && <th scope="col" className={`${th} text-left`} style={thTop}>Package</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>Sessions</th>
-              {showValid && <th scope="col" className={`${th} text-left`} style={thTop}>Valid until</th>}
-              {showBranch && <th scope="col" className={`${th} text-left`} style={thTop}>{wordBranchCap()}</th>}
-              {showPaid && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Paid</th>}
-              {isSm && <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Status</th>}
-              <th scope="col" className={th} style={thTop}><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="packages" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Packages" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th} `} style={thTop}>Guest</TableColumn>
+              {showPackage && <TableColumn id="c2" className={`${th}`} style={thTop}>Package</TableColumn>}
+              <TableColumn id="c3" className={`${th} `} style={thTop}>Sessions</TableColumn>
+              {showValid && <TableColumn id="c4" className={`${th} `} style={thTop}>Valid until</TableColumn>}
+              {showBranch && <TableColumn id="c5" className={`${th}`} style={thTop}>{wordBranchCap()}</TableColumn>}
+              {showPaid && <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Paid</TableColumn>}
+              {isSm && <TableColumn id="c7" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {actionColumn(th)}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && filtered.length === 0 && (all.length === 0
         ? <EmptyBlock title="No packages sold yet" hint="Packages you sell to guests appear here." action={readOnly ? null : { label: 'Sell package', run: () => onSell() }} />
         : <EmptyBlock title="No packages match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
-      {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} package{filtered.length === 1 ? '' : 's'}</div>
-      )}
+      </div>
+      {!loading && !error && filtered.length > 0 ? (
+        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} package{filtered.length === 1 ? '' : 's'}</div>
+      ) : <CardBottom />}
 
       {openId && (
         <PackageDetailPanel

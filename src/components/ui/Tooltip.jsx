@@ -26,7 +26,8 @@ export default function Tooltip({ label, children, className = 'inline-flex', wr
 
   const show = useCallback((instant) => {
     clearTimeout(timer.current);
-    const go = () => setOpen(true);
+    // A trigger whose menu is open (aria-expanded) shows no tooltip: it would sit on the menu's corner.
+    const go = () => { if (!anchorRef.current?.querySelector('[aria-expanded="true"]')) setOpen(true); };
     if (instant || Date.now() - lastHideAt < WARM_WINDOW) go(); else timer.current = setTimeout(go, SHOW_DELAY);
   }, []);
   const hide = useCallback(() => {
@@ -59,13 +60,15 @@ export default function Tooltip({ label, children, className = 'inline-flex', wr
       }}
       onPointerLeave={hide}
       onPointerDown={hide}
-      onFocus={() => show(true)}
+      onClick={hide} // keyboard Enter / Space opens a menu too
+      // keyboard focus only: a menu that focuses its first row after a click must not pop that row's tooltip
+      onFocus={(e) => { if (e.target.matches?.(':focus-visible')) show(true); }}
       onBlur={hide}
     >
       {children}
       {open && createPortal(
         <div ref={tipRef} id={id} role="tooltip"
-          className={`fixed z-popover pointer-events-none px-2 py-1 rounded-md bg-text-primary text-white text-[12px] leading-tight font-body shadow-spa-elevated ${wrap ? 'whitespace-normal w-max max-w-[280px]' : 'whitespace-nowrap'}`}
+          className={`fixed z-popover pointer-events-none px-2 py-1 rounded-md bg-text-primary text-white text-caption-1-regular leading-tight font-body shadow-spa-elevated ${wrap ? 'whitespace-normal w-max max-w-[280px]' : 'whitespace-nowrap'}`}
           style={{ left: pos ? pos.left : -9999, top: pos ? pos.top : -9999 }}>
           {label}
         </div>,

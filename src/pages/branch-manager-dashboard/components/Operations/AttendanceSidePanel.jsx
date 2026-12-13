@@ -1,4 +1,5 @@
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SidePanel from '../../../../components/ui/SidePanel';
@@ -262,16 +263,16 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
           <Avatar name={person.name} size={32} />
           <div className="min-w-0 flex-1">
             <h3 id="attendance-panel-title" className="text-[15px] font-semibold text-text-primary truncate">{person.name}</h3>
-            <p className="text-[12px] text-text-secondary truncate">{sub}</p>
+            <p className="text-caption-1-regular text-text-secondary truncate">{sub}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background text-lg leading-none">×</button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
         </div>
       )}
       titleId="attendance-panel-title"
       footer={(
         <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-9 px-4 rounded-spa border border-border text-[13px] font-medium text-text-secondary hover:bg-background">Cancel</button>
-          <button type="button" onClick={submit} disabled={saving || !canEdit || !dirty || boxOpen} className="h-9 px-5 rounded-spa bg-primary text-white text-[13px] font-medium disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={submit} disabled={saving || !canEdit || !dirty || boxOpen}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>
       )}
     >
@@ -298,48 +299,48 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
         {punchOps && (
           <div data-testid="attendance-punches">
             <div className="flex items-baseline justify-between mb-1.5">
-              <p className="text-[13px] font-medium text-text-primary">Check-ins{punches.length > 1 ? ` · ${punches.length} punches` : ''}</p>
-              {canEdit && !boxOpen && <button type="button" onClick={startAdd} className="text-[12px] text-primary font-medium hover:underline">Add punch</button>}
+              <p className="text-body-2-medium text-text-primary">Check-ins{punches.length > 1 ? ` · ${punches.length} punches` : ''}</p>
+              {canEdit && !boxOpen && <Button variant="ghost" size="xs" onClick={startAdd}>Add punch</Button>}
             </div>
-            {punches.length === 0 && !adding && <p className="text-[12.5px] text-text-tertiary">No check-in recorded.</p>}
+            {punches.length === 0 && !adding && <p className="text-caption-1-regular text-text-tertiary">No check-in recorded.</p>}
             <ul className="space-y-1.5">
               {punches.map((q) => (editId === q.id ? (
                 <li key={q.id} className="rounded-spa border border-border p-2.5 space-y-2" data-testid="edit-punch">
                   {timeFields}
                   {punchReason(true)}
                   {punchErr}
-                  <div className="flex items-center gap-2 text-[12px]">
-                    <button type="button" disabled={punchBusy || !pIn} onClick={() => savePunchEdit(q)} className="h-7 px-3 rounded-spa bg-primary text-white font-medium disabled:opacity-50">Save punch</button>
-                    <button type="button" onClick={cancelPunch} className="h-7 px-2 text-text-secondary">Cancel</button>
-                    {pOut && <button type="button" onClick={() => setPOut('')} className="ml-auto text-text-secondary underline">Clear check-out</button>}
+                  <div className="flex items-center gap-2 text-caption-1-regular">
+                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn} onClick={() => savePunchEdit(q)}>Save punch</Button>
+                    <Button variant="ghost" size="xs" onClick={cancelPunch}>Cancel</Button>
+                    {pOut && <Button variant="ghost" size="xs" className="ml-auto" onClick={() => setPOut('')}>Clear check-out</Button>}
                   </div>
                 </li>
               ) : delId === q.id ? (
                 <li key={q.id} className="rounded-spa border border-border p-2.5 space-y-2" data-testid="delete-punch">
-                  <p className="text-[12.5px] text-text-secondary">Delete <b className="font-medium text-text-primary">{bn(q.branchId)}</b> · {q.checkOut ? fmtRange(q.checkIn, q.checkOut) : `${fmt(q.checkIn)} – still in`}?</p>
+                  <p className="text-caption-1-regular text-text-secondary">Delete <b className="font-medium text-text-primary">{bn(q.branchId)}</b> · {q.checkOut ? fmtRange(q.checkIn, q.checkOut) : `${fmt(q.checkIn)} – still in`}?</p>
                   {punchReason(true)}
                   {punchErr}
-                  <div className="flex items-center gap-2 text-[12px]">
-                    <button type="button" disabled={punchBusy} onClick={() => removePunch(q)} className="h-7 px-3 rounded-spa bg-error text-white font-medium disabled:opacity-50">Delete punch</button>
-                    <button type="button" onClick={cancelPunch} className="h-7 px-2 text-text-secondary">Cancel</button>
+                  <div className="flex items-center gap-2 text-caption-1-regular">
+                    <Button variant="danger" size="xs" disabled={punchBusy} onClick={() => removePunch(q)}>Delete punch</Button>
+                    <Button variant="ghost" size="xs" onClick={cancelPunch}>Cancel</Button>
                   </div>
                 </li>
               ) : (
-                <li key={q.id} className="flex items-center gap-2 text-[12.5px] text-text-secondary" data-punch-row>
+                <li key={q.id} className="flex items-center gap-2 text-caption-1-regular text-text-secondary" data-punch-row>
                   <span className="flex-1 min-w-0 truncate"><b className="font-medium text-text-primary">{bn(q.branchId)}</b> · {q.checkOut ? fmtRange(q.checkIn, q.checkOut) : `${fmt(q.checkIn)} – still in`}</span>
-                  {canEdit && <button type="button" disabled={boxOpen} onClick={() => startEdit(q)} className="text-primary hover:underline disabled:opacity-40">Edit</button>}
-                  {canEdit && <button type="button" disabled={boxOpen} onClick={() => startDelete(q)} className="text-error hover:underline disabled:opacity-40">Delete</button>}
+                  {canEdit && <Button variant="ghost" size="xs" disabled={boxOpen} onClick={() => startEdit(q)}>Edit</Button>}
+                  {canEdit && <Button variant="ghost" size="xs" disabled={boxOpen} onClick={() => startDelete(q)}>Delete</Button>}
                 </li>
               )))}
               {adding && (
                 <li className="rounded-spa border border-border p-2.5 space-y-2" data-testid="add-punch">
-                  <p className="text-[12px] text-text-secondary">New check-in at <b className="font-medium text-text-primary">{bn(branchId)}</b></p>
+                  <p className="text-caption-1-regular text-text-secondary">New check-in at <b className="font-medium text-text-primary">{bn(branchId)}</b></p>
                   {timeFields}
                   {punchReason(date < today)}
                   {punchErr}
-                  <div className="flex items-center gap-2 text-[12px]">
-                    <button type="button" disabled={punchBusy || !pIn} onClick={addPunch} className="h-7 px-3 rounded-spa bg-primary text-white font-medium disabled:opacity-50">Add punch</button>
-                    <button type="button" onClick={cancelPunch} className="h-7 px-2 text-text-secondary">Cancel</button>
+                  <div className="flex items-center gap-2 text-caption-1-regular">
+                    <Button variant="primary" size="xs" disabled={punchBusy || !pIn} onClick={addPunch}>Add punch</Button>
+                    <Button variant="ghost" size="xs" onClick={cancelPunch}>Cancel</Button>
                   </div>
                 </li>
               )}
@@ -348,7 +349,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
         )}
 
         {pay?.text && (
-          <div className="rounded-spa bg-background border border-border px-3 py-2.5 text-[12.5px] text-text-secondary leading-relaxed" data-testid="pay-effect">
+          <div className="rounded-spa bg-background border border-border px-3 py-2.5 text-caption-1-regular text-text-secondary leading-relaxed" data-testid="pay-effect">
             <b className="text-text-primary font-medium">Pay: </b>{pay.text}
           </div>
         )}
@@ -366,13 +367,13 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
         {!reasonRequired && !reasonShown && !canEdit && <InlineWarning message="This day is closed. Attendance can't be changed." />}
 
         <div>
-          <p className="text-[13px] font-medium text-text-primary mb-1.5">History</p>
-          {history == null ? <p className="text-[12.5px] text-text-tertiary">Loading…</p>
-            : groups.length === 0 ? <p className="text-[12.5px] text-text-tertiary">No changes recorded yet.</p>
+          <p className="text-body-2-medium text-text-primary mb-1.5">History</p>
+          {history == null ? <p className="text-caption-1-regular text-text-tertiary">Loading…</p>
+            : groups.length === 0 ? <p className="text-caption-1-regular text-text-tertiary">No changes recorded yet.</p>
               : (
                 <ul className="space-y-1.5" data-testid="attendance-history">
                   {groups.map((g) => (
-                    <li key={g.at + g.changedBy} className="text-[12.5px] text-text-secondary leading-snug">
+                    <li key={g.at + g.changedBy} className="text-caption-1-regular text-text-secondary leading-snug">
                       <b className="text-text-primary font-medium">{fmt(hmFromIso(g.at))}</b>
                       {' · '}{lineOf(g, fmt)}{g.reason === UNDO_REASON ? ' (undo)' : ''}{' · '}{g.name || 'a manager'}{g.reason && g.reason !== UNDO_REASON ? ` · “${g.reason}”` : ''}
                     </li>
@@ -380,7 +381,7 @@ const AttendanceSidePanel = ({ open, onClose, person, date, today, shift, initia
                 </ul>
               )}
         </div>
-        <p className="text-[11.5px] text-text-tertiary">Attendance history can't be edited or deleted.</p>
+        <p className="text-caption-2-regular text-text-tertiary">Attendance history can't be edited or deleted.</p>
       </div>
     </SidePanel>
   );

@@ -27,7 +27,7 @@ const CustomerVouchersSection = ({ vouchers = [], onClickVoucher }) => {
                 <p className="font-body font-body-medium text-sm text-text-primary truncate">
                   {v.voucher_type?.name || 'Voucher'}
                 </p>
-                <p className="font-data text-[11px] tracking-widest text-text-secondary truncate">{v.voucher_code}</p>
+                <p className="font-data text-caption-2-regular tracking-widest text-text-secondary truncate">{v.voucher_code}</p>
               </div>
               <span className="font-data font-data-medium text-sm text-primary shrink-0">
                 {formatNPR(v.remaining_balance ?? v.total_amount_issued)}

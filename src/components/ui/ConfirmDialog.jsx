@@ -1,9 +1,11 @@
+import { CloseButton } from 'components/base/buttons/close-button';
 import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
 import ModalShell from './ModalShell';
 
+import { Textarea } from 'components/base/textarea/textarea';
 export const CANCEL_REASON_OPTIONS = [
   { value: 'not-specified', label: "Didn't specify" },
   { value: 'busy-schedule', label: 'Busy schedule' },
@@ -65,17 +67,11 @@ const ConfirmDialog = ({
             <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${tone === 'warning' ? 'bg-warning/10' : 'bg-error/10'}`}>
               <Icon name="AlertTriangle" size={20} className={tone === 'warning' ? 'text-warning' : 'text-error'} />
             </div>
-            <h2 className="font-heading font-heading-semibold text-lg text-text-primary">
+            <h2 className="font-heading text-headline-medium text-text-primary">
               {title}
             </h2>
           </div>
-          <button
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="p-2 rounded-spa hover:bg-background spa-transition-fast spa-touch-target"
-          >
-            <Icon name="X" size={20} className="text-text-secondary" />
-          </button>
+          <CloseButton size="md" onClick={onClose} disabled={isSubmitting} aria-label="Close" className="max-lg:size-11" />
         </div>
 
         <div className="p-5 space-y-4">
@@ -117,15 +113,7 @@ const ConfirmDialog = ({
                   <label className="block font-body font-body-medium text-sm text-text-primary mb-1.5">
                     Custom reason <span className="text-error">*</span>
                   </label>
-                  <textarea
-                    value={customReason}
-                    onChange={(e) => setCustomReason(e.target.value)}
-                    rows={3}
-                    placeholder="Explain why..."
-                    className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40"
-                    disabled={isSubmitting}
-                    autoFocus
-                  />
+                  <Textarea value={customReason} onChange={(v) => setCustomReason(v)} rows={3} placeholder="Explain why..." isDisabled={isSubmitting} autoFocus />
                 </div>
               )}
             </div>
@@ -134,15 +122,7 @@ const ConfirmDialog = ({
               <label className="block font-body font-body-medium text-sm text-text-primary mb-1.5">
                 Reason <span className="text-error">*</span>
               </label>
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={3}
-                placeholder={reasonPlaceholder === DEFAULT_REASON_PLACEHOLDER ? 'Explain why...' : reasonPlaceholder}
-                className="w-full px-3 py-2 border border-border rounded-spa font-body font-body-normal text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40"
-                disabled={isSubmitting}
-                autoFocus
-              />
+              <Textarea value={reason} onChange={(v) => setReason(v)} rows={3} placeholder={reasonPlaceholder === DEFAULT_REASON_PLACEHOLDER ? 'Explain why...' : reasonPlaceholder} isDisabled={isSubmitting} autoFocus />
             </div>
           )}
           {error && (
@@ -155,12 +135,12 @@ const ConfirmDialog = ({
 
         <div className="flex items-center justify-end space-x-3 p-5 border-t border-border">
           {!hideBack && (
-            <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+            <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
               {cancelLabel}
             </Button>
           )}
           {secondaryLabel && onSecondary && (
-            <Button variant="outline" onClick={onSecondary} disabled={isSubmitting}>
+            <Button variant="secondary" onClick={onSecondary} disabled={isSubmitting}>
               {secondaryLabel}
             </Button>
           )}

@@ -1,27 +1,17 @@
 import React from 'react';
+import { Checkbox as BoardCheckbox } from 'components/base/checkbox/checkbox';
 
-const Checkbox = ({ label, checked, onChange, name, disabled = false }) => {
-  const handleChange = (e) => {
-    if (onChange) onChange(e);
-  };
-
-  return (
-    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-      <input
-        type="checkbox"
-        name={name}
-        checked={checked}
-        onChange={handleChange}
-        disabled={disabled}
-        className="h-4 w-4 rounded-sm border-border text-primary focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
-      />
-      {label && (
-        <span className="font-body font-body-normal text-sm text-text-primary">
-          {label}
-        </span>
-      )}
-    </label>
-  );
-};
+// The house checkbox = the BoardUI one. Same props as before (label, checked, onChange(e), name, disabled).
+// Native <input type="checkbox"> elsewhere gets the same look from the global rule in styles/tailwind.css.
+const Checkbox = ({ label, checked, onChange, name, disabled = false }) => (
+  <BoardCheckbox
+    name={name}
+    isSelected={checked}
+    isDisabled={disabled}
+    onChange={(isSelected) => onChange?.({ target: { name, checked: isSelected } })}
+  >
+    {label}
+  </BoardCheckbox>
+);
 
 export { Checkbox };

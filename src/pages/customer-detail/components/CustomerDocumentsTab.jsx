@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerDocuments, uploadCustomerDocument, deleteCustomerDocument } from '../../../services/api';
@@ -100,14 +101,7 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
               </a>
               <div className="flex items-center gap-3 shrink-0">
                 <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
-                <Tooltip label="Remove document" className="contents"><button aria-label="Remove document"
-                  type="button"
-                  onClick={() => setConfirmId(d.id)}
-                  disabled={deletingId === d.id}
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
-                >
-                  <Icon name="Trash2" size={14} />
-                </button></Tooltip>
+                <Tooltip label="Remove document" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Trash2" aria-label="Remove document" onClick={() => setConfirmId(d.id)} disabled={deletingId === d.id} /></Tooltip>
               </div>
             </div>
           ))}

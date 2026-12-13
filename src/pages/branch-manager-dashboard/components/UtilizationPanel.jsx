@@ -4,6 +4,7 @@ import Icon from '../../../components/AppIcon';
 import { getUtilizationIntelligence } from '../../../services/api';
 import { useIndustry } from '../../../hooks/useIndustry';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 
 function formatMinutes(min) {
   if (min < 60) return `${min}m`;
@@ -35,7 +36,7 @@ function BarRow({ label, percent, bookedMinutes, totalMinutes, color }) {
         />
       </div>
       <div className="text-right">
-        <span className={`text-[11px] font-medium ${
+        <span className={`text-caption-2-medium ${
           percent >= 80 ? 'text-green-600' : percent >= 40 ? 'text-blue-600' : 'text-gray-400'
         }`}>
           {percent}%
@@ -92,9 +93,7 @@ const UtilizationPanel = ({ branchId, period }) => {
       <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-red-600 shrink-0" />
         <p className="text-sm text-red-600">{error}</p>
-        <button onClick={loadData} className="ml-auto text-sm font-medium text-red-600 underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -123,14 +122,14 @@ const UtilizationPanel = ({ branchId, period }) => {
             </div>
             <div>
               <h3 className="text-sm font-medium text-gray-900">Room Utilization</h3>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-caption-2-regular text-gray-400">
                 {summary.roomCount} active rooms
               </p>
             </div>
           </div>
           <div className="text-right">
             <p className="text-lg font-semibold text-gray-900">{summary.avgRoomUtilization}%</p>
-            <p className="text-[11px] text-gray-400">avg</p>
+            <p className="text-caption-2-regular text-gray-400">avg</p>
           </div>
         </div>
 
@@ -161,14 +160,14 @@ const UtilizationPanel = ({ branchId, period }) => {
             </div>
             <div>
               <h3 className="text-sm font-medium text-gray-900">{staffLabel} Utilization</h3>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-caption-2-regular text-gray-400">
                 {summary.therapistCount} active {staffLabelPlural.toLowerCase()}
               </p>
             </div>
           </div>
           <div className="text-right">
             <p className="text-lg font-semibold text-gray-900">{summary.avgTherapistUtilization}%</p>
-            <p className="text-[11px] text-gray-400">avg</p>
+            <p className="text-caption-2-regular text-gray-400">avg</p>
           </div>
         </div>
 
@@ -199,7 +198,7 @@ const UtilizationPanel = ({ branchId, period }) => {
             </div>
             <div>
               <h3 className="text-sm font-medium text-gray-900">Hourly Load</h3>
-              <p className="text-[11px] text-gray-400">
+              <p className="text-caption-2-regular text-gray-400">
                 {data.operatingHours}
               </p>
             </div>
@@ -207,7 +206,7 @@ const UtilizationPanel = ({ branchId, period }) => {
           {summary.totalBookings > 0 && (
             <div className="text-right">
               <p className="text-lg font-semibold text-gray-900">{formatHour(summary.peakHour)}</p>
-              <p className="text-[11px] text-gray-400">peak</p>
+              <p className="text-caption-2-regular text-gray-400">peak</p>
             </div>
           )}
         </div>

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import Button from 'components/ui/Button';
 import { useParams, Link } from 'react-router-dom';
 import CustomSelect from 'components/ui/CustomSelect';
 import PlatformNav from './components/PlatformNav';
@@ -9,7 +11,10 @@ import {
 } from 'services/platformApi';
 import { getTodayISO, toISO } from 'utils/periodPresets';
 import { exportRowsToExcel, exportSheetsToExcel } from 'utils/exportExcel';
+import { PageNav } from '../branch-manager-dashboard/components/Area/listKit';
 import { canonicalMode } from 'lib/dayMoney';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const BASIS_OPTIONS = [
   { value: 'vat_inclusive', label: 'VAT inclusive (rate on full amount)' },
@@ -197,6 +202,10 @@ const PlatformOrgDetail = () => {
   useEffect(() => { setDrillPage(1); }, [drillFilter, branchFilter, wizFrom, wizTo]);
   const drillPageCount = Math.max(1, Math.ceil(drillRows.length / DRILL_PAGE_SIZE));
   const drillPageRows = drillRows.slice((drillPage - 1) * DRILL_PAGE_SIZE, drillPage * DRILL_PAGE_SIZE);
+  const colSel = useRowSelection(useMemo(() => collections.map((c) => String(c.id)), [collections]));
+  const drillSel = useRowSelection(useMemo(() => drillPageRows.map((r) => String(r.key)), [drillRows, drillPage])); // eslint-disable-line react-hooks/exhaustive-deps
+  const colTableRef = useRef(null);
+  const drillTableRef = useRef(null);
 
   const DRILL_FILTERS = [
     { value: 'all', label: 'All' },
@@ -400,10 +409,7 @@ const PlatformOrgDetail = () => {
         <section className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-heading font-heading-semibold text-text-primary">Collect Commission</h3>
-            <button type="button" onClick={handleExportPresentPeriodSummary} disabled={rollupLoading}
-              className="font-body text-sm rounded-spa px-3 py-1.5 border border-border text-text-secondary disabled:opacity-40">
-              Export Excel (Present Period Summary)
-            </button>
+            <Button variant="secondary" size="sm" onClick={handleExportPresentPeriodSummary} disabled={rollupLoading}>Export Excel (Present Period Summary)</Button>
           </div>
 
           {rollupLoading ? (
@@ -479,13 +485,9 @@ const PlatformOrgDetail = () => {
                   )}
                 </div>
                 {!confirming ? (
-                  <button type="button" onClick={() => setConfirming(true)}
-                    disabled={willBlend
+                  <Button onClick={() => setConfirming(true)} disabled={willBlend
                       ? (blendedPreviewLoading || blendedPreview == null)
-                      : (!wizRateNum || Number.isNaN(wizVatNum) || wizRateNum < 0 || wizVatNum < 0 || wizVatNum > VAT_RATE_MAX)}
-                    className="bg-primary text-white rounded-spa px-4 py-2 font-body text-sm disabled:opacity-40">
-                    Collect Commission
-                  </button>
+                      : (!wizRateNum || Number.isNaN(wizVatNum) || wizRateNum < 0 || wizVatNum < 0 || wizVatNum > VAT_RATE_MAX)}>Collect Commission</Button>
                 ) : (
                   <div className="flex items-center gap-2">
                     <span className="font-body text-sm text-text-secondary">
@@ -493,14 +495,8 @@ const PlatformOrgDetail = () => {
                         ? `Record ${wizActualAmount !== '' ? formatNPR(Number(wizActualAmount)) : formatNPR(blendedPreview?.amount)} (blended across historical rates)?`
                         : `Record ${wizActualAmount !== '' ? formatNPR(Number(wizActualAmount)) : formatNPR(computedCommission)} at ${wizRateNum}% · ${wizBasis === 'vat_exclusive' ? `VAT-excl @ ${wizVatNum}%` : 'VAT-incl'}?`}
                     </span>
-                    <button type="button" onClick={() => setConfirming(false)} disabled={collecting}
-                      className="rounded-spa px-3 py-1.5 border border-border font-body text-sm text-text-secondary">
-                      Cancel
-                    </button>
-                    <button type="button" onClick={submitCollect} disabled={collecting}
-                      className="bg-primary text-white rounded-spa px-3 py-1.5 font-body text-sm disabled:opacity-40">
-                      {collecting ? 'Collecting…' : 'Confirm & Collect'}
-                    </button>
+                    <Button variant="secondary" size="sm" onClick={() => setConfirming(false)} disabled={collecting}>Cancel</Button>
+                    <Button size="sm" loading={collecting} onClick={submitCollect} disabled={collecting}>{collecting ? 'Collecting…' : 'Confirm & Collect'}</Button>
                   </div>
                 )}
               </div>
@@ -513,78 +509,64 @@ const PlatformOrgDetail = () => {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-heading font-heading-semibold text-text-primary">Collection history</h3>
             <div className="flex gap-2">
-              <button type="button" onClick={handleExportAllSummary} disabled={collections.length === 0}
-                className="font-body text-sm rounded-spa px-3 py-1.5 border border-border text-text-secondary disabled:opacity-40">
-                Export All (Summary)
-              </button>
-              <button type="button" onClick={handleExportAllDetail} disabled={collections.length === 0 || allDetailExporting}
-                className="font-body text-sm rounded-spa px-3 py-1.5 border border-border text-text-secondary disabled:opacity-40">
-                {allDetailExporting ? 'Loading…' : 'Export All (Detail)'}
-              </button>
+              <Button variant="secondary" size="sm" onClick={handleExportAllSummary} disabled={collections.length === 0}>Export All (Summary)</Button>
+              <Button variant="secondary" size="sm" onClick={handleExportAllDetail} disabled={collections.length === 0 || allDetailExporting}>{allDetailExporting ? 'Loading…' : 'Export All (Detail)'}</Button>
             </div>
           </div>
           {collections.length === 0 ? (
             <p className="text-text-secondary font-body text-sm">Nothing collected yet.</p>
           ) : (
-            <div className="overflow-x-auto border border-border rounded-spa">
-              <table className="w-full text-sm font-data">
-                <thead className="text-text-secondary border-b border-border bg-background">
-                  <tr>
-                    <th className="text-left px-3 py-2 font-body">Period</th>
-                    <th className="text-right px-3 py-2 font-body">Sales</th>
-                    <th className="text-right px-3 py-2 font-body">VAT-excl. base</th>
-                    <th className="text-right px-3 py-2 font-body">Cut %</th>
-                    <th className="text-right px-3 py-2 font-body">Expected</th>
-                    <th className="text-right px-3 py-2 font-body">Collected</th>
-                    <th className="text-left px-3 py-2 font-body">Collected On</th>
-                    <th className="text-left px-3 py-2 font-body">Notes</th>
-                    <th className="text-left px-3 py-2 font-body">Export</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <div className="border border-border rounded-spa">
+              <BulkBar sel={colSel} tableRef={colTableRef} name="collections" />
+              <Table ref={colTableRef} {...colSel.props} aria-label="Collections" size="sm" className="font-data">
+                <TableHeader>
+                  {selectColumn()}
+                  <TableColumn id="period" isRowHeader>Period</TableColumn>
+                  <TableColumn id="sales" className="text-end">Sales</TableColumn>
+                  <TableColumn id="base" className="text-end">VAT-excl. base</TableColumn>
+                  <TableColumn id="cut" className="text-end">Cut %</TableColumn>
+                  <TableColumn id="expected" className="text-end">Expected</TableColumn>
+                  <TableColumn id="collected" className="text-end">Collected</TableColumn>
+                  <TableColumn id="on">Collected On</TableColumn>
+                  <TableColumn id="notes">Notes</TableColumn>
+                  {actionColumn()}
+                </TableHeader>
+                <TableBody>
                   {collections.map((c) => {
                     const vatExclBase = c.gross_sales == null ? null
                       : c.commission_basis === 'vat_exclusive' ? c.gross_sales / (1 + Number(c.vat_rate_percent || 0) / 100)
                       : c.gross_sales;
                     return (
-                      <tr key={c.id} className="border-b border-border last:border-0 whitespace-nowrap">
-                        <td className="px-3 py-2 text-text-primary">{c.period_start} → {c.period_end}</td>
-                        <td className="px-3 py-2 text-right text-text-primary">{c.gross_sales == null ? '—' : formatNPR(c.gross_sales)}</td>
-                        <td className="px-3 py-2 text-right text-text-secondary">{vatExclBase == null ? '—' : formatNPR(vatExclBase)}</td>
-                        <td className="px-3 py-2 text-right text-text-primary">
+                      <TableRow key={c.id} id={c.id} className="whitespace-nowrap">
+                        {selectCell(`${c.period_start} to ${c.period_end}`)}
+                        <TableCell className="text-text-primary">{c.period_start} → {c.period_end}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-primary">{c.gross_sales == null ? '—' : formatNPR(c.gross_sales)}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-secondary">{vatExclBase == null ? '—' : formatNPR(vatExclBase)}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-primary">
                           {c.rate_percent != null
                             ? `${c.rate_percent}% (${c.commission_basis === 'vat_exclusive' ? `excl. @ ${c.vat_rate_percent}%` : 'incl.'})`
                             : '—'}
-                        </td>
-                        <td className="px-3 py-2 text-right text-text-secondary">
+                        </TableCell>
+                        <TableCell className="text-end tabular-nums text-text-secondary">
                           {c.expected_amount == null ? '—' : formatNPR(c.expected_amount)}
-                        </td>
-                        <td className="px-3 py-2 text-right text-text-primary font-heading-semibold">
+                        </TableCell>
+                        <TableCell className="text-end tabular-nums text-text-primary font-heading-semibold">
                           {formatNPR(c.amount_collected)}
                           {c.expected_amount != null && Number(c.expected_amount) !== Number(c.amount_collected) && (
                             <span className="block text-xs font-body font-body-normal text-warning">adjusted</span>
                           )}
-                        </td>
-                        <td className="px-3 py-2 text-text-secondary">{c.collected_at}</td>
-                        <td className="px-3 py-2 text-text-secondary">{c.notes || '—'}</td>
-                        <td className="px-3 py-2">
-                          <div className="flex gap-2">
-                            <button type="button" onClick={() => handleExportRowSummary(c)}
-                              className="font-body text-xs text-primary hover:underline">
-                              Summary
-                            </button>
-                            <button type="button" onClick={() => handleExportRowDetail(c)}
-                              disabled={detailExportingId === c.id}
-                              className="font-body text-xs text-primary hover:underline disabled:opacity-40">
-                              {detailExportingId === c.id ? 'Loading…' : 'Detail'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                        <TableCell className="text-text-secondary">{c.collected_at}</TableCell>
+                        <TableCell className="text-text-secondary">{c.notes || '—'}</TableCell>
+                        {actionCell(<RowMenu label={`${c.period_start} to ${c.period_end}`} items={[
+                          { label: 'Export summary', icon: 'Download', onClick: () => handleExportRowSummary(c) },
+                          { label: detailExportingId === c.id ? 'Loading…' : 'Export detail', icon: 'Download', onClick: () => { if (detailExportingId === c.id) return; handleExportRowDetail(c); } },
+                        ]} />)}
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </section>
@@ -593,10 +575,7 @@ const PlatformOrgDetail = () => {
         <section className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-heading font-heading-semibold text-text-primary">Paid Bookings, Memberships & Vouchers</h3>
-            <button type="button" onClick={handleExportPresentPeriodDetail} disabled={drillRows.length === 0}
-              className="font-body text-sm rounded-spa px-3 py-1.5 border border-border text-text-secondary disabled:opacity-40">
-              Export Excel (Detail)
-            </button>
+            <Button variant="secondary" size="sm" onClick={handleExportPresentPeriodDetail} disabled={drillRows.length === 0}>Export Excel (Detail)</Button>
           </div>
           <p className="font-body text-xs text-text-secondary">
             Paid only. Unpaid/refunded bookings are excluded (not new money, or not money yet), and
@@ -605,52 +584,42 @@ const PlatformOrgDetail = () => {
             dates on the left — matches the "Sales (period)" figure above exactly.
           </p>
 
-          <div className="flex gap-2 flex-wrap">
-            {DRILL_FILTERS.map((f) => (
-              <button key={f.value} type="button" onClick={() => setDrillFilter(f.value)}
-                className={`font-body text-sm rounded-spa px-3 py-1 border ${drillFilter === f.value ? 'bg-primary text-white border-primary' : 'border-border text-text-secondary'}`}>
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl aria-label="Drill-down filter" className="max-w-full overflow-x-auto" selectedKeys={[drillFilter]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setDrillFilter(v); }}>
+            {DRILL_FILTERS.map((f) => <SegmentedControlItem key={f.value} id={f.value}>{f.label}</SegmentedControlItem>)}
+          </SegmentedControl>
 
-          <div className="overflow-x-auto overflow-y-auto max-h-112 border border-border rounded-spa">
-            <table className="w-full text-sm font-data">
-              <thead className="text-text-secondary border-b border-border sticky top-0 bg-surface z-sticky-filter">
-                <tr>
-                  <th className="text-left px-3 py-2 font-body">Date</th>
-                  <th className="text-left px-3 py-2 font-body">Type</th>
-                  <th className="text-left px-3 py-2 font-body">Branch</th>
-                  <th className="text-left px-3 py-2 font-body">Description</th>
-                  <th className="text-right px-3 py-2 font-body">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="border border-border rounded-spa">
+            <BulkBar sel={drillSel} tableRef={drillTableRef} name="paid-items" />
+            <Table ref={drillTableRef} {...drillSel.props} disabledBehavior="selection" aria-label="Drill-down" size="sm" className="font-data" containerClassName="overflow-y-auto max-h-112">
+              <TableHeader>
+                {selectColumn('sticky top-0 z-sticky-filter')}
+                <TableColumn id="date" isRowHeader className="sticky top-0 z-sticky-filter">Date</TableColumn>
+                <TableColumn id="type" className="sticky top-0 z-sticky-filter">Type</TableColumn>
+                <TableColumn id="branch" className="sticky top-0 z-sticky-filter">Branch</TableColumn>
+                <TableColumn id="desc" className="sticky top-0 z-sticky-filter">Description</TableColumn>
+                <TableColumn id="amount" className="text-end sticky top-0 z-sticky-filter">Amount</TableColumn>
+              </TableHeader>
+              <TableBody>
                 {drillPageRows.map((r) => (
-                  <tr key={r.key} className="border-b border-border">
-                    <td className="px-3 py-1.5">{r.date}</td>
-                    <td className="px-3 py-1.5">{r.type}</td>
-                    <td className="px-3 py-1.5">{r.branch_name}</td>
-                    <td className="px-3 py-1.5">{r.description}</td>
-                    <td className="px-3 py-1.5 text-right">{formatNPR(r.amount)}</td>
-                  </tr>
+                  <TableRow key={r.key} id={r.key}>
+                    {selectCell(r.description || r.type)}
+                    <TableCell>{r.date}</TableCell>
+                    <TableCell>{r.type}</TableCell>
+                    <TableCell>{r.branch_name}</TableCell>
+                    <TableCell>{r.description}</TableCell>
+                    <TableCell className="text-end tabular-nums">{formatNPR(r.amount)}</TableCell>
+                  </TableRow>
                 ))}
                 {drillRows.length === 0 && (
-                  <tr><td colSpan={5} className="px-3 py-6 text-center font-body text-text-secondary">Nothing in range.</td></tr>
+                  <TableRow id="empty" isDisabled><TableCell colSpan={6} className="py-6 text-center font-body text-text-secondary">Nothing in range.</TableCell></TableRow>
                 )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {drillRows.length > 0 && (
             <div className="flex items-center justify-between font-body text-sm text-text-secondary">
-              <div className="flex items-center gap-2">
-                <button type="button" disabled={drillPage <= 1} onClick={() => setDrillPage((p) => p - 1)}
-                  className="rounded-spa px-2 py-1 border border-border disabled:opacity-40">Prev</button>
-                <span>Page {drillPage} of {drillPageCount}</span>
-                <button type="button" disabled={drillPage >= drillPageCount} onClick={() => setDrillPage((p) => p + 1)}
-                  className="rounded-spa px-2 py-1 border border-border disabled:opacity-40">Next</button>
-              </div>
+              <PageNav page={drillPage} pageCount={drillPageCount} onPage={setDrillPage} />
               <span>{drillRows.length} row{drillRows.length === 1 ? '' : 's'}</span>
             </div>
           )}

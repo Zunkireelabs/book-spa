@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
+import Button from 'components/ui/Button';
+import { createPortal } from 'react-dom';
+import { useMediaQuery } from 'components/ui/BottomSheet';
 import Icon from 'components/AppIcon';
 import Tooltip from 'components/ui/Tooltip';
 
@@ -7,9 +10,9 @@ import Tooltip from 'components/ui/Tooltip';
 // hidden), so each area can lay out its own header.
 //
 // menuTop: extra rows above the category list (e.g. Reports' "All reports" / "Favourites"), rendered with the same row styles.
-export const menuRow = (active) => `w-full h-8 flex items-center gap-2.5 px-2.5 rounded-spa text-[13px] text-left spa-transition-fast ${
-  active ? 'bg-white shadow-[0_0_0_1px_#E9E9EC] text-text-primary font-medium' : 'text-text-secondary hover:bg-black/4'
-}`;
+// Same look as the outer sidebar rows (BoardUI type and row height, green selected pill with white text). The panel floats clearly
+// shorter than the outer sidebar (outer: 12px from the screen top/bottom, this one 28px).
+export const menuRow = (active) => `w-full justify-start ${active ? 'bg-linear-to-b! from-accent-500! to-accent-600! shadow-nav-selected text-white! [&_*]:text-white!' : ''}`;
 
 const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeView, onNavigate, children }) => {
   const [menuOpen, setMenuOpen] = useState(() => { try { return localStorage.getItem(menuStorageKey) !== 'collapsed'; } catch { return true; } });
@@ -17,31 +20,26 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
 
   const reopen = !menuOpen && (
     <Tooltip label={`Show ${title.toLowerCase()} menu`} className="hidden lg:contents">
-      <button type="button" onClick={toggleMenu} aria-label={`Show ${title.toLowerCase()} menu`} className="inline-flex p-1.5 -ml-1.5 rounded-spa hover:bg-black/5 text-text-secondary">
-        <Icon name="PanelLeftOpen" size={16} />
-      </button>
+      <Button variant="ghost" size="sm" iconOnly iconName="PanelLeftOpen" onClick={toggleMenu} aria-label={`Show ${title.toLowerCase()} menu`} className="-ml-1.5" />
     </Tooltip>
   );
 
   const menu = menuOpen && (
-    <aside className="hidden lg:flex w-[232px] shrink-0 flex-col border-r border-border bg-background">
-      <div className="h-11 px-3 flex items-center justify-between shrink-0">
-        <span className="text-[13px] font-semibold text-text-primary px-0.5">{title}</span>
-        <Tooltip label={`Hide ${title.toLowerCase()} menu`} className="contents"><button type="button" onClick={toggleMenu} aria-label={`Hide ${title.toLowerCase()} menu`} className="p-1.5 rounded-spa hover:bg-black/5 text-text-tertiary hover:text-text-secondary">
-          <Icon name="PanelLeftClose" size={16} />
-        </button></Tooltip>
+    <aside className="hidden lg:flex w-[232px] shrink-0 flex-col mt-3 mb-7 overflow-hidden rounded-3xl border border-border-button-white bg-background-secondary-default p-[5px] shadow-sidebar">
+      <div className="h-10 px-2 flex items-center justify-between shrink-0">
+        <span className="text-headline-medium text-text-primary px-0.5">{title}</span>
+        <Tooltip label={`Hide ${title.toLowerCase()} menu`} className="contents"><Button variant="ghost" size="sm" iconOnly iconName="PanelLeftClose" onClick={toggleMenu} aria-label={`Hide ${title.toLowerCase()} menu`} /></Tooltip>
       </div>
-      <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 pb-4" aria-label={title}>
+      <nav className="sidebar-scroll flex-1 overflow-y-auto px-1 pb-2" aria-label={title}>
         {menuTop}
         {categories.map((c) => (
           <div key={c.id} className="mb-3">
-            <p className="px-2.5 mb-1 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>
+            <p className="px-2.5 mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>
             {c.items.map((r) => (
-              <button key={r.id} type="button" className={`${menuRow(activeView === r.view)} mb-0.5`} onClick={() => onNavigate(r.view)} aria-current={activeView === r.view ? 'page' : undefined}>
-                <Icon name={r.icon} size={15} className="shrink-0" />
-                <span className="flex-1 truncate">{r.title}</span>
-                {r.count > 0 && <span className="text-[11px] text-text-tertiary tabular-nums">{r.count}</span>}
-              </button>
+              <Button key={r.id} variant="ghost" size="sm" iconName={r.icon} className={`${menuRow(activeView === r.view)} mb-0.5`} onClick={() => onNavigate(r.view)} aria-current={activeView === r.view ? 'page' : undefined}>
+                <span className="flex w-full items-center gap-2"><span className="flex-1 truncate text-left">{r.title}</span>
+                {r.count > 0 && <span className="text-caption-2-medium text-text-tertiary tabular-nums">{r.count}</span>}</span>
+              </Button>
             ))}
           </div>
         ))}
@@ -52,7 +50,7 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
   return (
     <div className="h-full flex min-h-0">
       {menu}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+      <div className={`flex-1 min-w-0 min-h-0 flex flex-col ${menuOpen ? 'lg:pl-4' : ''}`}>
         {children({ reopen })}
       </div>
     </div>
@@ -61,21 +59,33 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
 
 // A page inside an area: slim header (back link on mobile, title, optional ☆, description) over a `.content-scroll` body.
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, scrollHeader = false, children }) => {
-  const header = (
-    <div className="px-4 sm:px-6 lg:px-8 pt-3 pb-3 border-b border-border shrink-0">
+  // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [slot, setSlot] = useState(null);
+  useLayoutEffect(() => { setSlot(document.getElementById('app-header-slot')); }, []);
+  const inBar = desktop && !!slot;
+  const titleRow = (
+    <div className="flex items-center max-md:items-start gap-2 min-w-0">
+      {reopen}
+      <h1 className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
+      {titleExtra}
+      {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
+      {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
+      <div id="area-header-actions" className="ml-auto flex items-center gap-2" />
+    </div>
+  );
+  const header = inBar ? (
+    <>
+      {createPortal(titleRow, slot)}
+      {tabs && <div className="pt-1 shrink-0">{tabs}</div>}
+    </>
+  ) : (
+    <div className="pt-4 pb-2.5 border-b border-border shrink-0">
       {backLabel && (
-        <button type="button" onClick={onBack} className="lg:hidden mb-2 inline-flex items-center gap-1 text-[13px] text-text-secondary hover:text-text-primary">
-          <Icon name="ChevronLeft" size={14} /> {backLabel}
-        </button>
+        <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
       )}
-      <div className="flex items-center gap-2">
-        {reopen}
-        <h1 className="font-heading font-heading-semibold text-lg text-text-primary">{title}</h1>
-        {titleExtra}
-        {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
-        <div id="area-header-actions" className="ml-auto flex items-center gap-2" />
-      </div>
-      <p className="text-[13px] text-text-secondary">{description}</p>
+      {titleRow}
+      <p className="text-body-regular text-text-secondary">{description}</p>
       {tabs}
     </div>
   );
@@ -85,14 +95,14 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
     return (
       <div className="content-scroll flex-1 min-h-0 overflow-y-auto">
         {header}
-        <div className="px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4">{children}</div>
+        <div className="py-3">{children}</div>
       </div>
     );
   }
   return (
     <>
       {header}
-      <div className="content-scroll flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 lg:px-8 py-3 sm:py-4">
+      <div className="content-scroll flex-1 min-h-0 overflow-y-auto py-3">
         {children}
       </div>
     </>

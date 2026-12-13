@@ -31,14 +31,7 @@ const CustomerSlot = ({ slot, customer, branchId, onSelect, onClear }) => {
               <p className="font-caption font-caption-normal text-xs text-text-secondary truncate">{customer.email}</p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClear}
-            className="shrink-0 text-text-tertiary hover:text-error spa-transition-fast"
-            aria-label="Clear selection"
-          >
-            <Icon name="X" size={16} />
-          </button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={onClear} aria-label="Clear selection" />
         </div>
       </div>
     );
@@ -158,13 +151,7 @@ const ManualMergeCustomersPanel = ({ branchId, isOverall = false }) => {
             <p className="font-body text-xs text-warning">{editWarning}</p>
           </div>
         )}
-        <button
-          type="button"
-          onClick={reset}
-          className="mt-4 font-body font-body-medium text-sm text-primary hover:underline"
-        >
-          Merge another pair
-        </button>
+        <Button variant="ghost" size="sm" className="mt-4" onClick={reset}>Merge another pair</Button>
       </div>
     );
   }
@@ -257,13 +244,7 @@ const ManualMergeCustomersPanel = ({ branchId, isOverall = false }) => {
           )}
 
           <div className="flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={reset}
-              className="font-body font-body-normal text-xs text-text-secondary hover:underline"
-            >
-              Cancel
-            </button>
+            <Button variant="secondary" size="sm" onClick={reset}>Cancel</Button>
             <Button variant="primary" size="sm" onClick={() => setConfirming(true)}>
               <Icon name="GitMerge" size={12} className="mr-1.5" />
               Merge into {SLOT_LABELS[canonicalSlot]}

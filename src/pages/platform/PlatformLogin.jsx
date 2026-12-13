@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import { useNavigate } from 'react-router-dom';
 import { usePlatformAuth } from 'contexts/PlatformAuthContext';
 
@@ -40,10 +41,7 @@ const PlatformLogin = () => {
             data-ph-mask
             className="w-full border border-border rounded-spa px-3 py-2 font-body text-sm" />
         </div>
-        <button type="submit" disabled={loading}
-          className="w-full bg-primary text-white rounded-spa px-3 py-2 font-body text-sm disabled:opacity-60">
-          {loading ? 'Signing in…' : 'Sign in'}
-        </button>
+        <Button fullWidth loading={loading} type="submit" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</Button>
       </form>
     </div>
   );

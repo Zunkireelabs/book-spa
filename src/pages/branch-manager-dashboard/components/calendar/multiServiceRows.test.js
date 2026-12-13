@@ -15,6 +15,11 @@ describe('multi-service rows (ZNLY-402 3b)', () => {
     const edited = [{ serviceId: 'b', start: '12:00' }, { serviceId: 'c', start: '' }];
     expect(rowTimes(edited, svc, '10:00', 45).map((t) => [t.start, t.end])).toEqual([['12:00', '12:30'], ['12:30', '12:45']]);
   });
+  it('a row waits past its own staff\'s booking; a row with no staff (or another staff) chains from the previous end', () => {
+    const freeFrom = (id, from, dur) => (id === 'sami' && from < 11 * 60 + 30 && from + dur > 10 * 60 + 45 ? 11 * 60 + 30 : from); // Sami is booked 10:45-11:30
+    const rows = [{ serviceId: 'b', therapistId: 'sami', start: '' }, { serviceId: 'c', therapistId: 'ram', start: '' }];
+    expect(rowTimes(rows, svc, '10:00', 45, freeFrom).map((t) => [t.start, t.end])).toEqual([['11:30', '12:00'], ['12:00', '12:15']]);
+  });
   it('the total is the sum of the lines; a tiered service makes it approximate', () => {
     expect(bookingTotal(first, [{ serviceId: 'b' }], svc)).toMatchObject({ total: 1849, approx: false, count: 2 });
     expect(bookingTotal(first, [{ serviceId: 'b' }, { serviceId: 'c' }], svc)).toMatchObject({ total: 1948, approx: true, count: 3 });

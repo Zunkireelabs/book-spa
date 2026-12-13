@@ -6,6 +6,7 @@ import { useOrg } from '../contexts/OrgContext';
 import { canOpenArea } from '../services/roleAccess';
 import BrandMark from './ui/BrandMark';
 import LockScreenOverlay from './ui/LockScreenOverlay';
+import Button from 'components/ui/Button';
 
 export const LoadingScreen = () => {
   const { profileSlow } = useAuth();
@@ -43,13 +44,7 @@ const ServiceUnavailableScreen = ({ onRetry }) => (
       <p className="font-body text-sm text-text-secondary">
         You are still signed in. Try again in a moment.
       </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-2 px-4 py-2 rounded-spa bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
-      >
-        Try again
-      </button>
+      <Button onClick={onRetry} className="mt-2">Try again</Button>
     </div>
   </div>
 );

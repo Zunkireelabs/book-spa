@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { CONTROL } from './control';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
+import Button from './Button';
 import BottomSheet, { useMediaQuery } from './BottomSheet';
 import { DIAL_CODES, countryFor, searchCountries, isoToFlag } from '../../utils/countries';
 
@@ -117,7 +119,7 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Country or code…"
-          className={`w-full pl-7 pr-2 text-sm border border-border bg-surface ${isPhone ? 'h-10 rounded-spa' : 'py-1.5 rounded-sm'} text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-1 focus:ring-primary/30`}
+          className={`${CONTROL} pl-7! pr-2!`}
         />
       </div>
     </div>
@@ -128,20 +130,20 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
         filtered.map((c, i) => (
   <React.Fragment key={c.iso}>
     {i === 1 && filtered[0].iso === 'NP' && (
-      <div className="px-3 pt-2 pb-1 text-[11px] uppercase tracking-wide text-text-secondary">All countries</div>
+      <div className="px-3 pt-2 pb-1 text-caption-2-regular uppercase tracking-wide text-text-secondary">All countries</div>
     )}
-          <button
-            type="button"
+          <Button
+            variant={c.iso === selected.iso ? 'secondary' : 'ghost'}
+            size="sm"
+            fullWidth
             onClick={() => choose(c.dial, c.iso)}
-            className={`w-full flex items-center gap-2 text-left px-3 py-2 text-sm ${isPhone ? 'min-h-[48px]' : ''} spa-transition-fast ${
-              c.iso === selected.iso ? 'bg-primary/5 text-primary font-body-medium' : 'text-text-primary hover:bg-background'
-            }`}
+            className={`justify-start gap-2 ${isPhone ? 'min-h-[48px]' : ''}`}
           >
             <span className="text-base leading-none">{isoToFlag(c.iso)}</span>
             <span className="flex-1 truncate">{c.name}</span>
             <span className="text-text-secondary">{c.dial}</span>
             {c.iso === selected.iso && <Icon name="Check" size={16} className="shrink-0 text-primary" />}
-          </button>
+          </Button>
   </React.Fragment>
         ))
       )}
@@ -155,14 +157,14 @@ const CountryCodeSelect = ({ value = '+977', onChange, disabled = false }) => {
         type="button"
         onClick={toggle}
         disabled={disabled}
-        className="field-text inline-flex shrink-0 items-center justify-center gap-1 w-[88px] h-full px-2 py-2 text-sm border border-r-0 border-border rounded-l-spa bg-background text-text-primary hover:bg-border/40 focus:outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50 spa-transition-fast"
+        className={`${CONTROL} inline-flex! shrink-0 items-center justify-center gap-1 w-[88px] px-2! rounded-r-none cursor-pointer`}
       >
         <span className="text-base leading-none">{isoToFlag(selected.iso)}</span>
         <span className="font-body">{selected.dial}</span>
         <Icon
           name="ChevronDown"
           size={12}
-          className={`text-text-secondary transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          className={`text-text-secondary transition-transform`}
         />
       </button>
 

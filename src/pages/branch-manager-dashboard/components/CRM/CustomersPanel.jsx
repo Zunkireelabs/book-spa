@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../../contexts/AuthContext';
+import Button from 'components/ui/Button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import CustomersList from './CustomersList';
 import DuplicateCustomersPanel from './DuplicateCustomersPanel';
 import ManualMergeCustomersPanel from './ManualMergeCustomersPanel';
@@ -25,17 +27,14 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
   if (showDuplicates) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-1 border-b border-border">
-          <button onClick={() => setView({ segment: '', dup: '' })} className="px-3 py-2 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary border-b-2 border-transparent -mb-px">← Customers</button>
-          {[{ key: 'candidates', label: 'Potential Duplicates' }, { key: 'manual', label: 'Manual Merge' }].map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setView({ dup: t.key === 'manual' ? 'manual' : '' })}
-              className={`px-3 py-2 font-body font-body-medium text-sm spa-transition-fast border-b-2 -mb-px ${dup === t.key ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setView({ segment: '', dup: '' })}>← Customers</Button>
+          <Tabs selectedKey={dup} onSelectionChange={(k) => setView({ dup: k === 'manual' ? 'manual' : '' })} aria-label="Duplicate customers" className="-ml-2.5 w-auto flex-1">
+            <TabList>
+              <Tab id="candidates">Potential Duplicates</Tab>
+              <Tab id="manual">Manual Merge</Tab>
+            </TabList>
+          </Tabs>
         </div>
         {dup === 'manual'
           ? <ManualMergeCustomersPanel branchId={profile?.branch_id || branchId} isOverall={readOnly} />

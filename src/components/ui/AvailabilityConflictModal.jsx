@@ -1,4 +1,5 @@
 import React from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../AppIcon';
 import Button from './Button';
 import ModalShell from './ModalShell';
@@ -20,9 +21,7 @@ const AvailabilityConflictModal = ({ title, summary, conflicts, saveLabel = 'Sav
           </div>
           <h2 className="font-heading font-heading-semibold text-lg text-text-primary">{title}</h2>
         </div>
-        <button onClick={onBack} disabled={isSaving} className="p-2 rounded-spa hover:bg-background spa-transition-fast spa-touch-target" aria-label="Back to editing">
-          <Icon name="X" size={20} className="text-text-secondary" />
-        </button>
+        <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Back to editing" onClick={onBack} disabled={isSaving} />
       </div>
 
       <div className="p-5 space-y-3">
@@ -38,14 +37,15 @@ const AvailabilityConflictModal = ({ title, summary, conflicts, saveLabel = 'Sav
                   {c.service ? `${c.service} · ` : ''}<span className="text-warning">{c.text}</span>
                 </p>
               </div>
-              <button
-                type="button"
+              <LinkButton
+                variant="primary"
+                size="xs"
                 onClick={() => onOpenInCalendar(c)}
-                className="shrink-0 inline-flex items-center gap-1 font-caption text-xs text-primary hover:underline"
+                className="shrink-0"
+                leadingIcon={(p) => <Icon name="ExternalLink" size={12} {...p} />}
               >
-                <Icon name="ExternalLink" size={12} />
-                <span>Open in calendar</span>
-              </button>
+                Open in calendar
+              </LinkButton>
             </li>
           ))}
         </ul>

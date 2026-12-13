@@ -8,6 +8,7 @@ import { useClock } from '../../hooks/useUse24h';
 import { useOrg } from '../../contexts/OrgContext';
 import { overlapNote, overlapLine, clockToMin } from '../../utils/staffFit';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // ZNLY-402 piece 5 (screen E2/E3): "Move this booking?". visit_reschedule dry run gives each service its verdict at the picked time:
 //   'change' = free, 'warn' = overridable (a manager books anyway with a reason), 'block' = a hard no, 'keep' = already started, stays.
 // `lines` = { [booking_id]: { name, price, minutes, staff } } from the "This booking" block (the dry run does not carry prices).
@@ -78,7 +79,7 @@ const MoveBookingDialog = ({ visitKey, date, startTime, lines, canOverride, onCl
             </div>
             <h2 className="font-heading font-heading-semibold text-lg text-text-primary">Move this booking?</h2>
           </div>
-          <button onClick={onClose} disabled={busy} aria-label="Close" className="p-2 rounded-spa hover:bg-background spa-transition-fast spa-touch-target"><Icon name="X" size={20} className="text-text-secondary" /></button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} disabled={busy} />
         </div>
         <div className="p-5 space-y-4">
           <p className="text-sm text-text-secondary">{dayLabel(date)} · from {clock(startTime)}</p>
@@ -111,8 +112,7 @@ const MoveBookingDialog = ({ visitKey, date, startTime, lines, canOverride, onCl
           {needReason && canOverride && (
             <div>
               <label className="block text-sm font-medium text-text-primary mb-1.5">Reason to book anyway <span className="text-error">*</span></label>
-              <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why is this ok?" disabled={busy}
-                className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40" />
+              <Textarea value={reason} onChange={(v) => setReason(v)} rows={2} placeholder="Why is this ok?" isDisabled={busy} />
             </div>
           )}
           {cannotOverride && <p className="text-sm text-warning">Ask a manager to book this anyway.</p>}

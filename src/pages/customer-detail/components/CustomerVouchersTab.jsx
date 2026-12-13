@@ -56,7 +56,7 @@ const CustomerVouchersTab = ({ customerId }) => {
   }
 
   if (vouchers.length === 0) {
-    return <p className="text-[13px] text-text-secondary">No gift vouchers for this customer.</p>;
+    return <p className="text-body-2-regular text-text-secondary">No gift vouchers for this customer.</p>;
   }
 
   return (
@@ -69,7 +69,7 @@ const CustomerVouchersTab = ({ customerId }) => {
               <b className="text-sm font-semibold text-text-primary">{v.voucherTypeName}</b>
               <span className={`h-[22px] px-2.5 rounded-full text-xs inline-flex items-center ${st.pill}`}>{st.label}</span>
             </div>
-            <p className="text-[13px] text-text-secondary">
+            <p className="text-body-2-regular text-text-secondary">
               {v.voucherCode} · <span className="tabular-nums">{formatNPR(v.remainingBalance)} remaining of {formatNPR(v.totalAmountIssued)}</span>{v.expiryDate ? ` · until ${formatDate(v.expiryDate)}` : ''}
             </p>
           </div>

@@ -1,4 +1,5 @@
 import { NEPAL_TZ } from '../../utils/nepalTime';
+import HeaderSlot from '../../components/ui/HeaderSlot';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useDirtyGuard, useGuardedNavigate } from '../../contexts/DirtyGuardContext';
@@ -49,6 +50,7 @@ import { Problem, Loading, Section, EditBar } from './sections/ui';
 import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
 import useScreenReady from 'hooks/useScreenReady';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 // Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
 const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
@@ -617,9 +619,9 @@ const StaffDetailPage = () => {
         <>
           <div className="fixed inset-0 z-dropdown" onClick={() => setMenuOpen(false)} />
           <div className="absolute right-0 top-full mt-1 w-48 bg-surface border border-border rounded-spa shadow-spa-elevated z-dropdown py-1 text-sm">
-            {canEdit && <button type="button" className="w-full text-left px-3 py-2 hover:bg-background" onClick={() => { setMenuOpen(false); go(dash('roster')); }}>Open roster</button>}
-            {canTransfer && <button type="button" data-menu-item="transfer" className="w-full text-left px-3 py-2 hover:bg-background" onClick={() => { setMenuOpen(false); if (openTransfer) setTransferPanel(true); else setTransferOpen(true); }}>{activeTemp ? 'Return now' : openTransfer ? 'Manage transfer' : 'Transfer to branch…'}</button>}
-            <button type="button" className="w-full text-left px-3 py-2 hover:bg-background" onClick={() => { setMenuOpen(false); go(dash('therapists')); }}>Back to {staffLabel.toLowerCase()} list</button>
+            {canEdit && <Button variant="ghost" size="sm" fullWidth className="justify-start" onClick={() => { setMenuOpen(false); go(dash('roster')); }}>Open roster</Button>}
+            {canTransfer && <Button variant="ghost" size="sm" fullWidth className="justify-start" data-menu-item="transfer" onClick={() => { setMenuOpen(false); if (openTransfer) setTransferPanel(true); else setTransferOpen(true); }}>{activeTemp ? 'Return now' : openTransfer ? 'Manage transfer' : 'Transfer to branch…'}</Button>}
+            <Button variant="ghost" size="sm" fullWidth className="justify-start" onClick={() => { setMenuOpen(false); go(dash('therapists')); }}>Back to {staffLabel.toLowerCase()} list</Button>
           </div>
         </>
       )}
@@ -700,16 +702,16 @@ const StaffDetailPage = () => {
           </div>
         )}
 
-        <div className="px-4 sm:px-6 lg:px-10">
-          <nav className="flex items-center gap-1.5 text-sm text-text-secondary pt-5" aria-label="Breadcrumb">
-            <button type="button" onClick={goList} className="inline-flex items-center gap-1 hover:text-text-primary"><Icon name="ChevronLeft" size={14} />{staffLabelPlural}</button>
+        <div>
+          <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary pt-5 lg:pt-0" aria-label="Breadcrumb">
+            <LinkButton size="small" variant="secondary" onClick={goList}><Icon name="ChevronLeft" size={14} />{staffLabelPlural}</LinkButton>
             <span>/</span>
             <span className="text-text-primary truncate">{isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`}</span>
-          </nav>
+          </nav></HeaderSlot>
 
           {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} onRetry={loadTherapist} /></div> : (
             <>
-              <header ref={headerRef} className="flex flex-wrap items-center gap-[18px] pt-5 pb-5">
+              <header ref={headerRef} className="flex flex-wrap items-center gap-[18px] pt-5 pb-5 lg:pt-1">
                 <Avatar size="lg" />
                 <div className="flex-1 min-w-[220px]">
                   <h1 className="font-heading font-heading-semibold text-2xl text-text-primary">{displayName}</h1>
@@ -746,7 +748,7 @@ const StaffDetailPage = () => {
                 <div data-transfer-banner className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-spa border border-border bg-surface px-4 py-3">
                   <TransferPill state={openTransferDesc.state}>{openTransferDesc.pill}</TransferPill>
                   <span className="flex-1 min-w-[200px] text-sm text-text-primary">{openTransferDesc.sentence}</span>
-                  <button type="button" onClick={() => setTransferPanel(true)} className="text-sm font-medium text-primary hover:underline">View</button>
+                  <Button variant="ghost" size="sm" onClick={() => setTransferPanel(true)}>View</Button>
                 </div>
               )}
 
@@ -757,12 +759,12 @@ const StaffDetailPage = () => {
                   {visibleSections.map((s) => {
                     const label = s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label;
                     return (
-                      <button key={s.id} type="button" onClick={() => scrollToSection(s.id)} aria-current={current === s.id ? 'true' : undefined}
-                        className={`flex items-center w-full h-7 text-sm font-medium text-left transition-colors ${current === s.id ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>
+                      <LinkButton key={s.id} size="small" variant={current === s.id ? 'primary' : 'secondary'} onClick={() => scrollToSection(s.id)} aria-current={current === s.id ? 'true' : undefined}
+                        className="w-full h-7 justify-start">
                         {label}
                         {s.id === 'services' && servicesCount != null && <span className="ml-auto text-xs font-normal text-text-tertiary">{servicesCount}</span>}
                         {isEdit && dirtySection(s.id) && editing === s.id && <Tooltip label="Unsaved changes" className="contents"><span className="ml-2 w-1.5 h-1.5 rounded-full bg-amber-500" /></Tooltip>}
-                      </button>
+                      </LinkButton>
                     );
                   })}
                 </nav>
@@ -770,13 +772,13 @@ const StaffDetailPage = () => {
                 <div className="min-w-0">
                   {isEdit && (
                     <Section id="overview" first title={form.isServiceStaff ? 'Today' : 'Overview'} sub={overviewSub} dimmed={!!editing}
-                      right={form.isServiceStaff ? <button type="button" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)} className="text-sm font-medium text-primary hover:underline">Open calendar</button> : null}>
+                      right={form.isServiceStaff ? <Button variant="ghost" size="sm" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)}>Open calendar</Button> : null}>
                       <OverviewSection data={overview} loading={overviewLoading} error={overviewError} onRetry={loadOverview} today={today} nowTime={nowTime}
                         isServiceStaff={form.isServiceStaff} attendanceRows={(attendance || []).map((r) => ({ ...r, status: r.status }))}
                         onOpenBooking={setOpenBooking} openCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} showCommission={canSeePay} transferToday={transferToday} />
                       {!form.isServiceStaff && (
                         <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" />
-                          <span>{firstName || 'This person'} is support staff, so bookings, revenue and commission don't apply.{canEdit && <> <button type="button" onClick={() => requestEdit('profile', 'type')} className="text-primary font-medium hover:underline">Make bookable</button></>}</span>
+                          <span>{firstName || 'This person'} is support staff, so bookings, revenue and commission don't apply.{canEdit && <> <LinkButton type="button" onClick={() => requestEdit('profile', 'type')} variant="primary" size="small">Make bookable</LinkButton></>}</span>
                         </p>
                       )}
                     </Section>

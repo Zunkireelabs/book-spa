@@ -24,12 +24,12 @@ const TherapistTransferLogPanel = ({ log, staffLabel = 'Staff', onClose, inline 
       ) : log.length === 0 ? (
         <div className="py-10 text-center">
           <Icon name="ArrowRightLeft" size={26} className="text-text-tertiary mx-auto mb-2" />
-          <p className="text-[13px] text-text-secondary">No transfers recorded yet.</p>
+          <p className="text-body-2-regular text-text-secondary">No transfers recorded yet.</p>
         </div>
       ) : (
         <ul className="border border-border rounded-spa divide-y divide-border">
           {log.map((t) => (
-            <li key={t.id} className="px-3 py-2.5 text-[13px]">
+            <li key={t.id} className="px-3 py-2.5 text-body-2-regular">
               <div className="flex items-center gap-2">
                 <span className="flex-1 min-w-0 font-body-medium text-text-primary truncate">{t.therapistName}</span>
                 <TransferPill state={describeTransfer(toTransferInput(t), { viewpoint: 'home' }).state}>{describeTransfer(toTransferInput(t), { viewpoint: 'home' }).pill}</TransferPill>

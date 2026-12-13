@@ -5,6 +5,7 @@ import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaCh
 import Icon from '../../../components/AppIcon';
 import { fetchBookings } from '../../../services/api';
 import { transformBookings } from '../../../services/bookingTransformers';
+import Button from 'components/ui/Button';
 
 const BookingPipelineChart = ({ branchId, period }) => {
   const [pipelineData, setPipelineData] = useState([]);
@@ -118,9 +119,7 @@ const BookingPipelineChart = ({ branchId, period }) => {
           <Icon name="AlertCircle" size={18} className="text-red-600" />
           <p className="text-sm text-red-600">{error}</p>
         </div>
-        <button onClick={loadData} className="text-sm font-medium text-red-600 underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData}>Retry</Button>
       </div>
     );
   }
@@ -148,9 +147,7 @@ const BookingPipelineChart = ({ branchId, period }) => {
           </div>
         </div>
         <div className="flex items-center shrink-0">
-          <button className="px-2.5 sm:px-3 py-1 bg-blue-50 text-blue-600 rounded-sm text-xs font-medium">
-            Today
-          </button>
+          <Button variant="secondary" size="xs">Today</Button>
         </div>
       </div>
 

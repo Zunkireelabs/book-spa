@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, forwardRef } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
 import { getPaymentMethodQrs } from '../../services/api';
@@ -7,6 +8,9 @@ import { isQrConfirmed, pendingQrRows, qrSignature } from '../../utils/paymentQr
 import { addSplitRow, dropSplitRow, leftToPay, resolveTenders, restIndex, round2, withRest } from '../../utils/splitTenders';
 import Tooltip from 'components/ui/Tooltip';
 import ModalShell from './ModalShell';
+import { MENU_ITEM } from './SideMenu';
+import { CONTROL, CONTROL_ERROR } from './control';
+import Button from 'components/ui/Button';
 
 // ONE split-payment control (ZNLY-460), shared by booking checkout's pieces and every form that collects money
 // (membership enrol / top-up / renew, New package, New voucher). Checkout keeps its own tender state (wallet/credit rows,
@@ -70,7 +74,18 @@ export const AmountInput = forwardRef(function AmountInput({ value, onChange, ..
 
 // Per-row method dropdown menu: grouped listbox (design-system pattern, never a native <select>), portalled so the
 // scroll areas can't clip it. Methods already used on another row are shown disabled with "in use".
-export const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClose }) => {
+// The checkout's menus: the standard white card (DESIGN-SYSTEM §5), rows = SideMenu's MENU_ITEM.
+export const MENU_CARD = 'bg-background-primary-default border border-border-button-default rounded-[14px] shadow-dropdown p-1 outline-hidden';
+// Left edge of a menu under its trigger: start-aligned, or right edges aligned when that would stick out of `bounds` (the dialog; else the
+// window), then kept inside it. `bounds` = a DOMRect-like { left, right }.
+export const menuLeft = (rect, width, bounds) => {
+  const lo = (bounds ? bounds.left : 0) + 8;
+  const hi = (bounds ? bounds.right : window.innerWidth) - 8;
+  const left = rect.left + width <= hi ? rect.left : rect.right - width;
+  return Math.max(lo, Math.min(left, hi - width));
+};
+
+export const MethodMenu = ({ rect, bounds, tree, usedValues, activeValue, onPick, onClose }) => {
   const ref = useRef(null);
   const groups = useMemo(() => tree.map((item) => (item.subMethods && item.subMethods.length
     ? { title: item.label, items: item.subMethods }
@@ -106,17 +121,17 @@ export const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClos
     else if (e.key === 'Tab') { e.preventDefault(); onClose(); }
   };
   const width = Math.max(rect.width, 224);
-  const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+  const left = menuLeft(rect, width, bounds);
   const flipUp = rect.bottom + 330 > window.innerHeight && rect.top > 330;
   let idx = -1;
   return (
     <div ref={ref} role="listbox" tabIndex={-1} aria-label="Payment method" data-checkout-menu aria-activedescendant={hi >= 0 ? `mm-opt-${hi}` : undefined}
       onKeyDown={onKeyDown}
       style={{ position: 'fixed', left, width, ...(flipUp ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }) }}
-      className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-[320px] overflow-y-auto text-[13px] outline-hidden">
+      className={`z-popover ${MENU_CARD} max-h-[320px] overflow-y-auto`}>
       {groups.map((g, gi) => (
         <div key={gi}>
-          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{g.title}</div>}
+          {g.title && <div className="px-2 pt-2 pb-1 text-caption-1-medium uppercase tracking-wide text-text-tertiary">{g.title}</div>}
           {g.items.map((it) => {
             idx += 1;
             const i = idx;
@@ -125,10 +140,10 @@ export const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClos
             return (
               <div key={it.value} id={`mm-opt-${i}`} role="option" aria-selected={selected} aria-disabled={o.disabled || undefined}
                 onMouseEnter={() => !o.disabled && setHi(i)} onClick={() => !o.disabled && onPick(it.value)}
-                className={`flex items-center gap-2 px-2.5 h-9 rounded-md select-none ${o.disabled ? 'text-[#B4B4BA] cursor-not-allowed' : 'cursor-pointer text-[#0E0D0C]'} ${hi === i && !o.disabled ? 'bg-[#F4F4F2]' : ''} ${selected ? 'font-medium text-primary' : ''}`}>
-                <Icon name={methodIcon(it.value)} size={14} strokeWidth={1.6} className={o.disabled ? 'text-[#CFD0CC]' : 'text-[#515152]'} />
+                className={`${MENU_ITEM} select-none ${o.disabled ? 'text-text-disabled cursor-not-allowed hover:bg-transparent' : 'cursor-pointer'} ${hi === i && !o.disabled ? 'bg-background' : ''} ${selected ? 'text-accent-600' : o.disabled ? '' : 'text-text-primary'}`}>
+                <Icon name={methodIcon(it.value)} size={18} strokeWidth={1.6} className={o.disabled ? 'text-foreground-icon-disabled' : 'text-foreground-icon-secondary'} />
                 <span className="flex-1 truncate">{it.label}</span>
-                {o.disabled ? <span className="text-[11px] text-[#B4B4BA]">in use</span> : selected && <Icon name="Check" size={13} strokeWidth={2.4} />}
+                {o.disabled ? <span className="text-caption-1-medium text-text-disabled">in use</span> : selected && <Icon name="Check" size={16} strokeWidth={2.4} />}
               </div>
             );
           })}
@@ -142,32 +157,29 @@ export const MethodMenu = ({ rect, tree, usedValues, activeValue, onPick, onClos
 // booking checkout and every form. `single` = the lone method (the primary button confirms it, so no separate confirm here).
 // `usable` false = the image failed, so staff take the payment as usual.
 export const QrCard = ({ label, amount, where = '', url, usable, onBroken, single = false, onConfirm, onPresent }) => (
-  <div className="border-t border-[#F1F1EF] px-3 py-3 flex gap-4" data-testid="qr-card">
-    <div className="w-[140px] h-[140px] flex-none rounded-[8px] border border-[#E7E8E6] bg-white p-2 grid place-items-center">
+  <div className="border-t border-separator-border px-3 py-3 flex gap-4" data-testid="qr-card">
+    <div className="w-[140px] h-[140px] flex-none rounded-[8px] border border-border-button-default bg-white p-2 grid place-items-center">
       {usable
         ? <img src={url} alt={`${label} QR code`} onError={onBroken} className="w-full h-full object-contain" />
-        : <Icon name="QrCode" size={28} strokeWidth={1.4} className="text-[#B4B4BA]" />}
+        : <Icon name="QrCode" size={28} strokeWidth={1.4} className="text-text-tertiary" />}
     </div>
     <div className="min-w-0 flex-1 pt-1">
-      <div className="text-[14px] font-semibold">{label}</div>
-      <div className="text-[12.5px] text-[#515152] tabular-nums mt-0.5">NPR {fmt(amount)}{where ? ` · ${where}` : ''}</div>
+      <div className="text-body-medium font-semibold">{label}</div>
+      <div className="text-caption-1-medium text-text-secondary tabular-nums mt-0.5">NPR {fmt(amount)}{where ? ` · ${where}` : ''}</div>
       {usable ? (
         <>
-          <p className="text-[12.5px] text-text-tertiary mt-2 leading-normal">Ask the guest to scan and pay. Once the payment shows in your {label} app, confirm it {single ? 'below' : 'here'}.</p>
+          <p className="text-caption-1-medium text-text-tertiary mt-2 leading-normal">Ask the guest to scan and pay. Once the payment shows in your {label} app, confirm it {single ? 'below' : 'here'}.</p>
           <div className="mt-2.5 flex items-center gap-3 flex-wrap">
             {!single && (
-              <button type="button" onClick={onConfirm}
-                className="h-8 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-[#F7F7F5]">
-                <Icon name="Check" size={13} strokeWidth={2.2} className="text-primary" />Confirm NPR {fmt(amount)} received
-              </button>
+              <Button variant="secondary" size="sm" iconName="Check" onClick={onConfirm}>Confirm NPR {fmt(amount)} received</Button>
             )}
-            <button type="button" onClick={onPresent} className="text-primary font-medium text-[12.5px] inline-flex items-center gap-1.5 hover:underline">
-              <Icon name="Maximize2" size={13} strokeWidth={2} />Present to guest
-            </button>
+            <LinkButton variant="primary" size="xs" onClick={onPresent} leadingIcon={(p) => <Icon name="Maximize2" size={13} strokeWidth={2} {...p} />}>
+              Present to guest
+            </LinkButton>
           </div>
         </>
       ) : (
-        <p className="text-[12.5px] text-text-tertiary mt-2 inline-flex items-center gap-1.5"><Icon name="AlertCircle" size={13} className="flex-none" />QR couldn&apos;t load. Take the payment as usual.</p>
+        <p className="text-caption-1-medium text-text-tertiary mt-2 inline-flex items-center gap-1.5"><Icon name="AlertCircle" size={13} className="flex-none" />QR couldn&apos;t load. Take the payment as usual.</p>
       )}
     </div>
   </div>
@@ -178,19 +190,15 @@ export const QrCard = ({ label, amount, where = '', url, usable, onBroken, singl
 export const QrPresent = ({ label, where = '', url, amount, onBroken, onClose, onConfirm, confirmDisabled = false, reason = '', confirmRef = null }) => (
   <ModalShell onClose={onClose} data-testid="qr-present" aria-label={`${label} QR for the guest`} className="w-auto! bg-white! rounded-[16px]! relative px-8 pt-7 pb-6 flex flex-col items-center text-center max-w-[calc(100vw-32px)]"
     onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose(); } }}>
-      <button type="button" aria-label="Close QR" onClick={onClose}
-        className="absolute top-3 right-3 w-8 h-8 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={18} /></button>
-      {where && <div className="text-[13px] text-text-tertiary">{where}</div>}
+      <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close QR" onClick={onClose} className="absolute top-3 right-3" />
+      {where && <div className="text-body-medium text-text-tertiary">{where}</div>}
       <div className="mt-0.5 text-[15px] font-semibold">{label}</div>
       <img src={url} alt={`${label} QR code`} onError={onBroken}
         className="mt-5 object-contain w-[min(calc(100vh-280px),480px)] h-[min(calc(100vh-280px),480px)] max-w-full" />
       <div className="mt-4 text-[30px] leading-none font-semibold tabular-nums"><span className="text-[15px] font-medium text-text-tertiary tracking-normal mr-1.5">NPR</span>{fmt(amount)}</div>
-      <p className="text-[13px] text-text-tertiary mt-2">Scan with your banking or wallet app to pay</p>
-      <button ref={confirmRef} type="button" onClick={onConfirm} disabled={confirmDisabled}
-        className="mt-5 h-10 px-5 rounded-[9px] bg-primary text-white text-[13.5px] font-medium inline-flex items-center gap-2 hover:bg-primary/90 disabled:opacity-50 focus:outline-hidden focus-visible:ring-[3px] focus-visible:ring-primary/25">
-        <Icon name="Check" size={15} strokeWidth={2.2} />Confirm NPR {fmt(amount)} received
-      </button>
-      {reason && <p className="mt-2 text-[12px] text-[#B45309]">{reason}</p>}
+      <p className="text-body-medium text-text-tertiary mt-2">Scan with your banking or wallet app to pay</p>
+      <Button ref={confirmRef} iconName="Check" onClick={onConfirm} disabled={confirmDisabled} className="mt-5">Confirm NPR {fmt(amount)} received</Button>
+      {reason && <p className="mt-2 text-caption-1-medium text-warning">{reason}</p>}
   </ModalShell>
 );
 
@@ -234,7 +242,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
   }, [rows, totalNum, restOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (i, patch) => onChange(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
-  const openMenu = (idx) => { const el = btnRefs.current[idx]; if (el) setMenu({ idx, rect: el.getBoundingClientRect() }); };
+  const openMenu = (idx) => { const el = btnRefs.current[idx]; if (el) setMenu({ idx, rect: el.getBoundingClientRect(), bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() }); };
   // Closing the list without choosing drops a new row that still has no method.
   const closeMenu = () => { setMenu(null); if (rows.length > 1 && rows.some((r) => !r.paymentMode)) { const keep = rows.filter((r) => r.paymentMode); onChange(keep.length === 1 ? [{ ...keep[0], amount: '' }] : keep); } };
   useEffect(() => { if (pendingOpen != null) { openMenu(pendingOpen); setPendingOpen(null); } }, [pendingOpen, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -259,8 +267,9 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
 
   return (
     <div data-split-payment id={idPrefix}>
-      <p className="font-body font-body-medium text-[13px] text-text-primary mb-1.5">Payment</p>
-      <div className="border border-[#E7E8E6] rounded-[10px]">
+      <p className="text-body-medium text-text-primary mb-1">Payment</p>
+      {/* One row: the method button is already a box, so no second frame around it. */}
+      <div className={single ? '' : 'border border-border-button-default rounded-[10px]'}>
         {rows.map((t, i) => {
           const label = t.paymentMode ? labelOf(t.paymentMode, extraLeaves) : '';
           const hint = rowHint ? rowHint(t) : null;
@@ -268,50 +277,49 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
           const qr = qrFor(t);
           const received = qr && isQrConfirmed(t);
           return (
-            <div key={i} data-row={i} className={i > 0 ? 'border-t border-[#F1F1EF]' : ''}>
-              <div className="flex items-center gap-2.5 px-3 py-2.5 max-md:flex-wrap">
-                <button type="button" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} disabled={disabled}
+            <div key={i} data-row={i} className={i > 0 ? 'border-t border-separator-border' : ''}>
+              <div className={`flex items-center gap-2.5 max-md:flex-wrap ${single ? '' : 'px-3 py-2.5'}`}>
+                <Button variant="secondary" size="sm" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} disabled={disabled}
                   aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`} ref={(el) => { btnRefs.current[i] = el; }}
                   onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
-                  className={`h-8 max-md:h-11 ${single ? 'flex-1 min-w-0' : 'w-[168px] max-md:w-full max-md:flex-none'} rounded-[7px] border bg-white px-2.5 inline-flex items-center gap-2 text-left ${menu?.idx === i ? 'border-[#B9C7B6] ring-[3px] ring-primary/10' : 'border-[#E7E8E6] hover:bg-[#F7F7F5]'}`}>
-                  <span className="text-[#515152] flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
-                  <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
-                  <Icon name="ChevronDown" size={13} className="flex-none opacity-60" />
-                </button>
+                  className={`justify-start ${single ? 'flex-1 min-w-0' : 'w-[168px] max-md:w-full max-md:flex-none'}`}>
+                  <span className="text-foreground-icon-secondary flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={18} strokeWidth={1.6} /></span>
+                  <span className={`flex-1 min-w-0 truncate whitespace-nowrap text-left ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
+                  <Icon name="ChevronDown" size={16} className={`flex-none text-text-secondary transition-transform`} />
+                </Button>
                 {single ? (
                   <span className="font-medium tabular-nums flex-none" data-testid="single-total">NPR {fmt(totalNum)}</span>
                 ) : (
                   <>
                     <span className="flex-1 max-md:hidden" />
                     {qr && (received ? (
-                      <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
-                        <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
-                        <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => update(i, { qrConfirmed: null })}
-                          className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
+                      <span className="inline-flex items-center gap-1 flex-none text-caption-1-medium" data-testid="qr-received">
+                        <span className="inline-flex items-center gap-1 text-accent-600 font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
+                        <Tooltip label="Undo" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Undo2" aria-label={`Undo: ${label} not received yet`} onClick={() => update(i, { qrConfirmed: null })} /></Tooltip>
                       </span>
                     ) : (
-                      <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpen === i} onClick={() => setQrOpen(qrOpen === i ? null : i)}
-                        className={`h-8 max-md:h-11 px-2 rounded-[7px] border inline-flex items-center gap-1.5 text-[12px] font-medium flex-none ${qrOpen === i ? 'border-[#B9C7B6] bg-[#EEF3EC] text-primary' : 'border-[#E7E8E6] text-[#515152] hover:bg-[#F7F7F5]'}`}>
+                      <Button variant={qrOpen === i ? 'ghost' : 'secondary'} size="xs" aria-label={`Show ${label} QR`} aria-expanded={qrOpen === i} onClick={() => setQrOpen(qrOpen === i ? null : i)} className="flex-none">
                         <Icon name="QrCode" size={14} strokeWidth={1.6} />QR
-                      </button>
+                      </Button>
                     ))}
                     {isRest ? (
-                      <button type="button" aria-label={`${label} amount, rest: ${fmt(t.amount)}. Click to set it yourself`} onClick={() => setRestOn(false)} onFocus={() => setRestOn(false)}
-                        className="h-8 max-md:h-11 w-[120px] max-md:flex-1 flex-none rounded-[7px] bg-[#EEF3EC] px-2.5 inline-flex items-center justify-between text-primary">
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[.04em]"><Icon name="Link2" size={11} strokeWidth={2.2} />REST</span>
-                        <span className="text-[13px] font-medium tabular-nums">{fmt(t.amount)}</span>
-                      </button>
+                      <Button variant="ghost" size="sm" aria-label={`${label} amount, rest: ${fmt(t.amount)}. Click to set it yourself`} onClick={() => setRestOn(false)} onFocus={() => setRestOn(false)}
+                        className="w-[120px] max-md:flex-1 flex-none">
+                        <span className="flex w-full items-center justify-between">
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[.04em]"><Icon name="Link2" size={11} strokeWidth={2.2} />REST</span>
+                          <span className="text-body-medium font-medium tabular-nums">{fmt(t.amount)}</span>
+                        </span>
+                      </Button>
                     ) : (
                       <AmountInput id={`${idPrefix}-amount-${i}`} aria-label={`Amount ${i + 1}`} value={t.amount} disabled={disabled || !t.paymentMode}
                         onChange={(v) => update(i, { amount: v })}
-                        className={`h-8 max-md:h-11 w-[120px] max-md:flex-1 rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 disabled:bg-[#FAFAF9] ${remaining < 0 && round2(t.amount) > 0 ? 'border-error' : 'border-[#E7E8E6]'}`} />
+                        className={`${CONTROL} w-[120px]! max-md:flex-1 text-right font-medium tabular-nums ${remaining < 0 && round2(t.amount) > 0 ? CONTROL_ERROR : ''}`} />
                     )}
-                    <button type="button" aria-label={`Remove ${label || 'row'}`} onClick={() => drop(i)} disabled={disabled}
-                      className="w-[22px] h-[22px] max-md:w-11 max-md:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
+                    <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${label || 'row'}`} onClick={() => drop(i)} disabled={disabled} className="flex-none" />
                   </>
                 )}
               </div>
-              {hint && <p className={`px-3 pb-2 -mt-1 text-xs ${hint.error ? 'text-error' : 'text-text-tertiary'}`}>{hint.text}</p>}
+              {hint && <p className={`px-3 pb-2 -mt-1 text-caption-1-medium ${hint.error ? 'text-error' : 'text-text-tertiary'}`}>{hint.text}</p>}
               {qr && (single || (qrOpen === i && !received)) && (
                 <QrCard label={label} amount={single ? totalNum : t.amount} where={where} url={qr.url} usable={usable(t)} single={single}
                   onBroken={() => qrs.markBroken(t.paymentMode)} onPresent={() => setPresentIdx(i)} onConfirm={() => confirmRow(i)} />
@@ -321,25 +329,25 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
         })}
       </div>
       {rIdx >= 0 && (
-        <p className="mt-2 text-[12px] text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don&apos;t cover. Type in it to set it yourself.</span></p>
+        <p className="mt-2 text-caption-1-medium text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-accent-600" /><span><b className="font-medium text-accent-600">Rest</b> = whatever the other rows don&apos;t cover. Type in it to set it yourself.</span></p>
       )}
       <div>
-        <button type="button" onClick={addSplit} disabled={disabled} className="mt-2.5 max-md:min-h-11 text-primary font-medium text-[12.5px] inline-flex items-center gap-1.5 hover:underline">
-          <Icon name={single ? 'Split' : 'Plus'} size={13} strokeWidth={2} />{single ? 'Split across methods' : 'Add another method'}
-        </button>
+        <LinkButton variant="primary" size="xs" onClick={addSplit} disabled={disabled} className="mt-2.5 max-md:min-h-11" leadingIcon={(p) => <Icon name={single ? 'Split' : 'Plus'} size={13} strokeWidth={2} {...p} />}>
+          {single ? 'Split across methods' : 'Add another method'}
+        </LinkButton>
       </div>
       {!single && totalNum > 0 && (
         <div className="mt-3" data-testid="left-to-pay" aria-live="polite">
-          <div className="h-[3px] rounded-xs bg-[#F1F1EF] mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${remaining > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${Math.min(1, entered / totalNum) * 100}%` }} /></div>
-          <div className="flex justify-between text-[12px] text-text-tertiary">
+          <div className="h-[3px] rounded-xs bg-background-secondary-default mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${remaining > 0.001 && entered > 0 ? 'bg-warning' : 'bg-primary'}`} style={{ width: `${Math.min(1, entered / totalNum) * 100}%` }} /></div>
+          <div className="flex justify-between text-caption-1-medium text-text-tertiary">
             <span className="tabular-nums">{entered > 0 ? `${fmt(Math.min(entered, totalNum))} of ${fmt(totalNum)} covered` : 'Nothing entered yet'}</span>
             {remaining > 0.001
-              ? <span className="text-[#B45309] tabular-nums">{fmt(remaining)} left</span>
+              ? <span className="text-warning tabular-nums">{fmt(remaining)} left</span>
               : remaining < -0.001
                 ? <span className="text-error tabular-nums">Over by NPR {fmt(-remaining)}</span>
                 : pendingCount > 0
-                  ? <span className="text-[#B45309] inline-flex items-center gap-1.5" data-testid="qr-status"><i className="w-1.5 h-1.5 rounded-full bg-warning" />Not confirmed yet</span>
-                  : <span className="text-primary inline-flex items-center gap-1"><Icon name="Check" size={12} strokeWidth={2.4} />Fully covered</span>}
+                  ? <span className="text-warning inline-flex items-center gap-1.5" data-testid="qr-status"><i className="w-1.5 h-1.5 rounded-full bg-warning" />Not confirmed yet</span>
+                  : <span className="text-accent-600 inline-flex items-center gap-1"><Icon name="Check" size={12} strokeWidth={2.4} />Fully covered</span>}
           </div>
         </div>
       )}
@@ -350,7 +358,7 @@ const SplitPayment = ({ rows, onChange, total, paymentMethods, extraLeaf = null,
           confirmDisabled={single && submitDisabled} reason={single && submitDisabled ? submitReason : ''} />
       )}
       {menu && rows[menu.idx] && createPortal(
-        <MethodMenu rect={menu.rect} tree={tree} usedValues={new Set(rows.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
+        <MethodMenu rect={menu.rect} bounds={menu.bounds} tree={tree} usedValues={new Set(rows.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
           activeValue={rows[menu.idx].paymentMode} onPick={choose} onClose={closeMenu} />,
         document.body
       )}

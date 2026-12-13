@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { initials } from '../../../../utils/customerDirectory';
+import { MENU_CARD } from '../../../../components/ui/ListToolbarKit';
+import Button from '../../../../components/ui/Button';
 
 
 // "● Free now 4 [avatars] ▾" with a card that opens on hover, click and keyboard. `onBook(therapistId)` is omitted for read-only roles.
@@ -24,39 +26,42 @@ const FreeNowChip = ({ availability, nowLabel, serviceNamesFor, onBook }) => {
 
   return (
     <div ref={ref} className="relative shrink-0 ml-2" onMouseEnter={hoverOpen} onMouseLeave={hoverClose}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open} data-free-chip
-        className="h-7 px-2.5 border border-border rounded-[7px] inline-flex items-center gap-2 text-[12.5px] bg-white hover:bg-[#FAFAF9] whitespace-nowrap">
-        <i className="w-[7px] h-[7px] rounded-full bg-[#22C55E]" />Free now{onToday && <span className="hidden sm:inline">&nbsp;(on today)</span>} <b className="font-semibold tabular-nums">{free.length}</b>
-        <span className="hidden sm:flex">
-          {free.slice(0, 4).map((f) => <i key={f.therapist.id} className="w-[22px] h-[22px] rounded-full bg-[#ECFDF3] text-[#15803D] border-2 border-white text-[9px] not-italic font-semibold grid place-items-center -ml-1.5 first:ml-0">{initials(f.therapist.name)}</i>)}
+      <Button variant="secondary" onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open} data-free-chip
+        className={open ? 'bg-background-primary-hover!' : ''}>
+        <span className="inline-flex items-center gap-2">
+          <i className="w-[7px] h-[7px] rounded-full bg-success" />Free now{onToday && <span className="hidden sm:inline">&nbsp;(on today)</span>} <b className="font-semibold tabular-nums">{free.length}</b>
+          <span className="hidden sm:flex">
+            {free.slice(0, 4).map((f) => <i key={f.therapist.id} className="w-[22px] h-[22px] rounded-full bg-accent-50 text-accent-700 border-2 border-background-primary-default text-[9px] not-italic font-semibold grid place-items-center -ml-1.5 first:ml-0">{initials(f.therapist.name)}</i>)}
+          </span>
         </span>
-      </button>
+      </Button>
       {open && (
-        <div role="dialog" aria-label="Free now" className="absolute right-0 top-8 z-dropdown w-[320px] max-w-[calc(100vw-32px)] bg-white border border-border rounded-[10px] shadow-[0_16px_40px_rgba(14,13,12,.12)] p-2.5 max-h-[70vh] overflow-y-auto">
-          <div className="text-[11.5px] font-semibold text-text-tertiary uppercase tracking-[.04em] px-1 pb-1.5">Free now <span className="normal-case tracking-normal font-medium">· {nowLabel}</span></div>
-          {onToday && <p className="px-1 pb-1.5 text-[11.5px] text-text-tertiary leading-snug">No shift hours or check-ins are recorded, so this counts people with a booking today.</p>}
-          {free.length === 0 && <p className="px-1 py-2 text-[12.5px] text-text-tertiary">Nobody is free right now.</p>}
+        <div role="dialog" aria-label="Free now" className={`absolute right-0 top-full mt-1.5 z-dropdown w-[320px] max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto ${MENU_CARD}`}>
+          <div className="text-caption-1-semibold text-text-tertiary uppercase tracking-wide px-2 pt-1.5 pb-1">Free now <span className="normal-case tracking-normal font-medium">· {nowLabel}</span></div>
+          {onToday && <p className="px-2 pb-1.5 text-caption-1-regular text-text-tertiary">No shift hours or check-ins are recorded, so this counts people with a booking today.</p>}
+          {free.length === 0 && <p className="px-2 py-2 text-body-regular text-text-tertiary">Nobody is free right now.</p>}
           {free.map((f) => {
             const svc = serviceNamesFor(f.therapist.id);
             return (
-              <div key={f.therapist.id} className="flex items-center gap-2.5 px-1 py-1.5 rounded-md hover:bg-[#FAFAF9]" data-free-row={f.therapist.id}>
-                <i className="w-[26px] h-[26px] rounded-full bg-[#ECFDF3] text-[#15803D] text-[10px] not-italic font-semibold grid place-items-center shrink-0">{initials(f.therapist.name)}</i>
+              <div key={f.therapist.id} className="flex items-center gap-2.5 px-2 py-1.5 rounded-[10px] hover:bg-dropdown-item-hover-background" data-free-row={f.therapist.id}>
+                <i className="w-[26px] h-[26px] rounded-full bg-accent-50 text-accent-700 text-[10px] not-italic font-semibold grid place-items-center shrink-0">{initials(f.therapist.name)}</i>
                 <div className="min-w-0 flex-1">
-                  <b className="block font-medium text-[13px] truncate">{f.therapist.name}</b>
-                  {f.status && <span className="block text-[12px] text-text-tertiary truncate" data-free-status>{f.status}</span>}
-                  <span className="block text-[12px] text-text-tertiary truncate">{[f.label, svc].filter(Boolean).join(' · ')}</span>
+                  <b className="block text-body-medium text-text-primary truncate">{f.therapist.name}</b>
+                  {/* Wraps, never cut: "Shift started 9:00am · free until 2:45pm" must read in full on a phone. */}
+                  {f.status && <span className="block text-caption-1-regular text-text-tertiary" data-free-status>{f.status}</span>}
+                  <span className="block text-caption-1-regular text-text-tertiary">{[f.label, svc].filter(Boolean).join(' · ')}</span>
                 </div>
-                {onBook && <button type="button" onClick={() => { setOpen(false); onBook(f.therapist.id); }} className="h-[26px] px-[9px] border border-border rounded-md bg-white text-[12px] font-medium hover:bg-[#FAFAF9] shrink-0">Book</button>}
+                {onBook && <Button variant="secondary" size="xs" onClick={() => { setOpen(false); onBook(f.therapist.id); }} className="shrink-0">Book</Button>}
               </div>
             );
           })}
           {inSession.length > 0 && (
             <>
-              <div className="text-[11.5px] font-semibold text-text-tertiary uppercase tracking-[.04em] px-1 pt-3 pb-1.5">In session <span className="normal-case tracking-normal font-medium">· {inSession.length}</span></div>
+              <div className="text-caption-1-semibold text-text-tertiary uppercase tracking-wide px-2 pt-3 pb-1">In session <span className="normal-case tracking-normal font-medium">· {inSession.length}</span></div>
               {inSession.map((s) => (
-                <div key={s.therapist.id} className="flex items-center gap-2.5 px-1 py-1.5" data-session-row={s.therapist.id}>
-                  <i className="w-[26px] h-[26px] rounded-full bg-[#EEF0FF] text-[#4338CA] text-[10px] not-italic font-semibold grid place-items-center shrink-0">{initials(s.therapist.name)}</i>
-                  <div className="min-w-0"><b className="block font-medium text-[13px] truncate">{s.therapist.name}</b><span className="block text-[12px] text-text-tertiary">{s.label}</span></div>
+                <div key={s.therapist.id} className="flex items-center gap-2.5 px-2 py-1.5" data-session-row={s.therapist.id}>
+                  <i className="w-[26px] h-[26px] rounded-full bg-background-tertiary-default text-text-secondary text-[10px] not-italic font-semibold grid place-items-center shrink-0">{initials(s.therapist.name)}</i>
+                  <div className="min-w-0"><b className="block text-body-medium text-text-primary truncate">{s.therapist.name}</b><span className="block text-caption-1-regular text-text-tertiary">{s.label}</span></div>
                 </div>
               ))}
             </>

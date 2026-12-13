@@ -23,6 +23,15 @@ export function formatClockRange(start, end, use24h) {
   return !use24h && !toMidnight && a.slice(-2) === b.slice(-2) ? `${a.slice(0, -2)}–${b}` : `${a}–${b}`;
 }
 
+// Tight form for cards and chips: "10:00–11:30pm" when both ends share am/pm (the am/pm is never dropped; it is said once, at the end), but "9:00am–12:00pm" when they differ (bare "9:00–12:00" would be ambiguous).
+export function formatClockRangeBare(start, end, use24h) {
+  const full = formatClockRange(start, end, use24h);
+  if (use24h) return full;
+  if (!end) return full;
+  const same = formatClockTime(start, false).slice(-2) === formatClockTime(end, false).slice(-2) && Number(end.split(':')[0]) % 24 !== 0;
+  return same ? full.replace(/[ap]m(?=–)/, '') : formatClockTime(start, false) + '–' + formatClockTime(end, false);
+}
+
 // Label for a whole-hour gridline / column header (e.g. "9am" / "09:00").
 export function formatHourLabel(hour, use24h) {
   if (use24h) return `${String(hour).padStart(2, '0')}:00`;

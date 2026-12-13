@@ -1,6 +1,7 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { fetchOutreachProviderConfig, upsertOutreachProviderConfig } from '../../../../services/api';
 
 // Admin-only. Email channel only for Phase 1 — outreach_provider_config has
@@ -75,9 +76,7 @@ const ProviderSettingsPanel = () => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
       </div>
     );
   }
@@ -132,14 +131,7 @@ const ProviderSettingsPanel = () => {
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-spa bg-primary text-white text-sm font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-        >
-          {saving && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-          <span>Save changes</span>
-        </button>
+        <Button type="submit" variant="primary" loading={saving}>Save changes</Button>
       </form>
     </div>
   );

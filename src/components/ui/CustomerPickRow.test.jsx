@@ -33,14 +33,13 @@ describe('CustomerPickRow closed row', () => {
 });
 
 describe('CustomerPickRow list', () => {
-  it('order is New customer, Walk-in, then Recent customers (latest booked first); picking reports the choice', async () => {
+  it('opens with New customer, Walk-in, then recent customers newest first; picking reports the choice', async () => {
     const onPick = vi.fn();
     render(<CustomerPickRow branchId="b" customers={customers} onPick={onPick} />);
     fireEvent.click(screen.getByRole('button'));
-    await screen.findByLabelText('Sita Rai');
-    expect(screen.getByText('Recent customers')).toBeTruthy();
-    const labels = rows();
-    expect(labels).toEqual(['New customer', 'Walk-in', 'Ram Thapa', 'Sita Rai']);
+    await screen.findByLabelText('Walk-in');
+    await screen.findByText('Recent customers');
+    expect(rows()).toEqual(['New customer', 'Walk-in', 'Ram Thapa', 'Sita Rai']);
     fireEvent.click(screen.getByLabelText('Walk-in'));
     expect(onPick).toHaveBeenCalledWith({ kind: 'walkin' });
   });
@@ -57,8 +56,8 @@ describe('CustomerPickRow list', () => {
     const onPick = vi.fn();
     render(<CustomerPickRow branchId="b" customers={customers} onPick={onPick} />);
     fireEvent.click(screen.getByRole('button'));
-    await screen.findByLabelText('Ram Thapa');
-    fireEvent.click(screen.getByLabelText('Ram Thapa'));
+    fireEvent.change(await screen.findByLabelText('Search customers'), { target: { value: 'Ram' } });
+    fireEvent.click(await screen.findByLabelText('Ram Thapa'));
     expect(onPick).toHaveBeenCalledWith({ kind: 'existing', customer: customers[1] });
   });
 });
@@ -68,8 +67,7 @@ describe('CustomerPickRow miss -> server (ZNLY-474)', () => {
     const onPick = vi.fn();
     render(<CustomerPickRow branchId="b" customers={customers} onPick={onPick} />);
     fireEvent.click(screen.getByRole('button'));
-    await screen.findByLabelText('Sita Rai');
-    fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'Sita' } });
+    fireEvent.change(await screen.findByLabelText('Search customers'), { target: { value: 'Sita' } });
     await new Promise((r) => setTimeout(r, 250));
     expect(serverSearch).not.toHaveBeenCalled(); // a hit in the list costs no request
     fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'Zed' } });

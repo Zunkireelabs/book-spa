@@ -1,5 +1,6 @@
 import { buildClientIndex, customerIdOf, isSameClient } from './sameClient';
-import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo } from './sameVisit';
+import Button from 'components/ui/Button';
+import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo, visitGroups } from './sameVisit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -29,7 +30,7 @@ import {
   earliestStartTime,
   getOverlapLayout,
 } from './calendarLayout';
-import { bookingPanelPx } from '../../../../components/ui/SidePanel';
+import { bookingPanelPx, PANEL_INSET } from '../../../../components/ui/SidePanel';
 import { scrollIntoTopBand } from '../../../../utils/gestures';
 import { findBlockOverlap, formatBlockRange } from '../../../../utils/blockOverlap';
 import { SHADE_STYLES, buildShadeSegments, shiftHeaderInfo, slotVerdict, outsideReasonText, outsideNote } from '../../../../services/availabilityShading';
@@ -228,6 +229,7 @@ const CalendarGrid = ({
   onEditTransfer,
   staffDayActions, // { changeHours(col), usualHours(col), profile(col) } — manager/admin only; undefined hides the header menu
   hideSensitive = false,
+  hoverCard = null, // booking card props for the hover popover (mockup 2B)
   startHour,
   endHour,
   showFullDay = false,
@@ -270,6 +272,14 @@ const CalendarGrid = ({
   // ZNLY-435: "Also booked today" is the same rule for every org (a visit counts once); only the outline above differs by setting.
   const dayIndex = useMemo(() => (multiServiceBookings ? clientIndex : buildVisitIndex(bookings)), [bookings, multiServiceBookings, clientIndex]);
   const activeKey = hoverClientId || popoverBookingId || selectedBookingId || null;
+  // Visit marker ("1/2") and the hover card's whole-visit list: from the rows already loaded, no per-card fetch.
+  const visitById = useMemo(() => {
+    const tm = Object.fromEntries(therapists.map((t) => [t.id, t.name]));
+    const staffOf = (b) => (b.booking_therapists?.length > 1
+      ? b.booking_therapists.map((bt) => tm[bt.therapist_id] || bt.therapist?.name).filter(Boolean).join(', ')
+      : resolveSingleTherapist(b, tm).name);
+    return visitGroups(bookings, staffOf);
+  }, [bookings, therapists]);
   const activeBooking = useMemo(() => (multiServiceBookings ? bookingOf(bookings, activeKey) : null), [bookings, activeKey, multiServiceBookings]);
   const activeCustomerId = useMemo(() => (multiServiceBookings ? null : customerIdOf(bookings, activeKey)), [bookings, activeKey, multiServiceBookings]);
   // Hide the connector of the booking being dragged (its copies are mid-move); it redraws from fresh data on drop.
@@ -846,8 +856,8 @@ const CalendarGrid = ({
   const panelWidthNow = () => {
     if (window.innerWidth < 768) return 0; // phones: the booking bottom sheet (no side panel)
     const el = document.querySelector('[data-side-panel]');
-    if (el && el.getBoundingClientRect().width > 0) return Math.round(el.getBoundingClientRect().width);
-    return window.innerWidth >= 1024 ? bookingPanelPx(window.innerWidth) : 400;
+    if (el && el.getBoundingClientRect().width > 0) return Math.round(el.getBoundingClientRect().width) + PANEL_INSET; // + the gap to the screen edge
+    return (window.innerWidth >= 1024 ? bookingPanelPx(window.innerWidth) : 400) + PANEL_INSET;
   };
   const [spacerW, setSpacerW] = useState(0);
   const gridScrolledRef = useRef(false);
@@ -892,7 +902,7 @@ const CalendarGrid = ({
         let dx = 0;
         const stickyLeft = TIME_COL_WIDTH + (!isMultiDay && pinUnassigned ? unassignedW : 0);
         if (g.left < sr.left + stickyLeft + 12) dx = g.left - (sr.left + stickyLeft + 12);
-        else if (g.right > sr.right - 12) dx = g.right - (sr.right - 12);
+        else if (g.right > sr.right - 12) dx = Math.min(g.right - (sr.right - 12), g.left - (sr.left + stickyLeft + 12)); // never push its start (the time) under the pinned columns
         if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior });
       };
       const t1 = setTimeout(ensureVisibleY, 260); // after the sheet has slid in and settled at its fixed 62% height
@@ -912,9 +922,10 @@ const CalendarGrid = ({
       const visRight = Math.min(sr.right, window.innerWidth - panelW) - 24;
       let dx = 0;
       if (g.left < visLeft) dx = g.left - visLeft;
-      else if (g.right > visRight) dx = g.right - visRight;
+      // A card wider than the free space keeps its start (time, name) in view rather than its end.
+      else if (g.right > visRight) dx = Math.min(g.right - visRight, g.left - visLeft);
       let dy = 0;
-      if (g.top < sr.top + 12) dy = g.top - sr.top - 48;
+      if (g.top < sr.top + headerH + 4) dy = g.top - (sr.top + headerH + 12); // the sticky column header sits inside the scroller
       else if (g.bottom > sr.bottom - 12) dy = g.bottom - sr.bottom + 48;
       if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior });
     };
@@ -1183,7 +1194,21 @@ const CalendarGrid = ({
   }, [days, todayStr, nowTop]);
 
   // Phone day: columns fill the screen in whole units (3 at 360-430) and zoom never changes their width.
-  const minColWidth = phoneDay ? phoneColumnWidth(viewportW) : Math.round((isMultiDay ? 80 : 200) * zoomScale);
+  // Desktop Day view with many staff: exactly 5 staff columns fit beside the pinned time + Unassigned columns (tablet: 2), the rest
+  // scroll sideways and snap to whole columns. Fewer staff keep the normal 200px columns.
+  const [bodyW, setBodyW] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => setBodyW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const staffCount = columns.filter(c => c.type !== 'unassigned').length;
+  const perScreen = viewportW >= 1024 ? 5 : 2;
+  const fitCols = !isPhone && !isMultiDay && bodyW > 0 && staffCount > perScreen;
+  const fitColW = fitCols ? Math.max(120, Math.floor((bodyW - TIME_COL_WIDTH) / (perScreen + (hideUnassigned || !freezeUnassigned ? 0 : 1)))) : 0;
+  const minColWidth = phoneDay ? phoneColumnWidth(viewportW) : fitCols ? fitColW : Math.round((isMultiDay ? 80 : 200) * zoomScale);
   const pinUnassigned = !hideUnassigned && !phoneDay && freezeUnassigned;
   lockCfgRef.current = { phoneDay, colW: minColWidth };
   const unassignedW = minColWidth;
@@ -1218,7 +1243,9 @@ const CalendarGrid = ({
   );
 
   // ── Column header renderer ────────────────────────────────
-  const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the stacked avatar / name / status header
+  const stackedHeader = !isMultiDay; // Day view (phone and desktop) uses the avatar / name / status header: stacked on phone, one row on desktop (mockup 2A)
+  const rowHeader = stackedHeader && !isPhone;
+  const headerH = phoneDay ? 76 : !isMultiDay ? 46 : 40;
   const renderColumnHeader = (col) => {
     const isUnassigned = col.type === 'unassigned';
     const activeBlock = col.type !== 'unassigned' && days.includes(todayStr)
@@ -1234,13 +1261,16 @@ const CalendarGrid = ({
     const hdrShift = col.type === 'therapist' && viewMode === 'day' ? shiftHeaderInfo(shiftOf(col.id, currentDate), { isToday: currentDate === todayStr, nowMin: hhmmToMinutes(nowTime), attendance: attendanceByTherapist?.[col.id], branchClosed: isClosedByBlocks(blockOccurrences, currentDate) }) : null;
     const trDesc = col.type === 'therapist' ? describeColumnTransfer(col, { day: currentDate, use24h, labels: { branch: (locationLabel || 'branch').toLowerCase() } }) : null;
     // The one status line under the name: transfer, else "back at", else the shift. Desktop and phone share this (phone only gets a larger size).
-    const statusLine = (phone) => (trDesc ? (
+    const statusLine = (phone, dotOnly = false) => (trDesc ? (
       <TransferHeaderLine desc={trDesc} onOpen={() => onEditTransfer?.(col)} phone={phone} />
     ) : activeBlock ? (
       <span className={`font-body ${phone ? `${phoneDay ? 'text-[10.5px]' : 'text-[11px]'} max-w-full` : 'text-[10px]'} leading-tight text-text-tertiary truncate`}>
         back at {formatClockTime(activeBlock.toTime, use24h)}
       </span>
-    ) : hdrShift && (
+    ) : hdrShift && (dotOnly ? (
+      // Row header (day view): a clipped "Not ch…" reads like a second menu, so only the status dot stays; the words are in its tooltip.
+      <Tooltip label={hdrShift.text} className="contents"><i className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: STATUS_DOT_COLOR[hdrShift.dot] }} aria-label={hdrShift.text} /></Tooltip>
+    ) : (
       <span
         data-shift-line={hdrShift.tone}
         className={`font-data ${phone ? `${phoneDay ? 'text-[10.5px]' : 'text-[11px]'} max-w-full` : 'text-[10px]'} leading-tight truncate text-text-tertiary`}
@@ -1249,13 +1279,13 @@ const CalendarGrid = ({
         <i className="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style={{ background: STATUS_DOT_COLOR[hdrShift.dot] }} />
         {hdrShift.text}
       </span>
-    ));
+    )));
     const initials = col.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
     return (
       <div
         key={col.id}
         data-col-header
-        className={`relative flex-1 border-r border-border last:border-r-0 ${phoneDay ? 'h-[76px]' : stackedHeader ? 'h-[72px]' : 'h-10'} flex items-center justify-center px-2 ${stackedHeader && isUnassigned && columnMode !== 'room' && assignCount > 0 ? 'bg-warning/10' : ''}`}
+        className={`relative flex-1 ${isPhone ? 'border-r border-border last:border-r-0' : (col.type === 'unassigned' || col.id === regularColumns[regularColumns.length - 1]?.id ? '' : 'border-r border-[#ececef]')} ${phoneDay ? 'h-[76px]' : stackedHeader ? 'h-[46px]' : 'h-10'} flex items-center justify-center px-2 ${stackedHeader && isUnassigned && columnMode !== 'room' && assignCount > 0 ? 'bg-warning/10' : ''}`}
         style={{ minWidth: minColWidth }}
         onMouseEnter={(e) => showHeaderTooltip(e, onlineUnassignedTooltip || [col.name, hdrShift?.full, trDesc?.sentence].filter(Boolean).join(' · '))}
         onMouseLeave={hideHeaderTooltip}
@@ -1272,7 +1302,7 @@ const CalendarGrid = ({
         } : undefined}
       >
         {stackedHeader ? (
-          <Tooltip label={phoneDay ? col.name : undefined} className="contents"><div className="flex flex-col items-center justify-center gap-[2px] min-w-0 w-full">
+          <Tooltip label={phoneDay ? col.name : undefined} className="contents"><div className={`flex items-center justify-center min-w-0 w-full overflow-hidden ${rowHeader ? 'gap-1.5' : 'flex-col gap-[2px]'} ${isUnassigned && onToggleFreezeUnassigned && !phoneDay ? 'pe-5' : ''} ${isUnassigned && col.onlineUnassignedCount > 0 ? 'ps-5' : ''}`}>
             {isUnassigned && col.onlineUnassignedCount > 0 && (
               <Tooltip label={onlineUnassignedTooltip} className="contents"><span
                 className="absolute left-1.5 top-1.5 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
@@ -1282,54 +1312,64 @@ const CalendarGrid = ({
               </span></Tooltip>
             )}
             {isUnassigned && onToggleFreezeUnassigned && !phoneDay && (
-              <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><button aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
+              <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><Button variant="ghost" size="xs" iconOnly iconName={freezeUnassigned ? 'Pin' : 'PinOff'} aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
                 data-no-drag-create
                 onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
-                className={`absolute right-1.5 top-1.5 p-0.5 rounded-sm hover:bg-black/5 spa-transition-fast ${freezeUnassigned ? 'text-primary' : 'text-text-tertiary'}`}
-              >
-                <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
-              </button></Tooltip>
+                className="absolute right-1.5 top-1.5"
+              /></Tooltip>
             )}
             {isUnassigned && columnMode !== 'room' ? (
               <>
-                <span className={`flex items-center gap-1.5 font-body text-[13px] leading-tight ${assignCount > 0 ? 'font-semibold text-[#B45309]' : 'italic text-text-tertiary'}`}>
-                  {assignCount > 0 && <Icon name="AlertTriangle" size={13} />}
-                  {col.name}
-                  {assignCount > 0 && <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-warning text-white text-[11px] font-bold flex items-center justify-center">{assignCount}</span>}
+                <span className={`flex items-center ${rowHeader ? 'gap-1' : 'gap-1.5'} min-w-0 font-body text-[13px] leading-tight ${assignCount > 0 ? 'font-semibold text-warning' : 'italic text-text-tertiary'}`}>
+                  {assignCount > 0 && !rowHeader && <Icon name="AlertTriangle" size={13} className="shrink-0" />}
+                  <span className="truncate">{col.name}</span>
+                  {assignCount > 0 && <span className="shrink-0 min-w-[18px] h-[18px] px-1.5 rounded-full bg-warning text-white text-[11px] font-bold flex items-center justify-center">{assignCount}</span>}
                 </span>
                 {assignCount > 0 && onOpenAssignList && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size={rowHeader ? 'xs' : 'small'}
                     data-no-drag-create
                     onClick={(e) => { e.stopPropagation(); onOpenAssignList(); }}
-                    className="mt-0.5 min-h-[32px] px-3 rounded-full border border-[#E9C46A] bg-white font-body text-[12px] font-semibold text-[#B45309] hover:bg-warning/10"
+                    className={`shrink-0 ${rowHeader ? '' : 'mt-0.5'}`}
                   >
                     Assign ›
-                  </button>
+                  </Button>
                 )}
               </>
             ) : (
               <>
-                <span className="relative flex items-center">
-                  <span className={`${phoneDay ? 'w-7 h-7' : 'w-[30px] h-[30px]'} rounded-full text-white flex items-center justify-center text-[11px] font-semibold`} style={{ background: isUnassigned ? '#9CA3AF' : avatarColor(col.id) }}>
+                <span className="relative flex items-center shrink-0">
+                  <span className={`${phoneDay ? 'w-7 h-7' : rowHeader ? 'w-5 h-5 text-[8.5px]!' : 'w-[30px] h-[30px]'} rounded-full text-white flex items-center justify-center text-[11px] font-semibold`} style={{ background: isUnassigned ? '#9CA3AF' : avatarColor(col.id) }}>
                     {col.type === 'therapist' ? initials : <Icon name={col.icon} size={14} />}
                   </span>
-                  {col.type === 'therapist' && (
+                  {col.type === 'therapist' && !rowHeader && (
                     <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
                       className={`absolute -right-px -top-px w-[9px] h-[9px] rounded-full border-2 border-white ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
                     /></Tooltip>
                   )}
                 </span>
-                <span className={`flex items-center justify-center gap-0.5 min-w-0 ${phoneDay ? 'max-w-[94%]' : 'max-w-full'}`}>
-                  <span className={`font-body ${phoneDay ? 'text-[12px]' : 'text-[13px]'} font-medium leading-tight text-text-primary truncate`}>
+                <span className={`flex items-center justify-center gap-0.5 min-w-0 ${phoneDay ? 'max-w-[94%]' : rowHeader ? 'max-w-[68%]' : 'max-w-full'}`}>
+                  <span className={`font-body ${phoneDay || rowHeader ? 'text-[12px]' : 'text-[13px]'} font-medium leading-tight text-text-primary truncate`}>
                     {col.type === 'therapist' && phoneDay ? shortName(col.name) : col.name}
                   </span>
-                  {/* Affordance: this name opens the staff menu (manager/admin, day view). */}
+                  {/* Affordance: the ⋮ beside this name opens the staff menu (manager/admin, day view). */}
                   {staffDayActions && col.type === 'therapist' && viewMode === 'day' && (
-                    <Icon name={staffMenu?.col.id === col.id ? 'ChevronUp' : 'ChevronDown'} size={12} className="shrink-0 text-text-tertiary" />
+                    <Icon name="MoreVertical" size={14} className="shrink-0 text-text-tertiary" />
                   )}
                 </span>
-                {col.type === 'therapist' && statusLine(true)}
+                {rowHeader ? (
+                  <>
+                    {col.type === 'therapist' && (
+                      <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${col.attendance ? 'bg-gray-300' : 'bg-success'}`}
+                      /></Tooltip>
+                    )}
+                    <span className="shrink-0 text-[13px] text-[#8a8a90]">· {((bookingsByDayAndCol[currentDate] || {})[col.id] || []).length}</span>
+                    {/* The routine shift is in the hover tooltip; only an exception (transfer, away, leave, off) stays on the row. */}
+                    {col.type === 'therapist' && (trDesc || activeBlock || (hdrShift && hdrShift.tone !== 'shift')) && <span className="flex min-w-0 items-center truncate">{statusLine(false, true)}</span>}
+                  </>
+                ) : col.type === 'therapist' && statusLine(true)}
               </>
             )}
           </div></Tooltip>
@@ -1346,14 +1386,15 @@ const CalendarGrid = ({
             </span>
             {statusLine(false)}
             {isUnassigned && columnMode !== 'room' && onOpenAssignList && assignCount > 0 && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 data-no-drag-create
                 onClick={(e) => { e.stopPropagation(); onOpenAssignList(); }}
-                className="self-start font-body text-[11px] font-semibold leading-tight text-warning hover:underline"
+                className="self-start"
               >
                 Assign ›
-              </button>
+              </Button>
             )}
           </span>
           {isUnassigned && col.onlineUnassignedCount > 0 && (
@@ -1370,14 +1411,9 @@ const CalendarGrid = ({
             /></Tooltip>
           )}
           {isUnassigned && onToggleFreezeUnassigned && (
-            <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><button aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
+            <Tooltip label={freezeUnassigned ? 'Unpin column' : 'Pin column'} className="contents"><Button variant="ghost" size="xs" iconOnly iconName={freezeUnassigned ? 'Pin' : 'PinOff'} aria-label={freezeUnassigned ? 'Unpin column' : 'Pin column'}
               onClick={(e) => { e.stopPropagation(); onToggleFreezeUnassigned(); }}
-              className={`p-0.5 rounded hover:bg-black/5 spa-transition-fast ${
-                freezeUnassigned ? 'text-primary' : 'text-text-tertiary'
-              }`}
-            >
-              <Icon name={freezeUnassigned ? 'Pin' : 'PinOff'} size={13} />
-            </button></Tooltip>
+            /></Tooltip>
           )}
         </div>
         )}
@@ -1392,13 +1428,13 @@ const CalendarGrid = ({
   const renderTimeLabels = () => {
     const showNow = days.includes(todayStr) && nowTop >= 0 && nowTop <= totalHeight;
     return (
-      <div className="shrink-0 border-r border-border relative bg-surface sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
+      <div className="shrink-0 border-r border-[#ececef] relative bg-white sticky left-0 z-header" style={{ width: TIME_COL_WIDTH }}>
         {hours.map((hour) => {
           const top = (hour - openHour) * eHH + TOP_PAD;
           if (showNow && Math.abs(top - nowTop) < 14) return null; // the now pill replaces the hour label it would collide with
           return (
             <div key={hour} className="absolute w-full" style={{ top }}>
-              <span className="absolute -top-2.5 inset-x-0 text-center font-data text-[11px] font-medium text-text-secondary">
+              <span className="absolute -top-2 right-2 text-right font-body text-[11px] text-[#8a8a90]">
                 {formatHourLabel(hour, use24h)}
               </span>
             </div>
@@ -1406,9 +1442,8 @@ const CalendarGrid = ({
         })}
         {showNow && (
           <div className="absolute w-full pointer-events-none" style={{ top: nowTop }}>
-            <span className="absolute right-0 top-0 w-1.5 h-px bg-error" aria-hidden="true" />
-            <span className="absolute left-1/2 -translate-x-1/2 top-[-9px] h-[18px] min-w-[34px] px-1 rounded-full bg-error flex items-center justify-center font-data text-[11px] font-semibold leading-none text-white" aria-label={`Now ${nowLabel}`}>
-              {nowLabel}
+            <span className="absolute right-[5px] top-[-8.5px] h-[17px] px-[5px] rounded-full bg-[#e5322d] shadow-[0_1px_2px_rgba(229,50,45,.3)] flex items-center justify-center font-body text-[10px] font-semibold leading-none text-white" aria-label={`Now ${nowLabel}`}>
+              {nowLabel.replace(/\s?[ap]m$/i, '') /* the time column is narrow: "6:13", as the mockup's "12:21" */}
             </span>
           </div>
         )}
@@ -1440,9 +1475,9 @@ const CalendarGrid = ({
         const top = (hour - openHour) * eHH + TOP_PAD;
         return (
           <React.Fragment key={`lines-${hour}`}>
-            <div className="absolute left-0 right-0 border-t border-border" style={{ top }} />
+            <div className="absolute left-0 right-0 border-t border-[#f1f1f3]" style={{ top }} />
             {subLineFractions.map((frac) => (
-              <div key={frac} className="absolute left-0 right-0 border-t border-border/50" style={{ top: top + eHH * frac }} />
+              <div key={frac} className="absolute left-0 right-0 border-t border-[#f1f1f3]/50" style={{ top: top + eHH * frac }} />
             ))}
           </React.Fragment>
         );
@@ -1454,73 +1489,15 @@ const CalendarGrid = ({
     if (day !== todayStr || nowTop < 0 || nowTop > totalHeight) return null;
     return (
       <div className="absolute left-0 right-0 z-10 pointer-events-none" style={{ top: nowTop }}>
-        <div className="h-px bg-error" />
-        {showDot && <span className="absolute left-[-3px] top-[-2.5px] w-1.5 h-1.5 rounded-full bg-error" />}
+        <div className="h-0.5 -mt-px bg-[#e5322d]" />
+        {showDot && isPhone && <span className="absolute left-[-3px] top-[-2px] w-1.5 h-1.5 rounded-full bg-[#e5322d]" />}
       </div>
     );
   };
 
-  // ── Hover time label ──────────────────────────────────────
-  // One pill + one dashed hairline per grid container, moved by direct style
-  // updates (no React state) so mousemove never re-renders the grid.
+  // The "+ Book · time" hover hint was removed: a slot only opens a booking when clicked (or drag-created).
   const HOVER_SNAP_MIN = CAL_STEP_MIN; // ZNLY-407: 5 minutes, the same step as the move-drag (useCalendarDnd) and the +5/-5 buttons
-  const hoverLineRef = useRef(null);
-  const hoverPillRef = useRef(null);
   const dragCreateRef = useRef(null); // drag-to-create session (see handleGridPointerDown)
-
-  const hideHoverTime = useCallback(() => {
-    if (hoverLineRef.current) hoverLineRef.current.style.display = 'none';
-    if (hoverPillRef.current) hoverPillRef.current.style.display = 'none';
-  }, []);
-
-  // A dnd-kit drag (booking/block) hides the label immediately, not just on the next mousemove.
-  useEffect(() => { if (activeDragId) hideHoverTime(); }, [activeDragId, hideHoverTime]);
-
-  const handleGridMouseMove = (e) => {
-    const line = hoverLineRef.current;
-    const pill = hoverPillRef.current;
-    if (!line || !pill) return;
-    const col = e.target.closest ? e.target.closest('[data-cal-column]') : null;
-    if (activeDragId || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
-      hideHoverTime();
-      return;
-    }
-    const body = e.currentTarget.getBoundingClientRect();
-    const colRect = col.getBoundingClientRect();
-    const minutesFromTop = ((e.clientY - body.top - TOP_PAD) / eHH) * 60;
-    const snapped = Math.floor(minutesFromTop / HOVER_SNAP_MIN) * HOVER_SNAP_MIN;
-    const hour = openHour + Math.floor(snapped / 60);
-    if (snapped < 0 || hour >= closeHour) {
-      hideHoverTime();
-      return;
-    }
-    const minute = snapped % 60;
-    const top = TOP_PAD + (snapped / 60) * eHH;
-    const left = colRect.left - body.left;
-    line.style.display = 'block';
-    line.style.top = `${top}px`;
-    line.style.left = `${left}px`;
-    line.style.width = `${colRect.width}px`;
-    pill.style.display = 'block';
-    pill.style.top = `${top - 9}px`;
-    pill.style.left = `${left + 3}px`;
-    pill.textContent = formatClockTime(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, use24h);
-  };
-
-  const renderHoverTime = () => (
-    <>
-      <div
-        ref={hoverLineRef}
-        className="absolute pointer-events-none z-5"
-        style={{ display: 'none', borderTop: '1px dashed #C9C9CF' }}
-      />
-      <div
-        ref={hoverPillRef}
-        className="absolute pointer-events-none z-6 px-1.5 h-[18px] leading-[16px] rounded-spa bg-surface border border-border font-data text-[11px] text-text-secondary"
-        style={{ display: 'none' }}
-      />
-    </>
-  );
 
   const handleBookingResize = useCallback((booking, pixelDelta, direction) => {
     if (!onBookingResize) return;
@@ -1609,9 +1586,7 @@ const CalendarGrid = ({
         st.prevUserSelect = document.body.style.userSelect;
         document.body.style.userSelect = 'none';
         window.getSelection?.()?.removeAllRanges?.();
-        hideHoverTime();
       }
-      hideHoverTime();
       paint(ev.clientY);
     }
     function onUp() {
@@ -1790,7 +1765,8 @@ const CalendarGrid = ({
                 booking={(() => {
                   const info = visitDayInfo(dayIndex, booking);
                   const o = outsideOf(col, day, booking);
-                  return o || info ? { ...booking, ...(o ? { availabilityNote: o.note } : {}), ...(info ? { _clientDay: info } : {}) } : booking;
+                  const visit = visitById.get(booking.bookingId);
+                  return o || info || visit ? { ...booking, ...(o ? { availabilityNote: o.note } : {}), ...(info ? { _clientDay: info } : {}), ...(visit ? { _visit: visit } : {}) } : booking;
                 })()}
                 columnMode={columnMode}
                 phone={phoneDay}
@@ -1818,16 +1794,17 @@ const CalendarGrid = ({
           })}
           {phoneLanes && phoneLanes.hidden.length > 0 && (() => {
             return (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="small"
                 data-overflow-tile="true"
                 aria-label={`${phoneLanes.hidden.length} more booking${phoneLanes.hidden.length === 1 ? '' : 's'}, open the list`}
-                className="absolute z-4 h-7 min-w-[30px] px-1.5 rounded-spa bg-surface border border-border text-[12px] font-semibold text-text-secondary flex items-center justify-center shadow-spa-resting"
+                className="absolute z-4 min-w-[30px]"
                 style={{ top: tileTop, right: 6 }}
                 onClick={(e) => { e.stopPropagation(); if (!activeDragId) setOverflowSheet(phoneLanes.hidden); }}
               >
                 +{phoneLanes.hidden.length}
-              </button>
+              </Button>
             );
           })()}
           {layout.badge && (() => {
@@ -1876,18 +1853,15 @@ const CalendarGrid = ({
             );
           })()}
           {!layout.badge && !phoneDay && !!onEmptySlotClick && (
-            <Tooltip label="Add booking at this time" className="contents"><button aria-label="Add booking at this time"
-              type="button"
-              className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-primary text-white shadow-spa-resting flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast -z-10 hover:bg-primary/90"
+            <Tooltip label="Add booking at this time" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Plus" aria-label="Add booking at this time"
+              className="absolute top-0.5 right-0.5 opacity-0 group-hover:opacity-100 -z-10"
               onClick={(e) => {
                 e.stopPropagation();
                 if (activeDragId) return;
                 const [h, m] = cluster[0].startTime.split(':').map(Number);
                 openSlot({ day, colId: col.id, colName: col.name, colType: col.type, hour: h, minute: m, clientX: e.clientX, clientY: e.clientY });
               }}
-            >
-              <Icon name="Plus" size={12} />
-            </button></Tooltip>
+            /></Tooltip>
           )}
         </div>
       );
@@ -1921,7 +1895,7 @@ const CalendarGrid = ({
   const renderColumn = (col, day) => (
     <div
       key={col.id}
-      className="flex-1 relative border-r border-border last:border-r-0 cursor-pointer"
+      className="flex-1 relative border-r border-[#ececef] last:border-r-0 cursor-pointer"
       style={{ minWidth: minColWidth, height: totalHeight, ...(!isMultiDay ? { scrollSnapAlign: 'start' } : null) }}
       data-cal-column="true"
       data-day={day} data-col-id={col.id} data-col-type={col.type} data-col-name={col.name}
@@ -1996,8 +1970,12 @@ const CalendarGrid = ({
     reorderFn(reordered.map(c => c.id));
   }, [regularColumns, columnMode, onTherapistReorder, onRoomReorder]);
 
+  // Desktop (mockup 2A): the staff row on the page, then one white board (the grid stays boxed, user 2026-12-10; only the page frame around it is gone).
+  const tray = isPhone ? '' : 'mt-3 h-[calc(100%-0.75rem)]!'; // user 2026-12-08: no grey outer tray, only the white board
+// The board wraps the staff row and the hour labels too (user 2026-12-08: outside it they read as separate). It is the scroller itself.
+  const board = isPhone ? '' : 'bg-white rounded-t-2xl border border-b-0 border-[#e9e9ec] shadow-[0_-1px_2px_rgba(0,0,0,.05)]';
   const renderDayView = () => (
-    <div className="flex flex-col h-full overflow-hidden isolate">
+    <div className={`flex flex-col h-full overflow-hidden isolate ${tray}`}>
       {phoneDay && barCount > 0 && onOpenUnassigned && (
         <button
           type="button"
@@ -2015,8 +1993,8 @@ const CalendarGrid = ({
       {/* Scrollable grid body */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
-        style={{ ...(isPhone ? { touchAction: 'pan-y' } : null), ...(!isMultiDay ? { scrollPaddingLeft: TIME_COL_WIDTH + (pinUnassigned ? unassignedW : 0), scrollPaddingTop: phoneDay ? 76 : 72 } : null) }}
+        className={`flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll ${board}`}
+        style={{ ...(isPhone ? { touchAction: 'pan-y' } : null), ...(fitCols ? { scrollSnapType: 'x mandatory' } : null), ...(!isMultiDay ? { scrollPaddingLeft: TIME_COL_WIDTH + (pinUnassigned ? unassignedW : 0), scrollPaddingTop: headerH } : null) }}
         onScroll={(e) => {
           const scrolled = e.target.scrollLeft > 0;
           if (scrolled !== gridScrolledRef.current) { gridScrolledRef.current = scrolled; setGridScrolled(scrolled); }
@@ -2024,13 +2002,14 @@ const CalendarGrid = ({
         }}
       >
       <div
-        className="sticky top-0 z-sidebar bg-background border-b border-border"
+        data-cal-header
+        className={`sticky top-0 z-sidebar ${isPhone ? 'bg-background border-b border-border' : 'bg-white border-b border-[#ececef]'}`}
         style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          <div className={`shrink-0 border-r border-border px-2 ${phoneDay ? 'h-[76px]' : !isMultiDay ? 'h-[72px]' : 'h-10'} flex items-center sticky left-0 z-header bg-background`} style={{ width: TIME_COL_WIDTH }}>
-            <Icon name="Clock" size={14} className="text-text-secondary" />
+          <div className={`shrink-0 px-2 ${phoneDay ? 'h-[76px] border-r border-border bg-background' : 'h-[46px] bg-white'} flex items-center sticky left-0 z-header`} style={{ width: TIME_COL_WIDTH }}>
+            {isPhone && <Icon name="Clock" size={14} className="text-text-secondary" />}
           </div>
           {unassignedCol && (
             <div
@@ -2070,12 +2049,9 @@ const CalendarGrid = ({
           style={{ height: totalHeight, width: '100%', minWidth: TIME_COL_WIDTH + columnsMinWidth }}
           data-open-hour={openHour}
           data-hour-height={eHH}
-          onMouseMove={handleGridMouseMove}
           onPointerDown={handleGridPointerDown}
-          onMouseLeave={hideHoverTime}
         >
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          {renderHoverTime()}
           <SharedBookingLines containerRef={gridBodyRef} activeId={activeSharedId} hiddenId={draggingSharedId} layoutKey={sharedLayoutKey} />
           {renderTimeLabels()}
           {unassignedCol && (
@@ -2133,13 +2109,13 @@ const CalendarGrid = ({
   const daysMinWidth = days.length * minColWidth;
 
   const renderMultiDayView = () => (
-    <div className="flex flex-col h-full overflow-hidden isolate">
+    <div className={`flex flex-col h-full overflow-hidden isolate ${tray}`}>
       {/* Fixed header — outside scroll container */}
 
       {/* Scrollable grid body */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll"
+        className={`flex-1 overflow-x-scroll overflow-y-auto calendar-grid-scroll ${board}`}
         style={isPhone ? { touchAction: 'pan-y' } : undefined}
         onScroll={(e) => {
           const scrolled = e.target.scrollLeft > 0;
@@ -2147,34 +2123,42 @@ const CalendarGrid = ({
         }}
       >
       <div
-        className="sticky top-0 z-sidebar bg-background border-b border-border"
+        data-cal-header
+        className={`sticky top-0 z-sidebar ${isPhone ? 'bg-background border-b border-border' : 'bg-white border-b border-[#ececef]'}`}
         style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}
       >
         <div className="flex relative" style={{ width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}>
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          <div className="shrink-0 border-r border-border sticky left-0 bg-background" style={{ width: TIME_COL_WIDTH }} />
+          <div className={`shrink-0 sticky left-0 ${isPhone ? 'border-r border-border bg-background' : 'bg-white'}`} style={{ width: TIME_COL_WIDTH }} />
           <div className="flex flex-1" style={{ minWidth: daysMinWidth }}>
             {days.map(day => {
               const isCurrentDay = day === todayStr;
               return (
                 <div
                   key={day}
-                  className={`flex-1 text-center py-1.5 border-r border-border last:border-r-0 ${isCurrentDay ? 'bg-primary/5' : ''}`}
+                  className={`flex-1 text-center ${isPhone ? `py-1.5 border-r border-border last:border-r-0 ${isCurrentDay ? 'bg-primary/5' : ''}` : 'h-[46px] flex items-center justify-center gap-1 text-[13px] text-[#8a8a90]'}`}
                   style={{ minWidth: minColWidth }}
                 >
-                  <span className={`font-heading text-xs font-semibold ${isCurrentDay ? 'text-primary' : 'text-text-secondary'}`}>
-                    {formatShortDate(day)}
-                  </span>
+                  {isPhone ? (
+                    <span className={`font-heading text-xs font-semibold ${isCurrentDay ? 'text-primary' : 'text-text-secondary'}`}>
+                      {formatShortDate(day)}
+                    </span>
+                  ) : (
+                    /* Mockup 2E/2J: "Tue 8 · 7", today's date in a green circle, then that day's booking count. */
+                    <>
+                      <span>{new Date(day + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+                      <span className={isCurrentDay ? 'min-w-[22px] h-[22px] px-1 rounded-full bg-[#309d4b] text-white font-semibold flex items-center justify-center' : 'font-semibold text-text-primary'}>{Number(day.slice(8))}</span>
+                      <span>· {Object.values(bookingsByDayAndCol[day] || {}).reduce((n, arr) => n + arr.length, 0)}</span>
+                    </>
+                  )}
                   {(() => {
                     // One person on show: mark the days their transfer touches (the full sentence is in the tooltip).
                     const only = therapists.length === 1 ? therapists[0] : null;
                     const desc = only ? describeTransferOnDay(columns.find((c) => c.id === only.id) || only, day, { use24h, labels: { branch: (locationLabel || 'branch').toLowerCase() } }) : null;
                     return desc ? (
-                      <Tooltip label={desc.sentence} className="contents"><button type="button" data-transfer-day-icon={desc.state} aria-label={desc.sentence}
+                      <Tooltip label={desc.sentence} className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ArrowRightLeft" iconSize={11} data-transfer-day-icon={desc.state} aria-label={desc.sentence}
                         onClick={(e) => { e.stopPropagation(); onEditTransfer?.(only); }}
-                        className={`ml-1 align-middle ${desc.state === 'now' ? 'text-primary' : 'text-text-tertiary'}`}>
-                        <Icon name="ArrowRightLeft" size={11} />
-                      </button></Tooltip>
+                        className="ml-1 align-middle" /></Tooltip>
                     ) : null;
                   })()}
                 </div>
@@ -2189,12 +2173,9 @@ const CalendarGrid = ({
           style={{ height: totalHeight, width: '100%', minWidth: TIME_COL_WIDTH + daysMinWidth }}
           data-open-hour={openHour}
           data-hour-height={eHH}
-          onMouseMove={handleGridMouseMove}
           onPointerDown={handleGridPointerDown}
-          onMouseLeave={hideHoverTime}
         >
           {draftSpacer > 0 && <div aria-hidden="true" data-draft-spacer="true" style={{ position: 'absolute', top: 0, left: `calc(100% + ${draftSpacer}px)`, width: 1, height: 1 }} />}
-          {renderHoverTime()}
           {renderTimeLabels()}
           <div className="flex flex-1 relative" style={{ minWidth: daysMinWidth }}>
             {renderClosedHoursShading()}
@@ -2209,7 +2190,7 @@ const CalendarGrid = ({
               return (
                 <div
                   key={day}
-                  className={`flex-1 relative cursor-pointer ${di < days.length - 1 ? 'border-r border-border' : ''} ${isCurrentDay ? 'bg-primary/2' : ''}`}
+                  className={`flex-1 relative cursor-pointer ${di < days.length - 1 ? `border-r ${isPhone ? 'border-border' : 'border-[#ececef]'}` : ''} ${isCurrentDay && isPhone ? 'bg-primary/2' : ''}`}
                   style={{ minWidth: minColWidth }}
                   data-cal-column="true"
                   data-day={day} data-col-id={dayCol.id} data-col-type={dayCol.type} data-col-name={dayCol.name}
@@ -2228,7 +2209,7 @@ const CalendarGrid = ({
   return (
     <>
       {isMultiDay ? renderMultiDayView() : renderDayView()}
-      <BookingHoverLayer />
+      <BookingHoverLayer cardProps={hoverCard} />
       {headerTooltip && <HeaderTooltip tip={headerTooltip} />}
       {staffDayActions && (
         <StaffDayMenu

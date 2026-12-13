@@ -1,19 +1,17 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
+import Button from './Button';
 import { buildPaymentMethodTree } from '../../services/paymentMethods';
 import { placeFlyout } from '../../utils/flyoutPlacement';
+import { MENU_CARD } from './ListToolbarKit';
 
-// Flyout geometry for placement: `w-32` = 128px; each sub row is ~28px (py-1 + text-sm
-// line) inside a p-1 box.
+// Flyout geometry for placement: `w-32` = 128px; each sub row is 32px (MENU_ITEM: py-1.5 + 20px line)
+// inside a p-1 box.
 const FLYOUT_WIDTH = 128;
-const FLYOUT_ROW_HEIGHT = 28;
+const FLYOUT_ROW_HEIGHT = 32;
 const FLYOUT_PADDING = 8;
 
-const SIZE_CLASSES = {
-  sm: 'h-9 px-3 text-sm',
-  md: 'h-10 px-3 text-sm',
-};
 
 // Hierarchical payment-method picker: top-level methods first, click a group (e.g.
 // Card) to open a flyout submenu to its right showing the sub-options (Mastercard,
@@ -124,34 +122,27 @@ const PaymentMethodSelector = ({
 
   return (
     <div ref={containerRef} className="relative" onKeyDown={handleKeyDown}>
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size={size === 'sm' ? 'sm' : 'md'}
         onClick={toggleOpen}
         disabled={disabled}
-        className={`
-          flex items-center justify-between gap-2 w-full
-          border border-border rounded-spa bg-surface
-          font-body font-body-normal
-          focus:outline-hidden focus:ring-2 focus:ring-primary/50 focus:border-primary
-          disabled:opacity-50 disabled:cursor-not-allowed
-          spa-transition-fast cursor-pointer
-          ${SIZE_CLASSES[size] || SIZE_CLASSES.md}
-          ${className}
-        `}
+        fullWidth
+        className={`justify-between gap-2 ${className}`}
       >
         <span className={`truncate ${selectedLabel ? 'text-text-primary' : 'text-text-secondary'}`}>
           {selectedLabel || placeholder}
         </span>
         <Icon
           name="ChevronDown"
-          size={14}
-          className={`text-text-secondary shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          size={16}
+          className={`text-text-secondary shrink-0 transition-transform`}
         />
-      </button>
+      </Button>
 
       {isOpen && (
         <div
-          className="absolute left-0 top-full mt-1 w-48 max-w-[80vw] bg-surface border border-border rounded-spa shadow-spa-elevated z-dropdown max-h-72 overflow-y-auto p-1"
+          className={`absolute left-0 top-full mt-1 w-48 max-w-[80vw] ${MENU_CARD} z-dropdown max-h-72 overflow-y-auto`}
         >
           {tree.map((item) => {
             const hasSub = (item.subMethods || []).length > 0;
@@ -159,25 +150,25 @@ const PaymentMethodSelector = ({
             const isSelected = !hasSub && String(value) === String(item.value);
             const activeSub = hasSub && (item.subMethods || []).some((s) => String(s.value) === String(value));
             return (
-              <button
+              <Button
                 key={item.value}
-                type="button"
+                variant={isSelected || activeSub || isSubmenuOpen ? 'secondary' : 'ghost'}
+                size="sm"
+                fullWidth
                 onClick={(e) => (hasSub ? toggleSubmenu(item, e) : selectValue(item.value))}
-                className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-spa text-sm text-left spa-transition-fast hover:bg-background ${
-                  isSelected || activeSub || isSubmenuOpen ? 'text-primary font-body-medium bg-primary/5' : 'text-text-primary'
-                }`}
+                className="justify-between"
               >
                 <span className="truncate">{item.label}</span>
                 {hasSub ? (
                   <Icon
                     name={isSubmenuOpen && submenuPos?.side === 'left' ? 'ChevronLeft' : 'ChevronRight'}
-                    size={13}
+                    size={16}
                     className="text-text-secondary shrink-0"
                   />
                 ) : isSelected ? (
-                  <Icon name="Check" size={13} className="text-primary shrink-0" />
+                  <Icon name="Check" size={16} className="text-accent-600 shrink-0" />
                 ) : null}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -187,23 +178,23 @@ const PaymentMethodSelector = ({
         createPortal(
           <div
             ref={flyoutRef}
-            className="fixed z-popover w-32 max-w-[60vw] bg-surface border border-border rounded-spa shadow-spa-elevated p-1 animate-fade-in"
+            className={`fixed z-popover w-32 max-w-[60vw] ${MENU_CARD} animate-fade-in`}
             style={{ top: submenuPos.top, left: submenuPos.left }}
           >
             {activeGroupItem.subMethods.map((sub) => {
               const isSubSelected = String(value) === String(sub.value);
               return (
-                <button
+                <Button
                   key={sub.value}
-                  type="button"
+                  variant={isSubSelected ? 'secondary' : 'ghost'}
+                  size="sm"
+                  fullWidth
                   onClick={() => selectValue(sub.value)}
-                  className={`w-full flex items-center justify-between gap-1 px-2 py-1 rounded-spa text-sm text-left spa-transition-fast hover:bg-background ${
-                    isSubSelected ? 'text-primary font-body-medium bg-primary/5' : 'text-text-primary'
-                  }`}
+                  className="justify-between"
                 >
                   <span className="truncate">{sub.label}</span>
-                  {isSubSelected && <Icon name="Check" size={12} className="text-primary shrink-0" />}
-                </button>
+                  {isSubSelected && <Icon name="Check" size={16} className="text-accent-600 shrink-0" />}
+                </Button>
               );
             })}
           </div>,

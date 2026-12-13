@@ -5,7 +5,8 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager' } }), useOptionalAuth: () => ({ profile: { role: 'manager' } }) }));
-vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => ({ allowStaffOverlap: false, requireCustomerPhone: true }) }));
+const orgMock = vi.hoisted(() => ({ multi: false }));
+vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => ({ allowStaffOverlap: false, requireCustomerPhone: true, multiServiceBookings: orgMock.multi }) }));
 vi.mock('../../../../hooks/useIndustry', () => ({ useIndustry: () => ({ staffLabel: 'Therapist', staffLabelPlural: 'Therapists', locationLabel: 'Room' }) }));
 const precheckMock = vi.hoisted(() => ({ value: { blocked: false, warn: false } }));
 vi.mock('../../../../hooks/useAvailabilityPrecheck', () => ({ useAvailabilityPrecheck: () => precheckMock.value }));
@@ -38,16 +39,18 @@ beforeAll(() => {
   window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   window.HTMLElement.prototype.scrollIntoView = window.HTMLElement.prototype.scrollIntoView || (() => {});
 });
-afterEach(() => { cleanup(); precheckMock.value = { blocked: false, warn: false }; });
+afterEach(() => { cleanup(); precheckMock.value = { blocked: false, warn: false }; orgMock.multi = false; });
 
 describe('QuickCreatePanel smoke', () => {
   it('renders closed without crashing', () => {
     expect(() => render(<QuickCreatePanel {...props} slotInfo={null} />)).not.toThrow();
   });
-  it('renders open, with Create disabled and the first hint naming the customer (customer comes first)', () => {
+  it('renders open on step 1 (Who): the row asks for the customer (the footer does not repeat it) and there is no Next or Create yet', () => {
     render(<QuickCreatePanel {...props} slotInfo={{ day: '2026-11-20', hour: 17, minute: 20, colType: 'therapist', colId: 't1', dragMinutes: 0 }} />);
-    expect(screen.getAllByText(/Pick a customer/).length).toBeGreaterThan(1); // the row and the footer reason
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getAllByText(/Pick a customer/)).toHaveLength(1); // the row only: the footer no longer repeats the step's own field
+    // New booking opens on step 1 (Who): no Next or Create button until a customer is picked.
+    expect(screen.getByRole('radio', { name: 'Individual' })).toBeTruthy(); // the Individual | Group switch shows on step 1 only
+    expect(screen.queryByRole('button', { name: /create booking|^next/i })).toBeNull();
   });
   it('opens slot-less from a prefill (?view=new-booking): name, phone, email and gender are filled, service preselected', () => {
     const slot = newBookingSlot({
@@ -56,11 +59,12 @@ describe('QuickCreatePanel smoke', () => {
     });
     render(<QuickCreatePanel {...props} slotInfo={slot} />);
     // ZNLY-327: a known customer is an "existing" pick: the customer row shows name + phone (the typed fields only show for a new customer).
-    expect(screen.getByText('Hema Devi')).toBeTruthy();
+    expect(screen.getAllByText('Hema Devi').length).toBeGreaterThan(0); // the customer row and the Who line with its pencil
+    expect(screen.getByRole('button', { name: 'Edit customer' })).toBeTruthy();
     expect(screen.getByText('+977 984-100-0000')).toBeTruthy();
     expect(screen.getByText('Existing customer')).toBeTruthy();
-    expect(screen.getByText(/Massage/)).toBeTruthy();
-    expect(screen.getByDisplayValue('5:30pm')).toBeTruthy();
+    expect(screen.getAllByText(/Massage/).length).toBeGreaterThan(0); // the Review row (and the hidden service card)
+    expect(screen.getByRole('group', { name: 'Time' }).textContent.replace(/[\u2066\u2069]/g, '')).toMatch(/5:30\s*PM/);
   });
 
   it('ZNLY-402 U10: every business gets the grey service card from the first service: no "Service 1" title, Remove or Starts while single (OFF org: no Add button)', () => {
@@ -86,8 +90,8 @@ describe('QuickCreatePanel smoke', () => {
     };
     const openSeparate = (extra = {}) => {
       const r = render(<QuickCreatePanel {...gprops} {...extra} slotInfo={slot} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Group' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Separate' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Group' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Separate' }));
       return r;
     };
     const pickGroupService = () => {
@@ -137,8 +141,8 @@ describe('QuickCreatePanel smoke', () => {
       openSeparate({ bookings: busy });
       fireEvent.click(screen.getAllByRole('button', { name: /Pick therapist/ })[0]);
       fireEvent.click(screen.getByRole('radio', { name: /Tara Gurung/ }));
-      expect(screen.getAllByText(/Tara Gurung is busy/).length).toBeGreaterThan(0);
-      expect(document.querySelector('.border-amber-300')).toBeTruthy();
+      expect(screen.getAllByText(/^Busy /).length).toBeGreaterThan(0);
+      expect(document.querySelector('[class*="bg-warning/5"]')).toBeTruthy();
     });
   });
   it('ZNLY-365: opened from a walk-in booking it is "Add a service": client locked, no Individual/Group toggle, staff and time pre-filled', () => {
@@ -148,7 +152,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(container.ownerDocument.querySelector('[data-locked-client]').textContent).toMatch(/Walk-in · Sahil.*Same client as BK-20261122-0015/);
     expect(screen.queryByText('Individual')).toBeNull();
     expect(screen.queryByPlaceholderText(/First name, e.g. Ram/)).toBeNull();
-    expect(screen.getByDisplayValue('11:50am')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Time' }).textContent.replace(/[\u2066\u2069]/g, '')).toMatch(/11:50\s*AM/);
   });
   it('ZNLY-365: a locked known client needs no phone: Create is blocked only by the missing service', () => {
     const slot = { day: '2026-11-22', hour: 11, minute: 50, title: 'Rebook', defaultCustomerId: 'c1', defaultCustomerName: 'Anish Balami', lockedClient: { kind: 'existing', customerId: 'c1', name: 'Anish Balami', bookingNumber: 'BK-1' } };
@@ -165,7 +169,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(card).toBeTruthy();
     expect(card.textContent).toMatch(/Every room is taken 12:00pm–1:00pm\./);
     expect(card.textContent).toMatch(/Book at 2:00pm/);
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
     fireEvent.click(screen.getByText('Book at 2:00pm'));
     expect(container.ownerDocument.querySelector('[data-guide-card="ROOMS_FULL"]')).toBeNull();
   });
@@ -179,14 +183,14 @@ describe('QuickCreatePanel smoke', () => {
     const onSubmit = vi.fn(async () => result);
     const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's1', walkIn: true, defaultTherapistIds: ['t1'] };
     const { container } = render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
-    fireEvent.click(screen.getByRole('button', { name: /create booking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(confirm|create booking)/i }));
     await vi.waitFor(() => expect(container.ownerDocument.querySelector('[data-guide-card],[data-system-error]')).toBeTruthy());
     return { container, onSubmit };
   };
   it('ZNLY-365: a refused save shows the ✦ card with a fix button that only fills the form (no second save)', async () => {
     const { container, onSubmit } = await refusedSave({ message: 'x', code: 'THERAPIST_CONFLICT', raw: { code: 'THERAPIST_CONFLICT', message: 'x' } });
     expect(container.ownerDocument.querySelector('[data-guide-card="THERAPIST_CONFLICT"]')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
   it('ZNLY-365: a server error shows the calm grey card with Try again and a Ref; Try again repeats the save', async () => {
@@ -214,7 +218,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Give it to Asha/);
     expect(card.textContent).toMatch(/Book at 13:00|Book at 1:00pm/);
     expect(container.ownerDocument.body.textContent).toMatch(/You can still book it; you'll be asked why\./);
-    expect(screen.getByRole('button', { name: /book anyway|create booking/i }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: /book anyway|confirm|create booking/i }).disabled).toBe(false);
     fireEvent.click(screen.getByText(/Give it to Asha/));
     expect(container.ownerDocument.body.textContent).toMatch(/Asha Rai/);
   });
@@ -227,7 +231,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Tara Gurung is already booked 12:30pm–1:30pm/);
     expect(card.textContent).toMatch(/Book at 1:30pm/);
     expect(card.textContent).toMatch(/Give it to Asha/);
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
   });
   it('ZNLY-365: a part-created group shows "N of M bookings were already created", only Show on calendar, and Create stays disabled', async () => {
     const { container } = await refusedSave({ message: 'Failed for Ram: x (2 bookings already created)', code: 'ROOMS_FULL', raw: { code: 'ROOMS_FULL' }, partial: { created: 2, total: 3 } });
@@ -235,16 +239,16 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/2 of 3 bookings were already created\./);
     expect(screen.getByText('Show on calendar')).toBeTruthy();
     expect(screen.queryByText(/Book at/)).toBeNull();
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
   });
   it('ZNLY-365: Show on calendar closes without the discard prompt and refreshes the calendar', async () => {
     const onClose = vi.fn(); const onRefreshCalendar = vi.fn();
     const onSubmit = vi.fn(async () => ({ message: 'x', code: 'BOOKING_CONFIRMATION_UNAVAILABLE', raw: { code: 'BOOKING_CONFIRMATION_UNAVAILABLE' } }));
     const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's1', walkIn: true, defaultTherapistIds: ['t1'] };
     const { container } = render(<QuickCreatePanel {...props} onClose={onClose} onRefreshCalendar={onRefreshCalendar} onSubmit={onSubmit} slotInfo={slot} />);
-    fireEvent.click(screen.getByRole('button', { name: /create booking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^(confirm|create booking)/i }));
     await vi.waitFor(() => expect(container.ownerDocument.querySelector('[data-guide-card]')).toBeTruthy());
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
     fireEvent.click(screen.getByText('Show on calendar'));
     expect(onRefreshCalendar).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -266,4 +270,118 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).not.toMatch(/Walk-in|Sahil/);
     expect(card.textContent).toMatch(/Same client as BK-1/);
   });
+  it('step 2 (What) lists the services inline; tap one and the list folds away', () => {
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    render(<QuickCreatePanel {...props} slotInfo={slot} />);
+    expect(screen.queryByRole('radio', { name: 'Individual' })).toBeNull(); // past step 1
+    expect(screen.getByLabelText('Search services')).toBeTruthy(); // the list is open
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    expect(screen.queryByLabelText('Search services')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Confirm · Massage/ })).toBeTruthy();
+  });
+  it('a new customer: Save appears when the details are filled and folds the form; the services stay on screen, and Confirm only after a service', () => {
+    render(<QuickCreatePanel {...props} slotInfo={{ day: '2026-11-20', hour: 17, minute: 20, colType: 'therapist', colId: 't1', dragMinutes: 0 }} />);
+    fireEvent.click(screen.getByText(/Pick a customer/));
+    fireEvent.click(screen.getByLabelText('New customer'));
+    expect(screen.getByLabelText('Search services')).toBeTruthy(); // the list stays under the form
+    fireEvent.change(screen.getByPlaceholderText('Enter customer name'), { target: { value: 'Suman Karki' } });
+    fireEvent.change(screen.getAllByPlaceholderText('98XXXXXXXX')[0], { target: { value: '9800000004' } });
+    expect(screen.queryByRole('button', { name: /^Confirm/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByPlaceholderText('Enter customer name')).toBeNull(); // the form folded into the customer line
+    expect(screen.getByLabelText('Search services')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    expect(screen.getByRole('button', { name: /^Confirm · Massage/ })).toBeTruthy();
+  });
+  it('Edit customer keeps the picked services on screen (and editable) below the customer picker', () => {
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000', serviceId: 's1' },
+    });
+    render(<QuickCreatePanel {...props} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit customer' }));
+    expect(screen.getByRole('radio', { name: 'Individual' })).toBeTruthy(); // back on the customer screen
+    const card = document.querySelector('[data-qc-field="service"]');
+    expect(card && card.closest('.hidden')).toBeNull(); // the service card is still shown
+  });
+  it('Confirm creates the booking straight away (no Review step)', async () => {
+    const onSubmit = vi.fn(async () => null);
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    expect(document.querySelector('[data-qc-review]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm · Massage/ }));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+  });
+  it('birthday and notes open from the buttons beside the drawer', () => {
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000', serviceId: 's1' },
+    });
+    render(<QuickCreatePanel {...props} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Special requests' }));
+    expect(document.querySelector('[data-qc-side-card] textarea')).toBeTruthy();
+  });
+});
+
+describe('group booking: timing, extra services, guests, Review shortcuts', () => {
+  const slot = { day: '2026-11-20', hour: 14, minute: 0, colType: 'therapist', colId: 't1', dragMinutes: 0 };
+  const gprops = { ...props, services: [...props.services, { id: 's2', name: 'Facial', duration_minutes: 30, requires_therapist: true }], rooms: [], offDate: '2026-11-20' };
+  const openGroup = () => {
+    render(<QuickCreatePanel {...gprops} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Group' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Separate' }));
+  };
+  const pickService = (name) => {
+    fireEvent.click(screen.getAllByRole('button', { name: /Pick a service/ })[0]);
+    fireEvent.click(screen.getByRole('radio', { name }));
+  };
+
+  it('Together shares one service; One by one asks for a service per guest and blocks Create until each has one', () => {
+    openGroup();
+    expect(screen.getByRole('radio', { name: 'Together' })).toBeTruthy();
+    expect(document.querySelector('[data-qc-field="service-0"]')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'One by one' }));
+    expect(document.querySelector('[data-qc-field="service-0"]')).toBeTruthy();
+    expect(document.querySelector('[data-qc-field="service-2"]')).toBeTruthy();
+  });
+  it('a guest can be removed before confirming; the count follows and the last two cannot be removed', () => {
+    openGroup();
+    pickService('Massage');
+    expect(screen.getByRole('button', { name: /create 3 bookings/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Person 2' }));
+    expect(screen.getByRole('button', { name: /create 2 bookings/i })).toBeTruthy();
+    expect(document.querySelector('[data-remove-guest]')).toBeNull();
+  });
+  it('Add guest adds a person', () => {
+    openGroup();
+    pickService('Massage');
+    fireEvent.click(document.querySelector('[data-add-guest]'));
+    expect(screen.getByRole('button', { name: /create 4 bookings/i })).toBeTruthy();
+  });
+  it('several services per guest only appear for orgs with the setting ON, and an empty extra blocks Create', () => {
+    openGroup();
+    pickService('Massage');
+    expect(document.querySelector('[data-add-guest-service]')).toBeNull();
+    cleanup(); orgMock.multi = true;
+    openGroup();
+    pickService('Massage');
+    fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[0]);
+    fireEvent.click(screen.getByLabelText('Walk-in'));
+    expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(false);
+    fireEvent.click(document.querySelectorAll('[data-add-guest-service]')[0]);
+    expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(true); // the new extra row has no service yet
+    expect(document.querySelector('[data-qc-field="extra-0-0"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove service 2' }));
+    expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(false);
+  });
+
+  const reviewSlot = newBookingSlot({ today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+    prefill: { fullName: 'Hema Devi', phone: '+9779841000000', serviceId: 's1' } });
 });

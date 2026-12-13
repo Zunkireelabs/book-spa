@@ -16,8 +16,8 @@ const paper = 'rounded-lg bg-white text-[#2b2b2c] shadow-[0_8px_24px_rgba(0,0,0,
 const BeforeNowArt = ({ before, now }) => (
   <div className={`${paper} px-3.5 py-3`}>
     <p className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-primary">Owed across customers</p>
-    <div className="mt-2 flex items-baseline justify-between text-[12px]"><span className="text-text-tertiary">Before</span><span className="tabular-nums text-text-tertiary line-through">{npr(before)}</span></div>
-    <div className="mt-1 flex items-baseline justify-between text-[13px] font-semibold"><span>Now</span><span className="tabular-nums">{npr(now)}</span></div>
+    <div className="mt-2 flex items-baseline justify-between text-caption-1-regular"><span className="text-text-tertiary">Before</span><span className="tabular-nums text-text-tertiary line-through">{npr(before)}</span></div>
+    <div className="mt-1 flex items-baseline justify-between text-body-2-semibold"><span>Now</span><span className="tabular-nums">{npr(now)}</span></div>
     <p className="mt-2 text-[10.5px] text-text-tertiary">Future bookings are no longer counted.</p>
   </div>
 );
@@ -32,7 +32,7 @@ const MessageArt = ({ customer, branchName }) => {
   return (
     <div className={`${paper} px-3 py-2.5`}>
       <div className="flex justify-between items-center"><span className="text-[10.5px] font-semibold tracking-[.04em] uppercase text-primary">Message preview</span><span className="text-[10px] text-text-tertiary">to {to}</span></div>
-      <p className="mt-1.5 text-[11.5px] leading-[1.35]">Hi {first}, we've missed you{branchName ? ` at ${branchName}` : ''}! {tail}</p>
+      <p className="mt-1.5 text-caption-2-regular leading-[1.35]">Hi {first}, we've missed you{branchName ? ` at ${branchName}` : ''}! {tail}</p>
     </div>
   );
 };
@@ -41,7 +41,7 @@ const MembershipArt = ({ tier }) => (
   <div className="rounded-xl px-4 py-3.5 text-white shadow-[0_8px_24px_rgba(0,0,0,.28)]" style={{ background: 'linear-gradient(135deg,#F4E4B0 0%,#DAA520 55%,#B8860B 100%)' }}>
     <p className="text-[10.5px] font-semibold tracking-[.06em] uppercase text-[#4A3500]/80">{tier ? tier.name : 'Membership'}</p>
     <p className="mt-3 text-[18px] font-semibold tabular-nums text-[#2D2000]">{tier ? npr(tier.advance_amount) : 'Prepaid wallet'}</p>
-    <p className="text-[11px] text-[#4A3500]/80">{tier ? 'advance, kept as wallet balance' : 'a balance guests spend on visits'}</p>
+    <p className="text-caption-2-regular text-[#4A3500]/80">{tier ? 'advance, kept as wallet balance' : 'a balance guests spend on visits'}</p>
   </div>
 );
 

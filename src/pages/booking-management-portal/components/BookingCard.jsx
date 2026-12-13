@@ -54,16 +54,7 @@ const BookingCard = ({ booking, onReschedule, onCancel }) => {
               {booking.date} at {to12h(booking.time)}
             </p>
           </div>
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            className="p-2 rounded-spa hover:bg-background spa-transition-fast"
-          >
-            <Icon 
-              name={isExpanded ? "ChevronUp" : "ChevronDown"} 
-              size={20} 
-              className="text-text-secondary" 
-            />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName={isExpanded ? "ChevronUp" : "ChevronDown"} aria-label="Toggle details" onClick={() => setIsExpanded(!isExpanded)} />
         </div>
       </div>
 

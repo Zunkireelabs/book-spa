@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerPhotos, uploadCustomerPhoto, deleteCustomerPhoto } from '../../../services/api';
@@ -85,14 +86,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           <p className="font-body text-sm text-text-secondary max-w-sm mb-5">
             Keep a record of this customer's progress to help you provide a consistent service and evidence of your great work.
           </p>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="px-4 py-2 rounded-spa bg-primary text-white text-sm font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-          >
-            {uploading ? 'Uploading...' : 'Add photo'}
-          </button>
+          <Button variant="secondary" loading={uploading} onClick={() => fileInputRef.current?.click()} disabled={uploading}>{uploading ? 'Uploading...' : 'Add photo'}</Button>
           <p className="font-caption text-xs text-text-tertiary mt-3">JPEG, PNG, WebP, GIF (max 2.0MB)</p>
           {hiddenInput}
         </div>
@@ -113,14 +107,11 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
         {photos.map((p) => (
           <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
             <img src={p.photo_url} alt="" className="w-full h-full object-cover" />
-            <Tooltip label="Remove photo" className="contents"><button aria-label="Remove photo"
-              type="button"
+            <Tooltip label="Remove photo" className="contents"><Button variant="secondary" size="xs" iconOnly iconName="Trash2" aria-label="Remove photo"
               onClick={() => setConfirmId(p.id)}
               disabled={deletingId === p.id}
-              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 hover:bg-error flex items-center justify-center spa-transition-fast opacity-0 group-hover:opacity-100"
-            >
-              <Icon name="Trash2" size={12} className="text-white" />
-            </button></Tooltip>
+              className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100"
+            /></Tooltip>
           </div>
         ))}
 

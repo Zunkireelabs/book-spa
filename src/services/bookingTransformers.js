@@ -58,18 +58,23 @@ export function customerFacingServicePriceLabel(service) {
   return formatNPR(service.effective_price_npr ?? service.price_npr ?? service.price ?? 0);
 }
 
-// Normalize a person's name to Title Case (customers, therapists, due-holders).
-// Lowercases each word then capitalizes its first letter, preserving hyphens/
-// apostrophes within a word (e.g. "mary-jane o'brien" -> "Mary-Jane O'Brien").
+// Normalize a person's name to Title Case (customers, therapists, due-holders), keeping what was clearly typed on purpose.
+// all-lowercase words are capitalized ("mary-jane o'brien" -> "Mary-Jane O'Brien"); ALL-CAPS words are too ("RAM SHARMA" -> "Ram Sharma");
+// short capitals inside a normal name ("Sita KC", "QC Scenario") and mixed case ("McDonald") stay as typed.
 export function toTitleCase(str) {
   if (!str) return str;
+  const cap = (w) => w.toLowerCase().replace(/(^|[-'])([a-zà-ɏ])/g, (m, sep, letter) => sep + letter.toUpperCase());
+  const allCaps = /[a-zà-ɏ]/i.test(str) && str === str.toUpperCase(); // caps lock: fix every word of 3+ letters
+  const keepCaps = allCaps ? 2 : 3; // inside a normal name, short capitals (KC, QC) are initials / acronyms
   return str
     .trim()
     .replace(/\s+/g, ' ')
-    .toLowerCase()
-    .replace(/[a-zÀ-ɏ]+/gi, (word) =>
-      word.replace(/(^|[-'])([a-z])/g, (m, sep, letter) => sep + letter.toUpperCase())
-    );
+    .replace(/[a-zà-ɏ'-]+/gi, (w) => {
+      const letters = w.replace(/[-']/g, '');
+      if (letters === letters.toLowerCase()) return cap(w);
+      if (letters === letters.toUpperCase()) return letters.length > keepCaps ? cap(w) : w;
+      return w; // mixed case: typed on purpose
+    });
 }
 
 // Map lowercase UI statuses back to Title-Case DB values for API calls

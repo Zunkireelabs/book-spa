@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
+import React, { useMemo, useRef, useState } from 'react';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
@@ -14,9 +16,10 @@ import {
   BUSY_LOW, DEFAULT_SORT, DEFINITIONS,
 } from './therapistPerformanceView';
 import { wordBranch, wordBranches, localizeTerms, localizeBranch } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
-const th = 'px-3 py-2 text-[11px] font-medium text-text-tertiary bg-background border-b border-border whitespace-nowrap';
-const td = 'px-3 py-2.5 border-b border-border text-[12.5px] font-data tabular-nums text-right whitespace-nowrap';
+const td = 'font-data tabular-nums text-end whitespace-nowrap';
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const pct1 = (v) => (v == null ? '—' : `${(Math.round(v * 1000) / 10).toLocaleString('en-IN')}%`);
 const fmtWeek = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -34,20 +37,21 @@ const BusyCell = ({ busy }) => (busy == null
 
 const Person = ({ r, withRank = true, lentTo = null }) => (
   <div className="flex items-center gap-2.5 font-body text-left">
-    {withRank && <span className="w-4 text-text-tertiary text-[12px]">{r.rank}</span>}
+    {withRank && <span className="w-4 text-text-tertiary text-caption-1-regular">{r.rank}</span>}
     <span className="w-[26px] h-[26px] rounded-full bg-black/5 text-text-secondary text-[10.5px] font-semibold flex items-center justify-center shrink-0">{initials(r.name)}</span>
-    <div className="min-w-0 max-w-[130px]"><div className="text-[12.5px] text-text-primary truncate">{r.name}</div><div className="text-[11px] text-text-tertiary truncate">{lentTo && r.branch_id !== lentTo ? `from ${r.branch_name}` : r.branch_name}</div></div>
+    <div className="min-w-0 max-w-[130px]"><div className="text-caption-1-regular text-text-primary truncate">{r.name}</div><div className="text-caption-2-regular text-text-tertiary truncate">{lentTo && r.branch_id !== lentTo ? `from ${r.branch_name}` : r.branch_name}</div></div>
   </div>
 );
 
-const SortTh = ({ label, k, sort, onSort, left = false }) => {
+// Called as a function (not <SortTh/>): react-aria collection parts can't sit behind a wrapper component.
+const sortCol = (label, k, sort, onSort, left = false) => {
   const on = sort.key === k;
   return (
-    <th className={`${th} ${left ? 'text-left' : 'text-right'}`} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" onClick={() => onSort(k)} className={`inline-flex items-center gap-1 hover:text-text-primary ${on ? 'text-text-primary' : ''}`}>
+    <TableColumn key={k} id={k} isRowHeader={left} className={left ? '' : 'text-end'} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <Button variant="ghost" size="xs" onClick={() => onSort(k)}>
         {label}<span className="text-[9px]">{on ? (sort.dir === 'asc' ? '▴' : '▾') : ''}</span>
-      </button>
-    </th>
+      </Button>
+    </TableColumn>
   );
 };
 
@@ -56,6 +60,40 @@ const Spark = ({ values }) => {
   const max = Math.max(1, ...values);
   const pts = values.map((v, i) => `${values.length < 2 ? W / 2 : (i / (values.length - 1)) * W},${H - 3 - (v / max) * (H - 6)}`).join(' ');
   return <svg viewBox={`0 0 ${W} ${H}`} className="w-[120px] h-[28px] block" role="img" aria-label="Sales by week"><polyline fill="none" stroke="#2D5A27" strokeWidth="1.8" points={pts} vectorEffect="non-scaling-stroke" /></svg>;
+};
+
+// One branch's ranking table; its own component so each block keeps its own row selection (hooks can't live in a .map).
+const BranchRanking = ({ b, rows, staffLabel, openFull }) => {
+  const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.id)), [rows]));
+  const tableRef = useRef(null);
+  return (
+    <>
+      <BulkBar sel={sel} tableRef={tableRef} name={`${b.name}-ranking`} />
+      <Table ref={tableRef} {...sel.props} aria-label={`${b.name} ranking`} size="sm">
+        <TableHeader>
+          {selectColumn()}
+          <TableColumn id="name" isRowHeader>{staffLabel}</TableColumn>
+          <TableColumn id="score" className="text-end">Score</TableColumn>
+          <TableColumn id="sales" className="text-end">Service sales</TableColumn>
+          <TableColumn id="completed" className="text-end">Completed</TableColumn>
+          <TableColumn id="busy" className="text-end">Busy</TableColumn>
+          <TableColumn id="noshow" className="text-end">No-show</TableColumn>
+          {actionColumn()}
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.id} id={String(r.id)} onAction={() => openFull(r)} className="cursor-pointer hover:bg-background-secondary-hover">
+              {selectCell(r.name)}
+              <TableCell><Person r={r} lentTo={b.branch_id} /></TableCell>
+              <TableCell className={td}><b>{r.score}</b><TierPill tier={r.tier} /></TableCell><TableCell className={td}>{num(r.service_sales)}</TableCell><TableCell className={td}>{num(r.completed)}</TableCell>
+              <TableCell className={td}><BusyCell busy={r.busy} /></TableCell><TableCell className={td}>{r.bookings > 0 ? pct1(r.noShowRate) : '—'}</TableCell>
+              {actionCell(<RowMenu label={r.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => openFull(r) }]} />)}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
+  );
 };
 
 const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reopen, onBack, onHome, onOpenView, titleExtra, isFavourite, onToggleFav }) => {
@@ -80,6 +118,11 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
   const visibleRows = useMemo(() => sortRows(searchRows(ranked, search), sort), [ranked, search, sort]);
   const insights = useMemo(() => (ready ? therapistPerformanceInsights(data, { staffLabel, staffLabelPlural, periodLabel: range.label }) : []), [data, ready, staffLabel, staffLabelPlural, range.label]);
   const teamById = useMemo(() => new Map(ranked.map((r) => [r.id, r])), [ranked]); // one score per person, whichever branch block they appear in
+
+  const trendRows = useMemo(() => sortRows(searchRows(ranked, search), { key: 'sales', dir: 'desc' }), [ranked, search]);
+  const tableRef = useRef(null); // one table shows at a time
+  const selRank = useRowSelection(useMemo(() => visibleRows.map((r) => String(r.id)), [visibleRows]));
+  const selTrend = useRowSelection(useMemo(() => trendRows.map((r) => String(r.id)), [trendRows]));
 
   const onSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }));
   const openFull = (r) => { const t = teamById.get(r.id) || r; setDetail({ id: r.id, name: r.name, branchId: scopeBranchId || r.branch_id, row: { ...t, formula: scoreFormula(t.parts) } }); };
@@ -106,43 +149,50 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
 
   const rankingTable = (
     <div className="bg-surface border border-border rounded-spa-lg overflow-x-auto min-w-0">
-      <table className="w-full border-collapse">
-        <thead><tr>
-          <SortTh label={staffLabel} k="name" sort={sort} onSort={onSort} left />
-          <SortTh label="Score" k="score" sort={sort} onSort={onSort} />
-          <SortTh label="Attendance" k="attendance" sort={sort} onSort={onSort} />
-          <SortTh label="Service sales" k="sales" sort={sort} onSort={onSort} />
-          <SortTh label="Completed" k="completed" sort={sort} onSort={onSort} />
-          <SortTh label="Avg ticket" k="avg_ticket" sort={sort} onSort={onSort} />
-          <SortTh label="Busy" k="busy" sort={sort} onSort={onSort} />
-          <SortTh label="Rebook" k="rebook" sort={sort} onSort={onSort} />
-          <SortTh label="No-show" k="no_show" sort={sort} onSort={onSort} />
-        </tr></thead>
-        <tbody>
+      <BulkBar sel={selRank} tableRef={tableRef} name="therapist-ranking" />
+      <Table ref={tableRef} {...selRank.props} disabledBehavior="selection" aria-label="Ranking" size="sm">
+        <TableHeader>
+          {selectColumn()}
+          {sortCol(staffLabel, 'name', sort, onSort, true)}
+          {sortCol("Score", 'score', sort, onSort)}
+          {sortCol("Attendance", 'attendance', sort, onSort)}
+          {sortCol("Service sales", 'sales', sort, onSort)}
+          {sortCol("Completed", 'completed', sort, onSort)}
+          {sortCol("Avg ticket", 'avg_ticket', sort, onSort)}
+          {sortCol("Busy", 'busy', sort, onSort)}
+          {sortCol("Rebook", 'rebook', sort, onSort)}
+          {sortCol("No-show", 'no_show', sort, onSort)}
+          {actionColumn()}
+        </TableHeader>
+        <TableBody>
           {visibleRows.map((r) => (
-            <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
-              <td className="px-2 py-2.5 border-b border-border"><Person r={r} /></td>
-              <td className={td}><b>{r.score}</b><TierPill tier={r.tier} /></td>
-              <td className={td}>{pctText(r.attendance) ?? '—'}</td>
-              <td className={td}>{num(r.service_sales)}</td>
-              <td className={td}>{num(r.completed)}</td>
-              <td className={td}>{num(r.avg_ticket)}</td>
-              <td className={td}><BusyCell busy={r.busy} /></td>
-              <td className={td}>{pctText(r.rebook_rate) ?? '—'}</td>
-              <td className={td}>{r.bookings > 0 ? pct1(r.noShowRate) : '—'}</td>
-            </tr>
+            <TableRow key={r.id} id={String(r.id)} onAction={() => openFull(r)} className="cursor-pointer hover:bg-background-secondary-hover">
+              {selectCell(r.name)}
+              <TableCell><Person r={r} /></TableCell>
+              <TableCell className={td}><b>{r.score}</b><TierPill tier={r.tier} /></TableCell>
+              <TableCell className={td}>{pctText(r.attendance) ?? '—'}</TableCell>
+              <TableCell className={td}>{num(r.service_sales)}</TableCell>
+              <TableCell className={td}>{num(r.completed)}</TableCell>
+              <TableCell className={td}>{num(r.avg_ticket)}</TableCell>
+              <TableCell className={td}><BusyCell busy={r.busy} /></TableCell>
+              <TableCell className={td}>{pctText(r.rebook_rate) ?? '—'}</TableCell>
+              <TableCell className={td}>{r.bookings > 0 ? pct1(r.noShowRate) : '—'}</TableCell>
+              {actionCell(<RowMenu label={r.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => openFull(r) }]} />)}
+            </TableRow>
           ))}
           {ready && !search.trim() && (
-            <tr>
-              <td className="px-3 py-2.5 font-semibold text-[12.5px]">All {t.active}</td><td className={td} />
-              <td className={td}>{pctText(t.att_days > 0 ? t.att_present / t.att_days : null) ?? '—'}</td>
-              <td className={`${td} font-semibold`}>{num(t.service_sales)}</td><td className={`${td} font-semibold`}>{num(t.completed)}</td>
-              <td className={td}>{num(t.avg_ticket)}</td><td className={td}>{t.busy == null ? 'No hours set' : pctText(t.busy)}</td>
-              <td className={td}>{pctText(t.rebook_rate) ?? '—'}</td><td className={td}>{t.bookings > 0 ? pct1(t.no_show / t.bookings) : '—'}</td>
-            </tr>
+            <TableRow id="all" isDisabled>
+              <TableCell />
+              <TableCell className="font-semibold">All {t.active}</TableCell><TableCell className={td} />
+              <TableCell className={td}>{pctText(t.att_days > 0 ? t.att_present / t.att_days : null) ?? '—'}</TableCell>
+              <TableCell className={`${td} font-semibold`}>{num(t.service_sales)}</TableCell><TableCell className={`${td} font-semibold`}>{num(t.completed)}</TableCell>
+              <TableCell className={td}>{num(t.avg_ticket)}</TableCell><TableCell className={td}>{t.busy == null ? 'No hours set' : pctText(t.busy)}</TableCell>
+              <TableCell className={td}>{pctText(t.rebook_rate) ?? '—'}</TableCell><TableCell className={td}>{t.bookings > 0 ? pct1(t.no_show / t.bookings) : '—'}</TableCell>
+              <TableCell />
+            </TableRow>
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {visibleRows.length === 0 && noMatch}
     </div>
   );
@@ -158,23 +208,9 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
             <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
               <b className="text-sm font-semibold">{b.name}</b>
               <span className="text-xs text-text-tertiary">{b.current.team.active} {b.current.team.active === 1 ? staffLabel.toLowerCase() : staffLabelPlural.toLowerCase()} · service sales {num(b.current.team.service_sales)}</span>
-              <button type="button" onClick={() => switchBranch(b.branch_id)} className="ml-auto text-xs text-primary hover:underline">Open this {wordBranch()}</button>
+              <LinkButton type="button" onClick={() => switchBranch(b.branch_id)} className="ml-auto" variant="primary" size="xs">Open this {wordBranch()}</LinkButton>
             </div>
-            <table className="w-full border-collapse">
-              <thead><tr>
-                <th className={`${th} text-left`}>{staffLabel}</th><th className={`${th} text-right`}>Score</th><th className={`${th} text-right`}>Service sales</th>
-                <th className={`${th} text-right`}>Completed</th><th className={`${th} text-right`}>Busy</th><th className={`${th} text-right`}>No-show</th>
-              </tr></thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
-                    <td className="px-2 py-2.5 border-b border-border"><Person r={r} lentTo={b.branch_id} /></td>
-                    <td className={td}><b>{r.score}</b><TierPill tier={r.tier} /></td><td className={td}>{num(r.service_sales)}</td><td className={td}>{num(r.completed)}</td>
-                    <td className={td}><BusyCell busy={r.busy} /></td><td className={td}>{r.bookings > 0 ? pct1(r.noShowRate) : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <BranchRanking b={b} rows={rows} staffLabel={staffLabel} openFull={openFull} />
             {rows.length === 0 && <p className="px-4 py-6 text-center text-xs text-text-tertiary">{search.trim() ? `No match in ${b.name}.` : 'Nobody worked here in this period.'}</p>}
           </div>
         );
@@ -187,28 +223,36 @@ const TherapistPerformanceReport = ({ periodId, onPeriod, custom, onCustom, reop
   const weeks = data?.weeks || [];
   const trendTable = (
     <div className="bg-surface border border-border rounded-spa-lg overflow-x-auto">
-      <table className="w-full border-collapse">
-        <thead><tr>
-          <th className={`${th} text-left`}>{staffLabel}</th><th className={`${th} text-left`}>Service sales by week · {weeks.length > 0 ? `${fmtWeek(weeks[0])} to ${fmtWeek(weeks[weeks.length - 1])}` : ''}</th>
-          <th className={`${th} text-right`}>Total</th><th className={`${th} text-right`}>Best week</th><th className={`${th} text-right`}>vs previous</th>
-        </tr></thead>
-        <tbody>
-          {sortRows(searchRows(ranked, search), { key: 'sales', dir: 'desc' }).map((r) => {
+      <BulkBar sel={selTrend} tableRef={tableRef} name="service-sales-by-week" />
+      <Table ref={tableRef} {...selTrend.props} aria-label="Service sales by week" size="sm">
+        <TableHeader>
+          {selectColumn()}
+          <TableColumn id="name" isRowHeader>{staffLabel}</TableColumn>
+          <TableColumn id="weeks">Service sales by week · {weeks.length > 0 ? `${fmtWeek(weeks[0])} to ${fmtWeek(weeks[weeks.length - 1])}` : ''}</TableColumn>
+          <TableColumn id="total" className="text-end">Total</TableColumn>
+          <TableColumn id="best" className="text-end">Best week</TableColumn>
+          <TableColumn id="prev" className="text-end">vs previous</TableColumn>
+          {actionColumn()}
+        </TableHeader>
+        <TableBody>
+          {trendRows.map((r) => {
             const v = (r.sales_by_week || []).map(Number);
             const best = v.length ? Math.max(...v) : 0;
             return (
-              <tr key={r.id} onClick={() => openFull(r)} className="cursor-pointer hover:bg-black/2">
-                <td className="px-3 py-2.5 border-b border-border"><Person r={r} withRank={false} /></td>
-                <td className="px-3 py-2.5 border-b border-border"><Spark values={v} /></td>
-                <td className={td}>{num(r.service_sales)}</td><td className={td}>{num(best)}</td>
-                <td className={td}>{hp && r.salesDelta ? <DeltaChip delta={r.salesDelta} /> : '—'}</td>
-              </tr>
+              <TableRow key={r.id} id={String(r.id)} onAction={() => openFull(r)} className="cursor-pointer hover:bg-background-secondary-hover">
+                {selectCell(r.name)}
+                <TableCell><Person r={r} withRank={false} /></TableCell>
+                <TableCell><Spark values={v} /></TableCell>
+                <TableCell className={td}>{num(r.service_sales)}</TableCell><TableCell className={td}>{num(best)}</TableCell>
+                <TableCell className={td}>{hp && r.salesDelta ? <DeltaChip delta={r.salesDelta} /> : '—'}</TableCell>
+                {actionCell(<RowMenu label={r.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => openFull(r) }]} />)}
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {ranked.length > 0 && searchRows(ranked, search).length === 0 && noMatch}
-      <p className="px-4 py-2.5 text-[11.5px] text-text-tertiary">Weeks start on Monday; the first and last may be part weeks. Click a row for the full breakdown.</p>
+      <p className="px-4 py-2.5 text-caption-2-regular text-text-tertiary">Weeks start on Monday; the first and last may be part weeks. Click a row for the full breakdown.</p>
     </div>
   );
 

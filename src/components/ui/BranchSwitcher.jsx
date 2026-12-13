@@ -1,8 +1,10 @@
+import Button from 'components/ui/Button';
 import React, { useState, useRef, useCallback } from 'react';
 import { wordBranch, wordBranches, wordBranchesCap } from '../../utils/industryTerms';
 import Icon from '../AppIcon';
 import { useBranch, OVERALL_BRANCH_ID } from 'contexts/BranchContext';
 import { useMenuNav } from './useMenuNav';
+import { MENU_CARD } from './ListToolbarKit';
 
 const TRIGGER_BASE = 'h-(--control-h) flex items-center gap-2 px-2 -ml-2 rounded-spa-lg min-w-0';
 
@@ -25,7 +27,7 @@ const BranchSwitcher = () => {
     return (
       <div className={`${TRIGGER_BASE} cursor-default`}>
         <Icon name="Building2" size={16} className="hidden sm:block text-text-tertiary shrink-0" />
-        <span className="font-body font-body-medium text-sm text-text-primary truncate">{branchName}</span>
+        <span className="text-body-medium text-text-primary truncate">{branchName}</span>
       </div>
     );
   }
@@ -36,28 +38,29 @@ const BranchSwitcher = () => {
     triggerRef.current?.focus();
   };
 
-  const rowBase = 'w-full h-9 flex items-center gap-2 px-2.5 rounded-spa text-left text-sm font-body text-text-primary hover:bg-black/4 focus:bg-black/4 focus:outline-hidden';
+  const rowBase = 'w-full h-9 flex items-center gap-2 px-2.5 rounded-spa text-left text-body-regular text-text-primary hover:bg-black/4 focus:bg-black/4 focus:outline-hidden';
 
   return (
     <div className="relative min-w-0 flex">
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
+        variant="ghost"
+        size="sm"
         onClick={() => setIsOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        className={`${TRIGGER_BASE} hover:bg-black/4 ${isOpen ? 'bg-black/4' : ''} spa-transition-fast cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40`}
+        className={`min-w-0 ${isOpen ? 'bg-black/4' : ''}`}
       >
         <Icon name={isOverall ? 'Globe' : 'Building2'} size={16} className="hidden sm:block text-text-tertiary shrink-0" />
-        <span className="font-body font-body-medium text-sm text-text-primary truncate">{selectedName}</span>
+        <span className="truncate">{selectedName}</span>
         <Icon name="ChevronDown" size={14} className="text-text-tertiary shrink-0" />
-      </button>
+      </Button>
       {isOpen && (
         <div
           ref={menuRef}
           role="menu"
           aria-label={`Switch ${wordBranch()}`}
-          className="absolute left-0 top-[calc(50%+32px)] min-w-[240px] bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-1.5"
+          className={`absolute left-0 top-[calc(50%+32px)] min-w-[240px] z-dropdown ${MENU_CARD}`}
         >
           {withOverall && (
             <>
@@ -70,33 +73,36 @@ const BranchSwitcher = () => {
               >
                 <Icon name="Globe" size={16} className="text-text-tertiary shrink-0" />
                 <span className="flex-1 min-w-0">
-                  <span className="block text-sm leading-tight">Overall</span>
-                  <span className="block text-xs text-text-tertiary leading-tight mt-0.5">All {wordBranches()} · read-only</span>
+                  <span className="block text-body-regular">Overall</span>
+                  <span className="block text-caption-1-regular text-text-tertiary mt-0.5">All {wordBranches()} · read-only</span>
                 </span>
                 {isOverall && <Icon name="Check" size={16} className="text-text-primary shrink-0" />}
               </button>
               <div className="my-1.5 h-px bg-border" />
             </>
           )}
-          <p className="px-2.5 pt-1 pb-1.5 text-[11px] font-body font-body-medium uppercase tracking-wider text-text-tertiary">{wordBranchesCap()}</p>
+          <p className="px-2.5 pt-1 pb-1.5 text-caption-2-regular font-body font-body-medium uppercase tracking-wider text-text-tertiary">{wordBranchesCap()}</p>
           <div className="max-h-72 overflow-y-auto">
             {branches.map((b) => {
               const selected = !isOverall && branchId === b.id;
               return (
-                <button
+                <Button
                   key={b.id}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   role="menuitem"
                   aria-checked={selected}
                   onClick={() => choose(b.id)}
-                  className={`${rowBase} ${b.is_active ? '' : 'text-text-tertiary'}`}
+                  className={`w-full justify-start ${b.is_active ? '' : 'text-text-tertiary'}`}
                 >
-                  <span className="flex-1 min-w-0 truncate">{b.name}</span>
-                  {!b.is_active && (
-                    <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-black/5 text-text-tertiary shrink-0">Inactive</span>
-                  )}
-                  {selected && <Icon name="Check" size={16} className="text-text-primary shrink-0" />}
-                </button>
+                  <span className="flex w-full items-center gap-2 text-left">
+                    <span className="flex-1 min-w-0 truncate">{b.name}</span>
+                    {!b.is_active && (
+                      <span className="text-caption-2-regular px-1.5 py-0.5 rounded-sm bg-black/5 text-text-tertiary shrink-0">Inactive</span>
+                    )}
+                    {selected && <Icon name="Check" size={16} className="text-text-primary shrink-0" />}
+                  </span>
+                </Button>
               );
             })}
           </div>

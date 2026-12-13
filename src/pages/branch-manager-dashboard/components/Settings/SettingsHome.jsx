@@ -6,14 +6,14 @@ import Icon from 'components/AppIcon';
 // second list. `wasView` marks the page you came back from.
 const SettingsHome = ({ cats, branchName, wasView, onOpen }) => (
   <div className="content-scroll flex-1 min-h-0 overflow-y-auto" data-testid="settings-home">
-    <div className="px-4 pt-3 pb-2.5 border-b border-border">
+    <div className="pt-4 pb-2.5 border-b border-border">
       <h1 className="font-heading font-heading-semibold text-lg text-text-primary">Settings</h1>
-      {branchName && <p className="text-[13px] text-text-secondary">{branchName}</p>}
+      {branchName && <p className="text-body-2-regular text-text-secondary">{branchName}</p>}
     </div>
-    <div className="px-4 pb-4">
+    <div className="pb-4">
       {cats.map((c) => (
         <section key={c.id} className="mt-3.5" aria-label={c.label}>
-          <p className="mx-1 mb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-tertiary">{c.label}</p>
+          <p className="mx-1 mb-1.5 text-caption-2-medium uppercase tracking-[0.06em] text-text-tertiary">{c.label}</p>
           <div className="bg-surface border border-border spa-border-radius-lg overflow-hidden">
             {c.items.map((r) => {
               const was = wasView === r.view;

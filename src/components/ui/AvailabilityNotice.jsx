@@ -1,4 +1,5 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../AppIcon';
 
 // Panel B of the staff-availability mockup: the live message under the booking form's therapist/time fields.
@@ -27,16 +28,10 @@ const AvailabilityNotice = ({ precheck, staffLabel = 'therapist', onPickTime, on
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-text-secondary">
           {nextFree.length > 0 && <span className="mr-1">Next free:</span>}
           {nextFree.map((t) => (
-            <button key={t} type="button" onClick={() => onPickTime?.(t)}
-              className="px-2 py-0.5 rounded-full border border-border bg-surface text-text-primary hover:bg-background spa-transition-fast">
-              {t}
-            </button>
+            <Button key={t} variant="secondary" size="xs" onClick={() => onPickTime?.(t)}>{t}</Button>
           ))}
           {otherFree && (
-            <button type="button" onClick={() => onPickTherapist?.(otherFree.id)}
-              className="px-2 py-0.5 rounded-full border border-border bg-surface text-text-primary hover:bg-background spa-transition-fast">
-              {otherFree.name} at {otherFree.time}
-            </button>
+            <Button variant="secondary" size="xs" onClick={() => onPickTherapist?.(otherFree.id)}>{otherFree.name} at {otherFree.time}</Button>
           )}
         </div>
       )}

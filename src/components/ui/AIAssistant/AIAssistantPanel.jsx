@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useBodyScrollLock } from '../BottomSheet';
 import Icon from '../../AppIcon';
-import { useAIAssistant } from 'contexts/AIAssistantContext';
+import { useAIAssistant, STARTER_QUESTIONS } from 'contexts/AIAssistantContext';
 import ChatMessage from './ChatMessage';
 import ChatInput from './ChatInput';
 import TypingIndicator from './TypingIndicator';
 import Tooltip from 'components/ui/Tooltip';
 import { useActiveBranchId } from 'contexts/BranchContext';
 import { saveAssistantChat } from 'services/api';
+import Button from 'components/ui/Button';
 
 // Mock responses for Zennly domain
 const getMockResponse = (message) => {
@@ -54,14 +55,15 @@ const getMockResponse = (message) => {
 
 const AIAssistantPanel = () => {
   // The open chat is shared with the sidebar's Assistant tab (contexts/AIAssistantContext).
-  const { isOpen, closeAssistant, messages, setMessages, chatId, chatSaved } = useAIAssistant();
+  const { isOpen, closeAssistant, messages, setMessages, chatId, chatSaved, suggesting } = useAIAssistant();
   const branchId = useActiveBranchId();
   const [isTyping, setIsTyping] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const messagesEndRef = useRef(null);
 
   useBodyScrollLock(isOpen);
-  const panelWidth = isExpanded ? 600 : 420;
+  const panelWidth = isExpanded ? 600 : 400;
+  const title = messages.find(m => m.role === 'user')?.content || 'New chat';
 
   // Scroll to bottom when messages change
   useEffect(() => {
@@ -103,68 +105,50 @@ const AIAssistantPanel = () => {
     setIsTyping(false);
   };
 
+  // Mockups 1B / 3E: beside the page on desktop; full screen on phone, where ✕ goes back.
   return (
     <div
-      className={`h-full transition-all duration-500 ease-out overflow-hidden ${
-        isOpen ? 'opacity-100' : 'w-0 opacity-0'
+      className={`h-full transition-all duration-500 ease-out overflow-hidden max-lg:fixed max-lg:inset-0 max-lg:z-modal max-lg:w-full! ${
+        isOpen ? 'opacity-100' : 'w-0 opacity-0 max-lg:pointer-events-none'
       }`}
       style={{ width: isOpen ? panelWidth : 0 }}
+      inert={isOpen ? undefined : true}
     >
       <div
-        className={`h-full bg-white rounded-xl border border-gray-200 shadow-lg flex flex-col transition-transform duration-500 ease-out ${
+        className={`h-full max-lg:w-full! bg-white rounded-xl max-lg:rounded-none border border-border flex flex-col overflow-hidden transition-transform duration-500 ease-out ${
           isOpen ? 'translate-x-0' : 'translate-x-8'
         }`}
         style={{ width: panelWidth }}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-linear-to-r from-purple-50 to-pink-50 rounded-t-xl">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-linear-to-br from-purple-500 to-pink-500 flex items-center justify-center">
-              <Icon name="Sparkles" size={16} className="text-white" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">AI Assistant</h3>
-              <p className="text-xs text-gray-500">Powered by Zennly AI</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <Tooltip label={isExpanded ? 'Collapse' : 'Expand'} className="contents"><button aria-label={isExpanded ? 'Collapse' : 'Expand'}
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="p-2 hover:bg-white/50 rounded-lg transition-colors"
-            >
-              <Icon
-                name={isExpanded ? 'Minimize2' : 'Maximize2'}
-                size={16}
-                className="text-gray-500"
-              />
-            </button></Tooltip>
-            <button
-              onClick={closeAssistant}
-              className="p-2 hover:bg-white/50 rounded-lg transition-colors"
-            >
-              <Icon name="X" size={16} className="text-gray-500" />
-            </button>
+        {/* Header: the chat's title */}
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border pl-4 pr-2.5">
+          <b className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">{title}</b>
+          <div className="flex items-center gap-0.5 text-text-tertiary">
+            <Tooltip label={isExpanded ? 'Collapse' : 'Expand'} className="contents"><Button variant="ghost" size="sm" iconOnly iconName={isExpanded ? 'Minimize2' : 'Maximize2'} aria-label={isExpanded ? 'Collapse' : 'Expand'} onClick={() => setIsExpanded(!isExpanded)} className="max-lg:hidden" /></Tooltip>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={closeAssistant} />
           </div>
         </div>
 
-        {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto overscroll-contain py-4 space-y-4">
+        {/* Messages */}
+        <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-4 py-5 text-sm leading-normal">
           {messages.map(message => (
             <ChatMessage key={message.id} message={message} />
           ))}
+          {/* Suggestions (the sidebar's Suggestions row): starter questions as chips until the first one is asked */}
+          {suggesting && messages.length === 1 && !isTyping && (
+            <div className="flex flex-wrap gap-1.5">
+              {STARTER_QUESTIONS.map(q => (
+                <Button key={q} variant="secondary" size="xs" onClick={() => handleSendMessage(q)}>
+                  {q}
+                </Button>
+              ))}
+            </div>
+          )}
           {isTyping && <TypingIndicator />}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Area */}
         <ChatInput onSend={handleSendMessage} disabled={isTyping} />
-
-        {/* Footer Disclaimer */}
-        <div className="px-4 pb-3">
-          <p className="text-xs text-gray-400 text-center">
-            AI-generated content may be inaccurate. Verify important information.
-          </p>
-        </div>
       </div>
     </div>
   );

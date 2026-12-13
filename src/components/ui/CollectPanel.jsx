@@ -18,7 +18,7 @@ export const COLLECT_LOCKED_DUE = 0;
 export const collectableAmount = (balance, lockedDue = COLLECT_LOCKED_DUE) => Math.round(((balance || 0) - lockedDue) * 100) / 100;
 
 export const ClosedDayNote = ({ lockedDue = COLLECT_LOCKED_DUE }) => (
-  lockedDue > 0 ? <p className="mt-2 text-[12.5px] text-[#8A6A2E]">{npr(lockedDue)} on closed days can’t be collected here.</p> : null
+  lockedDue > 0 ? <p className="mt-2 text-caption-1-regular text-[#8A6A2E]">{npr(lockedDue)} on closed days can’t be collected here.</p> : null
 );
 
 const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onChanged }) => {
@@ -53,15 +53,15 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
         primary={{ label: chosen.length ? `Collect ${npr(chosenTotal)}` : 'Collect', disabled: chosen.length === 0, onClick: () => setPaying({ primary: chosen[0], others: chosen.slice(1) }) }}
       >
         <FormBody>
-          <p className="text-[13px] text-text-secondary">Unpaid visits that have already happened. Untick any you are not collecting now; the payment window opens next.</p>
+          <p className="text-body-2-regular text-text-secondary">Unpaid visits that have already happened. Untick any you are not collecting now; the payment window opens next.</p>
           <ul className="border border-border rounded-spa divide-y divide-border">
             {(owed || []).map((o) => (
               <li key={o.bookingId}>
                 <label className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-background">
                   <input type="checkbox" className="w-4 h-4 rounded-sm text-primary" checked={ticked.has(o.bookingId)}
                     onChange={(e) => setTicked((prev) => { const n = new Set(prev); if (e.target.checked) n.add(o.bookingId); else n.delete(o.bookingId); return n; })} />
-                  <span className="min-w-0 flex-1 text-[13px]"><span className="font-medium">{shortDate(o.date)}</span><span className="text-[#515152]"> · {o.serviceName}</span></span>
-                  <span className="text-[13px] tabular-nums font-medium">{npr(o.amountDue)}</span>
+                  <span className="min-w-0 flex-1 text-body-2-regular"><span className="font-medium">{shortDate(o.date)}</span><span className="text-[#515152]"> · {o.serviceName}</span></span>
+                  <span className="text-body-2-medium tabular-nums">{npr(o.amountDue)}</span>
                 </label>
               </li>
             ))}

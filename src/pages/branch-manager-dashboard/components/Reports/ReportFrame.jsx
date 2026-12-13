@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
+import HeaderSlot from 'components/ui/HeaderSlot';
 import Icon from 'components/AppIcon';
 import { localizeBranch } from 'utils/industryTerms';
 import CustomSelect from 'components/ui/CustomSelect';
 import { REPORT_PERIODS, getReportRange } from 'utils/reportPeriod';
+import Button from 'components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 
 
 // The shared frame every report uses (ZNLY-159, approved mockup scene B): breadcrumb, title, subtitle, period picker with "vs previous N",
@@ -16,15 +20,16 @@ const TONE = {
 };
 
 export const DeltaChip = ({ delta }) => (delta
-  ? <span className={`inline-block rounded-full px-1.5 text-[11.5px] font-semibold ${TONE[delta.tone]}`}>{delta.text}</span>
+  ? <span className={`inline-block rounded-full px-1.5 text-caption-1-medium ${TONE[delta.tone]}`}>{delta.text}</span>
   : null);
 
 // tile: { key, label, value, prevText, delta, lead }. `prevText` is the previous value already formatted ("vs 4,30,600").
 export const Tile = ({ tile }) => (
-  <div className={`bg-surface rounded-spa-lg border px-3.5 py-3 ${tile.lead ? 'border-primary shadow-[inset_0_0_0_1px_#2D5A27]' : 'border-border'}`}>
-    <div className="text-[11.5px] font-medium text-text-tertiary">{tile.label}</div>
-    <div className={`font-data tabular-nums text-[19px] font-semibold tracking-tight text-text-primary mt-1 mb-0.5`}>{tile.value}</div>
-    <div className="text-[11.5px] text-text-tertiary flex flex-wrap items-center gap-x-1.5 min-h-[18px]">
+  // BoardUI KPI card, the same tile as the Customers strip: soft grey, label, big figure, small print.
+  <div className={`rounded-2xl bg-background-secondary-default p-4 ${tile.lead ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : ''}`}>
+    <div className="text-body-2-medium text-text-secondary">{tile.label}</div>
+    <div className="font-data tabular-nums text-title-1-semibold text-text-primary mt-1">{tile.value}</div>
+    <div className="text-caption-1-regular text-text-tertiary flex flex-wrap items-center gap-x-1.5 min-h-[18px] mt-1">
       {tile.delta ? <DeltaChip delta={tile.delta} /> : null}
       {tile.prevText ? <span>{tile.prevText}</span> : null}
     </div>
@@ -63,24 +68,24 @@ export const InsightList = ({ insights, canOpen, onOpen }) => {
       </div>
       {insights.map((i) => (
         <div key={i.rule} className="border-b border-border last:border-b-0">
-          <div className="px-4 py-3 flex flex-col sm:flex-row gap-2 sm:gap-3 text-[13px] leading-relaxed">
+          <div className="px-4 py-3 flex flex-col sm:flex-row gap-2 sm:gap-3 text-body-2-regular leading-relaxed">
             <span className="text-accent shrink-0">✦</span>
             <div className="flex-1 min-w-0 text-text-secondary">
               <b className="text-text-primary font-semibold">{i.headline}</b>{i.detail}{' '}
               <span className="text-[10.5px] bg-accent/10 text-[#8a6a10] rounded-full px-1.5 font-semibold">Suggestion</span>
             </div>
             <div className="flex gap-1.5 items-start shrink-0 print:hidden">
-              <button type="button" onClick={() => setOpen(open === i.rule ? null : i.rule)} aria-expanded={open === i.rule} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Why?</button>
-              {i.onAct && <button type="button" onClick={i.onAct} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">{i.actLabel}</button>}
+              <Button variant="secondary" size="sm" onClick={() => setOpen(open === i.rule ? null : i.rule)} aria-expanded={open === i.rule}>Why?</Button>
+              {i.onAct && <Button variant="secondary" size="sm" onClick={i.onAct}>{i.actLabel}</Button>}
               {i.view && canOpen(i.view) && (
-                <button type="button" onClick={() => onOpen(i.view)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Open report</button>
+                <Button variant="secondary" size="sm" onClick={() => onOpen(i.view)}>Open report</Button>
               )}
             </div>
           </div>
           {open === i.rule && (
             <div className="mx-4 mb-3 rounded-spa border border-border bg-background px-3 py-2 text-xs text-text-secondary leading-relaxed">
               {i.why}
-              <div className="text-[11px] text-text-tertiary mt-1">{i.source}</div>
+              <div className="text-caption-2-regular text-text-tertiary mt-1">{i.source}</div>
             </div>
           )}
         </div>
@@ -94,10 +99,10 @@ const HowWeCount = ({ items }) => {
   if (!items?.length) return null;
   return (
     <div className="bg-surface border border-border rounded-spa-lg">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center gap-2 px-4 py-3 text-left">
-        <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={14} className="text-text-tertiary" />
-        <b className="text-sm font-semibold text-text-primary">How we count</b>
-      </button>
+      <Button variant="ghost" size="small" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="m-1.5"
+        icon={<Icon name={open ? 'ChevronDown' : 'ChevronRight'} />}>
+        How we count
+      </Button>
       {open && (
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-1 px-4 pb-4 text-xs text-text-secondary leading-relaxed">
           {items.map((d) => <div key={d.term}><b className="text-text-primary font-semibold">{localizeBranch(d.term)}</b>: {localizeBranch(d.text)}</div>)}
@@ -113,39 +118,33 @@ const ReportFrame = ({
   definitions = [], onExport, isFavourite, onToggleFav, children,
 }) => (
   <div className="content-scroll flex-1 min-h-0 overflow-y-auto">
-    <div className="px-4 sm:px-6 lg:px-8 pt-4 pb-10 flex flex-col gap-4 max-w-[1400px]">
-      <button type="button" onClick={onBack} className="lg:hidden inline-flex items-center gap-1 text-[13px] text-text-secondary self-start print:hidden">
-        <Icon name="ChevronLeft" size={14} /> Reports
-      </button>
+    <div className="pt-4 pb-10 flex flex-col gap-4 max-w-[1400px]">
+      <Button variant="ghost" size="xs" onClick={onBack} className="lg:hidden self-start print:hidden" icon={<Icon name="ChevronLeft" />}>
+        Reports
+      </Button>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs text-text-tertiary">
             {reopen}
-            <button type="button" onClick={onHome} className="hover:text-text-primary print:no-underline">Reports</button>
+            <LinkButton variant="secondary" size="xs" onClick={onHome} className="print:no-underline">Reports</LinkButton>
             <span>›</span><span>{groupLabel}</span>
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <h1 className="font-heading font-heading-semibold text-xl text-text-primary">{title}</h1>
+          <HeaderSlot><div className="flex items-center gap-2 mt-1 lg:mt-0">
+            <h1 className="text-title-2-medium text-text-primary">{title}</h1>
             {titleExtra}
-          </div>
-          <p className="text-[13px] text-text-secondary mt-0.5">{subtitle}</p>
+          </div></HeaderSlot>
+          <p className="text-body-2-regular text-text-secondary mt-0.5">{subtitle}</p>
           {range && <p className="hidden print:block text-xs text-text-tertiary mt-1">{range.from} to {range.to} ({range.label}, {range.vsLabel})</p>}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2 print:hidden">
           {periodSlot || (range && <PeriodPicker periodId={periodId} range={range} onPeriod={onPeriod} onCustom={onCustom} />)}
           {onToggleFav && (
-            <button type="button" onClick={onToggleFav} aria-pressed={isFavourite} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
-              <Icon name="Star" size={14} fill={isFavourite ? 'currentColor' : 'none'} className={isFavourite ? 'text-warning' : ''} /> Favourite
-            </button>
+            <Button variant="secondary" onClick={onToggleFav} aria-pressed={isFavourite} icon={<Icon name="Star" size={14} fill={isFavourite ? 'currentColor' : 'none'} className={isFavourite ? 'text-warning' : ''} />}>Favourite</Button>
           )}
           {onExport && (
             <>
-              <button type="button" onClick={onExport} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
-                <Icon name="Download" size={14} /> Export CSV
-              </button>
-              <button type="button" onClick={() => window.print()} className="h-9 px-3 rounded-spa border border-border bg-surface text-xs font-medium inline-flex items-center gap-1.5 hover:bg-black/3">
-                <Icon name="Printer" size={14} /> Print
-              </button>
+              <Button variant="secondary" iconName="Download" onClick={onExport}>Export CSV</Button>
+              <Button variant="secondary" iconName="Printer" onClick={() => window.print()}>Print</Button>
             </>
           )}
         </div>
@@ -162,14 +161,11 @@ const ReportFrame = ({
       {beforeTabs}
 
       {tabs.length > 1 && (
-        <div className="flex gap-5 border-b border-border print:hidden" role="tablist">
-          {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} onClick={() => onTab(t.id)}
-              className={`py-2 -mb-px text-[13px] font-medium border-b-2 ${activeTab === t.id ? 'text-text-primary border-primary' : 'text-text-tertiary border-transparent hover:text-text-secondary'}`}>
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <Tabs selectedKey={activeTab} onSelectionChange={(k) => onTab(String(k))} className="-ml-2.5 print:hidden">
+          <TabList aria-label="Report sections">
+            {tabs.map((t) => <Tab key={t.id} id={t.id}>{t.label}</Tab>)}
+          </TabList>
+        </Tabs>
       )}
 
       {children}

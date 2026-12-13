@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -20,7 +21,6 @@ import SupplierPanel from './SupplierPanel';
 import ImportPanel from './ImportPanel';
 import ProductCategories from './ProductCategories';
 import { ReceivePanel, RemovePanel, MovePanel, SellPanel } from './ProductActionPanels';
-import { ghostBtn } from './productBits';
 import { wordBranch, wordBranches } from '../../../../utils/industryTerms';
 
 const nextMonthStart = (today) => {
@@ -105,9 +105,9 @@ const ProductsPage = ({ view, readOnly = false }) => {
   const startReceive = () => act('receive', {});
   const header = (
     <>
-      {canManage && view === 'products' && <button type="button" onClick={() => act('import')} className={ghostBtn} data-import><Icon name="Upload" size={14} />Import</button>}
+      {canManage && view === 'products' && <Button variant="secondary" size="sm" iconName="Upload" onClick={() => act('import')} data-import>Import</Button>}
       {canCost && (view === 'products' || view === 'stock-history' || view === 'suppliers') && <ExportButton onClick={runExport} disabled={!exportReady} />}
-      {canManage && view !== 'product-categories' && <button type="button" onClick={startReceive} className={ghostBtn} data-receive-stock><Icon name="Download" size={14} />Receive stock</button>}
+      {canManage && view !== 'product-categories' && <Button variant="secondary" size="sm" iconName="Download" onClick={startReceive} data-receive-stock>Receive stock</Button>}
       {canManage && view !== 'product-categories' && <PrimaryButton onClick={() => act('form', {})} data-new-product>New product</PrimaryButton>}
     </>
   );

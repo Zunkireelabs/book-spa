@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { fetchStockMovements } from '../../../../services/api';
@@ -8,8 +9,10 @@ import {
   REASONS, reasonLabel, monthBounds, monthLabel, monthName, recentMonths, movementTotals, movementLeadParts, whenLabel, nepalDate, nepalTime, nepalTime24, npr,
 } from '../../../../services/productsView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, csvDownload, EmptyBlock, ErrorBlock } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, csvDownload, EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Stock history (V25): the one ledger. One row per change: when, product + size, ±change, reason, by, details, left after. Read-only;
 // a mistake is fixed with a new "Count corrected" line. One month at a time (branch = the page's branch). Managers/admins/viewers only.
@@ -102,24 +105,21 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
 
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(stickyTop);
   const months = recentMonths(today, 12);
+  const sel = useRowSelection(useMemo(() => filtered.map((m) => String(m.id)), [filtered]));
+  const tableRef = useRef(null);
   const loading = !moves && !error;
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
-  const colCount = 3 + (isSm ? 1 : 0) + (isMd ? 2 : 0) + 1;
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
+  const colCount = 3 + (isSm ? 1 : 0) + (isMd ? 2 : 0) + 1 + 1;
   const anyFilter = !!(reason || productId || who || query);
 
   const monthMenu = (
     <Menu title="Month" trigger={(open, toggle) => (
-      <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-month
-        className="h-[34px] px-3 rounded-[7px] border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] whitespace-nowrap">
-        <Icon name="Calendar" size={14} className="text-text-tertiary" />{monthLabel(month)}<Icon name="ChevronDown" size={13} className="text-text-tertiary" />
-      </button>)}>
+      <Button variant="secondary" size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-month iconName="Calendar" trailingIcon={<Icon name="ChevronDown" size={13} />} className="whitespace-nowrap">{monthLabel(month)}</Button>)}>
       {(close) => (
         <div className="min-w-[190px] max-h-72 overflow-y-auto">
           {months.map((k) => (
-            <button key={k} type="button" onClick={() => { patch({ m: k === today.slice(0, 7) ? '' : k }); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${k === month ? 'font-medium' : ''}`}>
-              {monthLabel(k)}{k === month && <Icon name="Check" size={13} />}
-            </button>
+            <Button key={k} variant="ghost" size="sm" onClick={() => { patch({ m: k === today.slice(0, 7) ? '' : k }); close(); }} className="w-full justify-start" {...(k === month ? { iconName: 'Check', iconPosition: 'right' } : {})}>{monthLabel(k)}</Button>
           ))}
         </div>
       )}
@@ -139,61 +139,57 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
   return (
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>{toolbar}</div>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={load} /> : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col style={{ width: 92 }} /><col />
-            <col style={{ width: 70 }} />
-            {isSm && <col style={{ width: 170 }} />}
-            {isMd && <col style={{ width: 110 }} />}
-            {isMd && <col style={{ width: '28%' }} />}
-            <col style={{ width: 76 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>When</th>
-              <th scope="col" className={`${th} text-left`} style={thTop}>Product</th>
-              <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Change</th>
-              {isSm && <th scope="col" className={`${th} text-left`} style={thTop}>Reason</th>}
-              {isMd && <th scope="col" className={`${th} text-left`} style={thTop}>By</th>}
-              {isMd && <th scope="col" className={`${th} text-left`} style={thTop}>Details</th>}
-              <th scope="col" className={`${th} text-right pr-2`} style={thTop}>Left after</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? Array.from({ length: 6 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>)
+        <><BulkBar sel={sel} tableRef={tableRef} name="stock-history" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Stock changes" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>When</TableColumn>
+              <TableColumn id="c2" className={`${th}`} style={thTop}>Product</TableColumn>
+              <TableColumn id="c3" className={`${th} text-end `} style={thTop}>Change</TableColumn>
+              {isSm && <TableColumn id="c4" className={`${th}`} style={thTop}>Reason</TableColumn>}
+              {isMd && <TableColumn id="c5" className={`${th}`} style={thTop}>By</TableColumn>}
+              {isMd && <TableColumn id="c6" className={`${th}`} style={thTop}>Details</TableColumn>}
+              <TableColumn id="c7" className={`${th} text-end `} style={thTop}>Left after</TableColumn>
+            </TableHeader>
+          <TableBody>
+            {loading ? Array.from({ length: 6 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 1}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>)
               : filtered.map((m) => (
-                <tr key={m.id} data-movement={m.reason}>
-                  <td className="h-[58px] border-b border-[#F1F1EF] pl-2 align-middle">
-                    <div className="text-[13px] font-medium text-text-primary tabular-nums">{whenLabel(m.createdAt, today)}</div>
-                    <div className="text-[12.5px] text-text-tertiary tabular-nums">{nepalTime(m.createdAt)}</div>
-                  </td>
-                  <td className="h-[58px] border-b border-[#F1F1EF] pr-3 align-middle min-w-0">
-                    <div className="text-[13.5px] font-medium text-text-primary truncate">{m.productName}</div>
-                    <div className="text-[12.5px] text-text-tertiary truncate">{[m.variantName, isOverall ? m.branchName : ''].filter(Boolean).join(' · ') || '—'}{!isSm ? ` · ${reasonText(m)}` : ''}</div>
-                  </td>
-                  <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[14px] font-semibold tabular-nums ${m.delta > 0 ? 'text-[#15803D]' : 'text-text-primary'}`}>{m.delta > 0 ? '+' : '−'}{Math.abs(m.delta)}</td>
+                <TableRow key={m.id} id={String(m.id)} data-movement={m.reason}>
+                  {selectCell(m.productName)}
+                  <TableCell>
+                    <div className=" text-text-primary tabular-nums">{whenLabel(m.createdAt, today)}</div>
+                    <div className="text-caption-1-regular text-text-tertiary tabular-nums">{nepalTime(m.createdAt)}</div>
+                  </TableCell>
+                  <TableCell className="min-w-0">
+                    <div className=" text-text-primary truncate">{m.productName}</div>
+                    <div className="text-caption-1-regular text-text-tertiary truncate">{[m.variantName, isOverall ? m.branchName : ''].filter(Boolean).join(' · ') || '—'}{!isSm ? ` · ${reasonText(m)}` : ''}</div>
+                  </TableCell>
+                  <TableCell className={`text-end tabular-nums ${m.delta > 0 ? 'text-[#15803D]' : 'text-text-primary'}`}>{m.delta > 0 ? '+' : '−'}{Math.abs(m.delta)}</TableCell>
                   {isSm && (
-                    <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
-                      <span className={`h-[22px] rounded-md px-2 text-[11.5px] font-medium inline-flex items-center whitespace-nowrap ${REASONS[m.reason]?.pill || ''}`}>{reasonText(m)}</span>
-                    </td>
+                    <TableCell>
+                      <span className={`h-[22px] rounded-md px-2 text-caption-2-medium inline-flex items-center whitespace-nowrap ${REASONS[m.reason]?.pill || ''}`}>{reasonText(m)}</span>
+                    </TableCell>
                   )}
-                  {isMd && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{m.byName || '—'}</td>}
-                  {isMd && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{detailsOf(m)}</td>}
-                  <td className="h-[58px] border-b border-[#F1F1EF] pr-2 text-right text-[13px] tabular-nums text-text-primary">{m.qtyAfter}</td>
-                </tr>
+                  {isMd && <TableCell className=" text-text-primary truncate">{m.byName || '—'}</TableCell>}
+                  {isMd && <TableCell className=" text-text-primary truncate">{detailsOf(m)}</TableCell>}
+                  <TableCell className="text-end tabular-nums text-text-primary">{m.qtyAfter}</TableCell>
+                </TableRow>
               ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table></>
       )}
       {!loading && !error && filtered.length === 0 && (
         <EmptyBlock icon="ClipboardList" title={moves.length === 0 ? `No stock changes in ${monthLabel(month)}` : 'No changes match'}
           hint={moves.length === 0 ? 'Receiving, selling, moving and counting all show up here.' : 'Try a different search or clear a filter.'}
           action={anyFilter ? { label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', reason: '', product: '', who: '' }, { push: true }); } } : null} />
       )}
+      </div>
+      <CardBottom />
       {!loading && !error && filtered.length > 0 && (
-        <p className="text-[12.5px] text-text-tertiary py-4">Every change to stock is listed here, with who made it and why. Nothing can be edited or deleted; a mistake is fixed with a new “Count corrected” line.</p>
+        <p className="text-caption-1-regular text-text-tertiary py-4">Every change to stock is listed here, with who made it and why. Nothing can be edited or deleted; a mistake is fixed with a new “Count corrected” line.</p>
       )}
     </div>
   );

@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Toast from 'components/ui/Toast';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Switch } from 'components/base/switch/switch';
 import { useNavigate, useParams } from 'react-router-dom';
 import BottomSheet, { SheetRow, useMediaQuery } from '../../../../components/ui/BottomSheet';
 import Icon from '../../../../components/AppIcon';
@@ -18,7 +20,8 @@ import {
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
-import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // "NPR 2,500 – NPR 4,000" for a tiered service: its standard price and every tier price (a blank tier charges the standard price).
 const tierRangeLabel = (service, tiers) => {
@@ -85,6 +88,8 @@ const ServiceManagementPanel = () => {
     }
     return true;
   });
+  const sel = useRowSelection(useMemo(() => filteredServices.map((s) => String(s.id)), [filteredServices]));
+  const tableRef = useRef(null);
 
   const loadCategories = useCallback(async () => {
     const result = await fetchActiveCategories();
@@ -194,7 +199,7 @@ const ServiceManagementPanel = () => {
             {services.length} service{services.length !== 1 ? 's' : ''} configured — price changes affect future bookings only
           </p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => handleOpenCreate()} className="whitespace-nowrap shrink-0">
+        <Button variant="primary" iconName="Plus" onClick={() => handleOpenCreate()} className="whitespace-nowrap shrink-0">
           <span className="md:hidden">Add</span><span className="hidden md:inline">Add Service</span>
         </Button>
       </div>
@@ -204,7 +209,7 @@ const ServiceManagementPanel = () => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
@@ -248,7 +253,7 @@ const ServiceManagementPanel = () => {
           {filteredServices.length === 0 ? (
             <p className="px-4 py-8 text-center text-text-secondary font-body text-sm">
               {services.length === 0 ? (
-                <>No services yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first service</button></>
+                <>No services yet. <Button variant="ghost" size="sm" onClick={() => handleOpenCreate()}>Add the first service</Button></>
               ) : 'No services match your filters.'}
             </p>
           ) : filteredServices.map((s) => {
@@ -267,16 +272,10 @@ const ServiceManagementPanel = () => {
                     {staffChip(s) && <span data-staff-chip className="shrink-0 px-1.5 py-px rounded-[5px] bg-[#F1F3F4] text-[10px] font-medium">{staffChip(s)}</span>}
                   </div>
                 </div>
-                <button type="button" onClick={(e) => { e.stopPropagation(); handleToggle(s); }} aria-label={s.is_active ? `Deactivate ${s.name}` : `Activate ${s.name}`}
-                  className="shrink-0 w-11 h-11 grid place-items-center">
-                  <span className={`relative inline-flex h-6 w-10 items-center rounded-full spa-transition-fast ${s.is_active ? 'bg-success' : 'bg-border'}`}>
-                    <span className={`inline-block h-[18px] w-[18px] rounded-full bg-white spa-transition-fast transform ${s.is_active ? 'translate-x-[19px]' : 'translate-x-[3px]'}`} />
-                  </span>
-                </button>
-                <button type="button" onClick={(e) => { e.stopPropagation(); setMenuFor(s); }} aria-label={`More actions for ${s.name}`}
-                  className="shrink-0 w-11 h-11 grid place-items-center text-text-secondary">
-                  <Icon name="MoreVertical" size={18} />
-                </button>
+                <div onClick={(e) => e.stopPropagation()} className="shrink-0 w-11 h-11 grid place-items-center">
+                  <Switch aria-label={s.is_active ? `Deactivate ${s.name}` : `Activate ${s.name}`} isSelected={!!s.is_active} onChange={() => handleToggle(s)} />
+                </div>
+                <Button variant="ghost" iconOnly iconName="MoreVertical" className="shrink-0" onClick={(e) => { e.stopPropagation(); setMenuFor(s); }} aria-label={`More actions for ${s.name}`} />
               </div>
             );
           })}
@@ -285,34 +284,34 @@ const ServiceManagementPanel = () => {
 
       {/* Table */}
       {!phone && <div className="bg-surface border border-border rounded-spa overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Service Name</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden lg:table-cell">Category</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Duration</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Price</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden md:table-cell">Description</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
-              <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredServices.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+        <BulkBar sel={sel} tableRef={tableRef} name="services" />
+        <Table ref={tableRef} {...sel.props} aria-label="Services" size="sm">
+          <TableHeader>
+              {selectColumn()}
+              <TableColumn id="c1" isRowHeader>Service Name</TableColumn>
+              <TableColumn id="c2" className="hidden lg:table-cell">Category</TableColumn>
+              <TableColumn id="c3">Duration</TableColumn>
+              <TableColumn id="c4">Price</TableColumn>
+              <TableColumn id="c5" className="hidden md:table-cell">Description</TableColumn>
+              <TableColumn id="c6">Status</TableColumn>
+              {actionColumn('', 3)}
+          </TableHeader>
+          <TableBody
+            renderEmptyState={() => (
+              <div className="px-4 py-8 text-center text-text-secondary font-body text-sm">
                   {services.length === 0 ? (
-                    <>No services yet. <button type="button" onClick={() => handleOpenCreate()} className="text-primary font-body-medium hover:underline">Add the first service</button></>
+                    <>No services yet. <Button variant="ghost" size="sm" onClick={() => handleOpenCreate()}>Add the first service</Button></>
                   ) : 'No services match your filters.'}
-                </td>
-              </tr>
-            ) : (
-              filteredServices.map((s) => (
-                <tr key={s.id} className={`border-b border-border last:border-b-0 ${rowTone(false, flashId === s.id)}`}>
-                  <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</td>
-                  <td className="px-4 py-3 font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</td>
-                  <td className="px-4 py-3 font-body text-sm text-text-secondary">{s.duration_minutes} min</td>
-                  <td className="px-4 py-3 font-data text-sm text-text-primary">
+              </div>
+            )}
+          >
+            {filteredServices.map((s) => (
+                <TableRow key={s.id} id={String(s.id)} className={`${rowTone(false, flashId === s.id)}`}>
+                  {selectCell(s.name)}
+                  <TableCell className={`font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</TableCell>
+                  <TableCell className="font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</TableCell>
+                  <TableCell className="font-body text-sm text-text-secondary">{s.duration_minutes} min</TableCell>
+                  <TableCell className=" text-sm text-text-primary">
                     {s.is_on_offer ? (
                       <div className="flex flex-col gap-0.5">
                         <span className="text-xs text-text-tertiary line-through">{formatNPR(s.original_price_npr ?? s.price_npr)}</span>
@@ -330,50 +329,28 @@ const ServiceManagementPanel = () => {
                     ) : (
                       tierRangeLabel(s, tierPrices[s.id]) || formatNPR(s.price_npr)
                     )}
-                  </td>
-                  <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell max-w-[200px] truncate">
+                  </TableCell>
+                  <TableCell className="font-body text-sm text-text-secondary hidden md:table-cell max-w-[200px] truncate">
                     {s.description || '—'}
-                  </td>
-                  <td className="px-4 py-3">
+                  </TableCell>
+                  <TableCell>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-caption ${
                       s.is_active
-                        ? 'bg-success/10 text-success'
+                        ? 'bg-primary/10 text-primary'
                         : 'bg-text-secondary/10 text-text-secondary'
                     }`}>
                       {s.is_active ? 'Active' : 'Inactive'}
                     </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <Tooltip label="Edit" className="contents"><button aria-label="Edit"
-                        onClick={() => handleOpenEdit(s)}
-                        className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                      >
-                        <Icon name="Pencil" size={16} />
-                      </button></Tooltip>
-                      <Tooltip label="Delete" className="contents"><button aria-label="Delete"
-                        onClick={() => setConfirmDelete(s)}
-                        className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                      >
-                        <Icon name="Trash2" size={16} />
-                      </button></Tooltip>
-                      <Tooltip label={s.is_active ? 'Deactivate' : 'Activate'} className="contents"><button aria-label={s.is_active ? 'Deactivate' : 'Activate'}
-                        onClick={() => handleToggle(s)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                          s.is_active ? 'bg-success' : 'bg-border'
-                        }`}
-                      >
-                        <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                          s.is_active ? 'translate-x-6' : 'translate-x-1'
-                        }`} />
-                      </button></Tooltip>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                  </TableCell>
+                  {actionCell(<RowMenu label={s.name} items={[
+                    { label: 'Edit', icon: 'Pencil', onClick: () => handleOpenEdit(s) },
+                    { label: s.is_active ? 'Deactivate' : 'Activate', icon: s.is_active ? 'EyeOff' : 'Eye', onClick: () => handleToggle(s) },
+                    { label: 'Delete', icon: 'Trash2', danger: true, onClick: () => setConfirmDelete(s) },
+                  ]} />, 3)}
+                </TableRow>
+              ))}
+          </TableBody>
+        </Table>
       </div>}
 
       {menuFor && (
@@ -394,10 +371,7 @@ const ServiceManagementPanel = () => {
       )}
 
       {undoToast && (
-        <div role="status" className="fixed toast-bottom left-4 right-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-[420px] z-toast px-4 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center gap-4 bg-text-primary text-white">
-          <span className="flex-1 min-w-0 truncate font-body text-sm">{undoToast.msg}</span>
-          <button type="button" onClick={undoToast.undo} className="shrink-0 min-h-touch -my-2 px-2 text-sm font-semibold text-[#9BD48F]">Undo</button>
-        </div>
+        <Toast title={undoToast.msg} action={{ label: 'Undo', onClick: undoToast.undo }} onClose={() => setUndoToast(null)} />
       )}
 
       {/* Deactivate / delete: small centred confirms (create / edit open the service detail page) */}

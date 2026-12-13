@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
-import { PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
 import {
   updateBlock,
   rescheduleBooking,
@@ -60,10 +60,11 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
 
   // Configure drag sensors with activation constraints
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    // Mouse only: a finger swipe on a phone or tablet must always scroll, never move a booking.
+    // On touch a booking is moved from its pop-up (Reschedule / click-to-place), not by dragging.
+    useSensor(MouseSensor, {
       activationConstraint: {
-        // Require 5px movement or 150ms delay before drag starts
-        // This prevents accidental drags and allows clicks to work
+        // 5px of movement before a drag starts, so a plain click still opens the booking
         distance: 5,
       },
     })

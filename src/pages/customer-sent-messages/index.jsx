@@ -3,9 +3,11 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import AppShell from '../../components/ui/AppShell';
+import HeaderSlot from '../../components/ui/HeaderSlot';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchCustomerProfile, fetchOutreachMessages } from '../../services/api';
 import { formatStampNow } from '../../utils/clockTime';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 const STATUS_COLORS = {
   sent: 'bg-success/10 text-success',
@@ -80,17 +82,16 @@ const CustomerSentMessagesPage = () => {
   const goBack = () => navigate(`/${orgSlug}/customers/${customerId}`);
 
   return (
-    <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
-      <div className="bg-background min-h-full">
-        <div className="sticky top-0 z-header bg-surface border-b border-border px-6 py-3">
-          <button onClick={goBack} className="font-body text-sm text-text-secondary hover:text-primary spa-transition-fast">
-            ← Back to {customer ? customer.fullName : 'Customer'}
-          </button>
-        </div>
+    <AppShell variant="page" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
+      <div className="space-y-4 pb-6">
+        <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary" aria-label="Breadcrumb">
+          <LinkButton size="small" variant="secondary" onClick={goBack}><Icon name="ChevronLeft" size={14} />{customer ? customer.fullName : 'Customer'}</LinkButton>
+          <span>/</span>
+          <span className="text-text-primary truncate">Sent messages</span>
+        </nav></HeaderSlot>
+        <h1 className="text-title-2-medium text-text-primary">Sent messages</h1>
 
-        <div className="max-w-5xl mx-auto px-6 py-8 space-y-6">
-          <h1 className="font-accent text-5xl text-text-primary">Sent Messages</h1>
-
+        <div className="space-y-4">
           <div className="flex items-center gap-2 max-w-md">
             <div className="relative flex-1">
               <Icon name="Search" size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
@@ -113,7 +114,7 @@ const CustomerSentMessagesPage = () => {
             <div className="flex items-center gap-2 p-4 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
               <Icon name="AlertCircle" size={16} />
               <span>{error}</span>
-              <button onClick={load} className="ml-auto underline">Retry</button>
+              <LinkButton size="small" onClick={load} className="ml-auto">Retry</LinkButton>
             </div>
           ) : filteredMessages.length === 0 ? (
             <div className="bg-background rounded-spa p-6 flex items-start gap-3">

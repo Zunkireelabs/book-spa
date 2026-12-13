@@ -14,7 +14,7 @@ const LOOKS = {
 const TransferPill = ({ state, children, className = '' }) => (
   <span
     data-transfer-pill={state}
-    className={`inline-flex items-center rounded-full px-2 py-0.5 font-body text-[11px] font-medium leading-tight whitespace-nowrap ${LOOKS[state] || LOOKS.upcoming} ${className}`}
+    className={`inline-flex items-center rounded-full px-2 py-0.5 font-body text-caption-2-medium leading-tight whitespace-nowrap ${LOOKS[state] || LOOKS.upcoming} ${className}`}
   >
     <Icon name="ArrowRightLeft" size={11} className="mr-1 shrink-0" />
     {children}

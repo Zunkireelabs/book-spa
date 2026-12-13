@@ -18,6 +18,8 @@ import CustomersTab from './CustomersTab';
 import ServicesTab from './ServicesTab';
 import AttendanceTab from './AttendanceTab';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: 'LayoutGrid' },
@@ -86,9 +88,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
 
   return (
     <div className="space-y-5">
-      <button onClick={onBack} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary spa-transition-fast">
-        <Icon name="ChevronLeft" size={16} /><span>{backLabel}</span>
-      </button>
+      <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack}>{backLabel}</Button>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -96,7 +96,7 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="font-heading font-heading-semibold text-xl text-text-primary truncate">{therapistName}</h2>
-              {row && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.tier.cls}`}>{row.tier.label} · {row.score}</span>}
+              {row && <span className={`rounded-full px-2 py-0.5 text-caption-2-semibold ${row.tier.cls}`}>{row.tier.label} · {row.score}</span>}
             </div>
             <p className="font-body text-sm text-text-secondary">
               {staffLabel}{row?.branch_name ? ` · ${row.branch_name}` : ''}{rank ? ` · #${rank.rank} in service sales of ${rank.of} ${rank.of === 1 ? lower : `${lower}s`}` : ''}
@@ -105,29 +105,25 @@ const TherapistDetailView = ({ therapistId, therapistName, branchId, onBack, per
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <PeriodPicker periodId={periodId} range={range} onPeriod={onPeriod} onCustom={setCustom} />
-          <Tooltip label={onCustomers ? 'Export customers, one row per customer' : onServices ? 'Export what this tab shows, one row per service' : onAttendance ? 'Export attendance, one row per day' : 'Export bookings, one row per booking'} className="contents"><button type="button" disabled={onCustomers ? !custView : onAttendance ? !d?.attendance : !d?.bookingList}
-            onClick={() => {
+          <Tooltip label={onCustomers ? 'Export customers, one row per customer' : onServices ? 'Export what this tab shows, one row per service' : onAttendance ? 'Export attendance, one row per day' : 'Export bookings, one row per booking'} className="contents"><Button variant="secondary" iconName="Download" disabled={onCustomers ? !custView : onAttendance ? !d?.attendance : !d?.bookingList} onClick={() => {
               const slug = String(therapistName).toLowerCase().replace(/\s+/g, '-');
               if (onCustomers) downloadCsv(`${slug}-customers-${range.from}-to-${range.to}.csv`, customerCsvRows([...custView.served, ...custView.notClosed, ...custView.upcoming, ...custView.cancelled]));
               else if (onAttendance) downloadCsv(`${slug}-attendance-${range.from}-to-${range.to}.csv`, attendanceCsvRows(d.attendance));
               else if (onServices) downloadCsv(`${slug}-services-${range.from}-to-${range.to}.csv`, servicesCsvRows(d.bookingList));
               else downloadCsv(`${slug}-bookings-${range.from}-to-${range.to}.csv`, csvRows(d.bookingList));
-            }}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-primary hover:bg-black/3 disabled:opacity-50">
-            <Icon name="Download" size={14} />CSV
-          </button></Tooltip>
+            }}>CSV</Button></Tooltip>
         </div>
       </div>
 
-      <div className="flex flex-nowrap items-center gap-5 border-b border-border overflow-x-auto whitespace-nowrap">
-        {TABS.map((tab) => (
-          <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 pb-2.5 -mb-px text-sm font-body font-body-medium border-b-2 spa-transition-fast ${activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
-            <Icon name={tab.icon} size={14} /><span>{tab.label}</span>
-            {counts[tab.key] != null && <span className="rounded-full bg-black/5 px-1.5 text-[11px] text-text-secondary">{counts[tab.key]}</span>}
-          </button>
-        ))}
-      </div>
+      <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} aria-label="Detail views" className="-ml-2.5 overflow-x-auto">
+        <TabList>
+          {TABS.map((tab) => (
+            <Tab key={tab.key} id={tab.key} count={counts[tab.key] != null ? counts[tab.key] : undefined}>
+              <Icon name={tab.icon} size={14} /><span>{tab.label}</span>
+            </Tab>
+          ))}
+        </TabList>
+      </Tabs>
 
       <div>
         {activeTab === 'overview' && <OverviewTab bookedCustomers={custView ? custView.counts.booked : null} row={row} report={report} prevRow={prevRow} maxSales={maxSales} range={range} ov={ov} reportLoading={reportLoading} onRetry={load} onNeedsClosing={onNeedsClosing} />}

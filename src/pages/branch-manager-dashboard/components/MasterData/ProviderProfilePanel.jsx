@@ -6,6 +6,7 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { updateOrgProfileSetting, updateOrgBranding, uploadOrgBrandingImage } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const LIST_FIELDS = [
   { key: 'amenities', label: 'Amenities', placeholder: 'e.g. Free WiFi' },
   { key: 'included_with_visit', label: 'Included With Every Visit', placeholder: 'e.g. Welcome drink' },
@@ -35,14 +36,7 @@ const ListFieldEditor = ({ label, placeholder, items, onChange }) => {
             <span className="flex-1 px-3 py-1.5 bg-background border border-border rounded-spa text-sm text-text-primary">
               {item}
             </span>
-            <button
-              type="button"
-              onClick={() => removeItem(index)}
-              className="p-1.5 rounded-sm hover:bg-error/10 text-text-secondary hover:text-error"
-              aria-label={`Remove ${item}`}
-            >
-              <Icon name="X" size={14} />
-            </button>
+            <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => removeItem(index)} aria-label={`Remove ${item}`} />
           </div>
         ))}
         <div className="flex items-center gap-2">
@@ -100,14 +94,7 @@ const BrandingImageField = ({ label, hint, preview, onFileSelected, onRemove, up
                 Replace
                 <input type="file" accept={ALLOWED_IMAGE_TYPES.join(',')} onChange={handleChange} className="hidden" />
               </label>
-              <button
-                type="button"
-                onClick={onRemove}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-error/30 bg-error/5 hover:bg-error/10 spa-transition-fast text-sm text-error"
-              >
-                <Icon name="Trash2" size={14} />
-                Remove
-              </button>
+              <Button variant="secondary" size="sm" iconName="Trash2" onClick={onRemove}>Remove</Button>
             </div>
           </div>
         ) : (
@@ -239,7 +226,7 @@ const ProviderProfilePanel = () => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
@@ -268,13 +255,7 @@ const ProviderProfilePanel = () => {
 
       <div className="space-y-2 p-4 border border-border rounded-spa">
         <label className="font-body font-body-medium text-sm text-text-primary">About</label>
-        <textarea
-          value={about}
-          onChange={(e) => setAbout(e.target.value)}
-          rows={4}
-          placeholder="A short description shown on the Overview tab of the booking page."
-          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
-        />
+        <Textarea value={about} onChange={(v) => setAbout(v)} rows={4} placeholder="A short description shown on the Overview tab of the booking page." />
         <Button variant="outline" size="sm" loading={saving === 'about'} onClick={() => saveSetting('about', about)}>
           Save About
         </Button>
@@ -293,13 +274,7 @@ const ProviderProfilePanel = () => {
 
       <div className="space-y-2 p-4 border border-border rounded-spa">
         <label className="font-body font-body-medium text-sm text-text-primary">Cancellation Policy</label>
-        <textarea
-          value={cancellationPolicy}
-          onChange={(e) => setCancellationPolicy(e.target.value)}
-          rows={4}
-          placeholder="Shown on the Policies tab of the booking page."
-          className="w-full px-3 py-2 border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary"
-        />
+        <Textarea value={cancellationPolicy} onChange={(v) => setCancellationPolicy(v)} rows={4} placeholder="Shown on the Policies tab of the booking page." />
         <Button
           variant="outline"
           size="sm"

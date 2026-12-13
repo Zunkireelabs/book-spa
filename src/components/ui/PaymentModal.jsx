@@ -1,14 +1,18 @@
 import { NEPAL_TZ, nepalToday } from '../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
+import { RiPercentLine } from '@remixicon/react';
+import { RowMenu } from './TableKit';
 import { useIndustry } from '../../hooks/useIndustry';
 import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
 import CustomSelect from './CustomSelect';
-import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent } from './SplitPayment';
+import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent, MENU_CARD, menuLeft } from './SplitPayment';
+import { CONTROL, CONTROL_ERROR } from './control';
 import {
   fetchMembershipForBooking,
   fetchReferralRewardForBooking,
@@ -40,6 +44,9 @@ import {
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
 import Tooltip from 'components/ui/Tooltip';
 
+import { Textarea } from 'components/base/textarea/textarea';
+// The checkout's text actions (Add a discount, Redeem a voucher code, Add a tip): one look, accent, 14px, 16px icon.
+
 // First immediately-selectable leaf value in the tree — a plain method, or a
 // group's first sub-method (the group name itself isn't selectable once it has
 // sub-methods). Used to seed the default tender payment mode.
@@ -64,12 +71,12 @@ const isCreditMode = (m) => CREDIT_MODES.includes(m);
 
 // Small presentational pieces (module scope so they keep a stable identity across renders).
 const Check = ({ on, disabled }) => (
-  <span className={`w-[14px] h-[14px] rounded-[4px] border grid place-items-center flex-none ${on ? 'bg-primary border-primary text-white' : 'bg-white border-[#CFD0CC]'} ${disabled ? 'opacity-70' : ''}`}>
+  <span className={`w-[14px] h-[14px] rounded-[4px] border grid place-items-center flex-none ${on ? 'bg-accent-500 border-accent-500 text-white' : 'bg-white border-border-checkbox-default'} ${disabled ? 'opacity-70' : ''}`}>
     {on && <Icon name="Check" size={10} strokeWidth={3} />}
   </span>
 );
 const SectionLabel = ({ children, hint }) => (
-  <div className="flex items-baseline justify-between text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase mb-2">
+  <div className="flex items-baseline justify-between text-caption-1-medium font-medium text-text-tertiary tracking-[.04em] uppercase mb-2">
     <span>{children}</span>{hint && <span className="normal-case tracking-normal font-normal">{hint}</span>}
   </div>
 );
@@ -84,7 +91,7 @@ const restIndexOf = (rows, restOn) => {
 // booking's own discount ("Use N% instead"), or a quiet "no discount on these services" for an active member.
 const fmtN = (n) => Number(n || 0).toLocaleString('en-IN');
 const StarDot = ({ muted = false }) => (
-  <span className={`w-[18px] h-[18px] rounded-full grid place-items-center flex-none ${muted ? 'bg-[#F1F1EF] text-[#B4B4BA]' : 'bg-[#FBF3DF] text-[#C99A2E]'}`}>
+  <span className={`w-[18px] h-[18px] rounded-full grid place-items-center flex-none ${muted ? 'bg-background-secondary-default text-text-tertiary' : 'bg-warning/10 text-warning'}`}>
     <Icon name="Star" size={9} className="fill-current" strokeWidth={0} />
   </span>
 );
@@ -93,7 +100,7 @@ const MemberLine = ({ st, onToggle }) => {
   const { md, on } = st;
   if (md.kind === 'noRule') {
     return (
-      <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-text-tertiary" data-member-line="none">
+      <div className="flex items-center gap-2 min-h-[30px] pl-6 text-caption-1-medium text-text-tertiary" data-member-line="none">
         <StarDot muted />No {md.tierName} discount on {md.label} services
       </div>
     );
@@ -103,48 +110,42 @@ const MemberLine = ({ st, onToggle }) => {
       <div className="flex items-start gap-2 pl-6 py-1.5" data-member-line="on">
         <span className="mt-0.5"><StarDot /></span>
         <div className="flex-1 min-w-0">
-          <div className="text-[13px] text-[#9A6B0B] truncate">{md.tierName} · {md.pct}% off {md.label.toLowerCase()}</div>
-          <div className="text-[11.5px] text-text-tertiary">{md.capped ? `Capped at NPR ${fmtN(md.amount)} (already paid NPR ${fmtN(md.paid)})` : 'Added automatically'}</div>
+          <div className="text-body-medium text-warning truncate">{md.tierName} · {md.pct}% off {md.label.toLowerCase()}</div>
+          <div className="text-caption-1-medium text-text-tertiary">{md.capped ? `Capped at NPR ${fmtN(md.amount)} (already paid NPR ${fmtN(md.paid)})` : 'Added automatically'}</div>
         </div>
-        <span className="text-[13px] text-[#9A6B0B] tabular-nums whitespace-nowrap">−{fmtN(st.memberAmount)}</span>
-        <button type="button" onClick={() => onToggle(false)} className="text-[11.5px] text-text-tertiary underline underline-offset-2 hover:text-[#0E0D0C]" data-member-remove>Remove</button>
+        <span className="text-body-medium text-warning tabular-nums whitespace-nowrap">−{fmtN(st.memberAmount)}</span>
+        <LinkButton variant="secondary" size="xs" onClick={() => onToggle(false)} data-member-remove>Remove</LinkButton>
       </div>
     );
   }
   if (md.kind === 'better') {
     return (
-      <div className="ml-6 mt-1 mb-1.5 flex items-center gap-2.5 rounded-lg border border-dashed border-[#E7C766] bg-[#FFFBF0] px-3 py-2" data-member-line="better">
-        <Icon name="Star" size={11} className="fill-current text-[#C99A2E] flex-none" strokeWidth={0} />
-        <span className="flex-1 min-w-0 text-[12.5px] text-[#92600A]">{md.tierName} gets <b className="font-semibold">{md.pct}%</b> on {md.label.toLowerCase()}. Save the guest NPR {fmtN(md.extra)} more.</span>
-        <button type="button" onClick={() => onToggle(true)} className="h-7 px-2.5 rounded-md border border-[#E7C766] bg-white text-[12px] font-semibold text-[#92600A] whitespace-nowrap hover:bg-[#FFF6DD]" data-member-use>Use {md.pct}% instead</button>
+      <div className="ml-6 mt-1 mb-1.5 flex items-center gap-2.5 rounded-lg border border-dashed border-warning/30 bg-warning/5 px-3 py-2" data-member-line="better">
+        <Icon name="Star" size={11} className="fill-current text-warning flex-none" strokeWidth={0} />
+        <span className="flex-1 min-w-0 text-caption-1-medium text-warning">{md.tierName} gets <b className="font-semibold">{md.pct}%</b> on {md.label.toLowerCase()}. Save the guest NPR {fmtN(md.extra)} more.</span>
+        <Button variant="secondary" size="sm" onClick={() => onToggle(true)} data-member-use>Use {md.pct}% instead</Button>
       </div>
     );
   }
   return (
-    <div className="flex items-center gap-2 min-h-[30px] pl-6 text-[12.5px] text-text-tertiary" data-member-line="off">
+    <div className="flex items-center gap-2 min-h-[30px] pl-6 text-caption-1-medium text-text-tertiary" data-member-line="off">
       <StarDot muted /><span className="flex-1">Member discount removed</span>
-      <button type="button" onClick={() => onToggle(true)} className="text-[12.5px] font-medium text-primary hover:underline" data-member-addback>Add back {md.pct}%</button>
+      <LinkButton variant="primary" size="xs" onClick={() => onToggle(true)} data-member-addback>Add back {md.pct}%</LinkButton>
     </div>
   );
 };
 
 const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText }) => (
-  <div className="flex items-center gap-2.5 min-h-touch border-b border-[#F1F1EF] last:border-b-0 py-1.5">
-    <span className="w-7 h-7 rounded-[7px] border border-[#E7E8E6] bg-white grid place-items-center text-[#515152] flex-none"><Icon name={icon} size={15} strokeWidth={1.6} /></span>
+  <div className="flex items-center gap-2.5 min-h-touch border-b border-separator-border last:border-b-0 py-1.5">
+    <span className="w-7 h-7 rounded-[7px] border border-border-button-default bg-white grid place-items-center text-text-secondary flex-none"><Icon name={icon} size={15} strokeWidth={1.6} /></span>
     <span className="flex-1 min-w-0">
-      <span className="block font-medium text-[13px] text-[#0E0D0C] truncate">{title}</span>
-      <span className="block text-[12px] text-text-tertiary tabular-nums truncate">{sub}</span>
+      <span className="block font-medium text-body-medium text-text-primary truncate">{title}</span>
+      <span className="block text-caption-1-medium text-text-tertiary tabular-nums truncate">{sub}</span>
     </span>
     {disabledText ? (
-      <span className="text-[11.5px] text-text-tertiary text-right max-w-[110px] leading-tight">{disabledText}</span>
+      <span className="text-caption-1-medium text-text-tertiary text-right max-w-[110px] leading-tight">{disabledText}</span>
     ) : (
-      <button
-        type="button"
-        onClick={applied ? onRemove : onApply}
-        className={`h-[26px] px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1 flex-none border ${applied ? 'border-transparent bg-[#EEF3EC] text-primary' : 'border-[#E7E8E6] bg-white text-[#0E0D0C] hover:bg-[#F7F7F5]'}`}
-      >
-        {applied && <Icon name="Check" size={12} strokeWidth={2.4} />}{applied ? 'Applied' : 'Apply'}
-      </button>
+      <Button variant={applied ? 'ghost' : 'secondary'} size="sm" iconName={applied ? 'Check' : undefined} onClick={applied ? onRemove : onApply} className="flex-none">{applied ? 'Applied' : 'Apply'}</Button>
     )}
   </div>
 );
@@ -157,6 +158,10 @@ const PaymentModal = ({
   addOnCandidates = null, // optional: every bundle-able booking; `additionalBookings` is then just the initially ticked subset
   onConfirm,
   onClose,
+  onDiscountAll = null, // the whole-booking discount link: the form goes back to ONE discount for every service
+  onDiscountRow = null, // a service row's own "Add a discount" was opened: the booking's form switches to "a different discount per service"
+  discountCloseRef = null, // optional ref object: Checkout puts a function in .current that hides its discount form (the form's Cancel button)
+  discountHostRef = null, // optional: the booking's Discount form (all discount rules live there) is shown inside this Checkout, in the div this ref callback gets
   isSubmitting,
   dueHolderSuggestions = [],
   onAddClient = undefined, // ZNLY-327: walk-in with no client: opens the booking's Add client list (the host closes this modal)
@@ -187,6 +192,9 @@ const PaymentModal = ({
   // candidate list, the passed `additionalBookings` are the candidates, all ticked (the
   // behaviour every caller had before the Checkout dialog made them individually optional).
   const candidates = addOnCandidates || initialAdditional;
+  const [showDiscount, setShowDiscount] = useState(false);
+  if (discountCloseRef) discountCloseRef.current = () => setShowDiscount(false);
+  const [discountAt, setDiscountAt] = useState(null);   // which service row the Discount form is shown under (the one form, one place at a time)
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
@@ -857,6 +865,7 @@ const PaymentModal = ({
   const [touched, setTouched] = useState(false);
   useEffect(() => { if (cp.count > 0) setTouched(true); }, [cp.count]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmPay, setConfirmPay] = useState(false); // "Collect NPR X by <method>?" check before the payment is saved
   const [showNotes, setShowNotes] = useState(false);
   const [showVoucherSearch, setShowVoucherSearch] = useState(false);
   const [restOn, setRestOn] = useState(true); // false once staff type into the REST row themselves
@@ -1059,7 +1068,7 @@ const PaymentModal = ({
 
   const openMenu = (idx) => {
     const el = methodBtnRefs.current[idx];
-    if (el) setMenu({ idx, rect: el.getBoundingClientRect() });
+    if (el) setMenu({ idx, rect: el.getBoundingClientRect(), bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() });
   };
   // Closing the menu without choosing drops a new row that still has no method.
   const closeMenu = () => {
@@ -1189,6 +1198,14 @@ const PaymentModal = ({
     try { await handleSubmit(); } finally { submittingRef.current = false; setLocalBusy(false); }
   };
 
+  // Money going in is confirmed once, naming the method, so a wrong tap (Card for Cash) is caught while nothing is recorded yet.
+  // Skipped when nothing is taken (leave due / member-only) and for a lone QR row (its primary already reads "Confirm … received").
+  const askCollect = () => {
+    if (!canSubmit || submittingRef.current) return;
+    if (entered > 0 && !qrSingle && !memberOnly) setConfirmPay(true); else doSubmit();
+  };
+  const payMethods = tenders.filter((t) => Number(t.amount) > 0).map((t) => tenderLabel(t)).join(' + ');
+
   const requestClose = () => {
     if (busy) return;
     if (receipt) { onClose?.({ paid: true }); return; }
@@ -1285,16 +1302,17 @@ const PaymentModal = ({
       e.stopPropagation();
       if (popover) { setPopover(null); return; }
       if (confirmDiscard) { setConfirmDiscard(false); return; }
+      if (confirmPay) { setConfirmPay(false); return; }
       requestClose();
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       const tag = e.target.tagName;
-      if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || e.defaultPrevented || confirmDiscard || popover) return;
+      if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || e.defaultPrevented || confirmDiscard || confirmPay || popover) return;
       e.preventDefault();
       e.stopPropagation();
       if (receipt) onClose?.({ paid: true });
-      else doSubmit();
+      else askCollect();
       return;
     }
     if (e.key === 'Tab' && dialogRef.current && (dialogRef.current.contains(e.target) || e.target === document.body)) {
@@ -1329,7 +1347,7 @@ const PaymentModal = ({
   const whatsappUrl = receipt ? buildWhatsAppUrl(receipt.guestPhone, buildReceiptText(receipt)) : null;
 
   // ───────────────────────── render helpers ─────────────────────────
-  const openPopover = (kind, value, el) => setPopover({ kind, value, rect: el.getBoundingClientRect() });
+  const openPopover = (kind, value, el) => setPopover({ kind, value, rect: el.getBoundingClientRect(), bounds: el.closest('[role="dialog"]')?.getBoundingClientRect() });
 
   const topItems = PAYMENT_TREE.slice(0, 4);
   const moreItems = PAYMENT_TREE.slice(4);
@@ -1341,7 +1359,7 @@ const PaymentModal = ({
     else pickMethod(item.value);
   };
 
-  const inputBase = 'h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border bg-white px-2.5 text-right text-[13px] font-medium tabular-nums text-[#0E0D0C] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
+  const inputBase = `${CONTROL} w-[120px]! text-right font-medium tabular-nums`;
 
   // ───────────────────────── render ─────────────────────────
   const dueFraction = grandTotal > 0 ? Math.min(entered / grandTotal, 1) : 0;
@@ -1369,7 +1387,7 @@ const PaymentModal = ({
       onConfirm={confirmFromOverlay} confirmDisabled={qrSingle && !canSubmit} reason={qrSingle && !canSubmit && blockReason ? blockReason : ''} confirmRef={presentConfirmRef} />
   );
   const menuEl = menu && tenders[menu.idx] && createPortal(
-    <MethodMenu rect={menu.rect} tree={PAYMENT_TREE}
+    <MethodMenu rect={menu.rect} bounds={menu.bounds} tree={PAYMENT_TREE}
       usedValues={new Set(tenders.filter((x, xi) => xi !== menu.idx && x.paymentMode).map((x) => String(x.paymentMode)))}
       activeValue={tenders[menu.idx].paymentMode} onPick={chooseMethod} onClose={closeMenu} />,
     document.body
@@ -1377,6 +1395,7 @@ const PaymentModal = ({
   const popoverEl = popover && createPortal(
     <PopoverList
       rect={popover.rect}
+      bounds={popover.bounds}
       onClose={() => setPopover(null)}
       groups={popover.kind === 'sub'
         ? [{ title: null, items: (PAYMENT_TREE.find((i) => i.value === popover.value)?.subMethods || []) }]
@@ -1389,56 +1408,63 @@ const PaymentModal = ({
 
   const dialog = receipt ? (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Payment collected"
-      className="checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in">
+      className={`checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] ${viewingBill // the bill needs the full height; the receipt alone fits its content
+        ? 'h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:h-[92dvh]'
+        : 'max-h-[min(640px,calc(100dvh-24px))] min-[960px]:max-h-[min(640px,calc(100dvh-64px))] max-md:max-h-[92dvh]'} max-md:w-full max-md:max-w-none max-md:rounded-t-[16px] max-md:rounded-b-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in`}>
       {viewingBill ? (<>
-        <div className="h-14 px-3 border-b border-[#E7E8E6] flex items-center gap-2 flex-none">
-          <button type="button" onClick={() => setViewingBill(false)} className="h-9 max-md:h-11 pl-2 pr-3 rounded-[7px] text-[13px] font-medium inline-flex items-center gap-1 hover:bg-[#F7F7F5]" data-bill-back><Icon name="ChevronLeft" size={16} />Back</button>
-          <span className="text-[13px] font-medium">Bill</span>
+        <div className="h-14 px-3 border-b border-border-button-default flex items-center gap-2 flex-none">
+          <Button variant="ghost" iconName="ChevronLeft" onClick={() => setViewingBill(false)} data-bill-back>Back</Button>
+          <span className="text-body-medium font-medium">Bill</span>
         </div>
         <div className="overflow-y-auto flex-1 min-h-0"><BillInDialog bookingId={multiServiceBookings ? mainBookingId : (receipt.billIds?.[0] || mainBookingId)} extraIds={multiServiceBookings ? [] : (receipt.billIds || []).slice(1)} /></div>
       </>) : (
-      <div className="px-7 py-7 text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col justify-center">
-        <div className="w-10 h-10 rounded-full bg-[#EEF3EC] text-primary grid place-items-center mx-auto"><Icon name="Check" size={20} strokeWidth={2.2} /></div>
-        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
-        <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
-        <div className="text-[13px] text-[#515152] mt-0.5">
-          {receipt.guestName && <>{receipt.guestName} · </>}
-          {receiptStatus(receipt).due
-            ? <span className="text-[#B45309]">{receiptStatus(receipt).text}</span>
-            : receiptStatus(receipt).text}
+      <div className="text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col">
+        <div className="relative pt-9 pb-7 px-7 rounded-t-[14px] max-md:rounded-t-[16px] bg-linear-to-b from-accent-50 to-white">
+          {/* Same exit as Done: the payment is already recorded, so the caller still gets { paid: true } and refreshes. */}
+          <Tooltip label="Close" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={() => onClose?.({ paid: true })} className="absolute top-3 right-3" /></Tooltip>
+          <div className="w-14 h-14 rounded-full bg-accent-100/60 grid place-items-center mx-auto"><div className="w-10 h-10 rounded-full bg-primary text-white grid place-items-center shadow-[0_4px_12px_-2px_rgba(45,90,39,.45)]"><Icon name="Check" size={20} strokeWidth={2.6} /></div></div>
+          <div className="mt-4 text-caption-1-medium font-semibold uppercase tracking-[.08em] text-accent-600">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
+          <div className="text-[40px] leading-none font-semibold tracking-[-1.5px] mt-2 tabular-nums"><span className="text-[16px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
+          <div className="text-body-medium text-text-secondary mt-3 flex items-center justify-center flex-wrap gap-x-2 gap-y-1">
+            {receipt.guestName && <b className="font-medium text-text-primary">{receipt.guestName}</b>}
+            {receiptStatus(receipt).due
+              ? <span className="text-warning">{receiptStatus(receipt).text}</span>
+              : <span>{receiptStatus(receipt).text}</span>}
+          </div>
         </div>
-        <div className="mt-5 border-t border-[#E7E8E6] text-left text-[13px] pb-1">
-          {receipt.products && <div className="pt-3 pb-1 text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase">{treatmentWord}</div>}
+        <div className="px-7 pb-6">
+        <div className="rounded-xl border border-border-button-default bg-background px-4 overflow-hidden text-left text-body-medium"><div className="-mb-px">
+          {receipt.products && <div className="pt-3 pb-1 text-caption-1-medium font-medium text-text-tertiary tracking-[.04em] uppercase">{treatmentWord}</div>}
           {(receipt.hasMember || receipt.products) && (
             <div data-receipt-lines>
               {receipt.lines.map((l, i) => (
-                <div key={`l${i}`} className={`flex justify-between items-center h-9 border-b border-[#F1F1EF] ${l.member ? 'text-[#9A6B0B]' : l.sub ? 'text-text-tertiary' : 'text-[#515152]'}`}>
+                <div key={`l${i}`} className={`flex justify-between items-center h-9 border-b border-separator-border ${l.member ? 'text-warning' : l.sub ? 'text-text-tertiary' : 'text-text-secondary'}`}>
                   <span className="inline-flex items-center gap-1.5">{l.member && <Icon name="Star" size={11} className="fill-current" strokeWidth={0} />}{l.member ? l.label.replace(/^★ /, '') : l.label}</span>
                   <span className="tabular-nums">{l.amount < 0 ? `−${fmt(-l.amount)}` : fmt(l.amount)}</span>
                 </div>
               ))}
-              {!receipt.products && <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] font-semibold"><span>Total</span><span className="tabular-nums">{fmt(receipt.lineTotal)}</span></div>}
+              {!receipt.products && <div className="flex justify-between items-center h-9 border-b border-separator-border font-semibold"><span>Total</span><span className="tabular-nums">{fmt(receipt.lineTotal)}</span></div>}
             </div>
           )}
           {receipt.tenders.map((t, i) => (
-            <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF]">
-              <span className="text-[#515152]">{t.label}{t.detail && <span className="text-text-tertiary"> · {t.detail}</span>}</span>
+            <div key={i} className="flex justify-between items-center h-9 border-b border-separator-border">
+              <span className="text-text-secondary">{t.label}{t.detail && <span className="text-text-tertiary"> · {t.detail}</span>}</span>
               <span className="tabular-nums">{fmt(t.amount)}</span>
             </div>
           ))}
           {receipt.products && (
             <div data-receipt-products>
-              <div className="pt-4 pb-1 text-[11px] font-medium text-text-tertiary tracking-[.04em] uppercase">Products</div>
+              <div className="pt-4 pb-1 text-caption-1-medium font-medium text-text-tertiary tracking-[.04em] uppercase">Products</div>
               {receipt.products.lines.map((l, i) => (
-                <div key={`p${i}`} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-[#515152]">
+                <div key={`p${i}`} className="flex justify-between items-center h-9 border-b border-separator-border text-text-secondary">
                   <span>{l.label} <span className="text-text-tertiary">× {l.qty}</span></span><span className="tabular-nums">{fmt(l.amount)}</span>
                 </div>
               ))}
               {receipt.products.tenders.map((t, i) => (
-                <div key={`pt${i}`} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{t.label}</span><span className="tabular-nums">{fmt(t.amount)}</span></div>
+                <div key={`pt${i}`} className="flex justify-between items-center h-9 border-b border-separator-border text-text-tertiary"><span>{t.label}</span><span className="tabular-nums">{fmt(t.amount)}</span></div>
               ))}
               {(receipt.products.stockLine || receipt.products.creditLine) && (
-                <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#F7F7F5] px-3 py-2.5 text-[12.5px] text-[#515152]" data-receipt-stock>
+                <div className="mt-3 flex items-start gap-2 rounded-lg bg-background px-3 py-2.5 text-caption-1-medium text-text-secondary" data-receipt-stock>
                   <Icon name="Package" size={13} className="mt-0.5 flex-none text-text-tertiary" />
                   <span>{receipt.products.stockLine} {receipt.products.creditLine}</span>
                 </div>
@@ -1447,45 +1473,48 @@ const PaymentModal = ({
           )}
           {receipt.tipTotal > 0 && (
             receipt.tipNote
-              ? <div role="alert" className="py-2 text-warning text-[13px]">{receipt.tipNote}</div>
-              : <div className="flex justify-between items-center h-9 border-b border-[#F1F1EF] text-text-tertiary"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
+              ? <div role="alert" className="py-2 text-warning text-body-medium">{receipt.tipNote}</div>
+              : <div className="flex justify-between items-center h-9 border-b border-separator-border text-text-tertiary"><span>{receipt.tipLabel}, recorded separately</span><span className="tabular-nums">{fmt(receipt.tipTotal)}</span></div>
           )}
           {receipt.walletAfter.map((w, i) => (
-            <div key={i} className="flex justify-between items-center h-9 border-b border-[#F1F1EF] last:border-b-0 text-text-tertiary"><span>{w.label}</span><span className="tabular-nums">{fmt(w.amount)}</span></div>
+            <div key={i} className="flex justify-between items-center h-9 border-b border-separator-border last:border-b-0 text-text-tertiary"><span>{w.label}</span><span className="tabular-nums">{fmt(w.amount)}</span></div>
           ))}
+        </div></div>
         </div>
       </div></div>)}
-      <div className="min-h-16 py-2 px-5 border-t border-[#E7E8E6] flex items-center gap-2 flex-none max-md:flex-wrap">
+      <div className="min-h-16 py-2 px-5 border-t border-border-button-default flex items-center gap-2 flex-none max-md:flex-wrap">
         {receipt && showBill && <BillActions bookingId={multiServiceBookings ? mainBookingId : (receipt.billIds?.[0] || mainBookingId)} extraIds={multiServiceBookings ? [] : (receipt.billIds || []).slice(1)} up hideView={viewingBill} onView={() => setViewingBill(true)} className="md:flex-nowrap" />}
         {whatsappUrl && !viewingBill && (
-          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="h-9 max-md:h-11 px-3.5 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#F7F7F5]"><Icon name="MessageCircle" size={15} strokeWidth={1.6} />WhatsApp</a>
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="h-9 max-md:h-11 px-3.5 rounded-[7px] border border-border-button-default bg-white text-body-medium font-medium inline-flex items-center gap-2 hover:bg-background"><Icon name="MessageCircle" size={15} strokeWidth={1.6} />WhatsApp</a>
         )}
-        <button type="button" autoFocus onClick={() => onClose?.({ paid: true })} className="ml-auto h-9 max-md:h-11 max-md:px-6 pl-4 pr-3 rounded-[7px] bg-primary text-white text-[13px] font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25)]">Done<kbd className="max-md:hidden text-[10.5px] px-1.5 rounded-sm border border-white/25 bg-white/10 font-sans">↵</kbd></button>
+        <Button autoFocus onClick={() => onClose?.({ paid: true })} className="ml-auto max-md:h-11 max-md:px-6">Done<kbd className="max-md:hidden text-[10.5px] px-1.5 rounded-sm border border-white/25 bg-white/10 font-sans">↵</kbd></Button>
       </div>
     </div>
   ) : (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Checkout"
-      className={`checkout-dialog relative bg-white rounded-[14px] ${cp.available ? 'w-[960px]' : 'w-[900px]'} max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in text-[13px] text-[#0E0D0C]`}>
+      className={`checkout-dialog relative bg-white rounded-[14px] ${cp.available ? 'w-[960px]' : 'w-[900px]'} max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-[92dvh] max-md:rounded-t-[16px] max-md:rounded-b-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in text-body-medium text-text-primary`}>
       {/* Header */}
-      <div className="h-[60px] max-md:h-auto max-md:min-h-[60px] max-md:py-2 pl-6 pr-5 max-md:pl-4 max-md:pr-2 flex items-center gap-3 border-b border-[#E7E8E6] flex-none">
+      <div className="h-[60px] max-md:h-auto max-md:min-h-[60px] max-md:py-2 pl-6 pr-5 max-md:pl-4 max-md:pr-2 flex items-center gap-3 border-b border-border-button-default flex-none">
         <h2 className="text-[15px] font-semibold tracking-[-.2px]">Checkout</h2>
         <span className="flex items-center gap-2 text-text-tertiary min-w-0 max-md:flex-wrap max-md:gap-x-2 max-md:gap-y-0">
-          {guestName && <b className="font-medium text-[#515152] truncate max-md:whitespace-normal max-md:wrap-break-word">{guestName}</b>}
+          {guestName && <b className="font-medium text-text-secondary truncate max-md:whitespace-normal max-md:wrap-break-word">{guestName}</b>}
           <span className="whitespace-nowrap">· {bookingNumber}</span>
           {tierName && (
-            <span className="inline-flex items-center gap-1 h-5 px-[7px] rounded-full bg-[#FBF3DF] text-[#9A6B0B] text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 h-5 px-[7px] rounded-full bg-warning/10 text-warning text-caption-1-medium font-semibold">
               <Icon name="Star" size={10} className="fill-current" strokeWidth={0} />{tierName}
             </span>
           )}
         </span>
-        <kbd className="ml-auto max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-[#E7E8E6] rounded-sm px-[5px] py-px bg-white font-sans">Esc</kbd>
-        <button type="button" onClick={requestClose} disabled={busy} aria-label="Close" className="max-[959px]:ml-auto w-[30px] h-[30px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:-mr-2 rounded-[7px] grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={16} /></button>
+        <kbd className="ml-auto max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-border-button-default rounded-sm px-[5px] py-px bg-white font-sans">Esc</kbd>
+        <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={requestClose} disabled={busy} className="max-[959px]:ml-auto" />
       </div>
 
+      <div className="flex-none px-4 pt-2 border-b border-border-button-default"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={requestClose} disabled={busy} aria-label="Back" className="-ms-2 mb-2" data-panel-back>Back</Button></div>
+
       {/* Phone: the number stays visible while the body scrolls */}
-      <div className="md:hidden flex-none flex items-center justify-between gap-3 px-4 h-10 border-b border-[#E7E8E6] bg-white text-[13px] tabular-nums" data-testid="due-compact">
-        <span className="text-text-tertiary">Amount due <b className="font-semibold text-[#0E0D0C] text-[14px]">NPR {fmt(grandTotal)}</b></span>
-        <span className="text-text-tertiary">Left <b className={`font-semibold ${leftover > 0.001 ? 'text-[#B45309]' : 'text-[#0E0D0C]'}`}>{fmt(leftover)}</b></span>
+      <div className="md:hidden flex-none flex items-center justify-between gap-3 px-4 h-10 border-b border-border-button-default bg-white text-body-medium tabular-nums" data-testid="due-compact">
+        <span className="text-text-tertiary">Amount due <b className="font-semibold text-text-primary text-body-medium">NPR {fmt(grandTotal)}</b></span>
+        <span className="text-text-tertiary">Left <b className={`font-semibold ${leftover > 0.001 ? 'text-warning' : 'text-text-primary'}`}>{fmt(leftover)}</b></span>
       </div>
 
       {/* Body */}
@@ -1494,14 +1523,24 @@ const PaymentModal = ({
         onInputCapture={() => setTouched(true)}
         onClickCapture={(e) => { if (e.target.closest && e.target.closest('button, input, label')) setTouched(true); }}>
         {/* Left: paying for */}
-        <div className={`px-6 max-md:px-4 pt-5 ${Number(tip) > 0 ? 'pb-44' : 'pb-5'} min-[960px]:border-r border-b min-[960px]:border-b-0 border-[#E7E8E6] bg-[#FCFCFB] min-[960px]:overflow-y-auto min-[960px]:min-h-0`}>
+        <div className={`px-6 max-md:px-4 pt-5 ${Number(tip) > 0 ? 'pb-44' : 'pb-5'} min-[960px]:border-r border-b min-[960px]:border-b-0 border-border-button-default bg-background min-[960px]:overflow-y-auto min-[960px]:min-h-0`}>
           <SectionLabel>{visitList ? `This booking · ${1 + visitCandidates.length + waitingRows.length} services` : 'Paying for'}</SectionLabel>
+          <div className="rounded-xl border border-border-button-default bg-background-primary-default px-3 pb-1" data-checkout-lines>
+          <div className="-mx-3 px-3 h-9 flex items-center rounded-t-xl bg-background-secondary-default border-b border-separator-border text-caption-1-medium text-text-tertiary">
+            <span className="flex-1">Service</span><span className="pr-[44px]">Price</span>
+          </div>
           {(() => {
             const mainBlock = (<>
-          <div className={`flex items-center gap-2.5 h-[38px] ${visitList ? 'cursor-pointer' : ''}`} {...(visitList ? { role: 'checkbox', 'aria-checked': !mainOff, tabIndex: 0, onClick: () => onVisitToggle?.(mainBookingId), onKeyDown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onVisitToggle?.(mainBookingId); } }, 'data-visit-line': true } : {})}>
+          <div className="flex items-center gap-1">
+          <div className={`flex items-center gap-2.5 h-[44px] flex-1 min-w-0 ${visitList ? 'cursor-pointer' : ''}`} {...(visitList ? { role: 'checkbox', 'aria-checked': !mainOff, tabIndex: 0, onClick: () => onVisitToggle?.(mainBookingId), onKeyDown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onVisitToggle?.(mainBookingId); } }, 'data-visit-line': true } : {})}>
             <Check on={!mainOff} disabled={!visitList} />
-            <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-[12px]">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-[12px]"> · {bookingRowInfo.therapist.name}</small>}</span>
+            <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-caption-1-medium">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-caption-1-medium"> · {bookingRowInfo.therapist.name}</small>}</span>
             <span className="font-medium tabular-nums">{fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
+          </div>
+          {discountHostRef && <RowMenu label={svcName(booking)} items={[
+            { label: showDiscount && discountAt === mainBookingId ? 'Hide discount' : Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0 ? 'Change discount' : 'Add a discount', icon: 'Percent', onClick: () => { const open = !(showDiscount && discountAt === mainBookingId); setDiscountAt(mainBookingId); setShowDiscount(open); if (open) onDiscountRow?.(mainBookingId); } },
+            visitList && visitCandidates.length + waitingRows.length > 0 && { label: mainOff ? 'Include in this payment' : 'Pay this one later', icon: mainOff ? 'Plus' : 'Clock', onClick: () => onVisitToggle?.(mainBookingId) },
+          ]} />}
           </div>
           {Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0
             && memberState[mainBookingId]?.md?.kind !== 'saved'
@@ -1511,6 +1550,7 @@ const PaymentModal = ({
               <span className="tabular-nums">−{fmt(Number(booking.discount_amount ?? booking.discountAmount))}</span>
             </div>
           )}
+          {discountHostRef && showDiscount && discountAt === mainBookingId && <div ref={discountHostRef} className="ml-6 mt-1 mb-3" />}
           <MemberLine st={memberState[mainBookingId]} onToggle={(v) => setMemberChoice(mainBookingId, v)} />
           {alreadyPaid > 0 && (
             <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span></div>
@@ -1526,27 +1566,51 @@ const PaymentModal = ({
               const on = isOn(b);
               return (
                 <React.Fragment key={b.bookingId}>
+                  <div className="flex items-center gap-1 border-t border-separator-border">
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); }}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-t border-[#F1F1EF] text-left" data-visit-line>
+                    className="flex-1 min-w-0 flex items-center gap-2.5 h-[44px] text-left" data-visit-line>
                     <Check on={on} />
-                    <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-[12px]">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
+                    <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-caption-1-medium">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{fmt(Number(b.base_amount ?? 0) > 0 ? Number(b.base_amount) : bookingDue(b))}</span>
                   </button>
+                  {on && discountHostRef && <RowMenu label={svcName(b)} items={[
+                    { label: showDiscount && discountAt === b.bookingId ? 'Hide discount' : 'Add a discount', icon: 'Percent', onClick: () => { const open = !(showDiscount && discountAt === b.bookingId); setDiscountAt(b.bookingId); setShowDiscount(open); if (open) onDiscountRow?.(b.bookingId); } },
+                    { label: 'Pay this one later', icon: 'Clock', onClick: () => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); } },
+                  ]} />}
+                  </div>
+                  {on && Number(b.discount_amount ?? 0) > 0 && (
+                    <div className="flex items-center h-[30px] text-text-tertiary">
+                      <span className="flex-1 pl-6 truncate">Discount</span>
+                      <span className="tabular-nums">−{fmt(Number(b.discount_amount))}</span>
+                    </div>
+                  )}
+                  {on && discountHostRef && showDiscount && discountAt === b.bookingId && <div ref={discountHostRef} className="ml-6 mt-1 mb-3" />}
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                 </React.Fragment>
               );
             });
           })()}
           {visitList && waitingRows.map((w) => (
-            <div key={w.bookingId} className="flex items-center gap-2.5 min-h-[38px] py-1 border-t border-[#F1F1EF] opacity-60" data-visit-line data-waiting>
+            <div key={w.bookingId} className="flex items-center gap-2.5 min-h-[38px] py-1 border-t border-separator-border opacity-60" data-visit-line data-waiting>
               <Check on={false} disabled />
               <span className="flex-1 min-w-0">
-                <span className="block truncate">{w.name}<small className="text-text-tertiary text-[12px]">{[w.minutes ? ` · ${w.minutes} min` : '', w.staff ? ` · ${w.staff}` : ''].join('')}</small></span>
-                <small className="block text-[11px] text-text-tertiary">Waiting for confirmation – confirm it to pay</small>
+                <span className="block truncate">{w.name}<small className="text-text-tertiary text-caption-1-medium">{[w.minutes ? ` · ${w.minutes} min` : '', w.staff ? ` · ${w.staff}` : ''].join('')}</small></span>
+                <small className="block text-caption-1-medium text-text-tertiary">Waiting for confirmation – confirm it to pay</small>
               </span>
-              <span className="tabular-nums font-medium text-[#515152]">{fmt(w.price)}</span>
+              <span className="tabular-nums font-medium text-text-secondary">{fmt(w.price)}</span>
             </div>
           ))}
+          {discountHostRef && visitList && visitCandidates.length > 0 && (
+            <div className="border-t border-separator-border">
+              <button type="button" className="h-[40px] flex items-center gap-2 text-body-medium text-text-primary" data-discount-all
+                onClick={() => { const open = !(showDiscount && discountAt === 'all'); setDiscountAt('all'); setShowDiscount(open); if (open) onDiscountAll?.(); }}>
+                <Icon name="Percent" size={14} />{showDiscount && discountAt === 'all' ? 'Hide discount' : 'Discount on the whole booking'}
+              </button>
+              {showDiscount && discountAt === 'all' && <div ref={discountHostRef} className="mt-1 mb-3" />}
+            </div>
+          )}
+
+          </div>
 
           {otherCandidates.length > 0 && (
             <div className="mt-5">
@@ -1558,13 +1622,13 @@ const PaymentModal = ({
                 return (
                   <React.Fragment key={b.bookingId}>
                   <button type="button" role="checkbox" aria-checked={on} onClick={() => toggleAddOn(b.bookingId)}
-                    className="w-full flex items-center gap-2.5 h-[38px] border-b border-[#F1F1EF] last:border-b-0 text-left">
+                    className="w-full flex items-center gap-2.5 h-[38px] border-b border-separator-border last:border-b-0 text-left">
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">
                       {earlier ? 'Earlier balance' : svcName(b)}
-                      <small className="text-text-tertiary text-[12px]"> · {earlier ? `${svcName(b)} · ${b.bookingNumber || ''}${d ? `, ${d}` : ''}` : `${b.bookingNumber || ''} · same group`}</small>
+                      <small className="text-text-tertiary text-caption-1-medium"> · {earlier ? `${svcName(b)} · ${b.bookingNumber || ''}${d ? `, ${d}` : ''}` : `${b.bookingNumber || ''} · same group`}</small>
                     </span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-[#515152]'}`}>{fmt(bookingDue(b))}</span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{fmt(bookingDue(b))}</span>
                   </button>
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                   </React.Fragment>
@@ -1574,15 +1638,15 @@ const PaymentModal = ({
           )}
 
           {skippedBookingsPreview.length > 0 && (
-            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[#FEF7E8] border border-[#F3E2B8] text-[12px] text-[#92600A]">
+            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-warning/10 border border-warning/30 text-caption-1-medium text-warning">
               <Icon name="AlertTriangle" size={13} className="mt-0.5 flex-none" />
               <span>Entered amount won't cover {skippedBookingsPreview.map((s) => s.bookingNumber || s.bookingId).join(', ')}. {skippedBookingsPreview.length > 1 ? 'These stay' : 'This stays'} unpaid.</span>
             </div>
           )}
 
           {activePendingReward && (
-            <div className="mt-5 rounded-lg border border-[#F3E2B8] bg-[#FEF7E8] p-3 space-y-2">
-              <div className="flex items-start gap-2 text-[12.5px] text-[#92600A]">
+            <div className="mt-5 rounded-lg border border-warning/30 bg-warning/10 p-3 space-y-2">
+              <div className="flex items-start gap-2 text-caption-1-medium text-warning">
                 <Icon name="Gift" size={14} className="mt-0.5 flex-none" />
                 <p>{activePendingReward.referredName} they referred has completed a visit. This customer has earned a referral reward.</p>
               </div>
@@ -1590,12 +1654,12 @@ const PaymentModal = ({
                 <>
                   <input type="text" inputMode="decimal" value={rewardAmount} onChange={(e) => setRewardAmount(e.target.value.replace(/[^0-9.]/g, ''))}
                     placeholder="Wallet credit, e.g. 500 (blank = org default)"
-                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                    className={CONTROL} />
                   <Button type="button" variant="outline" size="sm" onClick={handleResolveReferralReward} loading={rewardSubmitting} disabled={rewardSubmitting}>Apply as wallet credit</Button>
-                  {rewardError && <p className="text-xs text-error">{rewardError}</p>}
+                  {rewardError && <p className="text-caption-1-medium text-error">{rewardError}</p>}
                 </>
               ) : (
-                <p className="text-[12px] text-[#92600A]">Ask a manager or admin to apply this referral's wallet reward.</p>
+                <p className="text-caption-1-medium text-warning">Ask a manager or admin to apply this referral's wallet reward.</p>
               )}
             </div>
           )}
@@ -1656,17 +1720,16 @@ const PaymentModal = ({
               })}
               {VOUCHER_ENABLED && (showVoucherSearch ? (
                 <div className="mt-2">
-                  <div className="flex items-center justify-between text-[12px] text-text-tertiary mb-1.5">
+                  <div className="flex items-center justify-between text-caption-1-medium text-text-tertiary mb-1.5">
                     <span>Redeem a voucher code</span>
-                    <button type="button" aria-label="Close voucher search" onClick={() => setShowVoucherSearch(false)} className="w-5 h-5 max-[959px]:w-11 max-[959px]:h-11 rounded-sm grid place-items-center hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
+                    <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Close voucher search" onClick={() => setShowVoucherSearch(false)} />
                   </div>
                   <VoucherSearchInline onSelect={applyVoucherCode} />
                 </div>
               ) : (
-                <button type="button" onClick={() => { setTouched(true); setShowVoucherSearch(true); }}
-                  className="mt-2 max-[959px]:min-h-11 text-[12.5px] text-primary font-medium inline-flex items-center gap-1.5 hover:underline">
-                  <Icon name="Ticket" size={13} strokeWidth={1.8} />Redeem a voucher code
-                </button>
+                <LinkButton variant="primary" size="small" onClick={() => { setTouched(true); setShowVoucherSearch(true); }} className="mt-2">
+                  <Icon name="Ticket" size={16} />Redeem a voucher code
+                </LinkButton>
               ))}
             </div>
           )}
@@ -1679,16 +1742,15 @@ const PaymentModal = ({
                 <div className="flex items-center gap-2">
                   <span className="text-text-tertiary"><Icon name="Heart" size={14} strokeWidth={1.6} /></span>
                   <div className="relative flex-1">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[#B4B4BA]">NPR</span>
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-caption-1-medium text-text-tertiary">NPR</span>
                     <AmountInput value={tip} onChange={setTip} placeholder="e.g. 200" aria-label="Tip amount"
-                      className="w-full h-8 rounded-[7px] border border-[#E7E8E6] bg-white pl-10 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                      className={`${CONTROL} pl-10! text-right font-medium tabular-nums`} />
                   </div>
-                  <button type="button" aria-label="Remove tip" onClick={() => { setShowTip(false); setTip(''); setTipRecipients([{ key: nextTipRecipientKey(), receivedBy: '', amount: '' }]); }}
-                    className="w-6 h-6 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={14} /></button>
+                  <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Remove tip" onClick={() => { setShowTip(false); setTip(''); setTipRecipients([{ key: nextTipRecipientKey(), receivedBy: '', amount: '' }]); }} />
                 </div>
                 {Number(tip) > 0 && (
                   <div className="space-y-2 pl-6">
-                    <div className="flex items-center justify-between text-[12px] text-text-tertiary">
+                    <div className="flex items-center justify-between text-caption-1-medium text-text-tertiary">
                       <span>Received by</span>
                       {tipRecipients.length > 1 && <span className="tabular-nums">{fmt(tipRecipientsTotal)} / {fmt(round2(Number(tip)))}</span>}
                     </div>
@@ -1700,21 +1762,21 @@ const PaymentModal = ({
                         </div>
                         {tipRecipients.length > 1 && (
                           <AmountInput value={r.amount} onChange={(v) => updateTipRecipient(r.key, { amount: v })} placeholder="0" aria-label="Recipient amount"
-                            className="w-20 h-8 rounded-[7px] border border-[#E7E8E6] bg-white px-2 text-right text-[13px] tabular-nums focus:outline-hidden focus:border-[#B9C7B6]" />
+                            className={`${CONTROL} w-24! text-right tabular-nums`} />
                         )}
                         {tipRecipients.length > 1 && (
-                          <button type="button" aria-label="Remove recipient" onClick={() => removeTipRecipient(r.key)} className="w-6 h-6 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2]"><Icon name="X" size={13} /></button>
+                          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Remove recipient" onClick={() => removeTipRecipient(r.key)} />
                         )}
                       </div>
                     ))}
-                    <button type="button" onClick={addTipRecipient} className="text-[12px] text-primary font-medium inline-flex items-center gap-1 hover:underline"><Icon name="Plus" size={12} />Split with another person</button>
+                    <LinkButton variant="primary" size="xs" onClick={addTipRecipient} leadingIcon={(p) => <Icon name="Plus" size={12} {...p} />}>Split with another person</LinkButton>
                   </div>
                 )}
               </div>
             ) : (
-              <button type="button" onClick={() => setShowTip(true)} className="inline-flex items-center gap-2 max-[959px]:min-h-11 text-[#515152] hover:text-[#0E0D0C]">
-                <Icon name="Heart" size={14} strokeWidth={1.6} />Add a tip
-              </button>
+              <LinkButton variant="primary" size="small" onClick={() => setShowTip(true)}>
+                <Icon name="Heart" size={16} />Add a tip
+              </LinkButton>
             )}
           </div>
         </div>
@@ -1722,63 +1784,64 @@ const PaymentModal = ({
         {/* Right: amount due + tenders */}
         <div className="min-w-0 min-[960px]:min-h-0 flex flex-col">
          <div className="px-6 max-md:px-4 pt-5 flex-none">
-          <div className="flex items-center justify-between gap-3 text-[12.5px] text-text-tertiary">
+          <div className="flex items-center justify-between gap-3 text-caption-1-medium text-text-tertiary">
             <span>Amount due</span>
-            {memberSavings > 0 && <span className="inline-flex items-center gap-1.5 text-[#9A6B0B]" data-member-saves><Icon name="Star" size={11} className="fill-current" strokeWidth={0} />Member saves NPR {fmt(memberSavings)}</span>}
+            {memberSavings > 0 && <span className="inline-flex items-center gap-1.5 text-warning" data-member-saves><Icon name="Star" size={11} className="fill-current" strokeWidth={0} />Member saves NPR {fmt(memberSavings)}</span>}
           </div>
           <div className="text-[34px] leading-[1.1] font-semibold tracking-[-1.1px] mt-0.5 tabular-nums">
-            {memberDeltaIncluded > 0 && <s className="text-[13px] font-normal text-[#B4B4BA] tracking-normal mr-2 align-middle" data-was>{fmt(round2(grandTotal + memberDeltaIncluded))}</s>}
+            {memberDeltaIncluded > 0 && <s className="text-body-medium font-normal text-text-tertiary tracking-normal mr-2 align-middle" data-was>{fmt(round2(grandTotal + memberDeltaIncluded))}</s>}
             <span className="text-[16px] font-medium text-text-tertiary tracking-normal mr-1.5">NPR</span>{fmt(grandTotal)}
           </div>
           {productsTotal > 0 && (
-            <div className="text-[12.5px] text-text-tertiary tabular-nums mt-0.5" data-due-split>{treatmentWord} <b className="font-medium text-[#515152]">{fmt(treatmentDue)}</b> · Products <b className="font-medium text-[#515152]">{fmt(productsTotal)}</b></div>
+            <div className="text-caption-1-medium text-text-tertiary tabular-nums mt-0.5" data-due-split>{treatmentWord} <b className="font-medium text-text-secondary">{fmt(treatmentDue)}</b> · Products <b className="font-medium text-text-secondary">{fmt(productsTotal)}</b></div>
           )}
           <span className="sr-only" role="status" aria-live="polite">{productsTotal > 0 ? `Amount due NPR ${fmt(grandTotal)}: treatment ${fmt(treatmentDue)}, products ${fmt(productsTotal)}.` : ''}{busyFirst ? ` ${cp.busy[busyFirst].message}` : ''}</span>
-          <div className="h-[3px] rounded-xs bg-[#F1F1EF] mt-3.5 mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${leftover > 0.001 && entered > 0 ? 'bg-[#C99A2E]' : 'bg-primary'}`} style={{ width: `${dueFraction * 100}%` }} /></div>
-          <div className="flex justify-between text-[12px] text-text-tertiary">
+          <div className="h-[3px] rounded-xs bg-background-secondary-default mt-3.5 mb-1.5 overflow-hidden"><i className={`block h-full transition-all ${leftover > 0.001 && entered > 0 ? 'bg-warning' : 'bg-accent-500'}`} style={{ width: `${dueFraction * 100}%` }} /></div>
+          <div className="flex justify-between text-caption-1-medium text-text-tertiary">
             <span className="tabular-nums">{entered > 0 ? `${fmt(Math.min(entered, grandTotal))} of ${fmt(grandTotal)} covered` : 'Nothing entered yet'}</span>
             {leftover > 0.001
-              ? <span className="text-[#B45309] tabular-nums">{fmt(leftover)} left</span>
+              ? <span className="text-warning tabular-nums">{fmt(leftover)} left</span>
               : fullyCovered && pendingQr.length > 0
-                ? <span className="text-[#B45309] inline-flex items-center gap-1.5" data-testid="qr-status"><i className="w-1.5 h-1.5 rounded-full bg-warning" />Not confirmed yet</span>
-                : fullyCovered && <span className="text-primary inline-flex items-center gap-1"><Icon name="Check" size={12} strokeWidth={2.4} />Fully covered</span>}
+                ? <span className="text-warning inline-flex items-center gap-1.5" data-testid="qr-status"><i className="w-1.5 h-1.5 rounded-full bg-warning" />Not confirmed yet</span>
+                : fullyCovered && <span className="text-accent-600 inline-flex items-center gap-1"><Icon name="Check" size={12} strokeWidth={2.4} />Fully covered</span>}
           </div>
 
           {singleMode ? (
             <>
-              <div className="mt-5 mb-2 text-[12.5px] text-[#515152]">How is the guest paying?</div>
+              <div className="mt-5 mb-2 text-caption-1-medium text-text-secondary">How is the guest paying?</div>
               {/* Method picker: the org's configured methods. In single-payment mode it changes the one row's method. */}
-              <div className="flex bg-[#F4F4F2] rounded-[9px] p-[3px] gap-[3px] max-[959px]:overflow-x-auto max-[959px]:snap-x scrollbar-none [&::-webkit-scrollbar]:hidden" role="group" aria-label="Payment method">
+              <div className="flex gap-2 max-[959px]:overflow-x-auto max-[959px]:snap-x scrollbar-none [&::-webkit-scrollbar]:hidden" role="group" aria-label="Payment method">
                 {topItems.map((item) => {
                   const on = itemIsActive(item);
                   const sub = on && item.subMethods?.length ? leafLabel(activeTender.paymentMode) : item.label;
                   return (
-                    <button key={item.value} type="button" aria-pressed={on} onClick={(e) => onSegClick(item, e.currentTarget)}
-                      className={`flex-auto min-w-0 max-[959px]:flex-none max-[959px]:snap-start max-[959px]:min-w-fit h-[34px] max-[959px]:h-11 rounded-[7px] inline-flex items-center justify-center gap-1.5 px-2.5 font-medium whitespace-nowrap ${on ? 'bg-white text-[#0E0D0C] shadow-[0_0_0_1px_rgba(14,13,12,.06),0_1px_2px_rgba(14,13,12,.08)]' : 'text-[#515152] hover:text-[#0E0D0C]'}`}>
+                    <Button key={item.value} variant={on ? 'primary' : 'secondary'} size="sm" aria-pressed={on} onClick={(e) => onSegClick(item, e.currentTarget)}
+                      className="flex-auto min-w-0 max-[959px]:flex-none max-[959px]:snap-start max-[959px]:min-w-fit">
                       {on && <Icon name={methodIcon(item.value)} size={15} strokeWidth={1.6} className="flex-none" />}
                       <span className="min-[960px]:truncate whitespace-nowrap">{sub}</span>
                       {on && item.subMethods?.length > 0 && <Icon name="ChevronDown" size={12} className="flex-none opacity-60" />}
-                    </button>
+                    </Button>
                   );
                 })}
                 {moreItems.length > 0 && (
-                  <button type="button" aria-pressed={!!activeTender && moreItems.some(itemIsActive)} onClick={(e) => openPopover('more', null, e.currentTarget)}
-                    className={`flex-auto min-w-0 max-[959px]:flex-none max-[959px]:snap-start max-[959px]:min-w-fit h-[34px] max-[959px]:h-11 rounded-[7px] inline-flex items-center justify-center gap-1.5 px-2.5 font-medium whitespace-nowrap ${activeTender && moreItems.some(itemIsActive) ? 'bg-white text-[#0E0D0C] shadow-[0_0_0_1px_rgba(14,13,12,.06),0_1px_2px_rgba(14,13,12,.08)]' : 'text-[#515152] hover:text-[#0E0D0C]'}`}>
+                  <Button variant={activeTender && moreItems.some(itemIsActive) ? 'primary' : 'secondary'} size="sm" aria-pressed={!!activeTender && moreItems.some(itemIsActive)} onClick={(e) => openPopover('more', null, e.currentTarget)}
+                    className="flex-auto min-w-0 max-[959px]:flex-none max-[959px]:snap-start max-[959px]:min-w-fit">
                     <span className="min-[960px]:truncate">{activeTender && moreItems.some(itemIsActive) ? leafLabel(activeTender.paymentMode) : 'More'}</span>
-                  </button>
+                    <Icon name="ChevronDown" size={14} className={`flex-none text-text-secondary transition-transform`} />
+                  </Button>
                 )}
               </div>
             </>
           ) : (
-            <div className="mt-5 flex items-baseline justify-between text-[12px]">
-              <span className="text-[13px] font-medium text-[#515152]">Payments</span>
+            <div className="mt-5 flex items-baseline justify-between text-caption-1-medium">
+              <span className="text-body-medium font-medium text-text-secondary">Payments</span>
               <span className="text-text-tertiary">Each row is one method</span>
             </div>
           )}
          </div>
 
          {error && (
-           <div role="alert" className="mx-6 max-md:mx-4 mt-3 flex-none flex items-start gap-2 px-3 py-2.5 rounded-lg bg-error/5 border border-error/20 text-[12.5px] text-error">
+           <div role="alert" className="mx-6 max-md:mx-4 mt-3 flex-none flex items-start gap-2 px-3 py-2.5 rounded-lg bg-error/5 border border-error/20 text-caption-1-medium text-error">
              <Icon name="AlertCircle" size={14} className="mt-0.5 flex-none" /><span>{friendlyCheckoutError(error).message}</span>
            </div>
          )}
@@ -1788,7 +1851,7 @@ const PaymentModal = ({
           <div ref={listRef} onScroll={measureFade} className="min-[960px]:h-full min-[960px]:overflow-y-auto px-6 max-md:px-4 pt-3 pb-5" data-testid="checkout-scroll">
           {/* Tender list */}
           {tenders.length > 0 && (
-            <div className="border border-[#E7E8E6] rounded-[10px]">
+            <div className="border border-border-button-default rounded-[10px]">
               {tenders.map((t, i) => {
                 const credit = isCreditMode(t.paymentMode);
                 const isMembership = t.paymentMode === 'Membership';
@@ -1814,60 +1877,59 @@ const PaymentModal = ({
                 const label = tenderLabel(t);
                 const usedElsewhere = new Set(tenders.filter((x, xi) => xi !== i && x.paymentMode).map((x) => String(x.paymentMode)));
                 return (
-                  <div key={i} data-row={i} className={i > 0 ? 'border-t border-[#F1F1EF]' : ''}>
+                  <div key={i} data-row={i} className={i > 0 ? 'border-t border-separator-border' : ''}>
                     <div className="flex items-center gap-2.5 px-3 py-2.5" onFocusCapture={() => !credit && setActiveIdx(i)}>
                       {credit || singleMode ? (
                         <>
-                          <span className="text-[#515152] flex-none"><Icon name={methodIcon(t.paymentMode)} size={16} strokeWidth={1.6} /></span>
+                          <span className="text-text-secondary flex-none"><Icon name={methodIcon(t.paymentMode)} size={16} strokeWidth={1.6} /></span>
                           <span className="flex-1 min-w-0">
                             <span className="block font-medium truncate">{label}</span>
-                            {hint && <span className={`block text-[12px] truncate tabular-nums ${over ? 'text-error' : 'text-text-tertiary'}`}>{hint}</span>}
+                            {hint && <span className={`block text-caption-1-medium truncate tabular-nums ${over ? 'text-error' : 'text-text-tertiary'}`}>{hint}</span>}
                           </span>
                         </>
                       ) : (
                         <>
-                          <button type="button" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`}
+                          <Button variant="secondary" size="sm" data-method-trigger aria-haspopup="listbox" aria-expanded={menu?.idx === i} aria-label={`Method for row ${i + 1}: ${t.paymentMode ? label : 'not chosen'}`}
                             ref={(el) => { methodBtnRefs.current[i] = el; }}
                             onClick={() => (menu?.idx === i ? closeMenu() : openMenu(i))}
-                            className={`h-8 w-[168px] flex-none rounded-[7px] border bg-white px-2.5 inline-flex items-center gap-2 text-left ${menu?.idx === i ? 'border-[#B9C7B6] ring-[3px] ring-primary/10' : 'border-[#E7E8E6] hover:bg-[#F7F7F5]'}`}>
-                            <span className="text-[#515152] flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
+                            className="w-[168px] flex-none justify-start">
+                            <span className="text-text-secondary flex-none"><Icon name={t.paymentMode ? methodIcon(t.paymentMode) : 'CircleDollarSign'} size={15} strokeWidth={1.6} /></span>
                             <span className={`flex-1 min-w-0 truncate whitespace-nowrap ${t.paymentMode ? 'font-medium' : 'text-text-tertiary'}`}>{t.paymentMode ? label : 'Choose method'}</span>
                             <Icon name="ChevronDown" size={13} className="flex-none opacity-60" />
-                          </button>
+                          </Button>
                           <span className="flex-1" />
                           {qrFor(t) && (isQrConfirmed(t) && qrUsable(t) ? (
-                            <span className="inline-flex items-center gap-1 flex-none text-[12px]" data-testid="qr-received">
-                              <span className="inline-flex items-center gap-1 text-primary font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
-                              <Tooltip label="Undo" className="contents"><button type="button" aria-label={`Undo: ${label} not received yet`} onClick={() => updateTender(i, { qrConfirmed: null })}
-                                className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] hover:text-[#0E0D0C]"><Icon name="Undo2" size={13} strokeWidth={1.8} /></button></Tooltip>
+                            <span className="inline-flex items-center gap-1 flex-none text-caption-1-medium" data-testid="qr-received">
+                              <span className="inline-flex items-center gap-1 text-accent-600 font-medium"><Icon name="CheckCircle2" size={13} strokeWidth={2} />Received</span>
+                              <Tooltip label="Undo" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Undo2" aria-label={`Undo: ${label} not received yet`} onClick={() => updateTender(i, { qrConfirmed: null })} /></Tooltip>
                             </span>
                           ) : (
-                            <button type="button" aria-label={`Show ${label} QR`} aria-expanded={qrOpenIdx === i} onClick={() => setQrOpenIdx(qrOpenIdx === i ? null : i)}
-                              className={`h-8 px-2 rounded-[7px] border inline-flex items-center gap-1.5 text-[12px] font-medium flex-none ${qrOpenIdx === i ? 'border-[#B9C7B6] bg-[#EEF3EC] text-primary' : 'border-[#E7E8E6] text-[#515152] hover:bg-[#F7F7F5]'}`}>
+                            <Button variant={qrOpenIdx === i ? 'ghost' : 'secondary'} size="xs" aria-label={`Show ${label} QR`} aria-expanded={qrOpenIdx === i} onClick={() => setQrOpenIdx(qrOpenIdx === i ? null : i)} className="flex-none">
                               <Icon name="QrCode" size={14} strokeWidth={1.6} />QR
-                            </button>
+                            </Button>
                           ))}
                         </>
                       )}
                       {(isSessionPackage || t.paymentMode === 'ReferralVoucher' ? (
                         <span className="w-[120px] text-right font-medium tabular-nums pr-2.5">{fmt(t.amount)}</span>
                       ) : isRest ? (
-                        <button type="button" aria-label={`${label} amount, rest of the bill: ${fmt(t.amount)}. Click to set it yourself`} onClick={() => overrideRest(i)} onFocus={() => overrideRest(i)}
-                          className="h-8 w-[120px] flex-none rounded-[7px] bg-[#EEF3EC] px-2.5 inline-flex items-center justify-between text-primary">
-                          <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[.04em]"><Icon name="Link2" size={11} strokeWidth={2.2} />REST</span>
-                          <span className="text-[13px] font-medium tabular-nums">{fmt(t.amount)}</span>
-                        </button>
+                        <Button variant="ghost" size="sm" aria-label={`${label} amount, rest of the bill: ${fmt(t.amount)}. Click to set it yourself`} onClick={() => overrideRest(i)} onFocus={() => overrideRest(i)}
+                          className="w-[120px] flex-none">
+                          <span className="flex w-full items-center justify-between">
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-[.04em]"><Icon name="Link2" size={11} strokeWidth={2.2} />REST</span>
+                            <span className="text-body-medium font-medium tabular-nums">{fmt(t.amount)}</span>
+                          </span>
+                        </Button>
                       ) : (
                         <AmountInput
                           ref={(el) => { amountRefs.current[i] = el; if (i === 0) firstAmountRef.current = el; }}
                           value={t.amount} aria-label={`${label} amount`} disabled={!t.paymentMode}
                           onChange={(v) => updateTender(i, { amount: v })}
                           onBlur={(e) => { if (tenders.length > 1 && !(Number(t.amount) > 0) && !e.currentTarget.closest('[data-row]')?.contains(e.relatedTarget)) removeTender(i); }}
-                          className={`${inputBase} ${over ? 'border-error' : isActive && tenders.length > 1 ? 'border-[#B9C7B6]' : 'border-[#E7E8E6]'} disabled:bg-[#FAFAF9]`} />
+                          className={`${inputBase} ${over ? CONTROL_ERROR : isActive && tenders.length > 1 ? 'border-border-button-active' : ''}`} />
                       ))}
                       {(tenders.length > 1 || isSessionPackage) && (
-                        <button type="button" aria-label={`Remove ${label}`} onClick={() => { if (isSessionPackage) { setTouched(true); undoPackage(); } else if (credit) { setTouched(true); removeCredit((x) => x === t); if (tenders.length - 1 <= 1) setRestOn(true); } else dropRow(i); }}
-                          className="w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F4F4F2] flex-none"><Icon name="X" size={14} /></button>
+                        <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${label}`} onClick={() => { if (isSessionPackage) { setTouched(true); undoPackage(); } else if (credit) { setTouched(true); removeCredit((x) => x === t); if (tenders.length - 1 <= 1) setRestOn(true); } else dropRow(i); }} className="flex-none" />
                       )}
                     </div>
                     {qrFor(t) && (singleMode || (qrOpenIdx === i && !(isQrConfirmed(t) && qrUsable(t)))) && renderQrCard(t, i)}
@@ -1878,70 +1940,70 @@ const PaymentModal = ({
           )}
 
           {restIdx >= 0 && (
-            <p className="mt-2 text-[12px] text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-primary" /><span><b className="font-medium text-primary">Rest</b> = whatever the other rows don't cover. Type in it to set it yourself.</span></p>
+            <p className="mt-2 text-caption-1-medium text-text-tertiary inline-flex items-start gap-1.5"><Icon name="Link2" size={12} className="mt-0.5 flex-none text-accent-600" /><span><b className="font-medium text-accent-600">Rest</b> = whatever the other rows don't cover. Type in it to set it yourself.</span></p>
           )}
 
           <div>
-            <button type="button" onClick={addSplit} className="mt-2.5 max-[959px]:min-h-11 text-primary font-medium text-[12.5px] inline-flex items-center gap-1.5 hover:underline">
-              <Icon name={singleMode ? 'Split' : 'Plus'} size={13} strokeWidth={2} />{singleMode ? 'Split across methods' : 'Add another method'}
-            </button>
+            <LinkButton variant="primary" size="xs" onClick={addSplit} className="mt-2.5 max-[959px]:min-h-11" leadingIcon={(p) => <Icon name={singleMode ? 'Split' : 'Plus'} size={13} strokeWidth={2} {...p} />}>
+              {singleMode ? 'Split across methods' : 'Add another method'}
+            </LinkButton>
           </div>
 
           <BusyNotice cp={cp} />
 
           {productsTotal > 0 && tenders.some((t) => isTreatmentOnly(t.paymentMode)) && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg bg-[#F7F7F5] px-3 py-2.5 text-[12.5px] text-[#515152]" data-testid="treatment-only-note">
+            <div className="mt-3 flex items-start gap-2 rounded-lg bg-background px-3 py-2.5 text-caption-1-medium text-text-secondary" data-testid="treatment-only-note">
               <Icon name="Ticket" size={13} className="mt-0.5 flex-none text-text-tertiary" />
               <span>Service vouchers and packages pay for {treatmentWordLower}s, never products. Cash, card, wallets and the membership wallet can pay for anything.</span>
             </div>
           )}
 
           {walkInNoClient && (
-            <div className="mt-3 rounded-[10px] border border-[#E7E8E6] bg-[#FAFAF9] px-3 py-2.5 text-[12.5px] text-[#515152]" data-testid="walkin-pay-note">
+            <div className="mt-3 rounded-[10px] border border-border-button-default bg-background px-3 py-2.5 text-caption-1-medium text-text-secondary" data-testid="walkin-pay-note">
               <div className="flex items-start gap-2"><Icon name="Info" size={14} className="flex-none mt-0.5" /><span>Walk-in: collect in full today, or add a client to use pay later, packages, memberships or wallet.</span></div>
-              {onAddClient && <button type="button" onClick={onAddClient} className="mt-2 h-8 px-3 rounded-[7px] border border-border bg-white text-[12.5px] font-medium text-primary inline-flex items-center gap-1.5 hover:bg-[#FAFAF9]"><Icon name="Plus" size={13} strokeWidth={2} />Add client</button>}
+              {onAddClient && <Button variant="secondary" size="sm" iconName="Plus" onClick={onAddClient} className="mt-2">Add client</Button>}
             </div>
           )}
 
           {leftover > 0.001 && productDue.belowProducts && (
-            <div className="mt-3 relative rounded-[10px] border border-dashed border-[#E6C46F] bg-[#FEF7E8] px-3 py-2.5" data-testid="checkout-gap" data-products-short>
-              <div className="flex items-center gap-2 text-[#92600A]"><Icon name="AlertCircle" size={14} className="flex-none" /><span><b className="font-semibold tabular-nums">NPR {fmt(productDue.shortBy)}</b> short of the products</span></div>
-              <p className="mt-1 text-[12.5px] text-[#515152]">Products are always paid in full today. Only the {treatmentWordLower} can stay due, so you can't enter less than <b className="font-medium tabular-nums">{fmt(productsTotal)}</b> in cash, card or wallets.</p>
-              <div className="mt-2"><button type="button" onClick={addSplit} className="h-8 px-3 rounded-[7px] border border-[#E6C46F] bg-white text-[12.5px] font-medium text-[#0E0D0C] inline-flex items-center gap-1.5 hover:bg-[#FFFDF7]"><Icon name="Plus" size={13} strokeWidth={2} />Pay it with another method</button></div>
+            <div className="mt-3 relative rounded-[10px] border border-dashed border-warning/30 bg-warning/10 px-3 py-2.5" data-testid="checkout-gap" data-products-short>
+              <div className="flex items-center gap-2 text-warning"><Icon name="AlertCircle" size={14} className="flex-none" /><span><b className="font-semibold tabular-nums">NPR {fmt(productDue.shortBy)}</b> short of the products</span></div>
+              <p className="mt-1 text-caption-1-medium text-text-secondary">Products are always paid in full today. Only the {treatmentWordLower} can stay due, so you can't enter less than <b className="font-medium tabular-nums">{fmt(productsTotal)}</b> in cash, card or wallets.</p>
+              <div className="mt-2"><Button variant="secondary" size="sm" iconName="Plus" onClick={addSplit}>Pay it with another method</Button></div>
             </div>
           )}
 
           {leftover > 0.001 && !productDue.belowProducts && (
-            <div className="mt-3 relative rounded-[10px] border border-dashed border-[#E6C46F] bg-[#FEF7E8] px-3 py-2.5" data-testid="checkout-gap">
+            <div className="mt-3 relative rounded-[10px] border border-dashed border-warning/30 bg-warning/10 px-3 py-2.5" data-testid="checkout-gap">
               {!leaveDue ? (
                 <>
-                  <div className="flex items-center gap-2 text-[#92600A]"><Icon name="AlertCircle" size={14} className="flex-none" /><span><b className="font-semibold tabular-nums">NPR {fmt(leftover)}</b> not covered yet</span></div>
+                  <div className="flex items-center gap-2 text-warning"><Icon name="AlertCircle" size={14} className="flex-none" /><span><b className="font-semibold tabular-nums">NPR {fmt(leftover)}</b> not covered yet</span></div>
                   <div className="mt-2 flex items-center gap-2">
-                    <button type="button" onClick={addSplit} className="h-8 px-3 rounded-[7px] border border-[#E6C46F] bg-white text-[12.5px] font-medium text-[#0E0D0C] inline-flex items-center gap-1.5 hover:bg-[#FFFDF7]"><Icon name="Plus" size={13} strokeWidth={2} />Pay it with another method</button>
+                    <Button variant="secondary" size="sm" iconName="Plus" onClick={addSplit}>Pay it with another method</Button>
                     {walkInNoClient
-                      ? <span className="text-[12px] text-[#92600A]" data-walkin-no-due>Add a client to leave a balance</span>
-                      : <button type="button" onClick={startLeaveDue} className="h-8 px-3 rounded-[7px] text-[12.5px] font-medium text-[#92600A] hover:bg-[#FBEFD0]">Leave as due</button>}
+                      ? <span className="text-caption-1-medium text-warning" data-walkin-no-due>Add a client to leave a balance</span>
+                      : <Button variant="ghost" size="sm" onClick={startLeaveDue}>Leave as due</Button>}
                   </div>
                 </>
               ) : (
                 <>
-                  <div className="flex items-center justify-between text-[#92600A]">
+                  <div className="flex items-center justify-between text-warning">
                     <span className="inline-flex items-center gap-2"><Icon name="AlertCircle" size={14} className="flex-none" /><span><b className="font-semibold tabular-nums">NPR {fmt(leftover)}</b> stays due</span></span>
-                    <button type="button" onClick={() => setLeaveDue(false)} className="text-[12.5px] font-medium hover:underline">Undo</button>
+                    <LinkButton variant="secondary" size="xs" onClick={() => setLeaveDue(false)}>Undo</LinkButton>
                   </div>
-                  {productsTotal > 0 && <p className="mt-1 text-[12px] text-[#92600A]" data-due-note>The products are paid in full; this is the treatment only.</p>}
-                  <label htmlFor="due-holder" className="block text-[12px] text-[#515152] mt-2 mb-1">Who is responsible for it? <span className="text-error">*</span></label>
+                  {productsTotal > 0 && <p className="mt-1 text-caption-1-medium text-warning" data-due-note>The products are paid in full; this is the treatment only.</p>}
+                  <label htmlFor="due-holder" className="block text-caption-1-medium text-text-secondary mt-2 mb-1">Who is responsible for it? <span className="text-error">*</span></label>
                   <input id="due-holder" type="text" value={dueHolderName} autoComplete="off"
                     onChange={(e) => { setDueHolderName(e.target.value); setShowSuggestions(true); }}
                     onFocus={() => setShowSuggestions(true)}
                     onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
                     placeholder="Responsible person's name"
-                    className="w-full h-9 px-3 rounded-[7px] border border-[#E7E8E6] bg-white text-[13px] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                    className={CONTROL} />
                   {showSuggestions && filteredSuggestions.length > 0 && (
-                    <div className="absolute z-dropdown left-3 right-3 mt-1 bg-white border border-[#E7E8E6] rounded-lg shadow-spa-elevated max-h-44 overflow-y-auto">
+                    <div className={`absolute z-dropdown left-3 right-3 mt-1 ${MENU_CARD} max-h-44 overflow-y-auto`}>
                       {filteredSuggestions.map((name) => (
-                        <button key={name} type="button" onMouseDown={() => { setDueHolderName(name); setShowSuggestions(false); }}
-                          className="w-full text-left px-3 py-2 text-[13px] hover:bg-[#F7F7F5]">{name}</button>
+                        <Button key={name} variant="ghost" size="sm" onMouseDown={() => { setDueHolderName(name); setShowSuggestions(false); }}
+                          className="w-full justify-start">{name}</Button>
                       ))}
                     </div>
                   )}
@@ -1952,10 +2014,9 @@ const PaymentModal = ({
 
           <div className="mt-4">
             {showNotes ? (
-              <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Note about this payment" aria-label="Payment note" autoFocus
-                className="w-full rounded-[7px] border border-[#E7E8E6] bg-white px-3 py-2 text-[13px] placeholder:text-[#B4B4BA] focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10 resize-none" />
+              <Textarea value={notes} onChange={(v) => setNotes(v)} rows={2} placeholder="Note about this payment" aria-label="Payment note" autoFocus />
             ) : (
-              <button type="button" onClick={() => setShowNotes(true)} className="max-[959px]:min-h-11 text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:text-[#0E0D0C]"><Icon name="StickyNote" size={13} strokeWidth={1.6} />Add a note</button>
+              <LinkButton variant="secondary" size="xs" onClick={() => setShowNotes(true)} className="max-[959px]:min-h-11" leadingIcon={(p) => <Icon name="StickyNote" size={13} strokeWidth={1.6} {...p} />}>Add a note</LinkButton>
             )}
           </div>
 
@@ -1964,42 +2025,40 @@ const PaymentModal = ({
             if (!cash.calc) {
               return (
                 <div className="mt-2.5">
-                  <button type="button" onClick={() => { focusReceivedRef.current = true; updateTender(cashIdx, { calc: true }); }} className="max-[959px]:min-h-11 text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:text-[#0E0D0C]"><Icon name="Calculator" size={13} strokeWidth={1.6} />Work out change</button>
+                  <LinkButton variant="secondary" size="xs" onClick={() => { focusReceivedRef.current = true; updateTender(cashIdx, { calc: true }); }} className="max-[959px]:min-h-11" leadingIcon={(p) => <Icon name="Calculator" size={13} strokeWidth={1.6} {...p} />}>Work out change</LinkButton>
                 </div>
               );
             }
             const received = Number(cash.received) || 0;
             const diff = round2(received - cashAmount);
             return (
-              <div className="mt-2.5 relative rounded-[10px] border border-[#E7E8E6] bg-[#FAFAF9] px-3 py-2.5" data-testid="change-calc">
-                <button type="button" aria-label="Close change calculator" onClick={() => updateTender(cashIdx, { calc: false, received: '' })}
-                  className="absolute top-2 right-2 w-[22px] h-[22px] max-[959px]:w-11 max-[959px]:h-11 max-[959px]:top-0 max-[959px]:right-0 rounded-md grid place-items-center text-text-tertiary hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
-                <div className="text-[12px] text-text-tertiary pr-7">Cash to collect <b className="font-medium text-[#0E0D0C] tabular-nums">NPR {fmt(cashAmount)}</b></div>
+              <div className="mt-2.5 relative rounded-[10px] border border-border-button-default bg-background px-3 py-2.5" data-testid="change-calc">
+                <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Close change calculator" onClick={() => updateTender(cashIdx, { calc: false, received: '' })} className="absolute top-2 right-2" />
+                <div className="text-caption-1-medium text-text-tertiary pr-7">Cash to collect <b className="font-medium text-text-primary tabular-nums">NPR {fmt(cashAmount)}</b></div>
                 <div className="mt-2 flex items-center gap-2 flex-wrap">
-                  <span className="text-[#515152]">Guest handed over</span>
+                  <span className="text-text-secondary">Guest handed over</span>
                   <div className="relative">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[12px] text-[#B4B4BA]">NPR</span>
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-caption-1-medium text-text-tertiary">NPR</span>
                     <AmountInput value={cash.received || ''} aria-label="Cash received"
                       ref={(el) => { if (el && focusReceivedRef.current) { focusReceivedRef.current = false; el.focus(); } }}
                       onChange={(v) => updateTender(cashIdx, { received: v })}
-                      className="h-8 max-[959px]:h-11 w-[120px] rounded-[7px] border border-[#E7E8E6] bg-white pl-9 pr-2.5 text-right text-[13px] font-medium tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10" />
+                      className={`${CONTROL} w-[120px]! pl-9! text-right font-medium tabular-nums`} />
                   </div>
                   {quickCashOptions(cashAmount).map((v) => (
-                    <button key={v} type="button" onClick={() => updateTender(cashIdx, { received: String(v) })} aria-pressed={received === v}
-                      className={`h-7 max-[959px]:h-11 px-2.5 rounded-[7px] border text-[12px] font-medium tabular-nums ${received === v ? 'border-[#B9C7B6] bg-[#EEF3EC] text-primary' : 'border-[#E7E8E6] bg-white text-[#515152] hover:bg-[#F7F7F5] hover:text-[#0E0D0C]'}`}>
+                    <Button key={v} variant={received === v ? 'ghost' : 'secondary'} size="xs" onClick={() => updateTender(cashIdx, { received: String(v) })} aria-pressed={received === v} className="tabular-nums">
                       {fmt(v)}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <div className="mt-2 min-h-[22px] flex items-center" aria-live="polite" data-testid="change-result">
                   {!(received > 0) ? (
-                    <span className="text-[12px] text-text-tertiary">Tap a note or type what the guest handed over</span>
+                    <span className="text-caption-1-medium text-text-tertiary">Tap a note or type what the guest handed over</span>
                   ) : diff > 0.001 ? (
-                    <span className="text-[#515152] max-md:flex max-md:w-full max-md:justify-between max-md:rounded-lg max-md:bg-[#E8F5EC] max-md:px-3 max-md:py-2 max-md:text-[#0B6B3A]">Give back <b className="text-[15px] font-semibold text-primary tabular-nums">NPR {fmt(diff)}</b></span>
+                    <span className="text-text-secondary max-md:flex max-md:w-full max-md:justify-between max-md:rounded-lg max-md:bg-success/10 max-md:px-3 max-md:py-2 max-md:text-success">Give back <b className="text-[15px] font-semibold text-accent-600 tabular-nums">NPR {fmt(diff)}</b></span>
                   ) : diff < -0.001 ? (
                     <span className="text-warning tabular-nums">NPR {fmt(-diff)} short of the cash amount</span>
                   ) : (
-                    <span className="text-[#515152]">Exact amount · no change</span>
+                    <span className="text-text-secondary">Exact amount · no change</span>
                   )}
                 </div>
               </div>
@@ -2014,35 +2073,46 @@ const PaymentModal = ({
       </div>
 
       {/* Footer */}
-      <div className="min-h-[64px] pl-6 pr-5 py-2 flex items-center gap-3 border-t border-[#E7E8E6] flex-none flex-wrap max-md:flex-col max-md:items-stretch max-md:gap-2 max-md:px-4 max-md:pt-3 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-[0_-6px_16px_rgba(14,13,12,.04)]">
+      <div className="min-h-[64px] pl-6 pr-5 py-2 flex items-center gap-3 border-t border-border-button-default flex-none flex-wrap max-md:flex-col max-md:items-stretch max-md:gap-2 max-md:px-4 max-md:pt-3 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-[0_-6px_16px_rgba(14,13,12,.04)]">
         <span className="text-text-tertiary flex gap-4 tabular-nums max-md:justify-between max-md:order-1">
-          <span>Total <b className="font-medium text-[#0E0D0C]">{fmt(grandTotal)}</b></span>
-          <span>Entered <b className="font-medium text-[#0E0D0C]">{fmt(entered)}</b></span>
-          <span>Left <b className="font-medium text-[#0E0D0C]">{fmt(leftover)}</b></span>
+          <span>Total <b className="font-medium text-text-primary">{fmt(grandTotal)}</b></span>
+          <span>Entered <b className="font-medium text-text-primary">{fmt(entered)}</b></span>
+          <span>Left <b className="font-medium text-text-primary">{fmt(leftover)}</b></span>
         </span>
-        {blockReason && <span className="ml-auto max-md:ml-0 max-md:order-3 max-md:text-center text-[12px] text-[#B45309] text-right" data-testid="checkout-reason">{blockReason}</span>}
+        {blockReason && <span className="ml-auto max-md:ml-0 max-md:order-3 max-md:text-center text-caption-1-medium text-warning text-right" data-testid="checkout-reason">{blockReason}</span>}
         <div className={`${blockReason ? '' : 'ml-auto'} flex items-center gap-2.5 max-md:order-2 max-md:ml-0`}>
-          {!paidElsewhere && <button type="button" onClick={requestClose} disabled={busy} className="max-md:hidden h-9 max-[959px]:h-11 px-3.5 rounded-[7px] border border-[#E7E8E6] bg-white font-medium hover:bg-[#F7F7F5]">Cancel</button>}
+          {!paidElsewhere && <Button variant="outline" onClick={requestClose} disabled={busy} className="max-md:hidden max-[959px]:h-11">Cancel</Button>}
           {paidElsewhere ? (
-            <button type="button" autoFocus onClick={requestClose} className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] px-4 rounded-[7px] bg-primary border border-primary text-white font-medium">Close</button>
+            <Button autoFocus onClick={requestClose} className="max-[959px]:h-11 max-md:flex-1 max-md:h-[52px]">Close</Button>
           ) : (
-          <Tooltip label={blockReason || undefined} className="contents"><button type="button" onClick={doSubmit} disabled={!canSubmit}
-            className="h-9 max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] max-md:justify-center max-md:text-[16px] max-md:spa-border-radius-lg pl-4 pr-3 rounded-[7px] bg-primary border border-primary text-white font-medium inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] disabled:opacity-45 disabled:cursor-not-allowed">
+          <Tooltip label={blockReason || undefined} className="contents"><Button onClick={askCollect} disabled={!canSubmit} className="max-[959px]:h-11 max-md:flex-1 max-md:h-[52px] max-md:text-[16px]">
             {busy ? 'Recording…' : primaryLabel}
             {!busy && <kbd className="max-[959px]:hidden text-[10.5px] px-1.5 rounded-sm border border-white/25 bg-white/10 font-sans">↵</kbd>}
-          </button></Tooltip>
+          </Button></Tooltip>
           )}
         </div>
       </div>
 
+      {confirmPay && (
+        <div className="absolute inset-0 z-10 rounded-[14px] bg-white/70 backdrop-blur-[2px] grid place-items-center">
+          <div role="alertdialog" aria-label="Confirm payment" className="bg-white rounded-xl border border-border-button-default shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] p-5 w-[340px]">
+            <div className="font-semibold text-body-medium">Collect NPR {fmt(entered)} by {payMethods}?</div>
+            <p className="text-text-secondary mt-1">Check the method is right. Nothing is recorded until you confirm.</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirmPay(false)}>Cancel</Button>
+              <Button autoFocus onClick={() => { setConfirmPay(false); doSubmit(); }}>Yes, collect</Button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirmDiscard && (
         <div className="absolute inset-0 z-10 rounded-[14px] bg-white/70 backdrop-blur-[2px] grid place-items-center">
-          <div role="alertdialog" aria-label="Discard payment" className="bg-white rounded-xl border border-[#E7E8E6] shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] p-5 w-[340px]">
-            <div className="font-semibold text-[14px]">Discard this payment?</div>
-            <p className="text-[#515152] mt-1">What you entered here hasn't been recorded.</p>
+          <div role="alertdialog" aria-label="Discard payment" className="bg-white rounded-xl border border-border-button-default shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] p-5 w-[340px]">
+            <div className="font-semibold text-body-medium">Discard this payment?</div>
+            <p className="text-text-secondary mt-1">What you entered here hasn't been recorded.</p>
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" autoFocus onClick={() => setConfirmDiscard(false)} className="h-9 px-3.5 rounded-[7px] border border-[#E7E8E6] bg-white font-medium hover:bg-[#F7F7F5]">Keep editing</button>
-              <button type="button" onClick={() => onClose?.()} className="h-9 px-3.5 rounded-[7px] bg-error text-white font-medium">Discard</button>
+              <Button variant="outline" autoFocus onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
+              <Button variant="danger" onClick={() => onClose?.()}>Discard</Button>
             </div>
           </div>
         </div>
@@ -2052,7 +2122,7 @@ const PaymentModal = ({
 
   // Backdrop: frosted, and a click outside does NOT close (a half-entered payment is too easy to lose).
   return createPortal(
-    <div className="fixed inset-0 z-modal-overlay modal-backdrop-frost flex items-center justify-center p-4 max-md:p-0 max-md:items-stretch"
+    <div className="fixed inset-0 z-modal-overlay modal-backdrop-frost flex items-center justify-center p-4 max-md:p-0 max-md:items-end"
       onMouseDown={(e) => { if (e.target === e.currentTarget) e.preventDefault(); /* a click outside neither closes nor steals focus */ }}>
       {dialog}
       {popoverEl}
@@ -2065,7 +2135,7 @@ const PaymentModal = ({
 
 // Popover list used by the method picker (sub-methods of a group, or the "More" overflow).
 // Portalled to <body> with fixed positioning so the dialog's scroll areas can't clip it.
-const PopoverList = ({ rect, groups, activeValue, onPick, onClose }) => {
+const PopoverList = ({ rect, bounds, groups, activeValue, onPick, onClose }) => {
   const ref = useRef(null);
   useEffect(() => {
     const first = ref.current?.querySelector('button');
@@ -2075,7 +2145,7 @@ const PopoverList = ({ rect, groups, activeValue, onPick, onClose }) => {
     return () => document.removeEventListener('mousedown', onDown);
   }, [onClose]);
   const width = Math.max(rect.width, 200);
-  const left = Math.min(rect.left, window.innerWidth - width - 12);
+  const left = menuLeft(rect, width, bounds); // the "More" segment is the last one: its menu ends at its right edge, inside the dialog
   const flipUp = rect.bottom + 260 > window.innerHeight;
   return (
     <div ref={ref} role="menu"
@@ -2088,17 +2158,17 @@ const PopoverList = ({ rect, groups, activeValue, onPick, onClose }) => {
         }
       }}
       style={{ position: 'fixed', left, width, ...(flipUp ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }) }}
-      className="z-popover bg-white border border-[#E7E8E6] rounded-[10px] p-1 shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] max-h-64 overflow-y-auto text-[13px]">
+      className={`z-popover ${MENU_CARD} max-h-64 overflow-y-auto`}>
       {groups.map((g, gi) => (
         <div key={gi}>
-          {g.title && <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-tertiary">{g.title}</div>}
+          {g.title && <div className="px-2 pt-2 pb-1 text-caption-1-medium uppercase tracking-wide text-text-tertiary">{g.title}</div>}
           {g.items.map((it) => (
-            <button key={it.value} type="button" role="menuitem" onClick={() => onPick(it.value)}
-              className={`w-full flex items-center gap-2 px-2.5 h-9 rounded-md text-left hover:bg-[#F4F4F2] focus:bg-[#F4F4F2] focus:outline-hidden ${String(activeValue) === String(it.value) ? 'font-medium text-primary' : 'text-[#0E0D0C]'}`}>
-              <Icon name={methodIcon(it.value)} size={14} strokeWidth={1.6} className="text-[#515152]" />
-              <span className="flex-1 truncate">{it.label}</span>
-              {String(activeValue) === String(it.value) && <Icon name="Check" size={13} strokeWidth={2.4} />}
-            </button>
+            <Button key={it.value} variant="ghost" size="sm" role="menuitem" onClick={() => onPick(it.value)}
+              className={`w-full justify-start ${String(activeValue) === String(it.value) ? 'text-accent-600' : ''}`}>
+              <Icon name={methodIcon(it.value)} size={18} strokeWidth={1.6} className="text-foreground-icon-secondary" />
+              <span className="flex-1 truncate text-left">{it.label}</span>
+              {String(activeValue) === String(it.value) && <Icon name="Check" size={16} strokeWidth={2.4} />}
+            </Button>
           ))}
         </div>
       ))}
@@ -2142,14 +2212,14 @@ const VoucherSearchInline = ({ onSelect }) => {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by voucher code, guest name, or phone..."
-          className="w-full h-10 pl-9 pr-3 rounded-spa border border-border bg-surface text-sm text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+          className={`${CONTROL} ps-9!`}
         />
       </div>
       {searching && (
-        <p className="font-caption text-xs text-text-tertiary">Searching...</p>
+        <p className="font-caption text-caption-1-medium text-text-tertiary">Searching...</p>
       )}
       {results.length > 0 && (
-        <div className="rounded-spa border border-border divide-y divide-border overflow-hidden">
+        <div className="rounded-xl border border-border divide-y divide-border overflow-hidden">
           {results.map((v) => (
             <button
               key={v.voucher_id}
@@ -2158,10 +2228,10 @@ const VoucherSearchInline = ({ onSelect }) => {
               className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-background spa-transition-fast"
             >
               <span className="min-w-0">
-                <span className="block font-data font-data-medium text-xs text-text-primary truncate">{v.voucher_code}</span>
-                <span className="block font-caption text-[11px] text-text-tertiary truncate">{v.guest_name}</span>
+                <span className="block font-data font-data-medium text-caption-1-medium text-text-primary truncate">{v.voucher_code}</span>
+                <span className="block font-caption text-caption-1-medium text-text-tertiary truncate">{v.guest_name}</span>
               </span>
-              <span className="font-data font-data-medium text-sm text-primary shrink-0 ml-2">
+              <span className="font-data font-data-medium text-body-medium text-accent-600 shrink-0 ml-2">
                 {formatNPR(v.remaining_balance)}
               </span>
             </button>

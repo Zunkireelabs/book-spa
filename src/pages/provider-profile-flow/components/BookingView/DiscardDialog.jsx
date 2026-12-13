@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 
 // Guards the booking view's X button — a mis-tap on the Professional/Time/Confirm step
@@ -26,20 +27,8 @@ const DiscardDialog = ({ onCancel, onConfirm }) => {
           Your selected services and professional are kept — you'll return to the services page.
         </p>
         <div className="mt-6 flex gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex-1 rounded-(--zn-radius-md) px-4 py-2 text-sm font-medium bg-(--zn-primary) hover:bg-(--zn-primary-hover) text-(--zn-primary-foreground)"
-          >
-            Keep booking
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="flex-1 rounded-(--zn-radius-md) px-4 py-2 text-sm font-medium border border-(--zn-border) text-(--zn-foreground) hover:bg-(--zn-muted)"
-          >
-            Leave
-          </button>
+          <Button onClick={onCancel} className="flex-1">Keep booking</Button>
+          <Button variant="secondary" onClick={onConfirm} className="flex-1">Leave</Button>
         </div>
       </div>
     </div>,

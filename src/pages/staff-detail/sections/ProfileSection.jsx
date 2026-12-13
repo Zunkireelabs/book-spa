@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import Input from '../../../components/ui/Input';
 import Select from '../../../components/ui/Select';
@@ -7,8 +8,10 @@ import StaffTypeToggle from '../components/StaffTypeToggle';
 import PositionSpecialtiesFields from '../components/PositionSpecialtiesFields';
 import { FormRow, Changed, Note, KV, Tag } from './ui';
 import { SwitchRow } from '../../../components/ui/PanelFormKit';
+import { LinkButton } from 'components/base/buttons/link-button';
 
-const GENDER_OPTIONS = [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }];
+import { Textarea } from 'components/base/textarea/textarea';
+const GENDER_OPTIONS = [{ value: 'Male', label: 'Male', icon: 'Male' }, { value: 'Female', label: 'Female', icon: 'Female' }];
 const PRONOUN_OPTIONS = [
   { value: 'He/Him', label: 'He/Him' },
   { value: 'She/Her', label: 'She/Her' },
@@ -37,7 +40,7 @@ const SpecialtyChips = ({ value, onChange, disabled }) => {
         {chips.map((c) => (
           <span key={c} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-xs">
             {c}
-            {!disabled && <button type="button" aria-label={`Remove ${c}`} onClick={() => commit(chips.filter((x) => x !== c))}><Icon name="X" size={12} /></button>}
+            {!disabled && <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${c}`} onClick={() => commit(chips.filter((x) => x !== c))} />}
           </span>
         ))}
       </div>
@@ -72,8 +75,8 @@ const ProfileEdit = ({
             ) : (
               <p className="text-sm text-text-primary">{branchField.name}
                 {branchField.window && <span className="text-text-secondary"> · {branchField.window}</span>}
-                {branchField.onReturn && <> · <button type="button" onClick={branchField.onReturn} className="text-primary font-medium hover:underline">{branchField.returnLabel || 'Return now'}</button></>}
-                {branchField.onTransfer && <> · <button type="button" onClick={branchField.onTransfer} className="text-primary font-medium hover:underline">Transfer to branch…</button></>}
+                {branchField.onReturn && <> · <LinkButton type="button" onClick={branchField.onReturn} variant="primary" size="small">{branchField.returnLabel || 'Return now'}</LinkButton></>}
+                {branchField.onTransfer && <> · <LinkButton type="button" onClick={branchField.onTransfer} variant="primary" size="small">Transfer to branch…</LinkButton></>}
               </p>
             )}
           </FormRow>
@@ -149,7 +152,7 @@ const ProfileEdit = ({
                       <Icon name="Upload" size={14} />{photoPreview ? 'Replace photo' : 'Upload photo'}
                       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={onPhotoChange} className="hidden" />
                     </label>
-                    {photoPreview && <button type="button" onClick={onRemovePhoto} className="text-sm text-error hover:underline">Remove</button>}
+                    {photoPreview && <Button variant="ghost" size="sm" onClick={onRemovePhoto}>Remove</Button>}
                     <span className="text-xs text-text-tertiary">JPG, PNG, WebP or GIF · up to 2 MB</span>
                   </div>
                 )}
@@ -158,11 +161,7 @@ const ProfileEdit = ({
             </Changed>
             <Changed on={ch('bio')} field="bio">
               <Label>Bio</Label>
-              <textarea
-                value={form.bio} onChange={(e) => set({ bio: e.target.value })} disabled={readOnly} rows={3}
-                placeholder="A short bio shown on the booking page"
-                className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-70"
-              />
+              <Textarea value={form.bio ?? ''} onChange={(v) => set({ bio: v })} isDisabled={readOnly} rows={3} placeholder="A short bio shown on the booking page" />
             </Changed>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Changed on={ch('experienceYears')} field="experienceYears">
@@ -202,8 +201,8 @@ const ProfileView = ({ form, canEdit, onAdd, isAdmin, enableStaffRatings, staffL
       ...(branchField?.name ? [{ label: branchField.label, value: (
         <>{branchField.name}
           {branchField.window && <span className="text-text-secondary"> · {branchField.window}</span>}
-          {branchField.onReturn && <> · <button type="button" onClick={branchField.onReturn} className="text-primary font-medium hover:underline">{branchField.returnLabel || 'Return now'}</button></>}
-          {branchField.onTransfer && <> · <button type="button" onClick={branchField.onTransfer} className="text-primary font-medium hover:underline">Transfer to branch…</button></>}
+          {branchField.onReturn && <> · <LinkButton type="button" onClick={branchField.onReturn} variant="primary" size="small">{branchField.returnLabel || 'Return now'}</LinkButton></>}
+          {branchField.onTransfer && <> · <LinkButton type="button" onClick={branchField.onTransfer} variant="primary" size="small">Transfer to branch…</LinkButton></>}
         </>) }] : []),
       { label: 'Type', value: form.isServiceStaff ? 'Service staff · takes bookings' : `Support staff · not bookable` },
       { label: 'Position', value: form.positions[0] || null, ...add('positions', 'Add position') },

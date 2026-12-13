@@ -1,5 +1,8 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import SearchBox from './SearchBox';
+import { CONTROL } from './control';
 import Icon from '../AppIcon';
+import Button from './Button';
 import { arrangeAssignees, STICKY_SEARCH_MIN } from '../../utils/assignList';
 import { arrangeByTime, eligibleFor, offDayLabel, offReasonFor, staffDayRanges, rangeClock, clockAmPm, clockShort, pillRange } from '../../utils/staffFit';
 import { avatarColor } from '../../pages/branch-manager-dashboard/components/calendar/phoneCalendarLayout';
@@ -26,16 +29,17 @@ export function useServiceEligibility(enabled) {
 }
 
 const toMin = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
+const SEARCH_MIN = 5; // a short list needs no search box
 const TAG = 'inline-flex items-center shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-sm text-[10px] font-bold uppercase';
-const SECTION = 'px-4 pt-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-text-tertiary';
-const PILL = 'shrink-0 whitespace-nowrap text-[11.5px] rounded-full px-2.5 py-0.5';
+const SECTION = 'px-3 pt-3 pb-1 text-caption-1-medium text-text-secondary';
+const PILL = 'shrink-0 whitespace-nowrap text-caption-2-regular rounded-full px-2.5 py-0.5';
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 const StaffPicker = ({
   people = [], selectedIds = [], onChange, max = Infinity,
   heading, note, header = null, onNone = null, noneLabel = 'No staff · assign later', staffLabel = 'Team member', staffLabelPlural = 'Team',
   slot = null, serviceId = null, bookings = null, excludeBookingId = null, offById = {}, lastStaffId = null,
-  assignedIds = [], lockedById = {}, disabled = false, stickyClass = 'sticky top-0 z-sticky-filter bg-surface pt-1 pb-2',
+  assignedIds = [], lockedById = {}, disabled = false, boxed = false, stickyClass = 'sticky top-0 z-sticky-filter bg-surface pt-1 pb-2',
 }) => {
   const [query, setQuery] = useState('');
   const groupName = useId();
@@ -88,20 +92,20 @@ const StaffPicker = ({
       : extra.off ? { text: 'Off', cls: 'bg-background text-text-secondary' }
         : extra.busy ? { text: 'Busy', cls: 'bg-amber-100 text-amber-800' } : null;
     return (
-      <label key={p.id} className={`flex items-center gap-3 min-h-[56px] px-4 py-2 border-t border-border first:border-t-0 spa-transition-fast ${locked && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'} ${dim ? 'opacity-50' : ''} ${isSelected ? 'bg-primary/5' : locked ? '' : 'hover:bg-background'}`}>
+      <label key={p.id} className={`flex items-center gap-3 min-h-[44px] p-1.5 rounded-2lg hover:bg-dropdown-item-hover-background transition-colors ${locked && !isSelected ? 'cursor-not-allowed' : 'cursor-pointer'} ${dim ? 'opacity-50' : ''} ${isSelected ? 'bg-dropdown-item-hover-background' : locked ? '' : 'hover:bg-background'}`}>
         <input type={single ? 'radio' : 'checkbox'} name={single ? groupName : undefined} value={p.id} className="sr-only" checked={isSelected} disabled={locked} onChange={() => toggle(p.id)} />
-        <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full text-white flex items-center justify-center text-[11px] font-semibold" style={{ background: extra.off ? '#D1D5DB' : avatarColor(p.id) }}>{initials(p.name)}</span>
+        <span aria-hidden="true" className="w-7 h-7 shrink-0 rounded-full text-white flex items-center justify-center text-caption-2-semibold" style={{ background: extra.off ? '#D1D5DB' : avatarColor(p.id) }}>{initials(p.name)}</span>
         <span className="flex-1 min-w-0">
           <span className="flex items-center gap-1.5 min-w-0">
-            <span className="truncate font-body text-[15px] text-text-primary">{p.name}</span>
+            <span className="truncate text-body-medium font-body-medium text-text-primary">{p.name}</span>
             {assigned.has(p.id) && <span className={`${TAG} bg-success/10 text-success`}>Assigned</span>}
             {best?.has(p.id) && <span className={`${TAG} bg-primary/10 text-primary`}>Best fit</span>}
           </span>
-          {sub && <span className="block text-[13px] leading-snug text-text-secondary">{sub}</span>}
+          {sub && <span className="block text-caption-1-medium text-text-secondary">{sub}</span>}
         </span>
         {pill && <span className={`${PILL} ${pill.cls}`}>{pill.text}</span>}
         {!single && finite ? (
-          <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-sm flex items-center justify-center text-[11px] font-bold ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected ? order : ''}</span>
+          <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-sm flex items-center justify-center text-caption-2-bold ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected ? order : ''}</span>
         ) : !single ? (
           <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-sm flex items-center justify-center ${isSelected ? 'bg-primary text-white' : 'border border-border bg-surface'}`}>{isSelected && <Icon name="Check" size={13} />}</span>
         ) : (
@@ -111,7 +115,7 @@ const StaffPicker = ({
     );
   };
 
-  const flat = (children) => <div className="border-y border-border">{children}</div>;
+  const flat = (children) => <div className="flex flex-col gap-0.5 px-1">{children}</div>;
   const section = (label, items) => (items.length === 0 ? null : (
     <div key={label}>
       <p className={SECTION}>{label}</p>
@@ -137,7 +141,7 @@ const StaffPicker = ({
     body = (
       <>
         {fit.noneFree && fit.free.length === 0 && !query && (
-          <div className="mx-4 mt-2 rounded-spa border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] leading-snug text-amber-800">
+          <div className="mx-4 mt-2 rounded-spa border border-amber-300 bg-amber-50 px-3 py-2.5 text-caption-1-regular leading-snug text-amber-800">
             <b>No one is free {rangeClock(fit.s, fit.e)}.</b> You can still assign someone (they&apos;ll be double-booked), or change the time.
           </div>
         )}
@@ -147,7 +151,7 @@ const StaffPicker = ({
         {section(`Busy at ${clockAmPm(fit.s)}`, busy.map((x) => row(x.person, { busy: x.busyRange, bookings: x.bookings })))}
         {section(offDayLabel(slot?.date, nepalNow().today), off.map((x) => row(x.person, { off: x.reason })))}
         {section("Doesn't do this service", notListed.map((x) => row(x.person, { notListed: true, bookings: x.bookings })))}
-        {notListed.length > 0 && !canOverride && <p className="px-4 pt-1.5 pb-1 text-[12.5px] leading-snug text-text-secondary">Need one of them? Ask a manager.</p>}
+        {notListed.length > 0 && !canOverride && <p className="px-4 pt-1.5 pb-1 text-caption-1-regular leading-snug text-text-secondary">Need one of them? Ask a manager.</p>}
       </>
     );
   }
@@ -155,20 +159,17 @@ const StaffPicker = ({
   return (
     <div>
       <div className={people.length >= STICKY_SEARCH_MIN ? stickyClass : ''}>
-        {header && (
-          <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">
-            {header.title && <h3 className="font-heading font-heading-semibold text-[17px] leading-snug text-text-primary">{header.title}</h3>}
-            {header.sub && <p className="text-[13.5px] text-text-secondary">{header.sub}</p>}
+        {header && !boxed && (
+          <div className="px-3 pt-3 pb-2 pr-14 md:pr-3">
+            {header.title && <h3 className="text-body-medium font-body-medium text-text-primary">{header.title}</h3>}
+            {header.sub && <p className="text-caption-1-medium text-text-secondary">{header.sub}</p>}
           </div>
         )}
         {heading && <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">{heading}{finite && max > 1 && <span className="ml-2 text-xs font-normal text-text-secondary">Pick {max}</span>}</h3>}
         {note}
         {people.length > 0 && (
           <>
-            <div className={`relative ${header ? 'px-3' : 'mt-2'}`}>
-              <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${staffPluralLower}...`}
-                className="w-full h-11 px-4 bg-surface border border-border rounded-xl text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary" />
-            </div>
+            {(people.length > SEARCH_MIN || query) && <div className={header && !boxed ? 'px-3' : 'mt-2'}><SearchBox value={query} onChange={setQuery} placeholder={`Search ${staffPluralLower}`} className="w-full" /></div>}
             {!header && !single && (
               <>
                 <div className="mt-1.5 flex justify-between text-xs text-text-secondary">
@@ -183,7 +184,7 @@ const StaffPicker = ({
       </div>
       {body}
       {onNone && (
-        <button type="button" data-pick-none onClick={onNone} className="w-full min-h-[56px] px-4 text-left text-[15px] text-text-secondary hover:bg-background spa-transition-fast">{noneLabel}</button>
+        <div className={`mt-1 border-t border-separator-border p-1`}><Button variant="ghost" size="sm" fullWidth data-pick-none onClick={onNone} className="min-h-[44px] justify-start">{noneLabel}</Button></div>
       )}
     </div>
   );
@@ -192,7 +193,7 @@ const StaffPicker = ({
 const NoMatch = ({ query, staffPluralLower, onClear }) => (
   <div className="py-5 px-3 text-center text-sm text-text-secondary">
     No {staffPluralLower} match &ldquo;{query.trim()}&rdquo;.
-    <button type="button" onClick={onClear} className="block mx-auto mt-1 min-h-touch px-3 text-sm font-medium text-primary hover:underline">Clear search</button>
+    <Button variant="ghost" size="sm" onClick={onClear} className="mx-auto mt-1 flex min-h-touch">Clear search</Button>
   </div>
 );
 

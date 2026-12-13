@@ -52,7 +52,7 @@ const CustomerPackagesTab = ({ customerId }) => {
   }
 
   if (packages.length === 0) {
-    return <p className="text-[13px] text-text-secondary">No packages for this customer.</p>;
+    return <p className="text-body-2-regular text-text-secondary">No packages for this customer.</p>;
   }
 
   return (
@@ -65,7 +65,7 @@ const CustomerPackagesTab = ({ customerId }) => {
               <b className="text-sm font-semibold text-text-primary">{p.packageTypeName}</b>
               <span className={`h-[22px] px-2.5 rounded-full text-xs inline-flex items-center ${cfg.pill}`}>{cfg.label}</span>
             </div>
-            <p className="text-[13px] text-text-secondary">
+            <p className="text-body-2-regular text-text-secondary">
               {p.packageCode} · {p.sessionsRemaining} of {p.sessionsTotal} sessions left{p.issuedDate ? ` · bought ${formatShort(p.issuedDate)}` : ''}{p.expiryDate ? ` · until ${formatDate(p.expiryDate)}` : ''}
             </p>
           </div>

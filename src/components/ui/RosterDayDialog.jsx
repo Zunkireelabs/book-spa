@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../AppIcon';
 import ModalShell from './ModalShell';
 import { TimeField, SwitchRow } from './PanelFormKit';
@@ -7,6 +8,7 @@ import { useAvailabilityConflictGuard } from '../../hooks/useAvailabilityConflic
 import { rosterChange } from '../../services/availabilityConflicts';
 import { friendlyError } from '../../utils/friendlyError';
 import { useClock } from '../../hooks/useUse24h';
+import Button from 'components/ui/Button';
 
 const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
 const parts = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -80,7 +82,7 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
             <h4 className="font-heading font-heading-semibold text-base text-text-primary truncate">{therapist.name} · {dayLabel(date)}</h4>
             <p className="font-caption text-xs text-text-tertiary mt-0.5">Usual hours on {WEEKDAYS[parts(date).getDay()]}: {usualLine}</p>
           </div>
-          <button type="button" onClick={onClose} disabled={busy} className="p-1.5 rounded-spa hover:bg-background" aria-label="Close"><Icon name="X" size={18} className="text-text-secondary" /></button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} disabled={busy} />
         </div>
         <div className="p-4 space-y-4">
           <SwitchRow label="Working this day" checked={works} onChange={setWorks} id="roster-day-works" />
@@ -98,7 +100,7 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
                       <div className="flex items-center gap-2">
                         <input type="text" aria-label={`Break ${i + 1} name`} placeholder="Name, e.g. Lunch" maxLength={40} value={b.name} onChange={(e) => setBreak(i, { name: e.target.value })}
                           className="min-w-0 flex-1 px-2 py-1.5 rounded-spa border border-border bg-surface font-body text-sm" />
-                        <button type="button" aria-label={`Remove break ${i + 1}`} onClick={() => setBreaks((p) => p.filter((_, n) => n !== i))} className="p-1.5 rounded-spa hover:bg-background text-text-tertiary hover:text-error"><Icon name="X" size={14} /></button>
+                        <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label={`Remove break ${i + 1}`} onClick={() => setBreaks((p) => p.filter((_, n) => n !== i))} />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <TimeField label={`Break ${i + 1} from`} value={b.startTime} onChange={(v) => setBreak(i, { startTime: v })} step={5} fromTime="00:00" toTime="23:55" />
@@ -106,23 +108,23 @@ const RosterDayDialog = ({ therapist, date, current, usual, changed, onClose, on
                       </div>
                     </div>
                   ))}
-                  <button type="button" onClick={() => setBreaks((p) => [...p, { name: '', startTime: '13:00', endTime: '14:00' }])} className="inline-flex items-center gap-1 font-caption text-xs text-primary hover:underline">
-                    <Icon name="Plus" size={12} /> Add break
-                  </button>
+                  <LinkButton variant="primary" size="xs" onClick={() => setBreaks((p) => [...p, { name: '', startTime: '13:00', endTime: '14:00' }])} leadingIcon={(p) => <Icon name="Plus" size={12} {...p} />}>
+                    Add break
+                  </LinkButton>
                 </div>
               </div>
             </>
           )}
           {(problem || error) && <p role="alert" className="font-caption text-xs text-error">{problem || error}</p>}
-          <p className="font-caption text-[11px] text-text-tertiary">This changes this one day only, not the usual weekly hours.</p>
+          <p className="font-caption text-caption-2-regular text-text-tertiary">This changes this one day only, not the usual weekly hours.</p>
         </div>
         <div className="flex items-center justify-between gap-2 p-4 border-t border-border">
           {changed ? (
-            <button type="button" onClick={backToUsual} disabled={busy} className="font-body text-[13px] text-primary hover:underline disabled:opacity-50">Back to usual hours</button>
+            <LinkButton variant="primary" size="small" onClick={backToUsual} disabled={busy}>Back to usual hours</LinkButton>
           ) : <span />}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} disabled={busy} className="h-9 max-md:h-11 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background">Cancel</button>
-            <button type="button" onClick={save} disabled={busy || !!problem} className="h-9 max-md:h-11 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">{busy ? 'Saving…' : 'Save'}</button>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="primary" onClick={save} disabled={busy || !!problem}>{busy ? 'Saving…' : 'Save'}</Button>
           </div>
         </div>
       </div>

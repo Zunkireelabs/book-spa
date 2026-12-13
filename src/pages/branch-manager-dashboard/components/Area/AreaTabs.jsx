@@ -6,6 +6,7 @@ import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { AreaPage } from './AreaLayout';
 import { getVisibleTabs, resolveAreaView } from './areaTabsRegistry';
+import { tabItemClass, tabLabelClass, tabUnderlineClass } from 'components/base/tabs/tabs';
 import ScrollRow from 'components/ui/ScrollRow';
 
 // A small area as tabs: header (title + description), an underline tab row (same style as the Outstanding / Settled tabs), then the
@@ -31,7 +32,7 @@ const AreaTabs = ({ area, view: rawView, children }) => {
     return (
       <div className="h-full flex flex-col min-h-0">
         <div className="content-scroll flex-1 min-h-0 overflow-y-auto">
-          <div className="px-3 sm:px-4 md:px-6 lg:px-8 pt-4 sm:pt-5">{children}</div>
+          <div className="pt-4 sm:pt-5">{children}</div>
         </div>
       </div>
     );
@@ -49,7 +50,7 @@ const AreaTabs = ({ area, view: rawView, children }) => {
   };
 
   const tabRow = tabs.length > 1 ? (
-    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-6" wrapperClassName="mt-2 mb-[-13px]">
+    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-1" wrapperClassName="mt-1 max-lg:mb-[-10px] -ml-2.5 relative after:absolute after:bottom-0 after:left-2.5 after:right-0 after:h-px after:bg-border-button-default">
       {tabs.map((t) => {
         const active = t.view === view;
         return (
@@ -59,11 +60,10 @@ const AreaTabs = ({ area, view: rawView, children }) => {
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             to={{ search: `?view=${t.view}` }}
-            className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body font-body-medium text-sm focus:outline-hidden focus-visible:text-text-primary ${
-              active ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
+            className={tabItemClass}
           >
-            {t.label}
+            <span className={tabLabelClass(active)}>{t.label}</span>
+            {active && <span aria-hidden className={tabUnderlineClass} />}
           </Link>
         );
       })}

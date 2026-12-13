@@ -11,6 +11,9 @@ import { fetchStaffTransfers } from '../../../services/api';
 import { wordBranch } from '../../../utils/industryTerms';
 import { formatStampNow } from '../../../utils/clockTime';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatDateTime(d) {
   if (!d) return '—';
@@ -128,6 +131,9 @@ const TransferReportPanel = () => {
     });
   }, [transfers, searchQuery, range]);
 
+  const sel = useRowSelection(useMemo(() => filtered.map((t) => String(t.id)), [filtered]));
+  const tableRef = useRef(null);
+
   const handleExportCSV = () => {
     if (!filtered.length) return;
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -178,13 +184,7 @@ const TransferReportPanel = () => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -234,50 +234,51 @@ const TransferReportPanel = () => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Transferred At</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">{staffLabel}</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">From → To</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Effective Date</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Type</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Scheduled Return</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Returned At</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Transferred By</th>
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Remarks</th>
-                </tr>
-              </thead>
-              <tbody>
+          <>
+            <BulkBar sel={sel} tableRef={tableRef} name="staff-transfers" />
+            <Table ref={tableRef} {...sel.props} aria-label="Staff transfers" size="sm">
+              <TableHeader>
+                  {selectColumn()}
+                  <TableColumn id="c1" isRowHeader>Transferred At</TableColumn>
+                  <TableColumn id="c2">{staffLabel}</TableColumn>
+                  <TableColumn id="c3">From → To</TableColumn>
+                  <TableColumn id="c4">Effective Date</TableColumn>
+                  <TableColumn id="c5">Type</TableColumn>
+                  <TableColumn id="c6">Status</TableColumn>
+                  <TableColumn id="c7">Scheduled Return</TableColumn>
+                  <TableColumn id="c8">Returned At</TableColumn>
+                  <TableColumn id="c9">Transferred By</TableColumn>
+                  <TableColumn id="c10">Remarks</TableColumn>
+              </TableHeader>
+              <TableBody>
                 {filtered.map(t => (
-                  <tr key={t.id} className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast">
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">{formatTransferTime(t.effectiveDate, t.startTime)}</td>
-                    <td className="px-4 py-3 font-body font-body-medium text-sm text-text-primary">{t.therapistName}</td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">
+                  <TableRow key={t.id} id={String(t.id)}>
+                    {selectCell(t.therapistName)}
+                    <TableCell className="font-body text-sm text-text-secondary whitespace-nowrap">{formatTransferTime(t.effectiveDate, t.startTime)}</TableCell>
+                    <TableCell className="font-body font-body-medium text-sm text-text-primary">{t.therapistName}</TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary whitespace-nowrap">
                       {t.fromBranch} <span className="text-text-tertiary">→</span> {t.toBranch}
-                    </td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">{formatDateOnly(t.effectiveDate)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary whitespace-nowrap">{formatDateOnly(t.effectiveDate)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-caption font-caption-medium ${
                         t.isPermanent ? 'bg-secondary/10 text-secondary' : 'bg-primary/10 text-primary'
                       }`}>
                         {t.isPermanent ? 'Permanent' : 'Temporary'}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {(() => {
                         // Return legs are the automatic way back: they read as the ended state.
                         if (isReturnLeg(t)) return <TransferPill state="ended">Returned</TransferPill>;
                         const d = describeTransfer(toTransferInput(t), { viewpoint: 'home', labels: { branch: (locationLabel || 'branch').toLowerCase() } });
                         return <Tooltip label={d.sentence} className="contents"><span><TransferPill state={d.state}>{d.pill}</TransferPill></span></Tooltip>;
                       })()}
-                    </td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary whitespace-nowrap">
+                    </TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary whitespace-nowrap">
                       {t.revertAt ? formatDateTime(t.revertAt) : '—'}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {t.revertAt ? (
                         (() => {
                           const earlyMinutes = t.reverted && t.revertedAt
@@ -314,14 +315,14 @@ const TransferReportPanel = () => {
                       ) : (
                         <span className="font-body text-sm text-text-tertiary">—</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary">{t.transferredBy}</td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary">{t.note || '—'}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary">{t.transferredBy}</TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary">{t.note || '—'}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </>
         )}
       </div>
     </div>

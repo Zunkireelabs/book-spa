@@ -5,6 +5,7 @@ import { getTodayInsights } from '../../../services/api';
 import { PERIOD_PRESETS } from '../../../utils/periodPresets';
 import { buildPaymentMethodTree } from '../../../services/paymentMethods';
 import { useOrg } from '../../../contexts/OrgContext';
+import Button from 'components/ui/Button';
 
 const PERIOD_LABELS = { ...Object.fromEntries(PERIOD_PRESETS.map(p => [p.id, p.label])), daily: 'Today' };
 function periodLabel(period) {
@@ -78,9 +79,7 @@ const TodayInsightsPanel = ({ branchId, period, showVouchers = true, showProduct
           <Icon name="AlertCircle" size={18} className="text-red-600 shrink-0" />
           <p className="text-xs sm:text-sm text-red-600">{error}</p>
         </div>
-        <button onClick={loadInsights} className="sm:ml-auto text-xs sm:text-sm font-medium text-red-600 underline self-start sm:self-auto">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadInsights} className="sm:ml-auto self-start sm:self-auto">Retry</Button>
       </div>
     );
   }
@@ -144,7 +143,7 @@ const TodayInsightsPanel = ({ branchId, period, showVouchers = true, showProduct
         </div>
         <p className="text-2xl font-semibold text-gray-900">{formatNPR(totalSales)}</p>
         {!showVouchers && (
-          <p className="text-[11px] text-gray-400">Excludes gift voucher sales</p>
+          <p className="text-caption-2-regular text-gray-400">Excludes gift voucher sales</p>
         )}
 
         {hasSales ? (
@@ -166,18 +165,17 @@ const TodayInsightsPanel = ({ branchId, period, showVouchers = true, showProduct
             const isOpen = expanded.has(row.key);
             return (
               <div key={row.key}>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   onClick={() => expandable && toggleExpanded(row.key)}
                   disabled={!expandable}
-                  className={`flex items-center gap-1.5 text-xs text-gray-600 ${expandable ? 'cursor-pointer hover:text-gray-900' : 'cursor-default'}`}
+                  aria-expanded={expandable ? isOpen : undefined}
+                  {...(expandable ? { iconName: isOpen ? 'ChevronDown' : 'ChevronRight', iconPosition: 'right' } : {})}
                 >
                   <span className={`w-2 h-2 rounded-full ${dotClass}`} />
                   <span>{row.label} {formatNPR(row.total, true)}</span>
-                  {expandable && (
-                    <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={12} className="text-gray-400" />
-                  )}
-                </button>
+                </Button>
                 {expandable && isOpen && (
                   <div className="ml-3.5 mt-1 mb-1.5 space-y-1 border-l border-gray-100 pl-2.5">
                     {row.subEntries.map(([label, amount]) => (

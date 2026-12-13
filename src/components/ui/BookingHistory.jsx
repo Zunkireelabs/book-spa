@@ -71,16 +71,23 @@ const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0, seed = null
 
   return (
     <div data-testid="booking-history" className="pt-3 border-t border-border">
-      <p className="font-body font-body-medium text-xs text-text-secondary mb-2">History</p>
-      <ul className="space-y-2">
-        {entries.map(({ log, info }) => (
-          <li key={log.id} className="flex items-start gap-2 text-xs text-text-secondary">
-            <Icon name={info.icon} size={13} className="mt-0.5 shrink-0 text-text-tertiary" />
-            <div className="min-w-0">
-              <p className="text-text-primary">{info.title}</p>
-              {info.detail && <p>{info.detail}</p>}
-              {info.reason && <p>Reason: “{info.reason}”</p>}
-              <p className="text-text-tertiary">{log.changed_by_name || 'System'} · {when(log.changed_at)}</p>
+      <p className="text-caption-1-medium uppercase tracking-wide text-text-secondary mb-3">History</p>
+      <ul>
+        {entries.map(({ log, info }, i) => (
+          <li key={log.id} className="relative flex items-start gap-3 pb-3 last:pb-0">
+            {/* a thin line joins each entry's icon to the next one: reads as a timeline, newest first */}
+            {i < entries.length - 1 && <span aria-hidden="true" className="absolute start-3 top-7 bottom-0 w-px -translate-x-1/2 bg-border" />}
+            <span className="w-6 h-6 rounded-full bg-background border border-border grid place-items-center shrink-0">
+              <Icon name={info.icon} size={12} className="text-text-secondary" />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0 text-body-medium text-text-primary">{info.title}</p>
+                <time className="shrink-0 text-caption-1-regular text-text-tertiary tabular-nums">{when(log.changed_at)}</time>
+              </div>
+              {info.detail && <p className="text-caption-1-regular text-text-secondary">{info.detail}</p>}
+              {info.reason && <p className="text-caption-1-regular text-text-secondary">Reason: “{info.reason}”</p>}
+              <p className="text-caption-1-regular text-text-tertiary">by {log.changed_by_name || 'System'}</p>
             </div>
           </li>
         ))}

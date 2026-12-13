@@ -1,3 +1,4 @@
+import Toast from 'components/ui/Toast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -77,7 +78,7 @@ const TodayBookingPanel = ({ booking, branchId, onClose, onChanged }) => {
         userRole={profile?.role || 'staff'}
       />
       {toast && (
-        <div role="status" className={`fixed toast-top left-1/2 -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg shadow-spa-elevated text-sm text-white ${toast.type === 'error' ? 'bg-error' : 'bg-text-primary'}`}>{toast.message}</div>
+        <Toast tone={toast.type === 'error' ? 'error' : 'neutral'} title={toast.message} onClose={() => setToast(null)} />
       )}
     </>
   );

@@ -1,4 +1,6 @@
 import { nepalToday, addDays } from '../../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
@@ -372,12 +374,7 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
           <span className="font-body font-body-normal text-text-secondary">
             Could not load availability for this professional. No slots are shown until this is retried.
           </span>
-          <button
-            onClick={loadTherapistWindow}
-            className="font-body font-body-medium text-primary hover:text-primary/80 spa-transition-fast shrink-0"
-          >
-            Retry
-          </button>
+          <LinkButton variant="primary" size="small" onClick={loadTherapistWindow} className="shrink-0">Retry</LinkButton>
         </div>
       )}
 
@@ -450,19 +447,17 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
             {nearestSlots.map((slot, i) => {
               const { dayLabel, time } = formatQuickPickParts(slot);
               return (
-                <button
+                <Button
                   key={`${slot.date}-${slot.time24}-${i}`}
+                  variant={selectedDate === slot.date && selectedTime === slot.time24 ? 'ghost' : 'secondary'}
+                  aria-pressed={selectedDate === slot.date && selectedTime === slot.time24}
                   onClick={() => handleQuickPick(slot)}
-                  className={`flex flex-col items-center justify-center text-center gap-0.5 px-2 py-1.5 rounded-spa border spa-transition-fast spa-touch-target ${
-                    selectedDate === slot.date && selectedTime === slot.time24
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-border hover:border-primary/50 text-text-primary'
-                  }`}
+                  className="h-auto flex-col py-1.5"
                 >
                   <Icon name="Zap" size={12} className="shrink-0" />
-                  <span className="font-body font-body-medium text-xs">{dayLabel}</span>
-                  <span className="font-body font-body-medium text-xs">{time}</span>
-                </button>
+                  <span>{dayLabel}</span>
+                  <span>{time}</span>
+                </Button>
               );
             })}
           </div>
@@ -560,30 +555,24 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
           ) : (
             <div className="grid grid-cols-4 @sm:grid-cols-6 @2xl:grid-cols-8 gap-2">
               {timeSlots.map((slot) => (
-                <button
+                <Button
                   key={slot.time24}
+                  variant={slot.isAvailable && selectedTime === slot.time24 ? 'ghost' : 'secondary'}
+                  aria-pressed={selectedTime === slot.time24}
                   onClick={() => slot.isAvailable && handleTimeSelect(slot.time24)}
                   disabled={!slot.isAvailable}
-                  className={`aspect-5/4 flex flex-col items-center justify-center py-2 px-1 rounded-spa spa-transition-fast spa-touch-target ${
-                    !slot.isAvailable
-                      ? 'opacity-50 cursor-not-allowed bg-background text-text-secondary'
-                      : selectedTime === slot.time24
-                        ? 'bg-primary text-primary-foreground'
-                        : 'hover:bg-background text-text-secondary hover:text-text-primary border border-border hover:border-primary/50'
-                  }`}
+                  className="aspect-5/4 h-auto flex-col"
                 >
-                  <span className="font-body font-body-medium text-xs mb-0.5 whitespace-nowrap">
-                    {slot.time12}
-                  </span>
+                  <span className="whitespace-nowrap">{slot.time12}</span>
                   {slot.isAvailable && (
                     <div className="flex items-center space-x-1">
                       {getTherapistIcon(slot)}
                     </div>
                   )}
                   {slot.isPast && (
-                    <span className="font-caption text-[10px] text-text-secondary">Past</span>
+                    <span className="text-[10px]">Past</span>
                   )}
-                </button>
+                </Button>
               ))}
             </div>
           )}

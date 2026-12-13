@@ -1,6 +1,8 @@
 import { friendlyError } from '../../utils/friendlyError';
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState, useEffect, useRef } from 'react';
 import { useCustomerAuth } from 'contexts/CustomerAuthContext';
+import Button from 'components/ui/Button';
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
@@ -96,32 +98,20 @@ const EmailChangeOtpStep = ({ newEmail, onVerified, onBack }) => {
         />
 
         <div className="flex items-center gap-2">
-          <button
-            type="submit"
-            disabled={isVerifying || code.length !== 6}
-            className="px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-          >
-            {isVerifying ? 'Verifying...' : 'Verify'}
-          </button>
-          <button
-            type="button"
-            onClick={onBack}
-            disabled={isVerifying}
-            className="px-3 py-1.5 rounded-spa text-xs font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-          >
-            Back
-          </button>
+          <Button type="submit" size="sm" loading={isVerifying} disabled={code.length !== 6}>{isVerifying ? 'Verifying...' : 'Verify'}</Button>
+          <Button variant="secondary" size="sm" onClick={onBack} disabled={isVerifying}>Back</Button>
         </div>
       </form>
 
-      <button
-        type="button"
+      <LinkButton
+        variant="secondary"
+        size="xs"
         onClick={handleResend}
         disabled={isResending || cooldown > 0}
-        className="mt-3 text-xs text-text-secondary underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+        className="mt-3"
       >
         {isResending ? 'Resending...' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
-      </button>
+      </LinkButton>
     </div>
   );
 };

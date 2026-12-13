@@ -19,7 +19,7 @@ const CustomerPaymentsTab = ({ data, detail, canViewCustomerDetails = true, onOp
     const h = e.h;
     const upcoming = h.date >= today && ['Pending', 'Confirmed'].includes(h.status);
     return (
-      <div className="grid grid-cols-[72px_minmax(0,1fr)_auto] sm:grid-cols-[86px_minmax(0,1fr)_150px] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-[13px] text-text-secondary">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)_auto] sm:grid-cols-[86px_minmax(0,1fr)_150px] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary">
         <span className="tabular-nums text-text-primary font-semibold">{moneyDay(e.at)}</span>
         <button type="button" onClick={() => onOpenBooking(h.bookingId)} className="min-w-0 text-left hover:underline">
           <b className="font-medium text-text-primary">{e.type === 'refund' ? 'Refund' : upcoming ? 'Deposit' : h.serviceName}</b>
@@ -37,9 +37,9 @@ const CustomerPaymentsTab = ({ data, detail, canViewCustomerDetails = true, onOp
   return (
     <div className="space-y-3">
       <CustomerBills customerId={data.customer?.id} canViewCustomerDetails={canViewCustomerDetails} />
-      <p className="text-[13px] text-text-secondary">Paid <b className="text-text-primary tabular-nums">{npr(data.stats.totalRevenue)}</b>{data.stats.amountOwing > 0 && <> · owed <b className="text-warning tabular-nums">{npr(data.stats.amountOwing)}</b></>}</p>
+      <p className="text-body-2-regular text-text-secondary">Paid <b className="text-text-primary tabular-nums">{npr(data.stats.totalRevenue)}</b>{data.stats.amountOwing > 0 && <> · owed <b className="text-warning tabular-nums">{npr(data.stats.amountOwing)}</b></>}</p>
       <Card title="Payments">
-        {events.length === 0 ? <p className="px-4 py-4 text-[13px] text-text-secondary">No payments yet</p> : events.map((e, i) => <Row key={i} e={e} />)}
+        {events.length === 0 ? <p className="px-4 py-4 text-body-2-regular text-text-secondary">No payments yet</p> : events.map((e, i) => <Row key={i} e={e} />)}
       </Card>
     </div>
   );

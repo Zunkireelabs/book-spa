@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import { useDraggable } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
 import { canDragBooking } from './CalendarBookingCard';
@@ -107,13 +108,10 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
       >
         <div className="shrink-0 flex items-center justify-between px-1.5 py-0.5 border-b border-border bg-background/60" style={{ height: 20 }}>
           <span className="text-[10px] font-semibold text-text-primary truncate">+{count} more</span>
-          <Tooltip label="Collapse" className="contents"><button aria-label="Collapse"
-            type="button"
-            className="shrink-0 text-text-secondary hover:text-text-primary"
+          <Tooltip label="Collapse" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Collapse"
+            className="shrink-0"
             onClick={(e) => { e.stopPropagation(); setExpanded(false); }}
-          >
-            <Icon name="X" size={11} />
-          </button></Tooltip>
+          /></Tooltip>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
           {(bookings || []).map((booking) => (
@@ -144,17 +142,13 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
       style={style}
     >
       {!!onAdd && (
-        <Tooltip label="Add booking at this time" className="contents"><button aria-label="Add booking at this time"
-          type="button"
-          className="shrink-0 flex items-center justify-center border-b border-primary/30 bg-primary/10 text-primary hover:bg-primary hover:text-white spa-transition-fast"
-          style={{ height: 18 }}
+        <Tooltip label="Add booking at this time" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Plus" aria-label="Add booking at this time"
+          className="shrink-0 w-full"
           onClick={(e) => {
             e.stopPropagation();
             onAdd();
           }}
-        >
-          <Icon name="Plus" size={12} strokeWidth={3} />
-        </button></Tooltip>
+        /></Tooltip>
       )}
       <Tooltip label={`${count} more booking${count === 1 ? '' : 's'} — click to view`} className="contents"><button
         type="button"

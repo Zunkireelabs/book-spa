@@ -1,11 +1,15 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { DateField } from '../../../../components/ui/PanelFormKit';
 import { htmlToText } from '../../../../utils/htmlToText';
 import { fetchOutreachMessages, fetchOutreachAnalytics } from '../../../../services/api';
 import { formatStampNow } from '../../../../utils/clockTime';
+import { SearchBox } from '../Area/listKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 
 function formatDateTime(d) {
   if (!d) return '—';
@@ -60,6 +64,7 @@ const MessageLogPanel = () => {
   const [channel, setChannel] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [q, setQ] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -86,6 +91,15 @@ const MessageLogPanel = () => {
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  // Client-side search over the loaded page: customer, trigger, subject / body.
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return t ? messages.filter((m) => [m.customer?.full_name, m.rule?.trigger_type, m.subject, htmlToText(m.body)].some((v) => String(v || '').toLowerCase().includes(t))) : messages;
+  }, [messages, q]);
+
+  const sel = useRowSelection(useMemo(() => shown.map((m) => String(m.id)), [shown]));
+  const tableRef = useRef(null);
+
   const summaryValues = useMemo(() => {
     if (!analytics) return { total: '—', sent: '—', review: '—', failed: '—' };
     const sent = (analytics.byStatus?.sent || 0) + (analytics.byStatus?.delivered || 0);
@@ -105,7 +119,7 @@ const MessageLogPanel = () => {
           <div key={c.key} className="bg-surface rounded-spa-lg border border-border p-4">
             <div className="flex items-center space-x-2 mb-2">
               <Icon name={c.icon} size={14} className={c.color || 'text-text-secondary'} />
-              <span className="font-caption font-caption-normal text-[11px] text-text-tertiary uppercase tracking-wide">{c.label}</span>
+              <span className="font-caption font-caption-normal text-caption-2-regular text-text-tertiary uppercase tracking-wide">{c.label}</span>
             </div>
             <p className={`font-heading font-heading-semibold text-xl ${c.color || 'text-text-primary'}`}>{summaryValues[c.key]}</p>
           </div>
@@ -114,6 +128,7 @@ const MessageLogPanel = () => {
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3">
+        <SearchBox value={q} onChange={setQ} placeholder="Search customer, trigger, subject" className="w-full sm:w-[300px]" />
         <div className="w-40">
           <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Status</label>
           <CustomSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} placeholder="All statuses" />
@@ -129,14 +144,7 @@ const MessageLogPanel = () => {
           <DateField label="To" value={dateTo} onChange={setDateTo} min={dateFrom || undefined} />
         </div>
         {(status || channel || dateFrom || dateTo) && (
-          <button
-            type="button"
-            onClick={() => { setStatus(''); setChannel(''); setDateFrom(''); setDateTo(''); }}
-            className="inline-flex items-center space-x-1 px-2.5 py-2 rounded-spa bg-primary/10 text-primary text-xs font-caption font-caption-medium spa-transition-fast hover:bg-primary/20"
-          >
-            <span>Clear filters</span>
-            <Icon name="X" size={12} />
-          </button>
+          <Button variant="ghost" size="sm" iconName="X" iconPosition="right" onClick={() => { setStatus(''); setChannel(''); setDateFrom(''); setDateTo(''); }}>Clear filters</Button>
         )}
       </div>
 
@@ -151,61 +159,60 @@ const MessageLogPanel = () => {
         <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
           <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
           <p className="font-body text-sm text-error">{error}</p>
-          <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-            Retry
-          </button>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
         </div>
       ) : (
         <div className="bg-surface rounded-spa-lg border border-border overflow-hidden">
-          {messages.length === 0 ? (
+          {shown.length === 0 ? (
             <div className="text-center py-12">
               <Icon name="History" size={32} className="text-text-tertiary mx-auto mb-3" />
               <p className="font-body font-body-medium text-sm text-text-secondary">No messages match these filters</p>
             </div>
           ) : (
-            <div className={`overflow-x-auto ${messages.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}`}>
-              <table className="w-full">
-                <thead className="sticky top-0 z-sticky-filter">
-                  <tr className="bg-background border-b border-border">
-                    <th className="text-left px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary">Customer</th>
-                    <th className="text-left px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary">Trigger</th>
-                    <th className="text-left px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary whitespace-nowrap">Channel</th>
-                    <th className="text-left px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary">Subject / Body</th>
-                    <th className="text-left px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary whitespace-nowrap">Sent</th>
-                    <th className="text-right px-2.5 py-2 font-body font-body-medium text-[11px] text-text-secondary whitespace-nowrap">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {messages.map((m) => (
-                    <tr key={m.id} className="border-b border-border last:border-0 hover:bg-background/50 spa-transition-fast">
-                      <td className="px-2.5 py-1.5">
+            <>
+              <BulkBar sel={sel} tableRef={tableRef} name="messages" />
+              <Table ref={tableRef} {...sel.props} aria-label="Message log" size="sm" containerClassName={shown.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}>
+                <TableHeader>
+                    {selectColumn("sticky top-0 z-sticky-filter")}
+                    <TableColumn id="c1" isRowHeader className="sticky top-0 z-sticky-filter">Customer</TableColumn>
+                    <TableColumn id="c2" className="sticky top-0 z-sticky-filter">Trigger</TableColumn>
+                    <TableColumn id="c3" className="sticky top-0 z-sticky-filter">Channel</TableColumn>
+                    <TableColumn id="c4" className="sticky top-0 z-sticky-filter">Subject / Body</TableColumn>
+                    <TableColumn id="c5" className="sticky top-0 z-sticky-filter">Sent</TableColumn>
+                    <TableColumn id="c6" className="sticky top-0 z-sticky-filter text-end">Status</TableColumn>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((m) => (
+                    <TableRow key={m.id} id={String(m.id)}>
+                      {selectCell(m.customer?.full_name || 'message')}
+                      <TableCell>
                         <span className="font-body font-body-medium text-xs text-text-primary">{m.customer?.full_name || '—'}</span>
-                      </td>
-                      <td className="px-2.5 py-1.5">
+                      </TableCell>
+                      <TableCell>
                         <span className="font-body font-body-normal text-xs text-text-secondary">{m.rule?.trigger_type || 'manual'}</span>
-                      </td>
-                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <span className="font-body font-body-normal text-xs text-text-secondary capitalize">{m.channel}</span>
-                      </td>
-                      <td className="px-2.5 py-1.5 max-w-xs">
+                      </TableCell>
+                      <TableCell className="max-w-xs">
                         <span className="font-body font-body-normal text-xs text-text-secondary truncate block">
                           {m.subject || htmlToText(m.body)}
                         </span>
                         {m.error && <span className="font-caption text-[10px] text-error block mt-0.5">{m.error}</span>}
-                      </td>
-                      <td className="px-2.5 py-1.5 whitespace-nowrap">
-                        <span className="font-caption text-[11px] text-text-tertiary">{formatDateTime(m.sent_at)}</span>
-                      </td>
-                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span className="font-caption text-caption-2-regular text-text-tertiary">{formatDateTime(m.sent_at)}</span>
+                      </TableCell>
+                      <TableCell className="text-end whitespace-nowrap">
                         <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-caption font-caption-medium capitalize ${STATUS_PILL[m.status] || 'bg-black/5 text-text-secondary'}`}>
                           {m.status}
                         </span>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </>
           )}
         </div>
       )}

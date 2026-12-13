@@ -9,14 +9,18 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { isDenied, stripCols, amt, PAY_KINDS, PAY_SORTS, payMethod, payTag, paymentCards, rowTarget, paymentsCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, SortMenu, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import SummaryRow from './SummaryRow';
+import { useAuth } from 'contexts/AuthContext';
 
 // Finance > All payments: every payment, refund and tip as its own row, on the day it happened (get_payments_rows). The cards are the totals of the whole
 // range AND the method filter (tap Cash = only cash rows); Paid from prepaid and Tips are never in Money in.
 const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExport, onLead, onOpen }) => {
+  const isAdmin = useAuth().profile?.role === 'admin'; // admins correct a payment from its booking (admin_correct_payment_*)
   const today = nepalToday();
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
@@ -84,15 +88,16 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
   );
 
   const showBranch = isOverall && isLg; const showCustomer = isMd; const showBy = isLg; const showRef = isSm;
-  const colCount = 1 + (showRef ? 1 : 0) + (showCustomer ? 1 : 0) + (showBy ? 1 : 0) + (showBranch ? 1 : 0) + 2;
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
-  const cell = 'h-[58px] border-b border-[#F1F1EF] pr-3';
+  const colCount = 1 + (showRef ? 1 : 0) + (showCustomer ? 1 : 0) + (showBy ? 1 : 0) + (showBranch ? 1 : 0) + 2 + 2; // + checkbox and ⋯ columns
+  const th = stickyThClass(stuck);
+  const sel = useRowSelection(useMemo(() => rows.map((r) => `${r.kind}-${r.id}`), [rows]));
+  const tableRef = useRef(null);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const clear = () => { setSearchText(''); patch({ q: '', kind: '', pm: '', by: '', br: '' }); };
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 8 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>);
+    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>);
   } else if (!error) {
     body = rows.map((r) => {
       const w = whenLabel(r.at, today);
@@ -101,25 +106,27 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
       const tag = payTag(r);
       const muted = r.kind === 'tip' || r.prepaid;
       return (
-        <tr key={`${r.kind}-${r.id}`} data-pay-id={r.id} data-kind={r.kind} tabIndex={target ? 0 : undefined} onClick={open} onKeyDown={(e) => { if (open && e.key === 'Enter') open(); }}
-          className={target ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}>
-          <td className={`${cell} pl-2`}>
-            <div className="text-[13px] font-medium text-text-primary whitespace-nowrap">{w.day} · <span className="tabular-nums font-normal text-[#515152]">{w.time}</span></div>
-            {!showRef && <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{r.customer_name || 'Walk-in'} · {payMethod(r)}</div>}
-            {showRef && !showCustomer && <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{r.customer_name || 'Walk-in'}</div>}
-          </td>
-          {showRef && <td className={`${cell} font-data text-[12.5px] text-[#515152] truncate`}>{r.ref}</td>}
-          {showCustomer && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{r.customer_name || 'Walk-in'}</td>}
-          {showBy && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{r.kind === 'tip' ? '→ ' : ''}{r.by_name || '—'}</td>}
-          {showBranch && <td className={`${cell} text-[13px] text-[#515152] truncate`}>{r.branch_name}</td>}
-          <td className={cell}>
+        <TableRow key={`${r.kind}-${r.id}`} id={`${r.kind}-${r.id}`} data-pay-id={r.id} data-kind={r.kind} onAction={open}
+          className={target ? 'cursor-pointer hover:bg-background-secondary-hover' : ''}>
+          {selectCell(r.ref || 'payment')}
+          <TableCell>
+            <div className=" text-text-primary whitespace-nowrap">{w.day} · <span className="tabular-nums font-normal">{w.time}</span></div>
+            {!showRef && <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{r.customer_name || 'Walk-in'} · {payMethod(r)}</div>}
+            {showRef && !showCustomer && <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{r.customer_name || 'Walk-in'}</div>}
+          </TableCell>
+          {showRef && <TableCell className={`text-text-secondary  truncate`}>{r.ref}</TableCell>}
+          {showCustomer && <TableCell className={`text-text-secondary  truncate`}>{r.customer_name || 'Walk-in'}</TableCell>}
+          {showBy && <TableCell className={`text-text-secondary  truncate`}>{r.kind === 'tip' ? '→ ' : ''}{r.by_name || '—'}</TableCell>}
+          {showBranch && <TableCell className={`text-text-secondary  truncate`}>{r.branch_name}</TableCell>}
+          <TableCell>
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
-              <span className="text-[13px] text-text-primary whitespace-nowrap">{showRef ? payMethod(r) : ''}</span>
-              {tag && <span className={`h-[20px] px-[7px] rounded-md text-[11.5px] font-medium inline-flex items-center whitespace-nowrap ${r.advance ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'bg-[#F3F4F6] text-[#4B5563]'}`}>{tag}</span>}
+              <span className=" text-text-primary whitespace-nowrap">{showRef ? payMethod(r) : ''}</span>
+              {tag && <span className={`h-[20px] px-[7px] rounded-md text-caption-2-medium inline-flex items-center whitespace-nowrap ${r.advance ? 'bg-[#EFF6FF] text-[#1D4ED8]' : 'bg-[#F3F4F6] text-[#4B5563]'}`}>{tag}</span>}
             </div>
-          </td>
-          <td className={`${cell} text-right text-[13px] font-semibold tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : muted ? 'text-text-tertiary' : ''}`} data-amount>{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</td>
-        </tr>
+          </TableCell>
+          <TableCell className={` tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : muted ? 'text-text-tertiary' : ''}`} data-amount><span className="inline-block min-w-[9ch] text-end">{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</span></TableCell>
+          {actionCell(<RowMenu label={r.ref} items={[{ label: 'Edit payment', icon: 'Pencil', quick: true, hidden: !target || !isAdmin, onClick: open }, { label: 'Open', icon: 'ExternalLink', hidden: !target, onClick: open }]} />, 2)}
+        </TableRow>
       );
     });
   }
@@ -134,9 +141,9 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
         return (
           <div key={`${r.kind}-${r.id}`} data-pay-id={r.id} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
             className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
-            <div className="flex items-baseline justify-between gap-3"><span className="text-[14px] font-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span>
-              <b className={`text-[14px] tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : r.kind === 'tip' || r.prepaid ? 'text-text-tertiary' : ''}`}>{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</b></div>
-            <div className="flex items-center justify-between gap-3 mt-1 text-[12.5px] text-text-tertiary"><span className="truncate"><span className="font-data">{r.ref}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span>
+            <div className="flex items-baseline justify-between gap-3"><span className="text-body-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span>
+              <b className={`text-body-regular tabular-nums whitespace-nowrap ${r.amount < 0 ? 'text-error' : r.kind === 'tip' || r.prepaid ? 'text-text-tertiary' : ''}`}>{r.amount < 0 ? `− ${amt(-r.amount)}` : amt(r.amount)}</b></div>
+            <div className="flex items-center justify-between gap-3 mt-1 text-caption-1-regular text-text-tertiary"><span className="truncate"><span className="font-data">{r.ref}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span>
               <span className="whitespace-nowrap">{payMethod(r)}{tag ? ` · ${tag}` : ''}</span></div>
           </div>
         );
@@ -146,9 +153,13 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
 
   return (
     <div>
+      {isSm
+        ? <LifecycleStrip segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" gridClass={`grid-cols-2 sm:grid-cols-3 ${stripCols(cards.segments.length)}`} />
+        : <SummaryRow segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
+      <p className="text-caption-1-regular text-text-tertiary mt-2">Tap a card to filter the list to it. Same numbers as Daily summary for the same day.</p>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3.5 pb-3 flex-wrap">
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
+        <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
           <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
           <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />
           {isMd && chips}
@@ -156,42 +167,31 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
         </div>
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
-      {isSm
-        ? <LifecycleStrip segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" gridClass={`grid-cols-2 sm:grid-cols-3 ${stripCols(cards.segments.length)}`} />
-        : <SummaryRow segments={cards.segments} stats={cards.stats} selected={selected} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
-      <p className="text-[12px] text-text-tertiary mt-2">Tap a card to filter the list to it. Same numbers as Daily summary for the same day.</p>
-
+      <div className={CARD_BODY}>
       {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load payments")} onRetry={retry} /> : !isSm ? phoneList : (
-        <table className={`w-full border-collapse table-fixed mt-1 ${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`}>
-          <colgroup>
-            <col style={{ width: isSm ? 150 : undefined }} />
-            {showRef && <col style={{ width: 150 }} />}
-            {showCustomer && <col />}
-            {showBy && <col style={{ width: 120 }} />}
-            {showBranch && <col style={{ width: 104 }} />}
-            <col style={{ width: isSm ? 230 : 120 }} />
-            <col style={{ width: 120 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Date / time</th>
-              {showRef && <th scope="col" className={`${th} text-left`} style={thTop}>Ref #</th>}
-              {showCustomer && <th scope="col" className={`${th} text-left`} style={thTop}>Customer</th>}
-              {showBy && <th scope="col" className={`${th} text-left`} style={thTop}>Taken by</th>}
-              {showBranch && <th scope="col" className={`${th} text-left`} style={thTop}>{wordBranchCap()}</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>Method</th>
-              <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Amount</th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="payments" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Payments" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`} containerClassName="mt-1 overflow-visible">
+          <TableHeader>
+              {React.cloneElement(selectColumn(th), { style: thTop })}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Date / time</TableColumn>
+              {showRef && <TableColumn id="c2" className={`${th}`} style={thTop}>Ref #</TableColumn>}
+              {showCustomer && <TableColumn id="c3" className={`${th} `} style={thTop}>Customer</TableColumn>}
+              {showBy && <TableColumn id="c4" className={`${th}`} style={thTop}>Taken by</TableColumn>}
+              {showBranch && <TableColumn id="c5" className={`${th} `} style={thTop}>{wordBranchCap()}</TableColumn>}
+              <TableColumn id="c6" className={`${th} `} style={thTop}>Method</TableColumn>
+              <TableColumn id="c7" className={`${th}`} style={thTop}><span className="inline-block min-w-[9ch] text-end">Amount</span></TableColumn>
+              {React.cloneElement(actionColumn(th, 2), { style: thTop })}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && rows.length === 0 && (anyFilter
         ? <EmptyBlock icon="Banknote" title="No payments match" hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clear }} />
         : <EmptyBlock icon="Banknote" title="No payments in this period" hint="Payments, refunds and tips show up here on the day they happened." />)}
-      {!loading && !error && <Pager page={page} total={data?.n || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="payments" />}
-      <p className="text-[12.5px] text-text-tertiary leading-relaxed">
+      </div>
+      {!loading && !error ? <Pager page={page} total={data?.n || 0} onPage={(p) => patch({ p }, { keepPage: true })} noun="payments" /> : <CardBottom />}
+      <p className="text-caption-1-regular text-text-tertiary leading-relaxed">
         &quot;Taken by&quot; = who recorded the money; tips show who received them. Wallet and prepaid payments are listed but are never money in.
       </p>
     </div>

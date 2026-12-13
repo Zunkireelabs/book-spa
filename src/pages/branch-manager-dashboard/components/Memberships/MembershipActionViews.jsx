@@ -1,3 +1,4 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
@@ -14,6 +15,7 @@ import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { firstLeafValue, resolveTenders, splitReason } from '../../../../utils/splitTenders';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // The membership actions as stacked sub-views of the detail panel. Each one keeps the logic of the modal it replaces and the same
 // props: `membership`, `branchId`, `onBack()` (also the back arrow, through the dirty guard), `onClose()` (×) and `onDone(message)`.
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -47,17 +49,10 @@ const ActionFrame = ({ title, icon, onBack, onClose, dirty, busy, reason, primar
 const NotesField = ({ value, onChange, show, setShow, required, placeholder = 'Optional' }) => (
   show || required ? (
     <Field label="Notes" required={required} id="mem-notes">
-      <textarea
-        id="mem-notes"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        rows={3}
-        placeholder={placeholder}
-        className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-      />
+      <Textarea id="mem-notes" value={value ?? ''} onChange={(v) => onChange(v)} rows={3} placeholder={placeholder} />
     </Field>
   ) : (
-    <button type="button" onClick={() => setShow(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add note</button>
+    <LinkButton type="button" onClick={() => setShow(true)} variant="primary" size="small">+ Add note</LinkButton>
   )
 );
 
@@ -133,15 +128,15 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
       {isAdmin && (showBackdate ? (
         <DateField label="Backdate" value={backdatedAt || today} max={today} onChange={setBackdatedAt} hint="Admin only. Records the top up on an earlier date." />
       ) : (
-        <button type="button" onClick={() => setShowBackdate(true)} className="block text-[13px] font-body-medium text-primary hover:underline">Backdate</button>
+        <LinkButton type="button" onClick={() => setShowBackdate(true)} variant="primary" size="small">Backdate</LinkButton>
       ))}
       <NotesField value={notes} onChange={setNotes} show={showNotes} setShow={setShowNotes} />
       <InfoRows rows={rows} />
       {pending && amountNum > 0 && (
         willActivate ? (
-          <p className="flex items-start gap-2 text-[13px] text-success" aria-live="polite"><Icon name="Check" size={14} className="mt-0.5 shrink-0" /><span>This top up activates the membership</span></p>
+          <p className="flex items-start gap-2 text-body-2-regular text-success" aria-live="polite"><Icon name="Check" size={14} className="mt-0.5 shrink-0" /><span>This top up activates the membership</span></p>
         ) : (
-          <p className="flex items-start gap-2 text-[13px] text-warning" aria-live="polite"><Icon name="Clock" size={14} className="mt-0.5 shrink-0" /><span>Still pending — {formatNPR(remaining)} more to activate</span></p>
+          <p className="flex items-start gap-2 text-body-2-regular text-warning" aria-live="polite"><Icon name="Clock" size={14} className="mt-0.5 shrink-0" /><span>Still pending — {formatNPR(remaining)} more to activate</span></p>
         )
       )}
     </ActionFrame>
@@ -195,7 +190,7 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
       focusId="mem-amount" serverError={error}
       primary={{ label: busy ? 'Renewing…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Renew · ${formatNPR(amountNum)}` : 'Renew'), onClick: onSubmit, disabled: !!reason, loading: busy }}
     >
-      <p className="text-[13px] text-text-secondary">The wallet is empty. Renewing starts a fresh cycle from today on this same card; the history stays.</p>
+      <p className="text-body-2-regular text-text-secondary">The wallet is empty. Renewing starts a fresh cycle from today on this same card; the history stays.</p>
       <Field label="Plan" required>
         <SelectField value={tierId} onChange={setTierId} options={tiers.map((t) => ({ value: t.id, label: `${t.name} — ${formatNPR(t.advance_amount)} advance` }))} placeholder="Select a plan" />
       </Field>
@@ -235,7 +230,7 @@ export const ExtendView = ({ membership, branchId, onBack, onClose, onDone, widt
       focusId="mem-expiry" serverError={error}
       primary={{ label: busy ? 'Extending…' : 'Extend', onClick: onSubmit, disabled: false, loading: busy }}
     >
-      <p className="text-[13px] text-text-secondary">This membership has lapsed, but the balance is still available. Extend the validity to keep using it; no new payment is needed.</p>
+      <p className="text-body-2-regular text-text-secondary">This membership has lapsed, but the balance is still available. Extend the validity to keep using it; no new payment is needed.</p>
       <DateField label="New expiry date" required id="mem-expiry" value={newExpiry} min={tomorrow} error={expiryError} onChange={(d) => { setNewExpiry(d); setExpiryError(null); }} />
       <NotesField value={notes} onChange={setNotes} show={showNotes} setShow={setShowNotes} />
       <InfoRows rows={[['Valid until', `${longDate(membership.expiryDate)} → ${longDate(newExpiry)}`], ['Balance', `${formatNPR(membership.balance)} (unchanged)`]]} />
@@ -271,7 +266,7 @@ export const AdjustView = ({ membership, branchId, onBack, onClose, onDone, widt
       focusId="mem-amount" serverError={error}
       primary={{ label: busy ? 'Saving…' : (amountNum > 0 ? `${direction === 'credit' ? 'Add' : 'Deduct'} ${formatNPR(amountNum)}` : 'Adjust'), onClick: onSubmit, disabled: !!reason, loading: busy }}
     >
-      <p className="text-[13px] text-text-secondary">A manual correction. It is recorded in the ledger with your name and the reason below.</p>
+      <p className="text-body-2-regular text-text-secondary">A manual correction. It is recorded in the ledger with your name and the reason below.</p>
       <Field label="Change">
         <Segmented options={[['credit', 'Add'], ['debit', 'Deduct']]} value={direction} onChange={setDirection} />
       </Field>
@@ -279,15 +274,12 @@ export const AdjustView = ({ membership, branchId, onBack, onClose, onDone, widt
         <MoneyInput {...controlA11y('mem-amount')} value={amount} onChange={setAmount} />
       </Field>
       <Field label="Reason" required id="mem-notes">
-        <textarea
-          id="mem-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Why is this adjustment being made?"
-          className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-        />
+        <Textarea id="mem-notes" value={notes} onChange={(v) => setNotes(v)} rows={3} placeholder="Why is this adjustment being made?" />
       </Field>
       {showBackdate ? (
         <DateField label="Backdate" value={backdatedAt || today} max={today} onChange={setBackdatedAt} hint="Admin only. Records the adjustment on an earlier date." />
       ) : (
-        <button type="button" onClick={() => setShowBackdate(true)} className="block text-[13px] font-body-medium text-primary hover:underline">Backdate</button>
+        <LinkButton type="button" onClick={() => setShowBackdate(true)} variant="primary" size="small">Backdate</LinkButton>
       )}
       <InfoRows rows={[['Balance', `${formatNPR(balance)} → ${formatNPR(balance + signed)}`, tooBig ? 'error' : 'total']]} />
     </ActionFrame>
@@ -310,7 +302,7 @@ export const BirthdayView = ({ membership, branchId, onBack, onClose, onDone, wi
     >
       <div className="flex items-start gap-3">
         <span className="w-9 h-9 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0"><Icon name="Gift" size={16} /></span>
-        <p className="text-[13px] text-text-secondary">
+        <p className="text-body-2-regular text-text-secondary">
           Records a one-time birthday gift for <span className="font-body-medium text-text-primary">{membership.customerName}</span> on their {membership.tierName}.
           It doesn't move any money: the gift is delivered as a free 60-min Massage with Sauna/Jacuzzi.
         </p>

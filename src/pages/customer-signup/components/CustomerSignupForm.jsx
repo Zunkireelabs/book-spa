@@ -1,4 +1,5 @@
 import { friendlyError } from '../../../utils/friendlyError';
+import Button from 'components/ui/Button';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useCustomerAuth } from 'contexts/CustomerAuthContext';
@@ -148,13 +149,7 @@ const CustomerSignupForm = () => {
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full py-3 px-5 bg-primary text-primary-foreground rounded-[10px] text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isLoading ? 'Sending code...' : 'Create Account'}
-        </button>
+        <Button fullWidth loading={isLoading} type="submit" disabled={isLoading}>{isLoading ? 'Sending code...' : 'Create Account'}</Button>
       </form>
 
       <p className="mt-5 text-center text-sm text-text-secondary">

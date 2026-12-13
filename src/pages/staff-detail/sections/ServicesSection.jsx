@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import { Checkbox } from 'components/base/checkbox/checkbox';
 import Icon from '../../../components/AppIcon';
 import { Card, Loading, Problem, Pill, Note, Tag } from './ui';
 import { categoryState, toggleCategory, serviceCounts, filterCategories } from '../profileModel';
 
 const CheckBox = ({ state, onChange, disabled, label }) => (
-  <button
-    type="button" role="checkbox" aria-checked={state === 'some' ? 'mixed' : state === 'all'} aria-label={label} disabled={disabled} onClick={onChange}
-    className={`shrink-0 w-[18px] h-[18px] rounded-sm border flex items-center justify-center spa-transition-fast ${state === 'none' ? 'bg-surface border-border-dark border-text-tertiary/50' : 'bg-primary border-primary'} ${disabled ? 'opacity-60 cursor-not-allowed' : 'hover:border-primary'}`}
-  >
-    {state === 'all' && <Icon name="Check" size={12} className="text-white" />}
-    {state === 'some' && <span className="block w-2 h-0.5 bg-white rounded-sm" />}
-  </button>
+  <Checkbox className="shrink-0" aria-label={label} isDisabled={disabled} isSelected={state === 'all'} isIndeterminate={state === 'some'} onChange={() => onChange()} />
 );
 
 const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, readOnly, form, isCreate, staffLabel }) => {
@@ -32,11 +28,7 @@ const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, r
   const counts = serviceCounts(cats, tickedSet);
   const shown = filterCategories(cats, { search, filter, tickedSet });
   const toggleOne = (id) => setTicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const Chip = ({ id, label, n }) => (
-    <button type="button" onClick={() => setFilter(id)} className={`px-3 h-8 rounded-full border text-sm spa-transition-fast ${filter === id ? 'bg-text-primary text-white border-text-primary' : 'bg-surface text-text-secondary border-border hover:border-text-tertiary'}`}>
-      {label} {n}
-    </button>
-  );
+
 
   return (
     <div className="mt-3">
@@ -49,9 +41,11 @@ const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, r
             className="w-full h-9 pl-9 pr-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
           />
         </div>
-        <Chip id="all" label="All" n={counts.total} />
-        <Chip id="ticked" label="Ticked" n={counts.ticked} />
-        <Chip id="unticked" label="Not ticked" n={counts.notTicked} />
+        <SegmentedControl aria-label="Service filter" selectedKeys={[filter]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setFilter(v); }}>
+          <SegmentedControlItem id="all">All {counts.total}</SegmentedControlItem>
+          <SegmentedControlItem id="ticked">Ticked {counts.ticked}</SegmentedControlItem>
+          <SegmentedControlItem id="unticked">Not ticked {counts.notTicked}</SegmentedControlItem>
+        </SegmentedControl>
         <span className="ml-auto text-xs text-text-tertiary">Bookings in the last 90 days</span>
       </div>
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import { useNavigate } from 'react-router-dom';
 import { fetchOrganizationBySlug } from '../../services/api';
 import BrandMark from '../../components/ui/BrandMark';
@@ -80,20 +81,14 @@ const CustomerOrgFinder = () => {
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3 px-5 bg-primary text-primary-foreground rounded-[10px] text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isLoading ? 'Finding...' : 'Continue'}
-              </button>
+              <Button fullWidth loading={isLoading} type="submit" disabled={isLoading}>{isLoading ? 'Finding...' : 'Continue'}</Button>
             </form>
           </div>
         </div>
       </main>
 
       <footer className="shrink-0 py-5 flex flex-col items-center gap-3">
-        <div className="flex items-center gap-1.5 text-[13px]">
+        <div className="flex items-center gap-1.5 text-body-2-regular">
           <span className="text-text-secondary">from</span>
           <img src="/zunkireelabs-icon.png" alt="Zunkireelabs" className="w-[18px] h-[18px]" />
           <span className="font-medium text-text-primary">zunkireelabs</span>

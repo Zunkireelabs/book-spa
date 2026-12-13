@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import Button from 'components/ui/Button';
 import { useNavigate } from 'react-router-dom';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
 import BrandMark from '../../components/ui/BrandMark';
@@ -61,10 +62,10 @@ const OrgFinder = () => {
     <AuthSplitLayout
       title="Welcome"
       subtitle="Enter your business name to find your login."
-      bottom={<>Powered by <b className="text-[#111]">zunkireelabs</b></>}
+      bottom={<>Powered by <b className="text-text-primary">zunkireelabs</b></>}
     >
       {error && (
-        <div className="mb-3.5 rounded-[10px] bg-[#FDECEC] px-3.5 py-3 text-sm leading-snug text-[#B42318]">
+        <div className="mb-3.5 rounded-[10px] bg-error/10 px-3.5 py-3 text-sm leading-snug text-error">
           {error}
         </div>
       )}
@@ -78,15 +79,9 @@ const OrgFinder = () => {
           }}
           placeholder="e.g., your-business"
           disabled={isLoading}
-          className="mb-3 block h-12 w-full rounded-[10px] border border-[#dcdcdc] bg-white px-3.5 text-[15px] text-[#111] outline-hidden placeholder:text-[#888] focus:border-[#111] disabled:cursor-not-allowed disabled:bg-[#F1F1F1]"
+          className="mb-3 block h-12 w-full rounded-[10px] border border-border bg-white px-3.5 text-[15px] text-text-primary outline-hidden placeholder:text-text-tertiary focus:border-primary disabled:cursor-not-allowed disabled:bg-background"
         />
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="h-12 w-full rounded-[10px] bg-[#111] text-[15px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isLoading ? 'Finding...' : 'Continue'}
-        </button>
+        <Button fullWidth loading={isLoading} type="submit" disabled={isLoading}>{isLoading ? 'Finding...' : 'Continue'}</Button>
       </form>
     </AuthSplitLayout>
   );

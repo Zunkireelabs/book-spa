@@ -3,7 +3,7 @@
 // save_attendance with a source, the reason bounce into the side panel, the closed-day and unmarked-day banners.
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // 10:45am Kathmandu on Wed 28 Oct 2026
@@ -192,7 +192,7 @@ describe('AttendancePanel', () => {
     fireEvent.click(screen.getByLabelText('More for Govind V'));
     fireEvent.click(screen.getByText('Add punch…'));
     await waitFor(() => expect(screen.getByTestId('add-punch')).toBeTruthy());
-    fireEvent.click(screen.getByText('Cancel', { selector: 'li button' }));
+    fireEvent.click(within(screen.getByTestId('add-punch')).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByText('Edit'));
     const box = await screen.findByTestId('edit-punch');
     expect(box.textContent).toContain('Reason');

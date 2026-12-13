@@ -12,7 +12,7 @@
    instead — reference a token directly (e.g. bg-[var(--zn-overlay)]);
    never append an opacity modifier to bg-[var(--zn-foreground)] or any
    other hex-backed token. */
-.zn-scope {
+.zn-scope, .zn-buttons {
   --zn-background: #fefdfb;
   --zn-foreground: #23211d;
   --zn-muted: #ede9e0;
@@ -35,8 +35,52 @@
   --zn-primary-soft:        rgb(91 110 86 / .50); /* selected card border */
   --zn-border-soft:         rgb(107 98 85 / .30); /* inactive pill border */
   --zn-border-hover:        rgb(35 33 29 / .40);  /* pill hover border */
-
+}
+/* Only the booking flow itself gets the tenant font and page colour; .zn-buttons (customer login / signup / account) takes just the tokens + button colours. */
+.zn-scope {
   font-family: 'Outfit', sans-serif;
   background-color: var(--zn-background);
   color: var(--zn-foreground);
+}
+
+/* Shared <Button> (components/ui/Button -> BoardUI) reads these semantic button tokens.
+   Re-pointing them here, inside .zn-scope only, makes every shared Button in the tenant
+   booking flow wear the tenant palette; the staff app is untouched (variables are not set on :root).
+   The primary fill is a gradient utility, so the gradient vars are set to flat two-stop gradients. */
+.zn-scope, .zn-buttons {
+  --gradient-button-primary-default:  linear-gradient(var(--zn-primary), var(--zn-primary));
+  --gradient-button-primary-hover:    linear-gradient(var(--zn-primary-hover), var(--zn-primary-hover));
+  --gradient-button-primary-active:   linear-gradient(var(--zn-primary-hover), var(--zn-primary-hover));
+  --gradient-button-primary-disabled: linear-gradient(var(--zn-muted), var(--zn-muted));
+  --color-text-white: var(--zn-primary-foreground);
+  --color-button-primary-disabled-foreground: var(--zn-muted-foreground);
+
+  --color-background-primary-default:  var(--zn-card);
+  --color-background-primary-hover:    var(--zn-muted);
+  --color-background-primary-active:   var(--zn-muted);
+  --color-background-primary-disabled: var(--zn-muted);
+  --color-border-button-default: var(--zn-border);
+  --color-border-button-hover:   var(--zn-border-hover);
+  --color-border-button-active:  var(--zn-muted-foreground);
+  --color-text-primary:   var(--zn-foreground);
+  --color-text-tertiary:  var(--zn-muted-foreground);
+
+  --color-button-ghost-background:          var(--zn-primary-tint-strong);
+  --color-button-ghost-hover:               color-mix(in srgb, var(--zn-primary) 20%, transparent);
+  --color-button-ghost-active:              color-mix(in srgb, var(--zn-primary) 28%, transparent);
+  --color-button-ghost-disabled:            var(--zn-muted);
+  --color-button-ghost-foreground:          var(--zn-primary);
+  --color-button-ghost-disabled-foreground: var(--zn-muted-foreground);
+  --color-border-focus-ring: var(--zn-primary);
+}
+/* LinkButton (primary) is coloured by the accent scale */
+.zn-scope, .zn-buttons { --color-accent-600: var(--zn-primary); --color-accent-800: var(--zn-primary-hover); }
+
+/* RadioCard / RadioGroup (radio dot = accent 500 -> 600 gradient + ring), SegmentedControl (track, thumb, unselected text).
+   Tabs / Switch / Checkbox read the same accent + background tokens, so they follow too. */
+.zn-scope, .zn-buttons {
+  --color-accent-500: var(--zn-primary);
+  --color-text-secondary: var(--zn-muted-foreground);
+  --color-segmented-control-background:          var(--zn-muted);
+  --color-segmented-control-selected-background: var(--zn-card);
 }

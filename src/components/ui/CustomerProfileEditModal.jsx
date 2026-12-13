@@ -1,10 +1,12 @@
 import { friendlyError } from '../../utils/friendlyError';
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import PhoneField, { usePhoneState } from './PhoneField';
 import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
 import EmailChangeOtpStep from './EmailChangeOtpStep';
 import ModalShell from './ModalShell';
+import Button from 'components/ui/Button';
 
 // Customer self-service profile editor on /account. Name + phone save
 // directly via updateContactInfo(); email is handled separately (a
@@ -73,9 +75,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
             <h2 id="profile-edit-title" className="font-heading font-heading-semibold text-base text-text-primary">
               Edit profile
             </h2>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
-              <Icon name="X" size={16} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           <div className="px-5 py-4 space-y-5">
@@ -110,13 +110,7 @@ const CustomerProfileEditModal = ({ onClose }) => {
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-2 rounded-spa bg-primary text-white text-sm font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-              >
-                {saving ? 'Saving...' : 'Save'}
-              </button>
+              <Button type="submit" loading={saving}>{saving ? 'Saving...' : 'Save'}</Button>
             </form>
 
             <div className="border-t border-border pt-4">
@@ -125,13 +119,14 @@ const CustomerProfileEditModal = ({ onClose }) => {
               {emailStep === 'view' && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-body text-sm text-text-primary">{customerProfile?.email}</span>
-                  <button
-                    type="button"
+                  <LinkButton
+                    variant="primary"
+                    size="xs"
                     onClick={() => { setEmailStep('enter-email'); setNewEmail(''); setEmailError(null); }}
-                    className="font-caption text-xs text-primary hover:underline shrink-0"
+                    className="shrink-0"
                   >
                     Change email
-                  </button>
+                  </LinkButton>
                 </div>
               )}
 
@@ -152,21 +147,8 @@ const CustomerProfileEditModal = ({ onClose }) => {
                     </div>
                   )}
                   <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={emailSubmitting || !newEmail.trim()}
-                      className="px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-                    >
-                      {emailSubmitting ? 'Sending...' : 'Send code'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEmailStep('view')}
-                      disabled={emailSubmitting}
-                      className="px-3 py-1.5 rounded-spa text-xs font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-                    >
-                      Cancel
-                    </button>
+                    <Button type="submit" size="sm" loading={emailSubmitting} disabled={!newEmail.trim()}>{emailSubmitting ? 'Sending...' : 'Send code'}</Button>
+                    <Button variant="secondary" size="sm" onClick={() => setEmailStep('view')} disabled={emailSubmitting}>Cancel</Button>
                   </div>
                 </form>
               )}

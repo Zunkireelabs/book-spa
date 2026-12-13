@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { useIndustry } from '../../hooks/useIndustry';
@@ -16,6 +17,7 @@ import { VIEWS, availableViews, defaultView, dayPhase, readRememberedView, remem
 import { localizeBranch, wordBranch, wordBranches } from '../../utils/industryTerms';
 import ScrollRow from '../../components/ui/ScrollRow';
 import useScreenReady from 'hooks/useScreenReady';
+import HeaderSlot from 'components/ui/HeaderSlot';
 
 const PHASES = [
   { key: 'prep', label: 'Prep', icon: 'Sun' },
@@ -152,48 +154,35 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
     <div className="space-y-3 sm:space-y-4">
       <header className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-gray-900">
-            {greetingFor(now.hm)}{firstName ? `, ${firstName}` : ''}
-          </h1>
-          <p className="text-sm text-gray-500">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</p>
+          <HeaderSlot>
+            <div className="flex items-center gap-3 min-w-0">
+              <h1 className="text-title-2-medium text-text-primary shrink-0">
+                {greetingFor(now.hm)}{firstName ? `, ${firstName}` : ''}
+              </h1>
+              <span className="hidden xl:block truncate text-body-regular text-text-secondary">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</span>
+            </div>
+          </HeaderSlot>
+          <p className="text-body-regular text-text-secondary xl:hidden">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</p>
         </div>
         {views.length > 1 && (
-          <div role="tablist" aria-label="Dashboard view" className="inline-flex rounded-lg bg-gray-100 p-0.5 self-center">
-            {views.map((v) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={view === v}
-                onClick={() => pickView(v)}
-                className={`px-3 py-1.5 max-md:min-h-touch text-[12.5px] whitespace-nowrap rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-xs font-medium' : 'text-gray-500 hover:text-gray-700'}`}
-              >
-                {localizeBranch(VIEWS[v])}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl aria-label="Dashboard view" className="self-center" selectedKeys={[view]} onSelectionChange={(k) => { const v = [...k][0]; if (v) pickView(v); }}>
+            {views.map((v) => <SegmentedControlItem key={v} id={v}>{localizeBranch(VIEWS[v])}</SegmentedControlItem>)}
+          </SegmentedControl>
         )}
         {showPhases && (
-          <ScrollRow role="tablist" aria-label="Part of the day" gap="gap-4" wrapperClassName="sm:ml-auto self-center">
-            {PHASES.map((p) => (
-              <button
-                key={p.key}
-                role="tab"
-                aria-selected={phase === p.key}
-                onClick={() => setManualPhase(p.key)}
-                className={`flex items-center gap-1.5 text-sm font-medium py-1 max-md:px-1 border-b-2 transition-colors ${phase === p.key ? 'border-primary text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-              >
-                <Icon name={p.icon} size={15} />{p.label}
-                {phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}
-              </button>
-            ))}
-            <span className="inline-flex items-center text-[11.5px] max-md:text-xs text-gray-400">{manualPhase ? 'chosen by you' : 'auto'}</span>
+          <ScrollRow gap="gap-4" wrapperClassName="sm:ml-auto self-center">
+            <SegmentedControl aria-label="Part of the day" selectedKeys={[phase]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setManualPhase(String(v)); }}>
+              {PHASES.map((p) => (
+                <SegmentedControlItem key={p.key} id={p.key}><span className="inline-flex items-center gap-1.5"><Icon name={p.icon} size={15} />{p.label}{phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}</span></SegmentedControlItem>
+              ))}
+            </SegmentedControl>
           </ScrollRow>
         )}
       </header>
 
       {dashLoading ? (
         <div className="space-y-3 sm:space-y-4" aria-busy="true">
-          <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm text-gray-400 animate-pulse">Loading today…</div>
+          <div className="bg-surface border border-border rounded-2xl px-4 py-3 text-body-regular text-text-tertiary animate-pulse">Loading today…</div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
             <Card title="Today" loading />
             <Card title="Needs action" loading />
@@ -218,7 +207,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
         {blocks.map((name) => (
-          <div key={name} className="bg-white rounded-lg border border-gray-200 p-4 min-h-[120px]">
+          <div key={name} className="bg-surface rounded-2xl border border-border p-4 min-h-[120px]">
             <div className="text-sm font-medium text-gray-900">{name}</div>
             <div className="text-xs text-gray-400 mt-1">Coming in the next step</div>
           </div>

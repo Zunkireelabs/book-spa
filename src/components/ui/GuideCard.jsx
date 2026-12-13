@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../AppIcon';
 import { reportSystemError } from '../../utils/errorGuide';
+import Button from 'components/ui/Button';
 
 // ZNLY-365: the ✦ guidance card for an error the user can fix, and the calm grey card for a system problem.
 // Both render a card model from utils/errorGuide.describeError(). Fix buttons only FILL or OPEN something (the parent maps
 // action.intent); nothing here saves. No thumbs / snooze: this is a hard fact, not a suggestion.
 
-const miniBtn = 'min-h-touch sm:min-h-0 sm:py-1.5 px-3 rounded-[8px] border text-[12.5px] font-medium whitespace-nowrap';
+const miniBtn = 'min-h-touch sm:min-h-0 sm:py-1.5 px-3 rounded-[8px] border text-caption-1-medium whitespace-nowrap';
 
 export const GuideCard = ({ card, onAction, className = '' }) => {
   const [open, setOpen] = useState(false);
@@ -16,24 +18,21 @@ export const GuideCard = ({ card, onAction, className = '' }) => {
     <div role="alert" data-guide-card={card.code} className={`flex gap-[9px] rounded-[8px] border border-[#F2D9A6] bg-[#FFFBF2] px-3 py-2.5 ${className}`}>
       <span aria-hidden="true" className="text-accent text-[15px] leading-5">✦</span>
       <div className="min-w-0 flex-1">
-        <p className="text-[13.5px] leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
+        <p className="text-body-2-regular leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
         {(actions.length > 0 || card.why) && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {actions.map((a, i) => (
-              <button key={a.id} type="button" data-guide-action={a.intent} onClick={() => onAction && onAction(a)}
-                className={`${miniBtn} ${i === 0 ? 'border-primary bg-primary text-white' : 'border-border bg-white text-text-primary'}`}>
-                {a.label}
-              </button>
+              <Button key={a.id} variant={i === 0 ? 'primary' : 'secondary'} size="sm" data-guide-action={a.intent} onClick={() => onAction && onAction(a)}>{a.label}</Button>
             ))}
             {card.why && (
-              <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-[12px] font-medium text-[#515152] min-h-touch sm:min-h-0 px-1">
+              <LinkButton variant="secondary" size="xs" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
                 Why? {open ? '▴' : '▾'}
-              </button>
+              </LinkButton>
             )}
           </div>
         )}
         {open && card.why && (
-          <div className="mt-2 rounded-[8px] border border-border bg-background px-2.5 py-2 text-[12px] leading-[1.6] text-gray-700">{card.why}</div>
+          <div className="mt-2 rounded-[8px] border border-border bg-background px-2.5 py-2 text-caption-1-regular leading-[1.6] text-gray-700">{card.why}</div>
         )}
       </div>
     </div>
@@ -52,16 +51,15 @@ export const SystemErrorCard = ({ card, onAction, className = '', area }) => {
   const actions = card.actions || [];
   return (
     <div role="alert" data-system-error={card.code} className={`rounded-[8px] border border-border bg-gray-100 px-3 py-2.5 ${className}`}>
-      <p className="text-[13.5px] leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
+      <p className="text-body-2-regular leading-5 text-gray-700"><b className="font-semibold text-text-primary">{card.lead}</b>{card.how ? ` ${card.how}` : ''}</p>
       {actions.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {actions.map((a) => (
-            <button key={a.id} type="button" data-guide-action={a.intent} onClick={() => onAction && onAction(a)}
-              className={`${miniBtn} border-primary bg-primary text-white`}>{a.label}</button>
+            <Button key={a.id} size="sm" data-guide-action={a.intent} onClick={() => onAction && onAction(a)}>{a.label}</Button>
           ))}
         </div>
       )}
-      {card.ref && <div data-error-ref className="mt-2 text-[11px] text-text-tertiary">Ref: {card.ref}</div>}
+      {card.ref && <div data-error-ref className="mt-2 text-caption-2-regular text-text-tertiary">Ref: {card.ref}</div>}
     </div>
   );
 };
@@ -97,10 +95,10 @@ export const GuideNotice = ({ notice, onClose, onAction, can }) => {
   if (!notice) return null;
   const card = { ...notice.card, actions: (notice.card.actions || []).filter((a) => !can || can.has(a.intent)) };
   return (
-    <div className="fixed left-1/2 top-4 z-toast w-[calc(100vw-32px)] max-w-[440px] -translate-x-1/2 shadow-spa-elevated rounded-[8px] bg-surface" data-guide-notice>
+    <div className="fixed toast-top right-4 sm:right-6 z-toast w-[min(440px,calc(100vw-32px))] shadow-spa-elevated rounded-[8px] bg-surface" data-guide-notice>
       <div className="relative">
         <ErrorGuide card={card} onAction={onAction} area={notice.area} />
-        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-1 top-1 grid h-8 w-8 place-items-center text-text-tertiary">✕</button>
+        <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} className="absolute right-1 top-1" />
       </div>
     </div>
   );

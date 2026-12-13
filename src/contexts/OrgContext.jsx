@@ -120,6 +120,8 @@ export const OrgProvider = ({ children }) => {
     // ZNLY-390: a customer's phone is required unless the org switched that off (default on; also while the org is loading).
     requireCustomerPhone: org?.require_customer_phone !== false,
     showStaffSelection: org?.settings?.show_staff_selection === true,
+    // Pending -> Confirmed step on bookings (default on; off = Confirm sits where Checkout is, until confirmed).
+    useConfirmationStep: org?.settings?.use_confirmation_step !== false,
     enableStaffRatings: org?.settings?.enable_staff_ratings === true,
     // Opposite default from the two toggles above — see TenantContext.jsx's matching
     // field for why (group booking is already live for every tenant via the env flag

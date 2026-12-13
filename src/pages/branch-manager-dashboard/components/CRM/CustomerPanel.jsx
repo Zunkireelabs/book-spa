@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
 import SidePanel from '../../../../components/ui/SidePanel';
 import CollectPanel, { ClosedDayNote, COLLECT_LOCKED_DUE, collectableAmount } from '../../../../components/ui/CollectPanel';
 import MembershipDetailPanel from '../Memberships/MembershipDetailPanel';
@@ -17,7 +19,7 @@ const clock = (t) => formatClockNow(t);
 const range = (b) => (b.end ? `${clock(b.start)} – ${clock(b.end)}` : clock(b.start));
 
 const Label = ({ children, action }) => (
-  <div className="flex justify-between items-center mb-2 text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary"><span>{children}</span>{action}</div>
+  <div className="flex justify-between items-center mb-2 text-caption-2-medium uppercase tracking-wider text-text-tertiary"><span>{children}</span>{action}</div>
 );
 const DateBlock = ({ iso }) => {
   const d = dayBlock(iso);
@@ -29,20 +31,20 @@ const DateBlock = ({ iso }) => {
   );
 };
 const StatusPill = ({ status }) => (
-  <span className={`h-5 px-2 rounded-full text-[11.5px] font-medium inline-flex items-center ${status === 'Confirmed' ? 'bg-[#EEF4FF] text-[#1D4ED8]' : 'bg-[#F1F1EF] text-[#4A4A4F]'}`}>{status}</span>
+  <span className={`h-5 px-2 rounded-full text-caption-2-medium inline-flex items-center ${status === 'Confirmed' ? 'bg-[#EEF4FF] text-[#1D4ED8]' : 'bg-[#F1F1EF] text-[#4A4A4F]'}`}>{status}</span>
 );
 const SkeletonCard = () => <div className="h-[66px] rounded-lg border border-border animate-pulse bg-[#FAFAF9]" />;
 const Stat = ({ label, value, amber, divider }) => (
   <div className={`px-3.5 py-3 ${divider ? 'border-l border-border' : ''}`}>
-    <span className="text-[12px] text-text-tertiary">{label}</span>
+    <span className="text-caption-1-regular text-text-tertiary">{label}</span>
     <b className={`block text-[16px] font-semibold tracking-[-0.3px] mt-[3px] tabular-nums ${amber ? 'text-[#B45309]' : ''}`}>{value}</b>
   </div>
 );
 const PrepaidRow = ({ icon, title, sub, value, valueSub, onClick }) => (
   <button type="button" onClick={onClick} className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-[#FAFAF9]">
     <span className="w-7 h-7 rounded-md bg-[#FAFAF9] grid place-items-center text-[#515152] shrink-0"><Icon name={icon} size={14} /></span>
-    <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium truncate">{title}</span><span className="block text-[12.5px] text-text-tertiary truncate">{sub}</span></span>
-    <span className="text-right shrink-0"><span className="block text-[13px] font-medium tabular-nums">{value}</span><span className="block text-[12.5px] text-text-tertiary">{valueSub}</span></span>
+    <span className="min-w-0 flex-1"><span className="block text-body-2-medium truncate">{title}</span><span className="block text-caption-1-regular text-text-tertiary truncate">{sub}</span></span>
+    <span className="text-right shrink-0"><span className="block text-body-2-medium tabular-nums">{value}</span><span className="block text-caption-1-regular text-text-tertiary">{valueSub}</span></span>
   </button>
 );
 
@@ -93,11 +95,11 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
 
   const header = c && (
     <div className="px-5 pt-[18px] pb-4 border-b border-border">
-      <div className="flex items-center justify-between text-[12px] text-text-tertiary mb-3.5">
+      <div className="flex items-center justify-between text-caption-1-regular text-text-tertiary mb-3.5">
         <span>Customer</span>
         <div className="flex gap-1">
-          <button type="button" onClick={onOpenProfile} aria-label="Open full profile" className="w-7 h-7 rounded-md grid place-items-center hover:bg-background"><Icon name="Maximize2" size={15} /></button>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-7 h-7 rounded-md grid place-items-center hover:bg-background"><Icon name="X" size={16} /></button>
+          <Button variant="ghost" size="sm" iconOnly iconName="Maximize2" onClick={onOpenProfile} aria-label="Open full profile" />
+          <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
         </div>
       </div>
       <div className="flex gap-3.5 items-center">
@@ -106,23 +108,19 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
           <h3 id="customer-panel-title" className="text-[17px] font-semibold tracking-[-0.3px] flex items-center gap-2 leading-tight flex-wrap">
             <span className="truncate">{c.fullName}</span>
             {c.inSpa && <InSpaTag />}
-            {c.vip && <span className="h-5 rounded-full px-[7px] text-[11.5px] font-medium inline-flex items-center gap-1 bg-[#FBF3DF] text-[#9A6B0B]">★ VIP</span>}
+            {c.vip && <span className="h-5 rounded-full px-[7px] text-caption-2-medium inline-flex items-center gap-1 bg-[#FBF3DF] text-[#9A6B0B]">★ VIP</span>}
           </h3>
-          <p className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{[formatPhoneGrouped(c.phone), c.createdAt && `Customer since ${monthYear(c.createdAt)}`].filter(Boolean).join(' · ')}</p>
+          <p className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{[formatPhoneGrouped(c.phone), c.createdAt && `Customer since ${monthYear(c.createdAt)}`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>
       <div className="flex gap-2 mt-4">
         {!readOnly && (
-          <button type="button" onClick={onNewBooking} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(45,90,39,.25)] hover:bg-primary/95">
-            <Icon name="Plus" size={15} />New booking
-          </button>
+          <Button variant="primary" size="sm" iconName="Plus" onClick={onNewBooking}>New booking</Button>
         )}
         {!readOnly && collectable > 0 && (
-          <button type="button" onClick={() => setView('collect')} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium hover:bg-[#FAFAF9]">Collect {npr(collectable)}</button>
+          <Button variant="secondary" size="sm" onClick={() => setView('collect')}>Collect {npr(collectable)}</Button>
         )}
-        <button type="button" onClick={onOpenProfile} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 ml-auto hover:bg-[#FAFAF9]">
-          <Icon name="FileText" size={14} />Open profile
-        </button>
+        <Button variant="secondary" size="sm" iconName="FileText" className="ml-auto" onClick={onOpenProfile}>Open profile</Button>
       </div>
     </div>
   );
@@ -137,9 +135,9 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
       <SidePanel isOpen={!!customer} onClose={() => { if (!prepaid) onClose(); }} title="Customer" titleId="customer-panel-title" width="460px" header={header}>
         {c && (
           <div className="px-5 py-[18px] flex flex-col gap-[22px]">
-            {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
+            {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
             {!readOnly && <UnclosedNudge key={c.id} unclosed={c.unclosed} stale={c.stale} readOnly={readOnly} onChanged={refresh} />}
-            {failed && <p role="alert" className="text-[13px] text-[#B45309]">Couldn't load this customer's bookings. <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="underline font-medium">Retry</button></p>}
+            {failed && <p role="alert" className="text-body-2-regular text-[#B45309]">Couldn't load this customer's bookings. <LinkButton type="button" variant="secondary" size="xs" onClick={() => setReloadKey((k) => k + 1)}>Retry</LinkButton></p>}
 
             {detail?.now && (
               <section>
@@ -147,8 +145,8 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
                 <div className="border border-[#DCDDFB] bg-[#FBFBFF] rounded-lg px-3.5 py-3 flex items-center gap-3">
                   <DateBlock iso={detail.now.date} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-medium truncate">{detail.now.service} <span className="text-[#515152] font-normal">· in progress</span></p>
-                    <p className="text-[12.5px] text-text-tertiary truncate">{[range(detail.now), detail.now.therapist, detail.now.room && `Room ${detail.now.room}`].filter(Boolean).join(' · ')}</p>
+                    <p className="text-body-2-medium truncate">{detail.now.service} <span className="text-[#515152] font-normal">· in progress</span></p>
+                    <p className="text-caption-1-regular text-text-tertiary truncate">{[range(detail.now), detail.now.therapist, detail.now.room && `Room ${detail.now.room}`].filter(Boolean).join(' · ')}</p>
                   </div>
                 </div>
               </section>
@@ -160,12 +158,12 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
                 <div className="border border-border rounded-lg px-3.5 py-3 flex items-center gap-3">
                   <DateBlock iso={detail.upcoming.date} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-medium truncate">{detail.upcoming.service}</p>
-                    <p className="text-[12.5px] text-text-tertiary truncate">{[relativeDayLabel(detail.upcoming.date, today), range(detail.upcoming), detail.upcoming.therapist].filter(Boolean).join(' · ')}</p>
+                    <p className="text-body-2-medium truncate">{detail.upcoming.service}</p>
+                    <p className="text-caption-1-regular text-text-tertiary truncate">{[relativeDayLabel(detail.upcoming.date, today), range(detail.upcoming), detail.upcoming.therapist].filter(Boolean).join(' · ')}</p>
                   </div>
                   <StatusPill status={detail.upcoming.status} />
                 </div>
-              ) : !failed && <p className="text-[13px] text-[#B4B4BA]">No upcoming booking</p>}
+              ) : !failed && <p className="text-body-2-regular text-[#B4B4BA]">No upcoming booking</p>}
             </section>
 
             <div>
@@ -191,7 +189,7 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
             {hasPrefs && (
               <section>
                 <Label>Preferences</Label>
-                <div className="flex flex-col gap-2 text-[13px] text-[#2b2b2c]">
+                <div className="flex flex-col gap-2 text-body-2-regular text-[#2b2b2c]">
                   {(prefs.therapist || prefs.service) && (
                     <div className="flex gap-2 items-start"><Icon name="Heart" size={14} className="text-text-tertiary mt-0.5 shrink-0" /><span>{[prefs.therapist && `Usually books ${prefs.therapist}`, prefs.service && `favourite ${prefs.service}`].filter(Boolean).join(' · ').replace(/^./, (x) => x.toUpperCase())}</span></div>
                   )}
@@ -201,22 +199,22 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
             )}
 
             <section>
-              <Label action={<button type="button" onClick={onOpenProfile} className="normal-case tracking-normal text-[#515152] font-medium hover:text-text-primary">View all</button>}>Recent visits</Label>
+              <Label action={<Button variant="ghost" size="sm" onClick={onOpenProfile}>View all</Button>}>Recent visits</Label>
               {!detail && !failed ? <div className="space-y-2"><SkeletonCard /><SkeletonCard /></div> : detail?.recent.length ? (
                 <div className="flex flex-col">
                   {detail.recent.map((v) => (
-                    <div key={v.id} className="flex justify-between items-center py-[9px] border-b border-[#F1F1EF] last:border-0 text-[13px] gap-3">
+                    <div key={v.id} className="flex justify-between items-center py-[9px] border-b border-[#F1F1EF] last:border-0 text-body-2-regular gap-3">
                       <span className="min-w-0 truncate"><span className="font-medium">{v.service}</span>{v.therapist && <span className="text-text-tertiary"> · {v.therapist}</span>}</span>
                       <span className="text-text-tertiary shrink-0">{relativeDayLabel(v.date, today)}</span>
                     </div>
                   ))}
                 </div>
-              ) : !failed && <p className="text-[13px] text-[#B4B4BA]">No visits yet</p>}
+              ) : !failed && <p className="text-body-2-regular text-[#B4B4BA]">No visits yet</p>}
             </section>
 
             <section>
               <Label>Contact</Label>
-              <dl className="grid grid-cols-[90px_1fr] gap-y-2 text-[13px]">
+              <dl className="grid grid-cols-[90px_1fr] gap-y-2 text-body-2-regular">
                 <dt className="text-text-tertiary">Phone</dt><dd className="break-all">{formatPhoneGrouped(c.phone) || '—'}</dd>
                 <dt className="text-text-tertiary">Email</dt><dd className="break-all">{c.email || '—'}</dd>
                 <dt className="text-text-tertiary">Gender</dt><dd>{c.gender || '—'}</dd>

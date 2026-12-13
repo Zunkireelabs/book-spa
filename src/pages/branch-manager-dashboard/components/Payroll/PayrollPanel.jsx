@@ -1,6 +1,7 @@
 import { nepalLocalDate } from '../../../../utils/nepalTime';
+import HeaderSlot from 'components/ui/HeaderSlot';
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { PanelShell, FormBody } from '../../../../components/ui/PanelFormKit';
@@ -14,9 +15,14 @@ import {
   finalizePayroll,
   fetchTherapistProductSales,
 } from '../../../../services/api';
-import { Avatar, thClass, ErrorBlock, EmptyBlock, shortDate } from '../Area/listKit';
+import { Avatar, ErrorBlock, EmptyBlock, shortDate } from '../Area/listKit';
 import { teamMemberLower, teamMemberWord, wordBranch } from '../../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Display-only mirror of services/api.js's SICK_LEAVE_PAID_CAP_DAYS/ANNUAL_LEAVE_PAID_CAP_DAYS
 // (the actual deduction is computed server-side) — keep these two numbers in sync if the policy
@@ -48,8 +54,7 @@ function buildMonthOptions() {
 
 const MONTH_OPTIONS = buildMonthOptions();
 const NEW_TAG = <span className="ml-1.5 text-[9.5px] font-semibold tracking-[.04em] text-primary bg-[#EEF3EC] rounded-sm px-1 py-px align-middle">NEW</span>;
-const th = thClass(false);
-const rateInput = 'w-[72px] h-8 rounded-md border border-border bg-white px-2 text-right text-[13px] tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
+const rateInput = 'w-[72px] h-8 rounded-md border border-border bg-white px-2 text-right text-body-2-regular tabular-nums focus:outline-hidden focus:border-[#B9C7B6] focus:ring-[3px] focus:ring-primary/10';
 
 // ── Pay rates ────────────────────────────────────────────────────────────────────────────────
 
@@ -94,67 +99,69 @@ const CompensationPanel = ({ branchId, readOnly = false }) => {
     setEditing(null);
     await load();
   };
-  const onKey = (id) => (e) => { if (e.key === 'Enter') saveEdit(id); if (e.key === 'Escape') cancelEdit(); };
+  // The inputs and Save/Cancel sit inside a selectable row: keep their clicks and keys from reaching the row (no selecting while typing).
+  const onKey = (id) => (e) => { e.stopPropagation(); if (e.key === 'Enter') saveEdit(id); if (e.key === 'Escape') cancelEdit(); };
+  const inStop = { onPointerDown: (e) => e.stopPropagation(), onClick: (e) => e.stopPropagation() };
+  const sel = useRowSelection(useMemo(() => (staff || []).map((s) => String(s.therapistId)), [staff]));
+  const tableRef = useRef(null);
 
   return (
     <div data-pay-rates>
-      {error && <p role="alert" className="mt-3 text-[13px] text-error flex items-center gap-2"><Icon name="AlertCircle" size={14} />{error}</p>}
+      {error && <p role="alert" className="mt-3 text-body-2-regular text-error flex items-center gap-2"><Icon name="AlertCircle" size={14} />{error}</p>}
       {loadError ? <ErrorBlock error={loadError} onRetry={load} /> : (
-        <table className="w-full border-collapse mt-3">
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`}>{teamMemberWord()}</th>
-              <th scope="col" className={`${th} text-right pr-3`}>Monthly salary</th>
-              <th scope="col" className={`${th} text-right pr-3`}>Treatment commission</th>
-              <th scope="col" className={`${th} text-right pr-3`}>Product commission{NEW_TAG}</th>
-              <th scope="col" className={th}><span className="sr-only">Edit</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {staff === null && Array.from({ length: 4 }).map((_, i) => <tr key={i}><td colSpan={5} className="h-[52px] border-b border-[#F1F1EF]"><div className="h-7 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>)}
+        <div className="mt-3 rounded-2xl border border-border overflow-hidden"><BulkBar sel={sel} tableRef={tableRef} name="pay-rates" /><Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Pay rates" size="sm" className="min-w-[720px]">
+          <TableHeader>
+            {selectColumn()}
+            <TableColumn id="name" isRowHeader>{teamMemberWord()}</TableColumn>
+            <TableColumn id="salary" className="text-end">Monthly salary</TableColumn>
+            <TableColumn id="commission" className="text-end">Treatment commission</TableColumn>
+            <TableColumn id="product" className="text-end">Product commission{NEW_TAG}</TableColumn>
+            {actionColumn()}
+          </TableHeader>
+          <TableBody>
+            {staff === null && Array.from({ length: 4 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={4}><div className="h-7 rounded-sm bg-[#F1F1EF] animate-pulse" /></TableCell><TableCell /></TableRow>)}
             {(staff || []).map((s) => {
               const on = editing === s.therapistId;
               return (
-                <tr key={s.therapistId} data-therapist={s.therapistId} className={on ? 'bg-[#F7F9F6]' : 'hover:bg-[#FAFAF9]'}>
-                  <td className="h-[52px] border-b border-[#F1F1EF] pl-2 pr-3">
+                <TableRow key={s.therapistId} id={s.therapistId} data-therapist={s.therapistId} className={on ? 'bg-[#F7F9F6]' : ''}>
+                  {selectCell(s.name)}
+                  <TableCell>
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar name={s.name} size={28} />
                       <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-text-primary truncate">{s.name}</div>
-                        {s.position && <div className="text-[12px] text-text-tertiary truncate">{s.position}</div>}
+                        <div className=" text-text-primary truncate">{s.name}</div>
+                        {s.position && <div className="text-caption-1-regular text-text-tertiary truncate">{s.position}</div>}
                       </div>
                     </div>
-                  </td>
+                  </TableCell>
                   {on ? (
                     <>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right"><input type="number" min="0" step="1" autoFocus aria-label={`${s.name} monthly salary`} value={editSalary} onChange={(e) => setEditSalary(e.target.value)} onKeyDown={onKey(s.therapistId)} className={`${rateInput} w-28`} /></td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right"><input type="number" min="0" max="100" step="0.1" aria-label={`${s.name} treatment commission %`} value={editRate} onChange={(e) => setEditRate(e.target.value)} onKeyDown={onKey(s.therapistId)} className={rateInput} /></td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right"><input type="number" min="0" max="100" step="0.1" aria-label={`${s.name} product commission %`} value={editProductRate} onChange={(e) => setEditProductRate(e.target.value)} onKeyDown={onKey(s.therapistId)} className={rateInput} data-product-rate-input /></td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-1">
-                        <div className="flex items-center gap-1.5 justify-end">
-                          <button type="button" onClick={() => saveEdit(s.therapistId)} disabled={saving} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium disabled:opacity-50" data-save-rate>{saving ? '…' : 'Save'}</button>
-                          <button type="button" onClick={cancelEdit} aria-label="Cancel" className="w-8 h-8 grid place-items-center rounded-md text-text-tertiary hover:bg-[#F1F1EF]"><Icon name="X" size={14} /></button>
+                      <TableCell className="text-end"><input type="number" min="0" step="1" autoFocus aria-label={`${s.name} monthly salary`} value={editSalary} onChange={(e) => setEditSalary(e.target.value)} onKeyDown={onKey(s.therapistId)} {...inStop} className={`${rateInput} w-28`} /></TableCell>
+                      <TableCell className="text-end"><input type="number" min="0" max="100" step="0.1" aria-label={`${s.name} treatment commission %`} value={editRate} onChange={(e) => setEditRate(e.target.value)} onKeyDown={onKey(s.therapistId)} {...inStop} className={rateInput} /></TableCell>
+                      <TableCell className="text-end"><input type="number" min="0" max="100" step="0.1" aria-label={`${s.name} product commission %`} value={editProductRate} onChange={(e) => setEditProductRate(e.target.value)} onKeyDown={onKey(s.therapistId)} {...inStop} className={rateInput} data-product-rate-input /></TableCell>
+                      {actionCell(
+                        <div {...inStop} onKeyDown={(ev) => ev.stopPropagation()} className="flex items-center gap-1.5 justify-end">
+                          <Button variant="primary" size="sm" onClick={() => saveEdit(s.therapistId)} loading={saving} data-save-rate>Save</Button>
+                          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Cancel" onClick={cancelEdit} />
                         </div>
-                      </td>
+                      )}
                     </>
                   ) : (
                     <>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums">{fmt(s.monthlySalary)}</td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums">{s.commissionRate}%</td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums bg-[#F7F9F6]" data-product-rate>{s.productCommissionRate ?? 0}%</td>
-                      <td className="h-[52px] border-b border-[#F1F1EF] pr-1 text-right">
-                        {!readOnly && <button type="button" onClick={() => startEdit(s)} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium text-text-primary hover:bg-[#FAFAF9] inline-flex items-center gap-1.5"><Icon name="Pencil" size={13} />Edit</button>}
-                      </td>
+                      <TableCell className="text-end tabular-nums">{fmt(s.monthlySalary)}</TableCell>
+                      <TableCell className="text-end tabular-nums">{s.commissionRate}%</TableCell>
+                      <TableCell className="text-end tabular-nums" data-product-rate>{s.productCommissionRate ?? 0}%</TableCell>
+                      {actionCell(<RowMenu label={s.name} items={[{ label: 'Edit', icon: 'Pencil', hidden: readOnly, onClick: () => startEdit(s) }]} />)}
                     </>
                   )}
-                </tr>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table></div>
       )}
       {staff && staff.length === 0 && !loadError && <EmptyBlock icon="Users" title={`No active ${teamMemberLower()}s`} hint="Add people under Team first." />}
-      <p className="mt-4 text-[12.5px] text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 max-w-[640px] flex gap-2"><Icon name="Info" size={14} className="mt-0.5 flex-none text-text-tertiary" /><span>Product commission is a share of what the {teamMemberLower()} <b className="font-medium">sold</b>, after refunds, for products marked <b className="font-medium">Earns commission</b>. It is separate from treatment commission, which stays as it is today.</span></p>
+      <p className="mt-4 text-caption-1-regular text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 max-w-[640px] flex gap-2"><Icon name="Info" size={14} className="mt-0.5 flex-none text-text-tertiary" /><span>Product commission is a share of what the {teamMemberLower()} <b className="font-medium">sold</b>, after refunds, for products marked <b className="font-medium">Earns commission</b>. It is separate from treatment commission, which stays as it is today.</span></p>
     </div>
   );
 };
@@ -175,10 +182,10 @@ const ProductSalesDrill = ({ item, branchId, periodMonth, onClose }) => {
   const credited = data?.credited || [];
   const earlier = data?.earlierRefunds || [];
   const row = (s, note) => (
-    <li key={s.id} className="flex items-center gap-3 px-3.5 py-2.5 text-[13px] tabular-nums">
+    <li key={s.id} className="flex items-center gap-3 px-3.5 py-2.5 text-body-2-regular tabular-nums">
       <div className="min-w-0 flex-1">
         <p className={`truncate ${s.refundedAt ? 'line-through text-text-tertiary' : 'text-text-primary font-medium'}`}>{s.name} × {s.quantity}</p>
-        <p className="text-[12px] text-text-tertiary">{shortDate(s.createdAt, periodMonth)}{s.refundedAt ? ' · refunded' : ''}{!s.earns ? ' · does not earn commission' : ''}{note ? ` · ${note}` : ''}</p>
+        <p className="text-caption-1-regular text-text-tertiary">{shortDate(s.createdAt, periodMonth)}{s.refundedAt ? ' · refunded' : ''}{!s.earns ? ' · does not earn commission' : ''}{note ? ` · ${note}` : ''}</p>
       </div>
       <span className={s.refundedAt ? 'text-text-tertiary' : 'font-medium'}>{fmt(s.amount)}</span>
     </li>
@@ -186,23 +193,23 @@ const ProductSalesDrill = ({ item, branchId, periodMonth, onClose }) => {
   return (
     <PanelShell variant="panel" title={`${item.therapistName} · products`} onClose={onClose} hideFooter>
       <FormBody>
-        {error && <p role="alert" className="text-[13px] text-error">{error}</p>}
+        {error && <p role="alert" className="text-body-2-regular text-error">{error}</p>}
         {!data && !error && <div className="h-24 rounded-lg bg-[#F1F1EF] animate-pulse" />}
         {data && (
           <>
-            <dl className="border border-border rounded-[10px] divide-y divide-[#F1F1EF] text-[13px] tabular-nums" data-drill-summary>
+            <dl className="border border-border rounded-[10px] divide-y divide-[#F1F1EF] text-body-2-regular tabular-nums" data-drill-summary>
               <div className="flex justify-between px-3.5 py-2.5"><dt className="text-[#515152]">Products sold, after refunds</dt><dd className="font-medium">{formatNPR(item.productRevenue)}</dd></div>
               <div className="flex justify-between px-3.5 py-2.5"><dt className="text-[#515152]">Rate</dt><dd className="font-medium">{item.productCommissionRate}%</dd></div>
               <div className="flex justify-between px-3.5 py-2.5"><dt className="text-[#515152]">Commission earned</dt><dd className="font-medium">{formatNPR(item.productCommission)}</dd></div>
               {item.productCommissionDeduction > 0 && <div className="flex justify-between px-3.5 py-2.5"><dt className="text-[#515152]">Refunds of earlier months</dt><dd className="font-medium text-error">−{formatNPR(item.productCommissionDeduction)}</dd></div>}
             </dl>
             <div>
-              <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Credited in {formatMonth(`${periodMonth}-01`)}</p>
-              {credited.length === 0 ? <p className="text-[13px] text-text-tertiary">No product sales credited this month.</p> : <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-credited>{credited.map((s) => row(s))}</ul>}
+              <p className="text-caption-2-medium text-text-tertiary uppercase tracking-wider mb-2">Credited in {formatMonth(`${periodMonth}-01`)}</p>
+              {credited.length === 0 ? <p className="text-body-2-regular text-text-tertiary">No product sales credited this month.</p> : <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-credited>{credited.map((s) => row(s))}</ul>}
             </div>
             {earlier.length > 0 && (
               <div>
-                <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Refunds of earlier months</p>
+                <p className="text-caption-2-medium text-text-tertiary uppercase tracking-wider mb-2">Refunds of earlier months</p>
                 <ul className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-drill-earlier>{earlier.map((s) => row(s, 'taken off this run if it was already paid'))}</ul>
               </div>
             )}
@@ -285,9 +292,11 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
   const isFinalized = runData?.run?.status === 'finalized';
   const hasDraftRun = runData?.run?.status === 'draft';
   const items = runData?.items || [];
-  const num = 'px-3 text-right text-[13px] tabular-nums whitespace-nowrap border-b border-[#F1F1EF] h-[52px]';
+  const num = 'text-end tabular-nums whitespace-nowrap';
+  const sel = useRowSelection(useMemo(() => items.map((i) => String(i.therapistId)), [items]));
+  const tableRef = useRef(null);
   const drillBtn = (item, children) => (
-    <button type="button" onClick={() => setDrill(item)} className="underline decoration-dotted underline-offset-[3px] hover:text-primary" aria-label={`Show ${item.therapistName}'s product sales`} data-drill>{children}</button>
+    <LinkButton type="button" variant="secondary" size="xs" onClick={() => setDrill(item)} aria-label={`Show ${item.therapistName}'s product sales`} data-drill>{children}</LinkButton>
   );
 
   return (
@@ -295,23 +304,16 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
       <div className="flex items-center gap-3 flex-wrap mt-4">
         <div className="w-52"><CustomSelect options={MONTH_OPTIONS} value={selectedMonth} onChange={setSelectedMonth} size="sm" /></div>
         {!readOnly && !isFinalized && (
-          <button type="button" onClick={handleGenerate} disabled={generating || loading}
-            className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50" data-generate>
-            <Icon name={generating ? 'Loader' : hasDraftRun ? 'RefreshCw' : 'Play'} size={14} className={generating ? 'animate-spin' : ''} />
-            {generating ? 'Generating…' : hasDraftRun ? 'Regenerate' : 'Generate'}
-          </button>
+          <Button variant="primary" iconName={hasDraftRun ? 'RefreshCw' : 'Play'} onClick={handleGenerate} disabled={loading} loading={generating} data-generate>{generating ? 'Generating…' : hasDraftRun ? 'Regenerate' : 'Generate'}</Button>
         )}
         {!readOnly && hasDraftRun && !isFinalized && (
-          <button type="button" onClick={() => setShowFinalizeConfirm(true)} disabled={finalizing}
-            className="h-8 px-3 rounded-md border border-[#CFDCCC] bg-[#F7F9F6] text-primary text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#EEF3EC] disabled:opacity-50" data-finalize>
-            <Icon name="Lock" size={14} />Finalize
-          </button>
+          <Button variant="secondary" iconName="Lock" onClick={() => setShowFinalizeConfirm(true)} disabled={finalizing} data-finalize>Finalize</Button>
         )}
         {items.length > 0 && (
-          <button type="button" onClick={handleExportCSV} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9]"><Icon name="Download" size={14} />Export CSV</button>
+          <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
         )}
         {isFinalized && (
-          <span className="inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-full bg-[#EEF3EC] text-primary text-[12px] font-medium"><Icon name="CheckCircle" size={13} />Finalized {runData.run.finalizedAt ? new Date(runData.run.finalizedAt).toLocaleDateString('en-GB') : ''}</span>
+          <span className="inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-full bg-[#EEF3EC] text-primary text-caption-1-medium"><Icon name="CheckCircle" size={13} />Finalized {runData.run.finalizedAt ? new Date(runData.run.finalizedAt).toLocaleDateString('en-GB') : ''}</span>
         )}
       </div>
 
@@ -319,11 +321,11 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
         <div className="mt-3 flex items-start gap-3 p-4 bg-[#FEF7E8] border border-[#F3E2B8] rounded-[10px]">
           <Icon name="AlertTriangle" size={18} className="text-[#B45309] shrink-0 mt-0.5" />
           <div className="flex-1">
-            <p className="text-[13px] font-medium text-text-primary">Finalize payroll for {formatMonth(`${selectedMonth}-01`)}?</p>
+            <p className="text-body-2-medium text-text-primary">Finalize payroll for {formatMonth(`${selectedMonth}-01`)}?</p>
             <p className="text-xs text-[#515152] mt-0.5">Once finalized this run is permanently locked and cannot be regenerated or edited. A product refund after this point is taken off the next run.</p>
             <div className="flex gap-2 mt-3">
-              <button type="button" onClick={handleFinalize} className="h-8 px-3 rounded-md bg-[#B45309] text-white text-[13px] font-medium" data-confirm-finalize>Yes, finalize</button>
-              <button type="button" onClick={() => setShowFinalizeConfirm(false)} className="h-8 px-3 rounded-md border border-border text-[13px] font-medium text-[#515152] hover:bg-[#FAFAF9]">Cancel</button>
+              <Button variant="primary" onClick={handleFinalize} data-confirm-finalize>Yes, finalize</Button>
+              <Button variant="secondary" onClick={() => setShowFinalizeConfirm(false)}>Cancel</Button>
             </div>
           </div>
         </div>
@@ -336,70 +338,75 @@ const RunPayrollPanel = ({ branchId, readOnly = false }) => {
       ) : !runData ? (
         <EmptyBlock icon="FileText" title="No pay run for this month yet" hint={readOnly ? '' : 'Pick a month and press Generate.'} />
       ) : (
-        <div className="overflow-x-auto mt-3">
-          {split?.visitorLine && <p className="text-[12px] text-text-tertiary mb-2">{split.visitorLine}</p>}
-          <table className="w-full border-collapse min-w-[980px]">
-            <thead>
-              <tr>
-                <th scope="col" className={`${th} text-left pl-2`}>{teamMemberWord()}</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Base salary</th>
-                <th scope="col" className={`${th} text-right pr-3`}><Tooltip label="Present / Absent / Half / Leave" className="contents">P/A/H/L</Tooltip></th>
-                <th scope="col" className={`${th} text-right pr-3`}>Deduction</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Treatments</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Treatment commission</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Referral</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Products sold{NEW_TAG}</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Product commission{NEW_TAG}</th>
-                <th scope="col" className={`${th} text-right pr-3`}>Net pay</th>
-              </tr>
-            </thead>
-            <tbody>
+        <div className="mt-3">
+          {split?.visitorLine && <p className="text-caption-1-regular text-text-tertiary mb-2">{split.visitorLine}</p>}
+          <div className="rounded-2xl border border-border overflow-hidden">
+          <BulkBar sel={sel} tableRef={tableRef} name="pay-run" />
+          <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Pay run" size="sm" className="min-w-[980px]">
+            <TableHeader>
+              {selectColumn()}
+              <TableColumn id="name" isRowHeader>{teamMemberWord()}</TableColumn>
+              <TableColumn id="base" className="text-end">Base salary</TableColumn>
+              <TableColumn id="pahl" className="text-end"><Tooltip label="Present / Absent / Half / Leave" className="contents">P/A/H/L</Tooltip></TableColumn>
+              <TableColumn id="ded" className="text-end">Deduction</TableColumn>
+              <TableColumn id="treat" className="text-end">Treatments</TableColumn>
+              <TableColumn id="tcomm" className="text-end">Treatment commission</TableColumn>
+              <TableColumn id="ref" className="text-end">Referral</TableColumn>
+              <TableColumn id="psold" className="text-end">Products sold{NEW_TAG}</TableColumn>
+              <TableColumn id="pcomm" className="text-end">Product commission{NEW_TAG}</TableColumn>
+              <TableColumn id="net" className="text-end">Net pay</TableColumn>
+              {actionColumn()}
+            </TableHeader>
+            <TableBody>
               {items.map((item) => {
                 const net = round2(item.productCommission - item.productCommissionDeduction);
                 return (
-                  <tr key={item.therapistId} data-item={item.therapistId} className="hover:bg-[#FAFAF9]">
-                    <td className="h-[52px] border-b border-[#F1F1EF] pl-2 pr-3">
-                      <div className="flex items-center gap-3 min-w-0"><Avatar name={item.therapistName} size={28} /><span className="text-[13.5px] font-medium text-text-primary truncate">{item.therapistName}</span></div>
-                    </td>
-                    <td className={num}>{fmt(item.monthlySalary)}</td>
-                    <td className={`${num} text-text-tertiary`}>
+                  <TableRow key={item.therapistId} id={item.therapistId} data-item={item.therapistId} className="hover:bg-background-secondary-hover">
+                    {selectCell(item.therapistName)}
+                    <TableCell>
+                      <div className="flex items-center gap-3 min-w-0"><Avatar name={item.therapistName} size={28} /><span className=" text-text-primary truncate">{item.therapistName}</span></div>
+                    </TableCell>
+                    <TableCell className={num}>{fmt(item.monthlySalary)}</TableCell>
+                    <TableCell className={`${num} text-text-tertiary`}>
                       {item.presentDays}/{item.absentDays}/{item.halfDays}/{item.leaveDays}
-                      {item.unpaidLeaveDays > 0 && <Tooltip label={`${item.unpaidLeaveDays} leave day(s) beyond the paid cap (${SICK_LEAVE_CAP} sick / ${ANNUAL_LEAVE_CAP} annual per year), deducted like Absent`} className="contents"><span className="ml-1 text-[11px] text-error font-medium">({item.unpaidLeaveDays} unpaid)</span></Tooltip>}
-                    </td>
-                    <td className={`${num} ${item.attendanceDeduction > 0 ? 'text-error' : 'text-[#B4B4BA]'}`}>{item.attendanceDeduction > 0 ? `−${fmt(item.attendanceDeduction)}` : '—'}</td>
-                    <td className={`${num} text-[#515152]`}>
+                      {item.unpaidLeaveDays > 0 && <Tooltip label={`${item.unpaidLeaveDays} leave day(s) beyond the paid cap (${SICK_LEAVE_CAP} sick / ${ANNUAL_LEAVE_CAP} annual per year), deducted like Absent`} className="contents"><span className="ml-1 text-caption-2-medium text-error">({item.unpaidLeaveDays} unpaid)</span></Tooltip>}
+                    </TableCell>
+                    <TableCell className={`${num} ${item.attendanceDeduction > 0 ? 'text-error' : 'text-text-tertiary'}`}>{item.attendanceDeduction > 0 ? `−${fmt(item.attendanceDeduction)}` : '—'}</TableCell>
+                    <TableCell className={`${num} text-text-secondary`}>
                       {item.serviceRevenue > 0 ? fmt(item.serviceRevenue) : '—'}
                       {split?.byTherapist?.[item.therapistId]?.lentTotal > 0 && (
-                        <div className="text-[11px] text-text-tertiary">
+                        <div className="text-caption-2-regular text-text-tertiary">
                           At home {fmt(split.byTherapist[item.therapistId].atHome)}
                           {Object.values(split.byTherapist[item.therapistId].lent).map((l) => ` · at ${l.branchName} (lent) ${fmt(l.revenue)}`).join('')}
                         </div>
                       )}
-                    </td>
-                    <td className={num}>{item.serviceCommission > 0 ? fmt(item.serviceCommission) : '—'}</td>
-                    <td className={num}>{item.referralCommission > 0 ? fmt(item.referralCommission) : '—'}</td>
-                    <td className={`${num} bg-[#F7F9F6]`} data-products-sold>{item.productRevenue > 0 ? drillBtn(item, fmt(item.productRevenue)) : (item.productCommissionDeduction > 0 ? drillBtn(item, '—') : '—')}</td>
-                    <td className={`${num} bg-[#F7F9F6]`} data-product-commission>
+                    </TableCell>
+                    <TableCell className={num}>{item.serviceCommission > 0 ? fmt(item.serviceCommission) : '—'}</TableCell>
+                    <TableCell className={num}>{item.referralCommission > 0 ? fmt(item.referralCommission) : '—'}</TableCell>
+                    <TableCell className={`${num} bg-background-secondary-default`} data-products-sold>{item.productRevenue > 0 ? drillBtn(item, fmt(item.productRevenue)) : (item.productCommissionDeduction > 0 ? drillBtn(item, '—') : '—')}</TableCell>
+                    <TableCell className={`${num} bg-background-secondary-default`} data-product-commission>
                       {item.productCommission > 0 || item.productCommissionDeduction > 0 ? drillBtn(item, fmt(net)) : '—'}
-                      {item.productCommissionDeduction > 0 && <div className="text-[11px] text-error font-normal">−{fmt(item.productCommissionDeduction)} refund of an earlier month</div>}
-                    </td>
-                    <td className={`${num} font-semibold`}>{fmt(item.netPay)}</td>
-                  </tr>
+                      {item.productCommissionDeduction > 0 && <div className="text-caption-2-regular text-error">−{fmt(item.productCommissionDeduction)} refund of an earlier month</div>}
+                    </TableCell>
+                    <TableCell className={`${num} font-semibold`}>{fmt(item.netPay)}</TableCell>
+                    {actionCell(<RowMenu label={item.therapistName} items={[{ label: 'Product sales', icon: 'Package', onClick: () => setDrill(item) }]} />)}
+                  </TableRow>
                 );
               })}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td className="h-[52px] pl-2 text-[13px] font-semibold text-text-primary" colSpan={9}>Total payout, {formatMonth(`${selectedMonth}-01`)}</td>
-                <td className="h-[52px] pr-3 text-right text-[15px] font-semibold text-primary tabular-nums whitespace-nowrap" data-total-net>{formatNPR(runData.run.totalNet)}</td>
-              </tr>
-            </tfoot>
-          </table>
+              <TableRow id="total" isDisabled>
+                <TableCell />
+                <TableCell colSpan={9} className="font-semibold text-text-primary">Total payout, {formatMonth(`${selectedMonth}-01`)}</TableCell>
+                <TableCell className="text-end text-[15px] font-semibold text-primary tabular-nums whitespace-nowrap" data-total-net>{formatNPR(runData.run.totalNet)}</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableBody>
+          </Table>
+          </div>
         </div>
       )}
 
       {runData && (
-        <p className="mt-3 text-[12.5px] text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 flex gap-2">
+        <p className="mt-3 text-caption-1-regular text-[#515152] bg-[#F7F7F5] rounded-lg px-3 py-2.5 flex gap-2">
           <Icon name="Package" size={14} className="mt-0.5 flex-none text-text-tertiary" />
           <span>
             Products sold = product sales credited to that person in {formatMonth(`${selectedMonth}-01`)}, minus refunds. Click a number to see the sales behind it. A refund after the run is finalised shows as a deduction in the next run.{' '}
@@ -439,19 +446,17 @@ const PayrollPanel = ({ branchId, isOverall, readOnly = false }) => {
 
   return (
     <div className="pb-6">
-      <h1 className="text-[20px] font-semibold tracking-[-0.45px] text-text-primary">Payroll</h1>
-      <p className="text-[13px] text-text-tertiary mt-[3px]">{branchName ? `${branchName} · ` : ''}{readOnly ? 'monthly pay for your team (view only)' : 'monthly pay for your team'}</p>
-      <div role="tablist" aria-label="Payroll" className="mt-[14px] flex items-center gap-[22px] border-b border-border">
-        {TABS.map((t) => {
-          const on = activeTab === t.id;
-          return (
-            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => setActiveTab(t.id)}
-              className={`h-[38px] text-[13px] font-medium relative whitespace-nowrap ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-              {t.label}{on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
-            </button>
-          );
-        })}
-      </div>
+      <HeaderSlot>
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-title-2-medium text-text-primary shrink-0">Payroll</h1>
+          <p className="truncate text-body-regular text-text-tertiary">{branchName ? `${branchName} · ` : ''}{readOnly ? 'monthly pay for your team (view only)' : 'monthly pay for your team'}</p>
+        </div>
+      </HeaderSlot>
+      <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="-ml-2.5">
+        <TabList aria-label="Payroll">
+          {TABS.map((t) => <Tab key={t.id} id={t.id}>{t.label}</Tab>)}
+        </TabList>
+      </Tabs>
       {activeTab === 'compensation' && <CompensationPanel branchId={branchId} readOnly={readOnly} />}
       {activeTab === 'run' && <RunPayrollPanel branchId={branchId} readOnly={readOnly} />}
     </div>

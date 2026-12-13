@@ -12,7 +12,9 @@ import {
   updateRoom,
   deleteRoom,
 } from '../../../../services/api';
-import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { StatusPill, ACTIVE_STATUS } from '../Area/listKit';
 
 const RoomManagementPanel = ({ branchId }) => {
   const { enableRooms, locationLabel, locationLabelPlural } = useIndustry();
@@ -45,6 +47,8 @@ const RoomManagementPanel = ({ branchId }) => {
     return filtered;
   }, [rooms, searchQuery, selectedAmenity]);
 
+  const sel = useRowSelection(useMemo(() => filteredRooms.map((r) => String(r.id)), [filteredRooms]));
+  const tableRef = useRef(null);
   const hasLoadedRef = useRef(false);
   const loadRooms = useCallback(async () => {
     if (!branchId) return;
@@ -97,7 +101,7 @@ const RoomManagementPanel = ({ branchId }) => {
           <h3 className="font-heading font-heading-semibold text-lg text-text-primary">{locationLabel} Management</h3>
           <p className="font-body text-sm text-text-secondary">{rooms.length} {locationLabelPlural} configured</p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" onClick={() => setPanel({})}>
+        <Button variant="primary" iconName="Plus" onClick={() => setPanel({})}>
           Add {locationLabel}
         </Button>
       </div>
@@ -117,13 +121,7 @@ const RoomManagementPanel = ({ branchId }) => {
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-[10px] text-text-secondary uppercase font-bold mr-1">Filter by Feature:</span>
             {allUniqueAmenities.map(amenity => (
-              <button
-                key={amenity}
-                onClick={() => setSelectedAmenity(amenity)}
-                className={"px-3 py-1 rounded-full text-xs transition-colors " + (selectedAmenity === amenity ? 'bg-primary text-white' : 'bg-background text-text-secondary hover:bg-primary/10')}
-              >
-                {amenity}
-              </button>
+              <Button key={amenity} size="xs" variant={selectedAmenity === amenity ? 'ghost' : 'secondary'} aria-pressed={selectedAmenity === amenity} onClick={() => setSelectedAmenity(amenity)}>{amenity}</Button>
             ))}
           </div>
         )}
@@ -133,60 +131,55 @@ const RoomManagementPanel = ({ branchId }) => {
         <div className="p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm flex items-center gap-2">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
       <div className="bg-surface border border-border rounded-spa overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">{locationLabel} Name</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Floor</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Amenities</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Capacity</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Status</th>
-              <th className="text-right px-4 py-3 text-sm text-text-secondary">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredRooms.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-text-secondary text-sm">
+        <BulkBar sel={sel} tableRef={tableRef} name="rooms" />
+        <Table ref={tableRef} {...sel.props} aria-label="Rooms" size="sm">
+          <TableHeader>
+              {selectColumn()}
+              <TableColumn id="c1" isRowHeader>{locationLabel} Name</TableColumn>
+              <TableColumn id="c2">Floor</TableColumn>
+              <TableColumn id="c3">Amenities</TableColumn>
+              <TableColumn id="c4">Capacity</TableColumn>
+              <TableColumn id="c5">Status</TableColumn>
+              {actionColumn('', 3)}
+          </TableHeader>
+          <TableBody
+            renderEmptyState={() => (
+              <div className="px-4 py-8 text-center text-text-secondary text-sm">
                   {rooms.length === 0 ? (
-                    <>No {locationLabelPlural} yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first {locationLabel.toLowerCase()}</button></>
+                    <>No {locationLabelPlural} yet. <Button variant="ghost" size="sm" onClick={() => setPanel({})}>Add the first {locationLabel.toLowerCase()}</Button></>
                   ) : `No ${locationLabelPlural} match your search.`}
-                </td>
-              </tr>
-            ) : (
-              filteredRooms.map((room) => (
-                <tr key={room.id} aria-selected={panel?.room?.id === room.id || undefined} className={`border-b border-border last:border-b-0 ${rowTone(panel?.room?.id === room.id, flashId === room.id)}`}>
-                  <td className={`px-4 py-3 font-medium text-sm ${rowBar(panel?.room?.id === room.id || flashId === room.id)}`}>{room.name}</td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">{room.floor || '—'}</td>
-                  <td className="px-4 py-3">
+              </div>
+            )}
+          >
+            {filteredRooms.map((room) => (
+                <TableRow key={room.id} id={String(room.id)} aria-selected={panel?.room?.id === room.id || undefined} className={`${rowTone(panel?.room?.id === room.id, flashId === room.id)}`}>
+                  {selectCell(room.name)}
+                  <TableCell className={`font-medium text-sm ${rowBar(panel?.room?.id === room.id || flashId === room.id)}`}>{room.name}</TableCell>
+                  <TableCell className="text-sm text-text-secondary">{room.floor || '—'}</TableCell>
+                  <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {room.amenities?.map((a, i) => (
                         <span key={i} className="px-2 py-0.5 rounded-sm bg-primary/5 text-primary text-[10px] uppercase font-bold">{a}</span>
                       )) || <span className="text-text-tertiary italic text-[10px]">No features added</span>}
                     </div>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">{room.capacity ?? 1}</td>
-                  <td className="px-4 py-3">
-                    <span className={"px-2 py-0.5 rounded-sm text-xs " + (room.is_active ? 'bg-success/10 text-success' : 'bg-gray-100 text-gray-500')}>
-                      {room.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <Tooltip label="Edit" className="contents"><button onClick={() => setPanel({ room })} aria-label="Edit" className="p-1 hover:text-primary"><Icon name="Pencil" size={16} /></button></Tooltip>
-                      <Tooltip label="Delete" className="contents"><button onClick={() => setConfirmDelete(room)} aria-label="Delete" className="p-1 hover:text-error"><Icon name="Trash2" size={16} /></button></Tooltip>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                  </TableCell>
+                  <TableCell className="text-sm text-text-secondary">{room.capacity ?? 1}</TableCell>
+                  <TableCell>
+                    <StatusPill status={room.is_active ? 'active' : 'inactive'} config={ACTIVE_STATUS} />
+                  </TableCell>
+                  {actionCell(<RowMenu label={room.name} items={[
+                    { label: 'Edit', icon: 'Pencil', onClick: () => setPanel({ room }) },
+                    { label: 'Delete', icon: 'Trash2', danger: true, onClick: () => setConfirmDelete(room) },
+                  ]} />, 3)}
+                </TableRow>
+              ))}
+          </TableBody>
+        </Table>
       </div>
 
       {confirmDelete && (

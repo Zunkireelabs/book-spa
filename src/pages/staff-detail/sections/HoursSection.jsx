@@ -1,4 +1,5 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import WorkingHoursSection from '../components/WorkingHoursSection';
 import { Note, Loading, Problem } from './ui';
 import { changedHourDays } from '../profileModel';
@@ -64,7 +65,7 @@ const HoursSection = ({
         <div className="mt-6">
           <div className="flex items-baseline gap-2 text-sm font-medium text-text-primary">
             <span>Date changes · from the roster</span>
-            {canOpenRoster && <button type="button" onClick={openRoster} className="ml-auto text-xs font-medium text-primary hover:underline">Open roster</button>}
+            {canOpenRoster && <Button variant="ghost" size="xs" className="ml-auto" onClick={openRoster}>Open roster</Button>}
           </div>
           {overridesLoading ? <Loading /> : overridesError ? <Problem message={overridesError} /> : overrides.length === 0 ? (
             <p className="mt-2 text-sm text-text-secondary">No date changes coming up.</p>

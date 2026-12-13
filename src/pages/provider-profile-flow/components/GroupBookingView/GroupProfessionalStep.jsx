@@ -1,27 +1,8 @@
 import React, { useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
+import { RadioGroup } from 'components/base/radio/radio';
+import { RadioCard } from 'components/base/radio/radio-card';
 import ProfessionalStep from '../BookingView/ProfessionalStep';
-
-const RadioCard = ({ selected, onClick, children }) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={selected}
-    onClick={onClick}
-    className={`w-full flex items-center gap-3 p-3 border rounded-(--zn-radius-lg) text-left transition-colors ${
-      selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
-    }`}
-  >
-    {children}
-    <span
-      className={`ml-auto shrink-0 px-2.5 py-1 rounded-(--zn-radius-full) text-xs font-medium ${
-        selected ? 'bg-(--zn-primary) text-white' : 'border border-(--zn-border) text-(--zn-muted-foreground)'
-      }`}
-    >
-      {selected ? 'Selected' : 'Select'}
-    </span>
-  </button>
-);
 
 // Fresha's two-tier professional step for a group: "Any professional" applies to the
 // whole party in one tap; "Select professional per service" expands the existing
@@ -43,27 +24,43 @@ const GroupProfessionalStep = ({ people, therapists, loading, error, onRetry, mo
 
   return (
     <div className="space-y-6">
-      <div className="space-y-3" role="radiogroup" aria-label="Choose how to assign professionals">
-        <RadioCard selected={mode === 'any'} onClick={onSelectAnyForAll}>
-          <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
-            <Icon name="Users" size={20} />
-          </div>
-          <div className="min-w-0">
-            <p className="font-medium text-sm text-(--zn-foreground)">Any professional</p>
-            <p className="text-xs text-(--zn-muted-foreground)">Maximum availability</p>
-          </div>
-        </RadioCard>
-
-        <RadioCard selected={mode === 'per-guest'} onClick={onSelectPerGuestMode}>
-          <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
-            <Icon name="UserCheck" size={20} />
-          </div>
-          <div className="min-w-0">
-            <p className="font-medium text-sm text-(--zn-foreground)">Select professional per service</p>
-            <p className="text-xs text-(--zn-muted-foreground)">Choose for each person individually</p>
-          </div>
-        </RadioCard>
-      </div>
+      <RadioGroup
+        aria-label="Choose how to assign professionals"
+        value={mode === 'any' || mode === 'per-guest' ? mode : null}
+        onChange={(key) => (key === 'any' ? onSelectAnyForAll() : onSelectPerGuestMode())}
+        className="gap-3"
+      >
+        <RadioCard
+          value="any"
+          className="data-selected:border-(--zn-primary)"
+          title={(
+            <span className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
+                <Icon name="Users" size={20} />
+              </span>
+              <span className="min-w-0 flex flex-col">
+                <span>Any professional</span>
+                <span className="text-body-regular text-text-secondary">Maximum availability</span>
+              </span>
+            </span>
+          )}
+        />
+        <RadioCard
+          value="per-guest"
+          className="data-selected:border-(--zn-primary)"
+          title={(
+            <span className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
+                <Icon name="UserCheck" size={20} />
+              </span>
+              <span className="min-w-0 flex flex-col">
+                <span>Select professional per service</span>
+                <span className="text-body-regular text-text-secondary">Choose for each person individually</span>
+              </span>
+            </span>
+          )}
+        />
+      </RadioGroup>
 
       {mode === 'per-guest' && (
         <div className="space-y-6">

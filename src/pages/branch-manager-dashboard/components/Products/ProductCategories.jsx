@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
+import { Switch } from 'components/base/switch/switch';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { InlineError, CONTROL, CONTROL_ERROR } from '../../../../components/ui/PanelFormKit';
 import {
@@ -107,10 +110,7 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
             placeholder="New category name"
             className={`${CONTROL} ${addError ? CONTROL_ERROR : ''}`}
           />
-          <button type="button" onClick={handleAdd} disabled={adding || !newName.trim()} className="h-10 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 disabled:opacity-50 whitespace-nowrap inline-flex items-center gap-2">
-            {adding && <div className="animate-spin w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />}
-            Add
-          </button>
+          <Button variant="primary" onClick={handleAdd} loading={adding} disabled={!newName.trim()}>Add</Button>
         </div>
         {addError && <p role="alert" className="mt-1.5 text-xs text-error">{addError}</p>}
       </div>}
@@ -122,9 +122,9 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
       ) : categories.length === 0 ? (
         <div className="py-10 text-center">
           <Icon name="Tags" size={26} className="text-text-tertiary mx-auto mb-2" />
-          <p className="text-[13px] text-text-secondary">{readOnly ? 'No categories yet.' : 'No categories yet. Add the first one above.'}</p>
+          <p className="text-body-2-regular text-text-secondary">{readOnly ? 'No categories yet.' : 'No categories yet. Add the first one above.'}</p>
           {!readOnly && starters.length > 0 && (
-            <button type="button" onClick={addStarters} disabled={adding} className="mt-3 text-[13px] font-medium text-primary hover:underline disabled:opacity-50" data-add-starters>Add the usual ones: {starters.slice(0, 3).join(', ')}{starters.length > 3 ? '…' : ''}</button>
+            <Button variant="ghost" size="sm" className="mt-3" onClick={addStarters} disabled={adding} data-add-starters>Add the usual ones: {starters.slice(0, 3).join(', ')}{starters.length > 3 ? '…' : ''}</Button>
           )}
         </div>
       ) : (
@@ -151,31 +151,12 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
                     {editError && <p role="alert" className="mt-1 text-xs text-error">{editError}</p>}
                   </>
                 ) : (
-                  <Tooltip label={readOnly ? undefined : 'Click to rename'} className="contents"><button type="button" onClick={() => !readOnly && startEdit(c)} disabled={readOnly} className={`block max-w-full truncate text-left text-[13px] hover:underline ${c.is_active ? 'text-text-primary' : 'text-text-tertiary'}`}>{c.name}</button></Tooltip>
+                  <Tooltip label={readOnly ? undefined : 'Click to rename'} className="contents"><LinkButton type="button" variant="secondary" size="small" onClick={() => !readOnly && startEdit(c)} disabled={readOnly} className="max-w-full min-w-0 truncate justify-start">{c.name}</LinkButton></Tooltip>
                 )}
               </div>
               <span className="text-xs text-text-tertiary tabular-nums whitespace-nowrap">{c.product_count} product{c.product_count === 1 ? '' : 's'}</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={c.is_active}
-                disabled={readOnly}
-                aria-label={`${c.is_active ? 'Deactivate' : 'Activate'} ${c.name}`}
-                onClick={() => handleToggle(c)}
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${c.is_active ? 'bg-primary' : 'bg-border'}`}
-              >
-                <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${c.is_active ? 'translate-x-4' : 'translate-x-1'}`} />
-              </button>
-              <Tooltip label={c.product_count > 0 ? 'Move its products to another category first' : 'Delete'} className="contents"><button
-                type="button"
-                aria-label={`Delete ${c.name}`}
-                disabled={c.product_count > 0}
-                hidden={readOnly}
-                onClick={() => setConfirmDelete(c)}
-                className="w-7 h-7 flex items-center justify-center rounded-spa text-text-secondary hover:bg-error/10 hover:text-error disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-secondary"
-              >
-                <Icon name="Trash2" size={14} />
-              </button></Tooltip>
+              <Switch size="sm" isSelected={!!c.is_active} isDisabled={readOnly} aria-label={`${c.is_active ? 'Deactivate' : 'Activate'} ${c.name}`} onChange={() => handleToggle(c)} />
+              <Tooltip label={c.product_count > 0 ? 'Move its products to another category first' : 'Delete'} className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label={`Delete ${c.name}`} disabled={c.product_count > 0} hidden={readOnly} onClick={() => setConfirmDelete(c)} /></Tooltip>
             </li>
           ))}
         </ul>

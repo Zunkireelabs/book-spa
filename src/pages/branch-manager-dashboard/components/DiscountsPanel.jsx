@@ -7,6 +7,7 @@ import { fetchAllDiscounts } from '../../../services/api';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import { wordBranch } from '../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'All Statuses' },
@@ -149,9 +150,7 @@ const DiscountsPanel = ({ branchId }) => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -171,20 +170,12 @@ const DiscountsPanel = ({ branchId }) => {
             <p className="font-heading font-heading-semibold text-lg text-text-primary">
               NPR {totalDiscount.toLocaleString('en-IN')}
             </p>
-            <p className="font-caption text-[11px] text-text-tertiary">Total discount ({filtered.length})</p>
+            <p className="font-caption text-caption-2-regular text-text-tertiary">Total discount ({filtered.length})</p>
           </div>
           {filtered.length > 0 && (
-            <button
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast"
-            >
-              <Icon name="Download" size={16} />
-              <span>Export CSV</span>
-            </button>
+            <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
           )}
-          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh" onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
-            <Icon name="RefreshCw" size={16} className="text-text-tertiary" />
-          </button></Tooltip>
+          <Tooltip label="Refresh" className="contents"><Button variant="ghost" iconOnly iconName="RefreshCw" aria-label="Refresh" onClick={loadData} /></Tooltip>
         </div>
       </div>
 
@@ -253,7 +244,7 @@ const DiscountsPanel = ({ branchId }) => {
                     {d.discountPercent}% · NPR {d.discountAmount.toLocaleString('en-IN')}
                   </span>
                   {d.discountReason && (
-                    <Tooltip label={d.discountReason} className="contents"><p className="font-caption text-[11px] text-text-tertiary italic truncate mt-0.5">
+                    <Tooltip label={d.discountReason} className="contents"><p className="font-caption text-caption-2-regular text-text-tertiary italic truncate mt-0.5">
                       &ldquo;{d.discountReason}&rdquo;
                     </p></Tooltip>
                   )}
@@ -262,13 +253,13 @@ const DiscountsPanel = ({ branchId }) => {
                 {/* Requested by — direct (self-approved) discounts have no separate
                     requester, so fall back to the approver who applied it. */}
                 <div className="min-w-0">
-                  <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Requested:</span>
+                  <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Requested:</span>
                   <span className="font-body text-sm text-text-secondary">{d.requestedByName || d.approvedByName || '—'}</span>
                 </div>
 
                 {/* Approved by */}
                 <div className="min-w-0">
-                  <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Approved:</span>
+                  <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Approved:</span>
                   <span className="font-body text-sm text-text-secondary">
                     {d.discountStatus === 'approved'
                       ? (d.approvedByName || '—')
@@ -278,7 +269,7 @@ const DiscountsPanel = ({ branchId }) => {
 
                 {/* Status */}
                 <div className="lg:text-center">
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-caption font-caption-medium capitalize ${STATUS_BADGE[d.discountStatus] || 'bg-gray-100 text-gray-500'}`}>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-caption-2-regular font-caption font-caption-medium capitalize ${STATUS_BADGE[d.discountStatus] || 'bg-gray-100 text-gray-500'}`}>
                     {d.discountStatus}
                   </span>
                 </div>

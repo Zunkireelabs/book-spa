@@ -1,11 +1,21 @@
-import React, { useEffect, useId, useState } from 'react';
+import { CloseButton } from 'components/base/buttons/close-button';
+import Button from 'components/ui/Button';
+import React, { useEffect, useId, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
+// Hand-off: call right before one docked panel closes and another opens in its place (New booking -> the booking it just made).
+// Within the next 1.5 s a closing panel vanishes at once and an opening one appears already in place: no slide-out then slide-in.
+let handoffUntil = 0;
+export const markPanelHandoff = () => { handoffUntil = Date.now() + 1500; };
+const handoffNow = () => Date.now() < handoffUntil;
 export const PANEL_WIDTH = 420; // px; default docked-panel width at lg+ (form/peek panels)
-// ONE width for every panel that does booking work over the calendar (view booking, New booking, Assign list): 560 on wide screens,
-// shrinking (never below 420) so the calendar isn't starved. Docked (lg+) only; below lg the panel is a sheet as before.
-export const PANEL_WIDTH_BOOKING = 'min(560px, max(420px, 100vw - 720px))';
-export const bookingPanelPx = (viewportW) => Math.min(560, Math.max(420, viewportW - 720)); // same rule in px, for JS that needs a number
+// ONE width for every panel that does booking work over the calendar (view booking, New booking, Assign list): 640 on wide screens,
+// shrinking (never below 460) so the calendar isn't starved. Docked (lg+) only; below lg the panel is a sheet as before.
+export const PANEL_WIDTH_BOOKING = 'min(640px, max(460px, 100vw - 640px))';
+// Room the docked panel takes beyond its own width: 12px to the screen edge (BoardUI Drawer) + the 40px button column
+// outside its left edge and the 12px gap before it. Content beside the panel reserves width + PANEL_INSET.
+export const PANEL_INSET = 12 + 12 + 40;
+export const bookingPanelPx = (viewportW) => Math.min(640, Math.max(460, viewportW - 640)); // same rule in px, for JS that needs a number
 
 function useMediaQuery(query) {
   const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false);
@@ -26,8 +36,9 @@ function useMediaQuery(query) {
 //  * below lg: a right-hand sheet (full-screen under 640px) with a light scrim covering the whole viewport.
 // `onClose` is called for ×, Esc and the scrim — callers put any dirty-draft guard behind it. Both variants are portalled to <body>.
 // `header`: replaces the default title row entirely (the caller then renders its own × and the element with `titleId`).
+// `sideActions`: extra round buttons stacked under the × outside the left edge (also with a custom `header`, which then omits its own ×).
 // `width`: any CSS width for the docked panel (default 420px), booking-work panels pass PANEL_WIDTH_BOOKING.
-const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, header, titleId: titleIdProp, width = `${PANEL_WIDTH}px` }) => {
+const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, header, sideActions, titleId: titleIdProp, width = `${PANEL_WIDTH}px` }) => {
   const docked = useMediaQuery('(min-width: 1024px)');
   const autoId = useId();
   const titleId = titleIdProp || `side-panel-title-${autoId}`;
@@ -36,8 +47,20 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
   const [mounted, setMounted] = useState(isOpen);
   useEffect(() => {
     if (isOpen) { setMounted(true); return undefined; }
-    const t = setTimeout(() => setMounted(false), 220);
+    const t = setTimeout(() => setMounted(false), 300); // the slide-out's length
     return () => clearTimeout(t);
+  }, [isOpen]);
+
+  const [instant, setInstant] = useState(false); // open with no slide (hand-off)
+  useLayoutEffect(() => {
+    if (!handoffNow()) return undefined;
+    if (isOpen) {
+      setMounted(true); setShown(true); setInstant(true);
+      let r2; const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setInstant(false)); });
+      return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
+    }
+    setMounted(false); setShown(false);
+    return undefined;
   }, [isOpen]);
 
   // `shown` flips one frame after mount/open so the slide-in transition actually runs (and back on close).
@@ -68,50 +91,45 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
       role="dialog"
       aria-modal={docked ? 'false' : 'true'}
       aria-labelledby={titleId}
-      className="h-full flex flex-col bg-surface"
+      className={`drawer-type h-full flex flex-col bg-surface ${docked ? 'rounded-3xl overflow-hidden' : ''}`}
       style={{ width: '100%' }}
     >
       {header ? <div className="shrink-0 bg-surface">{header}</div> : <div className="h-14 shrink-0 flex items-center justify-between gap-2 px-5 border-b border-border bg-surface">
         <div className="flex items-center gap-1 min-w-0">
-          {onBack && (
-            <button type="button" onClick={onBack} aria-label="Back" className="w-8 h-8 -ml-2 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast shrink-0">
-              <Icon name="ChevronLeft" size={18} />
-            </button>
-          )}
-          <h3 id={titleId} className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
+          <h3 id={titleId} className="font-heading text-headline-medium text-text-primary truncate">{title}</h3>
         </div>
-        <div className="flex items-center gap-1">
+        {!docked && <div className="flex items-center gap-1">
           {headerExtra}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="w-8 h-8 max-lg:w-11 max-lg:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast"
-          >
-            <Icon name="X" size={18} />
-          </button>
-        </div>
+          <CloseButton size="md" onClick={onClose} aria-label="Close" className="max-lg:size-11" />
+        </div>}
       </div>}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">{children}</div>
-      {footer && <div className="shrink-0 border-t border-border bg-surface p-4">{footer}</div>}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        {/* Back sits under the header, just above the content, in every panel (same place as the booking panel). */}
+        {onBack && <div className="px-4 pt-3"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>}
+        {children}
+      </div>
+      {footer && <div className="shrink-0 border-t border-border bg-surface px-4 py-2.5">{footer}</div>}
     </div>
   );
 
   if (docked) {
-    // Desktop: a fixed, full-height overlay (no scrim, nothing underneath moves or reflows) sliding in from the right, above
-    // the header and sidebar. Portalled to <body> so no ancestor stacking context can trap it.
+    // Desktop: a floating drawer (BoardUI Drawer look: 12px inside the viewport, radius 3xl, slides in from past its edge while it
+    // sharpens from a 4px blur, 300ms iOS sheet curve). No scrim, so the calendar beside it stays usable. Portalled to <body>.
     return mounted ? createPortal(
       <aside
         aria-hidden={!isOpen}
         data-side-panel="true"
-        className={`fixed top-(--app-banner-h) right-0 h-[calc(100dvh-var(--app-banner-h))] z-modal bg-surface border-l border-border overflow-hidden transition-transform duration-200 ease-out motion-reduce:transition-none`}
-        style={{
-          width,
-          maxWidth: '100vw',
-          transform: shown ? 'translateX(0)' : 'translateX(100%)',
-          boxShadow: '-8px 0 24px rgba(14,13,12,0.06)',
-        }}
+        className={`fixed top-[calc(var(--app-banner-h)+12px)] right-3 bottom-3 z-modal rounded-3xl shadow-spa-modal transform-gpu ${instant ? 'transition-none' : 'transition-[translate,filter,opacity]'} duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${shown ? 'translate-x-0' : 'motion-safe:translate-x-[calc(100%+24px)] motion-safe:blur-[4px] motion-reduce:opacity-0'}`}
+        style={{ width, maxWidth: 'calc(100vw - 24px)' }}
       >
+        {/* Desktop: × and the panel's header actions float just outside its left edge (a custom `header` keeps its own). */}
+        {(!header || sideActions) && (
+          <div className={`absolute top-0 right-full mr-3 flex flex-col items-center gap-2 transition-opacity duration-200 [&>*]:shadow-spa-elevated [&>*]:ring-1 [&>*]:ring-border [&>*]:rounded-full [&_button]:size-10 [&_button]:rounded-full [&_button]:bg-surface [&_[data-existing-birthday]]:size-10 [&_[data-existing-birthday]]:bg-surface [&_button]:text-foreground-icon-secondary [&_button:hover]:bg-background-tertiary-default [&_button:hover]:text-text-primary ${shown ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+            <CloseButton size="md" onClick={onClose} aria-label="Close" />
+            {headerExtra}
+            {sideActions}
+          </div>
+        )}
         {inner}
       </aside>,
       document.body
@@ -124,7 +142,7 @@ const SidePanel = ({ isOpen, title, onClose, onBack, children, footer, headerExt
   return createPortal(
     <>
       <div className={`fixed inset-0 z-modal modal-backdrop-frost md:bg-black/10 md:[backdrop-filter:none] md:[-webkit-backdrop-filter:none]`} onClick={onClose} aria-hidden="true" />
-      <div className={`fixed top-0 right-0 h-full w-full sm:w-[400px] max-w-full z-modal border-l border-border shadow-spa-elevated`}>
+      <div className={`fixed top-2 right-2 bottom-2 sm:top-3 sm:right-3 sm:bottom-3 w-[calc(100%-16px)] sm:w-[400px] max-w-[calc(100%-16px)] z-modal rounded-3xl overflow-hidden shadow-spa-modal`}>
         {inner}
       </div>
     </>,

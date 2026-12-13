@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import { useScrollSpy } from '../utils/useScrollSpy';
 import { customerFacingServicePriceLabel as servicePriceLabel } from '../../../services/bookingTransformers';
@@ -23,7 +24,7 @@ const ServiceCard = ({ service, isSelected, onClick }) => (
     </div>
     <div className="flex-1 min-w-0">
       <p className="font-medium text-sm text-(--zn-foreground)">{service.name}</p>
-      <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground) flex items-center gap-1 mt-1">
+      <p className="font-sans text-caption-2-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground) flex items-center gap-1 mt-1">
         <Icon name="Clock" size={12} /> {service.duration_minutes} min
       </p>
       {service.description && (
@@ -125,13 +126,9 @@ const ServicesSection = ({
           )}
 
           {flat.length > PREVIEW_COUNT && (
-            <button
-              type="button"
-              onClick={() => setExpanded(true)}
-              className="mt-4 px-5 py-2.5 rounded-(--zn-radius-full) border border-(--zn-border) text-sm font-medium text-(--zn-foreground) hover:border-(--zn-foreground)/40 transition-colors"
-            >
+            <Button variant="secondary" onClick={() => setExpanded(true)} className="mt-4">
               See all {services.length} services
-            </button>
+            </Button>
           )}
         </>
       ) : (
@@ -151,18 +148,17 @@ const ServicesSection = ({
             {!searching && groups.length > 1 && (
               <div ref={barRef} className="flex gap-2 overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden">
                 {groups.map((group) => (
-                  <button
+                  <Button
                     key={group.name}
                     ref={registerPill(group.name)}
+                    variant={activeId === group.name ? 'ghost' : 'secondary'}
+                    size="small"
+                    aria-pressed={activeId === group.name}
                     onClick={() => scrollTo(group.name)}
-                    className={`shrink-0 px-4 py-1.5 rounded-(--zn-radius-full) border text-sm font-medium transition-colors ${
-                      activeId === group.name
-                        ? 'bg-(--zn-foreground) text-(--zn-background) border-(--zn-foreground)'
-                        : 'border-(--zn-border-soft) text-(--zn-muted-foreground) hover:border-(--zn-border-hover)'
-                    }`}
+                    className="shrink-0"
                   >
                     {group.name}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -194,7 +190,7 @@ const ServicesSection = ({
                   style={{ scrollMarginTop: 'calc(var(--customer-header-h, 64px) + 120px)' }}
                   className="space-y-3"
                 >
-                  <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground)">
+                  <h3 className="font-sans text-caption-2-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground)">
                     {group.name}
                   </h3>
                   {group.services.map((service) => (

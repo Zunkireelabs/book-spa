@@ -4,6 +4,7 @@ import Button from '../../../components/ui/Button';
 import { sendCustomerMessage } from '../../../services/api';
 import ModalShell from '../../../components/ui/ModalShell';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const CHANNELS = [
   { value: 'email', label: 'Send an Email' },
   { value: 'sms', label: 'Send an SMS' },
@@ -51,9 +52,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
     <ModalShell onClose={onClose} aria-labelledby="customer-messages-title" className="max-w-4xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
             <h2 id="customer-messages-title" className="font-heading font-heading-semibold text-base text-text-primary">Contact {customer.fullName}</h2>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
-              <Icon name="X" size={16} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           <div className="px-5 py-4">
@@ -76,14 +75,16 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
                   const expanded = channel === c.value;
                   return (
                     <div key={c.value}>
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        fullWidth
+                        className="justify-between"
+                        aria-expanded={expanded}
                         onClick={() => switchChannel(c.value)}
-                        className="w-full flex items-center justify-between px-4 py-3 font-body font-body-medium text-sm text-text-primary hover:bg-background spa-transition-fast"
+                        trailingIcon={<Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={16} />}
                       >
                         {c.label}
-                        <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={16} className="text-text-secondary" />
-                      </button>
+                      </Button>
 
                       {expanded && (
                         <div className="px-4 pb-4 space-y-3">
@@ -101,13 +102,7 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
 
                           <div className="space-y-1">
                             <label className="block font-body font-body-medium text-sm text-text-primary">Enter your message</label>
-                            <textarea
-                              value={body}
-                              onChange={(e) => setBody(e.target.value.slice(0, MAX_BODY_LENGTH))}
-                              rows={5}
-                              maxLength={MAX_BODY_LENGTH}
-                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none"
-                            />
+                            <Textarea value={body} aria-label="Message" onChange={(v) => setBody(v.slice(0, MAX_BODY_LENGTH))} rows={5} maxLength={MAX_BODY_LENGTH} />
                             <p className="font-caption text-xs text-text-tertiary">Characters left: {MAX_BODY_LENGTH - body.length}</p>
                           </div>
                         </div>

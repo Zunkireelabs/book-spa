@@ -28,7 +28,7 @@ const CustomerReferralStats = ({ stats, onClick }) => {
             {stats.totalReferred} friend{stats.totalReferred === 1 ? '' : 's'} referred
           </p>
           {stats.pendingCount > 0 && (
-            <p className="font-caption text-[11px] text-text-secondary truncate">
+            <p className="font-caption text-caption-2-regular text-text-secondary truncate">
               {stats.pendingCount} pending
             </p>
           )}

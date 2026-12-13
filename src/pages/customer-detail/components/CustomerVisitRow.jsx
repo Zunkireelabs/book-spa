@@ -2,6 +2,7 @@ import React from 'react';
 import { paymentStatusLabel } from '../../../utils/paymentStatusLabel';
 import { shortDate } from '../../../utils/customerDirectory';
 import { formatClockNow } from '../../../utils/clockTime';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 export const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -15,7 +16,7 @@ const TONE = { success: 'text-success', warning: 'text-warning', neutral: 'text-
 
 // A booking row: date, service · staff, status, money. Opens the right-hand booking panel (never navigates away).
 export const VisitRow = ({ date, time, service, staff, status, money, moneySub, onOpen }) => (
-  <button type="button" onClick={onOpen} className="w-full text-left grid grid-cols-[72px_minmax(0,1fr)_auto] sm:grid-cols-[86px_minmax(0,1fr)_110px_140px] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-[13px] text-text-secondary hover:bg-background">
+  <button type="button" onClick={onOpen} className="w-full text-left grid grid-cols-[72px_minmax(0,1fr)_auto] sm:grid-cols-[86px_minmax(0,1fr)_110px_140px] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary hover:bg-background">
     <span className="tabular-nums text-text-primary font-semibold">{date}{time && <><br /><span className="font-normal text-text-secondary">{time}</span></>}</span>
     <span className="min-w-0 truncate"><b className="font-medium text-text-primary">{service}</b>{staff ? ` · ${staff}` : ''}</span>
     <span className={`hidden sm:inline-flex h-[22px] px-2.5 rounded-full text-xs items-center w-fit ${STATUS_TONE[status] || 'bg-background text-text-secondary'}`}>{status}</span>
@@ -33,7 +34,7 @@ export const visitMoney = (h, owedById) => {
 
 export const Card = ({ title, link, onLink, children }) => (
   <div className="bg-surface border border-border rounded-spa-lg min-w-0">
-    <div className="flex items-center justify-between px-4 py-3.5 border-b border-border"><b className="text-sm font-semibold">{title}</b>{link && <button type="button" onClick={onLink} className="text-[12.5px] font-medium text-primary hover:underline">{link}</button>}</div>
+    <div className="flex items-center justify-between px-4 py-3.5 border-b border-border"><b className="text-sm font-semibold">{title}</b>{link && <LinkButton type="button" onClick={onLink} variant="primary" size="xs">{link}</LinkButton>}</div>
     {children}
   </div>
 );

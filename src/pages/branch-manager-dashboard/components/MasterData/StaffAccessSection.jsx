@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -10,9 +12,8 @@ import {
 import AccessEditPanel from './AccessEditPanel';
 import { wordBranchesCap } from '../../../../utils/industryTerms';
 
-const SECTION = 'text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary';
-const ROW = 'flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px] text-[#515152] border-b border-[#F1F1EF] last:border-b-0';
-const BTN = 'h-9 px-3.5 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9] disabled:opacity-60';
+const SECTION = 'text-caption-2-medium uppercase tracking-wider text-text-tertiary';
+const ROW = 'flex items-center justify-between gap-3 px-3.5 py-2.5 text-body-2-regular text-[#515152] border-b border-[#F1F1EF] last:border-b-0';
 
 // The Access section of the team member panel (board B1.1 / B1.4): one person's login in a few rows, plus Edit access / Give login access.
 // Managers and admins edit; an admin viewer reads. Replaces the old "Login" field and Settings -> Staff access.
@@ -65,7 +66,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
       {right}
     </div>
   );
-  const readOnlyTag = <span className="text-[12px] text-text-tertiary">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
+  const readOnlyTag = <span className="text-caption-1-regular text-text-tertiary">{editable ? 'Managers and admins' : viewerRole === 'manager' ? 'Admin only' : 'Read-only'}</span>;
 
   if (state.status === 'loading') {
     return (
@@ -81,7 +82,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
     return (
       <section data-peek-access="error">
         {head(null)}
-        <p className="text-[13px] text-error">Couldn't load access. <button type="button" onClick={load} className="underline font-medium">Retry</button></p>
+        <p className="text-body-2-regular text-error">Couldn't load access. <LinkButton size="xs" onClick={load}>Retry</LinkButton></p>
       </section>
     );
   }
@@ -99,8 +100,8 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
       <section data-peek-access="none">
         {head(readOnlyTag)}
         <div className="border border-border rounded-lg px-3.5 py-3 space-y-2.5">
-          <p className="text-[13px] text-[#515152] leading-relaxed">{first} has no login yet. They are on the calendar, but cannot sign in.</p>
-          {editable && <div><button type="button" className={BTN} onClick={() => setEditing(true)} data-access-give>Give login access</button></div>}
+          <p className="text-body-2-regular text-[#515152] leading-relaxed">{first} has no login yet. They are on the calendar, but cannot sign in.</p>
+          {editable && <div><Button variant="secondary" onClick={() => setEditing(true)} data-access-give>Give login access</Button></div>}
         </div>
         {panel}
       </section>
@@ -113,17 +114,17 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
       <section data-peek-access="off">
         <div className="flex items-baseline justify-between mb-2">
           <h3 className={SECTION}>Access</h3>
-          <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-[11.5px] font-medium text-[#5F5F64] inline-flex items-center">Login off</span>
+          <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-[#5F5F64] inline-flex items-center">Login off</span>
         </div>
         <div className="border border-border rounded-lg px-3.5 py-3 space-y-2.5">
-          <p className="text-[13px] text-[#515152] leading-relaxed">{first} cannot sign in, by password or PIN. They are still bookable on the calendar. Their email, role and settings are kept.</p>
+          <p className="text-body-2-regular text-[#515152] leading-relaxed">{first} cannot sign in, by password or PIN. They are still bookable on the calendar. Their email, role and settings are kept.</p>
           {editable && (
             <div className="flex gap-2 flex-wrap">
-              <button type="button" className={BTN} onClick={turnOn} disabled={busy} data-access-turn-on>Turn on login</button>
-              <button type="button" className={BTN} onClick={() => setEditing(true)} data-access-edit>Edit access</button>
+              <Button variant="secondary" onClick={turnOn} disabled={busy} data-access-turn-on>Turn on login</Button>
+              <Button variant="secondary" onClick={() => setEditing(true)} data-access-edit>Edit access</Button>
             </div>
           )}
-          {actionError && <p className="text-[12px] text-error">{actionError}</p>}
+          {actionError && <p className="text-caption-1-regular text-error">{actionError}</p>}
         </div>
         {panel}
       </section>
@@ -144,7 +145,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
         <div className={ROW}><span>{wordBranchesCap()}</span><b className="font-semibold text-text-primary text-right">{branchSummary({ branches, grantedIds: access.branchIds, homeBranchId })}</b></div>
       </div>
       <p className="text-xs text-text-tertiary mt-2" data-access-hint>Sees their own {sessionLabelPlural.toLowerCase()}, day and tips when signed in.</p>
-      {editable && <div className="mt-2.5"><button type="button" className={BTN} onClick={() => setEditing(true)} data-access-edit>Edit access</button></div>}
+      {editable && <div className="mt-2.5"><Button variant="secondary" onClick={() => setEditing(true)} data-access-edit>Edit access</Button></div>}
       {panel}
     </section>
   );

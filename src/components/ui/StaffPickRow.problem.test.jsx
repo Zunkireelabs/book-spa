@@ -16,7 +16,7 @@ describe('StaffPickRow: a problem replaces the Free chip', () => {
   });
   it('shows the problem and no Free chip / status line with one', () => {
     render(<StaffPickRow people={people} statusLine="Free 11:30am–12pm" pill="free" problem="Rojina K is now busy 11:30–12:00." renderPicker={() => null} />);
-    expect(screen.getByText('Rojina K is now busy 11:30–12:00.')).toBeTruthy();
+    expect(screen.getByText('Now busy 11:30–12:00.')).toBeTruthy();
     expect(screen.queryByText('Free')).toBeNull();
     expect(screen.queryByText('Free 11:30am–12pm')).toBeNull();
   });

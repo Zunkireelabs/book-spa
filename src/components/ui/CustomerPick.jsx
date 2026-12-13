@@ -1,5 +1,6 @@
 import React from 'react';
 import CustomerPickRow from './CustomerPickRow';
+import Button from './Button';
 import PhoneField, { phoneFieldProblem, phoneFieldValue } from './PhoneField';
 import { Field, TextInput } from './PanelFormKit';
 import { parsePhone } from './CountryCodeSelect';
@@ -94,15 +95,15 @@ const CustomerPick = ({ value, onChange, customers, branchId, requirePhone = fal
             <TextInput id={`${idPrefix}-email`} type="email" value={value.email} onChange={(e) => set({ email: e.target.value })} placeholder="name@email.com" autoComplete="off" />
           </Field>
           {clash && clash.customers.length === 1 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-spa border border-border text-[13px]" role="alert" data-customer-clash>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-spa border border-border text-body-2-regular" role="alert" data-customer-clash>
               <span className="flex-1 min-w-0 text-text-primary">{clash.message}</span>
-              <button type="button" onClick={() => pickCustomer(clash.customers[0])} className="font-body-medium text-primary hover:underline whitespace-nowrap max-md:min-h-11">
+              <Button variant="ghost" size="sm" onClick={() => pickCustomer(clash.customers[0])} className="max-md:min-h-11">
                 Use {String(clash.customers[0].full_name).split(' ')[0]}
-              </button>
+              </Button>
             </div>
           )}
           {clash && clash.customers.length > 1 && (
-            <div className="rounded-spa border border-border overflow-hidden text-[13px]" role="alert" data-customer-clash>
+            <div className="rounded-spa border border-border overflow-hidden text-body-2-regular" role="alert" data-customer-clash>
               <p className="px-3 py-2 text-text-primary">{clash.message}</p>
               {clash.customers.map((c) => (
                 <button key={c.id} type="button" onClick={() => pickCustomer(c)}

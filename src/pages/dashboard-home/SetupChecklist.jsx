@@ -1,4 +1,5 @@
 import React from 'react';
+import Button from '../../components/ui/Button';
 import Icon from '../../components/AppIcon';
 
 /** New-tenant card: real setup steps with ticks from the actual counts. Hides itself once everything is done. */
@@ -15,11 +16,10 @@ const SetupChecklist = ({ steps, onGo }) => {
       <ul className="p-2">
         {steps.map((s) => (
           <li key={s.key}>
-            <button type="button" disabled={s.done} onClick={() => onGo(s.view)} className="w-full flex items-center gap-3 px-2 py-2 rounded-md text-left text-sm enabled:hover:bg-gray-50">
-              <Icon name={s.done ? 'CheckCircle2' : 'Circle'} size={16} className={s.done ? 'text-success' : 'text-gray-400'} />
-              <span className={s.done ? 'text-gray-400 line-through' : 'text-gray-900'}>{s.label}</span>
-              {!s.done && <Icon name="ChevronRight" size={14} className="ml-auto text-gray-400" />}
-            </button>
+            <Button variant="ghost" size="sm" fullWidth disabled={s.done} onClick={() => onGo(s.view)} className="justify-start"
+              iconName={s.done ? 'CheckCircle2' : 'Circle'} trailingIcon={s.done ? undefined : <Icon name="ChevronRight" size={14} />}>
+              <span className={s.done ? 'line-through' : ''}>{s.label}</span>
+            </Button>
           </li>
         ))}
       </ul>

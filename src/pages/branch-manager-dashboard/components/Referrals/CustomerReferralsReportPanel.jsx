@@ -1,9 +1,11 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import FilterBar from '../../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
 import { getCustomerReferralsReport } from '../../../../services/api';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -123,6 +125,9 @@ const CustomerReferralsReportPanel = ({ branchId }) => {
     })),
   ];
 
+  const sel = useRowSelection(useMemo(() => filtered.map((g) => String(g.referringCustomerId)), [filtered]));
+  const tableRef = useRef(null);
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -179,83 +184,77 @@ const CustomerReferralsReportPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Referred By</th>
-                  <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Credited</th>
-                  <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary"># Referrals</th>
-                  <th className="w-10" />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((g) => {
-                  const key = g.referringCustomerId;
-                  const isOpen = expanded.has(key);
-                  return (
-                    <React.Fragment key={key}>
-                      <tr
-                        className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast cursor-pointer"
-                        onClick={() => toggleExpand(key)}
-                      >
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1.5 font-body font-body-medium text-sm text-text-primary">
-                            <Icon name="UserCheck" size={15} className="text-primary" />
-                            {g.referrerName}
-                            {g.referrerPhone && <span className="text-text-secondary font-body-normal">{g.referrerPhone}</span>}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right font-data font-data-medium text-sm text-success font-semibold whitespace-nowrap">
-                          {formatNPR(g.totalCredited)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-data text-sm text-text-secondary whitespace-nowrap">
-                          {g.referrals.length}
-                        </td>
-                        <td className="px-2 py-3 text-text-tertiary">
-                          <Icon name={isOpen ? 'ChevronUp' : 'ChevronDown'} size={16} />
-                        </td>
-                      </tr>
+          <><BulkBar sel={sel} tableRef={tableRef} name="customer-referrals" />
+          <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Referrals by customer" size="sm">
+            <TableHeader>
+              {selectColumn()}
+              <TableColumn id="by" isRowHeader>Referred By</TableColumn>
+              <TableColumn id="credited" className="text-end">Credited</TableColumn>
+              <TableColumn id="count" className="text-end"># Referrals</TableColumn>
+              {actionColumn()}
+            </TableHeader>
+            <TableBody>
+              {filtered.map((g) => {
+                const key = g.referringCustomerId;
+                const isOpen = expanded.has(key);
+                return (
+                  <React.Fragment key={key}>
+                    <TableRow id={String(key)} onAction={() => toggleExpand(key)} className="cursor-pointer hover:bg-background-secondary-hover">
+                      {selectCell(g.referrerName)}
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1.5 font-body font-body-medium text-sm text-text-primary">
+                          <Icon name="UserCheck" size={15} className="text-primary" />
+                          {g.referrerName}
+                          {g.referrerPhone && <span className="text-text-secondary font-body-normal">{g.referrerPhone}</span>}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-end tabular-nums-medium text-sm text-success font-semibold whitespace-nowrap">
+                        {formatNPR(g.totalCredited)}
+                      </TableCell>
+                      <TableCell className="text-end tabular-nums text-sm text-text-secondary whitespace-nowrap">
+                        {g.referrals.length}
+                      </TableCell>
+                      {actionCell(<RowMenu label={g.referrerName} items={[{ label: isOpen ? 'Hide referrals' : 'Show referrals', icon: isOpen ? 'ChevronUp' : 'ChevronDown', onClick: () => toggleExpand(key) }]} />)}
+                    </TableRow>
 
-                      {isOpen && g.referrals.map((r) => (
-                        <tr key={r.referralId} className="border-b border-border last:border-b-0 bg-background/30">
-                          <td colSpan={4} className="px-4 py-2.5">
-                            <div className="flex items-center justify-between gap-3 flex-wrap pl-4">
-                              <div className="min-w-0">
-                                <span className="font-body font-body-medium text-sm text-text-primary">{r.referredCustomerName}</span>
-                                <span className="font-body text-xs text-text-secondary ml-2">
-                                  {r.bookingNumber ? `#${r.bookingNumber} · ` : ''}{formatDateOnly(r.bookingDate)}
-                                  {r.bookingStatus ? ` · ${r.bookingStatus}` : ''}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-3 shrink-0">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${STATUS_STYLES[r.rewardStatus] || STATUS_STYLES.pending}`}>
-                                  {r.rewardStatus}
-                                </span>
-                                <span className="font-data text-sm text-success font-semibold w-24 text-right">
-                                  {r.rewardAmount != null ? formatNPR(r.rewardAmount) : '—'}
-                                </span>
-                              </div>
+                    {isOpen && g.referrals.map((r) => (
+                      <TableRow key={r.referralId} id={`${key}:${r.referralId}`} isDisabled className="bg-background-secondary-default">
+                        <TableCell />
+                        <TableCell colSpan={4}>
+                          <div className="flex items-center justify-between gap-3 flex-wrap pl-4">
+                            <div className="min-w-0">
+                              <span className="font-body font-body-medium text-sm text-text-primary">{r.referredCustomerName}</span>
+                              <span className="font-body text-xs text-text-secondary ml-2">
+                                {r.bookingNumber ? `#${r.bookingNumber} · ` : ''}{formatDateOnly(r.bookingDate)}
+                                {r.bookingStatus ? ` · ${r.bookingStatus}` : ''}
+                              </span>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-background border-t-2 border-border">
-                  <td className="px-4 py-3 font-body font-body-semibold text-sm text-text-primary">Total</td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-success whitespace-nowrap">
-                    {formatNPR(totalCredited)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-data text-sm text-text-secondary">{totalReferrals}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-caption-2-medium ${STATUS_STYLES[r.rewardStatus] || STATUS_STYLES.pending}`}>
+                                {r.rewardStatus}
+                              </span>
+                              <span className="font-data text-sm text-success font-semibold w-24 text-end tabular-nums">
+                                {r.rewardAmount != null ? formatNPR(r.rewardAmount) : '—'}
+                              </span>
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </React.Fragment>
+                );
+              })}
+              <TableRow id="total" isDisabled className="bg-background-secondary-default">
+                <TableCell />
+                <TableCell className="font-body font-body-semibold text-sm text-text-primary">Total</TableCell>
+                <TableCell className="text-end tabular-nums-semibold text-sm text-success whitespace-nowrap">
+                  {formatNPR(totalCredited)}
+                </TableCell>
+                <TableCell className="text-end tabular-nums text-sm text-text-secondary">{totalReferrals}</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableBody>
+          </Table></>
         )}
       </div>
     </div>

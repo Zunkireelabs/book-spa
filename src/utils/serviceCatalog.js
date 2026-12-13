@@ -36,18 +36,22 @@ export function categoryGroups(services, categoryOrder = {}) {
 export const showCategoryHeaders = (services) =>
   new Set(services.map((s) => s.category || 'Other')).size >= HEADERS_MIN_CATEGORIES && services.length > HEADERS_MIN_SERVICES;
 
+// The price to show before staff is known: { amount, from }. A tiered service WITH tier rows shows its lowest price ("from"),
+// since the booked price depends on who does it. One rule for the list, the Next button, Review and totals.
+export function displayPrice(service, tiers) {
+  const base = service?.effective_price_npr ?? service?.price_npr;
+  if (base == null) return null;
+  if (service.price_type === 'tiered' && Array.isArray(tiers) && tiers.length > 0) return { amount: Math.min(Number(service.price_npr ?? base), ...tiers.map(Number)), from: true };
+  return { amount: Number(base), from: false };
+}
+
 // tiers: [price_npr, ...] of the service's tier rows. "from" only for price_type='tiered' WITH tier rows: lowest of base and tiers.
 export function priceLine(service, tiers, canViewPrices = true) {
   const dur = service.duration_minutes ? `${service.duration_minutes} min` : '';
   if (!canViewPrices) return dur;
-  const base = service.effective_price_npr ?? service.price_npr;
-  if (base == null) return dur;
-  let price = formatNPR(Number(base));
-  if (service.price_type === 'tiered' && Array.isArray(tiers) && tiers.length > 0) {
-    const lo = Math.min(Number(service.price_npr ?? base), ...tiers.map(Number));
-    price = `from ${formatNPR(lo)}`;
-  }
-  return [dur, price].filter(Boolean).join(' · ');
+  const p = displayPrice(service, tiers);
+  if (!p) return dur;
+  return [dur, `${p.from ? 'from ' : ''}${formatNPR(p.amount)}`].filter(Boolean).join(' · ');
 }
 
 // Search: case-insensitive name match, today's order, no grouping.

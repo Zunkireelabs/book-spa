@@ -1,6 +1,8 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { usePlatformAuth } from 'contexts/PlatformAuthContext';
+import { tabItemClass, tabLabelClass, tabUnderlineClass } from 'components/base/tabs/tabs';
 
 const PlatformNav = () => {
   const { user, signOut } = usePlatformAuth();
@@ -12,15 +14,16 @@ const PlatformNav = () => {
       <Link to="/platform/dashboard" className="font-heading font-heading-semibold text-primary">
         Zenly · Platform
       </Link>
-      <nav className="flex items-center gap-5 font-body text-sm">
+      <nav className="flex items-center gap-1">
         {[['/platform/dashboard', 'Revenue'], ['/platform/notices', 'Notices']].map(([to, label]) => (
-          <NavLink key={to} to={to} end className={({ isActive }) => (isActive ? 'text-primary font-medium border-b-2 border-primary py-1' : 'text-text-secondary hover:text-text-primary py-1')}>{label}</NavLink>
+          <NavLink key={to} to={to} end className={tabItemClass}>
+            {({ isActive }) => (<><span className={tabLabelClass(isActive)}>{label}</span>{isActive && <span aria-hidden className={tabUnderlineClass} />}</>)}
+          </NavLink>
         ))}
       </nav>
       <div className="flex items-center gap-4">
-        <span className="font-body text-sm text-text-secondary max-sm:hidden">{user?.email}</span>
-        <button onClick={handleLogout}
-          className="font-body text-sm text-error hover:underline">Log out</button>
+        <span className="text-body-regular text-text-secondary max-sm:hidden">{user?.email}</span>
+        <Button variant="ghost" size="sm" onClick={handleLogout}>Log out</Button>
       </div>
     </header>
   );

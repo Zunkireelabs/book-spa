@@ -6,17 +6,17 @@ import {
 const bk = (id, s, e) => ({ id, startTime: s, endTime: e });
 
 describe('phone columns', () => {
-  it('3 columns at 360-430, 2 below 344, more on small tablets', () => {
-    expect(phoneColumnCount(430)).toBe(3);
-    expect(phoneColumnCount(390)).toBe(3);
-    expect(phoneColumnCount(360)).toBe(3);
-    expect(phoneColumnCount(344)).toBe(3);
-    expect(phoneColumnCount(343)).toBe(2);
-    expect(phoneColumnCount(320)).toBe(2);
-    expect(phoneColumnCount(700)).toBe(6);
+  it('2 columns on a phone, up to 4 on a small tablet, never more (the rest scroll)', () => {
+    expect(phoneColumnCount(430)).toBe(2);
+    expect(phoneColumnCount(390)).toBe(2);
+    expect(phoneColumnCount(360)).toBe(2);
+    expect(phoneColumnCount(343)).toBe(1 + 1);
+    expect(phoneColumnCount(520)).toBe(3);
+    expect(phoneColumnCount(700)).toBe(4);
+    expect(phoneColumnCount(767)).toBe(4);
   });
   it('columns fill the screen exactly', () => {
-    expect(phoneColumnWidth(390) * 3).toBeCloseTo(346);
+    expect(phoneColumnWidth(390) * 2).toBeCloseTo(346);
     expect(phoneColumnWidth(320)).toBe(138);
   });
   it('never fewer than 2 even on a tiny screen', () => { expect(phoneColumnCount(200)).toBe(2); });

@@ -92,13 +92,7 @@ const BookingSearch = ({ onSearch, isLoading }) => {
               className="pl-10 pr-10"
             />
             {searchQuery && (
-              <button
-                type="button"
-                onClick={handleClear}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center"
-              >
-                <Icon name="X" size={16} className="text-text-secondary hover:text-text-primary spa-transition-fast" />
-              </button>
+              <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Clear search" onClick={handleClear} className="absolute right-2 top-1/2 -translate-y-1/2" />
             )}
           </div>
         </div>

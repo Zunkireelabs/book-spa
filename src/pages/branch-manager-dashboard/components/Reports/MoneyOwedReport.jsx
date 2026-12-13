@@ -1,5 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import PaymentModal from 'components/ui/PaymentModal';
@@ -19,6 +19,9 @@ import { buildOwedTiles, ageBars, isEmptyOwed, statusLabel, dayLabel, TABS, owed
 import { wordBranch, wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
 import { recordTips } from '../../../../services/recordTips';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const DEFINITIONS = [
   { term: 'Owed', text: 'Completed bookings with payment not "paid" and balance = final amount − payments − refunds > 0, any date. Same rule as the dashboard (dashboardMoney.js + mig 368).' },
@@ -28,11 +31,8 @@ const DEFINITIONS = [
 ];
 
 const PILL = { unpaid: 'bg-error/10 text-error', partial: 'bg-warning/10 text-warning', package: 'bg-blue-500/10 text-blue-600' };
-const Pill = ({ kind }) => <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${PILL[kind] || 'bg-black/5 text-text-secondary'}`}>{statusLabel(kind)}</span>;
-const th = 'px-3.5 py-2 text-[11px] font-medium text-text-tertiary bg-background border-b border-border';
-const td = 'px-2.5 py-2.5 border-b border-border text-[12.5px]';
-const numTd = `${td} text-right font-data tabular-nums whitespace-nowrap`;
-const Sm = ({ children }) => <span className="block text-[11px] text-text-tertiary font-normal">{children}</span>;
+const Pill = ({ kind }) => <span className={`inline-block rounded-full px-2 py-0.5 text-caption-2-semibold ${PILL[kind] || 'bg-black/5 text-text-secondary'}`}>{statusLabel(kind)}</span>;
+const Sm = ({ children }) => <span className="block text-caption-2-regular text-text-tertiary">{children}</span>;
 const ageText = (d) => (d === 0 ? 'today' : `${d} d ago`);
 
 const copyText = async (text) => {
@@ -63,6 +63,12 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!branchLoading) load(); }, [branchLoading, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data, error, loading } = state;
+  const tableRef = useRef(null); // one table shows at a time
+  const selBooking = useRowSelection(useMemo(() => (data?.rows || []).map((r) => `${r.src}-${r.id}`), [data]));
+  const selCustomer = useRowSelection(useMemo(() => (data?.by_customer || []).map((c) => c.key), [data]));
+  const selResp = useRowSelection(useMemo(() => (data?.by_responsible || []).map((r) => r.name || UNASSIGNED), [data]));
+  const selBranch = useRowSelection(useMemo(() => (data?.by_branch || []).map((b) => b.branch_id), [data]));
+  const selStaff = useRowSelection(useMemo(() => (data?.by_staff || []).map((s) => s.name), [data]));
 
   const [tab, setTab] = useState('booking');
   const [notice, setNotice] = useState('');
@@ -139,18 +145,28 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   );
 
   const bookingTable = () => (
-    <table className="w-full border-collapse">
-      <thead><tr>
-        <th className={`${th} text-left`}>Customer</th><th className={`${th} text-left`}>Date</th><th className={`${th} text-left`}>Service · {staffLabel.toLowerCase()}</th><th className={`${th} text-left`}>Responsible</th>
-        <th className={`${th} text-right`}>Total</th><th className={`${th} text-right`}>Paid</th><th className={`${th} text-right`}>Balance</th><th className={`${th} text-left`}>Status</th><th className={th} />
-      </tr></thead>
-      <tbody>
+    <><BulkBar sel={selBooking} tableRef={tableRef} name="owed-bookings" />
+    <Table ref={tableRef} {...selBooking.props} disabledBehavior="selection" aria-label="Owed bookings" size="sm">
+      <TableHeader>
+        {selectColumn()}
+        <TableColumn id="customer" isRowHeader>Customer</TableColumn>
+        <TableColumn id="date">Date</TableColumn>
+        <TableColumn id="service">Service · {staffLabel.toLowerCase()}</TableColumn>
+        <TableColumn id="responsible">Responsible</TableColumn>
+        <TableColumn id="total" className="text-end">Total</TableColumn>
+        <TableColumn id="paid" className="text-end">Paid</TableColumn>
+        <TableColumn id="balance" className="text-end">Balance</TableColumn>
+        <TableColumn id="status">Status</TableColumn>
+        {actionColumn()}
+      </TableHeader>
+      <TableBody>
         {data.rows.map((r) => (
-          <tr key={`${r.src}-${r.id}`}>
-            <td className={`${td} whitespace-nowrap`}>{r.customer_name}<Sm>{[r.ref, r.branch_name].filter(Boolean).join(' · ')}</Sm></td>
-            <td className={`${td} whitespace-nowrap`}>{dayLabel(r.date)}<Sm>{ageText(r.age_days)}</Sm></td>
-            <td className={`${td} max-w-[135px]`}><Tooltip label={r.service} className="contents"><span className="block truncate">{r.service}</span></Tooltip><Sm>{r.staff || ''}</Sm></td>
-            <td className={`${td} whitespace-nowrap ${r.responsible ? '' : 'text-text-tertiary'}`}>
+          <TableRow key={`${r.src}-${r.id}`} id={`${r.src}-${r.id}`}>
+            {selectCell(r.customer_name)}
+            <TableCell className="whitespace-nowrap">{r.customer_name}<Sm>{[r.ref, r.branch_name].filter(Boolean).join(' · ')}</Sm></TableCell>
+            <TableCell className="whitespace-nowrap">{dayLabel(r.date)}<Sm>{ageText(r.age_days)}</Sm></TableCell>
+            <TableCell className="max-w-[135px]"><Tooltip label={r.service} className="contents"><span className="block truncate">{r.service}</span></Tooltip><Sm>{r.staff || ''}</Sm></TableCell>
+            <TableCell className={`whitespace-nowrap ${r.responsible ? '' : 'text-text-tertiary'}`}>
               {r.responsible || r.src !== 'booking' || !canAssign ? responsibleOf(r) : assigning === r.id ? (
                 <div className="flex items-center gap-1.5">
                   <div className="relative w-36">
@@ -164,89 +180,143 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
                     {showSug && assignSuggestions.length > 0 && (
                       <div className="absolute z-dropdown left-0 right-0 mt-1 bg-surface border border-border rounded-spa shadow-spa-elevated max-h-44 overflow-y-auto">
                         {assignSuggestions.map((n) => (
-                          <button key={n} type="button" onMouseDown={() => { setAssignName(n); setShowSug(false); }} className="w-full text-left px-2 py-1.5 text-xs text-text-primary hover:bg-background">{n}</button>
+                          <Button key={n} variant="ghost" size="xs" onMouseDown={() => { setAssignName(n); setShowSug(false); }} className="w-full justify-start">{n}</Button>
                         ))}
                       </div>
                     )}
                   </div>
-                  <button type="button" onClick={() => saveAssign(r)} disabled={assignSaving || !assignName.trim()} className="px-2 py-1 rounded-spa bg-primary text-white text-xs font-medium disabled:opacity-50">Save</button>
-                  <button type="button" onClick={() => { setAssigning(null); setAssignName(''); }} aria-label="Cancel" className="p-1 rounded-spa hover:bg-background text-text-secondary"><Icon name="X" size={14} /></button>
+                  <Button variant="primary" size="sm" onClick={() => saveAssign(r)} disabled={assignSaving || !assignName.trim()}>Save</Button>
+                  <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Cancel" onClick={() => { setAssigning(null); setAssignName(''); }} />
                 </div>
-              ) : (
-                <span className="inline-flex items-center gap-1.5">{UNASSIGNED}
-                  <button type="button" onClick={() => startAssign(r)} className="text-[11px] font-medium text-primary hover:underline print:hidden">Assign</button>
-                </span>
-              )}
-            </td>
-            <td className={numTd}>{num(r.total)}</td><td className={numTd}>{num(r.paid)}</td><td className={`${numTd} font-semibold`}>{num(r.balance)}</td>
-            <td className={`${td} whitespace-nowrap`}><Pill kind={r.kind} /></td>
-            <td className={`${td} text-right whitespace-nowrap print:hidden`}>
-              {canCollect && r.src === 'booking' && <button type="button" onClick={() => openPay(r)} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Collect</button>}
-              {r.src === 'package' && <button type="button" onClick={() => onOpenView('packages')} className="h-7 px-2.5 rounded-spa bg-primary text-white text-xs font-medium hover:bg-primary/90">Open package</button>}{' '}
-              <Tooltip label="Copy reminder" className="contents"><button type="button" onClick={() => remind([r], false)} className="h-7 px-2 rounded-spa border border-border text-xs font-medium hover:bg-black/3 inline-flex items-center gap-1" aria-label="Copy reminder"><Icon name="Copy" size={12} />Remind</button></Tooltip>
-            </td>
-          </tr>
+              ) : UNASSIGNED}
+            </TableCell>
+            <TableCell className="text-end tabular-nums whitespace-nowrap">{num(r.total)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap">{num(r.paid)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap font-semibold">{num(r.balance)}</TableCell>
+            <TableCell className="whitespace-nowrap"><Pill kind={r.kind} /></TableCell>
+            {actionCell(<RowMenu label={r.customer_name} items={[
+              { label: 'Collect', icon: 'Wallet', hidden: !(canCollect && r.src === 'booking'), onClick: () => openPay(r) },
+              { label: 'Open package', icon: 'ExternalLink', hidden: r.src !== 'package', onClick: () => onOpenView('packages') },
+              { label: 'Assign', icon: 'UserPlus', hidden: !(!r.responsible && r.src === 'booking' && canAssign), onClick: () => startAssign(r) },
+              { label: 'Copy reminder', icon: 'Copy', onClick: () => remind([r], false) },
+            ]} />)}
+          </TableRow>
         ))}
-        <tr>
-          <td className={`${td} font-semibold`}>{data.totals.count} booking{data.totals.count === 1 ? '' : 's'}</td><td className={td} /><td className={td} /><td className={td} />
-          <td className={numTd}>{num(data.totals.total)}</td><td className={numTd}>{num(data.totals.paid)}</td><td className={`${numTd} font-semibold`}>{num(data.totals.amount)}</td><td className={td} /><td className={td} />
-        </tr>
-      </tbody>
-    </table>
+        <TableRow id="totals-row" isDisabled>
+          <TableCell />
+          <TableCell className="font-semibold">{data.totals.count} booking{data.totals.count === 1 ? '' : 's'}</TableCell><TableCell /><TableCell /><TableCell />
+          <TableCell className="text-end tabular-nums whitespace-nowrap">{num(data.totals.total)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap">{num(data.totals.paid)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap font-semibold">{num(data.totals.amount)}</TableCell><TableCell /><TableCell />
+        </TableRow>
+      </TableBody>
+    </Table></>
   );
 
   const customerTable = () => (
-    <table className="w-full border-collapse">
-      <thead><tr><th className={`${th} text-left`}>Customer</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-left`}>Last visit</th><th className={`${th} text-right`}>Oldest</th><th className={`${th} text-right`}>Balance</th><th className={th} /></tr></thead>
-      <tbody>
+    <><BulkBar sel={selCustomer} tableRef={tableRef} name="owed-by-customer" />
+    <Table ref={tableRef} {...selCustomer.props} aria-label="Owed by customer" size="sm">
+      <TableHeader>
+        {selectColumn()}
+        <TableColumn id="customer" isRowHeader>Customer</TableColumn>
+        <TableColumn id="bookings" className="text-end">Bookings</TableColumn>
+        <TableColumn id="last">Last visit</TableColumn>
+        <TableColumn id="oldest" className="text-end">Oldest</TableColumn>
+        <TableColumn id="balance" className="text-end">Balance</TableColumn>
+        {actionColumn()}
+      </TableHeader>
+      <TableBody>
         {data.by_customer.map((c) => (
-          <tr key={c.key}>
-            <td className={td}>{c.name}<Sm>{c.phone || ''}</Sm></td>
-            <td className={numTd}>{c.count}</td><td className={td}>{dayLabel(c.last_date)}</td><td className={numTd}>{c.oldest_days} d</td>
-            <td className={`${numTd} font-semibold`}>{num(c.amount)}</td>
-            <td className={`${td} text-right print:hidden`}>
-              <button type="button" onClick={() => remind(data.rows.filter((r) => (r.ckey ?? '') === c.key), true)} className="h-7 px-2.5 rounded-spa border border-border text-xs font-medium hover:bg-black/3">Copy reminder</button>
-            </td>
-          </tr>
+          <TableRow key={c.key} id={c.key}>
+            {selectCell(c.name)}
+            <TableCell>{c.name}<Sm>{c.phone || ''}</Sm></TableCell>
+            <TableCell className="text-end tabular-nums">{c.count}</TableCell>
+            <TableCell>{dayLabel(c.last_date)}</TableCell>
+            <TableCell className="text-end tabular-nums">{c.oldest_days} d</TableCell>
+            <TableCell className="text-end tabular-nums font-semibold">{num(c.amount)}</TableCell>
+            {actionCell(<RowMenu label={c.name} items={[
+              { label: 'Copy reminder', icon: 'Copy', onClick: () => remind(data.rows.filter((r) => (r.ckey ?? '') === c.key), true) },
+            ]} />)}
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table></>
   );
 
   const responsibleTable = () => (
-    <table className="w-full border-collapse">
-      <thead><tr><th className={`${th} text-left`}>Responsible person</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-right`}>Oldest</th><th className={`${th} text-right`}>Balance</th></tr></thead>
-      <tbody>
+    <><BulkBar sel={selResp} tableRef={tableRef} name="owed-by-responsible" />
+    <Table ref={tableRef} {...selResp.props} aria-label="Owed by responsible person" size="sm">
+      <TableHeader>
+        {selectColumn()}
+        <TableColumn id="name" isRowHeader>Responsible person</TableColumn>
+        <TableColumn id="bookings" className="text-end">Bookings</TableColumn>
+        <TableColumn id="oldest" className="text-end">Oldest</TableColumn>
+        <TableColumn id="balance" className="text-end">Balance</TableColumn>
+      </TableHeader>
+      <TableBody>
         {data.by_responsible.map((r) => (
-          <tr key={r.name || UNASSIGNED}>
-            <td className={`${td} ${r.name ? '' : 'text-text-tertiary'}`}>{r.name || UNASSIGNED}</td><td className={numTd}>{r.count}</td><td className={numTd}>{r.oldest_days} d</td><td className={`${numTd} font-semibold`}>{num(r.amount)}</td>
-          </tr>
+          <TableRow key={r.name || UNASSIGNED} id={r.name || UNASSIGNED}>
+            {selectCell(r.name || UNASSIGNED)}
+            <TableCell className={r.name ? '' : 'text-text-tertiary'}>{r.name || UNASSIGNED}</TableCell>
+            <TableCell className="text-end tabular-nums">{r.count}</TableCell>
+            <TableCell className="text-end tabular-nums">{r.oldest_days} d</TableCell>
+            <TableCell className="text-end tabular-nums font-semibold">{num(r.amount)}</TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table></>
   );
 
   const branchTable = () => (
-    <table className="w-full border-collapse">
-      <thead><tr><th className={`${th} text-left`}>{wordBranchCap()}</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-right`}>Oldest</th><th className={`${th} text-right`}>Balance</th></tr></thead>
-      <tbody>
+    <><BulkBar sel={selBranch} tableRef={tableRef} name="owed-by-branch" />
+    <Table ref={tableRef} {...selBranch.props} disabledBehavior="selection" aria-label={`Owed by ${wordBranch()}`} size="sm">
+      <TableHeader>
+        {selectColumn()}
+        <TableColumn id="branch" isRowHeader>{wordBranchCap()}</TableColumn>
+        <TableColumn id="bookings" className="text-end">Bookings</TableColumn>
+        <TableColumn id="oldest" className="text-end">Oldest</TableColumn>
+        <TableColumn id="balance" className="text-end">Balance</TableColumn>
+        {actionColumn()}
+      </TableHeader>
+      <TableBody>
         {data.by_branch.map((b) => (
-          <tr key={b.branch_id} onClick={() => switchBranch(b.branch_id)} className="cursor-pointer hover:bg-black/2">
-            <td className={td}>{b.name}</td><td className={numTd}>{b.count}</td><td className={numTd}>{b.oldest_days} d</td><td className={`${numTd} font-semibold`}>{num(b.amount)}</td>
-          </tr>
+          <TableRow key={b.branch_id} id={b.branch_id} onAction={() => switchBranch(b.branch_id)} className="cursor-pointer hover:bg-background-secondary-hover">
+            {selectCell(b.name)}
+            <TableCell>{b.name}</TableCell>
+            <TableCell className="text-end tabular-nums">{b.count}</TableCell>
+            <TableCell className="text-end tabular-nums">{b.oldest_days} d</TableCell>
+            <TableCell className="text-end tabular-nums font-semibold">{num(b.amount)}</TableCell>
+            {actionCell(<RowMenu label={b.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => switchBranch(b.branch_id) }]} />)}
+          </TableRow>
         ))}
-        <tr><td className={`${td} font-semibold`}>All {wordBranches()}</td><td className={numTd}>{data.totals.count}</td><td className={numTd}>{data.totals.oldest_days} d</td><td className={`${numTd} font-semibold`}>{num(data.totals.amount)}</td></tr>
-      </tbody>
-    </table>
+        <TableRow id="all" isDisabled>
+          <TableCell />
+          <TableCell className="font-semibold">All {wordBranches()}</TableCell>
+          <TableCell className="text-end tabular-nums">{data.totals.count}</TableCell>
+          <TableCell className="text-end tabular-nums">{data.totals.oldest_days} d</TableCell>
+          <TableCell className="text-end tabular-nums font-semibold">{num(data.totals.amount)}</TableCell>
+          <TableCell />
+        </TableRow>
+      </TableBody>
+    </Table></>
   );
 
   const staffTable = () => (
-    <table className="w-full border-collapse">
-      <thead><tr><th className={`${th} text-left`}>{staffLabel}</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-right`}>Balance</th></tr></thead>
-      <tbody>
-        {data.by_staff.map((s) => (<tr key={s.name}><td className={td}>{s.name}</td><td className={numTd}>{s.count}</td><td className={`${numTd} font-semibold`}>{num(s.amount)}</td></tr>))}
-      </tbody>
-    </table>
+    <><BulkBar sel={selStaff} tableRef={tableRef} name="owed-by-staff" />
+    <Table ref={tableRef} {...selStaff.props} aria-label={`Owed by ${staffLabel.toLowerCase()}`} size="sm">
+      <TableHeader>
+        {selectColumn()}
+        <TableColumn id="name" isRowHeader>{staffLabel}</TableColumn>
+        <TableColumn id="bookings" className="text-end">Bookings</TableColumn>
+        <TableColumn id="balance" className="text-end">Balance</TableColumn>
+      </TableHeader>
+      <TableBody>
+        {data.by_staff.map((s) => (
+          <TableRow key={s.name} id={s.name}>
+            {selectCell(s.name)}
+            <TableCell>{s.name}</TableCell>
+            <TableCell className="text-end tabular-nums">{s.count}</TableCell>
+            <TableCell className="text-end tabular-nums font-semibold">{num(s.amount)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table></>
   );
 
   return (
@@ -254,7 +324,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
       <ReportFrame
         groupLabel="Sales & money" title="Money owed" subtitle="Completed bookings and packages not fully paid, any date. Collect or remind from here."
         titleExtra={titleExtra} reopen={reopen} onBack={onBack} onHome={onHome}
-        periodSlot={<span className="h-9 px-3 rounded-spa border border-border bg-surface text-[13px] font-medium inline-flex items-center gap-1.5"><Icon name="CalendarClock" size={14} className="text-text-tertiary" />As of now <small className="text-xs text-text-tertiary font-normal">· vs 30 days ago</small></span>}
+        periodSlot={<span className="h-9 px-3 rounded-spa border border-border bg-surface text-body-2-medium inline-flex items-center gap-1.5"><Icon name="CalendarClock" size={14} className="text-text-tertiary" />As of now <small className="text-xs text-text-tertiary font-normal">· vs 30 days ago</small></span>}
         tiles={ready ? buildOwedTiles(data) : []}
         previousNote={ready && !(Number(data.prev?.count) > 0 || Number(data.prev?.amount) > 0) ? 'No data for 30 days ago yet.' : null}
         tabs={ready ? tabs : []} activeTab={activeTab} onTab={setTab}
@@ -263,9 +333,9 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
               {ageBars(data).map((b) => (
                 <div key={b.key} className={`bg-surface border border-border rounded-spa-lg px-3.5 py-3 ${b.count === 0 ? 'opacity-60' : ''}`}>
-                  <small className="block text-[11.5px] text-text-tertiary">{b.label}</small>
+                  <small className="block text-caption-2-regular text-text-tertiary">{b.label}</small>
                   <b className="block font-data tabular-nums text-[17px] font-semibold mt-0.5">{num(b.amount)}</b>
-                  <span className="text-[11.5px] text-text-tertiary">{b.count === 0 ? 'none' : `${b.count} booking${b.count > 1 ? 's' : ''}`}</span>
+                  <span className="text-caption-2-regular text-text-tertiary">{b.count === 0 ? 'none' : `${b.count} booking${b.count > 1 ? 's' : ''}`}</span>
                   <div className="h-1 rounded-full bg-black/6 mt-2 overflow-hidden"><i className="block h-full" style={{ width: `${b.share * 100}%`, background: b.color }} /></div>
                 </div>
               ))}

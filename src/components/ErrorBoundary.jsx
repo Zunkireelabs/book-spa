@@ -1,5 +1,6 @@
 import React from "react";
 import Icon from "./AppIcon";
+import Button from 'components/ui/Button';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -34,15 +35,7 @@ class ErrorBoundary extends React.Component {
               <p className="text-neutral-600 text-base w w-8/12 mx-auto">We encountered an unexpected error while processing your request.</p>
             </div>
             <div className="flex justify-center items-center mt-6">
-              <button
-                onClick={() => {
-                  window.location.href = "/";
-                }}
-                className="bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-sm flex items-center gap-2 transition-colors duration-200 shadow-xs"
-              >
-                <Icon name="ArrowLeft" size={18} color="#fff" />
-                Back
-              </button>
+              <Button onClick={() => { window.location.href = "/"; }} iconName="ArrowLeft">Back</Button>
             </div>
           </div >
         </div >

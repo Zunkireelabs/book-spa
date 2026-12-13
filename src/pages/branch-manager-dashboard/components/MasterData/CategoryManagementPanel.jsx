@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Switch } from 'components/base/switch/switch';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -16,7 +17,9 @@ import {
   toggleCategoryActive,
   deleteCategory,
 } from '../../../../services/api';
-import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { StatusPill, ACTIVE_STATUS } from '../Area/listKit';
 
 const CategoryManagementPanel = () => {
   const [categories, setCategories] = useState([]);
@@ -57,6 +60,8 @@ const CategoryManagementPanel = () => {
     if (statusFilter === 'inactive' && category.is_active) return false;
     return true;
   });
+  const sel = useRowSelection(useMemo(() => filteredCategories.map((c) => String(c.id)), [filteredCategories]));
+  const tableRef = useRef(null);
 
   const hasLoadedRef = useRef(false);
   const loadCategories = useCallback(async () => {
@@ -136,7 +141,7 @@ const CategoryManagementPanel = () => {
             {categories.length} categor{categories.length !== 1 ? 'ies' : 'y'} configured — used to organize services
           </p>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => setPanel({})}>
+        <Button variant="primary" iconName="Plus" onClick={() => setPanel({})}>
           Add Category
         </Button>
       </div>
@@ -146,26 +151,20 @@ const CategoryManagementPanel = () => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
       {/* ZNLY-414: colour calendar cards by category (default off) */}
-      {canSetColours && <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="colour-by-category-row">
+      {canSetColours && <div className="flex items-center justify-between p-3 border border-border rounded-spa" data-testid="colour-by-category-row">
         <div className="pr-4">
           <span className="font-body font-body-medium text-sm text-text-primary">Colour calendar cards by category</span>
           <p className="font-caption text-xs text-text-secondary">
             Off: cards show the booking status colour. On: cards show the category colour below, and the status stays as the card's left border.
           </p>
         </div>
-        <button
-          type="button" role="switch" aria-checked={calendarColorByCategory} aria-label="Colour calendar cards by category"
-          disabled={savingSwitch} onClick={toggleColourSwitch}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${calendarColorByCategory ? 'bg-success' : 'bg-border'} ${savingSwitch ? 'opacity-50' : ''}`}
-        >
-          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${calendarColorByCategory ? 'translate-x-6' : 'translate-x-1'}`} />
-        </button>
-      </label>}
+        <Switch aria-label="Colour calendar cards by category" isSelected={calendarColorByCategory} isDisabled={savingSwitch} onChange={toggleColourSwitch} />
+      </div>}
 
       {/* Filter Bar */}
       <FilterBar
@@ -195,87 +194,59 @@ const CategoryManagementPanel = () => {
 
       {/* Table */}
       <div className="bg-surface border border-border rounded-spa overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Category Name</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden md:table-cell">Description</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Calendar colour</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Services</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
-              <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredCategories.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+        <BulkBar sel={sel} tableRef={tableRef} name="categories" />
+        <Table ref={tableRef} {...sel.props} aria-label="Categories" size="sm">
+          <TableHeader>
+              {selectColumn()}
+              <TableColumn id="c1" isRowHeader>Category Name</TableColumn>
+              <TableColumn id="c2" className="hidden md:table-cell">Description</TableColumn>
+              <TableColumn id="c3">Calendar colour</TableColumn>
+              <TableColumn id="c4">Services</TableColumn>
+              <TableColumn id="c5">Status</TableColumn>
+              {actionColumn('', 3)}
+          </TableHeader>
+          <TableBody
+            renderEmptyState={() => (
+              <div className="px-4 py-8 text-center text-text-secondary font-body text-sm">
                   {categories.length === 0 ? (
-                    <>No categories yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first category</button></>
+                    <>No categories yet. <Button variant="ghost" size="sm" onClick={() => setPanel({})}>Add the first category</Button></>
                   ) : 'No categories match your filters.'}
-                </td>
-              </tr>
-            ) : (
-              filteredCategories.map((c) => (
-                <tr key={c.id} aria-selected={panel?.category?.id === c.id || undefined} className={`border-b border-border last:border-b-0 ${rowTone(panel?.category?.id === c.id, flashId === c.id)}`}>
-                  <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.category?.id === c.id || flashId === c.id)}`}>{c.name}</td>
-                  <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell max-w-[250px] truncate">
+              </div>
+            )}
+          >
+            {filteredCategories.map((c) => (
+                <TableRow key={c.id} id={String(c.id)} aria-selected={panel?.category?.id === c.id || undefined} className={`${rowTone(panel?.category?.id === c.id, flashId === c.id)}`}>
+                  {selectCell(c.name)}
+                  <TableCell className={`font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.category?.id === c.id || flashId === c.id)}`}>{c.name}</TableCell>
+                  <TableCell className="font-body text-sm text-text-secondary hidden md:table-cell max-w-[250px] truncate">
                     {c.description || '—'}
-                  </td>
-                  <td className="px-4 py-3 font-body text-sm text-text-primary">
+                  </TableCell>
+                  <TableCell className="font-body text-sm text-text-primary">
                     {categoryFill(c.color)
                       ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3 h-3 rounded-full border border-black/20" style={{ backgroundColor: categoryFill(c.color) }} />{CATEGORY_PALETTE.find((p) => p.key === c.color)?.name}</span>
                       : <span className="text-text-secondary">—</span>}
-                  </td>
-                  <td className="px-4 py-3 font-data text-sm text-text-primary">{c.service_count}</td>
-                  <td className="px-4 py-3">
+                  </TableCell>
+                  <TableCell className=" text-sm text-text-primary">{c.service_count}</TableCell>
+                  <TableCell>
                     <div className="flex flex-col gap-1 items-start">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-caption ${
-                        c.is_active
-                          ? 'bg-success/10 text-success'
-                          : 'bg-text-secondary/10 text-text-secondary'
-                      }`}>
-                        {c.is_active ? 'Active' : 'Inactive'}
-                      </span>
+                      <StatusPill status={c.is_active ? 'active' : 'inactive'} config={ACTIVE_STATUS} />
                       {c.offer_enabled && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption bg-warning/10 text-warning">
                           −{c.offer_percent}% (category)
                         </span>
                       )}
                     </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
-                      <Tooltip label="Edit" className="contents"><button aria-label="Edit"
-                        onClick={() => setPanel({ category: c })}
-                        className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                      >
-                        <Icon name="Pencil" size={16} />
-                      </button></Tooltip>
-                      <Tooltip label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'} className="contents"><button aria-label={c.service_count > 0 ? `Used by ${c.service_count} service${c.service_count === 1 ? '' : 's'}. Reassign them or deactivate the category instead.` : 'Delete'}
-                        onClick={() => setConfirmDelete(c)}
-                        className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                        disabled={c.service_count > 0}
-                      >
-                        <Icon name="Trash2" size={16} className={c.service_count > 0 ? 'opacity-30' : ''} />
-                      </button></Tooltip>
-                      <Tooltip label={c.is_active ? 'Deactivate' : 'Activate'} className="contents"><button aria-label={c.is_active ? 'Deactivate' : 'Activate'}
-                        onClick={() => handleToggle(c)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                          c.is_active ? 'bg-success' : 'bg-border'
-                        }`}
-                      >
-                        <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                          c.is_active ? 'translate-x-6' : 'translate-x-1'
-                        }`} />
-                      </button></Tooltip>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                  </TableCell>
+                  {actionCell(<RowMenu label={c.name} items={[
+                    { label: 'Edit', icon: 'Pencil', onClick: () => setPanel({ category: c }) },
+                    { label: c.is_active ? 'Deactivate' : 'Activate', icon: c.is_active ? 'EyeOff' : 'Eye', onClick: () => handleToggle(c) },
+                    // A category used by services can't be deleted: the old button was disabled, so the item is hidden.
+                    { label: 'Delete', icon: 'Trash2', danger: true, hidden: c.service_count > 0, onClick: () => setConfirmDelete(c) },
+                  ]} />, 3)}
+                </TableRow>
+              ))}
+          </TableBody>
+        </Table>
       </div>
 
       {confirmToggle && (

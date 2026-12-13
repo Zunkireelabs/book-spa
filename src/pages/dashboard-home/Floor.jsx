@@ -4,6 +4,7 @@ import { axisBounds, fmtClock, fmtDuration, upcomingGaps } from '../../lib/dashb
 import { formatHourLabel } from '../../utils/clockTime';
 import { readUse24h } from '../../utils/clockPref';
 import Tooltip from 'components/ui/Tooltip';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 const KIND_STYLE = {
   done: 'bg-gray-100 text-gray-500',
@@ -138,9 +139,9 @@ const Floor = ({ floor, nowMin, open, close, collapsedCount = 6, onOpenBooking, 
       <div className="flex items-center justify-between gap-2 pt-2 text-xs text-gray-500 flex-wrap">
         <span>Working today first, busiest on top{others ? ` · ${others} others not scheduled today` : ''}</span>
         {people.length > collapsedCount && (
-          <button type="button" onClick={() => setAll((v) => !v)} className="text-primary font-medium hover:underline">
+          <LinkButton type="button" onClick={() => setAll((v) => !v)} variant="primary" size="xs">
             {all ? 'Show fewer' : `Show all ${people.length}`} ›
-          </button>
+          </LinkButton>
         )}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-[11px] text-gray-500">

@@ -373,11 +373,12 @@ function NavRows({
 }
 
 /** Titled groups of rows (a small caps title each; a divider in the collapsed rail). */
-function SectionList({ sections, selected, collapsed }: { sections: DashboardNavSection[]; selected: string; collapsed: boolean }) {
+// spaced: add the 16px between sections here (a parent that already gaps its children, like the tab panel, leaves it off).
+function SectionList({ sections, selected, collapsed, spaced = false }: { sections: DashboardNavSection[]; selected: string; collapsed: boolean; spaced?: boolean }) {
   return sections.map((section, index) => (
-    <div key={section.key} className={cx("flex w-full flex-col gap-1", index > 0 && "mt-4")}>
+    <div key={section.key} className={cx("flex w-full flex-col gap-1", spaced && index > 0 && "mt-4")}>
       {section.title && !collapsed && (
-        <p className="px-2 pb-0.5 text-[11px] font-medium uppercase tracking-wide whitespace-nowrap text-text-tertiary">{section.title}</p>
+        <p className="px-2 pb-0.5 text-caption-2-medium uppercase tracking-wide whitespace-nowrap text-text-tertiary">{section.title}</p>
       )}
       {section.title && collapsed && index > 0 && <div className="mx-1 mb-1 h-px bg-border" />}
       <NavRows items={section.items} query="" selected={selected} collapsed={collapsed} secondaryMatch />
@@ -682,6 +683,43 @@ function NavTabList({ folded }: { folded: boolean }) {
 }
 
 /**
+ * The tabs in the collapsed rail (approved mockup 1C): stacked icons in the
+ * same track, the open one on the raised thumb. A tab with its own panel has
+ * no room in the rail, so picking it expands the sidebar first.
+ */
+function NavTabRail({ onExpand }: { onExpand: () => void }) {
+  const state = useContext(NavTabsContext);
+  if (!state) return null;
+  const { tabs, active, open } = state;
+  const shown = active.content ? (tabs.find((tab) => !tab.content) ?? active) : active;
+  return (
+    <div role="tablist" aria-label="Sections" aria-orientation="vertical" className="flex w-9 flex-col gap-0.5 rounded-[18px] bg-background-tertiary-default p-0.5">
+      {tabs.map((tab) => {
+        const Icon = tab.icon;
+        const isActive = tab.key === shown.key;
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-label={tab.label}
+            title={tab.label}
+            onClick={() => { if (tab.content) onExpand(); open(tab.key); }}
+            className={cx(
+              "flex size-8 cursor-pointer items-center justify-center rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-inset",
+              isActive ? cx("bg-foreground-full", TAB_THUMB_SHADOW) : "hover:bg-background-tertiary-hover/55",
+            )}
+          >
+            <Icon className={cx("size-5", isActive ? "text-foreground-icon-sidebar-tab" : "text-foreground-icon-tertiary")} aria-hidden />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * The open tab's rows. Every tab's rows stay mounted in one grid cell, so the
  * list keeps the height of its longest tab and nothing below it jumps; on a
  * switch they cross-fade in place. A search looks
@@ -736,7 +774,7 @@ function NavTabPanels({
               // moves nothing: the rows only cross-fade.
               style={tab.header === "none" && bareLift > 0 ? { marginTop: -bareLift } : undefined}
               className={cx(
-                "col-start-1 row-start-1 flex w-full min-w-0 flex-col gap-6",
+                "col-start-1 row-start-1 flex w-full min-w-0 flex-col gap-4", // one 16px gap between groups (the sections are direct children)
                 // A cross-fade in place with no travel, sideways or up: both
                 // read as a jump. The leaving rows go quickly; the arriving
                 // ones follow them in.
@@ -921,7 +959,7 @@ function SidebarBody({
   const collapsed = mobile ? false : collapsedState;
   // The open tab brings its own panel (and the rail, which cannot show one, keeps its search).
   const contentTab = Boolean(nav?.active.content) && !collapsed;
-  const hasSearch = !bare && !contentTab;
+  const hasSearch = !bare; // shown on every tab, the Assistant's too, so the tab row under it never moves
   const slot = (node: ReactNode | ((state: { collapsed: boolean }) => ReactNode)) => (typeof node === "function" ? node({ collapsed }) : node);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const matches = (label: string) => label.toLocaleLowerCase().includes(normalizedQuery);
@@ -1006,6 +1044,9 @@ function SidebarBody({
             row (or the rail's folded one) the same 6px puts the profile row
             12px from the panel's edge. */}
         <div className="flex w-full flex-col px-1.5 pt-1.5">
+          {/* The rail's tabs sit at its very top (mockup 1C), over the expand control. */}
+          {tabs && collapsed && <div className="pb-2.5"><NavTabRail onExpand={() => setCollapsed(false)} /></div>}
+
           {/* The open tab's menu (the user's, the team's or none) and the
               collapse control. Nothing here changes size with the tab: on a
               switch the menus and the search only fade, and a tab with no
@@ -1124,8 +1165,6 @@ function SidebarBody({
             )}
           </div>
 
-          {/* The tab row, under the logo row (approved mockup), 12px from it; its own 6px under it plus the search's 12px. */}
-          {tabs && <div className="-mb-1.5 pt-3"><NavTabList folded={collapsed} /></div>}
 
           <div className="flex w-full flex-col">
             {/* Quick search, 12px under the top row. On a tab that has no
@@ -1198,6 +1237,9 @@ function SidebarBody({
             </div>
             )}
 
+            {/* The tab row under Quick Search (user 2026-12-08), 12px from it. */}
+            {tabs && <div className="pt-3"><NavTabList folded={collapsed} /></div>}
+
             {/* Primary nav: rows as wide as the content, 236px in the panel,
                 12px under what is over them. */}
             <nav className={cx("mt-3 flex w-full flex-col", !tabs && "gap-1")}>
@@ -1216,7 +1258,7 @@ function SidebarBody({
                   bareLift={collapsed ? 0 : ((mobile && flat ? 36 : 32) + 36) / 2 + 12 + (flat ? 0 : 48)}
                 />
               ) : sections ? (
-                <SectionList sections={sections} selected={selected} collapsed={collapsed} />
+                <SectionList sections={sections} selected={selected} collapsed={collapsed} spaced />
               ) : (
                 <NavRows
                   items={items}

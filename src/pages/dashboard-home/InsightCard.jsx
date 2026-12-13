@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../components/AppIcon';
 import { sourceLine } from '../../lib/insightText';
 import Tooltip from 'components/ui/Tooltip';
@@ -25,27 +26,24 @@ const InsightCard = ({ item, copy, onAct, onFeedback, busy = false, note = null,
           </p>
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             {copy.cta && canAct && (
-              <button type="button" disabled={busy} onClick={() => onAct(item)}
-                className={`inline-flex items-center gap-[5px] rounded-lg border px-2.5 py-[5px] text-xs font-medium whitespace-nowrap disabled:opacity-50 ${copy.cta.kind === 'draft' ? 'bg-primary border-primary text-white hover:bg-primary/90' : 'bg-white border-gray-200 text-gray-900 hover:bg-gray-50'}`}>
-                {copy.cta.kind === 'draft' && <Icon name="MessageSquare" size={12} />}{copy.cta.label}
-              </button>
+              <Button size="sm" variant={copy.cta.kind === 'draft' ? 'primary' : 'secondary'} iconName={copy.cta.kind === 'draft' ? 'MessageSquare' : undefined} disabled={busy} onClick={() => onAct(item)}>{copy.cta.label}</Button>
             )}
-            <button type="button" onClick={() => setWhy((w) => !w)} aria-expanded={why} className="rounded-lg px-2.5 py-[5px] text-xs font-medium text-gray-600 hover:text-gray-900">Why?</button>
+            <Button variant="ghost" size="sm" onClick={() => setWhy((w) => !w)} aria-expanded={why}>Why?</Button>
             <span className="ml-auto flex items-center">
-              <Tooltip label="Helpful" className="contents"><button type="button" onClick={() => sendVote('up')} aria-pressed={vote === 'up'} aria-label="Helpful" className={`${icon} ${vote === 'up' ? 'text-primary' : ''}`}><Icon name="ThumbsUp" size={15} /></button></Tooltip>
-              <Tooltip label="Not helpful" className="contents"><button type="button" onClick={() => sendVote('down')} aria-pressed={vote === 'down'} aria-label="Not helpful" className={`${icon} ${vote === 'down' ? 'text-error' : ''}`}><Icon name="ThumbsDown" size={15} /></button></Tooltip>
-              <Tooltip label="Snooze" className="contents"><button type="button" onClick={() => onFeedback(item, 'snooze')} aria-label="Snooze" className={icon}><Icon name="AlarmClock" size={15} /></button></Tooltip>
-              <Tooltip label="Dismiss" className="contents"><button type="button" onClick={() => onFeedback(item, 'dismiss')} aria-label="Dismiss" className={icon}><Icon name="X" size={15} /></button></Tooltip>
+              <Tooltip label="Helpful" className="contents"><Button variant="ghost" size="small" iconOnly iconName="ThumbsUp" onClick={() => sendVote('up')} aria-pressed={vote === 'up'} aria-label="Helpful" /></Tooltip>
+              <Tooltip label="Not helpful" className="contents"><Button variant="ghost" size="small" iconOnly iconName="ThumbsDown" onClick={() => sendVote('down')} aria-pressed={vote === 'down'} aria-label="Not helpful" /></Tooltip>
+              <Tooltip label="Snooze" className="contents"><Button variant="ghost" size="small" iconOnly iconName="AlarmClock" onClick={() => onFeedback(item, 'snooze')} aria-label="Snooze" /></Tooltip>
+              <Tooltip label="Dismiss" className="contents"><Button variant="ghost" size="small" iconOnly iconName="X" onClick={() => onFeedback(item, 'dismiss')} aria-label="Dismiss" /></Tooltip>
             </span>
           </div>
-          {note && <p className="mt-1.5 text-[12.5px] text-success" role="status">{note}</p>}
+          {note && <p className="mt-1.5 text-caption-1-regular text-success" role="status">{note}</p>}
           {why && (
             <div className="mt-2 rounded-lg bg-background border border-gray-200 px-3 py-2.5">
-              <p className="text-[12.5px] font-semibold text-gray-900">Why am I seeing this?</p>
-              <ul className="mt-1 list-disc pl-4 space-y-0.5 text-[12.5px] text-gray-700">
+              <p className="text-caption-1-semibold text-gray-900">Why am I seeing this?</p>
+              <ul className="mt-1 list-disc pl-4 space-y-0.5 text-caption-1-regular text-gray-700">
                 {copy.evidence.map(([k, v], i) => <li key={i}>{k}: {v}</li>)}
               </ul>
-              <p className="mt-1.5 text-[11px] text-gray-400">{sourceLine(item)}</p>
+              <p className="mt-1.5 text-caption-2-regular text-gray-400">{sourceLine(item)}</p>
             </div>
           )}
         </div>

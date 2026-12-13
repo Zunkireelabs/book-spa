@@ -1,3 +1,4 @@
+import NumberField from './NumberField';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState } from 'react';
 import Icon from '../AppIcon';
@@ -5,7 +6,9 @@ import PaymentMethodSelector from './PaymentMethodSelector';
 import { correctPaymentMode, correctPaymentAmount } from '../../services/api';
 import { humanizePaymentMethod } from '../../services/paymentMethods';
 import ModalShell from './ModalShell';
+import Button from 'components/ui/Button';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const REASON_MIN = 10;
 
 // Admin-only correction of a recorded payment's method and/or amount
@@ -82,14 +85,7 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
             <h2 id="payment-mode-correction-title" className="font-heading font-heading-semibold text-base text-text-primary">
               Correct payment
             </h2>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="p-1.5 rounded-spa hover:bg-background spa-transition-fast disabled:opacity-40"
-            >
-              <Icon name="X" size={16} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} disabled={submitting} />
           </div>
 
           <div className="px-5 py-4 space-y-4">
@@ -104,7 +100,7 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
             <div className="bg-background border border-border rounded-spa px-3 py-2">
               <p className="font-caption text-[10px] uppercase tracking-wide text-text-tertiary">Current method</p>
               <p className="font-data font-data-medium text-base text-text-primary">{humanizePaymentMethod(payment?.paymentMode)}</p>
-              <p className="font-caption text-[11px] text-text-tertiary mt-0.5">
+              <p className="font-caption text-caption-2-regular text-text-tertiary mt-0.5">
                 NPR {Number(payment?.amount || 0).toLocaleString('en-IN')}
               </p>
             </div>
@@ -120,29 +116,16 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
 
             <div>
               <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">New amount (NPR)</label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                value={newAmount}
-                onChange={(e) => setNewAmount(e.target.value)}
-                className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-              />
+              <NumberField value={newAmount} onChange={(e) => setNewAmount(e.target.value)} min="0" aria-label="New amount (NPR)" />
             </div>
 
             <div>
               <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">
                 Reason <span className="text-error">*</span>
               </label>
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={2}
-                placeholder="Required. Explain why this correction is being made."
-                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
-              />
+              <Textarea value={reason} onChange={(v) => setReason(v)} rows={2} placeholder="Required. Explain why this correction is being made." />
               {!reasonOk && reason.length > 0 && (
-                <p className="mt-1 font-caption text-[11px] text-text-tertiary">
+                <p className="mt-1 font-caption text-caption-2-regular text-text-tertiary">
                   {REASON_MIN - reason.trim().length} more character{REASON_MIN - reason.trim().length === 1 ? '' : 's'} needed.
                 </p>
               )}
@@ -157,22 +140,8 @@ const PaymentModeCorrectionModal = ({ payment, paymentMethods, onClose, onSucces
           </div>
 
           <div className="border-t border-border px-5 py-3 flex items-center justify-end space-x-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="px-3 py-2 rounded-spa border border-border text-sm font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-40"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || !reasonOk || !somethingChanged}
-              className="px-3 py-2 rounded-spa bg-warning text-white text-sm font-body font-body-medium hover:bg-warning/90 disabled:opacity-50 spa-transition-fast inline-flex items-center space-x-1.5"
-            >
-              {submitting && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-              <span>Apply correction</span>
-            </button>
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+            <Button type="submit" loading={submitting} disabled={!reasonOk || !somethingChanged}>Apply correction</Button>
           </div>
       </form>
     </ModalShell>

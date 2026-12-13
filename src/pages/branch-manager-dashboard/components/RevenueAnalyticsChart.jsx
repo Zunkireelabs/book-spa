@@ -5,6 +5,8 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import Icon from '../../../components/AppIcon';
 import { fetchBookings } from '../../../services/api';
 import { transformBookings } from '../../../services/bookingTransformers';
+import Button from 'components/ui/Button';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 
 const SERVICE_COLORS = ['#2D5A27', '#8B4513', '#DAA520', '#059669', '#D97706'];
 
@@ -129,9 +131,7 @@ const RevenueAnalyticsChart = ({ branchId, period }) => {
         <div className="flex items-center space-x-3 p-4">
           <Icon name="AlertCircle" size={18} className="text-red-600" />
           <p className="text-sm text-red-600">{error}</p>
-          <button onClick={loadData} className="ml-auto text-sm font-medium text-red-600 underline">
-            Retry
-          </button>
+          <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
         </div>
       );
     }
@@ -271,22 +271,14 @@ const RevenueAnalyticsChart = ({ branchId, period }) => {
       </div>
 
       {/* Tabs */}
-      <div className="flex space-x-1 mb-4 sm:mb-6 bg-gray-100 rounded-lg p-1">
+      <SegmentedControl aria-label="Revenue views" selectedKeys={[activeTab]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k) setActiveTab(k); }} className="mb-4 sm:mb-6 w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-initial">
         {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center justify-center space-x-1.5 sm:space-x-2 px-2.5 sm:px-3 py-2 rounded-md text-xs sm:text-sm font-medium transition-colors flex-1 sm:flex-initial min-h-[36px] ${
-              activeTab === tab.id
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-500 hover:text-gray-900'
-            }`}
-          >
+          <SegmentedControlItem key={tab.id} id={tab.id} aria-label={tab.label} className="justify-center gap-1.5">
             <Icon name={tab.icon} size={14} className="sm:w-4 sm:h-4" />
             <span className="hidden sm:inline">{tab.label}</span>
-          </button>
+          </SegmentedControlItem>
         ))}
-      </div>
+      </SegmentedControl>
 
       {/* Content */}
       {renderContent()}

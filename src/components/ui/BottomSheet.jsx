@@ -1,3 +1,5 @@
+import { CloseButton } from 'components/base/buttons/close-button';
+import Button from 'components/ui/Button';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
@@ -32,10 +34,7 @@ export function useBodyScrollLock(active, phoneOnly = true) {
 
 // Expand / collapse chevron, placed inline in the sheet header (between the edit pencil and the close button).
 export const SheetExpandButton = ({ full, onToggle }) => (
-  <button type="button" onClick={onToggle} aria-label={full ? 'Collapse booking' : 'Expand booking'}
-    className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-    <Icon name={full ? 'ChevronDown' : 'ChevronUp'} size={20} />
-  </button>
+  <Button variant="ghost" iconOnly iconName={full ? 'ChevronDown' : 'ChevronUp'} aria-label={full ? 'Collapse booking' : 'Expand booking'} onClick={onToggle} />
 );
 
 let openSheets = 0; // DetentSheets currently open
@@ -46,6 +45,7 @@ export function useMediaQuery(query) {
   const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false);
   const [matches, setMatches] = useState(get);
   useEffect(() => {
+    if (!window.matchMedia) return undefined; // no media queries (old browsers, test DOM): stay on the desktop layout
     const mq = window.matchMedia(query);
     const onChange = () => setMatches(mq.matches);
     onChange();
@@ -252,7 +252,8 @@ export function releaseSheetEntry() {
   entryPushed = false;
 }
 
-const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, floatingClose = false }) => {
+// handleOnly: no title bar and no ✕ (the booking card, mockup 3C); swipe down, scrim tap or Esc close it. `title` stays its accessible name.
+const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, floatingClose = false, handleOnly = false }) => {
   const id = useId();
   const titleId = `bottom-sheet-title-${id}`;
   const panelRef = useRef(null);
@@ -351,10 +352,10 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
           ref={panelRef}
           role="dialog"
           aria-modal="true"
-          {...(floatingClose ? { 'aria-label': title } : { 'aria-labelledby': titleId })}
+          {...(floatingClose || handleOnly ? { 'aria-label': title } : { 'aria-labelledby': titleId })}
           tabIndex={-1}
           data-bottom-sheet="true"
-          className="pointer-events-auto w-full md:max-w-md bg-surface flex flex-col max-h-[90dvh] rounded-t-[16px] md:rounded-spa-lg shadow-spa-modal outline-hidden transition-transform duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-auto w-full md:max-w-md bg-surface flex flex-col max-h-[90dvh] rounded-t-[16px] md:rounded-2xl shadow-spa-modal outline-hidden transition-transform duration-200 ease-out motion-reduce:transition-none"
           style={{
             transform: shown && isOpen ? `translateY(${dragY}px)` : 'translateY(100%)',
             transitionDuration: drag.current ? '0ms' : undefined,
@@ -369,26 +370,20 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
             onPointerCancel={(e) => endDrag(e, true)}
           >
             <div className="md:hidden flex justify-center pt-2"><span className="block w-9 h-1 rounded-full bg-border" aria-hidden="true" /></div>
-            {floatingClose ? (
+            {handleOnly ? null : floatingClose ? (
               // No title bar: the body draws its own header, so ✕ floats on that line (right of the handle).
-              <button type="button" onClick={onClose} aria-label="Close" className="absolute top-5 right-2 z-header bg-surface w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-                <Icon name="X" size={20} />
-              </button>
+              <CloseButton size="md" onClick={onClose} aria-label="Close" className="absolute top-5 right-2 z-header max-lg:size-11" />
             ) : (
             <div className="h-14 flex items-center justify-between gap-2 px-4 border-b border-border">
               <div className="flex items-center gap-1 min-w-0">
                 {onBack && (
-                  <button type="button" onClick={onBack} aria-label="Back" className="w-11 h-11 -ml-3 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast shrink-0">
-                    <Icon name="ChevronLeft" size={20} />
-                  </button>
+                  <Button variant="secondary" iconOnly iconName="ChevronLeft" onClick={onBack} aria-label="Back" className="-ml-1 shrink-0" />
                 )}
-                <h3 id={titleId} className="font-heading font-heading-semibold text-[16px] text-text-primary truncate">{title}</h3>
+                <h3 id={titleId} className="font-heading text-headline-medium text-text-primary truncate">{title}</h3>
               </div>
               <div className="flex items-center gap-1">
                 {headerExtra}
-                <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 -mr-2 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-                  <Icon name="X" size={20} />
-                </button>
+                <CloseButton size="md" onClick={onClose} aria-label="Close" className="max-lg:size-11" />
               </div>
             </div>
             )}
@@ -405,7 +400,7 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
 // A titled group inside the sheet body.
 export const SheetSection = ({ title, children }) => (
   <section className="px-4 py-3 border-b border-border last:border-b-0">
-    {title && <h4 className="mb-1.5 text-[11px] font-body font-medium uppercase tracking-wider text-text-tertiary">{title}</h4>}
+    {title && <h4 className="mb-1.5 text-caption-2-medium font-body uppercase tracking-wider text-text-tertiary">{title}</h4>}
     {children}
   </section>
 );
@@ -414,9 +409,11 @@ export const SheetSection = ({ title, children }) => (
 export const SheetRow = ({ icon, label, value, trailing, onClick, disabled, danger, className = '' }) => {
   const inner = (
     <>
-      {icon && <Icon name={icon} size={18} className={danger ? 'text-error' : 'text-text-secondary'} />}
+      {icon && (typeof icon === 'string'
+        ? <Icon name={icon} size={18} className={danger ? 'text-error' : 'text-text-secondary'} />
+        : React.createElement(icon, { size: 20, className: danger ? 'text-error' : 'text-foreground-icon-secondary' }))}
       <span className={`flex-1 min-w-0 text-left text-[15px] ${danger ? 'text-error' : 'text-text-primary'}`}>{label}</span>
-      {value != null && <span className="text-[13px] text-text-tertiary">{value}</span>}
+      {value != null && <span className="text-body-2-regular text-text-tertiary">{value}</span>}
       {trailing}
       {onClick && !trailing && <Icon name="ChevronRight" size={16} className="text-text-tertiary" />}
     </>

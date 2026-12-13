@@ -45,40 +45,25 @@ describe('time helpers', () => {
 });
 
 describe('DateTimeRow', () => {
+  const timeGroup = () => screen.getByRole('group', { name: 'Time' });
   it('shows the date chip and the 12h time', () => {
     const spy = { current: null };
     render(<Harness spy={spy} />);
     expect(screen.getByLabelText('Date').textContent).toBe('Fri 20 Nov');
-    expect(screen.getByLabelText('Time').value).toBe('10:30am');
+    expect(timeGroup().textContent.replace(/\u200e|\u2066|\u2069/g, '')).toMatch(/10:30\s*AM/);
   });
-  it('typing commits once valid; blur-sm restores the formatted time', () => {
+  it('picks a date from the calendar', () => {
     const spy = { current: null };
     render(<Harness spy={spy} />);
-    const input = screen.getByLabelText('Time');
-    fireEvent.change(input, { target: { value: '2pm' } });
-    expect(spy.current.time).toBe('14:00');
-    fireEvent.change(input, { target: { value: '2:' } });
-    expect(spy.current.time).toBe('');
-    expect(input.value).toBe('2:');
-    fireEvent.blur(input);
-    expect(input.value).toBe('');
-  });
-  it('picks a time from the list and a date from the calendar', () => {
-    const spy = { current: null };
-    render(<Harness spy={spy} />);
-    fireEvent.focus(screen.getByLabelText('Time'));
-    fireEvent.click(screen.getByText('11:15am'));
-    expect(spy.current.time).toBe('11:15');
-    expect(screen.getByLabelText('Time').value).toBe('11:15am');
     fireEvent.click(screen.getByLabelText('Date'));
     fireEvent.click(screen.getByText('pick-5-dec'));
     expect(spy.current.date).toBe('2026-12-05');
     expect(screen.getByLabelText('Date').textContent).toBe('Sat 5 Dec');
   });
-  it('re-syncs the text when the time changes from outside', () => {
+  it('re-syncs the time when it changes from outside', () => {
     const { rerender } = render(<DateTimeRow date="2026-11-20" time="10:30" onDateChange={() => {}} onTimeChange={() => {}} />);
     rerender(<DateTimeRow date="2026-11-20" time="16:45" onDateChange={() => {}} onTimeChange={() => {}} />);
-    expect(screen.getByLabelText('Time').value).toBe('4:45pm');
+    expect(timeGroup().textContent.replace(/[\u2066\u2069]/g, '')).toMatch(/4:45\s*PM/);
   });
 });
 

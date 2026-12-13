@@ -25,6 +25,7 @@ import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { useOrg } from '../../../../../contexts/OrgContext';
 import { singleMoveOverlap, clockToMin } from '../../../../../utils/staffFit';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
+import { markPanelHandoff } from '../../../../../components/ui/SidePanel';
 
 // Panel routing for the calendar: which panel is open (booking details, quick-create, block / transfer forms), the
 // dirty-guard refs and open/switch/close helpers, the empty-slot / drag-to-create / new-booking entry points, the
@@ -494,13 +495,38 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
       setBookingWaitlistEntryId(null);
       setWaitlistRefreshToken((v) => v + 1);
     }
+    // A new booking opens in this same spot: keep the form up ("Creating...") until the saved booking has loaded, then swap in the finished
+    // details in one step (no blank skeleton, no slide). If the read fails, the fallback below opens the panel the usual way.
+    if (!formData.edit && r.bookingId && !(slotNow?.joinVisitOfBookingId && r.visitId)) {
+      const booking = { bookingId: r.bookingId };
+      const opened = await fetchBookingForOpen({ booking, multi: multiServiceBookings, branchId });
+      if (!opened.error) {
+        markPanelHandoff();
+        closeBlockPanels();
+        setRetargetRequest(null); setDraftGhost(null);
+        // The booking panel goes up first and the form stays underneath for two frames, so there is never a frame with neither on screen.
+        requestAnimationFrame(() => requestAnimationFrame(() => setQuickCreateSlot(null)));
+        setPreviewBooking(booking);
+        setSelectedBooking(transformBooking(opened.data));
+        setModalLoading(false);
+        setModalOpen(true);
+        refreshLight(refreshCalendar);
+        return null;
+      }
+    }
+    // A new booking's panel takes this one's place (see below): hand the drawer over without a slide-out and slide-in.
+    if (!formData.edit && r.bookingId && !(slotNow?.joinVisitOfBookingId && r.visitId)) markPanelHandoff();
     setQuickCreateSlot(null);
     // ZNLY-436: after "+ Service" the booking panel comes back on the source booking (it now shows one more service).
     // The source may have been stamped with its visit_id by this very save: the panel needs it to list every service of the visit.
     const back = slotNow?.joinVisitOfBookingId && r.visitId ? { ...slotNow.returnToBooking, visitId: r.visitId || slotNow.returnToBooking.visitId } : null;
-    if (back) { await refreshLight(refreshCalendar); setSelectedBooking(back); setModalOpen(true); } else refreshLight(refreshCalendar);
+    if (back) { await refreshLight(refreshCalendar); setSelectedBooking(back); setModalOpen(true); return null; }
+    refreshLight(refreshCalendar);
+    // A new booking stays on screen: its panel opens here (Confirm, then Checkout / Collect payment) instead of dropping back to the grid.
+    // shortcut: a group booking has no single id, so it still returns to the grid.
+    if (!formData.edit && r.bookingId) openBookingPanel({ bookingId: r.bookingId });
     return null;
-  }, [branchId, refreshCalendar, guard, bookingWaitlistEntryId, showToast]);
+  }, [branchId, refreshCalendar, guard, bookingWaitlistEntryId, showToast, multiServiceBookings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Rebook "pick and place" handlers ───────────────────────
 
@@ -516,11 +542,11 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   }, [branchId, calendarData, openQuickCreateForSlot]);
 
   // The pencil: the same form as New booking, prefilled with the WHOLE booking (ZNLY-402 piece 5).
-  const handleEditFormStart = useCallback((booking, blockRows = null, referredBy = '') => {
+  const handleEditFormStart = useCallback((booking, blockRows = null, referredBy = '', single = false) => {
     if (isOverallBranch(branchId)) return;
     runThroughPanelGuard(() => {
       setModalOpen(false); setSelectedBooking(null); setPreviewBooking(null);
-      openQuickCreateForSlot(buildEditSlot({ booking, blockRows, referredBy }));
+      openQuickCreateForSlot(buildEditSlot({ booking, blockRows, referredBy, single }));
     });
   }, [branchId, openQuickCreateForSlot]);
 

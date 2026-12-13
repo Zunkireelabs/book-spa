@@ -1,6 +1,7 @@
 // Pure layout rules for the phone calendar day view (ZNLY-299). Desktop never calls these.
 export const PHONE_TIME_COL = 44;      // gutter width (equals the desktop gutter)
-export const PHONE_MIN_COL = 100;      // narrowest readable staff column
+export const PHONE_MIN_COL = 150;      // narrowest readable staff column
+export const PHONE_MAX_COLS = 4;       // never more than this many staff columns on screen at once; the rest scroll sideways
 export const PHONE_HOUR_BASE = 96;     // px per hour at zoom 100% on a phone (desktop stays 72)
 export const PHONE_MIN_ZOOM = 1;       // zoom only goes up on a phone
 export const PHONE_MAX_LANES = 2;      // side-by-side bookings; the rest collapse into a "+N" tile
@@ -8,8 +9,8 @@ export const ONE_LINE_BELOW = 44;      // card shorter than this: one line, "sta
 export const ONE_LINE_ICON_MIN = 130;  // one-line chip shows its single icon only when at least this wide (the name wins below)
 export const SERVICE_FROM = 62;        // card at least this tall also shows the service
 
-// How many staff columns fit: (screen - gutter) / 100, never fewer than 2.
-export const phoneColumnCount = (viewportW) => Math.max(2, Math.floor((viewportW - PHONE_TIME_COL) / PHONE_MIN_COL));
+// How many staff columns show first: (screen - gutter) / 150, between 2 and 4. Any more staff scroll sideways.
+export const phoneColumnCount = (viewportW) => Math.min(PHONE_MAX_COLS, Math.max(2, Math.floor((viewportW - PHONE_TIME_COL) / PHONE_MIN_COL)));
 // Equal width so exactly that many columns fill the screen. Zoom never changes it.
 export const phoneColumnWidth = (viewportW) => (viewportW - PHONE_TIME_COL) / phoneColumnCount(viewportW);
 // Saved zooms below 100% (from before this rule) read as 100% on a phone.

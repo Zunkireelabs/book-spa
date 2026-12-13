@@ -1,4 +1,5 @@
 import React from 'react';
+import '../provider-profile-flow/zennly-theme.css'; // tenant button colours (.zn-buttons)
 import { useTenant } from 'contexts/TenantContext';
 import CustomerSignupForm from './components/CustomerSignupForm';
 

@@ -255,3 +255,24 @@
   --text-caption-2-bold--letter-spacing: 0.2px;
   --text-caption-2-bold--font-weight: 700;
 }
+
+/* Side drawer (SidePanel): every text style one step up (body 15px, caption 13px, headline 17px), so the panel reads as
+   comfortably as the sidebar. The utilities read these variables, so redefining them here scales only the drawer. */
+.drawer-type {
+  --text-body-regular: 0.9375rem; --text-body-regular--line-height: 1.375rem;
+  --text-body-medium: 0.9375rem; --text-body-medium--line-height: 1.375rem;
+  --text-body-semibold: 0.9375rem; --text-body-semibold--line-height: 1.375rem;
+  --text-body-bold: 0.9375rem; --text-body-bold--line-height: 1.375rem;
+  --text-caption-1-regular: 0.8125rem; --text-caption-1-regular--line-height: 1.125rem;
+  --text-caption-1-medium: 0.8125rem; --text-caption-1-medium--line-height: 1.125rem;
+  --text-caption-1-semibold: 0.8125rem; --text-caption-1-semibold--line-height: 1.125rem;
+  --text-caption-1-bold: 0.8125rem; --text-caption-1-bold--line-height: 1.125rem;
+  --text-caption-2-regular: 0.75rem; --text-caption-2-regular--line-height: 1rem;
+  --text-caption-2-medium: 0.75rem; --text-caption-2-medium--line-height: 1rem;
+  --text-caption-2-semibold: 0.75rem; --text-caption-2-semibold--line-height: 1rem;
+  --text-caption-2-bold: 0.75rem; --text-caption-2-bold--line-height: 1rem;
+  --text-headline-regular: 1.0625rem; --text-headline-regular--line-height: 1.5rem;
+  --text-headline-medium: 1.0625rem; --text-headline-medium--line-height: 1.5rem;
+  --text-headline-semibold: 1.0625rem; --text-headline-semibold--line-height: 1.5rem;
+  --text-headline-bold: 1.0625rem; --text-headline-bold--line-height: 1.5rem;
+}

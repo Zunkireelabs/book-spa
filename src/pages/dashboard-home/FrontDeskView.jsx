@@ -11,6 +11,7 @@ import { fetchFrontDeskQueue, updateBookingStatus } from '../../services/api';
 import { fmtClock, freeNow } from '../../lib/dashboardFloor';
 import DeskButtons from './DeskButtons';
 import Tooltip from 'components/ui/Tooltip';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 const MAX_CHIPS = 8;
 
@@ -87,8 +88,8 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
           <div className="text-sm font-medium text-gray-900 truncate">{title}</div>
           <div className="text-xs text-gray-500 truncate">{[who, detail].filter(Boolean).join(' · ')}</div>
         </div>
-        {b.action === 'with' && <span className="text-[11px] font-medium rounded-full px-2 py-0.5 bg-primary/10 text-primary shrink-0">With client</span>}
-        {canDo(b) && <Button size="sm" variant={b.action === 'assign' ? 'outline-solid' : 'primary'} disabled={busyId === b.id} onClick={() => act(b)}>{a.label}</Button>}
+        {b.action === 'with' && <span className="text-caption-2-medium rounded-full px-2 py-0.5 bg-primary/10 text-primary shrink-0">With client</span>}
+        {canDo(b) && <Button size="sm" variant="outline" disabled={busyId === b.id} onClick={() => act(b)}>{a.label}</Button>}
       </div>
     );
   };
@@ -116,7 +117,7 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
                 ))}
                 {free.length > MAX_CHIPS && (
                   canOpen('therapists')
-                    ? <button type="button" onClick={() => go('therapists')} className="px-3 py-1 text-sm text-primary font-medium hover:underline">+{free.length - MAX_CHIPS} more</button>
+                    ? <LinkButton type="button" onClick={() => go('therapists')} variant="primary" size="small" className="px-3 py-1">+{free.length - MAX_CHIPS} more</LinkButton>
                     : <span className="px-3 py-1 text-sm text-text-secondary">+{free.length - MAX_CHIPS} more</span>
                 )}
               </div>

@@ -86,3 +86,43 @@ export const visitDayInfo = (index, booking) => {
   }
   return { count: new Set(others.map((r) => r.vk)).size, first, last };
 };
+
+const isClosedOut = (b) => ['cancelled', 'no show', 'no-show'].includes(String(b.status || '').toLowerCase());
+
+/**
+ * The calendar's visit marker and hover card (one pass over the rows already loaded, no fetch): bookingId -> { pos, size, members, total, paid }
+ * for every booking whose visit_id it shares with at least one other booking. Members are in start order; `pos` is 1-based.
+ * total / paid leave out cancelled and no-show rows. staffOf(b) names the staff of a raw row (optional).
+ */
+export function visitGroups(bookings, staffOf = () => null) {
+  const byVisit = new Map();
+  const seen = new Set();
+  for (const b of bookings || []) {
+    const id = b?.bookingId || b?.id;
+    const vid = b?.visitId ?? b?.visit_id;
+    if (!id || !vid || seen.has(id)) continue;
+    seen.add(id);
+    if (!byVisit.has(vid)) byVisit.set(vid, []);
+    byVisit.get(vid).push({
+      bookingId: id,
+      date: b.date || null,
+      startTime: startOf(b),
+      endTime: endOf(b),
+      serviceName: b.serviceName ?? b.service?.name ?? 'Service',
+      staffName: b.therapistName ?? staffOf(b) ?? null,
+      status: b.status,
+      finalAmount: Number(b.finalAmount ?? b.final_amount) || 0,
+      amountPaid: Array.isArray(b.payments) ? b.payments.reduce((t, p) => t + Number(p.amount || 0), 0) : Number(b.amountPaid) || 0,
+    });
+  }
+  const out = new Map();
+  for (const list of byVisit.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, c) => `${a.date}${a.startTime}`.localeCompare(`${c.date}${c.startTime}`));
+    const live = list.filter((m) => !isClosedOut(m));
+    const total = live.reduce((t, m) => t + m.finalAmount, 0);
+    const paid = live.reduce((t, m) => t + m.amountPaid, 0);
+    list.forEach((m, i) => out.set(m.bookingId, { pos: i + 1, size: list.length, members: list, total, paid }));
+  }
+  return out;
+}

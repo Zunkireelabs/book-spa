@@ -1,3 +1,4 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomerPick, { EMPTY_CUSTOMER, customerProblem, resolveCustomer } from '../../../../components/ui/CustomerPick';
@@ -16,6 +17,7 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { maskDob, parseDob } from '../../../../utils/dobInput';
 import { firstLeafValue, resolveTenders, splitReason } from '../../../../utils/splitTenders';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 const MAX_RADIO_TIERS = 4;
 
@@ -222,24 +224,24 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
           <div className="space-y-2">
             <InlineWarning message={`${subject.full_name} ${MEMBERSHIP_STATE_COPY[blockingMembership.status]} (${blockingMembership.membershipNumber || 'no card number yet'}).`} />
             {onRenewExisting && (
-              <button type="button" onClick={() => onRenewExisting(blockingMembership.id)} className="text-[13px] font-body-medium text-primary hover:underline">Open membership</button>
+              <LinkButton type="button" onClick={() => onRenewExisting(blockingMembership.id)} variant="primary" size="small">Open membership</LinkButton>
             )}
           </div>
         )}
         {endedMembership && (
-          <div className="flex items-center gap-3 px-3 py-2 rounded-spa border border-border text-[13px]">
+          <div className="flex items-center gap-3 px-3 py-2 rounded-spa border border-border text-body-2-regular">
             <span className="flex-1 min-w-0 text-text-secondary">
               {endedMembership.membershipNumber || 'Their last membership'} {endedMembership.status === 'lapsed' ? 'has lapsed' : 'is used up'}.
             </span>
             {onRenewExisting && (
-              <button type="button" onClick={() => onRenewExisting(endedMembership.id)} className="font-body-medium text-primary hover:underline whitespace-nowrap">Renew instead</button>
+              <LinkButton type="button" onClick={() => onRenewExisting(endedMembership.id)} variant="primary" size="small">Renew instead</LinkButton>
             )}
           </div>
         )}
 
         <Field label="Gender" hint={lockedContact ? "Edit contact details from the customer's profile." : undefined}>
           <Segmented
-            options={[['male', 'Male'], ['female', 'Female']]}
+            options={[['male', 'Male', 'Male'], ['female', 'Female', 'Female']]}
             value={lockedContact ? String(picked.gender || '').toLowerCase() : gender}
             onChange={(v) => setGender(gender === v ? '' : v)}
             disabled={lockedContact}
@@ -267,7 +269,7 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
               {[0, 1].map((i) => <div key={i} className="h-[52px] rounded-spa border border-border bg-background animate-pulse" />)}
             </div>
           ) : tiers.length === 0 ? (
-            <p className="text-[13px] text-text-secondary">No membership plans yet.</p>
+            <p className="text-body-2-regular text-text-secondary">No membership plans yet.</p>
           ) : tiers.length > MAX_RADIO_TIERS ? (
             <SelectField value={tierId} onChange={setTierId} options={tierOptions.map((o) => ({ value: o.value, label: `${o.title} — ${o.detail}` }))} placeholder="Select a plan" />
           ) : (
@@ -284,18 +286,18 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
           />
         </Field>
         {selectedTier && advance > 0 && depositNum !== advance && (
-          <button type="button" onClick={fillAdvance} className="-mt-2 text-[13px] font-body-medium text-primary hover:underline">Fill advance ({formatNPR(advance)})</button>
+          <LinkButton type="button" onClick={fillAdvance} className="-mt-2" variant="primary" size="small">Fill advance ({formatNPR(advance)})</LinkButton>
         )}
         <SplitPayment rows={tenderRows} onChange={setTenderRows} total={depositNum} paymentMethods={paymentMethods} qrs={qrs} idPrefix="enr-pay" onSingleConfirm={submit} submitDisabled={!!reason} submitReason={reason} />
 
         {selectedTier && depositNum > 0 && (
           meetsThreshold ? (
-            <p className="flex items-start gap-2 text-[13px] text-success" aria-live="polite">
+            <p className="flex items-start gap-2 text-body-2-regular text-success" aria-live="polite">
               <Icon name="Check" size={14} className="mt-0.5 shrink-0" />
               <span>{activationDate && activationDate < today ? `Activates ${longDate(new Date(`${activationDate}T00:00:00`))}` : 'Activates today'} · valid until {longDate(validUntil)}</span>
             </p>
           ) : (
-            <p className="flex items-start gap-2 text-[13px] text-warning" aria-live="polite">
+            <p className="flex items-start gap-2 text-body-2-regular text-warning" aria-live="polite">
               <Icon name="Clock" size={14} className="mt-0.5 shrink-0" />
               <span>Starts as pending — {formatNPR(Math.max(0, advance - depositNum))} more to activate</span>
             </p>
@@ -310,24 +312,18 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
             hint="Admin only. Leave blank to activate today. Only applies if this deposit meets the plan's advance."
           />
         ) : (
-          <button type="button" onClick={() => { setShowBackdate(true); setActivationDate(today); }} className="block text-[13px] font-body-medium text-primary hover:underline">Backdate activation</button>
+          <div><LinkButton type="button" onClick={() => { setShowBackdate(true); setActivationDate(today); }} variant="primary" size="small">Backdate activation</LinkButton></div>
         ))}
         {showBackdate && (
-          <button type="button" onClick={() => { setShowBackdate(false); setActivationDate(''); }} className="-mt-2 block text-[13px] text-text-secondary hover:underline">Don't backdate</button>
+          <LinkButton type="button" onClick={() => { setShowBackdate(false); setActivationDate(''); }} className="-mt-2" variant="secondary" size="small">Don't backdate</LinkButton>
         )}
 
         {showNotes ? (
           <Field label="Notes">
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              placeholder="Anything to remember for this member…"
-              className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-            />
+            <Textarea value={notes} onChange={(v) => setNotes(v)} rows={3} placeholder="Anything to remember for this member…" />
           </Field>
         ) : (
-          <button type="button" onClick={() => setShowNotes(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add note</button>
+          <div><LinkButton type="button" onClick={() => setShowNotes(true)} variant="primary" size="small">+ Add note</LinkButton></div>
         )}
       </FormBody>
     </PanelShell>

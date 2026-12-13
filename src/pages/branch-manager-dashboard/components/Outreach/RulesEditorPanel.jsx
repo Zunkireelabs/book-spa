@@ -1,6 +1,8 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { Switch } from 'components/base/switch/switch';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import BillMessageCard from './BillMessageCard';
 import {
@@ -180,9 +182,7 @@ const RulesEditorPanel = () => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
       </div>
     );
   }
@@ -203,21 +203,13 @@ const RulesEditorPanel = () => {
                 <h4 className="font-body font-body-semibold text-sm text-text-primary">{trigger.label}</h4>
                 <p className="font-caption text-xs text-text-tertiary mt-0.5">{trigger.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => handleToggle(trigger.key)}
-                disabled={isSaving}
-                aria-pressed={row.enabled}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast disabled:opacity-50 ${
-                  row.enabled ? 'bg-primary' : 'bg-border'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white spa-transition-fast ${
-                    row.enabled ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+              <Switch
+                aria-label={`${trigger.label} on or off`}
+                isSelected={!!row.enabled}
+                onChange={() => handleToggle(trigger.key)}
+                isDisabled={isSaving}
+                className="shrink-0"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -272,15 +264,7 @@ const RulesEditorPanel = () => {
             )}
 
             <div className="mt-3 flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => handleSave(trigger.key)}
-                disabled={isSaving}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-              >
-                {savingKey === trigger.key && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-                <span>{hasSavedRule ? 'Save changes' : 'Create rule'}</span>
-              </button>
+              <Button variant="primary" size="sm" onClick={() => handleSave(trigger.key)} disabled={isSaving} loading={savingKey === trigger.key}>{hasSavedRule ? 'Save changes' : 'Create rule'}</Button>
             </div>
           </div>
         );

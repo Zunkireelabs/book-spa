@@ -73,6 +73,7 @@ export default defineConfig({
     // inflating file/test counts (and runtime) with other branches' tests
     // rather than this checkout's own.
     exclude: ['**/node_modules/**', '**/.claude/worktrees/**'],
+    setupFiles: ['./src/testSetup.js'],
   },
   server: {
     port: 4028,

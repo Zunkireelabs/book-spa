@@ -89,12 +89,7 @@ const CancellationModal = ({ isOpen, onClose, booking, onConfirm }) => {
               </p>
             </div>
           </div>
-          <button 
-            onClick={onClose}
-            className="p-2 rounded-spa hover:bg-background spa-transition-fast"
-          >
-            <Icon name="X" size={20} className="text-text-secondary" />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
         </div>
 
         {/* Content */}

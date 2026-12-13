@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Dropdown, DropdownTrigger, DropdownPopover, DropdownItem } from 'components/base/dropdown/dropdown';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { useClock } from '../../../hooks/useUse24h';
@@ -112,35 +113,19 @@ const TherapistAvailability = ({ therapists, pendingBookings = [], onAssignThera
           <h2 className="text-sm font-semibold text-gray-900">
             Therapist Availability
           </h2>
-          <div className="relative" ref={dropdownRef}>
-            <button
-              type="button"
-              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center gap-1.5 h-7 px-2.5 text-xs border border-gray-200 rounded-md bg-white text-gray-700 hover:border-gray-300 focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary cursor-pointer whitespace-nowrap"
-            >
+          <Dropdown isOpen={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
+            <DropdownTrigger className="flex items-center gap-1.5 h-7 px-2.5 text-body-2-medium border border-border-button-default rounded-md bg-background-primary-default text-text-primary hover:border-border-button-hover whitespace-nowrap">
               <span>{selectedLabel}</span>
-              <Icon name="ChevronDown" size={12} className={`text-gray-400 shrink-0 transition-transform ${isDropdownOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {isDropdownOpen && (
-              <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-gray-200 rounded-md shadow-lg z-dropdown py-1">
-                {timeSlots.map((slot) => (
-                  <button
-                    key={slot.value}
-                    type="button"
-                    onClick={() => {
-                      setSelectedTimeSlot(slot.value);
-                      setIsDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 text-xs hover:bg-gray-50 min-h-[36px] ${
-                      selectedTimeSlot === slot.value ? 'text-primary font-medium bg-gray-50' : 'text-gray-700'
-                    }`}
-                  >
-                    {slot.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+              <Icon name="ChevronDown" size={12} className={`text-foreground-icon-tertiary shrink-0 transition-transform`} />
+            </DropdownTrigger>
+            <DropdownPopover aria-label="Time slot" placement="bottom end" className="w-32">
+              {timeSlots.map((slot) => (
+                <DropdownItem key={slot.value} selected={selectedTimeSlot === slot.value} onSelect={() => { setSelectedTimeSlot(slot.value); setIsDropdownOpen(false); }}>
+                  {slot.label}
+                </DropdownItem>
+              ))}
+            </DropdownPopover>
+          </Dropdown>
         </div>
 
         <div className="divide-y divide-gray-100">

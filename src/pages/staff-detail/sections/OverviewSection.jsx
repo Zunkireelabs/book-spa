@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import { dbDowOfDate, DB_DOW_LABELS, formatMinutes, dayWorkingMinutes, NO_HOURS_LABEL } from '../../../utils/staffDay';
 import { buildTimeline } from '../profileModel';
 import { Loading, Problem, Fig, Figs, npr } from './ui';
@@ -60,7 +61,7 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
           </div>
         )}
         {model.hidden > 0 && (
-          <button type="button" onClick={openCalendar} className="absolute -top-2.5 right-2 px-2 h-5 rounded-full bg-text-primary text-white text-xs font-medium">+{model.hidden} more</button>
+          <Button variant="secondary" size="xs" onClick={openCalendar} className="absolute -top-2.5 right-2">+{model.hidden} more</Button>
         )}
         {hover && (
           <div

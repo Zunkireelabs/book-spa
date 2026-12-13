@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 import Icon from '../../../components/AppIcon';
 import { getInitials, getTint } from './avatar';
@@ -31,13 +32,7 @@ const ProfessionalProfileModal = ({ therapist, enableStaffRatings, onClose }) =>
         aria-label={`${therapist.name} profile`}
         className="relative w-full max-w-md max-h-[85vh] overflow-y-auto bg-(--zn-card) rounded-(--zn-radius-lg) shadow-[0_4px_24px_rgba(35,33,29,0.18)] p-6"
       >
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute top-4 right-4 p-1 rounded-full hover:bg-(--zn-muted)"
-        >
-          <Icon name="X" size={20} className="text-(--zn-muted-foreground)" />
-        </button>
+        <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} className="absolute top-4 right-4" />
 
         <div className="flex flex-col items-center text-center">
           {therapist.photoUrl ? (
@@ -72,7 +67,7 @@ const ProfessionalProfileModal = ({ therapist, enableStaffRatings, onClose }) =>
 
         {therapist.bio && (
           <div className="mt-6 pt-5 border-t border-(--zn-border)">
-            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground) mb-2">
+            <h3 className="font-sans text-caption-2-semibold uppercase tracking-[0.08em] text-(--zn-muted-foreground) mb-2">
               About
             </h3>
             <p className="text-sm leading-relaxed text-(--zn-muted-foreground) whitespace-pre-wrap">

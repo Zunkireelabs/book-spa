@@ -1,4 +1,5 @@
 import { friendlyError } from '../../../utils/friendlyError';
+import Button from 'components/ui/Button';
 import React, { useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 import BookingSearch from '../../booking-management-portal/components/BookingSearch';
@@ -118,12 +119,10 @@ const CheckBookingPanel = ({ branchId }) => {
           <span className="font-body font-body-normal text-sm">
             {notification.message}
           </span>
-          <button
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss"
             onClick={() => setNotification(null)}
-            className="p-1 rounded-sm hover:bg-black/10 spa-transition-fast ml-auto"
-          >
-            <Icon name="X" size={14} />
-          </button>
+            className="ml-auto"
+          />
         </div>
       )}
 

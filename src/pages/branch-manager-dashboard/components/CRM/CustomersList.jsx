@@ -2,13 +2,15 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams, useSearchParams, useLocation, useNavigationType } from 'react-router-dom';
 import { useAppScroller } from '../../../../components/ui/AppShell';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import { getCustomerDirectoryPage, getCustomerDirectoryScreen, fetchDuplicateCandidates } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
-import { ErrorBlock } from '../Area/listKit';
+import { ErrorBlock, SearchBox, LifecycleStrip, PageNav } from '../Area/listKit';
 import CustomerPanel from './CustomerPanel';
 import CustomersSpotlight from './CustomersSpotlight';
 import { useBranch } from '../../../../contexts/BranchContext';
@@ -17,6 +19,9 @@ import { teamMemberWord } from '../../../../utils/industryTerms';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { formatClockNow } from '../../../../utils/clockTime';
 import useScreenReady from 'hooks/useScreenReady';
+import HeaderSlot from 'components/ui/HeaderSlot';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 
 const PAGE_SIZE = 25;
 const EMPTY_ROWS = [];
@@ -50,14 +55,14 @@ const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 
-const WIDTHS = { name: 'sm:w-[32%]', next: 'w-[24%] hidden sm:table-cell', last: 'w-[20%] hidden md:table-cell', visits: 'w-[72px] hidden md:table-cell', spent: 'w-[116px] hidden lg:table-cell', balance: 'w-[128px] hidden sm:table-cell' };
-const SortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
-  <th scope="col" aria-sort={sort === id ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-    className={`h-[34px] text-[12px] ${WIDTHS[id] || ''} ${id === 'visits' || id === 'spent' ? 'pr-4' : 'pr-3'} font-medium whitespace-nowrap border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-right' : 'text-left'} ${sort === id ? 'text-text-primary' : 'text-text-tertiary'}`}>
-    <button type="button" onClick={() => onSort(id)} className={`inline-flex items-center gap-1 hover:text-text-primary ${right ? 'flex-row-reverse' : ''}`}>
-      {label}{sort === id && <Icon name={dir === 'asc' ? 'ArrowUp' : 'ArrowDown'} size={12} />}
-    </button>
-  </th>
+const WIDTHS = { name: '', next: 'hidden sm:table-cell', last: 'hidden md:table-cell', visits: 'hidden md:table-cell', spent: 'hidden lg:table-cell', balance: 'hidden sm:table-cell' };
+// A plain function (not a component): react-aria needs TableColumn as a direct child of TableHeader.
+const STICKY_TH = 'sticky top-[calc(var(--cust-top)+var(--cust-block)-6px)] z-5';
+const sortHeader = ({ id, label, sort, dir, onSort, right, stuck }) => (
+  <TableColumn key={id} id={id} isRowHeader={id === 'name'} aria-sort={sort === id ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    className={`${STICKY_TH} ${WIDTHS[id] || ''} ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''} ${right ? 'text-end' : ''} ${sort === id ? 'text-text-primary' : ''}`}>
+    <Button variant="ghost" size="xs" className={right ? '-me-2' : '-ms-2'} onClick={() => onSort(id)} {...(sort === id ? { iconName: dir === 'asc' ? 'ArrowUp' : 'ArrowDown', iconPosition: right ? 'left' : 'right' } : {})}>{label}</Button>
+  </TableColumn>
 );
 
 // `readOnly`: the Overall (all branches) view, or admin_viewer: no booking or export actions.
@@ -219,6 +224,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   }, []);
 
   const rows = pageData?.rows || EMPTY_ROWS;
+  const sel = useRowSelection(useMemo(() => rows.map((r) => r.id), [rows]));
+  const tableRef = useRef(null);
   const filteredCount = pageData?.total ?? 0;
   const today = pageData?.today || summary?.today;
   const counts = summary?.tabs || null;
@@ -352,26 +359,22 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const total = counts?.all;
   const anyFilter = query || Object.values(filters).some(Boolean) || segment || noMember;
   const showSpent = columns.spent && isMgrUp;
-  const colCount = 3 + (columns.visits ? 1 : 0) + (showSpent ? 1 : 0) + (columns.balance ? 1 : 0) + 1;
+  const colCount = 3 + (columns.visits ? 1 : 0) + (showSpent ? 1 : 0) + (columns.balance ? 1 : 0) + 2;
 
   const header = (
-    <div className="flex items-center justify-between gap-3 flex-wrap">
-      <h1 className="text-[22px] font-semibold tracking-[-0.45px] flex items-baseline gap-2.5 text-text-primary">
-        Customers{total != null && <span className="text-[15px] text-text-tertiary font-medium tracking-normal tabular-nums">{total}</span>}
+    <HeaderSlot><div className="flex items-center max-md:items-start justify-between gap-3 flex-wrap">
+      <h1 className="text-title-2-medium flex items-baseline gap-2.5 text-text-primary">
+        Customers{total != null && <span className="text-body-medium text-text-tertiary tabular-nums">{total}</span>}
       </h1>
       <div className="flex gap-2">
         {canExport && (
-          <button type="button" onClick={exportCsv} disabled={!filteredCount || exporting} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] disabled:opacity-50">
-            <Icon name="Download" size={14} />Export
-          </button>
+          <Button variant="secondary" size="sm" iconName="Download" onClick={exportCsv} disabled={!filteredCount || exporting}>Export</Button>
         )}
         {!readOnly && (
-          <button type="button" onClick={() => navigate('?view=new-booking')} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] hover:bg-primary/95">
-            <Icon name="Plus" size={15} />New booking
-          </button>
+          <Button variant="primary" size="sm" iconName="Plus" onClick={() => navigate('?view=new-booking')}>New booking</Button>
         )}
       </div>
-    </div>
+    </div></HeaderSlot>
   );
 
   const spotlight = summary && today ? (
@@ -384,90 +387,59 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   ) : null;
 
   const strip = (
-    <div className="grid grid-cols-2 lg:grid-cols-5 border border-border rounded-[10px] mt-[18px] mb-5 overflow-hidden" role="group" aria-label="Customer lifecycle">
-      {LIFECYCLE.map((s, i) => {
-        const n = mix ? mix[s.id] : null;
-        const pct = mix && total ? Math.round((n / total) * 100) : 0;
-        const on = segment === s.id;
-        return (
-          <button key={s.id} type="button" aria-pressed={on} onClick={() => patchParams({ segment: on ? '' : s.id, page: 1 }, { push: true })}
-            className={`text-left px-4 py-3 relative ${i > 0 ? 'lg:border-l border-border' : ''} ${i % 2 === 1 ? 'border-l lg:border-l' : ''} ${i >= 2 ? 'border-t lg:border-t-0' : ''} ${on ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'}`}>
-            <span className={`flex items-center gap-1.5 text-[12px] font-medium ${on ? 'text-text-primary' : 'text-text-tertiary'}`}><i className="w-2 h-2 rounded-[2px]" style={{ background: s.color }} />{s.label}</span>
-            <span className="flex items-baseline gap-2 mt-1">
-              <b className="text-[20px] font-semibold tracking-[-0.4px] tabular-nums">{n ?? '—'}</b>
-              <span className="text-[12px] text-text-tertiary tabular-nums">{mix ? `${pct}%` : ''}</span>
-            </span>
-            <span className="block text-[11.5px] text-text-tertiary mt-0.5">{s.hint}</span>
-            <span className="block h-[3px] rounded-xs bg-[#F1F1EF] mt-2.5 overflow-hidden"><span className="block h-full rounded-xs" style={{ width: `${pct}%`, background: s.color }} /></span>
-            {on && <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-primary" />}
-          </button>
-        );
-      })}
-    </div>
+    <LifecycleStrip ariaLabel="Customer lifecycle" segments={LIFECYCLE} loading={!mix} selected={segment}
+      stats={Object.fromEntries(LIFECYCLE.map((s) => [s.id, { count: mix?.[s.id], sub: mix && total ? `${Math.round((mix[s.id] / total) * 100)}%` : '' }]))}
+      onPick={(id, on) => patchParams({ segment: on ? '' : id, page: 1 }, { push: true })} />
   );
 
   const views = (
-    <div className="flex items-center gap-[22px] border-b border-border overflow-x-auto overflow-y-hidden lg:overflow-visible" role="tablist" aria-label="Customer views">
-      {TAB_DEFS.map((v) => {
-        const on = tab === v.id;
-        return (
-          <button key={v.id} type="button" role="tab" aria-selected={on} onClick={() => patchParams({ tab: v.id, page: 1 }, { push: true })}
-            className={`h-[38px] flex items-center gap-[7px] text-[13px] font-medium relative whitespace-nowrap ${on ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-            {v.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5]" />}
-            {v.star && <StarIcon size={12} />}
-            {v.label}{counts && <span className="text-text-tertiary tabular-nums">{counts[v.id]}</span>}
-            {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-sm" />}
-          </button>
-        );
-      })}
+    <div className="flex items-center gap-[22px] overflow-x-auto overflow-y-hidden lg:overflow-visible mb-3">
+      <Tabs selectedKey={tab} onSelectionChange={(k) => patchParams({ tab: String(k), page: 1 }, { push: true })} aria-label="Customer views" className="-ml-2.5 gap-0">
+        <TabList>
+          {TAB_DEFS.map((v) => (
+            <Tab key={v.id} id={v.id} count={counts ? counts[v.id] : undefined}>
+              {v.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5]" />}
+              {v.star && <StarIcon size={12} />}
+              {v.label}
+            </Tab>
+          ))}
+        </TabList>
+      </Tabs>
       {isMgrUp && dupCount > 0 && (
-        <button type="button" onClick={onShowDuplicates} className="ml-auto h-[38px] flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-text-tertiary hover:text-text-primary">
-          <Icon name="GitMerge" size={14} />{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
-        </button>
+        <Button variant="ghost" size="sm" iconName="GitMerge" onClick={onShowDuplicates} className="ml-auto whitespace-nowrap">{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}</Button>
       )}
     </div>
   );
 
-  const searchBox = (
-    <div className="relative w-full sm:w-[320px]">
-        <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
-        <input ref={searchRef} value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search name, phone or email"
-          aria-label="Search customers" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-        <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
-      </div>
-  );
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or email" ariaLabel="Search customers" />;
   const chips = (
     <>
       <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('therapist')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
       <FilterChip label="Service" value={filters.service} options={serviceOptions} onChange={setFilter('service')} selectedLabel={filters.service} />
       {noMember && (
-        <span className="h-7 rounded-full inline-flex items-center text-[12.5px] font-medium border border-border bg-[#FAFAF9] text-text-primary">
+        <span className="h-7 rounded-full inline-flex items-center text-caption-1-medium border border-border bg-[#FAFAF9] text-text-primary">
           <span className="pl-2.5 pr-2">No membership</span>
-          <button type="button" onClick={() => patchParams({ member: '', page: 1 })} aria-label="Clear No membership" className="h-full pr-2 -ml-1 text-text-tertiary hover:text-text-primary"><Icon name="X" size={12} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => patchParams({ member: '', page: 1 })} aria-label="Clear No membership" className="-ml-1" />
         </span>
       )}
       <FilterChip label="Last visit" value={filters.last} options={LAST_VISIT_OPTIONS} onChange={setFilter('last')} selectedLabel={LAST_VISIT_OPTIONS.find((o) => o.id === filters.last)?.label} />
       <div className="ml-auto flex items-center gap-2">
         <Menu title="Sort by" trigger={(open, toggle) => (
-          <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className="h-7 px-2 rounded-md text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:bg-[#FAFAF9]">
-            Sort <b className="text-text-primary font-medium">{SORTS[sort].label}</b><Icon name="ChevronDown" size={13} />
-          </button>)}>
+          <Button variant="ghost" size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right">Sort {SORTS[sort].label}</Button>)}>
           {(close) => Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp).map(([id, s]) => (
-            <button key={id} type="button" onClick={() => { patchParams({ sort: id, dir: '' }); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${sort === id ? 'font-medium' : ''}`}>
-              {s.label}{sort === id && <Icon name="Check" size={13} />}
-            </button>))}
+            <Button key={id} variant="ghost" size="sm" onClick={() => { patchParams({ sort: id, dir: '' }); close(); }} className="w-full justify-start" {...(sort === id ? { iconName: 'Check', iconPosition: 'right' } : {})}>{s.label}</Button>))}
         </Menu>
         <Menu title="Columns" trigger={(open, toggle) => (
-          <button type="button" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className="w-[30px] h-[30px] border border-border rounded-md grid place-items-center text-[#515152] hover:bg-[#FAFAF9]"><Icon name="Columns" size={15} /></button>)}>
+          <Button variant="secondary" size="sm" iconOnly iconName="Columns" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>
           {() => ['visits', 'spent', 'balance'].filter((k) => k !== 'spent' || isMgrUp).map((k) => (
-            <label key={k} className="flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] cursor-pointer capitalize">
+            <label key={k} className="flex items-center gap-2 px-3 py-1.5 text-body-2-regular hover:bg-[#FAFAF9] cursor-pointer capitalize">
               <input type="checkbox" checked={columns[k]} onChange={() => setColumns((c) => ({ ...c, [k]: !c[k] }))} />{k}
             </label>))}
         </Menu>
       </div>
     </>
   );
-  const toolbar = isSm ? <div className="flex items-center gap-2 py-3.5 flex-wrap">{searchBox}{chips}</div> : <div className="py-2.5">{searchBox}</div>;
+  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white">{searchBox}{chips}</div> : <div className="py-2.5">{searchBox}</div>;
   // Below sm only the tabs + search stick; the chips / sort / columns scroll with the page so the pinned block stays compact.
   const chipsRow = isSm ? null : <ScrollRow className="pb-3">{chips}</ScrollRow>;
 
@@ -475,7 +447,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   let body;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`}><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>
     ));
   } else if (error && !hasLoadedRef.current) {
     body = null;
@@ -484,57 +456,56 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       const atRisk = c.segment === 'at-risk' || c.segment === 'lapsed';
       const next = c.nextBooking;
       return (
-        <tr key={c.id} data-customer-id={c.id} style={{ scrollMarginTop: 'calc(var(--cust-edge) + var(--cust-block) + 42px)' }} onClick={() => patchParams({ open: c.id })} tabIndex={0} aria-selected={c.id === openId || undefined} onKeyDown={(e) => { if (e.key === 'Enter') patchParams({ open: c.id }); }}
-          className={`group cursor-pointer ${c.id === openId ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]'}`}>
-          <td className={`h-14 border-b border-[#F1F1EF] pr-3 ${c.id === openId ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
-            <div className="flex items-center gap-3 pl-2">
-              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-[11.5px] font-semibold grid place-items-center shrink-0">{initials(c.fullName)}</div>
+        <TableRow key={c.id} id={c.id} data-customer-id={c.id} style={{ scrollMarginTop: 'calc(var(--cust-edge) + var(--cust-block) + 42px)' }} onAction={() => patchParams({ open: c.id })}
+          className={`group h-14 cursor-pointer ${c.id === openId ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          {selectCell(c.fullName)}
+          <TableCell className={c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-caption-2-semibold grid place-items-center shrink-0">{initials(c.fullName)}</div>
               <div className="min-w-0">
-                <div className="font-medium text-[13.5px] tracking-[-0.1px] flex items-center gap-1.5 text-text-primary">
+                <div className=" tracking-[-0.1px] flex items-center gap-1.5 text-text-primary">
                   <span className="truncate">{c.fullName}</span>
-                  {c.inSpa ? <InSpaTag /> : c.segment === 'new' && <span className="h-5 rounded-full px-[7px] text-[11.5px] font-medium inline-flex items-center bg-[#EEF3EC] text-primary">New</span>}
+                  {c.inSpa ? <InSpaTag /> : c.segment === 'new' && <span className="h-5 rounded-full px-[7px] text-caption-2-medium inline-flex items-center bg-[#EEF3EC] text-primary">New</span>}
                   {c.vip && <StarIcon />}
                 </div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{formatPhoneGrouped(c.phone) || 'No phone'}</div>
-                <div className="sm:hidden text-[12.5px] text-[#515152] truncate">{next ? `${relativeDayLabel(next.date, today)} · ${next.time}` : 'No upcoming booking'}</div>
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{formatPhoneGrouped(c.phone) || 'No phone'}</div>
+                <div className="sm:hidden text-caption-1-regular truncate">{next ? `${relativeDayLabel(next.date, today)} · ${next.time}` : 'No upcoming booking'}</div>
               </div>
             </div>
-          </td>
-          <td className="h-14 border-b border-[#F1F1EF] pr-3 hidden sm:table-cell">
+          </TableCell>
+          <TableCell className="hidden sm:table-cell">
             {next ? (
               <>
-                <div className="text-[13px] font-medium">{relativeDayLabel(next.date, today)}</div>
-                <div className="text-[12.5px] text-[#515152] truncate max-w-[240px]">{[next.time && formatTime(next.time), next.service, next.therapist].filter(Boolean).join(' · ')}</div>
+                <div className="">{relativeDayLabel(next.date, today)}</div>
+                <div className="text-caption-1-regular truncate max-w-[240px]">{[next.time && formatTime(next.time), next.service, next.therapist].filter(Boolean).join(' · ')}</div>
               </>
-            ) : <span className="text-[13px] text-[#B4B4BA]">No upcoming booking</span>}
-          </td>
-          <td className="h-14 border-b border-[#F1F1EF] pr-3 hidden md:table-cell">
+            ) : <span className=" text-text-tertiary">No upcoming booking</span>}
+          </TableCell>
+          <TableCell className="hidden md:table-cell">
             {c.lastVisit ? (
               <>
-                <div className="text-[13px] font-medium">
+                <div className="">
                   <span className={atRisk ? 'text-[#B45309]' : ''}>{relativeDayLabel(c.lastVisit.date, today)}</span>
-                  {atRisk && <span className="text-[#515152] font-normal"> · {monthsSince(c.lastVisit.date, today)} months</span>}
+                  {atRisk && <span className=" font-normal"> · {monthsSince(c.lastVisit.date, today)} months</span>}
                 </div>
-                <div className="text-[12.5px] text-text-tertiary truncate max-w-[220px]">{c.lastVisit.service}</div>
+                <div className="text-caption-1-regular text-text-tertiary truncate max-w-[220px]">{c.lastVisit.service}</div>
               </>
-            ) : <span className="text-[13px] text-[#B4B4BA]">No visits yet</span>}
-          </td>
-          {columns.visits && <td className="h-14 border-b border-[#F1F1EF] pr-4 text-right text-[13px] tabular-nums hidden md:table-cell">{c.completedVisits}</td>}
-          {showSpent && <td className="h-14 border-b border-[#F1F1EF] pr-4 text-right text-[13px] tabular-nums whitespace-nowrap hidden lg:table-cell">{c.spent > 0 ? npr(c.spent) : <span className="text-[#B4B4BA]">—</span>}</td>}
+            ) : <span className=" text-text-tertiary">No visits yet</span>}
+          </TableCell>
+          {columns.visits && <TableCell className="text-end tabular-nums hidden md:table-cell">{c.completedVisits}</TableCell>}
+          {showSpent && <TableCell className="text-end tabular-nums whitespace-nowrap hidden lg:table-cell">{c.spent > 0 ? npr(c.spent) : <span className="text-text-tertiary">—</span>}</TableCell>}
           {columns.balance && (
-            <td className="h-14 border-b border-[#F1F1EF] text-right whitespace-nowrap hidden sm:table-cell">
+            <TableCell className="text-end tabular-nums whitespace-nowrap hidden sm:table-cell">
               {c.balance > 0 ? (
-                <span className="inline-flex items-center gap-[7px] text-[13px] font-medium text-text-primary tabular-nums"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(c.balance)}</span>
-              ) : <span className="text-[#B4B4BA]">—</span>}
-            </td>
+                <span className="inline-flex items-center gap-[7px] text-text-primary tabular-nums"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{npr(c.balance)}</span>
+              ) : <span className="text-text-tertiary">—</span>}
+            </TableCell>
           )}
-          <td className="h-14 border-b border-[#F1F1EF] w-[88px] pl-3">
-            <div className="flex gap-1.5 justify-end items-center text-text-tertiary opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
-              {!readOnly && <button type="button" onClick={(e) => { e.stopPropagation(); bookFor(c); }} className="h-[26px] px-[9px] border border-border rounded-md bg-white text-[12px] font-medium text-text-primary hover:bg-[#FAFAF9]">Book</button>}
-              <Icon name="ChevronRight" size={15} />
-            </div>
-          </td>
-        </tr>
+          {actionCell(<RowMenu label={c.fullName} items={[
+            { label: 'Open', quick: true, icon: 'ExternalLink', onClick: () => patchParams({ open: c.id }) },
+            { label: 'New booking', icon: 'CalendarPlus', hidden: readOnly, onClick: () => bookFor(c) },
+          ]} />, 2)}
+        </TableRow>
       );
     });
   }
@@ -542,7 +513,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const [emptyTitle, emptyHint] = anyFilter ? ['No customers match', 'Try a different search or clear a filter.'] : (segment ? EMPTY_SEGMENT[segment] : EMPTY_TAB[tab]);
 
   return (
-    <div className="pt-1 pb-6" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
+    <div className="lg:pt-1 pb-6" style={{ '--cust-top': `${stickyTop}px`, '--cust-edge': `${edge}px`, '--cust-block': `${blockH}px` }}>
       {header}
       {spotlight}
       {strip}
@@ -552,42 +523,39 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         {toolbar}
       </div>
       {chipsRow}
-      <div>
+      <div className="sm:border-x sm:border-border">
         {error && <ErrorBlock error={error} onRetry={load} />}
         {error && !hasLoadedRef.current ? null : (
-          <table className="w-full border-collapse table-fixed">
-            <thead>
-              <tr>
-                <SortHeader id="name" label="Customer" {...th} />
-                <SortHeader id="next" label="Next booking" {...th} />
-                <SortHeader id="last" label="Last visit" {...th} />
-                {columns.visits && <SortHeader id="visits" label="Visits" right {...th} />}
-                {showSpent && <SortHeader id="spent" label="Spent" right {...th} />}
-                {columns.balance && <SortHeader id="balance" label="Balance" right {...th} />}
-                <th className={`h-[34px] w-[88px] border-b border-border bg-white sticky top-[calc(var(--cust-top)+var(--cust-block))] z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} />
-              </tr>
-            </thead>
-            <tbody className={fetching ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={fetching || undefined}>{body}</tbody>
-          </table>
+          <><BulkBar sel={sel} tableRef={tableRef} name="customers" />
+          <Table ref={tableRef} {...sel.props} aria-label="Customers" size="sm" containerClassName="overflow-visible">
+            <TableHeader>
+              {selectColumn(STICKY_TH)}
+              {sortHeader({ id: 'name', label: 'Customer', ...th })}
+              {sortHeader({ id: 'next', label: 'Next booking', ...th })}
+              {sortHeader({ id: 'last', label: 'Last visit', ...th })}
+              {columns.visits && sortHeader({ id: 'visits', label: 'Visits', right: true, ...th })}
+              {showSpent && sortHeader({ id: 'spent', label: 'Spent', right: true, ...th })}
+              {columns.balance && sortHeader({ id: 'balance', label: 'Balance', right: true, ...th })}
+              {actionColumn(STICKY_TH, 2)}
+            </TableHeader>
+            <TableBody className={fetching ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={fetching || undefined}>{body}</TableBody>
+          </Table></>
         )}
         {!loading && !error && filteredCount === 0 && (
           <div className="text-center py-16">
             <Icon name="Users" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
-            <p className="text-[14px] font-medium text-text-primary">{emptyTitle}</p>
-            <p className="text-[13px] text-text-tertiary mt-1">{emptyHint}</p>
+            <p className="text-body-medium text-text-primary">{emptyTitle}</p>
+            <p className="text-body-2-regular text-text-tertiary mt-1">{emptyHint}</p>
             {anyFilter && (
-              <button type="button" onClick={() => { setFilters({ therapist: '', service: '', last: '' }); setSearchText(''); patchParams({ q: '', segment: '', member: '', page: 1 }); }} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear search and filters</button>
+              <Button variant="ghost" size="sm" className="mt-3" onClick={() => { setFilters({ therapist: '', service: '', last: '' }); setSearchText(''); patchParams({ q: '', segment: '', member: '', page: 1 }); }}>Clear search and filters</Button>
             )}
           </div>
         )}
       </div>
       {pageData && ( // ZNLY-545: no "0 customers" before a list has loaded (first load, or it failed)
-      <div className="flex items-center justify-between h-[52px] text-[12.5px] text-text-tertiary border-t border-border">
+      <div className="flex items-center justify-between h-[52px] px-4 text-caption-1-regular text-text-tertiary border border-border rounded-b-2xl sm:border-t">
         <span className="tabular-nums">{filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}</span>
-        <div className="flex gap-1.5">
-          <button type="button" aria-label="Previous page" disabled={safePage <= 1} onClick={() => patchParams({ page: safePage - 1 })} className="w-7 h-7 border border-border rounded-md grid place-items-center disabled:opacity-40 hover:bg-[#FAFAF9]"><Icon name="ChevronLeft" size={14} /></button>
-          <button type="button" aria-label="Next page" disabled={safePage >= pageCount} onClick={() => patchParams({ page: safePage + 1 })} className="w-7 h-7 border border-border rounded-md grid place-items-center disabled:opacity-40 hover:bg-[#FAFAF9]"><Icon name="ChevronRight" size={14} /></button>
-        </div>
+        <PageNav page={safePage} pageCount={pageCount} onPage={(p) => patchParams({ page: p })} />
       </div>
       )}
       <CustomerPanel

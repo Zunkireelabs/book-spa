@@ -10,8 +10,8 @@ afterEach(cleanup);
 describe('popover layering (ZNLY-325): one token per role', () => {
   it('Tooltip uses z-popover (below toasts), no raw z value', () => {
     render(<Tooltip label="Hint"><button>x</button></Tooltip>);
-    fireEvent.focus(screen.getByText('x'));
-    return new Promise((r) => setTimeout(r, 120)).then(() => {
+    fireEvent.pointerOver(screen.getByText('x'), { pointerType: 'mouse' }); // focus opens it only when keyboard-visible
+    return new Promise((r) => setTimeout(r, 1200)).then(() => {
       const tip = screen.getByRole('tooltip');
       expect(tip.className).toContain('z-popover');
       expect(tip.className).not.toMatch(/z-notification|z-\[/);
@@ -38,5 +38,14 @@ describe('nested tooltips (ZNLY-471)', () => {
     fireEvent.pointerOver(screen.getByText('go'), { pointerType: 'mouse' });
     await new Promise((r) => setTimeout(r, 120));
     expect(screen.getByRole('tooltip').textContent).toBe('Hint');
+  });
+});
+
+describe('menu triggers', () => {
+  it('shows no tooltip while the trigger it wraps has its menu open', async () => {
+    render(<Tooltip label="Calendar options" className="contents"><button aria-expanded="true">⋮</button></Tooltip>);
+    fireEvent.pointerOver(screen.getByText('⋮'), { pointerType: 'mouse' });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });

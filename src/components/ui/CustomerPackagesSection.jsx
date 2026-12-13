@@ -47,7 +47,7 @@ const CustomerPackagesSection = ({ packages = [], onClickPackage }) => {
                   <p className="font-body font-body-medium text-sm text-text-primary truncate">
                     {p.package_type?.name || p.service?.name || 'Annual package'}
                   </p>
-                  <p className="mt-0.5 font-caption text-[11px] text-text-secondary truncate">
+                  <p className="mt-0.5 font-caption text-caption-2-regular text-text-secondary truncate">
                     Issued {formatDate(p.issued_date)} · Expires {formatDate(p.expiry_date)}
                     {p.package_code ? ` · ${p.package_code}` : ''}
                   </p>

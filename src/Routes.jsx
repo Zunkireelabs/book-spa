@@ -243,9 +243,9 @@ const AppRoutes = () => {
         <Route path="/:orgSlug/manage" element={<ManageRedirect />} />
 
         {/* Customer login / signup / account */}
-        <Route path="/:orgSlug/customer-login" element={<TenantWrapper><CustomerLoginAuthentication /></TenantWrapper>} />
-        <Route path="/:orgSlug/signup" element={<TenantWrapper><CustomerSignup /></TenantWrapper>} />
-        <Route path="/:orgSlug/account" element={<TenantWrapper><CustomerAccount /></TenantWrapper>} />
+        <Route path="/:orgSlug/customer-login" element={<TenantWrapper><div className="zn-buttons contents"><CustomerLoginAuthentication /></div></TenantWrapper>} />
+        <Route path="/:orgSlug/signup" element={<TenantWrapper><div className="zn-buttons contents"><CustomerSignup /></div></TenantWrapper>} />
+        <Route path="/:orgSlug/account" element={<TenantWrapper><div className="zn-buttons contents"><CustomerAccount /></div></TenantWrapper>} />
 
         {/* Legacy customer routes — predate multi-tenancy, no single default org to
             assume anymore (multiple orgs are live in production). Send to a

@@ -55,7 +55,8 @@ export function visitSummaryOf(blockRows) {
   if (!live.length) return null;
   const starts = live.map((r) => r.start).sort();
   const ends = live.map((r) => r.end).filter(Boolean).sort();
-  return { count: live.length, start: starts[0], end: ends.length ? ends[ends.length - 1] : '', total: Math.round(live.reduce((n, r) => n + (Number(r.final) || 0), 0) * 100) / 100 };
+  return { count: live.length, start: starts[0], end: ends.length ? ends[ends.length - 1] : '', total: Math.round(live.reduce((n, r) => n + (Number(r.final) || 0), 0) * 100) / 100,
+    rows: live.map((r) => ({ id: r.id, name: r.name, start: r.start, end: r.end, minutes: r.minutes || 0, final: r.final, staff: (r.staff || []).join(', ') })) };
 }
 
 export function buildAddServiceSlot({ booking, mode = 'add-service', rawBookings = [], blockRows = null }) {

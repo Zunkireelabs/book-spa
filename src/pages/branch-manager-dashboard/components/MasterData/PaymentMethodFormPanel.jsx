@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { PanelShell, FormBody, Field, TextInput, InlineError, controlA11y, CONTROL, CONTROL_ERROR } from '../../../../components/ui/PanelFormKit';
 import { updateOrgPaymentMethods, syncPaymentMethodQrs } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -117,7 +117,7 @@ const PaymentMethodFormPanel = ({ methods, index, onClose, onSaved }) => {
         </Field>
 
         <div>
-          <p className="mb-1.5 font-body font-body-medium text-[13px] text-text-primary">Sub-options <span className="font-body text-text-secondary">(optional)</span></p>
+          <p className="mb-1.5 font-body font-body-medium text-body-2-regular text-text-primary">Sub-options <span className="font-body text-text-secondary">(optional)</span></p>
           <p className="mb-2 text-xs text-text-secondary">
             e.g. Mastercard under Card. Once you add sub-options, only they (not the generic "{name.trim() || 'method'}") are offered when recording a payment.
           </p>
@@ -132,9 +132,7 @@ const PaymentMethodFormPanel = ({ methods, index, onClose, onSaved }) => {
                       onChange={(e) => { const v = e.target.value; setSubs((p) => p.map((x, j) => (j === i ? v : x))); clearSub(i); }}
                       className={`${CONTROL} h-9 ${subErrors[i] ? CONTROL_ERROR : ''}`}
                     />
-                    <button type="button" aria-label={`Remove ${s || 'sub-option'}`} onClick={() => { setSubs((p) => p.filter((_, j) => j !== i)); setSubOrigins((p) => p.filter((_, j) => j !== i)); setSubErrors({}); }} className="w-8 h-8 flex items-center justify-center rounded-spa text-text-secondary hover:bg-error/10 hover:text-error shrink-0">
-                      <Icon name="X" size={14} />
-                    </button>
+                    <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label={`Remove ${s || 'sub-option'}`} onClick={() => { setSubs((p) => p.filter((_, j) => j !== i)); setSubOrigins((p) => p.filter((_, j) => j !== i)); setSubErrors({}); }} />
                   </div>
                   {subErrors[i] && <p role="alert" className="mt-1 text-xs text-error">{subErrors[i]}</p>}
                 </li>
@@ -149,7 +147,7 @@ const PaymentMethodFormPanel = ({ methods, index, onClose, onSaved }) => {
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); addSub(); } }}
               className={`${CONTROL} ${errors.newSub ? CONTROL_ERROR : ''}`}
             />
-            <button type="button" onClick={addSub} disabled={!subInput.trim()} className="h-10 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 disabled:opacity-50 whitespace-nowrap">Add</button>
+            <Button variant="secondary" onClick={addSub} disabled={!subInput.trim()}>Add</Button>
           </div>
           {errors.newSub && <p role="alert" className="mt-1.5 text-xs text-error">{errors.newSub}</p>}
         </div>

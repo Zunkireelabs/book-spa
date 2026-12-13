@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildVisitIndex, highlightLevel, visitDayInfo, visitCustomerIdOf, bookingOf, SHOW_CLIENT_OTHER_VISITS } from './sameVisit';
+import { buildVisitIndex, highlightLevel, visitDayInfo, visitCustomerIdOf, bookingOf, SHOW_CLIENT_OTHER_VISITS, visitGroups } from './sameVisit';
 
 const bk = (id, customerId, startTime, endTime, status = 'confirmed', date = '2026-11-20', visitId = null) => ({ bookingId: id, customerId, startTime, endTime, status, date, visitId });
 // Mira: one visit v1 (a, b) at 14:00-16:00, plus c (own visit) 17:00, plus a cancelled row x in v1.
@@ -66,5 +66,28 @@ describe('same visit / same client highlight (ZNLY-281, ZNLY-402)', () => {
   it('reads raw calendar rows (visit_id / customer_id) too', () => {
     const raw = [{ id: 'r1', visit_id: 'v9', customer_id: 'k', date: '2026-11-20', start_time: '10:00:00', end_time: '10:30:00', status: 'Confirmed' }, { id: 'r2', visit_id: 'v9', customer_id: 'k', date: '2026-11-20', start_time: '10:30:00', end_time: '11:00:00', status: 'Confirmed' }];
     expect(highlightLevel(buildVisitIndex(raw), raw[0], raw[1])).toBe('visit');
+  });
+});
+
+describe('visitGroups: the card marker and hover card list (one pass, no fetch)', () => {
+  // Raw calendar rows, as CalendarGrid holds them: two services of one visit (Sami + Tara), one lone booking, one cancelled row of the visit.
+  const raw = [
+    { id: 'b2', visit_id: 'v', start_time: '11:00:00', end_time: '12:00:00', date: '2026-12-14', service: { name: 'Facial' }, final_amount: 2000, payments: [{ amount: 500 }], status: 'Confirmed', t: 'Tara' },
+    { id: 'b1', visit_id: 'v', start_time: '10:00:00', end_time: '11:00:00', date: '2026-12-14', service: { name: 'Massage' }, final_amount: 3000, payments: [], status: 'Confirmed', t: 'Sami' },
+    { id: 'b3', visit_id: null, start_time: '09:00:00', date: '2026-12-14', service: { name: 'Pedicure' }, final_amount: 900, status: 'Confirmed' },
+    { id: 'b4', visit_id: 'v', start_time: '12:00:00', end_time: '12:30:00', date: '2026-12-14', service: { name: 'Nails' }, final_amount: 800, status: 'Cancelled' },
+  ];
+  const g = visitGroups(raw, (b) => b.t);
+  it('numbers the visit in start order and leaves lone bookings out', () => {
+    expect(g.get('b1')).toMatchObject({ pos: 1, size: 3 });
+    expect(g.get('b2')).toMatchObject({ pos: 2, size: 3 });
+    expect(g.has('b3')).toBe(false);
+    expect(g.get('b1').members.map((m) => [m.serviceName, m.staffName])).toEqual([['Massage', 'Sami'], ['Facial', 'Tara'], ['Nails', null]]);
+  });
+  it('visit total and paid leave out cancelled rows', () => {
+    expect(g.get('b2')).toMatchObject({ total: 5000, paid: 500 });
+  });
+  it('copies of one booking count once; a visit of one booking gets no marker', () => {
+    expect(visitGroups([raw[1], raw[1]]).size).toBe(0);
   });
 });

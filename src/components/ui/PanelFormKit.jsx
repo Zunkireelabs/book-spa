@@ -1,14 +1,22 @@
+import NumberField from './NumberField';
 import { nepalToday } from '../../utils/nepalTime';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Icon from '../AppIcon';
-import SidePanel from './SidePanel';
+import SidePanel, { PANEL_WIDTH_BOOKING } from './SidePanel';
 import { useMenuNav } from './useMenuNav';
 import CustomSelect from './CustomSelect';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
-import { useClock } from '../../hooks/useUse24h';
+import TimeBoxInput from './TimeBoxInput';
 import Tooltip from 'components/ui/Tooltip';
 import ModalShell from './ModalShell';
+import { CONTROL, CONTROL_ERROR } from './control';
+import Button from 'components/ui/Button';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import { RadioGroup } from 'components/base/radio/radio';
+import { RadioCard } from 'components/base/radio/radio-card';
+import { Switch } from 'components/base/switch/switch';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 
 // Shared building blocks for the calendar's block / transfer forms so they look and behave like quick-create:
 // 13px labels, 40px controls, a "Mon 12 Oct" date button with the mini-month popover, a 12-hour time picker snapped to
@@ -16,7 +24,7 @@ import ModalShell from './ModalShell';
 // dirty-draft confirm. `PanelShell` also renders the same form as a centered modal (`variant="modal"`) for any caller
 // that isn't the calendar.
 
-export const CONTROL = 'w-full h-10 max-md:h-11 px-3 text-[13px] font-body text-text-primary bg-surface border border-border rounded-spa focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed placeholder:text-text-tertiary';
+export { CONTROL } from './control';
 
 export const addMinutes = (time24, minutes) => {
   const [h, m] = time24.split(':').map(Number);
@@ -32,35 +40,21 @@ export const formatShortDate = (ymd, withYear = false) => {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) }).replace(',', '');
 };
 
-// Parse free-typed time ("9", "9:30", "9:30am", "21:15") into "HH:MM"; null while incomplete.
-const parseTimeInput = (raw) => {
-  const match = raw.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
-  if (!match) return null;
-  let h = Number(match[1]);
-  const m = match[2] ? Number(match[2]) : 0;
-  const suffix = match[3]?.toLowerCase();
-  if (m > 59) return null;
-  if (suffix === 'pm' && h < 12) h += 12;
-  if (suffix === 'am' && h === 12) h = 0;
-  if (h > 23) return null;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-};
-
 // `error` (field-level): red 12px text under the control. Pair it with `controlA11y(id, error)` on the control so it gets
 // aria-invalid / aria-describedby and a red border; `id` ties the message to the control.
 export const Field = ({ label, required, hint, error, id, labelExtra, children, className = '' }) => (
   <div className={className}>
     {label && (
       <div className="flex items-baseline justify-between gap-3 mb-1.5">
-        <label htmlFor={id} className="block font-body font-body-medium text-[13px] text-text-primary">
+        <label htmlFor={id} className="block font-body font-body-medium text-body-medium text-text-primary">
           {label} {required && <span className="text-error">*</span>}
         </label>
         {labelExtra}
       </div>
     )}
     {children}
-    {error && <p id={id ? `${id}-error` : undefined} role="alert" className="mt-1.5 text-xs text-error">{error}</p>}
-    {!error && hint && <p className="mt-1.5 text-xs text-text-secondary">{hint}</p>}
+    {error && <p id={id ? `${id}-error` : undefined} role="alert" className="mt-1.5 text-caption-1-medium text-error">{error}</p>}
+    {!error && hint && <p className="mt-1.5 text-caption-1-medium text-text-secondary">{hint}</p>}
   </div>
 );
 
@@ -69,7 +63,7 @@ export const controlA11y = (id, error) => ({
   'aria-invalid': error ? true : undefined,
   'aria-describedby': error ? `${id}-error` : undefined,
 });
-export const CONTROL_ERROR = 'border-error focus:border-error focus:ring-error/30';
+export { CONTROL_ERROR } from './control';
 
 export const TextInput = React.forwardRef(function TextInput({ error, ...props }, ref) { return <input ref={ref} type="text" {...props} className={`${CONTROL} ${error ? CONTROL_ERROR : ''} ${props.className || ''}`} />; });
 
@@ -81,7 +75,7 @@ export const sanitizeMoney = (raw) => {
 };
 export const MoneyInput = React.forwardRef(function MoneyInput({ value, onChange, error, className = '', ...props }, ref) { return (
   <div className="relative">
-    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-tertiary pointer-events-none">NPR</span>
+    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-body-medium text-text-tertiary pointer-events-none">NPR</span>
     <input
       ref={ref}
       type="text"
@@ -94,123 +88,90 @@ export const MoneyInput = React.forwardRef(function MoneyInput({ value, onChange
     />
   </div>
 ); });
-export const NumberInput = (props) => <input type="number" {...props} className={`${CONTROL} ${props.className || ''}`} />;
+export const NumberInput = (props) => <NumberField {...props} />; // the BoardUI NumberField (ui/NumberField.jsx)
 
 export const SelectField = ({ value, onChange, options, placeholder, disabled }) => (
   <CustomSelect value={value} onChange={onChange} options={options} placeholder={placeholder} disabled={disabled} size="md" />
 );
 
-// Ink segmented control (same look as the toolbar's Day / 4 Day and quick-create's Individual / Group).
-export const Segmented = ({ options, value, onChange, disabled }) => (
-  <div className={`grid gap-0.5 p-0.5 h-10 max-md:h-11 bg-background border border-border rounded-spa`} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }} role="group">
-    {options.map(([val, label]) => (
-      <button
-        key={val}
-        type="button"
-        disabled={disabled}
-        aria-pressed={value === val}
-        onClick={() => onChange(val)}
-        className={`px-3 text-[13px] font-body font-body-medium rounded-[4px] transition-colors disabled:opacity-60 ${
-          value === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-        }`}
-      >
-        {label}
-      </button>
+// Light pill segmented control: white selected pill on grey, same as the calendar's Zoom / 12h-24h toggles (Individual / Group etc.).
+// iconOnly: each option shows its icon; the label shows as a tooltip on hover (and stays the button's accessible name).
+export const Segmented = ({ options, value, onChange, disabled, iconOnly = false }) => (
+  <SegmentedControl
+    aria-label="Options"
+    isDisabled={disabled}
+    selectedKeys={[String(value)]}
+    onSelectionChange={(keys) => { const k = [...keys][0]; const o = options.find(([val]) => String(val) === k); if (o) onChange(o[0]); }}
+    className={iconOnly ? '' : 'w-full'}
+  >
+    {options.map(([val, label, iconName]) => (
+      <Tooltip key={String(val)} label={iconOnly ? label : null} className="contents">
+        <SegmentedControlItem id={String(val)} aria-label={iconOnly ? label : undefined} className={`gap-1.5 ${iconOnly ? '' : 'flex-1'}`}>
+          {iconName && (typeof iconName === 'string' ? <Icon name={iconName} size={18} className="shrink-0" /> : iconName)}
+          {!iconOnly && label}
+        </SegmentedControlItem>
+      </Tooltip>
     ))}
-  </div>
+  </SegmentedControl>
 );
 
 // Equal-fit tab bar, same style as the booking panel's (primary underline, icon + label).
 // Radio cards (a short list of plans): role=radiogroup, arrow keys move the choice, one card per row.
-export const RadioCards = ({ options, value, onChange, label, id, error }) => {
-  const refs = useRef([]);
-  const move = (i, dir) => {
-    const next = (i + dir + options.length) % options.length;
-    onChange(options[next].value);
-    refs.current[next]?.focus();
-  };
-  return (
-    <div id={id} role="radiogroup" aria-label={label} aria-invalid={error ? true : undefined} aria-describedby={error && id ? `${id}-error` : undefined} className="space-y-2">
-      {options.map((o, i) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={o.value}
-            ref={(el) => { refs.current[i] = el; }}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            tabIndex={on || (!value && i === 0) ? 0 : -1}
-            onClick={() => onChange(o.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); move(i, 1); }
-              if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); move(i, -1); }
-            }}
-            className={`w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-spa border spa-transition-fast focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 ${on ? 'border-primary bg-primary/5' : 'border-border hover:bg-background'}`}
-          >
-            <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${on ? 'border-primary' : 'border-border'}`} aria-hidden="true">
-              {on && <span className="w-2 h-2 rounded-full bg-primary" />}
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-[13px] font-body-medium text-text-primary truncate">{o.title}</span>
-              {o.detail && <span className="block text-xs text-text-secondary tabular-nums">{o.detail}</span>}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
+export const RadioCards = ({ options, value, onChange, label, id, error }) => (
+  <RadioGroup
+    id={id}
+    aria-label={label}
+    aria-invalid={error ? true : undefined}
+    aria-describedby={error && id ? `${id}-error` : undefined}
+    value={value == null || value === '' ? null : String(value)}
+    onChange={(k) => { const o = options.find((x) => String(x.value) === k); if (o) onChange(o.value); }}
+    className="flex flex-col gap-2"
+  >
+    {options.map((o) => <RadioCard key={o.value} value={String(o.value)} title={o.title} description={o.detail} />)}
+  </RadioGroup>
+);
 
 // The bare switch (also used inside tables, where there is no label row beside it).
 export const SwitchButton = ({ checked, onChange, id, labelledBy, ariaLabel, disabled }) => (
-  <button
-    type="button"
-    role="switch"
+  <Switch
     id={id}
-    aria-checked={checked}
+    isSelected={!!checked}
+    onChange={onChange}
     aria-labelledby={labelledBy}
     aria-label={ariaLabel}
-    disabled={disabled}
-    onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 ${checked ? 'bg-primary' : 'bg-border'}`}
-  >
-    <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
-  </button>
+    isDisabled={disabled}
+  />
 );
 
 // Switch row (label + description on the left, a switch on the right), the kit's way to toggle a setting.
 export const SwitchRow = ({ label, description, checked, onChange, id, disabled }) => (
-  <div className="flex items-start justify-between gap-4 border border-border rounded-spa px-3 py-2.5">
+  <div className="flex items-start justify-between gap-4 border border-border rounded-xl px-3 py-2.5">
     <div className="min-w-0">
-      <p id={id ? `${id}-label` : undefined} className="text-[13px] font-body-medium text-text-primary">{label}</p>
-      {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
+      <p id={id ? `${id}-label` : undefined} className="text-body-medium font-body-medium text-text-primary">{label}</p>
+      {description && <p className="mt-0.5 text-caption-1-medium text-text-secondary">{description}</p>}
     </div>
     <SwitchButton checked={checked} onChange={onChange} id={id} labelledBy={id ? `${id}-label` : undefined} disabled={disabled} />
   </div>
 );
 
 // Quantity stepper: − n +, bounded by min / max, typing digits is allowed.
-export const Stepper = ({ value, onChange, min = 1, max, id, ariaLabel = 'Quantity', error }) => {
+export const Stepper = ({ value, onChange, onBlur, min = 1, max, id, ariaLabel = 'Quantity', error }) => {
   const n = Number(value) || 0;
   const clamp = (v) => Math.max(min, max != null ? Math.min(max, v) : v);
   return (
-    <div className={`inline-flex items-stretch h-10 max-md:h-11 border rounded-spa overflow-hidden ${error ? 'border-error' : 'border-border'}`}>
-      <button type="button" aria-label="Decrease" disabled={n <= min} onClick={() => onChange(String(clamp(n - 1)))} className="w-10 flex items-center justify-center text-text-secondary hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent">
-        <Icon name="Minus" size={14} />
-      </button>
+    <div className={`inline-flex items-stretch h-10 max-md:h-11 border rounded-xl overflow-hidden ${error ? 'border-error' : 'border-border'}`}>
+      <Button variant="ghost" size="md" iconOnly iconName="Minus" aria-label="Decrease" disabled={n <= min} onClick={() => onChange(String(clamp(n - 1)))} />
       <input
         id={id}
         aria-label={ariaLabel}
         aria-invalid={error ? true : undefined}
         inputMode="numeric"
         value={value}
+        onBlur={onBlur}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 5))}
-        className="w-14 text-center text-[13px] font-data tabular-nums text-text-primary bg-surface border-x border-border focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-primary/30"
+        className="w-14 text-center text-body-medium font-data tabular-nums text-text-primary bg-surface border-x border-border focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-accent-500/30"
       />
-      <button type="button" aria-label="Increase" disabled={max != null && n >= max} onClick={() => onChange(String(clamp(n + 1)))} className="w-10 flex items-center justify-center text-text-secondary hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent">
-        <Icon name="Plus" size={14} />
-      </button>
+      <Button variant="ghost" size="md" iconOnly iconName="Plus" aria-label="Increase" disabled={max != null && n >= max} onClick={() => onChange(String(clamp(n + 1)))} />
     </div>
   );
 };
@@ -225,30 +186,31 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
   if (!items || items.length === 0) return null;
   return (
     <div className="relative">
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
+        variant="ghost"
+        size="sm"
+        iconOnly
+        iconName="MoreHorizontal"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/5 spa-transition-fast"
-      >
-        <Icon name="MoreHorizontal" size={16} />
-      </button>
+      />
       {open && (
-        <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
+        <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-xl shadow-spa-elevated py-1 z-dropdown">
           {items.map((it) => (
-            <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button
-              type="button"
+            <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button
+              variant="ghost"
+              size="sm"
               role="menuitem"
               disabled={it.disabled}
               onClick={() => { setOpen(false); it.run(); }}
-              className={`w-full flex items-center gap-2 px-3 h-9 max-md:h-11 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent ${it.danger ? 'text-error' : 'text-text-primary'}`}
+              className={`w-full justify-start ${it.danger ? 'text-error' : ''}`}
             >
               {it.icon && <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />}
-              <span className="flex-1">{it.label}</span>
-            </button></Tooltip>
+              <span className="flex-1 text-left">{it.label}</span>
+            </Button></Tooltip>
           ))}
         </div>
       )}
@@ -258,37 +220,30 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
 
 export const TabBar = ({ tabs, value, onChange }) => (
   <div className="sticky top-0 z-10 bg-surface border-b border-border">
-    <nav className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }} role="tablist">
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          aria-selected={value === tab.id}
-          onClick={() => onChange(tab.id)}
-          className={`h-11 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
-            value === tab.id ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          {tab.icon && <Icon name={tab.icon} size={14} />}
-          <span>{tab.label}</span>
-        </button>
-      ))}
-    </nav>
+    <Tabs selectedKey={value} onSelectionChange={(k) => onChange(String(k))} className="gap-0">
+      <TabList aria-label="Sections" className="border-b-0">
+        {tabs.map((tab) => (
+          <Tab key={tab.id} id={String(tab.id)} className="flex-1 justify-center">
+            {tab.icon && <Icon name={tab.icon} size={14} />}
+            <span>{tab.label}</span>
+          </Tab>
+        ))}
+      </TabList>
+    </Tabs>
   </div>
 );
 
 export const InlineError = ({ message }) => (message ? (
-  <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
+  <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-xl bg-error/10 border border-error/20">
     <Icon name="AlertCircle" size={14} className="text-error mt-0.5 shrink-0" />
-    <span className="font-body text-[13px] text-error">{message}</span>
+    <span className="font-body text-body-medium text-error">{message}</span>
   </div>
 ) : null);
 
 export const InlineWarning = ({ message, icon = 'AlertTriangle' }) => (message ? (
-  <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-spa bg-error/10 border border-error/20">
+  <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-xl bg-error/10 border border-error/20">
     <Icon name={icon} size={14} className="text-error mt-0.5 shrink-0" />
-    <span className="font-body text-[13px] text-error">{message}</span>
+    <span className="font-body text-body-medium text-error">{message}</span>
   </div>
 ) : null);
 
@@ -309,8 +264,8 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
   return (
     <Field label={label} required={required} hint={hint} error={error} id={id}>
       <div className="relative" ref={ref}>
-        <button
-          type="button"
+        <Button
+          variant="secondary"
           id={id}
           aria-invalid={error ? true : undefined}
           aria-describedby={error && id ? `${id}-error` : undefined}
@@ -318,13 +273,13 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
           onClick={() => setOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={open}
-          className={`field-text w-full h-10 max-md:h-11 pl-9 pr-3 flex items-center text-[13px] font-body text-text-primary bg-surface border rounded-spa hover:bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/30 text-left disabled:opacity-60 ${error ? 'border-error' : 'border-border'}`}
+          className={`w-full justify-start ${error ? 'ring-1 ring-error' : ''}`}
         >
-          <Icon name="Calendar" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
+          <Icon name="Calendar" size={14} className="shrink-0 text-text-tertiary" />
           <span className="truncate">{value ? formatShortDate(value) : 'Pick a date'}</span>
-        </button>
+        </Button>
         {open && (
-          <div ref={popIntoView} className="absolute left-0 top-full mt-1 bg-surface border border-border rounded-spa-lg shadow-spa-elevated z-dropdown p-3">
+          <div ref={popIntoView} className="absolute left-0 top-full mt-1 bg-surface border border-border rounded-xl shadow-spa-elevated z-dropdown p-3">
             <MiniMonthCalendar
               selectedDate={value || min || todayYmd}
               onDateSelect={(d) => { if ((!min || d >= min) && (!max || d <= max)) { onChange(d); setOpen(false); } }}
@@ -336,76 +291,13 @@ export const DateField = ({ value, onChange, label, required, disabled, hint, mi
   );
 };
 
-// 12-hour time picker: type ("6:50pm", "18:50") or pick from the list, snapped to `step` minutes.
-export const TimeField = ({ value, onChange, label, required, disabled, hint, step = 10, fromTime = '06:00', toTime = '23:50', formatTime: formatTimeProp }) => {
-  const clock = useClock();
-  const formatTime = formatTimeProp ?? clock;
-  const [text, setText] = useState(value ? formatTime(value) : '');
-  const [open, setOpen] = useState(false);
-  const timeIntoView = usePopoverIntoView(open);
-  const ref = useRef(null);
-  const listRef = useRef(null);
-  useEffect(() => { setText(value ? formatTime(value) : ''); }, [value, clock]); // eslint-disable-line react-hooks/exhaustive-deps -- clock: the 12h/24h choice changed
-  const options = useMemo(() => {
-    const [fh, fm] = fromTime.split(':').map(Number);
-    const [th, tm] = toTime.split(':').map(Number);
-    const out = [];
-    for (let t = fh * 60 + fm; t <= th * 60 + tm; t += step) out.push(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
-    if (value && !out.includes(value)) { out.push(value); out.sort(); }
-    return out;
-  }, [fromTime, toTime, step, value]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-  useEffect(() => {
-    if (!open || !listRef.current) return;
-    const sel = listRef.current.querySelector('[data-selected="true"]');
-    if (sel) listRef.current.scrollTop = Math.max(0, sel.offsetTop - 60);
-  }, [open]);
-  return (
-    <Field label={label} required={required} hint={hint}>
-      <div className="relative" ref={ref}>
-        <Icon name="Clock" size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none" />
-        <input
-          type="text"
-          aria-label={label || 'Time'}
-          disabled={disabled}
-          value={text}
-          onChange={(e) => { setText(e.target.value); const p = parseTimeInput(e.target.value); if (p) onChange(p); }}
-          onFocus={(e) => { e.target.select(); setOpen(true); }}
-          onBlur={() => setText(value ? formatTime(value) : '')}
-          placeholder="--:--"
-          autoComplete="off"
-          className={`${CONTROL} pl-9`}
-        />
-        {open && (
-          <div ref={(n) => { listRef.current = n; timeIntoView(n); }} className="absolute top-full left-0 mt-1 w-32 max-h-48 overflow-y-auto bg-surface border border-border rounded-spa shadow-spa-elevated z-dropdown">
-            {options.map((t) => (
-              <button
-                key={t}
-                type="button"
-                data-selected={t === value}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => { onChange(t); setText(formatTime(t)); setOpen(false); }}
-                className={`w-full text-left px-3 py-1.5 text-[13px] font-body hover:bg-background ${t === value ? 'bg-background font-body-medium text-text-primary' : 'text-text-primary'}`}
-              >
-                {formatTime(t)}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </Field>
-  );
-};
+// Time of day on the BoardUI TimeField ("HH:MM" in and out). fromTime/toTime bound it; `step` and `formatTime` no longer apply.
+export const TimeField = ({ value, onChange, label, required, disabled, hint, fromTime = '06:00', toTime = '23:50' }) => (
+  <TimeBoxInput className="w-full" label={label} required={required} hint={hint} disabled={disabled} value={value} onChange={onChange} minTime={fromTime} maxTime={toTime} />
+);
 
-const ghostBtn = 'h-9 max-md:h-11 px-2.5 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap disabled:opacity-50';
-const primaryBtn = 'h-9 max-md:h-11 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap';
+const ghostBtn = 'h-9 max-md:h-11 px-2.5 text-body-medium font-body font-body-medium border border-border rounded-xl hover:bg-background spa-transition-fast whitespace-nowrap disabled:opacity-50';
+const primaryBtn = 'h-9 max-md:h-11 px-4 text-body-medium font-body font-body-medium bg-accent-500 text-white rounded-xl hover:bg-accent-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap';
 
 // Form container: a docked SidePanel (variant="panel") or a centered modal (variant="modal").
 //  * footer = [left: optional destructive action + disabled reason] [Cancel (ghost)] [primary]; or `footerOverride`
@@ -433,35 +325,26 @@ export const PanelShell = ({
 
   const footerNode = hideFooter ? null : confirm ? (
     <div key="confirm" role="alertdialog" aria-label="Discard changes" className="flex items-center gap-3">
-      <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard your changes?</p>
-      <button type="button" onClick={() => setConfirm(null)} className={ghostBtn}>Keep editing</button>
-      <button
-        type="button"
-        onClick={() => { const c = confirm; setConfirm(null); if (c.action) c.action(); else onClose?.(); }}
-        className="h-9 max-md:h-11 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
-      >
-        Discard
-      </button>
+      <p className="flex-1 min-w-0 text-body-medium text-text-primary">Discard your changes?</p>
+      <Button variant="secondary" onClick={() => setConfirm(null)}>Keep editing</Button>
+      <Button variant="danger" onClick={() => { const c = confirm; setConfirm(null); if (c.action) c.action(); else onClose?.(); }}>Discard</Button>
     </div>
   ) : footerOverride ? (
     <div key="override">{footerOverride}</div>
   ) : (
     <div key="actions" className="flex items-center gap-2">
       {footerLeft}
-      <p className="flex-1 min-w-0 text-xs text-text-secondary" aria-live="polite">{primary?.loading ? '' : primary?.disabled ? (reason || 'Complete the required fields') : ''}</p>
-      <button type="button" onClick={requestClose} disabled={busy} className={ghostBtn}>{cancelLabel}</button>
+      <p className="flex-1 min-w-0 text-caption-1-medium text-text-secondary" aria-live="polite">{primary?.loading ? '' : primary?.disabled ? (reason || 'Complete the required fields') : ''}</p>
+      <Button variant="secondary" onClick={requestClose} disabled={busy}>{cancelLabel}</Button>
       {primary && (
-        <button type="button" onClick={primary.onClick} disabled={primary.disabled || primary.loading} className={primaryBtn}>
-          {primary.loading && <div className="animate-spin w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />}
-          {primary.label}
-        </button>
+        <Button onClick={primary.onClick} disabled={primary.disabled} loading={primary.loading}>{primary.label}</Button>
       )}
     </div>
   );
 
   if (variant === 'panel') {
     return (
-      <SidePanel isOpen title={title} onClose={requestClose} onBack={onBack ? requestBack : undefined} footer={footerNode} headerExtra={headerExtra} {...(width ? { width } : {})}>
+      <SidePanel isOpen title={title} onClose={requestClose} onBack={onBack ? requestBack : undefined} footer={footerNode} headerExtra={headerExtra} width={width || PANEL_WIDTH_BOOKING}>
         {children}
       </SidePanel>
     );
@@ -469,10 +352,8 @@ export const PanelShell = ({
   return (
     <ModalShell closeOnEscape={false} onClose={requestClose} className="max-w-md max-h-[90vh] flex flex-col" onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
         <div className="flex items-center justify-between gap-2 px-5 h-14 border-b border-border shrink-0">
-          <h3 className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{title}</h3>
-          <button type="button" onClick={requestClose} aria-label="Close" className="w-8 h-8 max-md:w-11 max-md:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-            <Icon name="X" size={18} />
-          </button>
+          <h3 className="font-heading font-heading-semibold text-headline-medium text-text-primary truncate">{title}</h3>
+          <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={requestClose} />
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
         {footerNode && <div className="border-t border-border p-4 shrink-0">{footerNode}</div>}
@@ -485,7 +366,7 @@ export const FormBody = ({ children, className = '' }) => <div className={`px-5 
 
 // Hairline summary box (replaces the old purple-tinted info boxes).
 export const InfoRows = ({ rows }) => (
-  <dl className="border border-border rounded-spa divide-y divide-border text-[13px]">
+  <dl className="border border-border rounded-xl divide-y divide-border text-body-medium">
     {rows.filter(Boolean).map(([k, v, tone]) => (
       <div key={k} className="flex items-center justify-between gap-3 px-3 py-2" style={tone === 'total' ? { borderTopColor: 'rgba(14,13,12,0.25)' } : undefined}>
         <dt className={tone === 'total' ? 'font-semibold text-text-primary' : 'text-text-secondary'}>{k}</dt>

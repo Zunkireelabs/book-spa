@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import {
   PanelShell, FormBody, Field, SelectField, TextInput, MoneyInput, SwitchRow, InlineError, controlA11y,
 } from '../../../../components/ui/PanelFormKit';
@@ -14,11 +15,10 @@ const CATEGORIES = [
   { value: 'body_scrub', label: 'Body scrub' },
   { value: 'package', label: 'Package' },
 ];
-const segBtn = (on) => `h-9 rounded-md text-[13px] font-medium transition-colors ${on ? 'bg-white text-text-primary shadow-[0_1px_2px_rgba(14,13,12,.08)] border border-border' : 'text-[#515152] hover:text-text-primary'}`;
 const Seg = ({ value, onChange, options, label }) => (
-  <div className="grid gap-0.5 p-0.5 bg-background border border-border rounded-lg" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }} role="group" aria-label={label}>
-    {options.map(([v, l]) => <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={segBtn(value === v)} data-seg-value={v}>{l}</button>)}
-  </div>
+  <SegmentedControl className="w-full" aria-label={label} selectedKeys={[value]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k !== undefined) onChange(k); }}>
+    {options.map(([v, l]) => <SegmentedControlItem key={v} id={v} className="flex-1" data-seg-value={v}>{l}</SegmentedControlItem>)}
+  </SegmentedControl>
 );
 
 // Admin create / edit of one voucher type (V23, Voucher types tab): name, code prefix, kind (money / service value or a % off
@@ -102,7 +102,7 @@ const VoucherTypePanel = ({ type = null, types = [], onClose, onSaved }) => {
             <Field label="% off" required id="vt-pct" error={errors.pct}>
               <div className="relative">
                 <TextInput inputMode="numeric" value={form.pct} onChange={(e) => set('pct')(e.target.value.replace(/\D/g, '').slice(0, 3))} className="pr-8 tabular-nums" error={errors.pct} {...controlA11y('vt-pct', errors.pct)} />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-text-tertiary pointer-events-none">%</span>
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-body-2-regular text-text-tertiary pointer-events-none">%</span>
               </div>
             </Field>
           ) : (

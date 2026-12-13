@@ -1,4 +1,5 @@
 import { nepalToday } from '../../../../utils/nepalTime';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../../components/AppIcon';
@@ -11,6 +12,7 @@ import {
 import Tooltip from 'components/ui/Tooltip';
 import ModalShell from '../../../../components/ui/ModalShell';
 
+import { Textarea } from 'components/base/textarea/textarea';
 function toLocalISO(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -132,21 +134,14 @@ const ClosedDatesPanel = ({ branchId }) => {
             Customers won't be able to place online bookings during these dates.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-spa bg-primary text-white text-sm font-body font-body-semibold shadow-spa-resting hover:shadow-spa-elevated hover:bg-primary/90 spa-transition-fast"
-        >
-          <Icon name="Plus" size={15} />
-          <span>Add closed date</span>
-        </button>
+        <Button iconName="Plus" onClick={openAddModal}>Add closed date</Button>
       </div>
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
           <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
         </div>
       )}
 
@@ -189,20 +184,8 @@ const ClosedDatesPanel = ({ branchId }) => {
                   {range.description && <span className="text-text-tertiary"> — {range.description}</span>}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => openEditModal(range)}
-                className="px-3 py-1.5 rounded-spa border border-border text-sm font-body font-body-medium text-text-primary hover:border-primary hover:text-primary spa-transition-fast"
-              >
-                Edit
-              </button>
-              <Tooltip label="Remove" className="contents"><button aria-label="Remove"
-                type="button"
-                onClick={() => handleDelete(range)}
-                className="w-9 h-9 flex items-center justify-center rounded-spa bg-error/10 text-error hover:bg-error hover:text-white spa-transition-fast"
-              >
-                <Icon name="Trash2" size={15} />
-              </button></Tooltip>
+              <Button variant="secondary" size="sm" onClick={() => openEditModal(range)}>Edit</Button>
+              <Tooltip label="Remove" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Remove" onClick={() => handleDelete(range)} /></Tooltip>
             </div>
           ))
         )}
@@ -214,9 +197,7 @@ const ClosedDatesPanel = ({ branchId }) => {
               <h4 className="font-accent text-2xl text-text-primary">
                 {editingId ? 'Edit closed date' : 'Add closed date'}
               </h4>
-              <button onClick={closeModal} className="p-1.5 rounded-sm hover:bg-background spa-transition-fast">
-                <Icon name="X" size={20} className="text-text-secondary" />
-              </button>
+              <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={closeModal} />
             </div>
 
             <div className="px-7 py-6 space-y-5">
@@ -262,34 +243,13 @@ const ClosedDatesPanel = ({ branchId }) => {
                 <label className="block font-body font-body-medium text-base text-text-primary">
                   Description <span className="text-error">*</span>
                 </label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={4}
-                  placeholder="e.g. Dashain holiday, deep cleaning..."
-                  className="w-full px-3.5 py-3 text-base border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
-                />
+                <Textarea value={description} onChange={(v) => setDescription(v)} rows={4} placeholder="e.g. Dashain holiday, deep cleaning..." />
               </div>
             </div>
 
             <div className="flex items-center justify-end gap-3 px-7 py-5 border-t border-border">
-              <button
-                type="button"
-                onClick={closeModal}
-                disabled={saving}
-                className="px-5 py-2.5 rounded-spa border border-border text-base font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-spa bg-primary text-white text-base font-body font-body-semibold hover:bg-primary/90 spa-transition-fast disabled:opacity-60"
-              >
-                {saving && <Icon name="Loader2" size={16} className="animate-spin" />}
-                <span>{saving ? 'Saving…' : 'Save'}</span>
-              </button>
+              <Button variant="secondary" onClick={closeModal} disabled={saving}>Cancel</Button>
+              <Button loading={saving} onClick={handleSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
             </div>
         </ModalShell>
       )}

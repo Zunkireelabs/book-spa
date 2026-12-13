@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import CustomerHeader from '../../../../components/ui/CustomerHeader';
@@ -139,31 +140,19 @@ const BookingView = ({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-28 lg:pb-16">
         <nav aria-label="Booking steps" className="flex items-center gap-2 flex-wrap mt-4">
-          <button
-            type="button"
-            onClick={() => setConfirmingClose(true)}
-            className="text-sm text-(--zn-muted-foreground) hover:text-(--zn-foreground) underline transition-colors"
-          >
-            Services
-          </button>
+          <LinkButton variant="secondary" size="small" onClick={() => setConfirmingClose(true)}>Services</LinkButton>
           {steps.map((s, i) => (
             <React.Fragment key={s.key}>
               <Icon name="ChevronRight" size={14} className="text-(--zn-muted-foreground)" />
-              <button
-                type="button"
-                disabled={i >= stepIndex}
-                onClick={() => { setShowConfirmation(false); setStepIndex(i); }}
+              <Button
+                variant={i === stepIndex ? 'ghost' : 'secondary'}
+                size="small"
+                disabled={i > stepIndex}
+                onClick={() => { if (i < stepIndex) { setShowConfirmation(false); setStepIndex(i); } }}
                 aria-current={i === stepIndex ? 'step' : undefined}
-                className={`text-sm transition-colors ${
-                  i === stepIndex
-                    ? 'font-semibold text-(--zn-foreground)'
-                    : i < stepIndex
-                      ? 'text-(--zn-muted-foreground) hover:text-(--zn-foreground) underline'
-                      : 'text-(--zn-muted-foreground)/50 cursor-default'
-                }`}
               >
                 {s.label}
-              </button>
+              </Button>
             </React.Fragment>
           ))}
         </nav>

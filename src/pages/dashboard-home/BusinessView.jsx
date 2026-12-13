@@ -1,6 +1,6 @@
 import { NEPAL_TZ } from '../../utils/nepalTime';
 import { dayProgress } from '../../lib/dayProgress';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import { Card, GroupBand, Row, SuggestionsCard, npr, sharePct, pctChange, plural, shortDay, weekdayName } from './dashKit';
@@ -9,6 +9,8 @@ import { waitingFromScreen } from '../../lib/dashboardNeeds';
 import { friendlyError } from '../../utils/friendlyError';
 import { wordBranch, wordBranchCap, wordBranches, wordBranchesCap } from '../../utils/industryTerms';
 import { formatClockIsoNow } from '../../utils/clockTime';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const waited = (min) => (min >= 24 * 60 ? `${Math.floor(min / 1440)}d` : min >= 60 ? `${Math.floor(min / 60)}h` : `${min}m`);
 const nepalDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: NEPAL_TZ });
@@ -59,7 +61,9 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
   const pulse = data?.pulse || {};
   const canMoney = data?.money != null;
   const canAct = role === 'admin';
-  const rows = data?.branches || [];
+  const rows = useMemo(() => data?.branches || [], [data]);
+  const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.branch_id)), [rows]));
+  const tableRef = useRef(null);
   const weekday = weekdayName(today);
   const needsLoading = needs === null && !needsError;
   const discounts = needs?.discounts || []; // the admin's own rows, longest wait first (the server's order)
@@ -88,39 +92,44 @@ const BusinessView = ({ data, dataError, branchIds, today, role, onOpenBranch, o
           </div>
           <Card icon="Building2" title={`${wordBranchesCap()} today`} meta={`Click a row to open that ${loc}`}>
             {rows.length === 0 ? <p className="text-sm text-gray-500">No {locs} yet.</p> : (
-              <div className="overflow-x-auto -mx-4 -my-4">
-                <table className="w-full text-sm">
-                  <thead><tr className="text-[11px] text-gray-500 bg-background border-b border-gray-100">
-                    <th className="px-3.5 py-2 font-medium text-left">{wordBranchCap()}</th><th className="px-3.5 py-2 font-medium text-right">Now</th>
-                    <th className="px-3.5 py-2 font-medium text-right">Bookings</th>
-                    {canMoney && <th className="px-3.5 py-2 font-medium text-right">Taken today</th>}
-                    {canMoney && <th className="px-3.5 py-2 font-medium text-right whitespace-nowrap">vs last {weekday.slice(0, 3)}</th>}
-                    <th className="px-3.5 py-2 font-medium text-right">Booked hours</th>
-                    {canMoney && <th className="px-3.5 py-2 font-medium text-right">Unpaid</th>}
-                    <th className="px-3.5 py-2 font-medium text-right">Needs action</th>
-                  </tr></thead>
-                  <tbody>
+              <div className="-mx-4 -my-4">
+                <BulkBar sel={sel} tableRef={tableRef} name={locs} />
+                <Table ref={tableRef} {...sel.props} aria-label={`${wordBranchesCap()} today`} size="sm">
+                  <TableHeader>
+                    {selectColumn()}
+                    <TableColumn id="branch" isRowHeader>{wordBranchCap()}</TableColumn>
+                    <TableColumn id="now" className="text-end">Now</TableColumn>
+                    <TableColumn id="bookings" className="text-end">Bookings</TableColumn>
+                    {canMoney && <TableColumn id="taken" className="text-end">Taken today</TableColumn>}
+                    {canMoney && <TableColumn id="vs" className="text-end whitespace-nowrap">vs last {weekday.slice(0, 3)}</TableColumn>}
+                    <TableColumn id="hours" className="text-end">Booked hours</TableColumn>
+                    {canMoney && <TableColumn id="unpaid" className="text-end">Unpaid</TableColumn>}
+                    <TableColumn id="needs" className="text-end">Needs action</TableColumn>
+                    {actionColumn()}
+                  </TableHeader>
+                  <TableBody>
                     {rows.map((r) => {
                       const pct = sharePct(r.booked_share);
                       const n = needsOf(r.branch_id);
                       return (
-                        <tr key={r.branch_id} tabIndex={0} onClick={() => onOpenBranch(r.branch_id)} onKeyDown={(e) => { if (e.key === 'Enter') onOpenBranch(r.branch_id); }}
-                          className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-gray-50 focus:outline-hidden focus-visible:bg-gray-50">
-                          <td className="px-3.5 py-2.5"><div className="font-semibold text-gray-900">{r.name}</div>{r.manager && <div className="text-[11px] text-gray-500">Manager {r.manager}</div>}</td>
-                          <td className="px-3.5 py-2.5 text-right font-data text-[12.5px] whitespace-nowrap">{r.busy_now} of {r.working} busy</td>
-                          <td className="px-3.5 py-2.5 text-right font-data text-[12.5px]">{dayProgress(r).finished} / {dayProgress(r).total}</td>
-                          {canMoney && <td className="px-3.5 py-2.5 text-right font-data text-[12.5px] whitespace-nowrap">{npr(r.revenue)}</td>}
-                          {canMoney && <td className="px-3.5 py-2.5 text-right font-data text-[12.5px]"><Change pct={pctChange(r.revenue, r.revenue_prev)} /></td>}
-                          <td className="px-3.5 py-2.5 text-right font-data text-[12.5px] whitespace-nowrap">
-                            {pct == null ? '—' : <><span className="inline-block w-14 h-[5px] bg-gray-100 rounded-full overflow-hidden align-middle mr-1.5"><i className={`block h-full ${pct < 45 ? 'bg-accent' : 'bg-primary'}`} style={{ width: `${Math.min(100, pct)}%` }} /></span>{pct}%</>}
-                          </td>
-                          {canMoney && <td className={`px-3.5 py-2.5 text-right font-data text-[12.5px] whitespace-nowrap ${Number(r.unpaid) > 0 ? 'text-warning' : ''}`}>{npr(r.unpaid)}</td>}
-                          <td className="px-3.5 py-2.5 text-right font-data text-[12.5px]">{needsError || needsLoading ? '—' : n}</td>
-                        </tr>
+                        <TableRow key={r.branch_id} id={r.branch_id} onAction={() => onOpenBranch(r.branch_id)} className="cursor-pointer hover:bg-background-secondary-hover">
+                          {selectCell(r.name)}
+                          <TableCell><div className="font-semibold text-text-primary">{r.name}</div>{r.manager && <div className=" text-text-tertiary">Manager {r.manager}</div>}</TableCell>
+                          <TableCell className="text-end tabular-nums whitespace-nowrap">{r.busy_now} of {r.working} busy</TableCell>
+                          <TableCell className="text-end tabular-nums">{dayProgress(r).finished} / {dayProgress(r).total}</TableCell>
+                          {canMoney && <TableCell className="text-end tabular-nums whitespace-nowrap">{npr(r.revenue)}</TableCell>}
+                          {canMoney && <TableCell className="text-end tabular-nums"><Change pct={pctChange(r.revenue, r.revenue_prev)} /></TableCell>}
+                          <TableCell className="text-end tabular-nums whitespace-nowrap">
+                            {pct == null ? '—' : <><span className="inline-block w-14 h-[5px] bg-background-secondary-default rounded-full overflow-hidden align-middle mr-1.5"><i className={`block h-full ${pct < 45 ? 'bg-accent' : 'bg-primary'}`} style={{ width: `${Math.min(100, pct)}%` }} /></span>{pct}%</>}
+                          </TableCell>
+                          {canMoney && <TableCell className={`text-end tabular-nums whitespace-nowrap ${Number(r.unpaid) > 0 ? 'text-warning' : ''}`}>{npr(r.unpaid)}</TableCell>}
+                          <TableCell className="text-end tabular-nums">{needsError || needsLoading ? '—' : n}</TableCell>
+                          {actionCell(<RowMenu label={r.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => onOpenBranch(r.branch_id) }]} />)}
+                        </TableRow>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </Card>

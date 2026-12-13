@@ -1,8 +1,13 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, useLayoutEffect } from 'react';
+import { CONTROL } from './control';
+import { MENU_CARD } from './ListToolbarKit';
+import { MENU_ITEM } from './SideMenu';
+import { formatPhoneGrouped } from '../../utils/phone';
 import Icon from '../AppIcon';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import { usePickerList, useServerCustomerSearch } from '../../lib/pickerData';
 import Tooltip from 'components/ui/Tooltip';
+import { Avatar } from './CustomerPickRow';
 
 // Color tokens for the inline membership pill (mirrors MembershipsPanel).
 const MEMBERSHIP_PILL_STYLES = {
@@ -154,7 +159,7 @@ const CustomerAutocomplete = ({
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className={`relative ${searchBy === 'phone' ? 'flex-1 min-w-0' : ''}`}>
       <input
         ref={ref}
         id={id}
@@ -174,13 +179,13 @@ const CustomerAutocomplete = ({
         onBlur={onBlur}
         required={required}
         placeholder={placeholder}
-        className={inputClassName || "w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"}
+        className={inputClassName || CONTROL}
       />
 
       {showSuggestions && (
         <div
           ref={(n) => { listRef.current = n; listIntoView(n); }}
-          className={`absolute top-full mt-1 w-full min-w-[280px] max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-md shadow-lg z-dropdown py-1 max-h-48 overflow-y-auto ${searchBy === 'phone' ? 'right-0' : 'left-0'}`}
+          className={`absolute top-full mt-1 w-full min-w-[280px] max-w-[calc(100vw-2rem)] ${MENU_CARD} z-dropdown max-h-72 overflow-y-auto ${searchBy === 'phone' ? 'right-0' : 'left-0'}`}
         >
           {suggestions.map((customer, index) => {
             const m = customer.primaryMembership;
@@ -191,24 +196,23 @@ const CustomerAutocomplete = ({
                 type="button"
                 onClick={() => handleSelectCustomer(customer)}
                 onMouseEnter={() => setFocusedIndex(index)}
-                className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${
-                  focusedIndex === index ? 'bg-gray-100' : ''
-                } hover:bg-gray-50`}
+                className={`${MENU_ITEM} gap-3! min-h-[56px] justify-between ${focusedIndex === index ? 'bg-background' : ''}`}
               >
-                <span className="flex-1 min-w-0 truncate">
-                  <span className="font-medium text-text-primary">{customer.full_name}</span>
-                  {customer.phone && (
-                    <span className="ml-2 text-text-secondary">{customer.phone}</span>
-                  )}
+                {/* Same row as the customer picker's: initial avatar · name over phone. */}
+                <Avatar type="existing" name={customer.full_name} />
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate text-body-medium text-text-primary">{customer.full_name}</span>
                   {/* In 'any' mode the match may have been on email, so show it —
                       otherwise a row matched by email looks like a false hit. */}
-                  {searchBy === 'any' && customer.email && (
-                    <span className="ml-2 text-text-tertiary text-xs">{customer.email}</span>
+                  {(customer.phone || (searchBy === 'any' && customer.email)) && (
+                    <span className="block truncate text-caption-1-regular text-text-secondary">
+                      {[customer.phone && formatPhoneGrouped(customer.phone), searchBy === 'any' && customer.email].filter(Boolean).join(' · ')}
+                    </span>
                   )}
                 </span>
                 {m && (
                   <Tooltip label={[m.tierName, m.membershipNumber, m.status !== 'active' ? m.status : null].filter(Boolean).join(' · ')} className="contents"><span
-                    className={`shrink-0 max-w-26 truncate inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium tracking-wide ${pillClass}`}
+                    className={`shrink-0 max-w-26 truncate inline-flex items-center px-1.5 py-0.5 rounded-full text-caption-1-medium tracking-wide ${pillClass}`}
                   >
                     {m.tierName || m.membershipNumber}
                     {m.status !== 'active' && ` · ${m.status}`}

@@ -128,7 +128,7 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
   ].filter(Boolean);
   const dirty = JSON.stringify(form) !== JSON.stringify(original);
   const SectionHead = ({ children }) => (
-    <h3 className="text-[11.5px] font-body font-body-medium uppercase tracking-wider text-text-secondary">{children}</h3>
+    <h3 className="text-caption-2-regular font-body font-body-medium uppercase tracking-wider text-text-secondary">{children}</h3>
   );
 
   return (
@@ -136,7 +136,7 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
       <div className="bg-surface border border-border rounded-spa-lg p-5 sm:p-[22px] space-y-5 min-w-0">
         <InlineError message={error} />
         {savedMsg && !error && (
-          <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-spa bg-success/10 border border-success/20 text-success text-[13px]">
+          <div role="status" className="flex items-center gap-2 px-3 py-2 rounded-spa bg-success/10 border border-success/20 text-success text-body-2-regular">
             <Icon name="CheckCircle" size={14} />
             <span>{savedMsg}</span>
           </div>
@@ -211,7 +211,7 @@ const BillingSettingsPanel = ({ readOnly = false }) => {
 
       <div className="space-y-5 min-w-0">
         <div>
-          <div className="bg-surface border border-border rounded-spa-lg p-4 text-[12.5px] leading-relaxed text-text-secondary" aria-label="Invoice header preview">
+          <div className="bg-surface border border-border rounded-spa-lg p-4 text-caption-1-regular leading-relaxed text-text-secondary" aria-label="Invoice header preview">
             <div className="text-sm font-body-semibold text-text-primary">{form.legalName || original.orgName || '[Legal name]'}</div>
             <div>{form.address || '[Registered address]'}</div>
             <div>{form.phone || '[Phone]'} · {form.email || '[Email]'}</div>

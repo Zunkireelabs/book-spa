@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useSearchParams } from 'react-router-dom';
-import Icon from '../../../../components/AppIcon';
 import { FilterChip } from '../../../../components/ui/ListToolbarKit';
 import {
   SORTS, STATUS, SEGMENTS, NEED_FILTERS, segmentById, stripStats, needsItems, sortProducts, matchesProductSearch, marginRange, sizesText, sizeCount, npr,
 } from '../../../../services/productsView';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, MiniButton, csvDownload,
-  EmptyBlock, ErrorBlock,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, csvDownload,
+  EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
 } from '../Area/listKit';
 import { ProductThumb, Tag, StockMeter } from './productBits';
 import { wordBranches } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const uniqueOptions = (rows, pick) => {
   const seen = new Map();
@@ -134,6 +135,8 @@ const ProductListPanel = ({
     if (openId) document.querySelector(`tr[data-product-id="${openId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [openId]);
 
+  const sel = useRowSelection(useMemo(() => filtered.map((p) => String(p.id)), [filtered]));
+  const tableRef = useRef(null);
   const loading = !rows && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
   const chips = (
@@ -155,22 +158,21 @@ const ProductListPanel = ({
   const showPrice = isMd;
   const showMargin = isLg && canCost;
   const showStatus = isSm;
-  const showActions = isLg;
-  const colCount = 2 + (showCategory ? 1 : 0) + (showSupplier ? 1 : 0) + (showPrice ? 1 : 0) + (showMargin ? 1 : 0) + (showStatus ? 1 : 0);
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const colCount = 3 + (showCategory ? 1 : 0) + (showSupplier ? 1 : 0) + (showPrice ? 1 : 0) + (showMargin ? 1 : 0) + (showStatus ? 1 : 0) + 1;
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.category || filters.supplier || filters.brand || need);
   const clearAll = () => { setSearchText(''); patch({ q: '', category: '', supplier: '', brand: '', need: '', seg: '' }, { push: true }); };
 
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = filtered.map((p) => {
       const selected = p.id === openId;
-      const action = showActions ? rowAction(p) : null;
+      const action = rowAction(p);
       const n = sizeCount(p);
       const sub = [p.brand, sizesText(p)].filter(Boolean).join(' · ') || p.category || '';
       const w = p.weakest;
@@ -182,61 +184,59 @@ const ProductListPanel = ({
       const stockSub = w && !single ? `${w.name || 'One size'} is low · ${w.qty} of ${w.low}` : elsewhere;
       const margin = canCost && p.sellAtCheckout ? marginRange(p.margins || []) : '—';
       return (
-        <tr key={p.id} data-product-id={p.id} data-status={p.status} tabIndex={0} aria-selected={selected || undefined}
-          onClick={() => onOpen(p.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(p.id); }}
+        <TableRow key={p.id} id={p.id} data-product-id={p.id} data-status={p.status}
+          onAction={() => onOpen(p.id)}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
-          <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
+          className={`group h-[58px] cursor-pointer ${selected ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          {selectCell(p.name)}
+          <TableCell className={selected ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
             <div className={`pl-2 flex items-center gap-3 min-w-0 ${!p.isActive ? 'opacity-[.55]' : ''}`}>
               <ProductThumb product={p} size={36} />
               <div className="min-w-0">
-                <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
+                <div className=" tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
                   <span className="truncate">{p.name}</span>
                   {p.proUse && <Tag>PRO USE</Tag>}
                   {n > 0 && <Tag>{n} SIZES</Tag>}
                   {!p.isActive && <Tag>OFF</Tag>}
                 </div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{sub || '—'}{!showCategory && p.category ? ` · ${p.category}` : ''}</div>
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{sub || '—'}{!showCategory && p.category ? ` · ${p.category}` : ''}</div>
               </div>
             </div>
-          </td>
-          {showCategory && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{p.category || '—'}</td>}
-          {showSupplier && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-text-primary truncate">{p.supplierName || '—'}</td>}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
-            {!p.trackStock ? <span className="text-[13px] text-text-tertiary">Not counted</span> : (
+          </TableCell>
+          {showCategory && <TableCell className=" text-text-primary truncate">{p.category || '—'}</TableCell>}
+          {showSupplier && <TableCell className=" text-text-primary truncate">{p.supplierName || '—'}</TableCell>}
+          <TableCell>
+            {!p.trackStock ? <span className=" text-text-tertiary">Not counted</span> : (
               <div className="flex flex-col gap-1">
-                <div className="text-[13px] text-text-primary tabular-nums whitespace-nowrap truncate" data-stock>
+                <div className=" text-text-primary tabular-nums whitespace-nowrap truncate" data-stock>
                   <b className={`font-semibold ${p.status === 'out' ? 'text-[#991B1B]' : p.status === 'low' ? 'text-[#B45309]' : ''}`}>{p.stockHere}</b>{' '}
                   <span className="text-text-tertiary">
                     {single ? `left${meterLow != null ? ` · low at ${meterLow}` : ''}${isOverall ? ' in total' : ''}` : `left in ${p.variants.filter((v) => v.active).length} sizes`}
                   </span>
                 </div>
                 <StockMeter qty={meterQty} low={meterLow} status={p.status} width={isSm ? 150 : 100} />
-                <div className="text-[12px] text-text-tertiary tabular-nums truncate">{stockSub}</div>
+                <div className="text-caption-1-regular text-text-tertiary tabular-nums truncate">{stockSub}</div>
               </div>
             )}
-          </td>
+          </TableCell>
           {showPrice && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums whitespace-nowrap">
+            <TableCell className="text-end tabular-nums whitespace-nowrap">
               {!p.sellAtCheckout ? <span className="text-text-tertiary">Not sold</span> : <>{p.priceVaries && <span className="text-text-tertiary">from </span>}<span className="text-text-primary">{npr(p.priceFrom)}</span></>}
-            </td>
+            </TableCell>
           )}
-          {showMargin && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums text-text-primary whitespace-nowrap">{margin}</td>}
+          {showMargin && <TableCell className="text-end tabular-nums text-text-primary whitespace-nowrap">{margin}</TableCell>}
           {showStatus && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pl-2">
+            <TableCell>
               <div className="flex items-center gap-2 justify-start">
                 <StatusPill status={p.status} config={STATUS} />
-                {action && (
-                  <span className={`${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'} transition-opacity`}>
-                    <MiniButton primary={!!action.primary} icon={action.icon ? <Icon name={action.icon} size={13} /> : <Icon name="Download" size={13} />} data-row-action={action.label}
-                      onClick={(e) => { e.stopPropagation(); action.run(); }}>{action.label}</MiniButton>
-                  </span>
-                )}
               </div>
-            </td>
+            </TableCell>
           )}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-1 text-text-tertiary"><Icon name="ChevronRight" size={15} /></td>
-        </tr>
+          {actionCell(<RowMenu label={p.name} items={[
+            { label: 'Open', quick: true, icon: 'ExternalLink', onClick: () => onOpen(p.id) },
+            action && { label: action.label, icon: action.icon || 'Download', onClick: action.run },
+          ]} />, 2)}
+        </TableRow>
       );
     });
   }
@@ -252,46 +252,38 @@ const ProductListPanel = ({
         <div className="mt-3 -mb-3"><NeedsYouNow items={[]} active="" onPick={onNeed} emptyText="Everything is stocked" /></div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>{toolbar}</div>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
 
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col />
-            {showCategory && <col style={{ width: '12%' }} />}
-            {showSupplier && <col style={{ width: '13%' }} />}
-            <col style={{ width: isSm ? 190 : 130 }} />
-            {showPrice && <col style={{ width: 128 }} />}
-            {showMargin && <col style={{ width: 84 }} />}
-            {showStatus && <col style={{ width: showActions ? 196 : 132 }} />}
-            <col style={{ width: 28 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Product</th>
-              {showCategory && <th scope="col" className={`${th} text-left`} style={thTop}>Category</th>}
-              {showSupplier && <th scope="col" className={`${th} text-left`} style={thTop}>Supplier</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>In stock {here}</th>
-              {showPrice && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Retail price</th>}
-              {showMargin && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Margin</th>}
-              {showStatus && <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Status</th>}
-              <th scope="col" className={th} style={thTop}><span className="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="products" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Products" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Product</TableColumn>
+              {showCategory && <TableColumn id="c2" className={`${th}`} style={thTop}>Category</TableColumn>}
+              {showSupplier && <TableColumn id="c3" className={`${th}`} style={thTop}>Supplier</TableColumn>}
+              <TableColumn id="c4" className={`${th} `} style={thTop}>In stock {here}</TableColumn>
+              {showPrice && <TableColumn id="c5" className={`${th} text-end `} style={thTop}>Retail price</TableColumn>}
+              {showMargin && <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Margin</TableColumn>}
+              {showStatus && <TableColumn id="c7" className={`${th}`} style={thTop}>Status</TableColumn>}
+              {actionColumn(th, 2)}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && filtered.length === 0 && (all.length === 0
         ? <EmptyBlock icon="Package" title="Nothing here yet" hint={canManage ? 'Add the first one with New product, or bring a list in with Import.' : 'Products appear here once a manager adds them.'} />
         : <EmptyBlock icon="Package" title="No products match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
-      {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">
+      </div>
+      {!loading && !error && filtered.length > 0 ? (
+        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
           {filtered.length} product{filtered.length === 1 ? '' : 's'}
           {canManage && !isOverall && <span className="ml-1">· Selling and refunds update stock by themselves; everything else is Receive, Remove, Move or Count.</span>}
         </div>
-      )}
+      ) : <CardBottom />}
     </div>
   );
 };

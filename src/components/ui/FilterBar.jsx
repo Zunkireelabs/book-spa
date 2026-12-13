@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import CustomSelect from './CustomSelect';
 import Tooltip from 'components/ui/Tooltip';
+import { CONTROL } from './control';
+import { DateField } from './PanelFormKit';
+import Button from './Button';
 
 /**
  * Reusable FilterBar component for consistent filtering UI across the app.
@@ -54,17 +57,13 @@ const FilterBar = ({
   const meta = showMeta && (
     <div className="flex items-center gap-2 ml-auto shrink-0">
       {resultCount && (
-        <span className="text-sm text-gray-500 whitespace-nowrap">
+        <span className="text-body-regular text-text-secondary whitespace-nowrap">
           {resultCount.filtered} of {resultCount.total}
         </span>
       )}
       {hasActiveFilters && onClear && (
-        <Tooltip label="Clear filters" className="contents"><button aria-label="Clear filters"
-          onClick={onClear}
-          className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-sm transition-colors"
-        >
-          <Icon name="X" size={16} />
-        </button></Tooltip>
+        <Tooltip label="Clear filters" className="contents"><Button variant="ghost" size="small" iconOnly aria-label="Clear filters" onClick={onClear}
+          icon={<Icon name="X" />} className="text-foreground-icon-secondary!" /></Tooltip>
       )}
     </div>
   );
@@ -102,35 +101,37 @@ const FilterBar = ({
   );
 
   return (
-    <div className={`flex flex-col bg-white rounded-lg border border-gray-200 ${className}`}>
+    <div className={`flex flex-col bg-background-primary-default rounded-2xl border border-border ${className}`}>
       {/* Row 1 — count chip + search + (mobile) preset dropdown.
           Mobile layout puts the preset dropdown on the right of the search box. */}
       {hasTopRow && (
-        <div className={`flex flex-wrap items-center gap-2 sm:gap-3 p-3 ${hasFilterRow ? 'border-b border-gray-100' : ''}`}>
+        <div className={`flex flex-wrap items-center gap-2 sm:gap-3 p-3 ${hasFilterRow ? 'border-b border-border' : ''}`}>
           {count != null && (
-            <span className="hidden sm:inline-flex items-center h-9 px-3 rounded-md bg-gray-50 border border-gray-200 text-sm font-medium text-gray-600 whitespace-nowrap">
+            <span className="hidden sm:inline-flex items-center h-9 px-3 rounded-2lg bg-background-secondary-default border border-border-button-default text-body-medium text-text-secondary whitespace-nowrap">
               {count.value}{count.label ? ` ${count.label}` : ''}
             </span>
           )}
           {search && (
             <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
-              <Icon name="Search" size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Icon name="Search" size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-icon-tertiary pointer-events-none" />
               <input
                 type="text"
                 placeholder={search.placeholder || 'Search...'}
                 value={search.value}
                 onChange={(e) => search.onChange(e.target.value)}
-                className={`w-full h-9 pl-9 text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary ${search.value ? 'pr-9' : 'pr-3'}`}
+                className={`${CONTROL} ps-9! ${search.value ? 'pe-9!' : ''}`}
                 aria-label={search.placeholder || 'Search'}
               />
               {search.value && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  iconName="X"
+                  aria-label="Clear search"
                   onClick={() => search.onChange('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
-                >
-                  <Icon name="X" size={14} />
-                </button>
+                  className="absolute right-2 top-1/2 -translate-y-1/2"
+                />
               )}
             </div>
           )}
@@ -152,18 +153,10 @@ const FilterBar = ({
           {presets.length > 0 && (
             <div className="hidden lg:flex flex-nowrap shrink-0 items-center gap-2">
               {presets.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={p.onClick}
-                  className={`px-3 h-9 rounded-md text-sm font-medium transition-colors ${
-                    p.active
-                      ? 'bg-primary text-white'
-                      : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
+                <Button key={p.label} variant="secondary" onClick={p.onClick} aria-pressed={!!p.active}
+                  className={p.active ? 'bg-accent-50! border-accent-300! text-accent-700!' : ''}>
                   {p.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -178,35 +171,15 @@ const FilterBar = ({
                         or a custom range is already applied. */}
           {dateRange && (
             <div className={`${isMobileCustomMode ? 'flex' : 'hidden'} lg:flex items-center flex-wrap lg:flex-nowrap gap-1 sm:gap-2 flex-1 lg:flex-none min-w-0`}>
-              <input
-                type="date"
-                value={dateRange.from}
-                max={dateRange.max}
-                onChange={(e) => dateRange.onFromChange(e.target.value)}
-                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:shrink-0"
-              />
-              <span className="hidden sm:inline text-xs text-gray-400 shrink-0">to</span>
-              <span className="sm:hidden text-xs text-gray-400 shrink-0">–</span>
-              <input
-                type="date"
-                value={dateRange.to}
-                max={dateRange.max}
-                onChange={(e) => dateRange.onToChange(e.target.value)}
-                className="h-9 px-1.5 sm:px-2 text-xs sm:text-sm border border-gray-200 rounded-md bg-white focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary min-w-0 lg:shrink-0"
-              />
+              {/* The app's date picker (mini month popover), not the browser's native date input. */}
+              <div className="w-[140px] min-w-0 lg:shrink-0"><DateField value={dateRange.from} max={dateRange.max} onChange={dateRange.onFromChange} /></div>
+              <span className="text-caption-1-medium text-text-tertiary shrink-0">to</span>
+              <div className="w-[140px] min-w-0 lg:shrink-0"><DateField value={dateRange.to} max={dateRange.max} onChange={dateRange.onToChange} /></div>
               {dateRange.onApply && (
-                <button
-                  type="button"
-                  onClick={dateRange.onApply}
-                  disabled={dateRange.applyDisabled}
-                  className={`px-2 sm:px-3 h-9 rounded-md text-xs sm:text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap lg:shrink-0 ${
-                    dateRange.applyActive
-                      ? 'bg-primary text-white'
-                      : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
+                <Button variant="secondary" onClick={dateRange.onApply} disabled={dateRange.applyDisabled} aria-pressed={!!dateRange.applyActive}
+                  className={`whitespace-nowrap lg:shrink-0 ${dateRange.applyActive ? 'bg-accent-50! border-accent-300! text-accent-700!' : ''}`}>
                   Apply
-                </button>
+                </Button>
               )}
             </div>
           )}

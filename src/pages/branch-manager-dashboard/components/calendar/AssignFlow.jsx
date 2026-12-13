@@ -12,6 +12,7 @@ import { addDays } from '../../../../utils/reportPeriod';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { offStaffReasons, staffPickIncomplete, pickedRowStatusMulti, staffDayRanges, rangeLabel, clockToMin } from '../../../../utils/staffFit';
 import { buildAssignList, clock12, durationLabel, listSummary, dayTag, firstGroupLabel } from '../../../../utils/unassignedList';
+import Button from 'components/ui/Button';
 
 // ZNLY-299 step 3: the calendar's Assign flow. List (today + next 7 days) -> Staff (shared StaffPicker, time-aware for the
 // booking's own day) -> Room (only when the branch has rooms). Phone: bottom sheet. Desktop: the standard side panel.
@@ -171,7 +172,7 @@ const AssignFlow = ({
     const until = item.end ? ` · until ${clock12(item.end)}` : '';
     body = (
       <div className="px-4 pb-4">
-        <button type="button" onClick={backToList} className="inline-flex items-center gap-1 min-h-touch -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{backLabel}</button>
+        <Button variant="ghost" size="small" iconName="ChevronLeft" onClick={backToList}>{backLabel}</Button>
         <div className="flex gap-3 rounded-spa bg-background border border-border p-3 mb-2">
           <span className="w-12 shrink-0 text-[13px] font-semibold text-text-primary leading-tight">{clock12(item.start)}{item.date !== nepalNow().today && <span className="block text-[11px] font-normal text-text-secondary">{dayTag(item.date)}</span>}</span>
           <span className="min-w-0"><span className="flex items-center gap-1.5 min-w-0"><span className="font-body-medium text-sm text-text-primary truncate">{item.customer}</span>{item.late && <span className={`${TAG} bg-error/10 text-error`}>Late</span>}{item.online && <span className={`${TAG} bg-primary/10 text-primary`}>Online</span>}</span><span className="block text-xs text-text-secondary">{[item.service, durationLabel(item.minutes)].filter(Boolean).join(' · ')}{until}</span></span>
@@ -189,6 +190,7 @@ const AssignFlow = ({
             });
             const picker = (header, onPick) => (
               <StaffPicker
+ boxed
                 key={item.id}
                 people={ctx.people}
                 selectedIds={picked}
@@ -211,6 +213,7 @@ const AssignFlow = ({
               <>
               <p className="mb-1.5 font-body font-body-medium text-[13px] text-text-primary">{item.isCouple ? staffLabelPlural : staffLabel}</p>
               <StaffPickRow
+ inline
                 people={pickedPeople}
                 max={max}
                 statusLine={info.statusLine}
@@ -235,8 +238,7 @@ const AssignFlow = ({
     footer = (
       <div className="flex items-center gap-3 w-full">
         <span className={`flex-1 text-xs ${saveError ? 'text-error' : 'text-text-secondary'}`}>{saveError || (incomplete ? need : `${picked.length} picked`)}</span>
-        <button type="button" disabled={incomplete || saving || !ctx.ready} onClick={() => (hasRooms ? setStep('room') : save())}
-          className="min-h-touch px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : hasRooms ? `Next: ${locationLabel.toLowerCase()}` : 'Assign'}</button>
+        <Button variant="primary" disabled={incomplete || saving || !ctx.ready} onClick={() => (hasRooms ? setStep('room') : save())}>{saving ? 'Saving…' : hasRooms ? `Next: ${locationLabel.toLowerCase()}` : 'Assign'}</Button>
       </div>
     );
   } else if (step === 'room' && item) {
@@ -249,14 +251,14 @@ const AssignFlow = ({
     );
     body = (
       <div className="px-4 pb-4">
-        <button type="button" onClick={() => { setStep('staff'); setSaveError(null); }} className="inline-flex items-center gap-1 min-h-touch -ml-1 pr-3 text-sm font-medium text-primary"><Icon name="ChevronLeft" size={16} />{item.isCouple ? staffLabelPlural : staffLabel}: {picked.map(nameOf).join(', ')}</button>
+        <Button variant="ghost" size="small" iconName="ChevronLeft" onClick={() => { setStep('staff'); setSaveError(null); }}>{item.isCouple ? staffLabelPlural : staffLabel}: {picked.map(nameOf).join(', ')}</Button>
         <div className="mt-1 border border-border rounded-spa overflow-hidden">{roomRow('', `No ${locationLabel.toLowerCase()} assigned`)}{rooms.map((r) => roomRow(r.id, r.name))}</div>
       </div>
     );
     footer = (
       <div className="flex items-center gap-3 w-full">
         <span className={`flex-1 text-xs ${saveError ? 'text-error' : 'text-text-secondary'}`}>{saveError || ''}</span>
-        <button type="button" disabled={saving} onClick={save} className="min-h-touch px-5 rounded-spa bg-primary text-white text-sm font-semibold disabled:opacity-45">{saving ? 'Saving…' : 'Assign'}</button>
+        <Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Assign'}</Button>
       </div>
     );
   }

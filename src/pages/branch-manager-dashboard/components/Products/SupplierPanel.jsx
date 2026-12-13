@@ -1,4 +1,5 @@
 import PhoneField, { usePhoneState } from '../../../../components/ui/PhoneField';
+import Button from 'components/ui/Button';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { PanelShell, FormBody, Field, TextInput, SwitchRow, InlineError, InfoRows } from '../../../../components/ui/PanelFormKit';
@@ -6,6 +7,7 @@ import { createSupplier, updateSupplier, deleteSupplier } from '../../../../serv
 import { npr } from '../../../../services/productsView';
 import { friendlyError } from '../../../../utils/friendlyError';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // New / edit supplier (V25). A supplier that products or receives point to is switched off instead of deleted.
 const SupplierPanel = ({ supplier = null, suppliers, canManage, onClose, onSaved, onDeleted, width }) => {
   const editing = !!supplier;
@@ -50,7 +52,7 @@ const SupplierPanel = ({ supplier = null, suppliers, canManage, onClose, onSaved
   return (
     <PanelShell width={width} variant="panel" title={editing ? 'Supplier' : 'New supplier'} onClose={onClose} dirty={dirty} busy={saving} reason={reason}
       hideFooter={!canManage}
-      footerLeft={editing && canManage && !used ? <button type="button" onClick={() => setConfirmDelete(true)} className="h-9 px-2 text-[13px] text-error hover:underline">Delete</button> : null}
+      footerLeft={editing && canManage && !used ? <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>Delete</Button> : null}
       primary={{ label: saving ? 'Saving…' : (editing ? 'Save changes' : 'Add supplier'), onClick: save, disabled: !!reason, loading: saving }}>
       <FormBody>
         <InlineError message={serverError} />
@@ -63,8 +65,7 @@ const SupplierPanel = ({ supplier = null, suppliers, canManage, onClose, onSaved
         </div>
         <Field label="Email" id="sp-email" error={errors.email}><TextInput id="sp-email" error={errors.email} value={form.email} disabled={!canManage} onChange={(e) => set('email')(e.target.value)} /></Field>
         <Field label="Notes" id="sp-notes">
-          <textarea id="sp-notes" rows={3} value={form.notes} disabled={!canManage} onChange={(e) => set('notes')(e.target.value)} placeholder="Delivery days, order desk number…"
-            className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
+          <Textarea id="sp-notes" rows={3} value={form.notes ?? ''} isDisabled={!canManage} onChange={(v) => set('notes')(v)} placeholder="Delivery days, order desk number…" />
         </Field>
         {editing && canManage && <SwitchRow id="sp-active" label="Active" description="Switch off to stop offering them when receiving stock. Their history stays." checked={form.isActive} onChange={set('isActive')} />}
         {editing && <InfoRows rows={[['Products', String(supplier.products)], supplier.value ? ['Stock here, at cost', npr(supplier.value)] : null]} />}

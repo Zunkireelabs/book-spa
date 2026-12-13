@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import ValueCorrectionView from '../../../../components/ui/ValueCorrectionView';
 import {
@@ -29,9 +30,8 @@ import { ExtendView, ContactView, CouponView } from './VoucherActionViews';
 import { wordBranch, wordBranchCap } from '../../../../utils/industryTerms';
 
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
-const SECTION = 'text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2';
-const ghostBtn = 'max-md:min-h-11 h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 text-text-primary hover:bg-[#FAFAF9]';
-const primaryBtn = 'max-md:min-h-11 h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(45,90,39,.25),inset_0_1px_0_rgba(255,255,255,.15)] hover:bg-primary/95';
+const SECTION = 'text-caption-2-medium text-text-tertiary uppercase tracking-wider mb-2';
+const ghostBtn = 'max-md:min-h-11 h-8 px-3 rounded-md border border-border bg-white text-body-2-medium inline-flex items-center gap-1.5 text-text-primary hover:bg-[#FAFAF9]';
 const SUB_VIEWS = ['claim', 'correct', 'extend', 'contact', 'coupon'];
 const phoneText = (p) => (p ? (formatPhoneGrouped(p) || p) : '');
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
@@ -113,7 +113,7 @@ const ClaimView = ({ voucher, branches, services, onBack, onClose, onDone, width
             <TextInput id="vc-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember for this visit…" />
           </Field>
         ) : (
-          <button type="button" onClick={() => setShowNotes(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add note</button>
+          <Button variant="ghost" size="sm" onClick={() => setShowNotes(true)}>+ Add note</Button>
         )}
         <InfoRows rows={[['Value left', `${formatNPR(remaining)} → ${formatNPR(remaining - amountNum)}`, amountNum > remaining ? 'error' : 'total']]} />
       </FormBody>
@@ -305,8 +305,8 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
         <div className="px-5 pt-5">
           <div role="alert" className="flex items-center gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2">
             <Icon name="AlertCircle" size={14} className="text-error shrink-0" />
-            <p className="flex-1 text-[13px] text-error">{loadError}</p>
-            <button type="button" onClick={loadData} className="text-[13px] font-body-medium text-error underline">Retry</button>
+            <p className="flex-1 text-body-2-regular text-error">{loadError}</p>
+            <Button variant="ghost" size="sm" onClick={loadData}>Retry</Button>
           </div>
         </div>
       )}
@@ -322,42 +322,42 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                     : <span className="text-[17px] font-semibold tracking-[-0.3px] text-text-primary truncate">{v.guestName}</span>}
                   <StatusPill status={status} config={STATUS} />
                 </div>
-                <p className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums truncate">{headSub}</p>
+                <p className="text-caption-1-regular text-text-tertiary mt-0.5 tabular-nums truncate">{headSub}</p>
               </div>
             </div>
             {(canRedeem || canMarkUsed || headerRemind || v) && (
               <div className="flex gap-2 mt-4 flex-wrap">
-                {canRedeem && <button type="button" onClick={() => setView('claim')} className={primaryBtn} data-redeem><Icon name="Ticket" size={14} />Redeem</button>}
-                {canMarkUsed && <button type="button" onClick={() => setView('coupon')} className={primaryBtn} data-mark-used><Icon name="Check" size={14} />Mark used</button>}
+                {canRedeem && <Button variant="primary" size="sm" iconName="Ticket" onClick={() => setView('claim')} data-redeem>Redeem</Button>}
+                {canMarkUsed && <Button variant="secondary" size="sm" iconName="Check" onClick={() => setView('coupon')} data-mark-used>Mark used</Button>}
                 {headerRemind && (
                   <a href={headerRemind.url} target="_blank" rel="noopener noreferrer" onClick={() => logRemind(headerRemind.to)} className={ghostBtn} data-remind><Icon name="MessageSquare" size={14} />Remind</a>
                 )}
-                <button type="button" onClick={() => copy(v.voucherCode)} className={ghostBtn} data-copy-code><Icon name={copied ? 'Check' : 'Copy'} size={14} />{copied ? 'Copied' : 'Copy code'}</button>
+                <Button variant="secondary" size="sm" iconName={copied ? 'Check' : 'Copy'} onClick={() => copy(v.voucherCode)} data-copy-code>{copied ? 'Copied' : 'Copy code'}</Button>
               </div>
             )}
           </div>
 
           <div className="px-5 py-[18px] flex flex-col gap-[18px]">
             {notice && (
-              <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-[13px] text-success">
+              <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success">
                 <Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span>
               </p>
             )}
             {v.needsCheck && (
-              <div className="flex items-start gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-3 text-[13px]" data-needs-check>
+              <div className="flex items-start gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-3 text-body-2-regular" data-needs-check>
                 <Icon name="AlertTriangle" size={15} className="text-[#4338CA] mt-0.5 shrink-0" />
                 <p className="flex-1 text-[#3730A3]">Given free before the update. Check whether it was already used before anyone redeems it.</p>
-                {canManage && <button type="button" onClick={() => navigate('?view=vouchers&review=1')} className="text-[13px] font-semibold text-[#4338CA] hover:underline whitespace-nowrap">Check</button>}
+                {canManage && <Button variant="ghost" size="sm" onClick={() => navigate('?view=vouchers&review=1')}>Check</Button>}
               </div>
             )}
 
             <TicketCard v={v} sub={ticketSub} left={`${v.issueKind === 'free' ? 'Given' : 'Sold'} ${longDate(v.issuedDate)} · ${v.branchName}`} right={valid.text} rightTone={status === 'usedUp' || status === 'used' ? '' : valid.tone} />
 
             {match && !v.customerId && canManage && (
-              <div className="flex items-center gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3.5 py-2.5 text-[13px]" data-match-banner>
+              <div className="flex items-center gap-2.5 rounded-[10px] border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3.5 py-2.5 text-body-2-regular" data-match-banner>
                 <Icon name="Link" size={14} className="text-[#4F46E5] shrink-0" />
                 <p className="flex-1 min-w-0 text-[#3730A3] truncate">Same phone as {match.customerName}&apos;s profile</p>
-                <button type="button" disabled={linking} onClick={linkMatch} className="text-[13px] font-semibold text-[#4338CA] hover:underline disabled:opacity-50">{linking ? 'Linking…' : 'Link'}</button>
+                <Button variant="ghost" size="sm" disabled={linking} onClick={linkMatch}>{linking ? 'Linking…' : 'Link'}</Button>
               </div>
             )}
 
@@ -365,39 +365,39 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
               <div className={SECTION}>People</div>
               <div className="border border-border rounded-[10px] divide-y divide-[#F1F1EF]" data-people>
                 <div className="flex items-center gap-3 px-3.5 py-2.5">
-                  <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">For</span>
+                  <span className="w-[74px] text-caption-2-medium text-text-tertiary uppercase tracking-[.04em] shrink-0">For</span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-medium text-text-primary truncate">{v.guestName}</p>
-                    <p className="text-[12.5px] text-text-tertiary tabular-nums truncate">{fPhone ? phoneText(fPhone) : (v.guestInfo || 'No phone yet')}{v.customerId && <> · <Link to={profileUrl} className="hover:underline">customer profile</Link></>}</p>
+                    <p className="text-body-2-medium text-text-primary truncate">{v.guestName}</p>
+                    <p className="text-caption-1-regular text-text-tertiary tabular-nums truncate">{fPhone ? phoneText(fPhone) : (v.guestInfo || 'No phone yet')}{v.customerId && <> · <Link to={profileUrl} className="hover:underline">customer profile</Link></>}</p>
                   </div>
-                  {forUrl ? <a href={forUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('for')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-for><Icon name="MessageSquare" size={13} />Remind</a>
+                  {forUrl ? <a href={forUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('for')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-caption-1-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-for><Icon name="MessageSquare" size={13} />Remind</a>
                     : !fPhone && canManage ? <MiniButton icon={<Icon name="Plus" size={13} />} onClick={() => { setContactFocus('phone'); setView('contact'); }} data-add-phone>Add phone</MiniButton> : null}
                 </div>
                 {(v.buyerName || v.buyerCustomerId) && (
                   <div className="flex items-center gap-3 px-3.5 py-2.5">
-                    <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">Bought by</span>
+                    <span className="w-[74px] text-caption-2-medium text-text-tertiary uppercase tracking-[.04em] shrink-0">Bought by</span>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-medium text-text-primary truncate">{v.buyerName}</p>
-                      <p className="text-[12.5px] text-text-tertiary tabular-nums truncate">{bPhone ? phoneText(bPhone) : 'No phone yet'}{buyerUrlProfile && <> · <Link to={buyerUrlProfile} className="hover:underline">customer profile</Link></>}</p>
+                      <p className="text-body-2-medium text-text-primary truncate">{v.buyerName}</p>
+                      <p className="text-caption-1-regular text-text-tertiary tabular-nums truncate">{bPhone ? phoneText(bPhone) : 'No phone yet'}{buyerUrlProfile && <> · <Link to={buyerUrlProfile} className="hover:underline">customer profile</Link></>}</p>
                     </div>
-                    {buyerUrl && <a href={buyerUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('buyer')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-[12px] font-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-buyer><Icon name="MessageSquare" size={13} />Remind</a>}
+                    {buyerUrl && <a href={buyerUrl} target="_blank" rel="noopener noreferrer" onClick={() => logRemind('buyer')} className="h-[26px] px-[9px] rounded-md border border-border bg-white text-caption-1-medium inline-flex items-center gap-[5px] hover:bg-[#FAFAF9]" data-remind-buyer><Icon name="MessageSquare" size={13} />Remind</a>}
                   </div>
                 )}
                 {used.length > 0 && (
                   <div className="flex items-center gap-3 px-3.5 py-2.5">
-                    <span className="w-[74px] text-[11.5px] text-text-tertiary font-medium uppercase tracking-[.04em] shrink-0">Used by</span>
+                    <span className="w-[74px] text-caption-2-medium text-text-tertiary uppercase tracking-[.04em] shrink-0">Used by</span>
                     <div className="flex-1 min-w-0 space-y-1">
                       {used.map((u) => (
                         <div key={u.name}>
-                          <p className="text-[13px] font-medium text-text-primary truncate">{u.name}</p>
-                          <p className="text-[12.5px] text-text-tertiary tabular-nums">{u.visits} visit{u.visits === 1 ? '' : 's'} · {longDate(u.last).replace(/ \d{4}$/, '')}</p>
+                          <p className="text-body-2-medium text-text-primary truncate">{u.name}</p>
+                          <p className="text-caption-1-regular text-text-tertiary tabular-nums">{u.visits} visit{u.visits === 1 ? '' : 's'} · {longDate(u.last).replace(/ \d{4}$/, '')}</p>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
               </div>
-              <p className="text-[12.5px] text-text-tertiary mt-2">
+              <p className="text-caption-1-regular text-text-tertiary mt-2">
                 Anyone with the code can use it.{!fPhone && bPhone ? ` Remind sends ${firstName(v.buyerName)} a message to pass on, until we have ${firstName(v.guestName)}'s number.` : ''}
               </p>
             </section>
@@ -416,7 +416,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
             <section>
               <div className={`${SECTION} flex items-baseline justify-between gap-3`}>
                 <span>History</span>
-                <button type="button" onClick={() => navigate(`?view=voucher-activity&voucher=${voucherId}&r=all`)} className="max-md:py-3 normal-case tracking-normal text-[12px] font-normal text-[#515152] hover:text-text-primary hover:underline" data-see-all>See all</button>
+                <Button variant="ghost" size="sm" onClick={() => navigate(`?view=voucher-activity&voucher=${voucherId}&r=all`)} data-see-all>See all</Button>
               </div>
               <ul className="flex flex-col" data-timeline>
                 {items.map((it) => {
@@ -424,14 +424,14 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                   return (
                     <li key={it.key} className="flex gap-3 items-start py-2" data-history-item>
                       <div className="w-10 text-center rounded-md bg-[#FAFAF9] border border-border py-[3px] shrink-0">
-                        <b className="block text-[14px] font-semibold tabular-nums">{String(tile.day).padStart(2, '0')}</b>
+                        <b className="block text-body-semibold tabular-nums">{String(tile.day).padStart(2, '0')}</b>
                         <span className="text-[9.5px] text-text-tertiary font-semibold uppercase">{tile.mon}</span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-medium text-text-primary">{it.title}</p>
-                        {it.sub && <p className="text-[12.5px] text-text-tertiary mt-0.5">{it.sub}</p>}
+                        <p className="text-body-2-medium text-text-primary">{it.title}</p>
+                        {it.sub && <p className="text-caption-1-regular text-text-tertiary mt-0.5">{it.sub}</p>}
                       </div>
-                      <span className={`text-[13px] font-semibold tabular-nums whitespace-nowrap ${it.amount > 0 ? 'text-[#15803D]' : it.amount < 0 ? 'text-text-primary' : 'text-[#B4B4BA]'}`}>
+                      <span className={`text-body-2-semibold tabular-nums whitespace-nowrap ${it.amount > 0 ? 'text-[#15803D]' : it.amount < 0 ? 'text-text-primary' : 'text-[#B4B4BA]'}`}>
                         {!it.amount ? '—' : `${it.amount > 0 ? '+' : '−'} ${Math.abs(it.amount).toLocaleString('en-IN')}`}
                       </span>
                     </li>
@@ -439,7 +439,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
                 })}
               </ul>
             </section>
-            {v.remarks && <p className="text-[12.5px] text-text-tertiary whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {v.remarks}</p>}
+            {v.remarks && <p className="text-caption-1-regular text-text-tertiary whitespace-pre-wrap"><span className="text-[#515152] font-medium">Remarks</span> · {v.remarks}</p>}
           </div>
         </>
       )}

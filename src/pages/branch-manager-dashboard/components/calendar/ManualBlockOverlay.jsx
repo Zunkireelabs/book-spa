@@ -1,4 +1,5 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
@@ -53,15 +54,12 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
       )}
 
       {range.blockId && (
-        <Tooltip label="Remove block" className="contents"><button
-          type="button"
+        <Tooltip label="Remove block" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="X"
           onClick={onDeleteClick}
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-1 right-1 w-4 h-4 rounded-full bg-surface border border-border text-text-secondary hover:text-error flex items-center justify-center opacity-0 group-hover:opacity-100 spa-transition-fast"
+          className="absolute top-1 right-1 opacity-0 group-hover:opacity-100"
           aria-label="Remove block"
-        >
-          <Icon name="X" size={10} />
-        </button></Tooltip>
+        /></Tooltip>
       )}
 
       {range.blockId && (

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import BookingServicesBlock from './BookingServicesBlock';
 import { buildBookingBlock } from '../../utils/bookingBlock';
 import { lockReason } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
@@ -15,6 +15,8 @@ describe('lock chip instead of Remove (ZNLY-402 piece 5)', () => {
     render(<BookingServicesBlock block={block} mode="full" rowAction={rowAction} />);
     expect(screen.getAllByText('Started').length).toBeGreaterThan(0);
     expect(screen.getByText('Paid', { selector: 'span[data-row-locked]' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Actions for/ })).toHaveLength(1); // locked rows have no menu
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Svc c' }));
+    expect(screen.getByRole('menuitem', { name: 'Remove service' })).toBeTruthy();
   });
 });

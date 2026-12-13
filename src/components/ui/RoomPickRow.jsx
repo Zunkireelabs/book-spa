@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import SearchBox from './SearchBox';
+import { CONTROL } from './control';
 import PickShell from './PickShell';
 import { roomStates, anyAvailableLine, statusText } from '../../utils/roomPick';
 import { formatClockNow } from '../../utils/clockTime';
@@ -71,7 +73,7 @@ const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPi
   const needle = q.trim().toLowerCase();
   const hits = needle ? states.filter((x) => x.room.name.toLowerCase().includes(needle)) : states;
   const timed = states.length > 0 && states[0].state != null;
-  const Head = ({ children }) => <div className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">{children}</div>;
+  const Head = ({ children }) => <div className="px-4 pt-3 pb-1 text-caption-2-semibold uppercase tracking-wide text-text-secondary">{children}</div>;
   const row = (st) => {
     const on = st.room.id === value;
     const full = st.state === 'full';
@@ -96,12 +98,11 @@ const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPi
     <div>
       <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">
         <h3 className="font-heading font-heading-semibold text-[17px] leading-snug text-text-primary">{title}</h3>
-        {sub && <p className="text-[13.5px] text-text-secondary">{sub}</p>}
+        {sub && <p className="text-body-2-regular text-text-secondary">{sub}</p>}
       </div>
       {showSearch && (
         <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
-          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${roomWord}s…`} aria-label={`Search ${roomWord}s`}
-            className="w-full h-10 px-3 border border-border rounded-spa text-sm focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20" />
+          <SearchBox value={q} onChange={setQ} placeholder={`Search ${roomWord}s…`} ariaLabel={`Search ${roomWord}s`} className="w-full" />
         </div>
       )}
       {!needle && (

@@ -1,4 +1,5 @@
 import { nepalLocalDate } from '../../../../utils/nepalTime';
+import Button from 'components/ui/Button';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { getBookingDayCounts } from '../../../../services/api';
@@ -164,37 +165,24 @@ const MiniMonthCalendar = ({ selectedDate, onDateSelect, branchId }) => {
     else setYearRangeStart(yearRangeStart + YEAR_GRID_SIZE);
   };
 
-  const pickerCell = (active) =>
-    `py-2.5 rounded-spa text-[13px] spa-transition-fast ${
-      active ? 'bg-primary text-white font-semibold' : 'text-text-primary hover:bg-background'
-    }`;
-
   return (
     <div ref={rootRef} className="select-none relative w-[336px] max-w-full">
       {/* Header navigation — label click drills days -> months -> years */}
       <div className="flex items-center justify-between mb-2">
-        <button onClick={handlePrevHeaderNav} className="p-1 rounded-sm hover:bg-background spa-transition-fast" aria-label="Previous">
-          <Icon name="ChevronLeft" size={14} className="text-text-secondary" />
-        </button>
-        <button
-          onClick={handleHeaderClick}
-          disabled={pickerMode === 'years'}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-sm hover:bg-background spa-transition-fast disabled:cursor-default disabled:hover:bg-transparent"
-        >
-          <span className="font-heading font-heading-semibold text-sm text-text-primary">{headerLabel}</span>
-          {pickerMode !== 'years' && <Icon name="ChevronDown" size={12} className="text-text-secondary" />}
-        </button>
-        <button onClick={handleNextHeaderNav} className="p-1 rounded-sm hover:bg-background spa-transition-fast" aria-label="Next">
-          <Icon name="ChevronRight" size={14} className="text-text-secondary" />
-        </button>
+        <Button variant="ghost" size="xs" iconOnly iconName="ChevronLeft" onClick={handlePrevHeaderNav} aria-label="Previous" />
+        <Button variant="ghost" size="xs" onClick={handleHeaderClick} disabled={pickerMode === 'years'}
+          trailingIcon={pickerMode !== 'years' ? <Icon name="ChevronDown" size={12} /> : undefined}>
+          {headerLabel}
+        </Button>
+        <Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" onClick={handleNextHeaderNav} aria-label="Next" />
       </div>
 
       {pickerMode === 'years' && (
         <div className="grid grid-cols-3 gap-1">
           {Array.from({ length: YEAR_GRID_SIZE }, (_, i) => yearRangeStart + i).map(y => (
-            <button key={y} onClick={() => { setViewYear(y); setPickerMode('months'); }} className={pickerCell(y === viewYear)}>
+            <Button key={y} size="small" variant={y === viewYear ? 'ghost' : 'secondary'} aria-pressed={y === viewYear} onClick={() => { setViewYear(y); setPickerMode('months'); }}>
               {y}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -202,9 +190,9 @@ const MiniMonthCalendar = ({ selectedDate, onDateSelect, branchId }) => {
       {pickerMode === 'months' && (
         <div className="grid grid-cols-3 gap-1">
           {MONTHS.map((m, i) => (
-            <button key={m} onClick={() => { setViewMonth(i); setPickerMode('days'); }} className={pickerCell(i === viewMonth)}>
+            <Button key={m} size="small" variant={i === viewMonth ? 'ghost' : 'secondary'} aria-pressed={i === viewMonth} onClick={() => { setViewMonth(i); setPickerMode('days'); }}>
               {m}
-            </button>
+            </Button>
           ))}
         </div>
       )}

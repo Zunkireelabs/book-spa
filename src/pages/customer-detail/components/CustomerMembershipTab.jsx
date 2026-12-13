@@ -51,7 +51,7 @@ const CustomerMembershipTab = ({ membership }) => {
 
   const st = STATUS[membership.status] || { label: String(membership.status || '').replace(/^./, (c) => c.toUpperCase()), pill: 'bg-background text-text-secondary' };
   const showBalance = membership.status !== 'lapsed';
-  const Cell = ({ k, v }) => <div className="min-w-0"><span className="block text-xs text-text-secondary">{k}</span><span className="block text-[13px] font-medium text-text-primary tabular-nums truncate">{v}</span></div>;
+  const Cell = ({ k, v }) => <div className="min-w-0"><span className="block text-xs text-text-secondary">{k}</span><span className="block text-body-2-medium text-text-primary tabular-nums truncate">{v}</span></div>;
 
   return (
     <div className="space-y-4">
@@ -74,9 +74,9 @@ const CustomerMembershipTab = ({ membership }) => {
             <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
           </div>
         ) : transactions.length === 0 ? (
-          <p className="px-4 py-3 text-[13px] text-text-secondary">No transactions yet</p>
+          <p className="px-4 py-3 text-body-2-regular text-text-secondary">No transactions yet</p>
         ) : transactions.map((t) => (
-          <div key={t.id} className="grid grid-cols-[72px_minmax(0,1fr)_auto] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-[13px] text-text-secondary">
+          <div key={t.id} className="grid grid-cols-[72px_minmax(0,1fr)_auto] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary">
             <span className="tabular-nums text-text-primary font-semibold">{formatShort(t.created_at)}</span>
             <span className="min-w-0 truncate">{kindLabel(t.kind)} · by {t.performer?.full_name || 'System'}</span>
             <span className={`tabular-nums font-medium ${Number(t.amount) < 0 ? 'text-error' : 'text-success'}`}>{Number(t.amount) < 0 ? '−' : '+'}{formatNPR(Math.abs(t.amount))}</span>

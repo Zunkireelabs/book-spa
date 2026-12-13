@@ -1,6 +1,9 @@
 import { nepalLocalDate } from '../../../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
@@ -168,7 +171,6 @@ const RosterPanel = ({ branchId }) => {
     setMonth(d.getMonth() + 1);
     setYear(d.getFullYear());
   };
-  const arrow = 'w-9 h-9 shrink-0 flex items-center justify-center rounded-spa border border-border bg-surface text-text-secondary hover:border-primary hover:text-primary spa-transition-fast';
 
   return (
     <div className="space-y-5">
@@ -180,7 +182,7 @@ const RosterPanel = ({ branchId }) => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
           <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
         </div>
       )}
 
@@ -198,9 +200,7 @@ const RosterPanel = ({ branchId }) => {
 
           <div className="w-px h-6 bg-border mx-0.5" />
 
-          <button type="button" onClick={() => shift(-1)} aria-label={view === 'week' ? 'Previous week' : 'Previous month'} className={arrow}>
-            <Icon name="ChevronLeft" size={15} />
-          </button>
+          <Button variant="secondary" iconOnly iconName="ChevronLeft" onClick={() => shift(-1)} aria-label={view === 'week' ? 'Previous week' : 'Previous month'} />
           {view === 'week' ? (
             <span data-testid="roster-range" className="font-body font-body-medium text-sm text-text-primary px-1 whitespace-nowrap">{rangeLabel}</span>
           ) : (
@@ -213,32 +213,16 @@ const RosterPanel = ({ branchId }) => {
               </div>
             </>
           )}
-          <button type="button" onClick={() => shift(1)} aria-label={view === 'week' ? 'Next week' : 'Next month'} className={arrow}>
-            <Icon name="ChevronRight" size={15} />
-          </button>
+          <Button variant="secondary" iconOnly iconName="ChevronRight" onClick={() => shift(1)} aria-label={view === 'week' ? 'Next week' : 'Next month'} />
 
           <div className="w-px h-6 bg-border mx-0.5" />
 
-          <button
-            type="button"
-            onClick={jumpToToday}
-            className="h-9 px-3.5 rounded-spa border border-border bg-surface text-sm font-body font-body-medium text-text-primary hover:border-primary hover:text-primary spa-transition-fast"
-          >
-            Today
-          </button>
-          <div className="inline-flex h-9 rounded-spa border border-border overflow-hidden" role="group" aria-label="Roster range">
+          <Button variant="secondary" onClick={jumpToToday}>Today</Button>
+          <SegmentedControl aria-label="Roster range" selectedKeys={[view]} onSelectionChange={(keys) => { const v = [...keys][0]; if (!v) return; setView(v); if (v === 'month') setScrollToTodayTick(t => t + 1); }}>
             {[['week', 'Week'], ['month', 'Month']].map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={view === v}
-                onClick={() => { setView(v); if (v === 'month') setScrollToTodayTick(t => t + 1); }}
-                className={`px-3 text-sm font-body font-body-medium spa-transition-fast ${view === v ? 'bg-primary text-white' : 'bg-surface text-text-secondary hover:text-primary'}`}
-              >
-                {label}
-              </button>
+              <SegmentedControlItem key={v} id={v}>{label}</SegmentedControlItem>
             ))}
-          </div>
+          </SegmentedControl>
         </div>
 
         {loading && (
@@ -318,13 +302,9 @@ const RosterPanel = ({ branchId }) => {
                         </div>
                         <div className="min-w-0">
                           <div className="font-body font-body-medium text-sm text-text-primary truncate">{t.name}</div>
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/${orgSlug}/staff/${t.id}#working-hours`)}
-                            className="font-caption text-[11px] text-primary hover:underline inline-flex items-center gap-0.5"
-                          >
+                          <LinkButton size="xs" onClick={() => navigate(`/${orgSlug}/staff/${t.id}#working-hours`)}>
                             Usual weekly hours ›
-                          </button>
+                          </LinkButton>
                         </div>
                       </div>
                     </td>
@@ -340,7 +320,7 @@ const RosterPanel = ({ branchId }) => {
                         return (
                           <td key={d.date} className={tdCls}>
                             <Tooltip label="Business closed" className="contents"><div
-                              className="w-full h-16 flex items-center justify-center rounded-spa text-text-tertiary text-[11px] font-body font-body-medium gap-1 border border-border"
+                              className="w-full h-16 flex items-center justify-center rounded-spa text-text-tertiary text-caption-2-regular font-body font-body-medium gap-1 border border-border"
                               style={{ background: 'repeating-linear-gradient(45deg,#f3f4f6,#f3f4f6 6px,#e5e7eb 6px,#e5e7eb 12px)' }}
                               data-cell="closed"
                             >
@@ -364,7 +344,7 @@ const RosterPanel = ({ branchId }) => {
                             }`}
                           >
                             {kind === 'off' ? (
-                              <span className="font-body text-[11px] text-text-tertiary">{usual.noHours && !override ? 'No set hours' : 'Off'}</span>
+                              <span className="font-body text-caption-2-regular text-text-tertiary">{usual.noHours && !override ? 'No set hours' : 'Off'}</span>
                             ) : (
                               <span className="px-2 font-data text-[10.5px] leading-tight text-text-secondary">{clock(String(eff.startTime).slice(0, 5))}–<wbr />{clock(String(eff.endTime).slice(0, 5))}</span>
                             )}
@@ -408,7 +388,7 @@ const RosterPanel = ({ branchId }) => {
       })()}
 
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="font-caption font-caption-medium text-[11px] uppercase tracking-wide text-text-tertiary mr-1">Key</span>
+        <span className="font-caption font-caption-medium text-caption-2-regular uppercase tracking-wide text-text-tertiary mr-1">Key</span>
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background text-xs text-text-secondary">
           <span className="w-2.5 h-2.5 rounded-full border border-border bg-surface inline-block" /> Usual hours
         </span>
@@ -420,17 +400,10 @@ const RosterPanel = ({ branchId }) => {
         </span>
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-background text-xs text-text-secondary">
           <span className="w-2.5 h-2.5 rounded-full bg-gray-300 inline-block" /> Business closed
-          <button
-            type="button"
-            onClick={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)}
-            className="text-primary hover:underline inline-flex items-center gap-0.5 font-body-medium"
-          >
-            <Icon name="Pencil" size={10} />
-            <span>Edit</span>
-          </button>
+          <LinkButton size="xs" onClick={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)} leadingIcon={() => <Icon name="Pencil" size={10} />}>Edit</LinkButton>
         </span>
       </div>
-      <p className="font-caption text-[11px] text-text-tertiary">Click any day to change its hours. Each day saves on its own.</p>
+      <p className="font-caption text-caption-2-regular text-text-tertiary">Click any day to change its hours. Each day saves on its own.</p>
     </div>
   );
 };

@@ -1,7 +1,17 @@
+import Button from 'components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { formatDistanceToNow, format, parseISO } from 'date-fns';
-import Icon from '../../../../components/AppIcon';
+import AppIcon from '../../../../components/AppIcon';
+import { RiPhoneLine, RiPencilLine, RiCloseCircleLine, RiMoreFill, RiSideBarLine } from '@remixicon/react';
+
+// Same icon family and sizes as the sidebar and calendar toolbar (Remix line, 20px).
+const REMIX = { Phone: RiPhoneLine, Pencil: RiPencilLine, XCircle: RiCloseCircleLine, MoreHorizontal: RiMoreFill, PanelRightClose: RiSideBarLine };
+function Icon({ name, size = 16, ...props }) {
+  const R = REMIX[name];
+  return R ? <R size={size <= 14 ? 16 : 20} {...props} /> : <AppIcon name={name} size={size} {...props} />;
+}
 import SidePanel from '../../../../components/ui/SidePanel';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
@@ -23,6 +33,7 @@ import { useIndustry } from '../../../../hooks/useIndustry';
 import { useClock } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
   { value: 'newest', label: 'Newest first' },
@@ -159,10 +170,10 @@ export const WaitlistEntryForm = ({ initial, services, therapists, branchId, sta
         <div className="grid grid-cols-2 gap-3">
           <DateField label="Preferred date" value={form.preferredDate} onChange={(d) => setForm((f) => ({ ...f, preferredDate: d }))} hint={form.preferredDate ? undefined : 'Blank means any day.'} />
           <Field label="Preferred time">
-            <label className="flex items-center gap-2 h-10 text-[13px] text-text-secondary cursor-pointer">
+            <label className="flex items-center gap-2 h-10 text-body-medium text-text-secondary cursor-pointer">
               <input
                 type="checkbox"
-                className="accent-primary w-4 h-4"
+                className="w-4 h-4 rounded-[5px] border-border-button-default text-accent-500 focus:ring-accent-500/40"
                 checked={!useSpecificTime}
                 onChange={(e) => {
                   const anyTime = e.target.checked;
@@ -182,18 +193,20 @@ export const WaitlistEntryForm = ({ initial, services, therapists, branchId, sta
 
         <Field label={`Preferred ${staffLower}`}>
           <StaffPickRow
+ inline
             id={form.preferredTherapistId || null}
             {...pickInfo}
             emptyLabel={`Any ${staffLower}`}
             title={`Preferred ${staffLower}`}
             renderPicker={(close) => (
               <StaffPicker
+ boxed
                 people={staffPeople}
                 selectedIds={form.preferredTherapistId ? [form.preferredTherapistId] : []}
                 onChange={(ids) => { setForm((f) => ({ ...f, preferredTherapistId: ids[0] || '' })); close(); }}
                 max={1}
                 header={{ title: `Preferred ${staffLower}${form.customerName.trim() ? ` · ${form.customerName.trim()}` : ''}`, sub: [svc?.name || 'Any service', useFit ? `${rangeLabel(slotStart, slotEndMin)}` : 'any time'].join(' · ') }}
-                note={useFit ? null : <p className="px-4 pb-2 text-[12.5px] text-text-secondary">Pick a time to see who&apos;s free</p>}
+                note={useFit ? null : <p className="px-4 pb-2 text-caption-1-medium text-text-secondary">Pick a time to see who&apos;s free</p>}
                 onNone={() => { setForm((f) => ({ ...f, preferredTherapistId: '' })); close(); }}
                 noneLabel={`Any ${staffLower}`}
                 staffLabel={staffLabel}
@@ -208,21 +221,15 @@ export const WaitlistEntryForm = ({ initial, services, therapists, branchId, sta
         </Field>
 
         <Field label="Notes">
-          <textarea
-            value={form.notes}
-            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-            rows={2}
-            placeholder="Anything the front desk should know"
-            className={`${CONTROL} h-auto py-2 resize-none`}
-          />
+          <Textarea value={form.notes ?? ''} onChange={(v) => setForm((f) => ({ ...f, notes: v }))} rows={2} placeholder="Anything the front desk should know" />
         </Field>
       </FormBody>
     </PanelShell>
   );
 };
 
-const ICON_BTN = 'w-[34px] h-9 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background hover:text-text-primary spa-transition-fast shrink-0 disabled:opacity-40 disabled:cursor-not-allowed';
-const PHONE_BTN = 'w-11 h-11 flex items-center justify-center rounded-spa border border-border text-text-secondary hover:bg-background shrink-0';
+// The call link is an <a>, so it wears the secondary icon-button look by hand (same 32 px square, 10 px radius, 18 px icon).
+const ICON_BTN = 'size-8 flex items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default shadow-xs text-text-secondary hover:bg-background-primary-hover hover:border-border-button-hover transition-colors shrink-0';
 
 const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phone, onBookIn, onEdit, onRemove }) => {
   const clock = useClock();
@@ -238,47 +245,40 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
   const bookHint = overall ? 'Pick a specific location to book this person in' : undefined;
 
   const bookBtn = canBook && (
-    <Tooltip label={bookHint} className="contents"><button
-      type="button"
-      onClick={() => !overall && onBookIn(entry)}
-      disabled={overall}
-      className="flex-1 h-9 max-lg:h-11 rounded-spa bg-primary text-white text-[13px] font-body font-body-medium hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed"
-    >
-      Book in
-    </button></Tooltip>
+    <Tooltip label={bookHint} className="contents"><Button size="small" onClick={() => !overall && onBookIn(entry)} disabled={overall} className="flex-1 max-lg:h-11">Book in</Button></Tooltip>
   );
   const callBtn = phone && (
-    <a href={`tel:${phone}`} aria-label={`Call ${entry.customer_name}`} className={`${ICON_BTN} max-lg:w-11 max-lg:h-11`}><Icon name="Phone" size={15} /></a>
+    <a href={`tel:${phone}`} aria-label={`Call ${entry.customer_name}`} className={`${ICON_BTN} max-lg:size-11`}><Icon name="Phone" size={18} /></a>
   );
 
   return (
-    <div className="border border-border rounded-spa-lg p-3 max-lg:p-3.5 bg-surface space-y-1.5">
+    <div className="rounded-2xl p-3 max-lg:p-3.5 bg-background-secondary-default space-y-1.5">
       <div className="flex items-start justify-between gap-2">
-        <p className="font-body font-body-semibold text-[13.5px] text-text-primary truncate">{entry.customer_name}</p>
-        <span className="text-xs text-text-secondary whitespace-nowrap">Added {added.replace(/^about /, '')}</span>
+        <p className="text-body-medium text-text-primary truncate">{entry.customer_name}</p>
+        <span className="text-caption-1-medium text-text-secondary whitespace-nowrap">Added {added.replace(/^about /, '')}</span>
       </div>
-      <div className="flex items-center gap-1.5 text-[12.5px] text-text-secondary">
+      <div className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary">
         <span className="w-1.5 h-4 rounded-full shrink-0" style={{ backgroundColor: colorForService(entry.service_id) }} />
         <span className="truncate">{entry.service?.name || 'Any service'}</span>
       </div>
-      <p className="text-xs text-text-secondary">{detail}</p>
-      {entry.notes && <p className="text-xs text-text-secondary italic">"{entry.notes}"</p>}
+      <p className="text-caption-1-medium text-text-secondary">{detail}</p>
+      {entry.notes && <p className="text-caption-1-medium text-text-secondary italic">"{entry.notes}"</p>}
 
       {/* Desktop: Book in + icon buttons. Phone: Book in, Call, and a "⋯" that opens Edit / Remove, every target 44 px. */}
       <div className="flex gap-1.5 pt-0.5 max-lg:hidden">
         {bookBtn}{callBtn}
-        <button type="button" onClick={() => onEdit(entry)} aria-label="Edit" className={ICON_BTN}><Icon name="Pencil" size={15} /></button>
-        <button type="button" onClick={() => onRemove(entry)} aria-label="Remove" className={ICON_BTN}><Icon name="XCircle" size={15} /></button>
+        <Button variant="secondary" size="small" iconOnly iconName="Pencil" onClick={() => onEdit(entry)} aria-label="Edit" />
+        <Button variant="secondary" size="small" iconOnly iconName="XCircle" onClick={() => onRemove(entry)} aria-label="Remove" />
       </div>
       <div className="lg:hidden pt-1 space-y-2">
         <div className="flex gap-2">
           {bookBtn}{callBtn}
-          <button type="button" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className={PHONE_BTN}><Icon name="MoreHorizontal" size={18} /></button>
+          <Button variant="secondary" iconOnly iconName="MoreHorizontal" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className="max-lg:size-11" />
         </div>
         {more && (
           <div className="flex gap-2">
-            <button type="button" onClick={() => onEdit(entry)} className="flex-1 h-11 rounded-spa border border-border text-[13px] font-body-medium text-text-primary">Edit</button>
-            <button type="button" onClick={() => onRemove(entry)} className="flex-1 h-11 rounded-spa border border-error/30 text-[13px] font-body-medium text-error">Remove</button>
+            <Button variant="secondary" onClick={() => onEdit(entry)} className="flex-1 max-lg:h-11">Edit</Button>
+            <Button variant="danger" onClick={() => onRemove(entry)} className="flex-1 max-lg:h-11">Remove</Button>
           </div>
         )}
       </div>
@@ -286,36 +286,29 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
   );
 };
 
-const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, canViewCustomerDetails, onBookIn, onAdd, onEdit, onRemove, compactHeader }) => {
+const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, canViewCustomerDetails, onBookIn, onAdd, onEdit, onRemove }) => {
   const overall = isOverallBranch(branchId);
   const { entries, loading, error, sort, setSort, reload } = wl;
   return (
     <>
       <div className="px-3.5 pb-3 space-y-2 border-b border-border">
-        <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><button
-          type="button"
-          onClick={() => !overall && onAdd()}
-          disabled={overall}
-          className={`w-full h-9 rounded-spa text-[13px] font-body font-body-medium disabled:opacity-40 disabled:cursor-not-allowed ${compactHeader ? 'max-lg:h-11 bg-primary text-white hover:bg-primary/90' : 'border border-border text-text-primary hover:bg-background'}`}
-        >
-          Add to waitlist
-        </button></Tooltip>
-        {overall && <p className="text-xs text-text-secondary">Pick a specific {locationLabel.toLowerCase()} to add someone to the waitlist</p>}
+        <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><Button variant="secondary" fullWidth iconName="Plus" onClick={() => !overall && onAdd()} disabled={overall} className="max-lg:h-11">Add to waitlist</Button></Tooltip>
+        {overall && <p className="text-caption-1-medium text-text-secondary">Pick a specific {locationLabel.toLowerCase()} to add someone to the waitlist</p>}
         <CustomSelect value={sort} onChange={setSort} options={SORT_OPTIONS} size="sm" />
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
         {error && (
-          <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 bg-error/10 border border-error/20 rounded-spa text-error text-[13px]">
+          <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 bg-error/10 border border-error/20 rounded-xl text-error text-body-medium">
             <span>{error}</span>
-            <button type="button" onClick={reload} className="underline font-body-medium">Retry</button>
+            <LinkButton variant="secondary" onClick={reload}>Retry</LinkButton>
           </div>
         )}
         {loading ? (
-          [0, 1, 2].map((i) => <div key={i} className="h-[112px] rounded-spa-lg bg-background animate-pulse" />)
+          [0, 1, 2].map((i) => <div key={i} className="h-[112px] rounded-xl bg-background animate-pulse" />)
         ) : entries.length === 0 && !error ? (
-          <div className="border border-border rounded-spa-lg p-5 text-center">
-            <p className="text-[13.5px] font-body-semibold text-text-primary">No one on the waitlist</p>
-            <p className="mt-1 text-xs text-text-secondary">When a day is full, add the client here and book them in when a slot opens.</p>
+          <div className="border border-border rounded-xl p-5 text-center">
+            <p className="text-body-medium text-text-primary">No one on the waitlist</p>
+            <p className="mt-1 text-caption-1-medium text-text-secondary">When a day is full, add the client here and book them in when a slot opens.</p>
           </div>
         ) : (
           entries.map((entry) => (
@@ -432,25 +425,15 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
   const sheet = (
     <SidePanel isOpen={sheetOpen} title={`Waitlist · ${wl.entries.length} waiting`} onClose={onCloseSheet}>
       <div className="flex flex-col h-full mx-0 pt-3">
-        <WaitlistList {...listProps} compactHeader />
+        <WaitlistList {...listProps} />
       </div>
     </SidePanel>
   );
 
+  // Hidden: no edge strip; the toolbar's Waitlist button (with the count) brings the panel back.
   if (collapsed) {
     return (
       <>
-        <Tooltip label="Show waitlist" className="contents"><button
-          type="button"
-          onClick={onToggleCollapse}
-          className="max-lg:hidden shrink-0 w-9 border-l border-border bg-background hover:bg-primary/5 flex flex-col items-center justify-start pt-4 gap-2 text-text-secondary"
-          aria-label={`Show waitlist, ${wl.entries.length} waiting`}
-        >
-          <Icon name="ListPlus" size={16} />
-          {wl.entries.length > 0 && (
-            <span className="text-[10px] font-bold bg-primary text-white rounded-full min-w-4 h-4 px-1 flex items-center justify-center">{wl.entries.length}</span>
-          )}
-        </button></Tooltip>
         {sheet}
         {overlays}
       </>
@@ -459,15 +442,13 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
 
   return (
     <>
-      <aside aria-label="Waitlist" className="max-lg:hidden shrink-0 w-[340px] border-l border-border bg-surface flex flex-col h-full">
+      <aside aria-label="Waitlist" className="max-lg:hidden shrink-0 w-[340px] mr-4 mt-3 h-[calc(100%-0.75rem)] rounded-2xl border border-border-button-default bg-background-primary-default shadow-xs overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2.5">
           <div>
-            <b className="font-heading font-heading-semibold text-sm text-text-primary">Waitlist</b>
-            <span className="ml-2 text-xs text-text-secondary">{wl.entries.length} waiting</span>
+            <b className="text-headline-medium text-text-primary">Waitlist</b>
+            <span className="ml-2 text-caption-1-medium text-text-secondary">{wl.entries.length} waiting</span>
           </div>
-          <Tooltip label="Hide" className="contents"><button type="button" onClick={onToggleCollapse} aria-label="Hide waitlist" className="w-[30px] h-[30px] flex items-center justify-center rounded-spa hover:bg-background text-text-secondary">
-            <Icon name="PanelRightClose" size={16} />
-          </button></Tooltip>
+          <Tooltip label="Hide" className="contents"><Button variant="ghost" size="small" iconOnly iconName="PanelRightClose" onClick={onToggleCollapse} aria-label="Hide waitlist" /></Tooltip>
         </div>
         <WaitlistList {...listProps} />
       </aside>

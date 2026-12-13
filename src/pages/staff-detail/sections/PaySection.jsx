@@ -1,6 +1,7 @@
 import React from 'react';
 import Input from '../../../components/ui/Input';
 import { FormRow, Changed, Loading, Problem, Note, KV, npr } from './ui';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 const NumberBox = ({ value, onChange, suffix, prefix, disabled, ariaLabel }) => (
   <div className="flex items-center">
@@ -74,8 +75,8 @@ const PaySection = ({
       )}
       {!editing && <p className="mt-2 text-xs text-text-secondary">Salary and attendance deductions are not part of the commission total; Payroll applies them in the pay run.</p>}
       {!editing && e?.lastPayRun ? (
-        <div className="mt-3"><Note icon="BarChart3">Last pay run: {monthText(e.lastPayRun.periodMonth)}, {npr(e.lastPayRun.netPay)}{e.lastPayRun.status ? ` (${e.lastPayRun.status})` : ''}. {canOpenPayroll && <button type="button" onClick={goPayroll} className="text-primary underline">Open Payroll</button>}</Note></div>
-      ) : !editing && e ? <div className="mt-3"><Note icon="BarChart3">No pay run for this {staffLabel.toLowerCase()} yet. {canOpenPayroll && <button type="button" onClick={goPayroll} className="text-primary underline">Open Payroll</button>}</Note></div> : null}
+        <div className="mt-3"><Note icon="BarChart3">Last pay run: {monthText(e.lastPayRun.periodMonth)}, {npr(e.lastPayRun.netPay)}{e.lastPayRun.status ? ` (${e.lastPayRun.status})` : ''}. {canOpenPayroll && <LinkButton type="button" onClick={goPayroll} variant="primary" size="xs">Open Payroll</LinkButton>}</Note></div>
+      ) : !editing && e ? <div className="mt-3"><Note icon="BarChart3">No pay run for this {staffLabel.toLowerCase()} yet. {canOpenPayroll && <LinkButton type="button" onClick={goPayroll} variant="primary" size="xs">Open Payroll</LinkButton>}</Note></div> : null}
     </div>
   );
 };

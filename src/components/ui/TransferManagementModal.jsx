@@ -25,6 +25,7 @@ import {
 } from '../../services/api';
 import { wordBranch } from '../../utils/industryTerms';
 import { useUse24h } from '../../hooks/useUse24h';
+import Button from 'components/ui/Button';
 
 // Nepal-local 'YYYY-MM-DD' for capping a date input to "today" — new Date().toISOString()
 // is UTC and lands on the previous calendar day between 00:00-05:45 Nepal time (UTC+5:45),
@@ -395,7 +396,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
     return (
       <div className="flex flex-col gap-2" data-transfer-summary>
         <div><TransferPill state={d.state}>{d.pill}</TransferPill></div>
-        <p className={`rounded-spa px-3 py-2 font-body text-[13px] text-text-primary ${d.state === 'now' ? 'bg-primary/5 border border-primary/10' : 'bg-gray-100'}`}>{d.sentence}</p>
+        <p className={`rounded-spa px-3 py-2 font-body text-body-2-regular text-text-primary ${d.state === 'now' ? 'bg-primary/5 border border-primary/10' : 'bg-gray-100'}`}>{d.sentence}</p>
       </div>
     );
   };
@@ -482,7 +483,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
           disabled={reverting}
           className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/30 cursor-pointer"
         />
-        <span className="font-body font-body-medium text-[13px] text-text-primary">
+        <span className="font-body font-body-medium text-body-2-regular text-text-primary">
           {originView ? 'They already returned at a specific past time' : 'Or pick a specific return time'}
         </span>
       </label>
@@ -499,17 +500,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
             <TimeField label="Time" value={customReturnTime} onChange={setCustomReturnTime} disabled={reverting} />
           </div>
           <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={originView ? handleMarkReturnedAt : handleUpdateReturnTime}
-              disabled={reverting || (!originView && extending)}
-              className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast disabled:opacity-50 flex items-center gap-2"
-            >
-              {reverting && <div className="animate-spin w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full" />}
-              {originView
-                ? 'Mark returned early'
-                : (customReturnDate && customReturnTime && new Date(`${customReturnDate}T${customReturnTime}`) > new Date() ? 'Set new return time' : 'Mark returned early')}
-            </button>
+            <Button variant="secondary" onClick={originView ? handleMarkReturnedAt : handleUpdateReturnTime} disabled={!originView && extending} loading={reverting}>{originView ? 'Mark returned early' : (customReturnDate && customReturnTime && new Date(`${customReturnDate}T${customReturnTime}`) > new Date() ? 'Set new return time' : 'Mark returned early')}</Button>
           </div>
         </div>
       )}
@@ -528,16 +519,16 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
         <InlineError message={scheduledError} />
         {mayAct && (confirmingCancel ? (
           <div className="border border-border rounded-spa p-3 space-y-3">
-            <p className="font-body text-[13px] text-text-primary">Cancel this scheduled transfer? {therapistName} stays at {scheduledTransfer.fromBranch}.</p>
+            <p className="font-body text-body-2-regular text-text-primary">Cancel this scheduled transfer? {therapistName} stays at {scheduledTransfer.fromBranch}.</p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirmingCancel(false)} disabled={cancellingScheduled} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast">Keep it</button>
-              <button type="button" onClick={handleCancelScheduled} disabled={cancellingScheduled} className="h-9 px-3 text-[13px] font-body font-body-medium rounded-spa bg-error text-white hover:opacity-90 spa-transition-fast disabled:opacity-50">{cancellingScheduled ? 'Cancelling…' : 'Yes, cancel transfer'}</button>
+              <Button variant="secondary" onClick={() => setConfirmingCancel(false)} disabled={cancellingScheduled}>Keep it</Button>
+              <Button variant="danger" onClick={handleCancelScheduled} loading={cancellingScheduled}>{cancellingScheduled ? 'Cancelling…' : 'Yes, cancel transfer'}</Button>
             </div>
           </div>
         ) : (
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={startEditScheduled} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast">Edit</button>
-            <button type="button" onClick={() => setConfirmingCancel(true)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa text-error hover:bg-background spa-transition-fast">Cancel transfer</button>
+            <Button variant="secondary" onClick={startEditScheduled}>Edit</Button>
+            <Button variant="secondary" onClick={() => setConfirmingCancel(true)}>Cancel transfer</Button>
           </div>
         ))}
       </FormBody>
@@ -631,7 +622,7 @@ const TransferManagementModal = ({ variant = 'modal', therapistId, therapistName
           <div className="border border-border rounded-spa px-3 py-2">{summaryFor(completedTransfer)}</div>
         )}
         <Segmented options={[['temporary', 'Temporary'], ['permanent', 'Permanent']]} value={transferMode} onChange={setTransferMode} />
-        <p className="font-body text-[13px] text-text-secondary">
+        <p className="font-body text-body-2-regular text-text-secondary">
           {isPermanentTransfer
             ? <>Move {therapistName} to another {wordBranch()} permanently. They'll stay there until transferred again.</>
             : <>Move {therapistName} to another {wordBranch()} for a set duration. They'll automatically return to their current {wordBranch()} once it elapses.</>}

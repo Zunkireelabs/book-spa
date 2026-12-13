@@ -1,14 +1,30 @@
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import { NEPAL_TZ } from '../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useBodyScrollLock } from './BottomSheet';
 import { Link } from 'react-router-dom';
-import Icon from '../AppIcon';
+import AppIcon from '../AppIcon';
+import {
+  RiNotification3Line, RiNotificationOffLine, RiSettings3Line, RiBuilding2Line, RiGlobalLine, RiPercentLine, RiTeamLine,
+  RiBox3Line, RiHeart3Line, RiCloseLine, RiAlertLine, RiCheckLine,
+} from '@remixicon/react';
+
+// Same icon family as the sidebar (Remix line). Names not listed fall back to the app icon set.
+const REMIX = {
+  Bell: RiNotification3Line, BellOff: RiNotificationOffLine, Settings: RiSettings3Line, Building2: RiBuilding2Line, Globe: RiGlobalLine,
+  Percent: RiPercentLine, Users: RiTeamLine, Package: RiBox3Line, Heart: RiHeart3Line, X: RiCloseLine, AlertTriangle: RiAlertLine, Check: RiCheckLine,
+};
+function Icon({ name, size = 16, ...props }) {
+  const R = REMIX[name];
+  return R ? <R size={size <= 14 ? 16 : 20} {...props} /> : <AppIcon name={name} size={size} {...props} />;
+}
 import { useIndustry } from '../../hooks/useIndustry';
 import {
   categoryOf, categoriesForRole, groupNotifications, groupUnread, badgeText,
 } from '../../lib/notificationRules';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 
 function timeAgo(date) {
   const diff = Date.now() - new Date(date).getTime();
@@ -35,11 +51,11 @@ export const bookingWords = ({ industryType, sessionLabel, sessionLabelPlural })
 const CAT_LABEL = { approvals: 'Approvals', team: 'Team', stock: 'Stock', guests: 'Guests' };
 
 const CAT_STYLE = {
-  bookings: { icon: 'Globe', wrap: 'bg-primary/10', color: 'text-primary' },
+  bookings: { icon: 'Globe', wrap: 'bg-accent-50', color: 'text-accent-600' },
   approvals: { icon: 'Percent', wrap: 'bg-warning/10', color: 'text-warning' },
-  team: { icon: 'Users', wrap: 'bg-gray-100', color: 'text-text-primary' },
-  stock: { icon: 'Package', wrap: 'bg-gray-100', color: 'text-text-secondary' },
-  guests: { icon: 'Heart', wrap: 'bg-gray-100', color: 'text-text-secondary' },
+  team: { icon: 'Users', wrap: 'bg-background-tertiary-default', color: 'text-text-primary' },
+  stock: { icon: 'Package', wrap: 'bg-background-tertiary-default', color: 'text-text-secondary' },
+  guests: { icon: 'Heart', wrap: 'bg-background-tertiary-default', color: 'text-text-secondary' },
 };
 const typeStyle = (n) => {
   if (n.type === 'discount_declined') return { icon: 'X', wrap: 'bg-error/10', color: 'text-error' };
@@ -51,7 +67,7 @@ const typeStyle = (n) => {
 const guestName = (n) => String(n.body || '').split(' · ')[0] || 'Guest';
 
 const BranchChip = ({ name }) => (name ? (
-  <span className="inline-flex items-center gap-1 text-[11px] font-body-medium text-text-secondary bg-gray-100 rounded-sm px-1.5 py-px">
+  <span className="inline-flex items-center gap-1 text-caption-1-medium text-text-secondary bg-background-tertiary-default rounded-sm px-1.5 py-px">
     <Icon name="Building2" size={10} />{name}
   </span>
 ) : null);
@@ -62,21 +78,21 @@ const Row = ({ n, branchName, onClick }) => {
     <button
       type="button"
       onClick={() => onClick(n)}
-      className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-gray-50 hover:bg-gray-50 spa-transition-fast ${n.read ? '' : 'bg-primary/5'}`}
+      className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-separator-border hover:bg-background-secondary-hover spa-transition-fast ${n.read ? '' : 'bg-accent-50'}`}
     >
       <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${st.wrap}`}>
         <Icon name={st.icon} size={15} className={st.color} />
       </div>
       <div className="flex-1 min-w-0">
-        <p className={`text-sm text-gray-900 flex items-center gap-1.5 flex-wrap ${n.read ? '' : 'font-body-medium'}`}>
+        <p className={`text-body-medium text-text-primary flex items-center gap-1.5 flex-wrap ${n.read ? '' : 'font-body-medium'}`}>
           <span>{n.title}</span><BranchChip name={branchName} />
         </p>
-        {n.body && <p className="text-xs text-gray-500 line-clamp-2">{n.body}</p>}
-        <p className="text-[11px] text-gray-400 mt-0.5">
-          {n.seenBy ? <span className="text-gray-500">Seen by {n.seenBy} · {timeAgo(n.seenAt)}</span> : timeAgo(n.createdAt)}
+        {n.body && <p className="text-caption-1-medium text-text-secondary line-clamp-2">{n.body}</p>}
+        <p className="text-caption-1-medium text-text-tertiary mt-0.5">
+          {n.seenBy ? <span className="text-text-tertiary">Seen by {n.seenBy} · {timeAgo(n.seenAt)}</span> : timeAgo(n.createdAt)}
         </p>
       </div>
-      {!n.read && <span className="w-2 h-2 rounded-full shrink-0 mt-1.5 bg-primary" />}
+      {!n.read && <span className="w-2 h-2 rounded-full shrink-0 mt-1.5 bg-accent-500" />}
     </button>
   );
 };
@@ -89,19 +105,19 @@ const GroupRow = ({ entry, branchName, words, expanded, onToggle }) => {
       type="button"
       onClick={onToggle}
       aria-expanded={expanded}
-      className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-gray-50 hover:bg-gray-50 spa-transition-fast ${unread ? 'bg-primary/5' : ''}`}
+      className={`w-full text-left flex items-start gap-3 px-4 py-3 border-b border-separator-border hover:bg-background-secondary-hover spa-transition-fast ${unread ? 'bg-accent-50' : ''}`}
     >
-      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-primary/10">
-        <Icon name="Globe" size={15} className="text-primary" />
+      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-accent-50">
+        <Icon name="Globe" size={15} className="text-accent-600" />
       </div>
       <div className="flex-1 min-w-0">
-        <p className={`text-sm text-gray-900 flex items-center gap-1.5 flex-wrap ${unread ? 'font-body-medium' : ''}`}>
+        <p className={`text-body-medium text-text-primary flex items-center gap-1.5 flex-wrap ${unread ? 'font-body-medium' : ''}`}>
           <span>{entry.items.length} new online {words.many}</span><BranchChip name={branchName} />
         </p>
-        <p className="text-xs text-gray-500 line-clamp-2">{names}</p>
-        <p className="text-[11px] text-gray-400 mt-0.5">{timeAgo(entry.createdAt)} · tap to see each</p>
+        <p className="text-caption-1-medium text-text-secondary line-clamp-2">{names}</p>
+        <p className="text-caption-1-medium text-text-tertiary mt-0.5">{timeAgo(entry.createdAt)} · tap to see each</p>
       </div>
-      {unread > 0 && <span className="text-[10px] font-bold text-white bg-primary rounded-full px-1.5 py-px shrink-0 mt-0.5">{unread}</span>}
+      {unread > 0 && <span className="text-caption-1-medium text-white bg-accent-500 rounded-full px-1.5 py-px shrink-0 mt-0.5">{unread}</span>}
     </button>
   );
 };
@@ -195,12 +211,12 @@ const NotificationBell = ({
       <Tooltip label="Notifications" className="contents"><button
         ref={btnRef}
         onClick={toggle}
-        className="relative p-2 rounded-lg hover:bg-gray-100 text-gray-700 spa-transition-fast"
+        className="relative p-2 rounded-lg hover:bg-background-secondary-hover text-text-secondary spa-transition-fast"
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
       >
         <Icon name="Bell" size={18} />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-error text-white rounded-full text-[10px] font-bold flex items-center justify-center">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-error text-white rounded-full text-caption-1-medium font-bold flex items-center justify-center">
             {badgeText(unreadCount)}
           </span>
         )}
@@ -210,58 +226,50 @@ const NotificationBell = ({
         <div
           ref={panelRef}
           style={{ position: 'fixed', top: coords.top, left: coords.left, right: coords.right, '--panel-top': `${coords.top}px`, '--panel-gap': '64px' }}
-          className="panel-fit panel-fit-nav flex flex-col bg-white rounded-xl shadow-lg border border-gray-200 z-notification overflow-hidden overscroll-contain"
+          className="panel-fit panel-fit-nav flex flex-col bg-white rounded-xl shadow-[0_0_0_1px_rgba(0,0,0,.06),0_2px_4px_rgba(0,0,0,.04),0_16px_36px_-10px_rgba(0,0,0,.2)] z-notification overflow-hidden overscroll-contain"
         >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-            <h3 className="text-sm font-semibold text-gray-900">Notifications</h3>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-separator-border">
+            <h3 className="text-body-medium text-text-primary">Notifications</h3>
             <div className="flex items-center gap-3">
               {unreadCount > 0 && (
-                <button onClick={onMarkAllRead} className="text-xs text-primary hover:underline">Mark all read</button>
+                <Button variant="ghost" size="sm" onClick={onMarkAllRead}>Mark all read</Button>
               )}
-              <Tooltip label="Notification settings" className="contents"><Link to={`${inboxPath}?c=settings`} onClick={() => setOpen(false)} aria-label="Notification settings" className="text-gray-400 hover:text-gray-700">
+              <Tooltip label="Notification settings" className="contents"><Link to={`${inboxPath}?c=settings`} onClick={() => setOpen(false)} aria-label="Notification settings" className="text-foreground-icon-tertiary hover:text-text-secondary">
                 <Icon name="Settings" size={15} />
               </Link></Tooltip>
             </div>
           </div>
 
-          <div className="flex gap-0.5 px-2 pt-2 border-b border-gray-100 overflow-x-auto" role="tablist">
-            {tabs.map((t) => {
-              const c = unreadIn(t);
-              const on = tab === t;
-              return (
-                <button
-                  key={t}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setTab(t)}
-                  className={`px-2 py-2 text-xs whitespace-nowrap border-b-2 -mb-px flex items-center gap-1.5 ${on ? 'border-primary text-primary font-body-medium' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-                >
-                  {tabLabel(t)}
-                  {c > 0 && <span className={`rounded-full px-1.5 text-[10px] font-bold ${on ? 'bg-primary text-white' : 'bg-gray-100 text-gray-600'}`}>{c}</span>}
-                </button>
-              );
-            })}
+          <div className="px-2 pt-1 overflow-x-auto">
+            <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(String(k))}>
+              <TabList aria-label="Notification categories">
+                {tabs.map((t) => {
+                  const c = unreadIn(t);
+                  return <Tab key={t} id={t} count={c > 0 ? c : undefined}>{tabLabel(t)}</Tab>;
+                })}
+              </TabList>
+            </Tabs>
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {entries.length === 0 ? (
               <div className="px-4 py-10 text-center">
-                <Icon name="BellOff" size={28} className="text-gray-300 mx-auto mb-2" />
-                <p className="text-sm text-gray-400">No notifications yet</p>
+                <Icon name="BellOff" size={28} className="text-foreground-icon-quaternary mx-auto mb-2" />
+                <p className="text-body-medium text-text-tertiary">No notifications yet</p>
               </div>
             ) : (
               <>
-                {todays.length > 0 && <p className="px-4 pt-3 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Today</p>}
+                {todays.length > 0 && <p className="px-4 pt-3 pb-1 text-caption-1-medium uppercase tracking-[.06em] text-text-tertiary">Today</p>}
                 {todays.map(renderEntry)}
-                {earlier.length > 0 && <p className="px-4 pt-3 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Earlier</p>}
+                {earlier.length > 0 && <p className="px-4 pt-3 pb-1 text-caption-1-medium uppercase tracking-[.06em] text-text-tertiary">Earlier</p>}
                 {earlier.map(renderEntry)}
               </>
             )}
           </div>
 
-          <div className="flex items-center justify-between px-4 py-2.5 border-t border-gray-100 bg-gray-50 text-xs text-gray-500">
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-separator-border bg-background-secondary-default text-caption-1-medium text-text-secondary">
             <span>{shownUnread} of {total} unread shown</span>
-            <Link to={tab === 'all' ? inboxPath : `${inboxPath}?c=${tab}`} onClick={() => setOpen(false)} className="text-primary font-body-medium hover:underline">Open Inbox →</Link>
+            <Link to={tab === 'all' ? inboxPath : `${inboxPath}?c=${tab}`} onClick={() => setOpen(false)} className="text-accent-600 font-body-medium hover:underline">Open Inbox →</Link>
           </div>
         </div>,
         document.body

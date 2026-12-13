@@ -1,3 +1,6 @@
+import Toast from 'components/ui/Toast';
+import { tabItemClass, tabLabelClass, tabCountClass, tabUnderlineClass } from 'components/base/tabs/tabs';
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import { CreateBookingHost } from '../../dashboard-home/DashboardPanels';
 import { newBookingSlot } from './calendar/newBookingSlot';
@@ -6,7 +9,9 @@ import { createPortal } from 'react-dom';
 import { useSearchParams, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import Icon from '../../../components/AppIcon';
 import BookingActionModal from '../../../components/ui/BookingActionModal';
-import { Menu, FilterChip } from '../../../components/ui/ListToolbarKit';
+import { Menu, FilterChip, MENU_CHECK, MENU_BOX, MENU_ROW as MENU_ITEM } from '../../../components/ui/ListToolbarKit';
+import { CONTROL } from '../../../components/ui/control';
+import Button from '../../../components/ui/Button';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useOrg } from '../../../contexts/OrgContext';
 import { usePickerList } from '../../../lib/pickerData';
@@ -38,12 +43,14 @@ import BookingRow, { COLUMN_DEFS } from './Bookings/BookingRow';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
-import { ErrorBlock } from './Area/listKit';
+import { ErrorBlock, SearchBox, CARD_TOP } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import { recordTips } from '../../../services/recordTips';
 
 const COLS_KEY = 'zennly.bookings.columns';
-const readCols = () => { try { return { service: true, therapist: true, amount: true, ...JSON.parse(localStorage.getItem(COLS_KEY) || '{}') }; } catch { return { service: true, therapist: true, amount: true }; } };
+const readCols = () => { try { return { service: true, details: true, therapist: true, amount: true, ...JSON.parse(localStorage.getItem(COLS_KEY) || '{}') }; } catch { return { service: true, details: true, therapist: true, amount: true }; } };
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
@@ -104,6 +111,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const [searchText, setSearchText] = useState(query);
   useEffect(() => { const t = setTimeout(() => { if (searchText !== query) patch({ q: searchText.trim() }); }, 200); return () => clearTimeout(t); }, [searchText]); // eslint-disable-line react-hooks/exhaustive-deps
   const searchRef = useRef(null);
+  const tableRef = useRef(null);
   useEffect(() => {
     const onKey = (e) => { if (e.key === '/' && !e.metaKey && !e.ctrlKey && !isTyping(e.target)) { e.preventDefault(); searchRef.current?.focus(); } };
     document.addEventListener('keydown', onKey);
@@ -272,9 +280,11 @@ const BookingsViewPanel = ({ branchId }) => {
   // ── Derived ─────────────────────────────────────────────────────────────────────────────────────────────────────────
   const therapistOptions = useMemo(() => {
     const m = new Map();
+    // Everyone who can be booked, plus anyone on a loaded booking (a past booking may name someone no longer listed).
+    therapists.forEach((t) => { if (t.is_service_staff !== false) m.set(t.id, t.name); });
     rows.forEach((b) => (b.therapists || []).forEach((t) => m.set(t.id, t.name)));
     return [...m].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [rows]);
+  }, [rows, therapists]);
   const serviceOptions = useMemo(() => {
     const m = new Map(services.map((s) => [s.id, s.name]));
     rows.forEach((b) => { if (b.serviceId && !m.has(b.serviceId)) m.set(b.serviceId, b.service); });
@@ -299,6 +309,7 @@ const BookingsViewPanel = ({ branchId }) => {
 
   const visible = useMemo(() => sortBookings(base.filter((b) => inView(b, viewChip, ctx)), sort, ctx), [base, viewChip, sort, ctx]);
   const groups = useMemo(() => groupByDay(visible), [visible]);
+  const sel = useRowSelection(useMemo(() => visible.map((b) => String(b.bookingId)), [visible]));
   const multiDay = range.from !== range.to;
   const showNow = !multiDay && range.from === today && sort === 'time';
 
@@ -469,14 +480,14 @@ const BookingsViewPanel = ({ branchId }) => {
   const [actionsEl, setActionsEl] = useState(null);
   useEffect(() => { setActionsEl(document.getElementById('area-header-actions')); }, []);
   const liveBadge = live === 'connected'
-    ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-[12px] text-text-tertiary"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
-    : live === 'idle' ? <span className="text-[12px] text-text-tertiary">Updated {clockLabel(nowHM)}</span>
-      : <span className="inline-flex items-center gap-1.5 text-[12px] text-[#B45309]" role="status"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{live === 'connecting' ? 'Connecting…' : 'Offline'}</span>;
+    ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-caption-1-regular text-text-tertiary"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
+    : live === 'idle' ? <span className="text-caption-1-regular text-text-tertiary">Updated {clockLabel(nowHM)}</span>
+      : <span className="inline-flex items-center gap-1.5 text-caption-1-regular text-[#B45309]" role="status"><i className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />{live === 'connecting' ? 'Connecting…' : 'Offline'}</span>;
   const headerActions = actionsEl && createPortal(
     <>
       {liveBadge}
-      {canCreate && <button type="button" onClick={() => openCreate()} className="h-8 px-3 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-primary/90 whitespace-nowrap"><Icon name="Plus" size={14} /><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></button>}
-      {canExport && <button type="button" onClick={exportCsv} disabled={!visible.length} className="h-8 px-3 border border-border rounded-md bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] disabled:opacity-50 disabled:cursor-not-allowed"><Icon name="Download" size={14} />Export</button>}
+      {canCreate && <Button variant="primary" iconName="Plus" onClick={() => openCreate()}><span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span></Button>}
+      {canExport && <Button variant="secondary" iconName="Download" onClick={exportCsv} disabled={!visible.length}>Export</Button>}
     </>, actionsEl);
 
   // ── Sticky header (V13 pattern): control bar + view chips + column headings stick inside the area's own scroller ─────
@@ -550,28 +561,13 @@ const BookingsViewPanel = ({ branchId }) => {
     const y = Number(savedOnMount.current);
     requestAnimationFrame(() => { scroller.scrollTop = y; });
   }, [loading, scroller]); // eslint-disable-line react-hooks/exhaustive-deps
-  // ↑/↓ moves between rows; the rows carry scroll-margin-top so a focused row is never hidden under the sticky stack.
-  const navRows = (dir, from) => {
-    const all = [...(from.closest('[data-bookings-root]')?.querySelectorAll('tr[data-booking-id]') || [])];
-    const i = all.indexOf(from);
-    const nxt = all[i + dir];
-    if (!nxt) return;
-    nxt.focus();
-    // With the panel open, ↑/↓ on a row moves the panel along with the focus.
-    if (openIdRef.current) openBooking(rows.find((r) => r.bookingId === nxt.getAttribute('data-booking-id')));
-  };
+  // ↑/↓ moves between rows (react-aria's Table does it). With the panel open, the row that gets focus opens in it.
+  const followFocus = (b) => { if (openIdRef.current && openIdRef.current !== b.bookingId) openBooking(b); };
 
   // ── Render ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   const setFilter = (k) => (v) => patch({ [k]: v });
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
-  const searchBox = (
-    <div className="relative w-full sm:w-[280px]">
-      <Icon name="Search" size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
-      <input ref={searchRef} value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search name, phone, booking"
-        aria-label="Search bookings" className="w-full h-[34px] pl-8 pr-8 border border-border rounded-[7px] text-[13px] bg-white placeholder:text-text-tertiary focus:outline-hidden focus:border-[#cfd2cc] focus:shadow-[0_0_0_3px_rgba(45,90,39,.08)]" />
-      <kbd className="absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-text-tertiary border border-border rounded-sm px-[5px] py-px bg-white">/</kbd>
-    </div>
-  );
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone, booking" ariaLabel="Search bookings" />;
   const chips = (
     <>
       <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('th')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
@@ -582,19 +578,20 @@ const BookingsViewPanel = ({ branchId }) => {
   const sortCols = (
     <div className="flex items-center gap-2 sm:ml-auto">
       <Menu title="Sort by" trigger={(open, toggle) => (
-        <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className="h-7 px-2 rounded-md text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:bg-[#FAFAF9]">
-          Sort <b className="text-text-primary font-medium">{SORTS[sort].label}</b><Icon name="ChevronDown" size={13} />
-        </button>)}>
+        <Button variant="ghost" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-button-ghost-hover!' : ''}
+          trailingIcon={<Icon name="ChevronDown" className={`spa-transition-fast`} />}>
+          Sort <b className="text-body-medium text-text-primary">{SORTS[sort].label}</b>
+        </Button>)}>
         {(close) => Object.entries(SORTS).map(([id, s]) => (
-          <button key={id} type="button" onClick={() => { patch({ sort: id === 'time' ? '' : id }); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${sort === id ? 'font-medium' : ''}`}>
-            {s.label}{sort === id && <Icon name="Check" size={13} />}
-          </button>))}
+          <Button key={id} variant="ghost" size="small" role="menuitemradio" aria-checked={sort === id} onClick={() => { patch({ sort: id === 'time' ? '' : id }); close(); }} className="w-full justify-start">
+            {MENU_CHECK(sort === id)}{s.label}
+          </Button>))}
       </Menu>
       <Menu title="Columns" trigger={(open, toggle) => (
-        <button type="button" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className="w-[30px] h-[30px] border border-border rounded-md grid place-items-center text-[#515152] hover:bg-[#FAFAF9]"><Icon name="Columns" size={15} /></button>)}>
+        <Button variant="secondary" iconOnly icon={<Icon name="Columns" />} onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-background-primary-hover!' : ''} />)}>
         {() => COLUMN_DEFS.map((c) => (
-          <label key={c.id} className="flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] cursor-pointer">
-            <input type="checkbox" checked={columns[c.id]} onChange={() => setColumns((s) => ({ ...s, [c.id]: !s[c.id] }))} />{c.label}
+          <label key={c.id} className={`${MENU_ITEM} cursor-pointer`}>
+            <input type="checkbox" className={MENU_BOX} checked={columns[c.id]} onChange={() => setColumns((s) => ({ ...s, [c.id]: !s[c.id] }))} />{c.label}
           </label>))}
       </Menu>
     </div>
@@ -618,7 +615,7 @@ const BookingsViewPanel = ({ branchId }) => {
     setTabsAvail(Math.floor(el.getBoundingClientRect().width));
     return () => ro.disconnect();
   }, []);
-  const tabGap = isSm ? 22 : 20;
+  const tabGap = 4; // gap-1 between BoardUI tabs
   const MORE_W = 74;
   const visibleIds = (() => {
     const ids = VIEWS.map((v) => v.id);
@@ -641,10 +638,13 @@ const BookingsViewPanel = ({ branchId }) => {
     return (
       <button key={v.id} type="button" role={measure ? undefined : 'tab'} aria-selected={measure ? undefined : active} tabIndex={measure ? -1 : undefined}
         onClick={measure ? undefined : () => patch({ bv: v.id === 'all' ? '' : v.id })}
-        className={`h-[38px] inline-flex items-center gap-[7px] text-[13px] font-medium relative shrink-0 ${active ? 'text-text-primary' : 'text-[#515152] hover:text-text-primary'}`}>
-        {v.color && <i className="w-1.5 h-1.5 rounded-full" style={{ background: v.color }} />}
-        {v.label}<span className="text-text-tertiary tabular-nums" data-count={measure ? undefined : v.id}>{hasData ? counts[v.id] : null}</span>
-        {active && !measure && <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-text-primary rounded-xs" />}
+        className={`${tabItemClass} shrink-0`}>
+        <span className={tabLabelClass(active)}>
+          {v.color && <i className="w-1.5 h-1.5 rounded-full" style={{ background: v.color }} />}
+          {v.label}
+        </span>
+        <span className={`${tabCountClass(active)} tabular-nums`} data-count={measure ? undefined : v.id}>{hasData ? counts[v.id] : null}</span>
+        {active && !measure && <span aria-hidden className={tabUnderlineClass} />}
       </button>
     );
   };
@@ -653,16 +653,16 @@ const BookingsViewPanel = ({ branchId }) => {
       {VIEWS.filter((v) => visibleIds.includes(v.id)).map((v) => tabButton(v))}
       {hiddenViews.length > 0 && (
         <Menu title="Show bookings" trigger={(open, toggle) => (
-          <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-views-more
-            className="h-[38px] inline-flex items-center gap-1 text-[13px] font-medium text-[#515152] hover:text-text-primary shrink-0">
-            More<Icon name="ChevronDown" size={13} />
-          </button>)}>
+          <Button variant="ghost" onClick={toggle} aria-haspopup="menu" aria-expanded={open} data-views-more className="shrink-0"
+            trailingIcon={<Icon name="ChevronDown" />}>
+            More
+          </Button>)}>
           {(close) => hiddenViews.map((v) => (
-            <button key={v.id} type="button" role="menuitem" onClick={() => { patch({ bv: v.id === 'all' ? '' : v.id }); close(); }}
-              className="w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2 whitespace-nowrap">
-              {v.color && <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: v.color }} />}
-              <span className="flex-1">{v.label}</span><span className="text-text-tertiary tabular-nums">{hasData ? counts[v.id] : null}</span>
-            </button>))}
+            <Button key={v.id} variant="ghost" size="small" role="menuitem" onClick={() => { patch({ bv: v.id === 'all' ? '' : v.id }); close(); }}
+              className="w-full justify-start">
+              {v.color && <i className="w-1.5 h-1.5 rounded-full shrink-0 mr-2" style={{ background: v.color }} />}
+              <span className="flex-1 text-left">{v.label}</span><span className="text-text-tertiary tabular-nums ml-3">{hasData ? counts[v.id] : null}</span>
+            </Button>))}
         </Menu>
       )}
       {/* Off-screen copy used only to measure every chip's natural width. */}
@@ -675,7 +675,7 @@ const BookingsViewPanel = ({ branchId }) => {
     </div>
   );
   const viewRow = (
-    <div className="flex items-center border-b border-border">
+    <div className="flex items-center -ml-2.5">
       {viewTabs}
       {isTodayView && availability && therapists.length > 0 && (
         <FreeNowChip availability={availability} nowLabel={clockLabel(nowHM)} serviceNamesFor={serviceNamesFor} onBook={readOnly ? undefined : bookTherapist} />
@@ -684,68 +684,46 @@ const BookingsViewPanel = ({ branchId }) => {
   );
   const needsLine = needsItems && <NeedsYouNow items={needsItems} active={need} onPick={(id) => patch({ nf: id })} />;
 
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary';
   // colSpan must equal the number of columns actually showing (hidden ones are display:none), or the fixed layout grows a phantom column.
-  const colCount = 3 + (isSm ? (columns.amount ? 2 : 1) : 0) + (isMd && columns.service ? 1 : 0) + (isLg && columns.therapist ? 1 : 0);
+  const colCount = 4 + (isSm ? (columns.amount ? 3 : 2) : 0) + (isMd && columns.service ? 1 : 0) + (isLg && columns.details ? 1 : 0) + (isLg && columns.therapist ? 1 : 0);
 
   // The right column (action button + chevron) is one fixed width sized for the longest label ("Complete"), so no row ever pushes its chevron off the edge.
   const ACTION_COL_W = 112;
-  // One <colgroup> shared by the heading table and every day table so their columns line up exactly.
-  const colgroup = (
-    <colgroup>
-      <col style={{ width: isSm ? 104 : 92 }} />
-      <col />
-      {isMd && columns.service && <col style={{ width: '18%' }} />}
-      {isLg && columns.therapist && <col style={{ width: '16%' }} />}
-      {isSm && <col style={{ width: 132 }} />}
-      {isSm && columns.amount && <col style={{ width: 112 }} />}
-      <col style={{ width: ACTION_COL_W }} />
-    </colgroup>
-  );
   const rowProps = (b) => ({
     b, all: rows, columns, ctx, unread: isUnseen(b), selected: b.bookingId === openId,
     dim: viewChip !== 'done' && viewChip !== 'void' && isDimmed(b, ctx), late: lateMinutes(b, ctx), amount: amountCell(b, ctx),
     suggestion: suggestions[b.bookingId], onSuggest: (tid) => { setBusyId(b.bookingId); handleAssignTherapist(b.bookingId, tid).finally(() => setBusyId(null)); },
-    bp: { sm: isSm, md: isMd, lg: isLg }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onNav: navRows,
+    bp: { sm: isSm, md: isMd, lg: isLg }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onFocusRow: () => followFocus(b),
     scrollMargin: stickyTop + blockH + headH + (multiDay ? 36 : 6),
+    onRebook: canCreate ? () => openCreate({ fullName: b.customerName, phone: b.customerPhone }) : null,
   });
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
+  const COL_STICKY = `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
   let body;
   if (loading) {
-    body = (
-      <table className="w-full border-collapse table-fixed">
-        {colgroup}
-        <tbody>
-          {Array.from({ length: 8 }).map((_, i) => (
-            <tr key={i}><td colSpan={colCount} className="h-14 border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
-          ))}
-        </tbody>
-      </table>
-    );
+    body = Array.from({ length: 8 }).map((_, i) => (
+      <TableRow key={`sk${i}`} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>
+    ));
   } else {
     const lineAt = showNow ? nowLineIndex(groups[0]?.rows || [], nowHM) : -1;
-    // One table per day: a sticky day heading is bounded by its own table, so the next day's heading pushes it out.
-    body = groups.map((g) => {
+    // One table for every day: a day heading is a full-width sticky row under the column heads.
+    body = groups.flatMap((g) => {
       const out = [];
+      if (multiDay) {
+        out.push(
+          <TableRow key={`day-${g.date}`} id={`day-${g.date}`} isDisabled data-day={g.date}>
+            <TableCell colSpan={colCount} className="h-[34px] bg-background-secondary-default text-text-secondary" style={{ position: 'sticky', top: stickyTop + blockH + headH, zIndex: 4 }}>
+              {dayHeading(g.date, today)} <span className="font-medium text-text-tertiary">· {g.rows.length} booking{g.rows.length === 1 ? '' : 's'}</span>
+            </TableCell>
+          </TableRow>,
+        );
+      }
       g.rows.forEach((b, i) => {
         if (showNow && i === lineAt) out.push(<NowLine key="now" label={clockLabel(nowHM)} colSpan={colCount} />);
         out.push(<BookingRow key={b.bookingId} {...rowProps(b)} />);
       });
       if (showNow && lineAt >= g.rows.length) out.push(<NowLine key="now" label={clockLabel(nowHM)} colSpan={colCount} />);
-      return (
-        <table key={g.date} className="w-full border-collapse table-fixed" data-day-table={g.date}>
-          {colgroup}
-          {multiDay && (
-            <thead>
-              <tr data-day={g.date}>
-                <th colSpan={colCount} className="h-[34px] bg-[#FAFAF9] border-b border-border text-left text-[12px] font-semibold text-[#515152] pl-2" style={{ position: 'sticky', top: stickyTop + blockH + headH, zIndex: 4 }}>
-                  {dayHeading(g.date, today)} <span className="font-medium text-text-tertiary">· {g.rows.length} booking{g.rows.length === 1 ? '' : 's'}</span>
-                </th>
-              </tr>
-            </thead>
-          )}
-          <tbody>{out}</tbody>
-        </table>
-      );
+      return out;
     });
   }
 
@@ -757,60 +735,56 @@ const BookingsViewPanel = ({ branchId }) => {
   const clearAll = () => { setSearchText(''); patch({ q: '', th: '', sv: '', rm: '', bv: '', nf: '' }); };
 
   return (
-    <div ref={rootRef} className="pb-6" style={{ '--bk-top': `${stickyTop}px` }}>
+    <div ref={rootRef} className="pb-6" style={{ '--bk-top': `${stickyTop}px`, '--bk-th': `${stickyTop + blockH}px` }}>
       {headerActions}
       <UnlinkedLoginNotice />
       {toast && (
-        <div className={`fixed toast-top left-1/2 -translate-x-1/2 z-toast px-5 py-3 rounded-lg shadow-lg flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
-          <span className="text-sm font-medium">{toast.msg}</span>
-          {toast.action && <button type="button" onClick={() => { toast.action.run(); setToast(null); }} className="ml-2 min-h-[32px] px-2 text-sm font-semibold underline">{toast.action.label}</button>}
-        </div>
+        <Toast tone={toast.type === 'error' ? 'error' : 'success'} title={toast.msg} action={toast.action && { label: toast.action.label, onClick: () => { toast.action.run(); setToast(null); } }} onClose={() => setToast(null)} />
       )}
       {needsLine}
       <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3.5 pb-3 flex-wrap">
+        <div className="pt-3 pb-3">{viewRow}</div>
+        <div className={`flex items-center gap-2 pt-3 pb-3 flex-wrap ${CARD_TOP}`}>
           {dateNav}{searchBox}
           {isMd && <>{chips}</>}
           {isMd && sortCols}
         </div>
-        {viewRow}
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}</ScrollRow>}
-      <div data-bookings-root>
+      <div data-bookings-root className={`sm:border-x sm:border-border ${!loading && showList && visible.length > 0 ? '' : 'sm:border-b sm:rounded-b-2xl'}`}>
         {error && <ErrorBlock error={error} onRetry={() => load()} />}
         {showList && (
           <>
-            <div ref={headRef} className={`sticky z-5 bg-white ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`} style={{ top: stickyTop + blockH }}>
-              <table className="w-full border-collapse table-fixed">
-                {colgroup}
-                <thead>
-                  <tr>
-                    <th className={`${th} text-left pl-2`}>Time</th>
-                    <th className={`${th} text-left`}>Customer</th>
-                    {isMd && columns.service && <th className={`${th} text-left`}>Service</th>}
-                    {isLg && columns.therapist && <th className={`${th} text-left`}>{teamMemberWord()}</th>}
-                    {isSm && <th className={`${th} text-left`}>Status</th>}
-                    {isSm && columns.amount && <th className={`${th} text-right pr-4`}>Amount</th>}
-                    <th className={th} />
-                  </tr>
-                </thead>
-              </table>
-            </div>
-            {body}
+            <BulkBar sel={sel} tableRef={tableRef} name="bookings" />
+            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Bookings" size="sm" containerClassName="overflow-visible">
+              <TableHeader>
+                {selectColumn(`${COL_STICKY} top-[var(--bk-th)]`)}
+                <TableColumn id="time" isRowHeader className={`${COL_STICKY} `} style={thTop}>Time</TableColumn>
+                <TableColumn id="customer" className={COL_STICKY} style={thTop}>Customer</TableColumn>
+                {isMd && columns.service && <TableColumn id="service" className={`${COL_STICKY}`} style={thTop}>Service</TableColumn>}
+                {isLg && columns.details && <TableColumn id="details" className={`${COL_STICKY}`} style={thTop}>Details</TableColumn>}
+                {isLg && columns.therapist && <TableColumn id="therapist" className={`${COL_STICKY}`} style={thTop}>{teamMemberWord()}</TableColumn>}
+                {isSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
+                {isSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
+                {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>Amount</TableColumn>}
+                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, 2)}
+              </TableHeader>
+              <TableBody>{body}</TableBody>
+            </Table>
           </>
         )}
         {!loading && !error && visible.length === 0 && (
           <div className="text-center py-16">
-            <Icon name="Calendar" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
-            <p className="text-[14px] font-medium text-text-primary">{emptyCopy[0]}</p>
-            <p className="text-[13px] text-text-tertiary mt-1">{emptyCopy[1]}</p>
-            {(anyFilter || viewChip !== 'all') && <button type="button" onClick={clearAll} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear search, filters and view</button>}
+            <Icon name="Calendar" size={28} className="text-foreground-icon-quaternary mx-auto mb-3" />
+            <p className="text-body-medium text-text-primary">{emptyCopy[0]}</p>
+            <p className="text-body-2-regular text-text-tertiary mt-1">{emptyCopy[1]}</p>
+            {(anyFilter || viewChip !== 'all') && <LinkButton type="button" onClick={clearAll} className="mt-3" variant="primary" size="small">Clear search, filters and view</LinkButton>}
           </div>
         )}
       </div>
       {!loading && showList && visible.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary border-t border-border tabular-nums">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</div>
+        <div className="flex items-center h-[52px] text-caption-1-regular text-text-tertiary px-4 border-t border-border sm:border sm:rounded-b-2xl tabular-nums">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</div>
       )}
 
       <BookingActionModal
@@ -844,7 +818,8 @@ const BookingsViewPanel = ({ branchId }) => {
             closeCreate();
             load();
             const msg = info?.bookingNumber && t?.type !== 'error' ? `Booking ${info.bookingNumber} created` : (t?.msg || 'Booking created');
-            showToast(msg, t?.type || 'success', info?.bookingId ? { label: 'View', run: () => viewCreated(info) } : null);
+            showToast(msg, t?.type || 'success');
+            if (info?.bookingId) viewCreated(info); // stay on the booking: Confirm, then Checkout
           }}
         />
       )}
@@ -853,12 +828,12 @@ const BookingsViewPanel = ({ branchId }) => {
 };
 
 const NowLine = ({ label, colSpan }) => (
-  <tr data-now-line aria-label={`Now ${label}`}>
-    <td colSpan={colSpan} className="p-0 border-0 h-5 relative">
+  <TableRow id="now-line" isDisabled data-now-line aria-label={`Now ${label}`}>
+    <TableCell colSpan={colSpan} className="p-0 border-0 h-5 relative">
       <div className="absolute left-0 right-0 top-1/2 border-t-[1.5px] border-error" />
       <span className="absolute left-2 top-1/2 -translate-y-1/2 bg-error text-white text-[10.5px] font-semibold rounded-full px-2 py-0.5">Now · {label}</span>
-    </td>
-  </tr>
+    </TableCell>
+  </TableRow>
 );
 
 const EMPTY_LIST = [];

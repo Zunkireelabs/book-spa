@@ -1,4 +1,6 @@
 import { friendlyError } from '../../../utils/friendlyError';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import React, { useState, useEffect, useRef } from 'react';
 import { useCustomerAuth } from 'contexts/CustomerAuthContext';
 
@@ -97,34 +99,17 @@ const OtpCodeStep = ({ email, orgId, resendPayload, onVerified, onBack }) => {
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={isVerifying || code.length !== 6}
-          className="w-full py-3 px-5 bg-primary text-primary-foreground rounded-[10px] text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isVerifying ? 'Verifying...' : 'Verify'}
-        </button>
+        <Button fullWidth loading={isVerifying} type="submit" disabled={isVerifying || code.length !== 6}>{isVerifying ? 'Verifying...' : 'Verify'}</Button>
       </form>
 
       <div className="mt-5 flex items-center justify-center gap-1 text-sm text-text-secondary">
-        <button
-          type="button"
-          onClick={handleResend}
-          disabled={isResending || cooldown > 0}
-          className="text-text-primary font-medium underline underline-offset-2 hover:opacity-80 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
-        >
+        <LinkButton variant="primary" size="small" onClick={handleResend} disabled={isResending || cooldown > 0}>
           {isResending ? 'Resending...' : cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
-        </button>
+        </LinkButton>
       </div>
 
       <p className="mt-3 text-center text-sm text-text-secondary">
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-text-primary font-medium underline underline-offset-2 hover:opacity-80 transition-opacity"
-        >
-          Change email
-        </button>
+        <LinkButton variant="primary" size="small" onClick={onBack}>Change email</LinkButton>
       </p>
     </div>
   );

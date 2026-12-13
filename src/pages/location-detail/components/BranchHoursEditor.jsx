@@ -1,4 +1,5 @@
 import React from 'react';
+import { Switch } from 'components/base/switch/switch';
 import Icon from '../../../components/AppIcon';
 import TimeBoxInput from '../../../components/ui/TimeBoxInput';
 import { formatClockNow } from '../../../utils/clockTime';
@@ -45,15 +46,12 @@ const BranchHoursEditor = ({ rows, onChange }) => {
         const open = !row.isDayOff;
         return (
           <div key={row.dayOfWeek} className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Tooltip label={open ? 'Mark as closed' : 'Mark as open'} className="contents"><button
-              type="button"
-              onClick={() => toggleWorking(row)}
-              aria-pressed={open}
+            <Tooltip label={open ? 'Mark as closed' : 'Mark as open'} className="contents"><Switch
+              className="shrink-0"
               aria-label={`${row.dayLabel}: ${open ? 'open' : 'closed'}`}
-              className={`shrink-0 w-7 h-7 max-lg:w-11 max-lg:h-11 rounded-full flex items-center justify-center spa-transition-fast ${open ? 'bg-primary' : 'bg-border'}`}
-            >
-              {open && <Icon name="Check" size={14} className="text-white" />}
-            </button></Tooltip>
+              isSelected={open}
+              onChange={() => toggleWorking(row)}
+            /></Tooltip>
             <span className="w-24 shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
             {open ? (
               <div className="flex flex-wrap items-center gap-2">

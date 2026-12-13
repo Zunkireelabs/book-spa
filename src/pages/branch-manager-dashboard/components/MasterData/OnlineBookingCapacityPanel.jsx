@@ -1,4 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
+import Button from 'components/ui/Button';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -74,7 +75,7 @@ const OnlineBookingCapacityPanel = ({ branchId }) => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
           <Icon name="AlertCircle" size={16} className="shrink-0" />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto shrink-0"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
         </div>
       )}
 
@@ -115,23 +116,9 @@ const OnlineBookingCapacityPanel = ({ branchId }) => {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || !isDirty || isInvalid}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-spa bg-primary text-white text-base font-body font-body-semibold hover:bg-primary/90 spa-transition-fast disabled:opacity-50"
-            >
-              {saving && <Icon name="Loader2" size={16} className="animate-spin" />}
-              <span>{saving ? 'Saving…' : 'Save'}</span>
-            </button>
+            <Button loading={saving} onClick={handleSave} disabled={saving || !isDirty || isInvalid}>{saving ? 'Saving…' : 'Save'}</Button>
             {isDirty && !saving && (
-              <button
-                type="button"
-                onClick={() => { setValue(currentCapacity == null ? '' : String(currentCapacity)); setError(null); }}
-                className="px-4 py-2.5 rounded-spa border border-border text-base font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-              >
-                Cancel
-              </button>
+              <Button variant="secondary" onClick={() => { setValue(currentCapacity == null ? '' : String(currentCapacity)); setError(null); }}>Cancel</Button>
             )}
             {savedAt && !isDirty && (
               <span className="inline-flex items-center gap-1.5 text-success font-body text-sm animate-fade-in">

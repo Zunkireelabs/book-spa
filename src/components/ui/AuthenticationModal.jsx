@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from './Button';
 import Input from './Input';
@@ -116,12 +117,7 @@ const AuthenticationModal = ({ isOpen = true, onClose }) => {
               </div>
             </div>
             {onClose && (
-              <button 
-                onClick={onClose}
-                className="p-2 rounded-spa hover:bg-background spa-transition-fast"
-              >
-                <Icon name="X" size={20} className="text-text-secondary" />
-              </button>
+              <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
             )}
           </div>
         </div>
@@ -243,12 +239,9 @@ const AuthenticationModal = ({ isOpen = true, onClose }) => {
               {isLoading ? 'Signing In...' : 'Sign In to Dashboard'}
             </Button>
             
-            <button
-              type="button"
-              className="font-body font-body-normal text-sm text-text-secondary hover:text-primary spa-transition-fast text-center"
-            >
+            <LinkButton variant="secondary" size="small" className="text-center">
               Forgot your password?
-            </button>
+            </LinkButton>
           </div>
         </form>
 
@@ -256,9 +249,9 @@ const AuthenticationModal = ({ isOpen = true, onClose }) => {
         <div className="px-6 py-4 bg-background border-t border-border rounded-b-spa-lg">
           <div className="flex items-center justify-center space-x-4 text-xs text-text-secondary">
             <span className="font-caption font-caption-normal">Need help?</span>
-            <button className="font-caption font-caption-normal hover:text-primary spa-transition-fast">
+            <Button variant="ghost" size="xs">
               Contact IT Support
-            </button>
+            </Button>
           </div>
         </div>
     </ModalShell>

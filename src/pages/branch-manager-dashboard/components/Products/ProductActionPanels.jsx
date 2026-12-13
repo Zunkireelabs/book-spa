@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import { RadioGroup } from 'components/base/radio/radio';
+import { RadioCard } from 'components/base/radio/radio-card';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
 import PaymentMethodSelector from '../../../../components/ui/PaymentMethodSelector';
@@ -34,8 +38,8 @@ const Head = ({ product, sub }) => (
   <div className="flex items-center gap-3">
     <ProductThumb product={product} size={40} />
     <div className="min-w-0">
-      <p className="text-[14px] font-medium text-text-primary truncate">{product.name}</p>
-      <p className="text-[12.5px] text-text-tertiary truncate">{sub}</p>
+      <p className="text-body-medium text-text-primary truncate">{product.name}</p>
+      <p className="text-caption-1-regular text-text-tertiary truncate">{sub}</p>
     </div>
   </div>
 );
@@ -45,14 +49,13 @@ const SizePicker = ({ sizes, value, onChange, branchId, optionLabel, showQty = t
   if (sizes.length < 2) return null;
   return (
     <Field label={optionLabel || 'Size'}>
-      <div className="grid gap-0.5 p-0.5 bg-background border border-border rounded-lg" style={{ gridTemplateColumns: `repeat(${Math.min(sizes.length, 3)}, minmax(0, 1fr))` }} role="group" aria-label={optionLabel || 'Size'}>
+      <SegmentedControl aria-label={optionLabel || 'Size'} selectedKeys={value ? [value] : []} onSelectionChange={(keys) => { const k = [...keys][0]; if (k) onChange(k); }} className="w-full flex-wrap [&>button]:flex-1">
         {sizes.map((v) => (
-          <button key={v.id} type="button" aria-pressed={value === v.id} onClick={() => onChange(v.id)} data-size={v.id}
-            className={`h-9 px-2 rounded-md text-[13px] font-medium truncate ${value === v.id ? 'bg-white text-text-primary shadow-[0_1px_2px_rgba(14,13,12,.08)] border border-border' : 'text-[#515152] hover:text-text-primary'}`}>
+          <SegmentedControlItem key={v.id} id={v.id} data-size={v.id} className="justify-center truncate">
             {v.name || 'Standard'}{showQty && branchId ? ` · ${qtyAt(v, branchId)} left` : ''}
-          </button>
+          </SegmentedControlItem>
         ))}
-      </div>
+      </SegmentedControl>
     </Field>
   );
 };
@@ -142,7 +145,7 @@ export const ReceivePanel = ({ product: given = null, variantId: givenVariant = 
           <>
             <BeforeAfter label={bName} before={here} after={here + n} right={canCost && unit != null && n > 0 ? npr(unit * n) : null} />
             {canCost && avgAfter != null && n > 0 && (
-              <p className="text-[12.5px] text-text-tertiary" data-avg-note>
+              <p className="text-caption-1-regular text-text-tertiary" data-avg-note>
                 Average cost{sizeLabel(variant) ? ` of the ${sizeLabel(variant)}` : ''} {variant.unitCost > 0 ? 'becomes' : 'starts at'} <b className="text-text-primary font-semibold">{npr(avgAfter)}</b>
                 {variant.unitCost > 0 ? ` (was ${npr(variant.unitCost)})` : ' (it had no cost yet)'}, so margins stay true. Saved in the stock history with your name.
               </p>
@@ -208,20 +211,12 @@ export const RemovePanel = ({ product, variantId: givenVariant = null, initialMo
         {mode === 'take' ? (
           <>
             <div>
-              <p className="font-body font-body-medium text-[13px] text-text-primary mb-1.5">Why</p>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Why">
-                {REMOVE_REASONS.map((r) => {
-                  const on = reasonId === r.id;
-                  const label = r.id === 'used_in_session' ? `Used in ${withArticle(sessionLabel)}` : r.label;
-                  return (
-                    <button key={r.id} type="button" role="radio" aria-checked={on} onClick={() => setReasonId(r.id)} data-reason={r.id}
-                      className={`text-left px-3 py-2 rounded-lg border ${on ? 'border-primary bg-[#F2F6F0] shadow-[0_0_0_2px_rgba(45,90,39,.10)]' : 'border-border bg-white hover:bg-[#FAFAF9]'}`}>
-                      <span className="block text-[13px] font-medium text-text-primary">{label}</span>
-                      <span className="block text-[12px] text-text-tertiary">{r.sub}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="font-body font-body-medium text-body-2-regular text-text-primary mb-1.5">Why</p>
+              <RadioGroup aria-label="Why" value={reasonId} onChange={setReasonId} className="grid grid-cols-2 gap-2">
+                {REMOVE_REASONS.map((r) => (
+                  <RadioCard key={r.id} value={r.id} data-reason={r.id} title={r.id === 'used_in_session' ? `Used in ${withArticle(sessionLabel)}` : r.label} description={r.sub} />
+                ))}
+              </RadioGroup>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <Field label="Quantity" required id="rm-qty"><Stepper id="rm-qty" value={qty} onChange={setQty} min={1} max={Math.max(1, here)} /></Field>
@@ -244,7 +239,7 @@ export const RemovePanel = ({ product, variantId: givenVariant = null, initialMo
           <BeforeAfter label={bName} before={here} after={here + delta} tone={delta < 0 ? 'bad' : 'ok'}
             right={canCost && delta < 0 && avg > 0 ? <>Writes off <b className="text-text-primary">{npr(-delta * avg)}</b></> : (mode === 'count' && delta > 0 ? `+${delta}` : null)} />
         )}
-        <p className="text-[12.5px] text-text-tertiary">
+        <p className="text-caption-1-regular text-text-tertiary">
           Selling and refunds update stock by themselves. Use this for everything else. {mode === 'take' ? 'If the shelf count is simply wrong, use “Set the real count”.' : 'The old and new counts are both kept in the stock history.'}
         </p>
       </FormBody>
@@ -304,7 +299,7 @@ export const MovePanel = ({ product, variantId: givenVariant = null, from: given
         {from && to && from !== to && (
           <InfoRows rows={[[name(from), `${have} → ${have - n}`], [name(to), `${there} → ${there + n}`]]} />
         )}
-        <p className="text-[12.5px] text-text-tertiary">The move is immediate and recorded on both {wordBranches()} in the stock history.</p>
+        <p className="text-caption-1-regular text-text-tertiary">The move is immediate and recorded on both {wordBranches()} in the stock history.</p>
       </FormBody>
     </PanelShell>
   );
@@ -392,15 +387,15 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
       <PanelShell width={width} variant="panel" title="Sell product" onClose={() => onDone(null)}
         footerOverride={(
           <div className="flex items-center justify-end gap-2">
-            {(!tracked || left > 0) && <button type="button" onClick={sellAnother} className="h-9 px-2.5 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa whitespace-nowrap">Sell another</button>}
-            <button type="button" onClick={() => onDone(`Sold ${sold.qty} · ${product.name}`)} className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 whitespace-nowrap">Done</button>
+            {(!tracked || left > 0) && <Button variant="secondary" onClick={sellAnother}>Sell another</Button>}
+            <Button variant="primary" onClick={() => onDone(`Sold ${sold.qty} · ${product.name}`)}>Done</Button>
           </div>
         )}>
         <div className="px-5 py-10 text-center" role="status" aria-live="polite">
           <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-3"><Icon name="Check" size={24} className="text-success" /></div>
           <h4 className="font-heading font-heading-semibold text-[15px] text-text-primary">Sale recorded</h4>
           <p className="mt-3 font-data font-data-medium text-2xl text-primary tabular-nums">{npr(sold.total)}</p>
-          <p className="mt-3 text-[13px] text-text-secondary tabular-nums">{product.name}{sizeLabel(sold.variant) ? ` ${sizeLabel(sold.variant)}` : ''} × {sold.qty} · {sold.mode}{sold.customer ? ` · ${sold.customer}` : ' · walk-in'}</p>
+          <p className="mt-3 text-body-2-regular text-text-secondary tabular-nums">{product.name}{sizeLabel(sold.variant) ? ` ${sizeLabel(sold.variant)}` : ''} × {sold.qty} · {sold.mode}{sold.customer ? ` · ${sold.customer}` : ' · walk-in'}</p>
           {tracked && <p className="mt-1 text-xs text-text-tertiary tabular-nums">{left} left at {branchName}</p>}
           <p className="mt-1 text-xs text-text-tertiary">{sold.seller ? `Credited to ${sold.seller}` : 'No commission on this sale'}{sold.visit ? ` · added to ${sold.visit.serviceName}` : ''}</p>
         </div>
@@ -420,7 +415,7 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
             onSelect={(c) => { setCustomerName(c.full_name); setCustomerId(c.id); }} branchId={branchId} inputRef={customerRef} searchBy="name" placeholder="Search by name" inputClassName={CONTROL} />
         </Field>
         {visits.length > 0 && (
-          <div className="rounded-[10px] border border-border bg-background px-3 py-2.5 text-[13px] flex items-start gap-2" data-visit-banner>
+          <div className="rounded-[10px] border border-border bg-background px-3 py-2.5 text-body-2-regular flex items-start gap-2" data-visit-banner>
             <Icon name="Link" size={14} className="text-text-secondary mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1">
               {visits.map((v) => {
@@ -428,7 +423,7 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
                 return (
                   <p key={v.id} className="text-text-secondary">
                     {(customerName || 'The guest').split(' ')[0]} had <b className="font-medium text-text-primary">{v.serviceName}</b>{v.startTime ? ` at ${String(v.startTime).slice(0, 5)}` : ''} today{v.paid ? ' (paid)' : ''}.{' '}
-                    <button type="button" aria-pressed={on} onClick={() => { setAttach(on ? null : v.id); if (!on && soldBy === undefined && v.therapistId) setSoldBy(v.therapistId); }} className="font-medium text-primary hover:underline" data-attach-visit>{on ? 'Added to that visit · Undo' : 'Add this sale to that visit'}</button>
+                    <Button variant="ghost" size="xs" aria-pressed={on} onClick={() => { setAttach(on ? null : v.id); if (!on && soldBy === undefined && v.therapistId) setSoldBy(v.therapistId); }} data-attach-visit>{on ? 'Added to that visit · Undo' : 'Add this sale to that visit'}</Button>
                   </p>
                 );
               })}
@@ -446,7 +441,7 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
         {showNotes ? (
           <Field label="Notes" id="sell-notes"><TextInput id="sell-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" /></Field>
         ) : (
-          <button type="button" onClick={() => setShowNotes(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add note</button>
+          <Button variant="ghost" size="sm" onClick={() => setShowNotes(true)}>+ Add note</Button>
         )}
         <InfoRows rows={[[`${npr(unit)} × ${qty || 0}`, npr(total)], ['Total', npr(total), 'total']]} />
       </FormBody>

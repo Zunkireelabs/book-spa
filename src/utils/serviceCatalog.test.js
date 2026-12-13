@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, searchServices } from './serviceCatalog';
+import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, searchServices, displayPrice } from './serviceCatalog';
 
 const svc = (id, name, extra = {}) => ({ id, name, duration_minutes: 60, price_npr: 3499, category: 'Hair', ...extra });
 const list = [svc('a', 'Alpha'), svc('b', 'Beta'), svc('c', 'Gamma'), svc('d', 'Delta'), svc('e', 'Eps')];
@@ -68,4 +68,16 @@ describe('shouldShowFillFree (ZNLY-322)', () => {
     expect(shouldShowFillFree({ serviceMode: 'different', groupServiceId: 'a', people: [{ serviceId: '' }, { serviceId: '' }] })).toBe(false);
     expect(shouldShowFillFree({ serviceMode: 'different', groupServiceId: '', people: [{ serviceId: '' }, { serviceId: 'b' }] })).toBe(true);
   });
+});
+
+describe('displayPrice: one price rule for list, Next, Review and totals', () => {
+  const lash = { id: 'l', price_npr: 3000, price_type: 'tiered' };
+  it('tiered with tier rows: lowest of base and tiers, marked from', () => {
+    expect(displayPrice(lash, [3500, 2500])).toEqual({ amount: 2500, from: true });
+  });
+  it('tiered without tier rows, and fixed: the base price', () => {
+    expect(displayPrice(lash, [])).toEqual({ amount: 3000, from: false });
+    expect(displayPrice({ price_npr: 500 }, undefined)).toEqual({ amount: 500, from: false });
+  });
+  it('no price: null', () => { expect(displayPrice({}, [])).toBeNull(); });
 });

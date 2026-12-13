@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTenant } from '../../contexts/TenantContext';
+import { LinkButton } from '../../components/base/buttons/link-button';
 import Icon from '../../components/AppIcon';
 import ProviderProfileFlow from '../provider-profile-flow';
 
@@ -17,12 +18,7 @@ const CustomerBookingFlowV2 = () => {
           <p className="font-body font-body-normal text-text-secondary mb-4">
             The booking page you're looking for doesn't exist or is no longer available.
           </p>
-          <a
-            href="https://www.zunkireelabs.com/products/ai-booking-engine/"
-            className="inline-flex items-center px-4 py-2 bg-primary text-primary-foreground rounded-spa font-body font-body-medium text-sm hover:bg-primary/90"
-          >
-            Learn More About Zennly
-          </a>
+          <LinkButton variant="primary" href="https://www.zunkireelabs.com/products/ai-booking-engine/">Learn More About Zennly</LinkButton>
         </div>
       </div>
     );

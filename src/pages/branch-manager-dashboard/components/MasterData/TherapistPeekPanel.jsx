@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import Button from 'components/ui/Button';
 import { Link, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import SidePanel from '../../../../components/ui/SidePanel';
@@ -32,8 +33,8 @@ const rangeText = (a, b) => {
 const shortRange = (d) => `${shortHour(d.startTime)}–${shortHour(d.endTime)}`;
 const minutesOf = (e) => Math.max(0, (timeToMinutes(e.end) ?? 0) - (timeToMinutes(e.start) ?? 0));
 
-const SECTION = 'text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary';
-const PAY_ROW = 'flex items-center justify-between px-3.5 h-[38px] text-[13px] border-b border-[#F1F1EF] last:border-b-0';
+const SECTION = 'text-caption-2-medium uppercase tracking-wider text-text-tertiary';
+const PAY_ROW = 'flex items-center justify-between px-3.5 h-[38px] text-body-2-regular border-b border-[#F1F1EF] last:border-b-0';
 
 // The read-only right-hand peek (V28): today's bookings, this week's hours, services and (managers / admins only) pay. A fixed overlay, so
 // nothing underneath reflows. `t` is a row from services/therapistsOverview. Editing happens on the full profile.
@@ -111,10 +112,10 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
   const header = (
     <div className="px-5 pt-4 pb-4 border-b border-border">
       <div className="flex items-center justify-between h-7 -mt-1">
-        <p className="text-[12px] text-text-tertiary truncate">{visitor ? `${staffLabel} · From ${homeName}` : `${staffLabel}${branchName ? ` · ${branchName}` : ''}`}</p>
+        <p className="text-caption-1-regular text-text-tertiary truncate">{visitor ? `${staffLabel} · From ${homeName}` : `${staffLabel}${branchName ? ` · ${branchName}` : ''}`}</p>
         <div className="flex items-center gap-1">
           <OverflowMenu items={menuItems} />
-          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center rounded-spa text-text-secondary hover:bg-black/5"><Icon name="X" size={18} /></button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
         </div>
       </div>
       <div className="flex items-center gap-3 mt-1">
@@ -124,18 +125,18 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
             <h2 id="therapist-peek-title" className="text-[18px] font-semibold tracking-[-0.3px] text-text-primary truncate">{t.name}</h2>
             {visitor && visit && <TransferPill state={visit.state}>{visit.pill}</TransferPill>}
             {!visitor && t.isActive && <TodayCell t={t} pill />}
-            {!t.isActive && <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-[11.5px] font-medium text-text-tertiary inline-flex items-center">Inactive</span>}
+            {!t.isActive && <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-text-tertiary inline-flex items-center">Inactive</span>}
           </div>
-          <p className="text-[12.5px] text-text-tertiary mt-0.5">
+          <p className="text-caption-1-regular text-text-tertiary mt-0.5">
             {[subLine(t), extra].filter(Boolean).join(' · ') || '—'}
             {t.rating != null && <span className="ml-1.5 inline-flex items-center gap-0.5 text-[#515152]"><Icon name="Star" size={11} className="text-[#D4A017]" />{t.rating.toFixed(1)}</span>}
           </p>
         </div>
       </div>
       <div className="flex items-center gap-2 mt-4 flex-wrap">
-        <Link to={profileHref} className="h-9 px-3.5 rounded-md bg-primary text-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-primary/95"><Icon name="User" size={14} />Open full profile</Link>
-        <button type="button" onClick={onOpenCalendar} className="h-9 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9]"><Icon name="Calendar" size={14} />Calendar</button>
-        {t.phone && <a href={`tel:${t.phone.replace(/[^\d+]/g, '')}`} className="h-9 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9]"><Icon name="Phone" size={14} />{t.phone}</a>}
+        <Link to={profileHref} className="h-9 px-3.5 rounded-md bg-primary text-white text-body-2-medium inline-flex items-center gap-2 hover:bg-primary/95"><Icon name="User" size={14} />Open full profile</Link>
+        <Button variant="secondary" iconName="Calendar" onClick={onOpenCalendar}>Calendar</Button>
+        {t.phone && <a href={`tel:${t.phone.replace(/[^\d+]/g, '')}`} className="h-9 px-3 rounded-md border border-border bg-white text-body-2-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9]"><Icon name="Phone" size={14} />{t.phone}</a>}
       </div>
     </div>
   );
@@ -146,21 +147,21 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
         <section>
           <div className="flex items-baseline justify-between mb-2">
             <h3 className={SECTION}>Today · {t.bookings.count} booking{t.bookings.count === 1 ? '' : 's'}</h3>
-            {visitor ? (visit && <span className="text-[12px] text-[#515152] tabular-nums" data-visit-window>{visit.here}</span>)
-              : lent ? <span className="text-[12px] text-[#515152] tabular-nums" data-lent-window>{lent}</span>
-              : rosterReadable && shift && <span className="text-[12px] text-[#515152] tabular-nums">{shift}</span>}
+            {visitor ? (visit && <span className="text-caption-1-regular text-[#515152] tabular-nums" data-visit-window>{visit.here}</span>)
+              : lent ? <span className="text-caption-1-regular text-[#515152] tabular-nums" data-lent-window>{lent}</span>
+              : rosterReadable && shift && <span className="text-caption-1-regular text-[#515152] tabular-nums">{shift}</span>}
           </div>
           {t.bookings.entries.length === 0 ? (
-            <p className="text-[13px] text-text-tertiary border border-border rounded-lg px-3.5 py-3">Nothing booked today.</p>
+            <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">Nothing booked today.</p>
           ) : (
             <ul className="border border-border rounded-lg divide-y divide-[#F1F1EF]">
               {t.bookings.entries.map((e, i) => (
-                <li key={`${e.bookingId}-${i}`} className="flex items-center gap-3 px-3.5 py-2.5 text-[13px]">
+                <li key={`${e.bookingId}-${i}`} className="flex items-center gap-3 px-3.5 py-2.5 text-body-2-regular">
                   <span className="font-semibold tabular-nums w-touch">{e.start}</span>
                   <span className="min-w-0 flex-1 truncate">{[e.service || 'Booking', minutesOf(e) ? `${minutesOf(e)} min` : null, e.customer].filter(Boolean).join(' · ')}</span>
-                  {e.status === 'Completed' && <span className="h-[20px] px-2 rounded-full bg-[#F1F1EF] text-[11.5px] font-medium text-[#515152] inline-flex items-center">Done</span>}
-                  {e.status === 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-[11.5px] font-medium text-primary inline-flex items-center">Now</span>}
-                  {nextId === e && e.status !== 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-[11.5px] font-medium text-primary inline-flex items-center">Next</span>}
+                  {e.status === 'Completed' && <span className="h-[20px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-[#515152] inline-flex items-center">Done</span>}
+                  {e.status === 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-caption-2-medium text-primary inline-flex items-center">Now</span>}
+                  {nextId === e && e.status !== 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-caption-2-medium text-primary inline-flex items-center">Next</span>}
                 </li>
               ))}
             </ul>
@@ -170,8 +171,8 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
         {rosterReadable && <section>
           <div className="flex items-baseline justify-between mb-2">
             <h3 className={SECTION}>{visitor ? `This week at ${branchName || `this ${locationLabel.toLowerCase()}`}` : `This week · ${t.weekMinutes ? formatMinutes(t.weekMinutes) : 'no hours set'}`}</h3>
-            {visitor ? <span className="text-[12px] text-text-tertiary">Other days at {homeName}</span>
-              : <Link to={profileHref} className="text-[12px] text-text-tertiary hover:text-text-primary">Edit hours in profile</Link>}
+            {visitor ? <span className="text-caption-1-regular text-text-tertiary">Other days at {homeName}</span>
+              : <Link to={profileHref} className="text-caption-1-regular text-text-tertiary hover:text-text-primary">Edit hours in profile</Link>}
           </div>
           <div className="grid grid-cols-7 gap-1.5">
             {t.weekDays.map((d, i) => {
@@ -181,8 +182,8 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
               const here = !!windowHours;
               return (
                 <div key={d.date} data-week-day={d.date} data-visit-here={here || undefined} className={`rounded-lg border px-1 py-1.5 text-center ${isToday ? 'border-primary border-2 py-[5px]' : 'border-border'} ${off ? 'bg-[#FAFAF9] text-[#B4B4BA]' : here ? 'bg-[#F2F6F0]' : ''}`}>
-                  <p className="text-[11.5px] font-semibold text-inherit">{DB_DOW_LABELS[i].slice(0, 3)}</p>
-                  <p className="text-[11px] tabular-nums text-text-tertiary truncate">{visitor ? (windowHours || '—') : d.missing ? '—' : d.isDayOff ? 'Off' : d.openNoHours ? 'Open' : shortRange(d)}</p>
+                  <p className="text-caption-2-semibold text-inherit">{DB_DOW_LABELS[i].slice(0, 3)}</p>
+                  <p className="text-caption-2-regular tabular-nums text-text-tertiary truncate">{visitor ? (windowHours || '—') : d.missing ? '—' : d.isDayOff ? 'Off' : d.openNoHours ? 'Open' : shortRange(d)}</p>
                   {d.source === 'override' && <p className="text-[9.5px] text-[#B45309] font-medium leading-none mt-0.5">changed</p>}
                 </div>
               );
@@ -193,12 +194,12 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
         <section>
           <div className="flex items-baseline justify-between mb-2">
             <h3 className={SECTION}>{visitor ? `Bookable here${hereServices ? ` · ${hereServices.length} service${hereServices.length === 1 ? '' : 's'}` : ''}` : `Services · ${t.serviceCount} of ${totalServices}`}</h3>
-            {!visitor && <Link to={profileHref} className="text-[12px] text-text-tertiary hover:text-text-primary">Manage</Link>}
+            {!visitor && <Link to={profileHref} className="text-caption-1-regular text-text-tertiary hover:text-text-primary">Manage</Link>}
           </div>
-          {visitor && !hereServices ? <p className="text-[13px] text-text-tertiary">Loading…</p> : serviceList.length === 0 ? <p className="text-[13px] text-text-tertiary">{visitor ? `None of ${t.name.split(' ')[0]}'s services are offered here.` : 'No services yet.'}</p> : (
+          {visitor && !hereServices ? <p className="text-body-2-regular text-text-tertiary">Loading…</p> : serviceList.length === 0 ? <p className="text-body-2-regular text-text-tertiary">{visitor ? `None of ${t.name.split(' ')[0]}'s services are offered here.` : 'No services yet.'}</p> : (
             <div className="flex flex-wrap gap-1.5">
-              {chips.map((n) => <span key={n} className="h-[26px] px-2.5 rounded-full border border-border text-[12.5px] inline-flex items-center bg-white">{n}</span>)}
-              {more > 0 && <span className="h-[26px] px-2.5 rounded-full border border-border text-[12.5px] inline-flex items-center bg-white text-[#515152]">+{more} more</span>}
+              {chips.map((n) => <span key={n} className="h-[26px] px-2.5 rounded-full border border-border text-caption-1-regular inline-flex items-center bg-white">{n}</span>)}
+              {more > 0 && <span className="h-[26px] px-2.5 rounded-full border border-border text-caption-1-regular inline-flex items-center bg-white text-[#515152]">+{more} more</span>}
             </div>
           )}
         </section>
@@ -210,7 +211,7 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
         {visitor && (
           <section>
             <h3 className={`${SECTION} mb-2`}>Pay</h3>
-            <p className="text-[13px] text-[#515152]" data-peek-visitor-pay>Paid by {homeName}.</p>
+            <p className="text-body-2-regular text-[#515152]" data-peek-visitor-pay>Paid by {homeName}.</p>
           </section>
         )}
 
@@ -218,12 +219,12 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
           <section>
             <div className="flex items-baseline justify-between mb-2">
               <h3 className={SECTION}>Pay</h3>
-              <span className="text-[12px] text-text-tertiary">Admins only</span>
+              <span className="text-caption-1-regular text-text-tertiary">Admins only</span>
             </div>
             {!ratesReadable ? (
-              <p className="text-[13px] text-text-tertiary border border-border rounded-lg px-3.5 py-3">Pay rates aren't available to your role yet.</p>
+              <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">Pay rates aren't available to your role yet.</p>
             ) : !t.rates ? (
-              <p className="text-[13px] text-text-tertiary border border-border rounded-lg px-3.5 py-3">No pay set up yet. Add it in their profile.</p>
+              <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">No pay set up yet. Add it in their profile.</p>
             ) : (
               <div className="border border-border rounded-lg" data-peek-pay>
                 <div className={PAY_ROW}><span>Monthly salary</span><b className="tabular-nums font-semibold">{t.rates.monthlySalary != null ? npr(t.rates.monthlySalary) : '—'}</b></div>

@@ -1,9 +1,11 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import FilterBar from '../../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
 import { getReferralWalletReport } from '../../../../services/api';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -97,6 +99,9 @@ const ReferralWalletPanel = ({ branchId }) => {
     })),
   ];
 
+  const sel = useRowSelection(useMemo(() => filtered.map((r) => String(r.referralId)), [filtered]));
+  const tableRef = useRef(null);
+
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -114,7 +119,7 @@ const ReferralWalletPanel = ({ branchId }) => {
             <div className="w-6 h-6 rounded-sm flex items-center justify-center bg-primary/10">
               <Icon name="ArrowDownToLine" size={14} className="text-primary" />
             </div>
-            <span className="font-caption font-caption-normal text-[11px] text-text-tertiary uppercase tracking-wide">Total Granted</span>
+            <span className="font-caption font-caption-normal text-caption-2-regular text-text-tertiary uppercase tracking-wide">Total Granted</span>
           </div>
           <p className="font-heading font-heading-semibold text-xl text-text-primary">{formatNPR(totals.granted)}</p>
         </div>
@@ -123,7 +128,7 @@ const ReferralWalletPanel = ({ branchId }) => {
             <div className="w-6 h-6 rounded-sm flex items-center justify-center bg-warning/10">
               <Icon name="ArrowUpFromLine" size={14} className="text-warning" />
             </div>
-            <span className="font-caption font-caption-normal text-[11px] text-text-tertiary uppercase tracking-wide">Total Used</span>
+            <span className="font-caption font-caption-normal text-caption-2-regular text-text-tertiary uppercase tracking-wide">Total Used</span>
           </div>
           <p className="font-heading font-heading-semibold text-xl text-warning">{formatNPR(totals.used)}</p>
         </div>
@@ -132,7 +137,7 @@ const ReferralWalletPanel = ({ branchId }) => {
             <div className="w-6 h-6 rounded-sm flex items-center justify-center bg-primary/15">
               <Icon name="Wallet" size={14} className="text-primary" />
             </div>
-            <span className="font-caption font-caption-normal text-[11px] text-primary uppercase tracking-wide">Remaining</span>
+            <span className="font-caption font-caption-normal text-caption-2-regular text-primary uppercase tracking-wide">Remaining</span>
           </div>
           <p className="font-heading font-heading-semibold text-xl text-primary">{formatNPR(totals.remaining)}</p>
         </div>
@@ -180,72 +185,70 @@ const ReferralWalletPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Referred By</th>
-                  <th className="text-left px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Referred To</th>
-                  <th className="text-right px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Granted</th>
-                  <th className="text-right px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Used</th>
-                  <th className="text-left px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Used On</th>
-                  <th className="text-right px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Remaining</th>
-                  <th className="text-right px-4 py-2.5 font-body font-body-medium text-xs text-text-secondary">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.referralId} className="border-b border-border last:border-0 spa-transition-fast hover:bg-background/50">
-                    <td className="px-4 py-3">
-                      <span className="font-body font-body-medium text-sm text-text-primary">{r.referrerName}</span>
-                      {r.referrerPhone && <span className="block font-caption text-xs text-text-tertiary">{r.referrerPhone}</span>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-body font-body-normal text-sm text-text-secondary">{r.referredCustomerName}</span>
-                      {r.bookingNumber && (
-                        <span className="block font-caption text-xs text-text-tertiary">
-                          #{r.bookingNumber} · {formatDate(r.bookingDate)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="font-data font-data-normal text-sm text-text-secondary">{formatNPR(r.walletAmount)}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {r.used ? (
-                        <span className="font-data font-data-medium text-sm text-warning">{formatNPR(r.usedAmount)}</span>
-                      ) : (
-                        <span className="font-data text-sm text-text-tertiary">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-body text-sm text-text-secondary">{r.used ? formatDate(r.usedAt) : '—'}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="font-data font-data-medium text-sm text-primary">
-                        {r.remainingAmount != null ? formatNPR(r.remainingAmount) : '—'}
+          <><BulkBar sel={sel} tableRef={tableRef} name="referral-wallet" />
+          <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Referral wallet" size="sm">
+            <TableHeader>
+              {selectColumn()}
+              <TableColumn id="by" isRowHeader>Referred By</TableColumn>
+              <TableColumn id="to">Referred To</TableColumn>
+              <TableColumn id="granted" className="text-end">Granted</TableColumn>
+              <TableColumn id="used" className="text-end">Used</TableColumn>
+              <TableColumn id="usedOn">Used On</TableColumn>
+              <TableColumn id="remaining" className="text-end">Remaining</TableColumn>
+              <TableColumn id="status" className="text-end">Status</TableColumn>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((r) => (
+                <TableRow key={r.referralId} id={String(r.referralId)} className="hover:bg-background-secondary-hover">
+                  {selectCell(r.referrerName)}
+                  <TableCell>
+                    <span className="font-body font-body-medium text-sm text-text-primary">{r.referrerName}</span>
+                    {r.referrerPhone && <span className="block font-caption text-xs text-text-tertiary">{r.referrerPhone}</span>}
+                  </TableCell>
+                  <TableCell>
+                    <span className="font-body font-body-normal text-sm text-text-secondary">{r.referredCustomerName}</span>
+                    {r.bookingNumber && (
+                      <span className="block font-caption text-xs text-text-tertiary">
+                        #{r.bookingNumber} · {formatDate(r.bookingDate)}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${STATUS_STYLES[r.rewardStatus] || STATUS_STYLES.pending}`}>
-                        {r.rewardStatus}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="bg-background border-t-2 border-border">
-                  <td colSpan={2} className="px-4 py-3 font-body font-body-semibold text-sm text-text-primary">Total</td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-text-primary">{formatNPR(totals.granted)}</td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-warning">{formatNPR(totals.used)}</td>
-                  <td />
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-primary">{formatNPR(totals.remaining)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    <span className="font-data font-data-normal text-sm text-text-secondary">{formatNPR(r.walletAmount)}</span>
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    {r.used ? (
+                      <span className="font-data font-data-medium text-sm text-warning">{formatNPR(r.usedAmount)}</span>
+                    ) : (
+                      <span className="font-data text-sm text-text-tertiary">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <span className="font-body text-sm text-text-secondary">{r.used ? formatDate(r.usedAt) : '—'}</span>
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums">
+                    <span className="font-data font-data-medium text-sm text-primary">
+                      {r.remainingAmount != null ? formatNPR(r.remainingAmount) : '—'}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-end">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-caption-2-medium ${STATUS_STYLES[r.rewardStatus] || STATUS_STYLES.pending}`}>
+                      {r.rewardStatus}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow id="total" isDisabled className="bg-background-secondary-default">
+                <TableCell />
+                <TableCell colSpan={2} className="font-body font-body-semibold text-sm text-text-primary">Total</TableCell>
+                <TableCell className="text-end tabular-nums-semibold text-sm text-text-primary">{formatNPR(totals.granted)}</TableCell>
+                <TableCell className="text-end tabular-nums-semibold text-sm text-warning">{formatNPR(totals.used)}</TableCell>
+                <TableCell />
+                <TableCell className="text-end tabular-nums-semibold text-sm text-primary">{formatNPR(totals.remaining)}</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableBody>
+          </Table></>
         )}
       </div>
     </div>

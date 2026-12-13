@@ -28,6 +28,13 @@ describe('StaffPickRow ZNLY-318 states', () => {
     expect(screen.queryByText('Assigned')).toBeNull();
     expect(screen.queryByText(/^Was /)).toBeNull();
   });
+  it('free single-staff row: Free pill only, no repeated "Free <range>" line; busy keeps its line', () => {
+    render(<StaffPickRow {...base} people={[S]} />);
+    expect(screen.queryByText('Free 1:45–2:15pm')).toBeNull();
+    cleanup();
+    render(<StaffPickRow {...base} statusLine="Busy 1:45–2:15pm" pill="busy" people={[S]} />);
+    expect(screen.getByText('Busy 1:45–2:15pm')).toBeTruthy();
+  });
   it('couple 2 of 2: "A, B" and "… · 2 of 2"', () => {
     render(<StaffPickRow {...base} people={[S, T]} max={2} />);
     expect(screen.getByText('Sami Rai, Tara Gurung')).toBeTruthy();
@@ -37,7 +44,7 @@ describe('StaffPickRow ZNLY-318 states', () => {
     const { container } = render(<StaffPickRow {...base} people={[S]} max={2} />);
     expect(screen.getByText('1 of 2 · pick one more')).toBeTruthy();
     expect(screen.queryByText('Free')).toBeNull();
-    expect(container.querySelector('button').className).toContain('border-amber-300');
+    expect(container.querySelector('button').className).toContain('border-warning/40');
   });
   it('single pick keeps the old props working', () => {
     render(<StaffPickRow {...base} id="k" name="Kebisha S." />);

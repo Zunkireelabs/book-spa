@@ -5067,7 +5067,7 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     // 1. Fetch booking with service duration, room, therapist, and branch
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, status, is_locked, payment_status, room_id, therapist_id, branch_id, service_id, service:services(duration_minutes)')
+      .select('id, status, is_locked, payment_status, room_id, therapist_id, branch_id, service_id, start_time, end_time, service:services(duration_minutes)')
       .eq('id', bookingId)
       .single();
 
@@ -5099,7 +5099,10 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     if (authError) return { data: null, error: authError };
 
     // 5. Compute end_time from service duration
-    const durationMinutes = booking.service?.duration_minutes;
+    // A move keeps the booking's own length (a made-longer booking stays longer, as the drag preview shows); the service's length only when the row has none.
+    const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); };
+    const ownMinutes = booking.start_time && booking.end_time ? toMin(booking.end_time) - toMin(booking.start_time) : 0;
+    const durationMinutes = ownMinutes > 0 ? ownMinutes : booking.service?.duration_minutes;
     if (!durationMinutes) {
       return { data: null, error: { code: 'SERVICE_NOT_FOUND', message: 'Could not determine service duration for this booking.' } };
     }
@@ -12810,6 +12813,14 @@ export async function fetchCustomerName(customerId) {
     console.error('[API] fetchCustomerName error:', error.message);
     return { data: null, error };
   }
+}
+
+// Booking-time birthday for a customer the booking just created: fills ONLY an empty birthday (null guard in the same UPDATE, so a
+// concurrent or earlier value is never overwritten). Changing a saved birthday is updateCustomerProfileDetails, an intentional profile edit.
+export async function fillCustomerDateOfBirth(customerId, dateOfBirth) {
+  if (!customerId || !dateOfBirth) return { data: null, error: null };
+  const { error } = await supabase.from('customers').update({ date_of_birth: dateOfBirth }).eq('id', customerId).is('date_of_birth', null);
+  return { data: null, error };
 }
 
 export async function fetchCustomerDateOfBirth(customerId) {

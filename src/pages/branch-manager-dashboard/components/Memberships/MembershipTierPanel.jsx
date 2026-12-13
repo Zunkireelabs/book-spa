@@ -9,6 +9,7 @@ import { categoryLabel } from '../../../../services/membershipsView';
 import { categoryKey } from '../../../../services/memberDiscount';
 import { validityLabel } from '../../../../services/packagesView';
 import { friendlyError } from '../../../../utils/friendlyError';
+import Button from 'components/ui/Button';
 
 const digitsOnly = (v, max = 6) => String(v).replace(/\D/g, '').slice(0, max);
 const rulesToRows = (rules) => Object.entries(rules || {}).filter(([, v]) => Number(v) > 0).map(([category, v]) => ({ category, pct: String(v) }))
@@ -110,7 +111,7 @@ const MembershipTierPanel = ({ tier = null, tiers = [], onClose, onSaved }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {editing ? (
             <Field label="Card numbers" id="tier-prefix" hint="The prefix is set when the tier is created.">
-              <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-[13px] font-data text-text-secondary">{tier.code_prefix || '—'}-0001…</p>
+              <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-body-2-regular font-data text-text-secondary">{tier.code_prefix || '—'}-0001…</p>
             </Field>
           ) : (
             <Field label="Card prefix" required id="tier-prefix" error={errors.prefix} hint="2–5 letters, e.g. PCM. Card numbers start with it.">
@@ -126,7 +127,7 @@ const MembershipTierPanel = ({ tier = null, tiers = [], onClose, onSaved }) => {
         </Field>
 
         <div>
-          <p className="mb-1.5 font-body font-body-medium text-[13px] text-text-primary">Member discounts</p>
+          <p className="mb-1.5 font-body font-body-medium text-body-2-regular text-text-primary">Member discounts</p>
           {form.rules.length === 0 && <p className="text-xs text-text-secondary mb-2">No discounts yet. Members still get a birthday gift each year.</p>}
           <div className="space-y-2" data-rule-rows>
             {form.rules.map((r, i) => (
@@ -138,16 +139,15 @@ const MembershipTierPanel = ({ tier = null, tiers = [], onClose, onSaved }) => {
                 </div>
                 <div className="relative w-24">
                   <TextInput inputMode="numeric" aria-label={`${catLabel(r.category)} discount %`} value={r.pct} onChange={(e) => { setRule(i, { pct: digitsOnly(e.target.value, 3) }); setErrors((x) => ({ ...x, rules: undefined })); }} className="pr-7 text-right tabular-nums" />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-text-tertiary pointer-events-none">%</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-body-2-regular text-text-tertiary pointer-events-none">%</span>
                 </div>
-                <button type="button" aria-label={`Remove ${catLabel(r.category)} discount`} onClick={() => setForm((f) => ({ ...f, rules: f.rules.filter((_, j) => j !== i) }))}
-                  className="w-9 h-9 grid place-items-center rounded-spa text-text-tertiary hover:bg-black/5 hover:text-text-primary"><Icon name="X" size={15} /></button>
+                <Button variant="ghost" iconOnly iconName="X" aria-label={`Remove ${catLabel(r.category)} discount`} onClick={() => setForm((f) => ({ ...f, rules: f.rules.filter((_, j) => j !== i) }))} />
               </div>
             ))}
           </div>
           {errors.rules && <p role="alert" className="mt-1.5 text-xs text-error">{errors.rules}</p>}
           {freeCats.length > 0 && (
-            <button type="button" onClick={addRule} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"><Icon name="Plus" size={14} />Add a discount</button>
+            <Button variant="ghost" size="sm" iconName="Plus" onClick={addRule} className="mt-2">Add a discount</Button>
           )}
           <p className="mt-2 text-xs text-text-secondary">Applied automatically at checkout to services in that category, and filled in when you sell a voucher.</p>
         </div>

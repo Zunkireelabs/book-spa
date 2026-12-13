@@ -1,0 +1,3 @@
+// The app's input = the BoardUI Input (components/base/input) in WHITE: no border, a 1px inset outline at rest, a 2px inset ring on focus (grey on hover, accent on focus). 36 px, 44 on phone. docs/DESIGN-SYSTEM.md §5.
+export const CONTROL = 'w-full h-9 max-md:h-11 px-2.5 text-body-regular font-sans text-text-primary bg-background-primary-default border-0 ring-1 ring-inset ring-border-button-default hover:ring-border-button-hover focus:ring-2 focus:ring-border-button-active focus:outline-hidden rounded-2lg transition-[background-color,box-shadow] duration-200 disabled:bg-input-disabled-background disabled:text-input-disabled-text disabled:cursor-not-allowed placeholder:text-text-tertiary';
+export const CONTROL_ERROR = 'ring-error! focus:ring-error!';

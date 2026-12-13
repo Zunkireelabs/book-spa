@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -18,7 +19,7 @@ import {
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
   useMinWidth, useSlashFocus, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, RowSwitch, csvDownload,
-  EmptyBlock, ErrorBlock,
+  EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
 } from '../Area/listKit';
 import TransferFromCalendarModal from '../calendar/TransferFromCalendarModal';
 import TransferManagementModal from '../../../../components/ui/TransferManagementModal';
@@ -48,58 +49,53 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
       className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
       <td className={`${CELL} pr-0 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
         {sortable && !visitor && (
-          <Tooltip label="Drag to change the Calendar order" className="contents"><button type="button" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`}
-            className="ml-1 p-1 rounded-sm cursor-grab active:cursor-grabbing text-[#B4B4BA] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-text-primary">
-            <Icon name="GripVertical" size={15} />
-          </button></Tooltip>
+          <Tooltip label="Drag to change the Calendar order" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="GripVertical" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`}
+            className="ml-1 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 focus-visible:opacity-100" /></Tooltip>
         )}
       </td>
       <td className={CELL}>
         <div className={`flex items-center gap-3 min-w-0 ${dim}`}>
           <Avatar name={t.name} size={34} />
           <div className="min-w-0">
-            <div className="font-medium text-[13.5px] tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
+            <div className="text-body-2-medium tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
               <span className="truncate">{t.name}</span>
               {!t.isServiceStaff && <span className="h-[18px] px-1.5 rounded-sm bg-[#F1F1EF] text-[10px] font-semibold uppercase text-text-tertiary inline-flex items-center shrink-0">Support</span>}
             </div>
-            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
+            <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">
               {visitor && t.transfer ? `From ${t.transfer.input.fromBranch || `another ${wordBranch()}`}` : (subLine(t) || '—')}{!cols.today && t.isActive ? ` · ${todayLabels(t).title}` : ''}
             </div>
           </div>
         </div>
       </td>
-      {cols.branch && <td className={`${CELL} text-[13px] text-text-primary truncate`}>{branchName || '—'}</td>}
-      {cols.nowAt && <td className={`${CELL} text-[13px] truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-text-tertiary' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</td>}
-      {cols.today && <td className={CELL}>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-[13px] text-text-tertiary">Inactive</span>}</td>}
-      {cols.bookings && <td className={CELL}>{t.isActive ? <BookingsCell t={t} /> : <span className="text-[13px] text-text-tertiary">—</span>}</td>}
+      {cols.branch && <td className={`${CELL} text-body-2-regular text-text-primary truncate`}>{branchName || '—'}</td>}
+      {cols.nowAt && <td className={`${CELL} text-body-2-regular truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-text-tertiary' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</td>}
+      {cols.today && <td className={CELL}>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-body-2-regular text-text-tertiary">Inactive</span>}</td>}
+      {cols.bookings && <td className={CELL}>{t.isActive ? <BookingsCell t={t} /> : <span className="text-body-2-regular text-text-tertiary">—</span>}</td>}
       {cols.services && (
-        <td className={`${CELL} text-[13px] tabular-nums whitespace-nowrap`}>
+        <td className={`${CELL} text-body-2-regular tabular-nums whitespace-nowrap`}>
           {t.isServiceStaff ? <><b className="font-semibold">{t.serviceCount}</b> <span className="text-text-tertiary">of {cols.totalServices}</span></> : <span className="text-text-tertiary">—</span>}
         </td>
       )}
       {cols.commission && (
-        <td className={`${CELL} text-[13px] tabular-nums`} data-commission>
+        <td className={`${CELL} text-body-2-regular tabular-nums`} data-commission>
           {!visitor && t.rates && t.rates.servicePct != null ? (
-            <><div className="font-medium">{t.rates.servicePct}%</div><div className="text-[12px] text-text-tertiary">{t.rates.productPct ? `${t.rates.productPct}% products` : '—'}</div></>
+            <><div className="font-medium">{t.rates.servicePct}%</div><div className="text-caption-1-regular text-text-tertiary">{t.rates.productPct ? `${t.rates.productPct}% products` : '—'}</div></>
           ) : <span className="text-text-tertiary">—</span>}
         </td>
       )}
-      {cols.phone && <td className={`${CELL} text-[13px] tabular-nums text-text-primary truncate`}>{t.phone || <span className="text-text-tertiary">—</span>}</td>}
+      {cols.phone && <td className={`${CELL} text-body-2-regular tabular-nums text-text-primary truncate`}>{t.phone || <span className="text-text-tertiary">—</span>}</td>}
       <td className={`${CELL} pr-2`} onClick={(e) => e.stopPropagation()}>
-        {visitor ? <span className="text-[12px] text-text-tertiary">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
-          : <span className={`text-[12px] ${t.isActive ? 'text-primary' : 'text-text-tertiary'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
+        {visitor ? <span className="text-caption-1-regular text-text-tertiary">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
+          : <span className={`text-caption-1-regular ${t.isActive ? 'text-primary' : 'text-text-tertiary'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
       </td>
       <td className={`${CELL} pr-1`} onClick={(e) => e.stopPropagation()}>
         <Menu title={`Actions for ${t.name}`} trigger={(open, toggle) => (
-          <button type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.name}`} data-row-menu
-            className="w-7 h-7 rounded-md grid place-items-center text-text-tertiary hover:bg-black/5 hover:text-text-primary"><Icon name="MoreHorizontal" size={16} /></button>)}>
+          <Button variant="secondary" size="sm" iconOnly iconName="MoreVertical" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.name}`} data-row-menu />)}>
           {(close) => menuItems(t).map((it, i) => (it.divider
             ? <div key={`d${i}`} className="border-t border-border my-1" />
             : (
-              <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button type="button" disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key}
-                className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex items-center gap-2.5 disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}>
-                <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />{it.label}
-              </button></Tooltip>)))}
+              <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button variant="ghost" size="sm" disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key} iconName={it.icon}
+                className={`w-full justify-start ${it.danger ? 'text-error' : ''}`}>{it.label}</Button></Tooltip>)))}
         </Menu>
       </td>
     </tr>
@@ -113,21 +109,21 @@ const CannotDeleteDialog = ({ t, counts, staffLabel, onCancel, onSeeBookings, on
         <div className="w-10 h-10 rounded-full bg-[#FEF3C7] grid place-items-center shrink-0"><Icon name="AlertTriangle" size={20} className="text-[#B45309]" /></div>
         <div className="min-w-0">
           <h2 id="cannot-delete-title" className="text-[16px] font-semibold text-text-primary">{t.name} can't be deleted</h2>
-          <p className="text-[13px] text-[#515152] mt-2 leading-relaxed">
+          <p className="text-body-2-regular text-[#515152] mt-2 leading-relaxed">
             {t.name.split(' ')[0]} has booking history, and deleting would break those records. {t.isActive ? <>Deactivate instead: {t.name.split(' ')[0]} can't be picked for new bookings, and all history{t.rates ? ' and pay' : ''} stay.</> : <>They are already inactive, so they can't be picked for new bookings.</>}
             {counts.upcoming > 0 && <> Move the {counts.upcoming} upcoming booking{counts.upcoming === 1 ? '' : 's'} to someone else first, or keep {counts.upcoming === 1 ? 'it' : 'them'}.</>}
           </p>
         </div>
       </div>
-      <dl className="mt-4 border border-border rounded-lg text-[13px]">
+      <dl className="mt-4 border border-border rounded-lg text-body-2-regular">
         <div className="flex justify-between px-3.5 h-[38px] items-center border-b border-[#F1F1EF]"><dt>Upcoming bookings</dt><dd className="tabular-nums font-medium">{counts.upcoming}{counts.upcoming > 0 && <span className="text-text-tertiary font-normal"> · stay on the calendar</span>}</dd></div>
         <div className="flex justify-between px-3.5 h-[38px] items-center border-b border-[#F1F1EF]"><dt>Past bookings</dt><dd className="tabular-nums font-medium">{counts.past}</dd></div>
-        <div className="px-3.5 py-2.5 text-[12.5px] text-text-tertiary">Their commission history stays in Payroll either way.</div>
+        <div className="px-3.5 py-2.5 text-caption-1-regular text-text-tertiary">Their commission history stays in Payroll either way.</div>
       </dl>
       <div className="flex items-center justify-end gap-2 mt-5 flex-wrap">
-        <button type="button" onClick={onCancel} disabled={busy} className="h-9 px-3.5 rounded-md border border-border text-[13px] font-medium hover:bg-[#FAFAF9]">Cancel</button>
-        {counts.upcoming > 0 && <button type="button" onClick={onSeeBookings} disabled={busy} className="h-9 px-3.5 rounded-md border border-border text-[13px] font-medium hover:bg-[#FAFAF9]">See {counts.upcoming} booking{counts.upcoming === 1 ? '' : 's'}</button>}
-        {t.isActive && <button type="button" onClick={onDeactivate} disabled={busy} className="h-9 px-3.5 rounded-md bg-primary text-white text-[13px] font-medium hover:bg-primary/95 disabled:opacity-60">Deactivate</button>}
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
+        {counts.upcoming > 0 && <Button variant="secondary" onClick={onSeeBookings} disabled={busy}>See {counts.upcoming} booking{counts.upcoming === 1 ? '' : 's'}</Button>}
+        {t.isActive && <Button onClick={onDeactivate} disabled={busy}>Deactivate</Button>}
       </div>
       <p className="sr-only">{staffLabel}</p>
   </ModalShell>
@@ -328,7 +324,7 @@ const TherapistManagementPanel = ({
   const cols = { branch: isOverall, ...fit, totalServices: ov?.totalServices ?? 0 };
   const colCount = 3 + (cols.branch ? 1 : 0) + (cols.nowAt ? 1 : 0) + (cols.today ? 1 : 0) + (cols.bookings ? 1 : 0) + (cols.services ? 1 : 0) + (cols.commission ? 1 : 0) + (cols.phone ? 1 : 0) + 1;
   const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const chipLabel = (opts, v) => opts.find((o) => o.id === v)?.label;
 
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name or phone" ariaLabel={`Search ${staffLabelPlural.toLowerCase()}`} />;
@@ -377,31 +373,32 @@ const TherapistManagementPanel = ({
         </div>
       )}
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>{toolbar}</div>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>{toolbar}</div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}{sortMenu}</ScrollRow>}
 
       {rowError && (
         <div className="flex items-center gap-2 p-3 mb-2 bg-error/10 border border-error/20 rounded-spa text-error text-sm" role="alert">
           <Icon name="AlertCircle" size={16} /><span>{rowError}</span>
-          <button type="button" onClick={() => setRowError(null)} className="ml-auto" aria-label="Dismiss"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => setRowError(null)} className="ml-auto" aria-label="Dismiss" />
         </div>
       )}
 
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <div ref={wrapRef}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <table className="w-full border-collapse table-fixed">
+          <table className="bui-closed bui-table bui-table-sm">
             <colgroup>
-              <col style={{ width: 28 }} />
+              <col style={{ width: 56 }} />
               <col />
-              {cols.branch && <col style={{ width: 120 }} />}
-              {cols.nowAt && <col style={{ width: 150 }} />}
-              {cols.today && <col style={{ width: isLg ? 210 : 170 }} />}
-              {cols.bookings && <col style={{ width: isLg ? 190 : 150 }} />}
-              {cols.services && <col style={{ width: 90 }} />}
-              {cols.commission && <col style={{ width: 120 }} />}
-              {cols.phone && <col style={{ width: 130 }} />}
-              <col style={{ width: 70 }} />
-              <col style={{ width: 40 }} />
+              {cols.branch && <col />}
+              {cols.nowAt && <col />}
+              {cols.today && <col />}
+              {cols.bookings && <col />}
+              {cols.services && <col />}
+              {cols.commission && <col />}
+              {cols.phone && <col />}
+              <col style={{ width: 90 }} />
+              <col style={{ width: 68 }} />
             </colgroup>
             <thead>
               <tr>
@@ -421,7 +418,7 @@ const TherapistManagementPanel = ({
             <tbody>{body}</tbody>
             {!loading && !error && visitors.length > 0 && (
               <tbody data-visiting-group>
-                <tr><td colSpan={colCount} className="h-9 pt-3 border-b border-[#F1F1EF] text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary">Visiting today · {visitors.length}</td></tr>
+                <tr><td colSpan={colCount} className="h-9 pt-3 border-b border-[#F1F1EF] text-caption-2-medium uppercase tracking-wider text-text-tertiary">Visiting today · {visitors.length}</td></tr>
                 {visitorRows}
               </tbody>
             )}
@@ -433,13 +430,14 @@ const TherapistManagementPanel = ({
         ? <EmptyBlock icon="Users" title={active ? `No ${staffLabelPlural.toLowerCase()} yet` : `No inactive ${staffLabelPlural.toLowerCase()}`}
           hint={active ? (canManage && !isOverall ? `Add the first ${staffLabel.toLowerCase()} with the button above.` : `${staffLabelPlural} appear here once a manager adds them.`) : 'Anyone you deactivate is kept here with their history.'} />
         : <EmptyBlock icon="Users" title={`No ${staffLabelPlural.toLowerCase()} match`} hint="Try a different search or clear a filter." action={{ label: 'Clear filters', run: clearAll }} />)}
-      {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">
+      </div>
+      {!loading && !error && filtered.length > 0 ? (
+        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
           {anyFilter ? `${filtered.length} of ${tabList.length}` : filtered.length} {(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()}
           {sortable && <span className="ml-1">· Drag a row's grip to change the order they appear on the Calendar.</span>}
           {active && !sortable && canManage && !isOverall && (anyFilter || sort !== 'calendar') && <span className="ml-1">· Reordering is available in Calendar order with no filters.</span>}
         </div>
-      )}
+      ) : <CardBottom />}
 
       {peekT && !transferFor && !returnFor && (
         <TherapistPeekPanel key={peekT.id} t={peekT} branchNameById={branchNameById} branchName={peekT.visiting ? branchName : (branchNameById?.[peekT.branchId] || branchName)} totalServices={ov.totalServices} canSeeRates={canSeeRates}

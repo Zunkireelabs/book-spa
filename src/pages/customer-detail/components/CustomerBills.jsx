@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import BillActions from '../../../components/ui/Bill/BillActions';
 import { fetchCustomerBillUnits } from '../../../services/api';
 import { buildBill, billDate } from '../../../utils/buildBill';
@@ -29,26 +30,26 @@ const CustomerBills = ({ customerId, canViewCustomerDetails }) => {
   const list = all ? bills : bills.slice(0, SHOWN);
   return (
     <Card title="Bills">
-      <p className="px-4 pt-2.5 text-[13px] text-text-secondary">{bills.length} {bills.length === 1 ? 'bill' : 'bills'}{owed > 0 && <> · <b className="text-warning tabular-nums">{npr(owed)}</b> still to pay</>}</p>
+      <p className="px-4 pt-2.5 text-body-2-regular text-text-secondary">{bills.length} {bills.length === 1 ? 'bill' : 'bills'}{owed > 0 && <> · <b className="text-warning tabular-nums">{npr(owed)}</b> still to pay</>}</p>
       <div data-bills-list>
         {list.map(({ u, b }) => {
           const names = [...new Set(b.lines.filter((l) => !l.cancelled).map((l) => l.service))].join(', ') || 'Cancelled';
           const staff = [...new Set(u.rows.map((r) => r.staff).filter(Boolean))].join(', ');
           return (
-            <div key={u.rows[0].id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_150px_auto] gap-x-3 gap-y-2 items-center px-4 py-3 border-b border-border last:border-b-0 text-[13px] text-text-secondary" data-bill-row>
+            <div key={u.rows[0].id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_150px_auto] gap-x-3 gap-y-2 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary" data-bill-row>
               <div className="min-w-0">
                 <b className="font-medium text-text-primary">{billDate(u.rows[0].date, false)}</b> <span className="text-text-primary">{names}</span>
                 <span className="block text-xs">Bill {b.bookingNumber}{b.serviceCount > 1 ? ` · ${b.serviceCount} services` : ''}{staff ? ` · ${staff}` : ''}{u.invoiceNumber ? ` · Tax invoice ${u.invoiceNumber}` : ''}</span>
               </div>
               <div className="text-right tabular-nums"><span className="font-medium text-text-primary">{npr(b.total)}</span>
-                <span className={`ml-auto mt-0.5 flex w-fit text-[11px] font-semibold rounded-full px-2 py-0.5 ${CHIP[b.status.kind]}`}>{b.status.kind === 'due' ? `${npr(b.status.amount)} still to pay` : b.status.kind === 'refunded' ? `Refunded ${npr(b.status.amount)}` : 'Paid'}</span>
+                <span className={`ml-auto mt-0.5 flex w-fit text-caption-2-semibold rounded-full px-2 py-0.5 ${CHIP[b.status.kind]}`}>{b.status.kind === 'due' ? `${npr(b.status.amount)} still to pay` : b.status.kind === 'refunded' ? `Refunded ${npr(b.status.amount)}` : 'Paid'}</span>
               </div>
               <div className="col-span-2 sm:col-span-1"><BillActions bookingId={u.rows[0].id} /></div>
             </div>
           );
         })}
       </div>
-      {bills.length > SHOWN && <button type="button" onClick={() => setAll((v) => !v)} className="w-full px-4 py-2.5 text-[12.5px] font-medium text-primary hover:underline text-left border-t border-border">{all ? 'Show fewer' : `Show all ${bills.length} bills`}</button>}
+      {bills.length > SHOWN && <div className="border-t border-border px-4 py-2.5"><LinkButton size="xs" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${bills.length} bills`}</LinkButton></div>}
     </Card>
   );
 };

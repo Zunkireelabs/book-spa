@@ -1,12 +1,16 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import { getNeedsClosing } from '../../../../services/api';
 import { daysSinceNepal } from '../Reports/moneyOwedView';
 import { staffWord } from '../../../../utils/industryTerms';
 import { teamMemberWord } from '../../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 const fmtDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -14,12 +18,10 @@ const fmtDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB',
 // Past bookings still Pending/Confirmed: the visit happened (or didn't) but was never closed, so nothing is owed yet. Listed separately
 // from Outstanding so the due figures stay honest. Also shows the (grey, collapsed) total of upcoming unpaid bookings, which is not owed.
 // Same cell styles as the Money owed table, used in collapsible (Reports) mode.
-const th = 'px-3.5 py-2 text-[11px] font-medium text-text-tertiary bg-background border-b border-border';
-const td = 'px-2.5 py-2.5 border-b border-border text-[12.5px]';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDay = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]}`; };
 const daysAgo = (iso) => { const n = daysSinceNepal(iso); return n === 0 ? 'today' : `${n} d ago`; };
-const Sm = ({ children }) => <span className="block text-[11px] text-text-tertiary font-normal">{children}</span>;
+const Sm = ({ children }) => <span className="block text-caption-2-regular text-text-tertiary">{children}</span>;
 
 // `collapsible` (Money owed report): a collapsed summary card that expands to a paged list. Deep links (?section=needs-closing or
 // #needs-closing) open it expanded. Without the prop the section renders the full list inline, as before.
@@ -48,7 +50,7 @@ const NeedsClosingSection = ({ branchId, from, to, collapsible = false, therapis
     return { ...raw, unclosed, unclosedAtStake: unclosed.reduce((n, b) => n + (b.atStake || 0), 0) };
   }, [raw, therapistId]);
   const filterChip = therapistId && onShowAll
-    ? <p className="text-xs text-text-secondary"><span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 font-medium">Showing {therapistName || `this ${staffWord()}`} only</span> <button type="button" onClick={onShowAll} className="text-primary hover:underline ml-1">show all</button></p>
+    ? <p className="text-xs text-text-secondary"><span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 font-medium">Showing {therapistName || `this ${staffWord()}`} only</span> <LinkButton type="button" onClick={onShowAll} className="ml-1" variant="primary" size="small">show all</LinkButton></p>
     : null;
 
   // Arriving with ?section=needs-closing (e.g. from the notice): scroll here once the section has rendered.
@@ -57,6 +59,8 @@ const NeedsClosingSection = ({ branchId, from, to, collapsible = false, therapis
     if (data && deepLinked) sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [data, deepLinked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const sel = useRowSelection(useMemo(() => (data?.unclosed || []).map((b) => String(b.bookingId)), [data]));
+  const tableRef = useRef(null);
   const lockedCount = data ? data.unclosed.filter((b) => b.isLocked).length : 0;
 
   if (error) return <p className="font-body text-sm text-error">{error}</p>;
@@ -75,7 +79,7 @@ const NeedsClosingSection = ({ branchId, from, to, collapsible = false, therapis
             </p>
           </div>
           {data.unclosed.length > 0 && (
-            <button type="button" onClick={() => setExpanded(true)} aria-expanded={false} className="shrink-0 text-primary text-sm font-medium hover:underline">Show list</button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setExpanded(true)} aria-expanded={false}>Show list</Button>
           )}
         </div>
       </section>
@@ -102,62 +106,69 @@ const NeedsClosingSection = ({ branchId, from, to, collapsible = false, therapis
       {data.unclosed.length === 0 ? (
         <p className="font-body text-sm text-text-tertiary">Every past booking is closed.</p>
       ) : (
-        <div className={`bg-surface rounded-spa-lg border border-border ${collapsible ? 'max-h-[520px] overflow-auto' : 'overflow-x-auto'}`}>
+        <div className="bg-surface rounded-spa-lg border border-border overflow-hidden">
           {collapsible ? (
-            <table className="w-full border-collapse">
-              <thead><tr>
-                <th className={`${th} text-left sticky top-0`}>Customer</th><th className={`${th} text-left sticky top-0`}>Date</th><th className={`${th} text-left sticky top-0`}>Service · team member</th>
-                <th className={`${th} text-right sticky top-0`}>At stake</th><th className={`${th} sticky top-0`} />
-              </tr></thead>
-              <tbody>
+            <><BulkBar sel={sel} tableRef={tableRef} name="needs-closing" />
+            <Table ref={tableRef} {...sel.props} aria-label="Unclosed bookings" size="sm" containerClassName="max-h-[520px] overflow-auto">
+              <TableHeader>
+                {selectColumn('sticky top-0')}
+                <TableColumn id="customer" isRowHeader className="sticky top-0">Customer</TableColumn>
+                <TableColumn id="date" className="sticky top-0">Date</TableColumn>
+                <TableColumn id="service" className="sticky top-0">Service · team member</TableColumn>
+                <TableColumn id="stake" className="sticky top-0 text-end">At stake</TableColumn>
+                {actionColumn('sticky top-0')}
+              </TableHeader>
+              <TableBody>
                 {rows.map((b) => (
-                  <tr key={b.bookingId}>
-                    <td className={`${td} whitespace-nowrap`}>{b.customerName}<Sm>{b.bookingNumber} · {b.stillInProgress ? 'Still in progress' : b.status}{b.isLocked ? ' · Closed day' : ''}</Sm></td>
-                    <td className={`${td} whitespace-nowrap`}>{shortDay(b.date)}<Sm>{[b.startTime, daysAgo(b.date)].filter(Boolean).join(' · ')}</Sm></td>
-                    <td className={`${td} max-w-[160px]`}><Tooltip label={b.serviceName} className="contents"><span className="block truncate">{b.serviceName}</span></Tooltip><Sm>{b.therapistName || ''}</Sm></td>
-                    <td className={`${td} text-right font-data tabular-nums whitespace-nowrap`}>{b.stillInProgress ? <span className="text-text-tertiary">—</span> : Number(b.atStake || 0).toLocaleString('en-IN')}</td>
-                    <td className={`${td} text-right whitespace-nowrap`}>
-                      <button type="button" onClick={() => navigate(`/${orgSlug}/bookings/${b.bookingId}`)} className="inline-flex items-center gap-1 text-primary text-xs font-medium hover:underline">Open<Icon name="ArrowUpRight" size={12} /></button>
-                    </td>
-                  </tr>
+                  <TableRow key={b.bookingId} id={String(b.bookingId)}>
+                    {selectCell(b.customerName)}
+                    <TableCell className="whitespace-nowrap">{b.customerName}<Sm>{b.bookingNumber} · {b.stillInProgress ? 'Still in progress' : b.status}{b.isLocked ? ' · Closed day' : ''}</Sm></TableCell>
+                    <TableCell className="whitespace-nowrap">{shortDay(b.date)}<Sm>{[b.startTime, daysAgo(b.date)].filter(Boolean).join(' · ')}</Sm></TableCell>
+                    <TableCell className="max-w-[160px]"><Tooltip label={b.serviceName} className="contents"><span className="block truncate">{b.serviceName}</span></Tooltip><Sm>{b.therapistName || ''}</Sm></TableCell>
+                    <TableCell className="text-end tabular-nums whitespace-nowrap">{b.stillInProgress ? <span className="text-text-tertiary">—</span> : Number(b.atStake || 0).toLocaleString('en-IN')}</TableCell>
+                    {actionCell(<RowMenu label={b.customerName} items={[{ label: 'Open', icon: 'ArrowUpRight', onClick: () => navigate(`/${orgSlug}/bookings/${b.bookingId}`) }]} />)}
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table></>
           ) : (
-            <table className="w-full">
-            <thead>
-              <tr className="bg-background border-b border-border text-left font-body font-body-medium text-xs text-text-secondary">
-                <th className="px-4 py-2.5">Date</th><th className="px-4 py-2.5">Customer</th><th className="px-4 py-2.5">Service</th>
-                <th className="px-4 py-2.5">{teamMemberWord()}</th><th className="px-4 py-2.5 text-right">At stake</th><th className="px-4 py-2.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((b) => (
-                <tr key={b.bookingId} className="border-b border-border last:border-0 text-sm">
-                  <td className="px-4 py-2.5 whitespace-nowrap">{fmtDate(b.date)}{b.startTime ? <span className="text-text-tertiary"> · {b.startTime}</span> : null}</td>
-                  <td className="px-4 py-2.5">{b.customerName}<span className="block text-xs text-text-tertiary">{b.bookingNumber} · {b.stillInProgress ? 'Still in progress' : b.status}{b.isLocked ? ' · Closed day: can’t be changed' : ''}</span></td>
-                  <td className="px-4 py-2.5">{b.serviceName}</td>
-                  <td className="px-4 py-2.5">{b.therapistName}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">{b.stillInProgress ? <span className="text-text-tertiary">—</span> : npr(b.atStake)}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <button type="button" onClick={() => navigate(`/${orgSlug}/bookings/${b.bookingId}`)} className="inline-flex items-center gap-1 text-primary text-xs font-medium hover:underline">Open<Icon name="ArrowUpRight" size={12} /></button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            </table>
+            <><BulkBar sel={sel} tableRef={tableRef} name="needs-closing" />
+            <Table ref={tableRef} {...sel.props} aria-label="Unclosed bookings" size="sm">
+              <TableHeader>
+                {selectColumn()}
+                <TableColumn id="date" isRowHeader>Date</TableColumn>
+                <TableColumn id="customer">Customer</TableColumn>
+                <TableColumn id="service">Service</TableColumn>
+                <TableColumn id="team">{teamMemberWord()}</TableColumn>
+                <TableColumn id="stake" className="text-end">At stake</TableColumn>
+                {actionColumn()}
+              </TableHeader>
+              <TableBody>
+                {rows.map((b) => (
+                  <TableRow key={b.bookingId} id={String(b.bookingId)}>
+                    {selectCell(b.customerName)}
+                    <TableCell className="whitespace-nowrap">{fmtDate(b.date)}{b.startTime ? <span className="text-text-tertiary"> · {b.startTime}</span> : null}</TableCell>
+                    <TableCell>{b.customerName}<span className="block text-xs text-text-tertiary">{b.bookingNumber} · {b.stillInProgress ? 'Still in progress' : b.status}{b.isLocked ? ' · Closed day: can’t be changed' : ''}</span></TableCell>
+                    <TableCell>{b.serviceName}</TableCell>
+                    <TableCell>{b.therapistName}</TableCell>
+                    <TableCell className="text-end tabular-nums whitespace-nowrap">{b.stillInProgress ? <span className="text-text-tertiary">—</span> : npr(b.atStake)}</TableCell>
+                    {actionCell(<RowMenu label={b.customerName} items={[{ label: 'Open', icon: 'ArrowUpRight', onClick: () => navigate(`/${orgSlug}/bookings/${b.bookingId}`) }]} />)}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table></>
           )}
         </div>
       )}
       {collapsible && data.unclosed.length > 0 && (
         <div className="flex items-center gap-4 text-sm">
-          <button type="button" onClick={() => { setExpanded(false); }} className="text-text-secondary hover:underline">Hide list</button>
+          <LinkButton type="button" onClick={() => { setExpanded(false); }} variant="secondary" size="small">Hide list</LinkButton>
         </div>
       )}
       <div>
-        <button type="button" onClick={() => setShowUpcoming((o) => !o)} aria-expanded={showUpcoming} className="inline-flex items-center gap-1.5 text-xs text-text-tertiary hover:text-text-secondary">
-          <Icon name={showUpcoming ? 'ChevronDown' : 'ChevronRight'} size={13} />Upcoming (not owed)
-        </button>
+        <Button variant="ghost" size="xs" onClick={() => setShowUpcoming((o) => !o)} aria-expanded={showUpcoming} icon={<Icon name={showUpcoming ? 'ChevronDown' : 'ChevronRight'} />}>
+          Upcoming (not owed)
+        </Button>
         {showUpcoming && (
           <p className="text-xs text-text-tertiary mt-1.5 pl-5">{data.upcomingCount === 0 ? 'No upcoming bookings have an unpaid balance.' : `${npr(data.upcoming)} across ${data.upcomingCount} upcoming booking${data.upcomingCount === 1 ? '' : 's'}. This is not owed until the visit happens.`}</p>
         )}

@@ -1,4 +1,5 @@
 import { NEPAL_TZ, nepalToday } from '../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { formatClockTime, formatClockIsoNow, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
 import { futureBookingMessage } from '../../services/bookingTransformers';
@@ -11,6 +12,7 @@ import BookingHistory from './BookingHistory';
 import { createPortal } from 'react-dom';
 import ModalShell from './ModalShell';
 import Button from './Button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import CustomSelect from './CustomSelect';
 import ServicePickRow from './ServicePickRow';
 import PaymentModal from './PaymentModal';
@@ -30,9 +32,12 @@ import { buildBookingBlock } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
 import CreateBookingHost from '../../pages/branch-manager-dashboard/components/calendar/CreateBookingHost';
+import InlineAddService from './InlineAddService';
+import InlineEditService from './InlineEditService';
 import { buildEditSlot } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
 import { lockReason as lockReasonOf } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
-import BookingServicesBlock, { waitingNote } from './BookingServicesBlock';
+import { CloseButton } from 'components/base/buttons/close-button';
+import BookingServicesBlock, { BookingMoney, WaitingNote, waitingNote } from './BookingServicesBlock';
 import BookingStaffRows, { rowIds, rowRoom, rowChanged } from './BookingStaffRows';
 import BookingDiscountLines from './BookingDiscountLines';
 import { planBookingDiscount } from '../../utils/bookingDiscount';
@@ -61,7 +66,8 @@ import { parsePhone } from './CountryCodeSelect';
 import PhoneField, { usePhoneState, phoneFieldProblem, phoneFieldValue } from './PhoneField';
 import DateTimeRow from './DateTimeRow';
 import { useBlockOverlap } from '../../hooks/useBlockOverlap';
-import { Segmented } from './PanelFormKit';
+import { Segmented, CONTROL } from './PanelFormKit';
+import { CONTROL_ERROR } from './control';
 import { memberDiscountFor } from '../../services/memberDiscount';
 import { nepalNow } from '../../utils/customerDirectory';
 import { MEMBERSHIP_ENABLED, PRODUCTS_ENABLED, CUSTOMER_REFERRALS_ENABLED } from '../../lib/featureFlags';
@@ -77,6 +83,7 @@ import { staffPickIncomplete } from '../../utils/staffFit';
 import Tooltip from 'components/ui/Tooltip';
 import { recordTips } from '../../services/recordTips';
 
+import { Textarea } from 'components/base/textarea/textarea';
 function getNepalNow() {
   return new Date(new Date().toLocaleString('en-US', { timeZone: NEPAL_TZ }));
 }
@@ -115,48 +122,48 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
   const b = ctx.booking;
   const title = `${md.tierName} · ${md.pct}% off ${md.label.toLowerCase()}`;
   const star = (muted) => (
-    <span className={`w-8 h-8 rounded-md grid place-items-center flex-none border ${muted ? 'bg-[#F7F7F5] border-[#E7E8E6] text-[#B4B4BA]' : 'bg-white border-[#F1E2B8] text-[#C99A2E]'}`}>
+    <span className={`w-8 h-8 rounded-md grid place-items-center flex-none border ${muted ? 'bg-background border-border-button-default text-text-tertiary' : 'bg-white border-warning/30 text-warning'}`}>
       <Icon name="Star" size={13} className="fill-current" strokeWidth={0} />
     </span>
   );
-  const btn = 'h-8 px-3 rounded-md border text-[13px] font-medium whitespace-nowrap disabled:opacity-60';
+  const btn = 'h-8 px-3 rounded-md border text-body-medium font-medium whitespace-nowrap disabled:opacity-60';
   let card;
   if (md.kind === 'saved') {
     card = (
-      <div className="rounded-[10px] border border-[#F1E2B8] bg-[#FFFBF0] p-3.5 flex gap-3" data-member-card="applied">
+      <div className="rounded-[10px] border border-warning/30 bg-warning/5 p-3.5 flex gap-3" data-member-card="applied">
         {star(false)}
         <div className="flex-1 min-w-0">
           <div className="flex items-start gap-2">
-            <p className="flex-1 text-[13.5px] font-semibold text-[#7A5608]">{title}</p>
-            <span className="inline-flex items-center gap-1 text-[12.5px] text-primary whitespace-nowrap"><Icon name="Check" size={13} />Applied</span>
+            <p className="flex-1 text-body-medium font-semibold text-warning">{title}</p>
+            <span className="inline-flex items-center gap-1 text-caption-1-medium text-accent-600 whitespace-nowrap"><Icon name="Check" size={13} />Applied</span>
           </div>
-          <p className="text-[12.5px] text-[#92600A]">{b.approvedByName ? `Applied by ${b.approvedByName}${b.updatedAt ? ` · ${whenShort(b.updatedAt)}` : ''}` : 'Applied'}</p>
-          <button type="button" disabled={busy} onClick={onDecline} className="mt-2 text-[12px] text-text-tertiary underline underline-offset-2 hover:text-text-primary" data-member-remove>Remove</button>
+          <p className="text-caption-1-medium text-warning">{b.approvedByName ? `Applied by ${b.approvedByName}${b.updatedAt ? ` · ${whenShort(b.updatedAt)}` : ''}` : 'Applied'}</p>
+          <LinkButton variant="secondary" size="xs" disabled={busy} onClick={onDecline} className="mt-2" data-member-remove>Remove</LinkButton>
         </div>
       </div>
     );
   } else if (md.kind === 'apply' && md.declined) {
     card = (
-      <div className="rounded-[10px] border border-border bg-[#FAFAF9] p-3.5 flex items-center gap-3" data-member-card="declined">
+      <div className="rounded-[10px] border border-border bg-background p-3.5 flex items-center gap-3" data-member-card="declined">
         {star(true)}
         <div className="flex-1 min-w-0">
-          <p className="text-[13.5px] font-medium text-text-primary">Member discount not applied this visit</p>
-          <p className="text-[12.5px] text-text-tertiary">{title}</p>
+          <p className="text-body-medium font-medium text-text-primary">Member discount not applied this visit</p>
+          <p className="text-caption-1-medium text-text-tertiary">{title}</p>
         </div>
-        <button type="button" disabled={busy} onClick={onApply} className={`${btn} border-[#E7C766] bg-white text-[#7A5608] hover:bg-[#FFF6DD]`} data-member-apply>Apply {md.pct}%</button>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={onApply} data-member-apply>Apply {md.pct}%</Button>
       </div>
     );
   } else {
     const better = md.kind === 'better';
     card = (
-      <div className="rounded-[10px] border border-[#F1E2B8] bg-[#FFFBF0] p-3.5 flex gap-3" data-member-card={better ? 'better' : 'undecided'}>
+      <div className="rounded-[10px] border border-warning/30 bg-warning/5 p-3.5 flex gap-3" data-member-card={better ? 'better' : 'undecided'}>
         {star(false)}
         <div className="flex-1 min-w-0">
-          <p className="text-[13.5px] font-semibold text-[#7A5608]">{title}</p>
-          <p className="text-[12.5px] text-[#92600A]">{better ? `Replaces the current discount and saves the guest NPR ${fmtNpr(md.extra)} more. They never add up.` : 'Comes off automatically when the guest pays.'}</p>
+          <p className="text-body-medium font-semibold text-warning">{title}</p>
+          <p className="text-caption-1-medium text-warning">{better ? `Replaces the current discount and saves the guest NPR ${fmtNpr(md.extra)} more. They never add up.` : 'Comes off automatically when the guest pays.'}</p>
           <div className="flex items-center gap-3 mt-3">
-            <button type="button" disabled={busy} onClick={onApply} className={`${btn} border-[#E7C766] bg-white text-[#7A5608] hover:bg-[#FFF6DD]`} data-member-apply>{better ? `Apply ${md.pct}% instead` : 'Apply now'}</button>
-            {!better && <button type="button" disabled={busy} onClick={onDecline} className="text-[12.5px] text-text-tertiary underline underline-offset-2 hover:text-text-primary" data-member-decline>Don&apos;t apply for this visit</button>}
+            <Button variant="secondary" size="sm" disabled={busy} onClick={onApply} data-member-apply>{better ? `Apply ${md.pct}% instead` : 'Apply now'}</Button>
+            {!better && <LinkButton variant="secondary" size="xs" disabled={busy} onClick={onDecline} data-member-decline>Don&apos;t apply for this visit</LinkButton>}
           </div>
         </div>
       </div>
@@ -174,14 +181,14 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
     <>
       {card}
       <div>
-        <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider mb-2">Price</p>
-        <div className="border border-border rounded-lg text-[13px]" data-member-price>
+        <p className="text-caption-2-medium text-text-tertiary uppercase tracking-wider mb-2">Price</p>
+        <div className="border border-border rounded-lg text-body-medium" data-member-price>
           {rows.map(([k, v, gold], i) => (
-            <div key={i} className={`flex items-center gap-3 px-3.5 py-2.5 ${i ? 'border-t border-[#F1F1EF]' : ''} ${gold ? 'text-[#9A6B0B]' : 'text-[#515152]'}`}>
+            <div key={i} className={`flex items-center gap-3 px-3.5 py-2.5 ${i ? 'border-t border-separator-border' : ''} ${gold ? 'text-warning' : 'text-text-secondary'}`}>
               <span className="flex-1 min-w-0 truncate">{k}</span><span className="tabular-nums">{v}</span>
             </div>
           ))}
-          <div className="flex items-center gap-3 px-3.5 py-2.5 border-t border-[#F1F1EF] font-semibold text-text-primary">
+          <div className="flex items-center gap-3 px-3.5 py-2.5 border-t border-separator-border font-semibold text-text-primary">
             <span className="flex-1">{totalLabel}</span><span className="tabular-nums">NPR {fmtNpr(total)}</span>
           </div>
         </div>
@@ -193,10 +200,10 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
 const STATUS_STYLES = {
   pending: 'bg-warning/10 text-warning',
   confirmed: 'bg-success/10 text-success',
-  'in-progress': 'bg-primary/10 text-primary',
-  completed: 'bg-gray-100 text-gray-500',
+  'in-progress': 'bg-primary/10 text-accent-600',
+  completed: 'bg-background-secondary-default text-text-tertiary',
   cancelled: 'bg-error/10 text-error',
-  'no show': 'bg-gray-100 text-gray-500',
+  'no show': 'bg-background-secondary-default text-text-tertiary',
 };
 
 const CORRECTION_REASON_MIN = 10;
@@ -254,12 +261,36 @@ const RestrictedNotes = ({ bookingId, value, onSaved }) => {
   };
   return (
     <div className="space-y-1.5" data-restricted-notes>
-      <label className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary">Notes</label>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Add a note for this booking…"
-        className="w-full px-3 py-2 border border-border rounded-spa text-sm resize-none focus:outline-hidden focus:ring-2 focus:ring-primary/30" />
+      <label className="font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary">Notes</label>
+      <Textarea value={text} onChange={(v) => setText(v)} rows={2} placeholder="Add a note for this booking…" />
       <div className="flex items-center gap-3">
-        <button type="button" onClick={save} disabled={busy || text === (value || '')} className="px-3 py-1.5 rounded-spa bg-primary text-white text-sm disabled:opacity-40">{busy ? 'Saving…' : 'Save note'}</button>
-        {err && <span className="text-xs text-error">{err}</span>}
+        <Button variant="secondary" size="sm" onClick={() => { setText(value || ''); onCancel?.(); }} disabled={busy}>Cancel</Button>
+        <Button variant="primary" size="sm" onClick={save} loading={busy} disabled={busy || text === (value || '')}>Save note</Button>
+        {err && <span className="text-caption-1-medium text-error">{err}</span>}
+      </div>
+    </div>
+  );
+};
+
+// Note-only view: the visit's note as an editable box; saves through the same edit path as Edit details.
+const NoteEditor = ({ value, onSave, onCancel }) => {
+  const [text, setText] = React.useState(value || '');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(null);
+  React.useEffect(() => { setText(value || ''); }, [value]);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await onSave(text); if (r?.error) setErr(friendlyError(r.error)); } catch (e) { setErr(friendlyError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-1.5">
+      <label className="font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary">Note</label>
+      <Textarea value={text} onChange={(v) => setText(v)} rows={3} autoFocus placeholder="Add a note for this visit…" />
+      <div className="flex items-center gap-3">
+        <Button variant="secondary" size="sm" onClick={() => { setText(value || ''); onCancel?.(); }} disabled={busy}>Cancel</Button>
+        <Button variant="primary" size="sm" onClick={save} loading={busy} disabled={busy || text === (value || '')}>Save note</Button>
+        {err && <span className="text-caption-1-medium text-error">{err}</span>}
       </div>
     </div>
   );
@@ -323,7 +354,8 @@ const BookingActionModal = ({
   const use24h = use24hProp ?? use24hPref;
   const clock = (t) => formatClockTime(t, use24h);
   const { branchId } = useBranch();
-  const { org: orgForNav, paymentMethods, orgSettings, staffLabel, staffLabelPlural, allowStaffOverlap, multiServiceBookings, canExtend } = useOrg();
+  const { org: orgForNav, paymentMethods, orgSettings, staffLabel, staffLabelPlural, allowStaffOverlap, multiServiceBookings, canExtend, useConfirmationStep: useConfirmationStepRaw } = useOrg();
+  const useConfirmationStep = useConfirmationStepRaw !== false; // unset (older context / tests) = on, as today
   const { guard: lengthGuard, canOverride: canOverrideLength } = useAvailabilityGuard();
   const navigate = useNavigate();
   const cancelReasonOptions = orgSettings?.cancellation_reasons?.length
@@ -358,6 +390,9 @@ const BookingActionModal = ({
   const [notes, setNotes] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [editingRowId, setEditingRowId] = useState(null); // the service whose inline Edit is open under its row
+  const [addingInline, setAddingInline] = useState(false); // the Add service list open under the services, in this panel
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false); // the panel's "More details" expander (contact, booking number, history)
   const [payTicks, setPayTicks] = useState(null); // checkout of a 2+ service booking: ticked service ids (null = all ticked); reset each time checkout opens
   useEffect(() => { if (showPaymentModal) setPayTicks(null); }, [showPaymentModal]);
   const [addClientSignal, setAddClientSignal] = useState(0); // ZNLY-327: the Payment tab's "＋ Add client" opens the header's client list
@@ -413,6 +448,9 @@ const BookingActionModal = ({
   const [referredByOpen, setReferredByOpen] = useState(false);
 
   // Discount state
+  const discountCloseRef = useRef(null); // set by Checkout: hides its discount form
+  const [discountHost, setDiscountHost] = useState(null); // the div inside Checkout where the Discount form shows (null = Checkout's discount is closed)
+  const inDiscountHost = (node) => (discountHost ? createPortal(node, discountHost) : node);
   const [discountType, setDiscountType] = useState('percentage');
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
@@ -433,9 +471,11 @@ const BookingActionModal = ({
 
   // Who created this booking (lazy-loaded on open)
   const [creator, setCreator] = useState(null);
+  const [dobSignal, setDobSignal] = useState(0); // the outside cake button asks BookingCustomerLine to open its birthday editor
   const [panelDob, setPanelDob] = useState(undefined); // the customer's date of birth from the panel read: undefined = not read yet, null = the read failed
   const [panelHistory, setPanelHistory] = useState(null); // the booking's history rows from the panel read (null = not loaded)
   const [customerReferral, setCustomerReferral] = useState(null);
+  const [noteOnly, setNoteOnly] = useState(false); // opened from the card's note row: the panel shows just the note, editable
   const [rewardAmount, setRewardAmount] = useState('');
   const [rewardSubmitting, setRewardSubmitting] = useState(false);
   const [rewardError, setRewardError] = useState(null);
@@ -452,6 +492,7 @@ const BookingActionModal = ({
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
   const [failedName, setFailedName] = useState(null);
+  const [discountFocusId, setDiscountFocusId] = useState(null); // Checkout row menu "Add a discount": the form covers only that service (null = the whole booking)
   const [perService, setPerService] = useState(false); // Discount tab: "Set a different discount per service"
   const pendingTabRef = useRef(null); // a click on another service keeps the tab you are on
   const holdTabRef = useRef(null);    // ZNLY-402 A4: Apply / Remove discount re-opens the panel on each saved row; this keeps the Discount tab through the whole loop
@@ -493,17 +534,16 @@ const BookingActionModal = ({
   }, [showPaymentModal, branchId]);
 
 
-  // Pre-select current therapists/room when booking changes or assign tab opens
+  // Pre-select current therapists/room when the booking changes AND when its saved staff / room change (a save, a refresh): nothing in the
+  // panel edits these any more, so a copy left behind after "Save assignment" made the panel ask "Discard unsaved changes?" on close.
+  const savedStaffKey = booking ? (booking.therapists?.length > 0 ? booking.therapists.map(t => t.id) : (booking.therapist?.id ? [booking.therapist.id] : [])).join(',') : '';
   useEffect(() => {
     if (booking) {
-      const ids = booking.therapists?.length > 0
-        ? booking.therapists.map(t => t.id)
-        : (booking.therapist?.id ? [booking.therapist.id] : []);
-      setSelectedTherapists(ids);
+      setSelectedTherapists(savedStaffKey ? savedStaffKey.split(',') : []);
       setSelectedRoom(booking.roomId || '');
-      companionPhone.reset(booking.companionPhone || '');
     }
-  }, [booking?.bookingId]);
+  }, [booking?.bookingId, savedStaffKey, booking?.roomId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (booking) companionPhone.reset(booking.companionPhone || ''); }, [booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reset edit state when booking changes
   useEffect(() => {
@@ -518,7 +558,7 @@ const BookingActionModal = ({
   }, [booking?.bookingId]);
 
 
-  useEffect(() => { setRowPicks({}); setPerService(false); }, [booking?.bookingId]);
+  useEffect(() => { setRowPicks({}); setPerService(false); setDiscountFocusId(null); setAddingInline(false); setEditingRowId(null); }, [booking?.bookingId]);
   // ZNLY-495 step 9: ONE read for everything the panel shows on open (get_booking_panel: the visit's rows, related unpaid services, siblings, earlier dues, creator,
   // referral, product sales, first-visit flag, membership, member-discount context, invoice yes/no). A hover on the card already warmed it (prefetchBookingPanel), so the
   // open is 0 requests; any write clears the shared read, and a re-run for a changed booking (a realtime change from another session) skips the cache.
@@ -536,9 +576,8 @@ const BookingActionModal = ({
     const fresh = panelFetchedRef.current === booking.bookingId;
     panelFetchedRef.current = booking.bookingId;
     if (!fresh) setPanelDob(undefined); // another booking: never show the last one's birthday
-    const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings].join('|');
+    const relKey = [booking.bookingId, booking.visitId, booking.paymentStatus, booking.customerPhone, branchId, isOpen, multiServiceBookings, blockReload].join('|'); // blockReload: a service just added/edited here joins Checkout too
     const relatedChanged = relatedKeyRef.current !== relKey;
-    relatedKeyRef.current = relKey;
     setPanelReading(true);
     getBookingPanel({ booking, multi: multiServiceBookings, branchId, fresh }).then(({ data, error }) => {
       if (cancelled) return;
@@ -561,6 +600,7 @@ const BookingActionModal = ({
       if (booking.paymentStatus === 'paid') setHasExistingInvoice(data.hasInvoice); // ZNLY-207: warn before a refund of an invoiced booking
       if (legacyGroups) setGroupSiblings(data.siblings); else setGroupSiblings([]);
       if (!relatedChanged) return;
+      relatedKeyRef.current = relKey; // marked only once applied: a fetch cancelled mid-flight must not leave the related services empty
       // The ticked lists reset only when the old effect's own deps changed (a discount / time change refreshes the rows above but never un-ticks anything).
       const related = data.related;
       relatedRef.current = related;
@@ -1149,7 +1189,7 @@ const BookingActionModal = ({
           retryRef.current = () => handleStatusUpdate(newStatus, reason);
           setActionError(guideFor(updated.error));
           setPendingStatus(null);
-          return;
+          return false;
         }
       }
       setPendingStatus(null);
@@ -1159,9 +1199,11 @@ const BookingActionModal = ({
       } else {
         onClose();
       }
+      return true;
     } catch (error) {
       retryRef.current = () => handleStatusUpdate(newStatus, reason);
       setActionError(guideFor(error));
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -1293,7 +1335,7 @@ const BookingActionModal = ({
     };
     return () => { guardRef.current = null; };
   });
-  useEffect(() => { setPanelConfirm(null); setMoreOpen(false); if (booking) { setActiveTab(holdTabRef.current || pendingTabRef.current || initialTab || 'details'); pendingTabRef.current = null; } }, [booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPanelConfirm(null); setMoreOpen(false); setNoteOnly(!!booking && initialTab === 'note'); if (booking) { setActiveTab(holdTabRef.current || pendingTabRef.current || (initialTab === 'note' ? null : initialTab) || 'details'); pendingTabRef.current = null; } }, [booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!moreOpen) return undefined;
     const onDown = (e) => { if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false); };
@@ -1342,21 +1384,21 @@ const BookingActionModal = ({
                 <h3 id="booking-panel-title" className="min-w-0 truncate font-heading font-heading-semibold text-[16px] text-text-primary">{pv.customerName || 'Booking'}</h3>
                 <div className="flex items-center shrink-0">
                   <SheetExpandButton full={detent === 'full'} onToggle={() => changeDetent(detent === 'full' ? 'half' : 'full')} />
-                  <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast"><Icon name="X" size={18} /></button>
+                  <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
                 </div>
               </div>
               <div className="flex items-center gap-3 px-5 pb-2 -mt-1 min-h-[28px]">
-                {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
+                {pv.status && <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
               </div>
             </div>
           )}
         >
           <div className="p-5 space-y-5" aria-busy="true">
             <div>
-              <p className="text-[13px] text-text-primary">{pv.serviceName || pv.service || ''}</p>
-              <p className="text-[13px] text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
+              <p className="text-body-medium text-text-primary">{pv.serviceName || pv.service || ''}</p>
+              <p className="text-body-medium text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
             </div>
-            {[0, 1].map((i) => (<div key={i} className="space-y-2 animate-pulse"><div className="h-3 w-24 bg-gray-100 rounded-sm" /><div className="h-4 w-full bg-gray-100 rounded-sm" /></div>))}
+            {[0, 1].map((i) => (<div key={i} className="space-y-2 animate-pulse"><div className="h-3 w-24 bg-background-secondary-default rounded-sm" /><div className="h-4 w-full bg-background-secondary-default rounded-sm" /></div>))}
           </div>
         </DetentSheet>
       );
@@ -1370,20 +1412,20 @@ const BookingActionModal = ({
         title={(
           <span className="flex items-center gap-2 min-w-0">
             <span className="truncate">{pv.customerName || 'Booking'}</span>
-            {pv.status && <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
+            {pv.status && <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium capitalize shrink-0" style={{ backgroundColor: pvColors.fill, color: pvColors.text }}>{pvStatusLabel.replace('-', ' ')}</span>}
           </span>
         )}
       >
         <div className="p-5 space-y-5" aria-busy="true">
           <div>
-            <p className="text-[13px] text-text-primary">{pv.serviceName || pv.service || ''}</p>
-            <p className="text-[13px] text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
+            <p className="text-body-medium text-text-primary">{pv.serviceName || pv.service || ''}</p>
+            <p className="text-body-medium text-text-secondary mt-0.5">{[pv.date, pv.startTime && pv.endTime ? `${pv.startTime.slice(0, 5)}–${pv.endTime.slice(0, 5)}` : ''].filter(Boolean).join(' · ')}</p>
           </div>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="space-y-2 animate-pulse">
-              <div className="h-3 w-24 bg-gray-100 rounded-sm" />
-              <div className="h-4 w-full bg-gray-100 rounded-sm" />
-              <div className="h-4 w-2/3 bg-gray-100 rounded-sm" />
+              <div className="h-3 w-24 bg-background-secondary-default rounded-sm" />
+              <div className="h-4 w-full bg-background-secondary-default rounded-sm" />
+              <div className="h-4 w-2/3 bg-background-secondary-default rounded-sm" />
             </div>
           ))}
         </div>
@@ -1489,7 +1531,7 @@ const BookingActionModal = ({
   // booking's own base already sums to that % of the combined total.
   // ZNLY-402 piece 4 (v3), setting ON + 2+ services: the lines come from the whole-rupee plan (utils/bookingDiscount.js); only lines with a
   // discount are applied, the open service LAST (the calendar re-opens the panel on the last row it saved).
-  const mvRows = block.rows.filter((r) => !r.dead);
+  const mvRows = block.rows.filter((r) => !r.dead && (!discountFocusId || r.id === discountFocusId));
   const mvEligible = mvRows.filter((r) => r.paymentStatus !== 'paid');
   const planMV = planBookingDiscount({ rows: mvEligible.map((r) => ({ id: r.id, base: r.base })), type: discountType, value: discountValue, perLine: perService ? rowDiscountOverrides : null });
   const discountRowBase = (id) => id === booking.bookingId
@@ -1637,7 +1679,7 @@ const BookingActionModal = ({
   const previewDiscountAmount = checkedRowIds.reduce((s, id) => s + resolveRowDiscount(id).amount, 0);
   const selectedApproverName = approvers.find(a => a.id === selectedApprover)?.fullName || '';
 
-  const inputClasses = 'w-full px-3 py-2 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast';
+  const inputClasses = CONTROL;
 
 
   // ── Panel variant: header title, primary footer action, overflow menu ─────────────────────
@@ -1646,7 +1688,7 @@ const BookingActionModal = ({
   const panelTitle = (
     <span className="flex items-center gap-2 min-w-0">
       <span className="truncate">{booking.customerName}</span>
-      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium capitalize shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
+      <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium capitalize shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
         {booking.status.replace('-', ' ')}
       </span>
     </span>
@@ -1664,76 +1706,64 @@ const BookingActionModal = ({
   const walkInNoClient = !!booking.isWalkIn && !booking.customerId;
   // Add client changes no money, so it follows the API's own lifecycle rule (a closed day, Cancelled and No Show refuse); a paid, in-progress or Completed booking may still get one.
   const canAddClient = !restricted && !isViewer && !isLocked && booking.status !== 'Cancelled' && booking.status !== 'No Show';
-  const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
+  const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
+  const viewProfile = !restricted && booking.customerId ? () => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); }) : undefined;
   const customerLine = walkInNoClient
     ? <WalkInClientLine booking={booking} canAdd={canAddClient} openSignal={addClientSignal} onLinked={() => onRefreshBooking?.(booking.bookingId)} />
-    : <BookingCustomerLine booking={booking} knownDob={panelDob} restricted={restricted} canEdit={!isViewer} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
+    : <BookingCustomerLine booking={booking} knownDob={panelDob} restricted={restricted} canEdit={false} openSignal={dobSignal} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
+  const blockDateLabel = booking.date && !Number.isNaN(new Date(`${booking.date}T00:00:00`).getTime()) ? new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '';
+  const dateChip = blockDateLabel ? <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-body-medium font-medium text-text-primary whitespace-nowrap" data-panel-date><Icon name="Calendar" size={16} className="text-text-secondary" />{blockDateLabel}</span> : null;
+  const statusPill = (
+    <span className="px-2 py-0.5 rounded-full text-caption-1-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
+      {booking.status.replace('-', ' ')}
+    </span>
+  );
+  // Desktop: the pencil and the add-birthday cake float outside the drawer's left edge, under the × (SidePanel `sideActions`).
+  const sideActions = (canEditDetails || !restricted || (panelDob === '' && !restricted && !isViewer && booking.customerId && !walkInNoClient)) ? (
+    <>
+      {canEditDetails && <Tooltip label="Edit booking details" className="contents"><Button variant="secondary" size="sm" iconOnly iconName="Pencil" onClick={openEdit} aria-label="Edit booking details" /></Tooltip>}
+      {!restricted && <Tooltip label={booking.specialRequests ? 'Special request' : 'Add special request'} className="contents"><Button variant="secondary" size="sm" iconOnly iconName="MessageSquare" onClick={() => setNoteOnly(true)} aria-label="Special request" /></Tooltip>}
+      {panelDob === '' && !restricted && !isViewer && booking.customerId && !walkInNoClient && <Tooltip label="Add date of birth" className="contents"><Button variant="secondary" size="sm" iconOnly iconName="Cake" onClick={() => setDobSignal((n) => n + 1)} aria-label="Add date of birth" /></Tooltip>}
+    </>
+  ) : null;
   const desktopPanelHeader = (
     <div className="border-b border-border">
-      <div className="min-h-14 flex items-center justify-between gap-2 px-5 py-2">
-        <div className="min-w-0 flex items-center gap-2">
-        <h3 id="booking-panel-title" className="font-heading font-heading-semibold text-[15px] text-text-primary min-w-0 flex items-center gap-2">
+      <div className="min-h-14 flex items-center gap-2 px-5 py-2">
+        <h3 id="booking-panel-title" className="text-headline-medium text-text-primary min-w-0 flex items-center gap-2">
           <span className="truncate">{booking.customerName}</span>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
-            {booking.status.replace('-', ' ')}
-          </span>
+          {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
+          {statusPill}
           {walkInTag}
         </h3>
-        {!restricted && booking.customerId && (
-          <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); })}
-            className="relative shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-1 before:-inset-y-3">
-            View profile
-          </button>
-        )}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {canEditDetails && (
-            <Tooltip label="Edit booking details" className="contents"><button type="button" onClick={openEdit} aria-label="Edit booking details"
-              className="w-8 h-8 max-lg:w-11 max-lg:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background hover:text-primary spa-transition-fast">
-              <Icon name="Pencil" size={15} />
-            </button></Tooltip>
-          )}
-          {useSheet && <SheetExpandButton full={detent === 'full'} onToggle={() => changeDetent(detent === 'full' ? 'half' : 'full')} />}
-          <button type="button" onClick={requestPanelClose} aria-label="Close"
-            className="w-8 h-8 max-lg:w-11 max-lg:h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-            <Icon name="X" size={18} />
-          </button>
+        {dateChip}
+        {/* Below lg the panel is a sheet with no outside button column, so × and the pencil stay in the header there. */}
+        <div className="ml-auto flex items-center gap-1 shrink-0 lg:hidden">
+          {canEditDetails && <Button variant="ghost" size="md" iconOnly iconName="Pencil" onClick={openEdit} aria-label="Edit booking details" />}
+          <CloseButton size="md" onClick={requestPanelClose} aria-label="Close" className="max-lg:size-11" />
         </div>
       </div>
       {customerLine}
     </div>
   );
 
-  // Phone sheet header (ZNLY-285): row 1 name + controls, row 2 status chip · View profile, row 3 the customer line.
+  // Phone sheet header (ZNLY-285): row 1 name + status + controls, row 2 the customer line (phone · birthday · View profile).
   const sheetHeader = (
     <div className="border-b border-border">
       <div className="flex items-center justify-between gap-1 pl-5 pr-2">
-        <h3 id="booking-panel-title" className="min-w-0 truncate font-heading font-heading-semibold text-[16px] text-text-primary">{booking.customerName}</h3>
+        <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
+          <span className="truncate">{booking.customerName}</span>
+          {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
+          {statusPill}
+          {walkInTag}
+        </h3>
+        {dateChip}
         <div className="flex items-center shrink-0">
           {canEditDetails && (
-            <button type="button" onClick={openEdit} aria-label="Edit booking details"
-              className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background hover:text-primary spa-transition-fast">
-              <Icon name="Pencil" size={15} />
-            </button>
+            <Button variant="ghost" iconOnly iconName="Pencil" aria-label="Edit booking details" onClick={openEdit} />
           )}
           <SheetExpandButton full={detent === 'full'} onToggle={() => changeDetent(detent === 'full' ? 'half' : 'full')} />
-          <button type="button" onClick={requestPanelClose} aria-label="Close"
-            className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-            <Icon name="X" size={18} />
-          </button>
+          <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={requestPanelClose} />
         </div>
-      </div>
-      <div className="flex items-center gap-3 px-5 pb-2 -mt-1">
-        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
-          {booking.status.replace('-', ' ')}
-        </span>
-        {walkInTag}
-        {!restricted && booking.customerId && (
-          <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); })}
-            className="relative shrink-0 whitespace-nowrap text-[13px] font-medium text-primary hover:underline before:content-[''] before:absolute before:-inset-x-2 before:-inset-y-3">
-            View profile
-          </button>
-        )}
       </div>
       {customerLine}
     </div>
@@ -1748,23 +1778,21 @@ const BookingActionModal = ({
   // ZNLY-402 piece 4: the "This booking" block's actions. Start / Done go through the SAME status action as the footer, per service
   // (onUpdateStatus with that service's id). Remove stays out until piece 5 (an atomic, previewed remove): no dead button on screen.
   const runRowStatus = async (rowId, status) => {
-    if (rowId === booking.bookingId) { await handleStatusUpdate(status); setBlockReload((n) => n + 1); return; }
+    if (rowId === booking.bookingId) { const ok = await handleStatusUpdate(status); setBlockReload((n) => n + 1); return ok; }
     setRowBusy(rowId); setActionError(null);
     try {
       const res = await onUpdateStatus?.(rowId, status, undefined, { inline: true });
-      if (res?.error) setActionError(guideFor(res.error));
-      else {
-        setBlockRows((rows) => rows?.map((x) => (x.id === rowId ? { ...x, status: toDbStatus(status) } : x)) ?? rows); // ZNLY-531: the write landed, show it now
-        await onRefreshBooking?.(booking.bookingId);
-      }
-    } catch (e) { setActionError(guideFor(e)); }
+      if (res?.error) { setActionError(guideFor(res.error)); return false; }
+      setBlockRows((rows) => rows?.map((x) => (x.id === rowId ? { ...x, status: toDbStatus(status) } : x)) ?? rows); // ZNLY-531: the write landed, show it now
+      await onRefreshBooking?.(booking.bookingId);
+      return true;
+    } catch (e) { setActionError(guideFor(e)); return false; }
     finally { setRowBusy(null); setBlockReload((n) => n + 1); }
   };
   // The card's "Earlier balance": what the client still owes from OTHER bookings. Shown under To pay, never added to it.
   const earlierBalance = previousDueFor === booking.bookingId ? previousDueBookings.reduce((sm, pb) => sm + Number(pb.amountDue || 0), 0) : 0;
   const relatedRemaining = (rb) => Math.max(Number(rb.base_amount || 0) - Number(rb.discount_amount || 0), 0);
-  const relatedGroupLabel = booking.date === nepalToday() ? "Today's Services" : 'Other Day Services';
-  const blockDateLabel = booking.date && !Number.isNaN(new Date(`${booking.date}T00:00:00`).getTime()) ? new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '';
+  const relatedGroupLabel = booking.date === nepalToday() ? "Today's services" : 'Other day services';
   const blockRowAction = (r) => {
     const acts = blockRowActionOf(r);
     if (!acts || !(panelReading || isLoading || rowBusy)) return acts;
@@ -1772,7 +1800,7 @@ const BookingActionModal = ({
     const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
     return { ...acts, start: wait(acts.start), done: wait(acts.done), confirm: wait(acts.confirm), remove: wait(acts.remove) };
   };
-  const blockRowActionOf = (r) => {
+  const blockRowActionBase = (r) => {
     if (isViewer || isLocked || !onUpdateStatus || r.dead) return null;
     // Remove (U12): shown on every live service; the server dry run says whether it may go (started / paid ones give the plain reason).
     // A started / done / paid service has no Remove: it shows a lock chip with the plain reason instead (the dialog stays the server-side fallback).
@@ -1786,20 +1814,51 @@ const BookingActionModal = ({
     if (r.status === 'pending') return { confirm: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip };
     return lock ? { lock: lockChip } : null;
   };
+  // "Edit" on a service's ⋮: the same form as the pencil, but holding only THIS service (the others are not in it, so they stay as they are).
+  const blockRowActionOf = (r) => {
+    const a = blockRowActionBase(r);
+    if (!canEditDetails || r.dead || lockReasonOf(r)) return a;
+    const run = () => { setAddingInline(false); setEditingRowId(r.id); };
+    return { ...(a || {}), edit: { run } };
+  };
   const selectBlockRow = (id) => {
     const go = () => { pendingTabRef.current = activeTab; onViewBooking(id); };
     if (isDirty) setPanelConfirm({ type: 'switch', action: go }); else go();
   };
+  // Section 10: ONE button does the next step for the whole booking. It only calls the per-service actions above (confirm / start / done),
+  // so every check (future day, locked, paid, state machine in onUpdateStatus) runs per service exactly as from that service's own menu.
+  const bulk = (() => {
+    if (isViewer || isLocked || !onUpdateStatus || !blockReady || block.live.length === 0) return null;
+    const acts = block.live.map((r) => blockRowAction(r));
+    const step = [['confirm', 'Confirm all'], ['start', 'Start all'], ['done', 'Mark all done']].find(([k]) => acts.some((a) => a?.[k]));
+    if (!step) return block.live.every((r) => r.status === 'completed' || r.paymentStatus === 'paid') ? { tone: 'completed', text: block.allPaid ? 'All paid' : 'Service done · ready for checkout' } : null;
+    const [k, label] = step;
+    const todo = acts.map((a) => a?.[k]).filter(Boolean);
+    const stuck = todo.every((a) => a.disabled);
+    return {
+      tone: k === 'confirm' ? 'pending' : k === 'start' ? 'confirmed' : 'in-progress',
+      text: k === 'confirm' ? `${block.waiting} of ${block.count} waiting for confirmation` : k === 'start' ? 'Ready to start' : 'Finish when the service ends',
+      label, disabled: stuck, reason: stuck ? todo[0]?.reason : null,
+      run: async () => { for (const a of todo) { if (a.disabled) continue; if ((await a.run()) === false) return false; } return true; }, // false = a step was refused (Confirm & checkout then stays closed)
+    };
+  })();
   const blockPaid = block.allPaid ? { label: 'Paid', cls: 'bg-success/10 text-success' } : block.paid > 0 ? { label: 'Part paid', cls: 'bg-warning/10 text-warning' } : { label: 'Not paid yet', cls: 'bg-warning/10 text-warning' };
-  const blockCollect = canViewPrices && !isViewer && (block.toPay > 0 || block.waiting > 0) ? { disabled: !canPay, reason: canPay ? null : 'Confirm or complete this service first.', run: () => { setActiveTab('payment'); setShowPaymentModal(true); } } : null;
-  // Visible secondary actions (left), in collapse-priority order; disabled ones are not shown here (only in the overflow).
+  // Checkout works before confirming too (people often pay first): a waiting booking is confirmed by the same per-service checks as "Confirm all", then the payment opens.
+  const confirmFirst = !canPay && bulk?.tone === 'pending' && !bulk.disabled;
+  // Opening Checkout never changes the booking by itself: with services still waiting it ASKS first (the footer confirm below), and only
+  // "Confirm & checkout" confirms them. The button shows what will be due once they are confirmed, not the NPR 0 payable before.
+  const openCheckout = () => { setActiveTab('payment'); setShowPaymentModal(true); };
+  const checkoutDue = confirmFirst ? Math.max(block.total - block.paid, 0) : block.toPay;
+  const blockCollect = canViewPrices && !isViewer && (block.toPay > 0 || block.waiting > 0) ? { disabled: !canPay && !confirmFirst, reason: canPay || confirmFirst ? null : (bulk?.reason || 'Confirm or complete this service first.'), run: () => (confirmFirst && !useConfirmationStep ? bulk.run() : confirmFirst ? setPanelConfirm({ type: 'checkout', action: async () => { if ((await bulk.run()) !== false) openCheckout(); } }) : openCheckout()) } : null;
+  // Panel Details: Total + Checkout sit under More details (BookingMoney), so the footer drops its Checkout there.
+  const moneyBelow = isPanel && activeTab === 'details';
+  // Rebook / + Service / Extend: the footer is just ⋯ and Checkout now (Add service sits under the list), so they all live in the ⋯ menu.
   const secondaryVisible = [
     !isViewer && onAddServiceStart && !isEditing && { key: 'rebook', label: rebookLabel, icon: 'CalendarClock', run: () => onRebookStart?.(booking) },
-    !isViewer && onAddServiceStart && !isEditing && { key: 'add', label: '+ Service', icon: 'PlusCircle', run: () => onAddServiceStart(booking, 'add-service', block.rows) },
     !isViewer && !restricted && !isTerminal && !isLocked && extendOptions.length > 0 && { key: 'extend', label: 'Extend', icon: 'Timer', run: () => { setActiveTab('details'); setShowExtendPanel(true); } },
   ].filter(Boolean);
   // Fit: footer width minus the ⋯ button, the primary action and gaps; each button's width is estimated from its label.
-  let budget = (footerW || 600) - 36 - 8 - 8;
+  let budget = -1; // nothing fits beside Checkout: every secondary action goes into ⋯
   const shownKeys = [];
   secondaryVisible.forEach((it) => {
     const w = 28 + it.label.length * 7 + 8;
@@ -1811,8 +1870,6 @@ const BookingActionModal = ({
   const visitCanCancel = block.rows.some((r) => !r.dead && ['pending', 'confirmed'].includes(r.status) && !lockReasonOf(r));
   const overflowItems = [
     ...secondaryVisible.filter((it) => !shownKeys.includes(it.key)),
-    onEditBooking && editAllowed && !isEditing && { key: 'edit', label: 'Edit details', icon: 'Pencil', run: openEdit },
-    onEditBooking && !editAllowed && !isEditing && !isTerminal && { key: 'edit', label: 'Edit details', icon: 'Pencil', disabled: true, reason: isLocked ? 'Booking is locked (day closed)' : isSettled ? 'Paid bookings can\'t be edited' : 'Locked once service has started', run: () => {} },
     // Zennly-only: Reschedule creates a new booking and cancels this one (the caller runs the slot picker).
     !isViewer && onRescheduleStart && !isTerminal && !isLocked && (() => {
       // A 2+ service booking moves its waiting services; started / paid ones stay. Disabled only when nothing can move.
@@ -1826,21 +1883,21 @@ const BookingActionModal = ({
     !isTerminal && !isLocked && (nextStatuses.includes('cancelled') || visitCanCancel) && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
   ].filter(Boolean);
 
-  const panelFooter = panelConfirm ? (
+  const panelFooter = panelConfirm?.type === 'checkout' ? (
+    <div key="confirm" role="alertdialog" aria-label="Confirm before checkout" className="flex items-center gap-3">
+      <p className="flex-1 min-w-0 text-body-medium text-text-primary">{block.waiting === 1 ? 'Confirm this booking to check out?' : `Confirm ${block.waiting} waiting services to check out?`}</p>
+      <Button variant="secondary" onClick={() => setPanelConfirm(null)}>Not now</Button>
+      <Button variant="primary" onClick={() => { const c = panelConfirm; setPanelConfirm(null); c.action(); }}>Confirm &amp; checkout</Button>
+    </div>
+  ) : panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
-      <p className="flex-1 min-w-0 text-[13px] text-text-primary">Discard unsaved changes?</p>
-      <button type="button" onClick={() => setPanelConfirm(null)} className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap">Keep editing</button>
-      <button
-        type="button"
-        onClick={() => { const c = panelConfirm; setPanelConfirm(null); if (c.type === 'switch') c.action?.(); else onClose?.(); }}
-        className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
-      >
-        Discard
-      </button>
+      <p className="flex-1 min-w-0 text-body-medium text-text-primary">Discard unsaved changes?</p>
+      <Button variant="secondary" onClick={() => setPanelConfirm(null)}>Keep editing</Button>
+      <Button variant="danger" onClick={() => { const c = panelConfirm; setPanelConfirm(null); if (c.type === 'switch') c.action?.(); else onClose?.(); }}>Discard</Button>
     </div>
   ) : showAdminCorrection ? (
     <div key="correction" className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
-      <span className="flex-1 min-w-0 truncate font-caption text-[11px] text-text-tertiary">
+      <span className="flex-1 min-w-0 truncate font-caption text-caption-1-medium text-text-tertiary">
         {correctionMode === 'correct'
           ? [
               correctionChangedCount > 0 ? `${correctionChangedCount} field${correctionChangedCount === 1 ? '' : 's'} changed` : null,
@@ -1864,168 +1921,131 @@ const BookingActionModal = ({
       </Button>
     </div>
   ) : (
-    <div key="actions" ref={footerRef} className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
+    <div key="actions" className="space-y-3">
+      {moneyBelow && !isEditing && blockReady && (
+        <BookingMoney compact plain hideWaiting block={block} paidState={blockPaid} canViewPrices={canViewPrices} earlier={canViewPrices ? earlierBalance : 0} earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []} onViewEarlier={onViewBooking} collect={null} />
+      )}
+      <div ref={footerRef} className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       {isEditing && activeTab === 'details' ? (
         <>
           <div className="flex-1" />
           <Button variant="outline" size="sm" onClick={cancelEditing}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={handleSaveEdit} loading={isLoading} disabled={!!editBlockMsg}>Save changes</Button>
+          <Button variant="primary" size="sm" onClick={handleSaveEdit} loading={isLoading} disabled={!!editBlockMsg || !formDirty}>Save changes</Button>
         </>
       ) : (
         <>
           {visibleSecondary.map((it) => (
-            <button
-              key={it.key}
-              type="button"
-              onClick={it.run}
-              className="h-9 px-3 flex items-center gap-1.5 text-[13px] font-body font-body-medium text-text-primary border border-border rounded-spa hover:bg-background spa-transition-fast shrink-0"
-            >
-              {it.label}
-            </button>
+            <Button key={it.key} variant="secondary" onClick={it.run} className="shrink-0">{it.label}</Button>
           ))}
           <div className="relative shrink-0" ref={moreRef}>
-            <button
-              type="button"
-              aria-label="More actions"
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((v) => !v)}
-              disabled={overflowItems.length === 0}
-              className="h-9 w-9 flex items-center justify-center border border-border rounded-spa text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-40"
-            >
-              <Icon name="MoreHorizontal" size={16} />
-            </button>
+            <Button variant="secondary" iconOnly iconName="MoreHorizontal" aria-label="More actions" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} disabled={overflowItems.length === 0} />
             {moreOpen && (
-              <div role="menu" className="absolute bottom-full left-0 mb-1 w-56 bg-surface border border-border rounded-spa-lg shadow-spa-elevated py-1 z-dropdown">
+              <div role="menu" className="absolute bottom-full left-0 mb-1 w-56 flex flex-col whitespace-normal bg-background-primary-default border border-border-button-default rounded-[14px] shadow-dropdown p-1 z-dropdown">
                 {overflowItems.map((it) => (
-                  <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><button
-                    type="button"
+                  <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
                     role="menuitem"
                     disabled={it.disabled}
                     onClick={() => { setMoreOpen(false); it.run(); }}
-                    className={`w-full flex items-center gap-2 px-3 h-9 text-[13px] font-body text-left hover:bg-background disabled:opacity-40 ${it.danger ? 'text-error' : 'text-text-primary'}`}
+                    className="justify-start gap-2"
                   >
-                    <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />
-                    <span>{it.label}</span>
-                  </button></Tooltip>
+                    <Icon name={it.icon} size={18} className={it.danger ? 'text-error' : 'text-foreground-icon-secondary'} />
+                    <span className={it.danger ? 'text-error' : 'text-text-primary'}>{it.label}</span>
+                  </Button></Tooltip>
                 ))}
               </div>
             )}
           </div>
-          <div className="flex-1" />
+          {!(blockCollect && activeTab !== 'assign') && <div className="flex-1" />}
+          {blockCollect && activeTab !== 'assign' && (
+            <Tooltip label={blockCollect.disabled ? blockCollect.reason : undefined} className="contents">
+              <Button className="flex-1" onClick={blockCollect.run} disabled={blockCollect.disabled}>{confirmFirst && !useConfirmationStep ? 'Confirm' : canViewPrices ? <>Checkout <span className="font-normal opacity-90 tabular-nums">NPR {Number(checkoutDue || 0).toLocaleString('en-IN')} left</span></> : 'Checkout'}</Button>
+            </Tooltip>
+          )}
           {activeTab === 'assign' && block.rows.some(multiStaffEditable) ? (
             <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={!multiStaffChanged.length || multiStaffIncomplete}>Save assignment</Button>
           ) : null}
         </>
       )}
+      </div>
     </div>
   );
   // Equal-fit tab bar for the panel: never scrolls horizontally.
-  const panelTabs = [
-    { id: 'details', label: 'Details', icon: 'FileText' },
-    { id: 'assign', label: `${staffLabelPlural || 'Team'}`, icon: 'UserCheck' },
-    { id: 'discount', label: 'Discount', icon: 'Percent' },
-    { id: 'payment', label: 'Payment', icon: 'CreditCard' },
-  ].filter((t) => canViewPrices || (t.id !== 'discount' && t.id !== 'payment'));
-  const panelTabsNode = (
-    <div className="sticky top-0 z-10 bg-surface border-b border-border">
-      <nav className="grid" style={{ gridTemplateColumns: `repeat(${panelTabs.length}, minmax(0, 1fr))` }} role="tablist">
-        {panelTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => goTab(tab.id)}
-            className={`h-12 flex items-center justify-center gap-1.5 text-[13px] font-body font-body-medium border-b-2 -mb-px spa-transition-fast whitespace-nowrap ${
-              activeTab === tab.id ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            <Icon name={tab.icon} size={14} />
-            <span className="flex flex-col items-start leading-tight text-left">
-              <span>{tab.label}</span>
-              <span className="text-[10px] font-normal text-text-tertiary">{tab.id === 'details' ? 'All services' : tab.id === 'assign' ? 'Each service' : 'Whole booking'}</span>
-            </span>
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
+  // Staff is changed from Edit / the service menu, and Discount + Payment live in Checkout, so the panel has no tab bar. A view opened from the
+  // service menu or a Fix button (Staff, Discount, Payment) gets a Back to details bar instead.
+  const panelTabsNode = null; // the one Back button (under the header) returns to details
 
   const tabsNode = (
     <>
           {/* Tabs - Horizontal scroll on mobile with padding for last item visibility */}
           <div className={isPanel ? 'border-b border-border shrink-0 sticky top-0 z-10 bg-surface' : 'border-b border-border shrink-0'}>
-            <nav className={`flex overflow-x-auto scrollbar-hide gap-1 sm:gap-6 ${isPanel ? 'pl-3' : 'pl-4 sm:pl-6'}`}>
-              {tabs.map((tab, index) => (
-                <button
-                  key={tab.id}
-                  onClick={() => goTab(tab.id)}
-                  className={`flex items-center gap-1.5 sm:gap-2 py-3 sm:py-4 px-3 sm:px-1 border-b-2 spa-transition-fast whitespace-nowrap shrink-0 min-h-touch ${
-                    index === tabs.length - 1 ? 'mr-4 sm:mr-6' : ''
-                  } ${
-                    activeTab === tab.id
-                      ? 'border-primary text-primary bg-primary/5 sm:bg-transparent rounded-t-lg sm:rounded-none'
-                      : 'border-transparent text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <Icon name={tab.icon} size={16} />
-                  {/* Short label on mobile, full on desktop */}
-                  <span className="font-body font-body-medium text-sm sm:hidden">{tab.label}</span>
-                  <span className="font-body font-body-medium text-sm hidden sm:inline">{tab.labelFull}</span>
-                </button>
-              ))}
-            </nav>
+            <Tabs selectedKey={activeTab} onSelectionChange={(k) => goTab(String(k))} className={isPanel ? 'gap-0 pl-3' : 'gap-0 pl-4 sm:pl-6'}>
+              <TabList aria-label="Booking sections" className="overflow-x-auto scrollbar-hide border-b-0">
+                {tabs.map((tab) => (
+                  <Tab key={tab.id} id={tab.id} icon={({ className }) => <Icon name={tab.icon} size={16} className={className} />}>
+                    {/* Short label on mobile, full on desktop */}
+                    <span className="sm:hidden">{tab.label}</span>
+                    <span className="hidden sm:inline">{tab.labelFull}</span>
+                  </Tab>
+                ))}
+              </TabList>
+            </Tabs>
           </div>
 
     </>
   );
 
-  const contentNode = (
+  const noteNode = (
+    <div className="p-5 space-y-3" data-note-only>
+      <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={() => setNoteOnly(false)} className="-ml-2">Back</Button>
+      {restricted ? <RestrictedNotes bookingId={booking?.bookingId} value={booking?.specialRequests} onSaved={() => onRefreshBooking?.(booking.bookingId)} />
+        : canEditDetails ? <NoteEditor onCancel={() => setNoteOnly(false)} value={booking?.specialRequests} onSave={(text) => onEditBooking(booking.bookingId, { specialRequests: text.trim() || null }, { inline: true })} />
+        : <AlertsBlock specialRequests={booking?.specialRequests} />}
+      <LinkButton variant="primary" size="small" onClick={() => setNoteOnly(false)}>Show full details</LinkButton>
+    </div>
+  );
+
+  const contentNode = noteOnly ? noteNode : (
     <>
           {/* Content - Scrollable area takes remaining space, extra bottom padding on mobile for bottom nav */}
-          <div ref={bodyRef} className={isPanel ? 'p-5' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
+          <div ref={bodyRef} className={isPanel ? 'p-5 min-h-full flex flex-col' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
             {/* Admin-correction indicator + delete toggle — visible on every tab while
                 actively correcting, so switching tabs mid-correction never hides it.
                 The reason itself is collected in the Save confirm dialog, right before
                 submit, so it's shared across whatever was edited on any tab. */}
             {showAdminCorrection && (
-              <div className="space-y-3 border border-warning/20 bg-warning/5 rounded-spa p-3 sm:p-4 mb-4 sm:mb-6">
+              <div className="space-y-3 border border-warning/20 bg-warning/5 rounded-xl p-3 sm:p-4 mb-4 sm:mb-6">
                 <div className="flex items-center justify-between">
-                  <span className="font-body font-body-medium text-xs text-text-secondary">Admin correction</span>
+                  <span className="font-body font-body-medium text-caption-1-medium text-text-secondary">Admin correction</span>
                   {!delBlock && (
-                    <button
-                      type="button"
-                      onClick={() => setCorrectionMode((m) => (m === 'delete' ? 'correct' : 'delete'))}
-                      className="font-caption text-[11px] text-error hover:underline"
-                    >
-                      {correctionMode === 'delete' ? 'Cancel delete' : 'Delete this booking instead'}
-                    </button>
+                    <Button variant="ghost" size="xs" onClick={() => setCorrectionMode((m) => (m === 'delete' ? 'correct' : 'delete'))}>
+                      <span className="text-error">{correctionMode === 'delete' ? 'Cancel delete' : 'Delete this booking instead'}</span>
+                    </Button>
                   )}
                 </div>
 
                 {delBlock && (
-                  <div className="bg-surface border border-border rounded-spa px-3 py-2 space-y-2" data-delete-blocked>
-                    <p className="font-body text-xs text-text-primary">{delBlock.title}</p>
-                    <p className="font-body text-xs text-text-secondary">{delBlock.advice}</p>
+                  <div className="bg-surface border border-border rounded-xl px-3 py-2 space-y-2" data-delete-blocked>
+                    <p className="font-body text-caption-1-medium text-text-primary">{delBlock.title}</p>
+                    <p className="font-body text-caption-1-medium text-text-secondary">{delBlock.advice}</p>
                     {delBlock.canCancel && correctionFields?.status !== 'Cancelled' && (
-                      <button type="button" onClick={cancelAndRefund} className="h-8 px-3 text-xs font-body font-body-medium rounded-spa bg-error text-white hover:bg-error/90">
-                        {delBlock.refund > 0 ? `Cancel and refund ${Number(delBlock.refund).toLocaleString('en-IN')}` : 'Cancel booking'}
-                      </button>
+                      <Button variant="danger" size="sm" onClick={cancelAndRefund}>{delBlock.refund > 0 ? `Cancel and refund ${Number(delBlock.refund).toLocaleString('en-IN')}` : 'Cancel booking'}</Button>
                     )}
                     {delBlock.canCancel && correctionFields?.status === 'Cancelled' && (
-                      <p className="font-body text-xs text-text-secondary">Status is now Cancelled. Press Save and give a reason{delBlock.refund > 0 ? `; NPR ${Number(delBlock.refund).toLocaleString('en-IN')} is recorded as a refund` : ''}.</p>
+                      <p className="font-body text-caption-1-medium text-text-secondary">Status is now Cancelled. Press Save and give a reason{delBlock.refund > 0 ? `; NPR ${Number(delBlock.refund).toLocaleString('en-IN')} is recorded as a refund` : ''}.</p>
                     )}
                   </div>
                 )}
 
                 {correctionMode === 'delete' && (
-                  <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 space-y-2">
-                    <p className="font-body text-xs text-error">
+                  <div className="bg-error/5 border border-error/20 rounded-xl px-3 py-2 space-y-2">
+                    <p className="font-body text-caption-1-medium text-error">
                       Deleting removes this booking entirely. It will disappear from past reports that counted it.
                     </p>
                     <div>
-                      <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">
+                      <label className="block font-body font-body-medium text-caption-1-medium text-text-secondary mb-1.5">
                         Type <span className="font-data">DELETE</span> to confirm
                       </label>
                       <input
@@ -2038,12 +2058,20 @@ const BookingActionModal = ({
                 )}
 
                 {correctionError && !correctionConfirming && (
-                  <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
+                  <div className="bg-error/5 border border-error/20 rounded-xl px-3 py-2 flex items-start space-x-2">
                     <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
-                    <p className="font-body text-xs text-error">{correctionError}</p>
+                    <p className="font-body text-caption-1-medium text-error">{correctionError}</p>
                   </div>
                 )}
               </div>
+            )}
+
+            {isPanel && !isEditing && (
+              <AlertsBlock customerNotes={(previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null)?.customerNotes} specialRequests={booking.specialRequests} className="mb-3" panel />
+            )}
+
+            {isPanel && !useSheet && !isEditing && (
+              <div className="-mt-3 mb-2 flex justify-start"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={activeTab === 'details' ? requestPanelClose : () => goTab('details')} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>
             )}
 
             {!(isEditing && activeTab === 'details') && (blockReady ? (
@@ -2052,7 +2080,14 @@ const BookingActionModal = ({
                 mode={activeTab === 'details' ? 'full' : 'strip'}
                 canViewPrices={canViewPrices}
                 paidState={blockPaid}
-                collect={activeTab === 'details' ? blockCollect : null}
+                moneyBelow={moneyBelow}
+                collect={null} /* Checkout is in the footer, or under the total when moneyBelow */
+                bulk={activeTab === 'details' && isPanel && (useConfirmationStep || bulk?.tone !== 'pending') && !(bulk?.tone === 'confirmed' && block.live.length < 2) ? bulk : null}
+                dateLine="" /* the date sits in the panel header now */
+                timeLine={activeTab === 'details' && isPanel ? (() => { const l = block.live.filter((r) => r.start); if (!l.length) return ''; const mins = l.reduce((t, r) => t + (Number(r.minutes) || 0), 0); return [formatClockRange(l[0].start, l[l.length - 1].end || l[l.length - 1].start, use24h), mins ? `${mins} min` : ''].filter(Boolean).join(' · '); })() : ''}
+                editNode={(r) => (editingRowId === r.id ? <InlineEditService booking={booking} row={r} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} onCancel={() => setEditingRowId(null)} onSaved={async () => { setEditingRowId(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null)}
+                addingNode={addingInline ? <InlineAddService booking={booking} rows={block.rows} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} use24h={use24h} onCancel={() => setAddingInline(false)} onAdded={async () => { setAddingInline(false); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null}
+                onAddService={activeTab === 'details' && isPanel && !isViewer && onAddServiceStart && !isEditing ? () => (multiServiceBookings ? setAddingInline(true) : onAddServiceStart(booking, 'add-service', block.rows)) : undefined}
                 lengthAction={activeTab === 'details' ? rowLength : undefined}
                 earlier={canViewPrices ? earlierBalance : 0}
                 earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []}
@@ -2065,28 +2100,25 @@ const BookingActionModal = ({
                 busyId={rowBusy}
               />
             ) : blockRows ? (
-              <p className="mb-5 text-[13px] text-text-secondary" data-block-failed>This booking's services could not be loaded. Close the panel and open it again.</p>
+              <p className="mb-5 text-body-medium text-text-secondary" data-block-failed>This booking's services could not be loaded. Close the panel and open it again.</p>
             ) : (
               <BookingServicesBlock loading dateLabel={blockDateLabel} />
             ))}
 
             {/* ZNLY-435 (setting OFF): group / same-day related bookings, below the card. Same ticks and same bundling as before. */}
             {legacyGroups && (activeTab === 'details' || activeTab === 'payment') && (
-              <div className="space-y-4 mb-5" data-related-section>
+              <div className="space-y-5 mb-5" data-related-section>
                 {/* Related services — same-session bookings discounted together on the
                     Discount tab. Bundled into payment by default (all checked), but staff
                     can uncheck one to pay it later — see combinedTotal/selectedCount above. */}
                 {relatedBookings.length > 0 && (
                   <div className="space-y-2">
-                    <label className="font-body font-body-medium text-xs text-text-secondary uppercase flex items-center gap-1.5">
-                      <Icon name="Layers" size={13} />
-                      {relatedGroupLabel} ({relatedBookings.length})
-                    </label>
-                    <div className="border border-border rounded-spa divide-y divide-border overflow-hidden">
+                    <p className="text-caption-1-medium text-text-secondary">{relatedGroupLabel} ({relatedBookings.length})</p>
+                    <div className="border border-border rounded-2lg bg-surface divide-y divide-border overflow-hidden">
                       {relatedBookings.map(rb => {
                         const isChecked = selectedRelatedIds.has(rb.id);
                         return (
-                          <label key={rb.id} className={`flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-background/50 ${isChecked ? 'bg-primary/5' : ''}`}>
+                          <label key={rb.id} className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-background-primary-hover">
                             <input
                               type="checkbox"
                               checked={isChecked}
@@ -2098,24 +2130,18 @@ const BookingActionModal = ({
                                   return next;
                                 });
                               }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm"
+                              className="text-accent-600 focus:ring-border-focus-ring w-4 h-4 rounded-sm"
                             />
                             <div className="flex-1 min-w-0">
-                              <div className="font-body text-sm text-text-primary">{rb.service?.name || 'Service'}</div>
-                              <div className="font-caption text-xs text-text-secondary">
+                              <div className="text-body-medium text-text-primary truncate">{rb.service?.name || 'Service'}</div>
+                              <div className="font-caption text-caption-1-medium text-text-secondary">
                                 #{rb.booking_number} · {clock(rb.start_time)}
                                 {Number(rb.discount_amount) > 0 && ` · discount -NPR ${Number(rb.discount_amount).toLocaleString('en-IN')}`}
                               </div>
                             </div>
-                            <span className="font-data text-sm text-text-primary shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
+                            <span className="text-body-regular tabular-nums text-text-primary shrink-0">NPR {relatedRemaining(rb).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
-                              <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
-                                type="button"
-                                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(rb.id); }}
-                                className="shrink-0 p-1 rounded-sm hover:bg-background text-text-secondary hover:text-primary"
-                              >
-                                <Icon name="ChevronRight" size={16} />
-                              </button></Tooltip>
+                              <Tooltip label="View this booking" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" aria-label="View this booking" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(rb.id); }} className="shrink-0" /></Tooltip>
                             )}
                           </label>
                         );
@@ -2129,19 +2155,16 @@ const BookingActionModal = ({
                     See the BK-20260915-0025/-0026/-0027 incident this closes. */}
                 {groupSiblings.some(gb => gb.payment_status === 'paid') && (
                   <div className="space-y-2">
-                    <label className="font-body font-body-medium text-xs text-text-secondary uppercase flex items-center gap-1.5">
-                      <Icon name="CheckCircle2" size={13} className="text-success" />
-                      {booking?.bookingGroupId ? 'Already paid in this group' : 'Already paid for this customer today'}
-                    </label>
-                    <div className="border border-success/20 bg-success/5 rounded-spa divide-y divide-success/10 overflow-hidden">
+                    <p className="text-caption-1-medium text-text-secondary">{booking?.bookingGroupId ? 'Already paid in this group' : 'Already paid for this customer today'}</p>
+                    <div className="border border-border rounded-2lg bg-surface divide-y divide-border overflow-hidden">
                       {groupSiblings.filter(gb => gb.payment_status === 'paid').map(gb => (
-                        <div key={gb.id} className="flex items-center gap-3 px-3 py-2">
+                        <div key={gb.id} className="flex items-center gap-3 px-3 py-2.5">
                           <div className="flex-1 min-w-0">
-                            <div className="font-body text-sm text-text-primary">{gb.service?.name || 'Service'}</div>
-                            <div className="font-caption text-xs text-text-secondary">#{gb.booking_number}</div>
+                            <div className="text-body-medium text-text-primary truncate">{gb.service?.name || 'Service'}</div>
+                            <div className="text-caption-1-medium text-text-secondary">#{gb.booking_number}</div>
                           </div>
-                          <span className="font-data text-sm text-success shrink-0">
-                            NPR {Number(gb.final_amount || 0).toLocaleString('en-IN')} · Paid
+                          <span className="text-body-regular tabular-nums text-text-secondary shrink-0">
+                            NPR {Number(gb.final_amount || 0).toLocaleString('en-IN')} · <span className="text-success">Paid</span>
                           </span>
                         </div>
                       ))}
@@ -2153,52 +2176,8 @@ const BookingActionModal = ({
 
             {/* Details Tab */}
             {activeTab === 'details' && (
-              <div className={isPanel ? 'space-y-5' : 'space-y-4 sm:space-y-6'}>
-                <ClientDayLine info={clientDay} range={clientDay ? formatClockRange(clientDay.first, clientDay.last, use24h) : ''} />
-                {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
-                {isMutationBlocked && (() => {
-                  const banner = isLocked
-                    ? { bg: 'bg-amber-50', border: 'border-amber-200', iconColor: 'text-amber-600', textColor: 'text-amber-700', icon: 'Lock', label: 'Day Closed — Locked' }
-                    : booking.status === 'completed'
-                      ? booking.paymentStatus === 'paid'
-                        ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'ShieldCheck', label: 'Completed — Settled' }
-                        : { bg: 'bg-warning/5', border: 'border-warning/20', iconColor: 'text-warning', textColor: 'text-warning', icon: 'Clock', label: 'Service Completed — Payment Pending' }
-                      : isTerminal
-                        ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'ShieldCheck', label: booking.status === 'cancelled' ? 'Cancelled — Immutable' : 'No Show — Immutable' }
-                        : isSettled
-                          ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'CheckCircle', label: 'Paid — Settled' }
-                          : isServiceStarted
-                            ? { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Service Started — Locked (Discount/Payment still open)' }
-                            : { bg: 'bg-gray-50', border: 'border-gray-200', iconColor: 'text-gray-500', textColor: 'text-gray-600', icon: 'Lock', label: 'Booking Locked' };
-                  const tone = isPanel
-                    ? { bg: 'bg-background', border: 'border-border', iconColor: 'text-text-tertiary', textColor: 'text-text-secondary' }
-                    : banner;
-                  return (
-                    <div className={`flex items-center space-x-2 px-3 py-2.5 rounded-spa ${tone.bg} border ${tone.border}`}>
-                      <Icon name={banner.icon} size={16} className={tone.iconColor} />
-                      <span className={`font-body font-body-medium text-xs ${tone.textColor}`}>
-                        {banner.label}
-                        {showAdminCorrection && ' — editing as admin. Every change is recorded in the audit log with your reason.'}
-                      </span>
-                      {/* The only route past this lock. Admin-only, and every use is
-                          recorded in audit_logs with a mandatory reason. */}
-                      {userRole === 'admin' && !showAdminCorrection && (
-                        <div className="ml-auto flex flex-col items-end gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={openCorrection}
-                          className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa border border-warning/40 text-warning hover:bg-warning/10 spa-transition-fast font-body font-body-medium text-[11px] shrink-0"
-                        >
-                          <Icon name="Wrench" size={12} />
-                          <span>Correct as admin</span>
-                        </button>
-                        <span className="text-[10px] text-text-tertiary text-right">Change a settled booking. Needs a reason; it's logged.</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
+              <div className={isPanel ? 'flex flex-1 flex-col gap-5' : 'space-y-4 sm:space-y-6'}>
+                {!(isPanel && !isEditing) && <ClientDayLine info={clientDay} range={clientDay ? formatClockRange(clientDay.first, clientDay.last, use24h) : ''} />}
                 {/* Status and Actions - Stack on mobile (modal only: the panel shows status as the header pill and moves transitions to the footer) */}
                 {!isPanel && (
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -2214,7 +2193,7 @@ const BookingActionModal = ({
                         />
                       </div>
                     ) : (
-                      <span className={`inline-flex items-center px-2 py-1 rounded-sm text-xs font-caption font-caption-normal capitalize ${STATUS_STYLES[booking.status] || 'bg-gray-100 text-gray-500'}`}>
+                      <span className={`inline-flex items-center px-2 py-1 rounded-sm text-caption-1-medium font-caption font-caption-normal capitalize ${STATUS_STYLES[booking.status] || 'bg-background-secondary-default text-text-tertiary'}`}>
                         {booking.status.replace('-', ' ')}
                       </span>
                     )}
@@ -2262,35 +2241,22 @@ const BookingActionModal = ({
                   const extras = previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null;
                   const copy = (v) => { try { navigator.clipboard?.writeText(v); } catch (_) { /* clipboard unavailable */ } };
                   const copyBtn = (value, label) => (
-                    <Tooltip label={label} className="contents"><button type="button" onClick={() => copy(value)} aria-label={label}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast">
-                      <Icon name="Copy" size={12} />
-                    </button></Tooltip>
+                    <Tooltip label={label} className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Copy" onClick={() => copy(value)} aria-label={label} className="opacity-0 group-hover:opacity-100 focus:opacity-100" /></Tooltip>
                   );
-                  const sectionHead = 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap';
+                  const sectionHead = 'font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary whitespace-nowrap';
                   return (
                     <>
 
-                      <AvailabilityNoteLine note={booking.availabilityNote} className="mb-2" />
-                      <AlertsBlock customerNotes={extras?.customerNotes} specialRequests={booking.specialRequests} />
+                      {(clientDay || booking.availabilityNote) && (
+                        <div className="space-y-1.5" data-panel-notices>
+                          <ClientDayLine info={clientDay} range={clientDay ? formatClockRange(clientDay.first, clientDay.last, use24h) : ''} />
+                          <AvailabilityNoteLine note={booking.availabilityNote} />
+                        </div>
+                      )}
                       {restricted && !isViewer && !isTerminal && !isLocked && (
                         <RestrictedNotes bookingId={booking.bookingId} value={booking.specialRequests} onSaved={() => onRefreshBooking?.(booking.bookingId)} />
                       )}
 
-                      {!restricted && booking.customerEmail && (
-                        <div className="group flex items-center gap-2 text-[13px] text-text-primary min-w-0">
-                          <Icon name="Mail" size={14} className="text-text-tertiary shrink-0" />
-                          <span className="break-all">{booking.customerEmail}</span>
-                          {copyBtn(booking.customerEmail, 'Copy email')}
-                        </div>
-                      )}
-
-                      {booking.referredBy && (
-                        <div className="border-t border-border pt-5 space-y-2">
-                          <h3 className={sectionHead}>Referral</h3>
-                          <p className="text-[13px] text-text-primary"><span className="text-text-secondary">Referred by:</span> {booking.referredBy}</p>
-                        </div>
-                      )}
                     </>
                   );
                 })()}
@@ -2301,9 +2267,9 @@ const BookingActionModal = ({
                 {isEditing && !showAdminCorrection ? (
                   <div className="space-y-4">
                     {/* Edit details (ZNLY-324): one column at every width, same controls as New booking. */}
-                    <h3 className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary">Booking</h3>
+                    <h3 className="font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary">Booking</h3>
                     <div>
-                      <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Date &amp; time <span className="text-error">*</span></label>
+                      <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Date &amp; time <span className="text-error">*</span></label>
                       <DateTimeRow
                         date={editForm.date}
                         time={editForm.startTime}
@@ -2312,14 +2278,14 @@ const BookingActionModal = ({
                         branchHours={branchHours}
                       />
                       {editForm.startTime && !isWithinBranchHours(editForm.startTime) && (
-                        <p className="font-caption text-[11px] text-warning mt-1.5">
+                        <p className="font-caption text-caption-1-medium text-warning mt-1.5">
                           Outside branch hours ({formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)})
                         </p>
                       )}
                       <BlockOverlapWarning message={editBlockMsg} className="mt-2" />
                     </div>
                     <div>
-                      <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Service <span className="text-error">*</span></label>
+                      <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Service <span className="text-error">*</span></label>
                       {services?.length > 0 ? (
                         <ServicePickRow required services={services} value={editForm.serviceId} onChange={(val) => setEditForm(f => ({ ...f, serviceId: val }))} branchId={booking?.branchId || branchId} canViewPrices={canViewPrices} title="Service for this booking" sub={booking.customerName || ''} ariaLabel="Service" />
                       ) : (
@@ -2327,24 +2293,24 @@ const BookingActionModal = ({
                       )}
                     </div>
                     {canViewPrices && (
-                      <div className="flex items-center justify-between gap-3 rounded-spa bg-background px-3 py-2 text-[13px]">
+                      <div className="flex items-center justify-between gap-3 rounded-xl bg-background px-3 py-2 text-body-medium">
                         <span className="text-text-secondary">Payment <span className={`font-body-medium ${payTone(booking)}`}>{paymentStatusLabel(booking, { partialText: 'Partial' }).label}</span></span>
-                        <button type="button" onClick={() => goTab('payment')} className="text-primary font-body-medium hover:underline whitespace-nowrap">Payment tab ›</button>
+                        <LinkButton variant="primary" size="small" onClick={() => goTab('payment')}>Payment tab ›</LinkButton>
                       </div>
                     )}
-                    <h3 className="font-body font-medium text-xs uppercase tracking-wider text-text-tertiary pt-1">Customer</h3>
+                    <h3 className="font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary pt-1">Customer</h3>
                     <div>
                       {walkInNoClient ? (
-                        <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5"><span>Name</span><span className="text-xs font-normal text-text-secondary">optional</span></label>
+                        <label className="flex items-baseline justify-between font-body font-body-medium text-body-medium text-text-primary mb-1.5"><span>Name</span><span className="text-caption-1-medium font-normal text-text-secondary">optional</span></label>
                       ) : (
-                        <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Name <span className="text-error">*</span></label>
+                        <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Name <span className="text-error">*</span></label>
                       )}
                       <input type="text" value={editForm.customerName} onChange={(e) => setEditForm(f => ({ ...f, customerName: e.target.value }))} className={inputClasses}
                         {...(walkInNoClient ? { placeholder: 'First name, e.g. Ram', maxLength: 40 } : {})} />
                     </div>
                     {walkInNoClient ? (
                       canAddClient ? (
-                        <button type="button" onClick={() => setAddClientSignal((n) => n + 1)} className="text-sm font-body-medium text-primary hover:underline">＋ Add client</button>
+                        <LinkButton variant="primary" size="small" onClick={() => setAddClientSignal((n) => n + 1)}>＋ Add client</LinkButton>
                       ) : null
                     ) : (
                       <PhoneField
@@ -2358,21 +2324,16 @@ const BookingActionModal = ({
                 <div className={isPanel ? `grid gap-6 ${wideBody ? 'grid-cols-2' : 'grid-cols-1'}` : 'grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6'}>
                   <div className="space-y-3 sm:space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className={isPanel ? 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
+                      <h3 className={isPanel ? 'font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
                         {isPanel ? 'Customer' : 'Customer Information'}
                       </h3>
                       {editAllowed && !isEditing && !showAdminCorrection && onEditBooking && (
-                        <Tooltip label="Edit booking details" className="contents"><button aria-label="Edit booking details"
-                          onClick={openEdit}
-                          className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-primary"
-                        >
-                          <Icon name="Pencil" size={14} />
-                        </button></Tooltip>
+                        <Tooltip label="Edit booking details" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Pencil" aria-label="Edit booking details" onClick={openEdit} /></Tooltip>
                       )}
                     </div>
                     <div className="space-y-2.5 sm:space-y-3">
                       <div>
-                        <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                        <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                           Name
                           {showAdminCorrection && Object.prototype.hasOwnProperty.call(correctionChangedFields, 'customer_name') && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2399,12 +2360,12 @@ const BookingActionModal = ({
                       </div>
                       {(booking.customerEmail && !isEditing && !showAdminCorrection) && (
                         <div>
-                          <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Email</label>
+                          <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Email</label>
                           <p className="font-body font-body-normal text-sm text-text-primary break-all">{booking.customerEmail}</p>
                         </div>
                       )}
                       <div>
-                        <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                        <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                           Phone
                           {showAdminCorrection && Object.prototype.hasOwnProperty.call(correctionChangedFields, 'customer_phone') && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2418,7 +2379,7 @@ const BookingActionModal = ({
                           />
                         ) : isEditing && walkInNoClient ? (
                           canAddClient ? (
-                            <button type="button" onClick={() => setAddClientSignal((n) => n + 1)} className="text-sm font-body-medium text-primary hover:underline">＋ Add client</button>
+                            <LinkButton variant="primary" size="small" onClick={() => setAddClientSignal((n) => n + 1)}>＋ Add client</LinkButton>
                           ) : <p className="font-body text-sm text-text-secondary italic">Not provided</p>
                         ) : isEditing ? (
                           <PhoneField
@@ -2438,12 +2399,12 @@ const BookingActionModal = ({
                   </div>
 
                   <div className="space-y-3 sm:space-y-4">
-                    <h3 className={isPanel ? 'font-body font-medium text-xs uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
+                    <h3 className={isPanel ? 'font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary whitespace-nowrap' : 'font-heading font-heading-medium text-sm sm:text-base text-text-primary'}>
                       {isPanel ? 'Service' : 'Service Details'}
                     </h3>
                     <div className="space-y-2.5 sm:space-y-3">
                       <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Service</label>
+                        <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Service</label>
                         {isEditing && services?.length > 0 ? (
                           <>
                             <div className="mt-1"><ServicePickRow required services={services} value={editForm.serviceId} onChange={(val) => setEditForm(f => ({ ...f, serviceId: val }))} branchId={booking?.branchId || branchId} canViewPrices={canViewPrices} title="Service for this booking" sub={booking.customerName || ''} ariaLabel="Service" /></div>
@@ -2455,23 +2416,21 @@ const BookingActionModal = ({
                       {!isEditing && (
                         <div className="flex gap-4">
                           <div>
-                            <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Duration</label>
+                            <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Duration</label>
                             <p className="font-body font-body-normal text-sm text-text-primary" data-length-line>{lengthExtra > 0 ? `${lengthNow} min (+${lengthExtra})` : booking.duration}</p>
                             {canChangeLength && (
                               <div className="mt-1.5" data-length-controls>
                                 <div className="flex items-center gap-2">
-                                  <button type="button" onClick={() => changeLength(-CAL_STEP_MIN)} disabled={lengthBusy || lengthExtra === 0} aria-label="5 minutes shorter"
-                                    className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">−5</button>
-                                  <button type="button" onClick={() => changeLength(CAL_STEP_MIN)} disabled={lengthBusy} aria-label="5 minutes longer"
-                                    className="min-w-touch min-h-touch px-3 rounded-spa border border-border text-sm font-medium text-text-primary hover:bg-background disabled:opacity-40 disabled:cursor-not-allowed spa-transition-fast">+5</button>
+                                  <Button variant="secondary" onClick={() => changeLength(-CAL_STEP_MIN)} disabled={lengthExtra === 0} loading={lengthBusy} aria-label="5 minutes shorter">−5</Button>
+                                  <Button variant="secondary" onClick={() => changeLength(CAL_STEP_MIN)} loading={lengthBusy} aria-label="5 minutes longer">+5</Button>
                                 </div>
-                                <p className="mt-1 text-xs text-text-tertiary">The price stays the same.</p>
-                                {lengthError?.id === booking.bookingId && <p role="alert" className="mt-1 text-xs text-error">{lengthError.text}</p>}
+                                <p className="mt-1 text-caption-1-medium text-text-tertiary">The price stays the same.</p>
+                                {lengthError?.id === booking.bookingId && <p role="alert" className="mt-1 text-caption-1-medium text-error">{lengthError.text}</p>}
                               </div>
                             )}
                           </div>
                           <div>
-                            <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                            <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                               Price
                               {showAdminCorrection && Object.prototype.hasOwnProperty.call(correctionChangedFields, 'base_amount') && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2491,7 +2450,7 @@ const BookingActionModal = ({
                           </div>
                           {showAdminCorrection && (
                             <div>
-                              <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                              <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                                 Discount
                                 {Object.prototype.hasOwnProperty.call(correctionChangedFields, 'discount_amount') && (
                                   <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2500,13 +2459,13 @@ const BookingActionModal = ({
                               <p className="font-body font-body-normal text-sm text-text-primary py-2">
                                 NPR {Number(correctionFields.discount_amount || 0).toLocaleString('en-IN')}
                               </p>
-                              <p className="font-caption text-[11px] text-text-tertiary">Edit on the Discount tab</p>
+                              <p className="font-caption text-caption-1-medium text-text-tertiary">Edit on the Discount tab</p>
                             </div>
                           )}
                         </div>
                       )}
                       <div>
-                        <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                        <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                           Date & Time
                           {showAdminCorrection && (Object.prototype.hasOwnProperty.call(correctionChangedFields, 'date') || Object.prototype.hasOwnProperty.call(correctionChangedFields, 'start_time')) && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2520,11 +2479,9 @@ const BookingActionModal = ({
                               onChange={(e) => setCorrectionField('date', e.target.value)}
                               className={inputClasses}
                             />
-                            <input
-                              type="time"
+                            <TimeBoxInput
                               value={correctionFields.start_time}
-                              onChange={(e) => setCorrectionField('start_time', e.target.value)}
-                              className={inputClasses}
+                              onChange={(v) => setCorrectionField('start_time', v)}
                             />
                           </div>
                         ) : isEditing ? (
@@ -2540,7 +2497,7 @@ const BookingActionModal = ({
                               onChange={(val) => setEditForm(f => ({ ...f, startTime: val }))}
                             />
                             {editForm.startTime && !isWithinBranchHours(editForm.startTime) && (
-                              <p className="font-caption text-[11px] text-warning">
+                              <p className="font-caption text-caption-1-medium text-warning">
                                 Outside branch hours ({formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)})
                               </p>
                             )}
@@ -2553,7 +2510,7 @@ const BookingActionModal = ({
                         )}
                       </div>
 {canViewPrices && <div>
-                        <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Payment</label>
+                        <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Payment</label>
                         <p className={`font-body font-body-medium text-sm ${payTone(booking)}`}>
                           {paymentStatusLabel(booking, { partialText: 'Partial' }).label}
                         </p>
@@ -2566,7 +2523,7 @@ const BookingActionModal = ({
                 {/* Therapist(s) */}
                 {(booking.therapists?.length > 0 || booking.therapist) && !isEditing && (
                   <div className="space-y-1.5 sm:space-y-2">
-                    <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">
+                    <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">
                       Assigned {staffLabel}{(booking.therapists?.length || 0) > 1 ? 's' : ''}
                     </label>
                     <div className="font-body font-body-normal text-sm text-text-primary">
@@ -2583,7 +2540,7 @@ const BookingActionModal = ({
                 {/* Gender Preference — read-only, customer-submitted at booking time */}
                 {booking.genderPreference && booking.genderPreference !== 'no-preference' && (
                   <div className="space-y-1.5 sm:space-y-2">
-                    <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Gender Preference</label>
+                    <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Gender Preference</label>
                     <p className="font-body font-body-normal text-sm text-text-primary capitalize">{booking.genderPreference}</p>
                   </div>
                 )}
@@ -2591,20 +2548,14 @@ const BookingActionModal = ({
                 {/* Special Requests */}
                 <div className="space-y-1.5 sm:space-y-2">
                   {isEditing && !showAdminCorrection ? (
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary">Special requests</label>
+                    <label className="block font-body font-body-medium text-body-medium text-text-primary">Special requests</label>
                   ) : (
-                    <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Special Requests</label>
+                    <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Special Requests</label>
                   )}
                   {isEditing ? (
-                    <textarea
-                      value={editForm.specialRequests}
-                      onChange={(e) => setEditForm(f => ({ ...f, specialRequests: e.target.value }))}
-                      rows={2}
-                      placeholder="Any special requests or notes..."
-                      className={`${inputClasses} resize-none`}
-                    />
+                    <Textarea value={editForm.specialRequests ?? ''} onChange={(v) => setEditForm(f => ({ ...f, specialRequests: v }))} rows={2} placeholder="Any special requests or notes..." />
                   ) : booking.specialRequests ? (
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa">
+                    <div className="p-2.5 sm:p-3 bg-background rounded-xl">
                       <p className="font-body font-body-normal text-sm text-text-primary">{booking.specialRequests}</p>
                     </div>
                   ) : (
@@ -2616,11 +2567,11 @@ const BookingActionModal = ({
                 <div className="space-y-1.5 sm:space-y-2">
                   {isEditing && !showAdminCorrection ? (
                     <div className="flex items-baseline justify-between">
-                      <label className="font-body font-body-medium text-[13px] text-text-primary">Referred by</label>
-                      <span className="text-[12px] text-text-tertiary">optional</span>
+                      <label className="font-body font-body-medium text-body-medium text-text-primary">Referred by</label>
+                      <span className="text-caption-1-medium text-text-tertiary">optional</span>
                     </div>
                   ) : (
-                    <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Referred by</label>
+                    <label className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-secondary">Referred by</label>
                   )}
                   {isEditing ? (
                     <div className="relative">
@@ -2638,23 +2589,25 @@ const BookingActionModal = ({
                         const matches = therapists.filter(t => !q || t.name.toLowerCase().includes(q));
                         if (matches.length === 0) return null;
                         return (
-                          <div className="absolute z-dropdown mt-1 w-full bg-surface border border-border rounded-spa shadow-spa-elevated max-h-[180px] overflow-y-auto">
+                          <div className="absolute z-dropdown mt-1 w-full bg-surface border border-border rounded-xl shadow-spa-elevated max-h-[180px] overflow-y-auto">
                             {matches.map(t => (
-                              <button
+                              <Button
                                 key={t.id}
-                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                fullWidth
                                 onMouseDown={() => { setEditForm(f => ({ ...f, referredBy: t.name })); setReferredByOpen(false); }}
-                                className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-background spa-transition-fast"
+                                className="justify-start"
                               >
-                                {t.name}
-                              </button>
+                                <span className="text-text-primary">{t.name}</span>
+                              </Button>
                             ))}
                           </div>
                         );
                       })()}
                     </div>
                   ) : booking.referredBy ? (
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa">
+                    <div className="p-2.5 sm:p-3 bg-background rounded-xl">
                       <p className="font-body font-body-normal text-sm text-text-primary">{booking.referredBy}</p>
                     </div>
                   ) : (
@@ -2668,31 +2621,31 @@ const BookingActionModal = ({
                     staff/therapist referredBy field above. Only present when this
                     booking was the referred customer's first booking. */}
                 {customerReferral && (
-                  <div className="space-y-1.5 sm:space-y-2">
-                    <label className="font-body font-body-medium text-xs sm:text-sm text-text-secondary">Referred by (customer)</label>
-                    <div className="p-2.5 sm:p-3 bg-background rounded-spa flex items-center justify-between gap-2">
+                  <div className="space-y-2">
+                    <div className="rounded-2lg border border-border bg-surface px-3 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-body font-body-normal text-sm text-text-primary truncate">
+                        <p className="text-caption-1-medium text-text-secondary">Referred by</p>
+                        <p className="text-body-medium text-text-primary truncate">
                           {customerReferral.referrerName}
                           {customerReferral.referrerPhone ? ` · ${customerReferral.referrerPhone}` : ''}
                         </p>
-                        <p className="font-caption text-xs text-text-tertiary">
+                        <p className="text-caption-1-medium text-text-secondary">
                           {customerReferral.rewardType === 'voucher'
                             ? (customerReferral.rewardLabel || 'Gift Voucher')
                             : 'Wallet credit'}
                           {customerReferral.rewardAmount > 0 ? ` — NPR ${customerReferral.rewardAmount.toLocaleString('en-IN')}` : ''}
                         </p>
                       </div>
-                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-caption font-caption-medium ${
-                        customerReferral.rewardStatus === 'credited' ? 'bg-success/10 text-success' : 'bg-amber-100 text-amber-800'
+                      <span className={`shrink-0 px-2 py-0.5 rounded-full text-caption-2-medium ${
+                        customerReferral.rewardStatus === 'credited' ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'
                       }`}>
-                        {customerReferral.rewardStatus === 'credited' ? 'Credited' : 'Pending'}
+                        {customerReferral.rewardStatus === 'credited' ? 'Reward credited' : 'Reward pending'}
                       </span>
                     </div>
 
                     {customerReferral.rewardStatus === 'pending' && customerReferral.requiresManualReward && ['manager', 'admin'].includes(userRole) && (
-                      <div className="p-2.5 sm:p-3 bg-background rounded-spa space-y-2">
-                        <p className="font-body font-body-medium text-xs sm:text-sm text-text-primary">Wallet credit amount</p>
+                      <div className="p-2.5 sm:p-3 bg-background rounded-xl space-y-2">
+                        <p className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-primary">Wallet credit amount</p>
                         <input
                           type="number"
                           min="0"
@@ -2700,10 +2653,10 @@ const BookingActionModal = ({
                           onWheel={(e) => e.target.blur()}
                           onChange={(e) => setRewardAmount(e.target.value)}
                           placeholder="e.g. 500 (leave blank for the org default)"
-                          className="w-full h-10 px-3 rounded-md border border-gray-200 bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary"
+                          className={CONTROL}
                         />
                         {rewardError && (
-                          <p className="font-caption text-xs text-error">{rewardError}</p>
+                          <p className="font-caption text-caption-1-medium text-error">{rewardError}</p>
                         )}
                         <Button
                           type="button"
@@ -2724,42 +2677,103 @@ const BookingActionModal = ({
                     CalendarBookingCard's fallback. */}
                 {!isPanel && !isEditing && creator && (
                   <div className="pt-3 border-t border-border">
-                    <p className="font-caption text-xs text-text-tertiary">
+                    <p className="font-caption text-caption-1-medium text-text-tertiary">
                       <Icon name="UserPlus" size={12} className="inline-block mr-1 -mt-0.5" />
                       Created by{' '}
                       <span className="text-text-secondary">{creator.createdByName || 'Online booking'}</span>
                       {creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}
                     </p>
                     {creator.acknowledgedAt && !creator.createdByName && creator.acknowledgedByName && (
-                      <p className="font-caption text-xs text-text-tertiary mt-1">Seen by <span className="text-text-secondary">{creator.acknowledgedByName}</span> · {formatCreatedAt(creator.acknowledgedAt)}</p>
+                      <p className="font-caption text-caption-1-medium text-text-tertiary mt-1">Seen by <span className="text-text-secondary">{creator.acknowledgedByName}</span> · {formatCreatedAt(creator.acknowledgedAt)}</p>
                     )}
                   </div>
                 )}
 
-                {/* Panel meta line: booking number + created-by audit */}
+                {/* More details: toggle, booking number, created-by, referral and history all inside ONE box. */}
                 {isPanel && !isEditing && (
-                  <div className="border-t border-border pt-4 group flex items-center flex-wrap gap-x-1 text-xs text-text-tertiary">
-                    <span className="tabular-nums" data-booking-reference>{block.reference}</span>
-                    {block.reference !== booking.id && <span className="tabular-nums text-text-tertiary/80">· this service {booking.id}</span>}
-                    {booking.id && (
-                      <Tooltip label="Copy booking number" className="contents"><button type="button" onClick={() => { try { navigator.clipboard?.writeText(String(block.reference)); } catch (_) { /* clipboard unavailable */ } }}
-                        aria-label="Copy booking number"
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-spa hover:text-primary hover:bg-background spa-transition-fast">
-                        <Icon name="Copy" size={12} />
-                      </button></Tooltip>
+                  <div className="rounded-2lg border border-border bg-surface overflow-hidden" data-more-details-box>
+                    <button type="button" onClick={() => setMoreDetailsOpen((v) => !v)} aria-expanded={moreDetailsOpen} data-more-details
+                      className="flex h-11 w-full items-center gap-2.5 px-3 text-body-medium font-body-medium text-text-primary hover:bg-button-ghost-hover active:bg-button-ghost-active spa-transition-fast">
+                      <span className="flex-1 text-left">More details</span>
+                      <span className="text-body-regular text-text-tertiary truncate">Contact · booking · history</span>
+                      <Icon name={moreDetailsOpen ? 'ChevronUp' : 'ChevronDown'} size={16} className="text-text-secondary" />
+                    </button>
+                    {moreDetailsOpen && (
+                      <div className="border-t border-border px-3 py-3 space-y-4">
+                        {booking.referredBy && (
+                        <div className="space-y-1">
+                          <h3 className={sectionHead}>Referral</h3>
+                          <p className="text-body-medium text-text-primary"><span className="text-text-secondary">Referred by:</span> {booking.referredBy}</p>
+                        </div>
+                      )}
+                  <div className="space-y-2.5 text-body-medium">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-20 shrink-0 text-text-secondary">Booking</span>
+                      <span className="flex-1 min-w-0 truncate tabular-nums text-text-primary" data-booking-reference>{block.reference}{block.reference !== booking.id && <span className="text-text-secondary"> · this service {booking.id}</span>}</span>
+                      {booking.id && (
+                        <Tooltip label="Copy booking number" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Copy" onClick={() => { try { navigator.clipboard?.writeText(String(block.reference)); } catch (_) { /* clipboard unavailable */ } }} aria-label="Copy booking number" className="shrink-0" /></Tooltip>
+                      )}
+                    </div>
+                    {creator?.createdByName && <div className="flex items-center gap-3 min-w-0"><span className="w-20 shrink-0 text-text-secondary">Created</span><span className="flex-1 min-w-0 text-text-primary">{creator.createdByName}{creator.createdAt ? <span className="text-text-secondary"> · {formatCreatedAt(creator.createdAt)}</span> : ''}</span></div>}
+                    {creator && !creator.createdByName && creator.acknowledgedAt && creator.acknowledgedByName && <div className="flex items-center gap-3 min-w-0"><span className="w-20 shrink-0 text-text-secondary">Seen</span><span className="flex-1 min-w-0 text-text-primary">{creator.acknowledgedByName}<span className="text-text-secondary"> · {formatCreatedAt(creator.acknowledgedAt)}</span></span></div>}
+                  </div>
+
+                        {(userRole === 'manager' || userRole === 'admin') && booking?.bookingId && (
+                          <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} seed={panelHistory} />
+                        )}
+                      </div>
                     )}
-                    {creator?.createdByName && <span>· Created by {creator.createdByName}{creator.createdAt ? ` · ${formatCreatedAt(creator.createdAt)}` : ''}</span>}
-                    {creator && !creator.createdByName && creator.acknowledgedAt && creator.acknowledgedByName && <span>· Seen by {creator.acknowledgedByName} · {formatCreatedAt(creator.acknowledgedAt)}</span>}
                   </div>
                 )}
 
-                {/* History: availability overrides (reason, code, who) for managers/admins */}
-                {!isEditing && (userRole === 'manager' || userRole === 'admin') && booking?.bookingId && (
+                {/* The waiting note rides at the bottom of the empty space, right above the Total footer. */}
+                {isPanel && !isEditing && moneyBelow && blockReady && canViewPrices && block.waiting > 0 && <div className="mt-auto pt-4"><WaitingNote n={block.waiting} /></div>}
+
+                {/* History (booking modal, not the panel): availability overrides for managers/admins */}
+                {!isEditing && !isPanel && (userRole === 'manager' || userRole === 'admin') && booking?.bookingId && (
                   <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} seed={panelHistory} />
                 )}
 
+                {/* Total + Paid so far: a quiet summary above the footer line; what is left to pay is inside the Checkout button. */}
+                {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
+                {isMutationBlocked && (() => {
+                  const muted = { bg: 'bg-background', border: 'border-border', iconColor: 'text-text-tertiary', textColor: 'text-text-secondary' };
+                  const banner = isLocked
+                    ? { bg: 'bg-warning/5', border: 'border-warning/20', iconColor: 'text-warning', textColor: 'text-warning', icon: 'Lock', label: 'Day Closed — Locked' }
+                    : booking.status === 'completed'
+                      ? booking.paymentStatus === 'paid'
+                        ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'ShieldCheck', label: 'Completed — Settled' }
+                        : { bg: 'bg-warning/5', border: 'border-warning/20', iconColor: 'text-warning', textColor: 'text-warning', icon: 'Clock', label: 'Service Completed — Payment Pending' }
+                      : isTerminal
+                        ? { ...muted, icon: 'ShieldCheck', label: booking.status === 'cancelled' ? 'Cancelled — Immutable' : 'No Show — Immutable' }
+                        : isSettled
+                          ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'CheckCircle', label: 'Paid — Settled' }
+                          : isServiceStarted
+                            ? { ...muted, icon: 'Lock', label: 'Service Started — Locked (Discount/Payment still open)' }
+                            : { ...muted, icon: 'Lock', label: 'Booking Locked' };
+                  const tone = isPanel ? muted : banner;
+                  const canCorrect = userRole === 'admin' && !showAdminCorrection;
+                  // Title + helper on the left, the admin's one action on the right, both centred on the row.
+                  return (
+                    <div className={`flex items-center gap-3 px-3 py-2.5 rounded-xl ${tone.bg} border ${tone.border}`} data-lock-banner>
+                      <Icon name={banner.icon} size={16} className={`${tone.iconColor} shrink-0`} />
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-body-medium ${tone.textColor}`}>
+                          {banner.label}
+                          {showAdminCorrection && ' — editing as admin. Every change is recorded in the audit log with your reason.'}
+                        </p>
+                        {/* The only route past this lock. Admin-only, and every use is recorded in audit_logs with a mandatory reason. */}
+                        {canCorrect && <p className="text-caption-1-medium text-text-tertiary">Change a settled booking. Needs a reason; it's logged.</p>}
+                      </div>
+                      {canCorrect && (
+                        <Button variant="outline" size="sm" iconName="Wrench" onClick={openCorrection} className="shrink-0">Correct as admin</Button>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {correctionNote && (
-                  <div role="status" className="flex items-center gap-2 p-3 bg-success/10 border border-success/20 rounded-spa text-success text-sm">
+                  <div role="status" className="flex items-center gap-2 p-3 bg-success/10 border border-success/20 rounded-xl text-success text-sm">
                     <Icon name="CheckCircle2" size={16} />
                     <span>{correctionNote}</span>
                   </div>
@@ -2767,12 +2781,12 @@ const BookingActionModal = ({
 
                 {/* Action error (status update failures) */}
                 {actionError && !editError && (
-                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{actionError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{actionError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
                 )}
 
                 {/* Edit error */}
                 {editError && (
-                  <><InlineError error={editError} onAction={onGuideAction} area="booking-panel" />{editError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                  <><InlineError error={editError} onAction={onGuideAction} area="booking-panel" />{editError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
                 )}
               </div>
             )}
@@ -2796,17 +2810,17 @@ const BookingActionModal = ({
                 setNotes={setNotes}
                 notesDisabled={isViewer || isLocked}
                 error={actionError && (
-                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{failedName && <p className="mt-1.5 text-xs text-text-secondary">Not saved for {failedName}. The services above it were saved.</p>}</>
+                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{failedName && <p className="mt-1.5 text-caption-1-medium text-text-secondary">Not saved for {failedName}. The services above it were saved.</p>}</>
                 )}
               />
             )}
 
             {/* Discount Tab */}
-            {activeTab === 'discount' && (
+            {(activeTab === 'discount' || discountHost) && inDiscountHost(
               <div className="space-y-4 sm:space-y-6">
-                {!memberCardOn && (
-                  <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
-                    Apply Discount
+                {!memberCardOn && !discountHost && (
+                  <h3 className="text-headline-medium text-text-primary">
+                    Apply discount
                   </h3>
                 )}
 
@@ -2817,7 +2831,7 @@ const BookingActionModal = ({
                         Submits through correctionFields.discount_amount -> admin_correct_booking,
                         same as every other correction field, not the normal applyDiscount() path
                         (which rejects locked/terminal bookings). */}
-                    <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2">
+                    <div className="bg-background rounded-xl p-3 sm:p-4 space-y-2">
                       {(() => {
                         const base = Number(correctionFields.base_amount) || 0;
                         const discount = correctionDiscountComputed();
@@ -2840,16 +2854,16 @@ const BookingActionModal = ({
                             </div>
                             <div className="pt-2 border-t border-border flex justify-between items-center">
                               <span className="font-body font-body-medium text-sm text-text-primary">Final Amount</span>
-                              <span className="font-data font-data-medium text-base text-primary">NPR {final.toLocaleString('en-IN')}</span>
+                              <span className="font-data font-data-medium text-base text-accent-600">NPR {final.toLocaleString('en-IN')}</span>
                             </div>
                           </>
                         );
                       })()}
                     </div>
 
-                    <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-accent/5 border border-accent/20">
+                    <div className="flex items-center space-x-2 px-3 py-2.5 rounded-xl bg-accent/5 border border-accent/20">
                       <Icon name="Info" size={14} className="text-accent shrink-0" />
-                      <span className="font-caption font-caption-normal text-xs text-accent">
+                      <span className="font-caption font-caption-normal text-caption-1-medium text-accent">
                         Your role ({userRole}) allows up to {discountLimitLabel} discount.
                       </span>
                     </div>
@@ -2858,8 +2872,8 @@ const BookingActionModal = ({
                       {['percentage', 'fixed'].map(type => (
                         <label
                           key={type}
-                          className={`flex items-center space-x-2 p-2.5 sm:p-3 rounded-spa border-2 cursor-pointer spa-transition-fast min-h-[48px] ${
-                            correctionDiscountType === type ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
+                          className={`flex items-center space-x-2 p-2.5 sm:p-3 rounded-xl border-2 cursor-pointer spa-transition-fast min-h-[48px] ${
+                            correctionDiscountType === type ? 'border-accent-500 bg-primary/5' : 'border-border hover:border-primary/50'
                           }`}
                         >
                           <input
@@ -2868,9 +2882,9 @@ const BookingActionModal = ({
                             value={type}
                             checked={correctionDiscountType === type}
                             onChange={() => setCorrectionDiscountType(type)}
-                            className="text-primary focus:ring-primary w-4 h-4"
+                            className="text-accent-600 focus:ring-border-focus-ring w-4 h-4"
                           />
-                          <span className="font-body font-body-medium text-xs sm:text-sm text-text-primary">
+                          <span className="font-body font-body-medium text-caption-1-medium sm:text-sm text-text-primary">
                             {type === 'percentage' ? '% Percent' : 'NPR Fixed'}
                           </span>
                         </label>
@@ -2878,7 +2892,7 @@ const BookingActionModal = ({
                     </div>
 
                     <div className="space-y-1.5 sm:space-y-2">
-                      <label className="flex items-center gap-1.5 font-body font-body-medium text-xs sm:text-sm text-text-primary">
+                      <label className="flex items-center gap-1.5 font-body font-body-medium text-caption-1-medium sm:text-sm text-text-primary">
                         {correctionDiscountType === 'percentage' ? 'Discount Percentage' : 'Discount Amount (NPR)'}
                         {Object.prototype.hasOwnProperty.call(correctionChangedFields, 'discount_amount') && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -2901,38 +2915,25 @@ const BookingActionModal = ({
                       const pending = Number(correctionFields.discount_amount) !== correctionDiscountComputed();
                       return (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-caption text-[11px] text-text-tertiary">
+                          <span className="font-caption text-caption-1-medium text-text-tertiary">
                             {applied
                               ? <span className="text-success font-body-medium">Applied — reason is captured when you click Save.</span>
                               : 'Not applied yet — click Apply to stage this discount.'}
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
                             {applied && (
-                              <button
-                                type="button"
-                                onClick={cancelCorrectionDiscount}
-                                className="px-3 py-1.5 rounded-spa border border-border text-xs font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-                              >
-                                Cancel
-                              </button>
+                              <Button variant="secondary" size="sm" onClick={cancelCorrectionDiscount}>Cancel</Button>
                             )}
-                            <button
-                              type="button"
-                              onClick={applyCorrectionDiscount}
-                              disabled={!pending}
-                              className="px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-40 spa-transition-fast"
-                            >
-                              Apply
-                            </button>
+                            <Button size="sm" onClick={applyCorrectionDiscount} disabled={!pending}>Apply</Button>
                           </div>
                         </div>
                       );
                     })()}
                   </>
                 ) : !canDiscount ? (
-                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-gray-50 border border-gray-200">
-                    <Icon name="Lock" size={16} className="text-gray-500 shrink-0" />
-                    <span className="font-body font-body-medium text-xs text-gray-600">
+                  <div className="flex items-center space-x-2 px-3 py-2.5 rounded-xl bg-background border border-border">
+                    <Icon name="Lock" size={16} className="text-text-tertiary shrink-0" />
+                    <span className="font-body font-body-medium text-caption-1-medium text-text-secondary">
                       {booking.paymentStatus === 'paid'
                         ? 'Cannot modify discount on a paid booking.'
                         : booking.paymentStatus === 'partial'
@@ -2948,23 +2949,24 @@ const BookingActionModal = ({
                           serviceLabel={[memberCtx.booking.serviceName || booking.service || 'Service', memberCtx.booking.serviceMinutes ? `${memberCtx.booking.serviceMinutes} min` : null].filter(Boolean).join(' · ')}
                           onApply={() => runMember(false)} onDecline={() => runMember(true)} />
                         {discountError && !showManualDiscount && (
-                          <><InlineError error={discountError} onAction={onGuideAction} area="booking-panel" />{discountError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                          <><InlineError error={discountError} onAction={onGuideAction} area="booking-panel" />{discountError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
                         )}
                         <div className="border-t border-border pt-4">
                           <button type="button" onClick={() => setShowManualDiscount((v) => !v)} className="w-full flex items-start gap-2.5 text-left group" aria-expanded={showManualDiscount} data-manual-toggle>
                             <Icon name={showManualDiscount ? 'Minus' : 'Plus'} size={14} className="mt-0.5 text-text-tertiary" />
                             <span>
-                              <span className="block text-[13px] text-text-primary group-hover:underline">Give a different discount instead</span>
-                              <span className="block text-[12px] text-text-tertiary">Replaces the member discount. They never add up.</span>
+                              <span className="block text-body-medium text-text-primary group-hover:underline">Give a different discount instead</span>
+                              <span className="block text-caption-1-medium text-text-tertiary">Replaces the member discount. They never add up.</span>
                             </span>
                           </button>
                         </div>
                       </>
                     )}
                     {memberMd?.kind === 'noRule' && (
-                      <p className="flex items-center gap-2 text-[12.5px] text-text-tertiary" data-member-card="none"><Icon name="Star" size={12} className="fill-current text-[#B4B4BA]" strokeWidth={0} />No {memberMd.tierName} discount on {memberMd.label} services</p>
+                      <p className="flex items-center gap-2 text-caption-1-medium text-text-tertiary" data-member-card="none"><Icon name="Star" size={12} className="fill-current text-text-tertiary" strokeWidth={0} />No {memberMd.tierName} discount on {memberMd.label} services</p>
                     )}
                     {(!memberCardOn || showManualDiscount) && (<>
+                    {!legacyGroups && <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />}
                     {!legacyGroups ? (
                       <BookingDiscountLines
                         rows={mvRows}
@@ -2982,7 +2984,7 @@ const BookingActionModal = ({
                       />
                     ) : (<>
                     {/* All bookings pricing summary */}
-                    <p className="text-[11.5px] text-text-tertiary font-medium uppercase tracking-wider -mb-2 sm:-mb-4">Price</p>
+                    <p className="text-caption-2-medium text-text-tertiary uppercase tracking-wider -mb-2 sm:-mb-4">Price</p>
                     <div className="bg-surface border border-border rounded-lg p-3 sm:p-4 space-y-2">
                       {(() => {
                         const base = booking.baseAmount || 0;
@@ -3012,7 +3014,7 @@ const BookingActionModal = ({
                               onWheel={(e) => e.target.blur()}
                               onChange={(e) => setRowOverride(id, e.target.value)}
                               placeholder={discountType === 'percentage' ? 'Same %' : 'Same NPR'}
-                              className="w-20 px-2 py-1 border border-border rounded-spa bg-surface text-text-primary text-xs focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast"
+                              className={`${CONTROL} w-24! h-8!`}
                             /></Tooltip>
                             <span className="font-caption text-[10px] text-text-secondary">
                               {discountType === 'percentage' ? '% for just this service' : 'NPR for just this service'}
@@ -3038,10 +3040,10 @@ const BookingActionModal = ({
                                       });
                                       if (!e.target.checked) clearRowOverride(booking.bookingId);
                                     }}
-                                    className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
+                                    className="text-accent-600 focus:ring-border-focus-ring w-3.5 h-3.5 rounded-sm mt-0.5"
                                   />
                                   <div className="flex-1 min-w-0">
-                                    <span className="font-body font-body-medium text-xs text-text-primary">{booking.service}</span>
+                                    <span className="font-body font-body-medium text-caption-1-medium text-text-primary">{booking.service}</span>
                                     <div className="font-caption text-[10px] text-text-secondary flex flex-wrap gap-x-2">
                                       {booking.time && <span>{clock(booking.startTime || booking.time)}{booking.startTime && booking.startTime !== booking.time ? '' : ''}</span>}
                                       {booking.therapist?.name && <span>· {booking.therapist.name}</span>}
@@ -3053,12 +3055,12 @@ const BookingActionModal = ({
                               </div>
                             ) : null}
                             <div className="flex items-center justify-between">
-                              <span className="font-body font-body-normal text-xs text-text-secondary">Base Amount</span>
+                              <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Base Amount</span>
                               <span className="font-data text-sm text-text-primary">NPR {base.toLocaleString('en-IN')}</span>
                             </div>
                             {showDiscount && (
                               <div className="flex items-center justify-between">
-                                <span className="font-body font-body-normal text-xs text-text-secondary">
+                                <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">
                                   {primaryLive ? 'Discount Preview' : 'Discount Applied'}
                                 </span>
                                 <span className={`font-data text-sm ${primaryLive ? 'text-warning' : 'text-error'}`}>
@@ -3067,7 +3069,7 @@ const BookingActionModal = ({
                               </div>
                             )}
                             <div className="flex items-center justify-between">
-                              <span className="font-body font-body-normal text-xs text-text-secondary">Subtotal</span>
+                              <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Subtotal</span>
                               <span className={`font-data text-sm ${primaryLive ? 'text-warning' : 'text-text-primary'}`}>
                                 NPR {previewFinal.toLocaleString('en-IN')}
                               </span>
@@ -3075,11 +3077,11 @@ const BookingActionModal = ({
                             {booking.paymentStatus === 'partial' && (
                               <>
                                 <div className="flex items-center justify-between">
-                                  <span className="font-body font-body-normal text-xs text-text-secondary">Paid Amount</span>
+                                  <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Paid Amount</span>
                                   <span className="font-data text-sm text-text-primary tabular-nums">- NPR {Number(booking.amountPaid || 0).toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="flex items-center justify-between border-t border-border pt-2">
-                                  <span className="font-body font-body-medium text-xs text-text-primary">Final Amount</span>
+                                  <span className="font-body font-body-medium text-caption-1-medium text-text-primary">Final Amount</span>
                                   <span className="font-data font-data-medium text-sm text-text-primary">
                                     NPR {Math.max(previewFinal - Number(booking.amountPaid || 0), 0).toLocaleString('en-IN')}
                                   </span>
@@ -3114,11 +3116,11 @@ const BookingActionModal = ({
                                             });
                                             if (!e.target.checked) clearRowOverride(rb.id);
                                           }}
-                                          className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm mt-0.5"
+                                          className="text-accent-600 focus:ring-border-focus-ring w-3.5 h-3.5 rounded-sm mt-0.5"
                                         />
                                         <div className="flex-1 min-w-0">
                                           <div className="flex items-center justify-between">
-                                            <span className="font-body text-xs text-text-primary font-medium">{rb.service?.name || 'Service'}</span>
+                                            <span className="font-body text-caption-1-medium text-text-primary font-medium">{rb.service?.name || 'Service'}</span>
                                             <span className="font-caption text-[10px] text-text-secondary">{rb.booking_number}</span>
                                           </div>
                                           <div className="font-caption text-[10px] text-text-secondary flex flex-wrap gap-x-2">
@@ -3130,12 +3132,12 @@ const BookingActionModal = ({
                                       </label>
                                       {rbChecked && renderOverrideInput(rb.id)}
                                       <div className="flex items-center justify-between pl-5">
-                                        <span className="font-body font-body-normal text-xs text-text-secondary">Base</span>
+                                        <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Base</span>
                                         <span className="font-data text-sm text-text-primary">NPR {rbBase.toLocaleString('en-IN')}</span>
                                       </div>
                                       {(rbHasPreview || rbExistingDiscount > 0) && (
                                         <div className="flex items-center justify-between pl-5">
-                                          <span className="font-body font-body-normal text-xs text-text-secondary">
+                                          <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">
                                             {rbHasPreview ? 'Discount Preview' : 'Discount'}
                                           </span>
                                           <span className={`font-data text-sm ${rbHasPreview ? 'text-warning' : 'text-error'}`}>
@@ -3144,7 +3146,7 @@ const BookingActionModal = ({
                                         </div>
                                       )}
                                       <div className="flex items-center justify-between pl-5">
-                                        <span className="font-body font-body-normal text-xs text-text-secondary">Subtotal</span>
+                                        <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Subtotal</span>
                                         <span className={`font-data text-sm ${rbHasPreview ? 'text-warning' : 'text-text-primary'}`}>
                                           NPR {rbPreviewFinal.toLocaleString('en-IN')}
                                         </span>
@@ -3170,10 +3172,10 @@ const BookingActionModal = ({
                               });
                               return (
                                 <div className="flex items-center justify-between border-t border-border pt-2 mt-1">
-                                  <span className="font-body font-body-medium text-xs text-text-primary">
+                                  <span className="font-body font-body-medium text-caption-1-medium text-text-primary">
                                     {multiRow ? 'Overall Total' : 'Final Amount'}
                                   </span>
-                                  <span className={`font-data font-data-medium text-sm ${anyLive ? 'text-warning' : 'text-primary'}`}>
+                                  <span className={`font-data font-data-medium text-sm ${anyLive ? 'text-warning' : 'text-accent-600'}`}>
                                     NPR {total.toLocaleString('en-IN')}
                                   </span>
                                 </div>
@@ -3183,40 +3185,19 @@ const BookingActionModal = ({
                         );
                       })()}
                       {booking.discountAmount > 0 && (
-                        <button
-                          onClick={async () => {
-                            if (!onApplyDiscount) return;
-                            setIsLoading(true);
-                            setDiscountError(null);
-                            const result = await onApplyDiscount(booking.bookingId, {
-                              discountType: 'fixed',
-                              discountValue: 0,
-                              discountReason: 'Discount cancelled',
-                            });
-                            if (result?.error) {
-                              setDiscountError(guideFor(result.error));
-                            } else {
-                              setDiscountSuccess('removed');
-                            }
-                            setIsLoading(false);
-                          }}
-                          disabled={isLoading}
-                          className="w-full text-center py-2 text-xs font-body font-body-medium text-error border border-error/30 rounded-spa hover:bg-error/5 spa-transition-fast"
-                        >
-                          Cancel Discount
-                        </button>
+                        <Button variant="secondary" fullWidth onClick={async () => { if (!onApplyDiscount) return; setIsLoading(true); setDiscountError(null); const result = await onApplyDiscount(booking.bookingId, { discountType: 'fixed', discountValue: 0, discountReason: 'Discount cancelled', }); if (result?.error) { setDiscountError(guideFor(result.error)); } else { setDiscountSuccess('removed'); } setIsLoading(false); }} disabled={isLoading}>Cancel Discount</Button>
                       )}
                     </div>
                     </>)}
 
-                    {/* Discount type */}
-                    <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />
+                    {/* Discount type (multi-service view shows it above the price lines) */}
+                    {legacyGroups && <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />}
 
                     {/* Discount value */}
                     <div className="space-y-1.5 sm:space-y-2">
                       {!perService && (<>
-                      <label className="font-body font-body-medium text-xs sm:text-sm text-text-primary">
-                        {discountType === 'percentage' ? 'Discount Percentage' : 'Discount Amount (NPR)'}
+                      <label className="block text-body-medium text-text-primary">
+                        {discountType === 'percentage' ? 'Discount (%)' : 'Discount (NPR)'}
                         {relatedBookings.length > 0 && legacyGroups && (
                           <span className="font-body font-body-normal text-text-secondary"> (shared default — override any service above for its own rate)</span>
                         )}
@@ -3236,15 +3217,13 @@ const BookingActionModal = ({
                         onWheel={(e) => e.target.blur()}
                         onChange={(e) => { setDiscountValue(e.target.value); setDiscountError(null); }}
                         placeholder={discountType === 'percentage' ? `Max ${discountLimitLabel}` : `Max NPR ${Math.floor((legacyGroups ? (booking.baseAmount || 0) : planMV.totalBase) * (userRole === 'admin' ? 1.00 : userRole === 'manager' ? 1.00 : 0.50))}`}
-                        className={`w-full px-3 py-2.5 border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast ${
-                          discountExceedsCap ? 'border-error' : 'border-border'
-                        }`}
+                        className={`${CONTROL} ${discountExceedsCap ? CONTROL_ERROR : ''}`}
                       />
                       {discountType === 'percentage' && (
-                        <div className="flex flex-wrap gap-1.5" data-quick-chips>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5" data-quick-chips>
                           {[5, 10, 15, 20].map((n) => (
-                            <button key={n} type="button" onClick={() => { setDiscountValue(String(n)); setDiscountError(null); }}
-                              className={`h-7 px-2.5 rounded-full border text-[12.5px] font-medium ${String(discountValue) === String(n) ? 'border-primary bg-primary/5 text-primary' : 'border-border text-[#515152] hover:bg-[#FAFAF9]'}`}>{n}%</button>
+                            <Button key={n} size="xs" variant={String(discountValue) === String(n) ? 'ghost' : 'secondary'} aria-pressed={String(discountValue) === String(n)} onClick={() => { setDiscountValue(String(n)); setDiscountError(null); }}
+                              className="shrink-0 max-md:h-9">{n}%</Button>
                           ))}
                         </div>
                       )}
@@ -3252,9 +3231,9 @@ const BookingActionModal = ({
                       {discountExceedsCap && (
                         <GuideCard card={guideFor({ code: 'DISCOUNT_LIMIT_EXCEEDED' }, { limitPercent: DISCOUNT_HARD_CAP })} onAction={onGuideAction} className="mt-1.5" />
                       )}
-                      {discountExceedsCap && guideNote && <p className="mt-1.5 text-xs text-text-secondary" data-guide-note>{guideNote}</p>}
+                      {discountExceedsCap && guideNote && <p className="mt-1.5 text-caption-1-medium text-text-secondary" data-guide-note>{guideNote}</p>}
                       {discountExceedsLimit && (
-                        <p className="text-xs text-amber-700 mt-1 flex items-center gap-1">
+                        <p className="text-caption-1-medium text-warning mt-1 flex items-center gap-1">
                           <Icon name="AlertTriangle" size={12} />
                           Exceeds your {discountMaxPercent}% limit — send a request to an approver below.
                         </p>
@@ -3263,36 +3242,30 @@ const BookingActionModal = ({
 
                     {/* Reason / Remarks */}
                     <div className="space-y-1.5 sm:space-y-2">
-                      <label className="font-body font-body-medium text-xs sm:text-sm text-text-primary">
+                      <label className="block text-body-medium text-text-primary">
                         {discountExceedsLimit ? 'Remarks' : 'Reason'} <span className="text-error">*</span>
                       </label>
-                      <textarea
-                        value={discountReason}
-                        onChange={(e) => setDiscountReason(e.target.value)}
-                        placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why is this discount being applied?'}
-                        rows={2}
-                        className="w-full px-3 py-2.5 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast resize-none"
-                      />
+                      <Textarea value={discountReason} onChange={(v) => setDiscountReason(v)} placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why is this discount being applied?'} rows={2} />
                     </div>
 
                     {/* Role limit */}
-                    <p className="flex items-start gap-2 text-[12px] text-text-tertiary" data-limit-note>
+                    <p className="flex items-start gap-2 text-caption-1-medium text-text-tertiary" data-limit-note>
                       <Icon name="Info" size={13} className="mt-0.5 shrink-0" />
                       <span>You ({userRole}) can give up to {discountLimitLabel}.{discountMaxPercent < 100 && staffCanRequestDiscountApproval ? ' More than your limit goes to a manager for approval.' : ''}{memberCardOn ? ' This replaces the member discount.' : ''}</span>
                     </p>
 
                     {/* Request routing — only when discount exceeds the user's limit */}
                     {discountExceedsLimit && (
-                      <div className="space-y-3 p-3 rounded-spa bg-amber-50 border border-amber-200">
+                      <div className="space-y-3 p-3 rounded-xl bg-warning/5 border border-warning/20">
                         <div className="flex items-center gap-2">
-                          <Icon name="Send" size={14} className="text-amber-600" />
-                          <span className="font-body font-body-medium text-xs sm:text-sm text-amber-800">
+                          <Icon name="Send" size={14} className="text-warning" />
+                          <span className="font-body font-body-medium text-caption-1-medium sm:text-sm text-warning">
                             Send discount request for approval
                           </span>
                         </div>
 
                         {/* Request summary */}
-                        <div className="space-y-1 text-xs">
+                        <div className="space-y-1 text-caption-1-medium">
                           <div className="flex items-center justify-between">
                             <span className="text-text-secondary">Client</span>
                             <span className="font-body-medium text-text-primary">{booking.customerName || '—'}</span>
@@ -3311,11 +3284,11 @@ const BookingActionModal = ({
 
                         {/* Approver picker */}
                         <div className="space-y-1.5">
-                          <label className="font-body font-body-medium text-xs text-text-primary">
+                          <label className="font-body font-body-medium text-caption-1-medium text-text-primary">
                             Send request to <span className="text-error">*</span>
                           </label>
                           {approvers.length === 0 ? (
-                            <p className="text-xs text-text-tertiary">No managers or admins available to approve.</p>
+                            <p className="text-caption-1-medium text-text-tertiary">No managers or admins available to approve.</p>
                           ) : (
                             <CustomSelect
                               value={selectedApprover}
@@ -3334,27 +3307,29 @@ const BookingActionModal = ({
 
                     {/* Error / Success */}
                     {discountError && (
-                      <><InlineError error={discountError} onAction={onGuideAction} area="booking-panel" />{discountError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                      <><InlineError error={discountError} onAction={onGuideAction} area="booking-panel" />{discountError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
                     )}
                     {discountSuccess === 'approved' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
+                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-xl bg-success/10 border border-success/20">
                         <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-success">Discount applied successfully.</span>
+                        <span className="font-body font-body-normal text-caption-1-medium text-success">Discount applied successfully.</span>
                       </div>
                     )}
                     {discountSuccess === 'removed' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
+                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-xl bg-success/10 border border-success/20">
                         <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-success">Discount removed successfully.</span>
+                        <span className="font-body font-body-normal text-caption-1-medium text-success">Discount removed successfully.</span>
                       </div>
                     )}
                     {discountSuccess === 'pending' && (
-                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-spa bg-amber-50 border border-amber-200">
-                        <Icon name="Clock" size={14} className="text-amber-600 shrink-0" />
-                        <span className="font-body font-body-normal text-xs text-amber-700">Discount request sent for approval.</span>
+                      <div className="flex items-center space-x-2 px-3 py-2.5 rounded-xl bg-warning/5 border border-warning/20">
+                        <Icon name="Clock" size={14} className="text-warning shrink-0" />
+                        <span className="font-body font-body-normal text-caption-1-medium text-warning">Discount request sent for approval.</span>
                       </div>
                     )}
 
+                    <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" onClick={() => (discountHost ? discountCloseRef.current?.() : goTab('details'))} disabled={isLoading} className="w-full sm:w-auto min-h-touch" data-discount-cancel>Cancel</Button>
                     <Button
                       variant="primary"
                       onClick={handleApplyDiscount}
@@ -3372,8 +3347,9 @@ const BookingActionModal = ({
                     >
                       {discountExceedsLimit
                         ? 'Send Discount Request'
-                        : (legacyGroups ? (checkedRowIds.length > 1 ? `Apply Discount to ${checkedRowIds.length} Services` : 'Apply Discount') : 'Apply discount')}
+                        : (legacyGroups && checkedRowIds.length > 1 ? `Apply discount to ${checkedRowIds.length} services` : 'Apply discount')}
                     </Button>
+                    </div>
                     </>)}
                   </>
                 )}
@@ -3412,40 +3388,40 @@ const BookingActionModal = ({
                 {/* ZNLY-402 piece 4: ONE invoice view for the whole booking (2+ services, setting ON): lines, discount, total, paid so far, to pay.
                     The numbers are the block's, so they equal the rows above. Methods and the one button stay below, as today. */}
                 {!showAdminCorrection && (
-                  <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2" data-booking-invoice>
+                  <div className="bg-background rounded-xl p-3 sm:p-4 space-y-2" data-booking-invoice>
                     {block.rows.map((r) => (
                       <div key={r.id}>
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className={`text-[13px] ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
-                            {(r.dead || (r.paid >= r.final && r.final > 0)) && <p className="text-[11px] text-text-secondary">{r.dead ? 'Cancelled' : 'Paid'}</p>}
+                            <p className={`text-body-medium ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
+                            {(r.dead || (r.paid >= r.final && r.final > 0)) && <p className="text-caption-1-medium text-text-secondary">{r.dead ? 'Cancelled' : 'Paid'}</p>}
                           </div>
                           <span className={`font-data text-sm tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>NPR {r.base.toLocaleString('en-IN')}</span>
                         </div>
                         {!r.dead && r.discount > 0 && (
                           <div className="flex items-center justify-between pl-3 mt-0.5">
-                            <span className="text-[12px] text-text-secondary">Discount</span>
-                            <span className="font-data text-[12px] text-error tabular-nums">- NPR {r.discount.toLocaleString('en-IN')}</span>
+                            <span className="text-caption-1-medium text-text-secondary">Discount</span>
+                            <span className="font-data text-caption-1-medium text-error tabular-nums">- NPR {r.discount.toLocaleString('en-IN')}</span>
                           </div>
                         )}
                       </div>
                     ))}
                     <div className="flex items-center justify-between border-t border-border pt-2">
-                      <span className="text-xs font-medium text-text-primary">Total</span>
+                      <span className="text-caption-1-medium font-medium text-text-primary">Total</span>
                       <span className="font-data text-sm font-medium text-text-primary tabular-nums" data-invoice-total>NPR {block.total.toLocaleString('en-IN')}</span>
                     </div>
                     {block.paid > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-text-secondary">Paid so far</span>
+                        <span className="text-caption-1-medium text-text-secondary">Paid so far</span>
                         <span className="font-data text-sm text-text-primary tabular-nums">- NPR {block.paid.toLocaleString('en-IN')}</span>
                       </div>
                     )}
-                    {block.waiting > 0 && <p className="text-[12px] text-warning" data-invoice-waiting>{waitingNote(block.waiting)}</p>}
+                    {block.waiting > 0 && <p className="text-caption-1-medium text-warning" data-invoice-waiting>{waitingNote(block.waiting)}</p>}
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-text-primary">To pay</span>
+                      <span className="text-caption-1-medium font-medium text-text-primary">To pay</span>
                       <span className="flex items-center gap-2">
                         <span className={`font-data text-sm font-medium tabular-nums ${block.toPay > 0 ? 'text-warning' : 'text-text-primary'}`} data-invoice-topay>NPR {block.toPay.toLocaleString('en-IN')}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${blockPaid.cls}`}>{blockPaid.label}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-caption-1-medium font-medium ${blockPaid.cls}`}>{blockPaid.label}</span>
                       </span>
                     </div>
                   </div>
@@ -3453,11 +3429,11 @@ const BookingActionModal = ({
 
                 {/* Current booking */}
                 {showAdminCorrection && (
-                <div className="bg-background rounded-spa p-3 sm:p-4 space-y-2">
+                <div className="bg-background rounded-xl p-3 sm:p-4 space-y-2">
                   {(previousDueBookings.length > 0 || relatedBookings.length > 0) && (
                     <div className="flex items-center gap-2 mb-1">
-                      <Icon name="CheckSquare" size={14} className="text-primary" />
-                      <span className="font-body font-body-medium text-xs text-text-primary">{booking.service}</span>
+                      <Icon name="CheckSquare" size={14} className="text-accent-600" />
+                      <span className="font-body font-body-medium text-caption-1-medium text-text-primary">{booking.service}</span>
                     </div>
                   )}
                   {(() => {
@@ -3472,12 +3448,12 @@ const BookingActionModal = ({
                     return (
                       <>
                         <div className="flex items-center justify-between">
-                          <span className="font-body font-body-normal text-xs text-text-secondary">Base Amount</span>
+                          <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Base Amount</span>
                           <span className="font-data text-sm text-text-primary">NPR {payBase.toLocaleString('en-IN') || '—'}</span>
                         </div>
                         {payDiscount > 0 && (
                           <div className="flex items-center justify-between">
-                            <span className="font-body font-body-normal text-xs text-text-secondary flex items-center gap-1.5">
+                            <span className="font-body font-body-normal text-caption-1-medium text-text-secondary flex items-center gap-1.5">
                               Discount
                               {discountChanged && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium">changed</span>
@@ -3487,7 +3463,7 @@ const BookingActionModal = ({
                           </div>
                         )}
                         <div className="flex items-center justify-between border-t border-border pt-2">
-                          <span className="font-body font-body-medium text-xs text-text-primary">{(previousDueBookings.length > 0 || relatedBookings.length > 0) ? 'Subtotal' : 'Final Amount'}</span>
+                          <span className="font-body font-body-medium text-caption-1-medium text-text-primary">{(previousDueBookings.length > 0 || relatedBookings.length > 0) ? 'Subtotal' : 'Final Amount'}</span>
                           <span className="font-data font-data-medium text-sm text-text-primary">NPR {payFinal.toLocaleString('en-IN') || '—'}</span>
                         </div>
                       </>
@@ -3496,7 +3472,7 @@ const BookingActionModal = ({
                   {booking.paymentStatus === 'partial' && (
                     <>
                       <div className="flex items-center justify-between">
-                        <span className="font-body font-body-normal text-xs text-text-secondary">Already Paid</span>
+                        <span className="font-body font-body-normal text-caption-1-medium text-text-secondary">Already Paid</span>
                         <span className="font-data text-sm text-text-primary tabular-nums">- NPR {Number(booking.amountPaid || 0).toLocaleString('en-IN')}</span>
                       </div>
                       {(booking.payments || []).map((p) => (
@@ -3517,50 +3493,44 @@ const BookingActionModal = ({
                                 min="0"
                                 value={correctionPaymentAmounts[p.id] ?? ''}
                                 onChange={(e) => setCorrectionPaymentAmount(p.id, e.target.value)}
-                                className="w-24 h-9 px-2 text-[11px] border border-border rounded-spa bg-surface text-text-primary"
+                                className={`${CONTROL} w-24! h-8!`}
                               />
                               {Object.prototype.hasOwnProperty.call(correctionPaymentChanged, p.id) && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium shrink-0">changed</span>
                               )}
                             </div>
                           ) : (
-                            <div key={p.id} className="flex items-center justify-between pl-2 text-[11px] gap-2">
+                            <div key={p.id} className="flex items-center justify-between pl-2 text-caption-1-medium gap-2">
                               <span className="text-text-tertiary">{humanizePaymentMethod(p.paymentMode)}</span>
                               <div className="flex items-center space-x-1.5">
                                 <span className="font-data text-text-tertiary">NPR {Number(p.amount).toLocaleString('en-IN')}</span>
                                 {userRole === 'admin' && (
-                                  <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
-                                    type="button"
-                                    onClick={() => setCorrectingPayment(p)}
-                                    className="p-0.5 rounded-sm hover:bg-background text-text-tertiary hover:text-primary"
-                                  >
-                                    <Icon name="Pencil" size={11} />
-                                  </button></Tooltip>
+                                  <Tooltip label="Correct payment" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Pencil" aria-label="Correct payment" onClick={() => setCorrectingPayment(p)} /></Tooltip>
                                 )}
                               </div>
                             </div>
                           )
                         ) : (
-                          <div key={`${humanizePaymentMethod(p.paymentMode)}-${p.amount}`} className="flex items-center justify-between pl-2 text-[11px]">
+                          <div key={`${humanizePaymentMethod(p.paymentMode)}-${p.amount}`} className="flex items-center justify-between pl-2 text-caption-1-medium">
                             <span className="text-text-tertiary">{humanizePaymentMethod(p.paymentMode)}</span>
                             <span className="font-data text-text-tertiary">NPR {Number(p.amount).toLocaleString('en-IN')}</span>
                           </div>
                         )
                       ))}
                       {(booking.tips || []).map((t) => (
-                        <div key={t.id || `tip-${t.amount}`} className="flex items-center justify-between pl-2 text-[11px]">
+                        <div key={t.id || `tip-${t.amount}`} className="flex items-center justify-between pl-2 text-caption-1-medium">
                           <span className="text-text-tertiary italic">Tip{t.receivedByName ? ` → ${t.receivedByName}` : ''} (not revenue)</span>
                           <span className="font-data text-text-tertiary">NPR {t.amount.toLocaleString('en-IN')}</span>
                         </div>
                       ))}
                       {(booking.refunds || []).map((r) => (
-                        <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between pl-2 text-[11px]">
+                        <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between pl-2 text-caption-1-medium">
                           <span className="text-error">Refunded</span>
                           <span className="font-data text-error">- NPR {r.amount.toLocaleString('en-IN')}</span>
                         </div></Tooltip>
                       ))}
                       <div className="flex items-center justify-between border-t border-border pt-2">
-                        <span className="font-body font-body-medium text-xs text-text-primary">Balance Due</span>
+                        <span className="font-body font-body-medium text-caption-1-medium text-text-primary">Balance Due</span>
                         <span className="font-data font-data-medium text-sm text-warning">NPR {Number(booking.amountDue || 0).toLocaleString('en-IN')}</span>
                       </div>
                     </>
@@ -3572,9 +3542,9 @@ const BookingActionModal = ({
 
                 {/* Pending bookings aren't payable yet — guide staff to confirm/complete first */}
                 {!canPay && booking.status === 'pending' && booking.paymentStatus !== 'paid' && !isLocked && (
-                  <div className="flex items-start space-x-2 px-3 py-2.5 rounded-spa bg-warning/5 border border-warning/20">
+                  <div className="flex items-start space-x-2 px-3 py-2.5 rounded-xl bg-warning/5 border border-warning/20">
                     <Icon name="Info" size={14} className="text-warning shrink-0 mt-0.5" />
-                    <span className="font-body font-body-normal text-xs sm:text-sm text-warning">
+                    <span className="font-body font-body-normal text-caption-1-medium sm:text-sm text-warning">
                       Confirm or complete this booking before recording payment.
                     </span>
                   </div>
@@ -3584,11 +3554,11 @@ const BookingActionModal = ({
                     bundled in by default so it's collected together with this booking */}
                 {previousDueBookings.length > 0 && canPay && (
                   <div className="space-y-2">
-                    <label className="font-body font-body-medium text-xs text-warning uppercase flex items-center gap-1.5">
+                    <label className="font-body font-body-medium text-caption-1-medium text-warning uppercase flex items-center gap-1.5">
                       <Icon name="AlertCircle" size={13} />
                       Other unpaid bookings for {booking.customerName}
                     </label>
-                    <div className="border border-warning/20 rounded-spa divide-y divide-border overflow-hidden">
+                    <div className="border border-warning/20 rounded-xl divide-y divide-border overflow-hidden">
                       {previousDueBookings.map(pb => {
                         const isChecked = selectedPreviousDueIds.has(pb.bookingId);
                         return (
@@ -3604,23 +3574,17 @@ const BookingActionModal = ({
                                   return next;
                                 });
                               }}
-                              className="text-primary focus:ring-primary w-4 h-4 rounded-sm"
+                              className="text-accent-600 focus:ring-border-focus-ring w-4 h-4 rounded-sm"
                             />
                             <div className="flex-1 min-w-0">
                               <div className="font-body text-sm text-text-primary">{pb.serviceName}</div>
-                              <div className="font-caption text-xs text-text-secondary">
+                              <div className="font-caption text-caption-1-medium text-text-secondary">
                                 #{pb.bookingNumber} · {isPanel && pb.date && !Number.isNaN(new Date(`${pb.date}T00:00:00`).getTime()) ? new Date(`${pb.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : pb.date}
                               </div>
                             </div>
                             <span className="font-data text-sm text-warning shrink-0">NPR {Number(pb.amountDue).toLocaleString('en-IN')}</span>
                             {onViewBooking && (
-                              <Tooltip label="View this booking" className="contents"><button aria-label="View this booking"
-                                type="button"
-                                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(pb.bookingId); }}
-                                className="shrink-0 p-1 rounded-sm hover:bg-background text-text-secondary hover:text-warning"
-                              >
-                                <Icon name="ChevronRight" size={16} />
-                              </button></Tooltip>
+                              <Tooltip label="View this booking" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" aria-label="View this booking" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onViewBooking(pb.bookingId); }} className="shrink-0" /></Tooltip>
                             )}
                           </label>
                         );
@@ -3631,12 +3595,12 @@ const BookingActionModal = ({
 
                 {/* Grand total */}
                 {(legacyGroups ? (selectedRelatedIds.size + selectedPreviousDueIds.size) > 0 : selectedPreviousDueIds.size > 0) && (
-                  <div className="bg-primary/5 border border-primary/20 rounded-spa p-3">
+                  <div className="bg-primary/5 border border-primary/20 rounded-xl p-3">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">
                         {legacyGroups ? `Grand Total (${1 + selectedRelatedIds.size + selectedPreviousDueIds.size} services)` : 'Total with the other unpaid bookings'}
                       </span>
-                      <span className="font-data font-data-medium text-base text-primary">
+                      <span className="font-data font-data-medium text-base text-accent-600">
                         NPR {combinedTotal.toLocaleString('en-IN')}
                       </span>
                     </div>
@@ -3644,22 +3608,22 @@ const BookingActionModal = ({
                 )}
 
                 {actionError && (
-                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{actionError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                  <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{actionError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
                 )}
 
                 {visitProducts.length > 0 && (
-                  <div className="rounded-spa border border-border" data-visit-products>
-                    <div className="px-3 pt-2.5 pb-1 text-[11px] font-medium uppercase tracking-[.04em] text-text-secondary">Products on this visit</div>
+                  <div className="rounded-xl border border-border" data-visit-products>
+                    <div className="px-3 pt-2.5 pb-1 text-caption-1-medium font-medium uppercase tracking-[.04em] text-text-secondary">Products on this visit</div>
                     <ul className="divide-y divide-border">
                       {visitProducts.map((vp) => (
-                        <li key={vp.id} className="flex items-center gap-2 px-3 py-2 text-xs">
+                        <li key={vp.id} className="flex items-center gap-2 px-3 py-2 text-caption-1-medium">
                           <div className="min-w-0 flex-1">
                             <p className={`truncate ${vp.refundedAt ? 'line-through text-text-secondary' : 'text-text-primary'}`}>{vp.name} × {vp.quantity}</p>
                             <p className="text-text-secondary truncate">{[vp.soldBy ? `Sold by ${vp.soldBy}` : 'No commission', vp.payments.map((p) => p.paymentMode).join(' + ') || vp.paymentMode, vp.refundedAt ? 'refunded' : null].filter(Boolean).join(' · ')}</p>
                           </div>
                           <span className="font-data text-text-primary">NPR {Number(vp.total).toLocaleString('en-IN')}</span>
                           {['manager', 'admin'].includes(userRole) && !vp.refundedAt && (
-                            <button type="button" onClick={() => setVisitProductRefund(vp)} className="text-[12px] font-medium text-primary hover:underline" data-visit-product-refund>Refund</button>
+                            <LinkButton variant="primary" size="xs" onClick={() => setVisitProductRefund(vp)} data-visit-product-refund>Refund</LinkButton>
                           )}
                         </li>
                       ))}
@@ -3668,13 +3632,13 @@ const BookingActionModal = ({
                 )}
 
                 {canViewCustomerDetails && booking.paymentStatus !== 'paid' && (['partial', 'refunded'].includes(booking.paymentStatus) || String(booking.status).toLowerCase() === 'completed') && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-spa border border-border" data-bill-row>
-                    <span className="text-xs sm:text-sm font-body-medium text-text-primary">Bill</span>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-border" data-bill-row>
+                    <span className="text-caption-1-medium sm:text-sm font-body-medium text-text-primary">Bill</span>
                     <BillActions bookingId={booking.bookingId} up />
                   </div>
                 )}
 
-                {canPay && (
+                {canPay && !blockCollect && ( /* the footer Checkout does the same job */
                   <Button
                     variant="primary"
                     onClick={() => setShowPaymentModal(true)}
@@ -3686,11 +3650,14 @@ const BookingActionModal = ({
                   </Button>
                 )}
                 {booking.paymentStatus === 'paid' && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-spa bg-success/10 border border-success/20">
-                      <div className="flex items-center space-x-2">
-                        <Icon name="CheckCircle" size={14} className="text-success shrink-0" />
-                        <span className="font-body font-body-normal text-xs sm:text-sm text-success">Payment has been recorded.</span>
+                  <div className="rounded-xl border border-border overflow-hidden pb-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-3.5 py-3 mb-1.5 bg-linear-to-b from-success/10 to-success/5 border-b border-success/20">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-success text-white grid place-items-center shrink-0"><Icon name="Check" size={15} strokeWidth={2.6} /></span>
+                        <div className="leading-tight">
+                          <div className="font-body-medium text-sm text-text-primary">Paid in full</div>
+                          <div className="text-caption-1-medium text-text-secondary">Payment has been recorded.</div>
+                        </div>
                       </div>
                       {canViewCustomerDetails && <BillActions bookingId={booking.bookingId} up />}
                     </div>
@@ -3711,44 +3678,38 @@ const BookingActionModal = ({
                             min="0"
                             value={correctionPaymentAmounts[p.id] ?? ''}
                             onChange={(e) => setCorrectionPaymentAmount(p.id, e.target.value)}
-                            className="w-24 h-9 px-2 text-xs border border-border rounded-spa bg-surface text-text-primary"
+                            className={`${CONTROL} w-24! h-8!`}
                           />
                           {Object.prototype.hasOwnProperty.call(correctionPaymentChanged, p.id) && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-warning/10 text-warning text-[10px] font-body-medium shrink-0">changed</span>
                           )}
                         </div>
                       ) : (
-                        <div key={p.id || `${humanizePaymentMethod(p.paymentMode)}-${p.amount}`} className="flex items-center justify-between px-3 py-1.5 text-xs gap-2">
+                        <div key={p.id || `${humanizePaymentMethod(p.paymentMode)}-${p.amount}`} className="flex items-center justify-between px-3 py-1.5 text-caption-1-medium gap-2">
                           <span className="text-text-secondary">{humanizePaymentMethod(p.paymentMode)}</span>
                             <div className="flex items-center space-x-2">
                               <span className="font-data text-text-primary">NPR {Number(p.amount).toLocaleString('en-IN')}</span>
                               {userRole === 'admin' && p.id && (
-                                <Tooltip label="Correct payment" className="contents"><button aria-label="Correct payment"
-                                  type="button"
-                                  onClick={() => setCorrectingPayment(p)}
-                                  className="p-1 rounded-sm hover:bg-background text-text-secondary hover:text-primary"
-                                >
-                                  <Icon name="Pencil" size={12} />
-                                </button></Tooltip>
+                                <Tooltip label="Correct payment" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Pencil" aria-label="Correct payment" onClick={() => setCorrectingPayment(p)} /></Tooltip>
                               )}
                             </div>
                         </div>
                       )
                     ))}
                     {(booking.tips || []).map((t) => (
-                      <div key={t.id || `tip-${t.amount}`} className="flex items-center justify-between px-3 py-1.5 text-xs">
+                      <div key={t.id || `tip-${t.amount}`} className="flex items-center justify-between px-3 py-1.5 text-caption-1-medium">
                         <span className="text-text-secondary italic">Tip{t.receivedByName ? ` → ${t.receivedByName}` : ''} (not revenue)</span>
                         <span className="font-data text-text-secondary">NPR {t.amount.toLocaleString('en-IN')}</span>
                       </div>
                     ))}
                     {(booking.refunds || []).map((r) => (
-                      <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between px-3 py-1.5 text-xs">
+                      <Tooltip key={r.id || `refund-${r.amount}`} label={r.reason || ''} className="contents"><div className="flex items-center justify-between px-3 py-1.5 text-caption-1-medium">
                         <span className="text-error">Refunded</span>
                         <span className="font-data text-error">- NPR {r.amount.toLocaleString('en-IN')}</span>
                       </div></Tooltip>
                     ))}
                     {booking.refundTotal > 0 && (
-                      <div className="flex items-center justify-between px-3 py-1.5 text-xs border-t border-border pt-2">
+                      <div className="flex items-center justify-between px-3 py-1.5 text-caption-1-medium border-t border-border pt-2">
                         <span className="font-body font-body-medium text-text-primary">Net Received</span>
                         <span className="font-data font-data-medium text-text-primary">
                           NPR {Math.max(0, (booking.amountPaid || 0) - booking.refundTotal).toLocaleString('en-IN')}
@@ -3766,34 +3727,31 @@ const BookingActionModal = ({
               <div ref={extendPanelRef} className="space-y-4 scroll-mt-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Icon name="Clock" size={18} className="text-primary" />
+                    <Icon name="Clock" size={18} className="text-accent-600" />
                     <h3 className="font-heading font-heading-medium text-sm sm:text-base text-text-primary">
                       Extend Service
                     </h3>
                   </div>
-                  <button
-                    onClick={() => setShowExtendPanel(false)}
-                    className="p-1.5 rounded-spa hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                  >
-                    <Icon name="X" size={16} />
-                  </button>
+                  <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={() => setShowExtendPanel(false)} />
                 </div>
 
-                <><InlineError error={extendError} onAction={onGuideAction} area="booking-panel" />{extendError && guideNote ? <p data-guide-note className="mt-1.5 text-xs text-text-secondary">{guideNote}</p> : null}</>
+                <><InlineError error={extendError} onAction={onGuideAction} area="booking-panel" />{extendError && guideNote ? <p data-guide-note className="mt-1.5 text-caption-1-medium text-text-secondary">{guideNote}</p> : null}</>
 
                 <div className="space-y-2">
                   {extendOptions.map(option => (
-                    <button
+                    <Button
                       key={option.id}
+                      variant="secondary"
+                      fullWidth
                       onClick={() => handleExtendService(option)}
                       disabled={extendSubmitting}
-                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-spa border border-border hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-left disabled:opacity-50"
+                      className="justify-between"
                     >
-                      <span className="font-body font-body-medium text-sm text-text-primary">
+                      <span>
                         {option.name} — {option.duration_minutes}min
                       </span>
-                      <span className="font-data text-sm text-primary">NPR {option.price_npr}</span>
-                    </button>
+                      <span className="font-data text-accent-600">NPR {option.price_npr}</span>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -3891,7 +3849,7 @@ const BookingActionModal = ({
                 <h3 className="font-heading font-heading-semibold text-sm text-text-primary">
                   {correctionConfirming === 'discard' ? 'Discard changes?' : correctionMode === 'delete' ? 'Delete this booking?' : 'Save these corrections?'}
                 </h3>
-                <p className="font-body text-xs text-text-secondary mt-1">
+                <p className="font-body text-caption-1-medium text-text-secondary mt-1">
                   {correctionConfirming === 'discard'
                     ? 'Nothing will be saved and this booking stays exactly as it is now.'
                     : correctionMode === 'delete'
@@ -3906,19 +3864,12 @@ const BookingActionModal = ({
 
             {correctionConfirming === 'save' && (
               <div>
-                <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">
+                <label className="block font-body font-body-medium text-caption-1-medium text-text-secondary mb-1.5">
                   Reason <span className="text-error">*</span>
                 </label>
-                <textarea
-                  value={correctionReason}
-                  onChange={(e) => setCorrectionReason(e.target.value)}
-                  rows={2}
-                  placeholder="Required. Explain what was wrong and why this change is correct."
-                  className={`${inputClasses} resize-none`}
-                  autoFocus
-                />
+                <Textarea value={correctionReason} onChange={(v) => setCorrectionReason(v)} rows={2} placeholder="Required. Explain what was wrong and why this change is correct." autoFocus />
                 {!correctionReasonOk && correctionReason.length > 0 && (
-                  <p className="mt-1 font-caption text-[11px] text-text-tertiary">
+                  <p className="mt-1 font-caption text-caption-1-medium text-text-tertiary">
                     {CORRECTION_REASON_MIN - correctionReason.trim().length} more character{CORRECTION_REASON_MIN - correctionReason.trim().length === 1 ? '' : 's'} needed.
                   </p>
                 )}
@@ -3926,32 +3877,15 @@ const BookingActionModal = ({
             )}
 
             {correctionError && (
-              <div className="bg-error/5 border border-error/20 rounded-spa px-3 py-2 flex items-start space-x-2">
+              <div className="bg-error/5 border border-error/20 rounded-xl px-3 py-2 flex items-start space-x-2">
                 <Icon name="AlertCircle" size={14} className="text-error shrink-0 mt-0.5" />
-                <p className="font-body text-xs text-error">{correctionError}</p>
+                <p className="font-body text-caption-1-medium text-error">{correctionError}</p>
               </div>
             )}
 
             <div className="flex items-center justify-end space-x-2">
-              <button
-                type="button"
-                onClick={() => setCorrectionConfirming(null)}
-                disabled={correctionSubmitting}
-                className="px-3 py-2 rounded-spa border border-border text-sm font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast disabled:opacity-40"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={correctionConfirming === 'discard' ? () => { setCorrectionConfirming(null); setShowAdminCorrection(false); } : runCorrectionSubmit}
-                disabled={correctionSubmitting || (correctionConfirming === 'save' && !correctionReasonOk)}
-                className={`px-3 py-2 rounded-spa text-white text-sm font-body font-body-medium disabled:opacity-50 spa-transition-fast inline-flex items-center space-x-1.5 ${
-                  correctionConfirming === 'discard' || correctionMode === 'delete' ? 'bg-error hover:bg-error/90' : 'bg-warning hover:bg-warning/90'
-                }`}
-              >
-                {correctionSubmitting && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-                <span>{correctionConfirming === 'discard' ? 'Discard' : correctionMode === 'delete' ? 'Delete booking' : 'Save changes'}</span>
-              </button>
+              <Button variant="secondary" onClick={() => setCorrectionConfirming(null)} disabled={correctionSubmitting}>Back</Button>
+              <Button variant={correctionConfirming === 'discard' || correctionMode === 'delete' ? 'danger' : 'primary'} onClick={correctionConfirming === 'discard' ? () => { setCorrectionConfirming(null); setShowAdminCorrection(false); } : runCorrectionSubmit} loading={correctionSubmitting} disabled={correctionConfirming === 'save' && !correctionReasonOk}>{correctionConfirming === 'discard' ? 'Discard' : correctionMode === 'delete' ? 'Delete booking' : 'Save changes'}</Button>
             </div>
         </ModalShell>
       )}
@@ -3996,6 +3930,10 @@ const BookingActionModal = ({
       {showPaymentModal && (
         <PaymentModal
           key={payMainId}
+          discountHostRef={canDiscount ? setDiscountHost : null}
+          discountCloseRef={discountCloseRef}
+          onDiscountRow={(id) => { setDiscountFocusId(id || null); setPerService(true); setDiscountError(null); }}
+          onDiscountAll={() => { setDiscountFocusId(null); setPerService(false); setDiscountError(null); }}
           showBill={canViewCustomerDetails}
           savesProducts
           visitList={!legacyGroups}
@@ -4020,6 +3958,7 @@ const BookingActionModal = ({
           onConfirm={handlePaymentConfirm}
           onClose={(res) => {
             setShowPaymentModal(false);
+            setDiscountFocusId(null);
             if (res?.paid || res?.alreadyPaid) setSelectedPreviousDueIds(new Set());
             // Someone else collected: refresh only. onGroupPaymentRecorded toasts "Payment recorded", which this tab did not do.
             if (res?.alreadyPaid) onRefreshBooking?.(booking.bookingId);
@@ -4056,7 +3995,7 @@ const BookingActionModal = ({
             header={panelHeader}
             footer={panelFooter}
           >
-            {panelTabsNode}
+            {!noteOnly && panelTabsNode}
             {contentNode}
           </DetentSheet>
           {createPortal(overlays, document.body)}
@@ -4065,8 +4004,8 @@ const BookingActionModal = ({
     }
     return (
       <>
-        <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} header={panelHeader} titleId="booking-panel-title" onClose={requestPanelClose} footer={panelFooter}>
-          {panelTabsNode}
+        <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} header={panelHeader} sideActions={sideActions} titleId="booking-panel-title" onClose={requestPanelClose} footer={panelFooter}>
+          {!noteOnly && panelTabsNode}
           {contentNode}
         </SidePanel>
         {createPortal(overlays, document.body)}
@@ -4084,13 +4023,13 @@ const BookingActionModal = ({
           <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border shrink-0">
             <div className="flex items-center space-x-3 min-w-0">
               <div className="w-9 h-9 sm:w-10 sm:h-10 bg-primary/10 rounded-lg flex items-center justify-center shrink-0">
-                <Icon name="Calendar" size={18} className="text-primary sm:w-5 sm:h-5" />
+                <Icon name="Calendar" size={18} className="text-accent-600 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
                 <h2 id="booking-modal-title" className="font-heading font-heading-semibold text-base sm:text-lg text-text-primary truncate">
                   Booking Management
                 </h2>
-                <p className="font-caption font-caption-normal text-xs sm:text-sm text-text-secondary truncate flex items-center gap-1.5">
+                <p className="font-caption font-caption-normal text-caption-1-medium sm:text-sm text-text-secondary truncate flex items-center gap-1.5">
                   <span className="truncate">{booking.id} — {booking.customerName}</span>
                   {isFirstBooking && (
                     <span className="inline-flex px-1.5 py-0.5 rounded-sm text-[10px] font-caption font-caption-medium bg-success/10 text-success shrink-0">
@@ -4100,12 +4039,7 @@ const BookingActionModal = ({
                 </p>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-spa hover:bg-background spa-transition-fast min-h-touch min-w-touch flex items-center justify-center shrink-0"
-            >
-              <Icon name="X" size={20} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           {tabsNode}
@@ -4113,7 +4047,7 @@ const BookingActionModal = ({
           {/* Footer - Responsive with safe area padding for iOS */}
           {showAdminCorrection ? (
           <div className="flex items-center justify-between gap-2 sm:gap-3 p-4 pb-6 sm:p-6 border-t border-border shrink-0">
-            <span className="font-caption text-[11px] text-text-tertiary">
+            <span className="font-caption text-caption-1-medium text-text-tertiary">
               {correctionMode === 'correct'
                 ? [
                     correctionChangedCount > 0 ? `${correctionChangedCount} field${correctionChangedCount === 1 ? '' : 's'} changed` : null,
@@ -4125,21 +4059,7 @@ const BookingActionModal = ({
               <Button variant="outline" onClick={requestCorrectionClose} disabled={correctionSubmitting} className="min-h-touch sm:min-h-0">
                 Discard
               </Button>
-              <button
-                type="button"
-                onClick={requestCorrectionSave}
-                disabled={
-                  correctionSubmitting ||
-                  (correctionMode === 'delete' && !correctionDeleteConfirmed) ||
-                  (correctionMode === 'correct' && correctionChangedCount === 0 && correctionPaymentChangedCount === 0)
-                }
-                className={`px-4 h-11 sm:h-10 rounded-spa text-white text-sm font-body font-body-medium disabled:opacity-50 spa-transition-fast inline-flex items-center space-x-1.5 ${
-                  correctionMode === 'delete' ? 'bg-error hover:bg-error/90' : 'bg-warning hover:bg-warning/90'
-                }`}
-              >
-                {correctionSubmitting && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-                <span>{correctionMode === 'delete' ? 'Delete booking' : 'Save'}</span>
-              </button>
+              <Button variant={correctionMode === 'delete' ? 'danger' : 'primary'} onClick={requestCorrectionSave} loading={correctionSubmitting} disabled={(correctionMode === 'delete' && !correctionDeleteConfirmed) || (correctionMode === 'correct' && correctionChangedCount === 0 && correctionPaymentChangedCount === 0)}>{correctionMode === 'delete' ? 'Delete booking' : 'Save'}</Button>
             </div>
           </div>
           ) : (
@@ -4147,12 +4067,7 @@ const BookingActionModal = ({
             {/* Left side — Add another service / Rebook */}
             {!isEditing && !showExtendPanel && !isViewer && onAddServiceStart ? (
               <div className="flex items-stretch gap-2">
-                <button
-                  onClick={() => onAddServiceStart(booking, 'add-service', block.rows)}
-                  className="flex items-center justify-center text-center px-3 py-1.5 text-xs font-body font-body-medium text-primary border border-primary/30 rounded-spa hover:bg-primary/5 spa-transition-fast min-h-[36px]"
-                >
-                  Add another service
-                </button>
+                <Button variant="secondary" onClick={() => onAddServiceStart(booking, 'add-service', block.rows)}>Add another service</Button>
                 {/* "Rebook" always creates a brand-new booking with the same customer/service
                     info, leaving the original untouched — onRebookStart (only wired on the
                     branch-manager calendar today) closes this modal and lets staff click a
@@ -4160,20 +4075,9 @@ const BookingActionModal = ({
                     already started or the day is locked — a sanity check independent of what
                     the button does, not a data-safety boundary (rebook never mutates the
                     original booking either way). */}
-                <Tooltip label={isServiceStarted ? 'This service has already started.' : undefined} className="contents"><button
-                  onClick={() => onRebookStart?.(booking)}
-                  disabled={isServiceStarted || isLocked}
-                  className="flex items-center justify-center text-center px-3 py-1.5 text-xs font-body font-body-medium text-text-secondary border border-border rounded-spa hover:bg-background spa-transition-fast min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                >
-                  {rebookLabel}
-                </button></Tooltip>
+                <Tooltip label={isServiceStarted ? 'This service has already started.' : undefined} className="contents"><Button variant="secondary" onClick={() => onRebookStart?.(booking)} disabled={isServiceStarted || isLocked}>{rebookLabel}</Button></Tooltip>
                 {!isTerminal && !isLocked && extendOptions.length > 0 && (
-                  <button
-                    onClick={() => setShowExtendPanel(true)}
-                    className="flex items-center justify-center text-center px-3 py-1.5 text-xs font-body font-body-medium text-primary border border-primary/30 rounded-spa hover:bg-primary/5 spa-transition-fast min-h-[36px]"
-                  >
-                    Extend Service
-                  </button>
+                  <Button variant="secondary" onClick={() => setShowExtendPanel(true)}>Extend Service</Button>
                 )}
               </div>
             ) : (
@@ -4191,7 +4095,7 @@ const BookingActionModal = ({
                     variant="primary"
                     onClick={handleSaveEdit}
                     loading={isLoading}
-                    disabled={!!editBlockMsg}
+                    disabled={!!editBlockMsg || !formDirty}
                     className="min-h-touch sm:min-h-0"
                   >
                     Save Changes

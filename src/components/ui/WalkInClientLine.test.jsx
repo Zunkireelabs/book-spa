@@ -27,6 +27,7 @@ describe('WalkInClientLine (walk-in header)', () => {
     const onLinked = vi.fn();
     render(<WalkInClientLine booking={booking} canAdd onLinked={onLinked} />);
     fireEvent.click(screen.getByText('Add client'));
+    fireEvent.change(await screen.findByLabelText('Search customers'), { target: { value: 'Sita' } }); // no recent list: customers show once you search
     await screen.findByLabelText('Sita Rai');
     const labels = Array.from(document.querySelectorAll('[data-pick-none]')).map((r) => r.getAttribute('aria-label'));
     expect(labels).toEqual(['New customer', 'Sita Rai']);

@@ -1,4 +1,6 @@
+import Toast from 'components/ui/Toast';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import Button from 'components/ui/Button';
 import { refreshLight } from './refreshLight';
 import { buildVisitIndex, visitDayInfo } from './sameVisit';
 import { visitKey } from '../../../../utils/visit';
@@ -39,6 +41,7 @@ import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideC
 import AssignFlow from './AssignFlow';
 import { dayAssignCount } from '../../../../utils/unassignedList';
 import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { usePickerList } from '../../../../lib/pickerData';
 import { useCanOpenView } from 'hooks/useAccess';
@@ -429,13 +432,7 @@ const OperationalCalendar = ({ branchId }) => {
             Failed to Load Calendar
           </h3>
           <p className="font-body font-body-normal text-text-secondary mb-4">{error}</p>
-          <button
-            onClick={() => fetchData(currentDate, currentDate)}
-            className="inline-flex items-center space-x-2 px-4 py-2 bg-primary text-white rounded-spa font-body font-body-medium text-sm hover:bg-primary/90 spa-transition-fast"
-          >
-            <Icon name="RefreshCw" size={16} />
-            <span>Retry</span>
-          </button>
+          <Button variant="primary" iconName="RefreshCw" onClick={() => fetchData(currentDate, currentDate)}>Retry</Button>
         </div>
       </div>
     );
@@ -457,7 +454,7 @@ const OperationalCalendar = ({ branchId }) => {
           {rebookSource?.visit && (
             <div role="status" data-pick-new-time className="flex items-center justify-between gap-3 px-4 min-h-11 bg-success/10 text-success text-[13px] font-medium border-b border-success/20">
               <span>Pick a new time for {String(rebookSource.customerName || 'this').split(' ')[0]}&apos;s booking ({rebookSource.visit.count} services)</span>
-              <button type="button" onClick={handleRebookCancel} aria-label="Stop moving this booking" className="p-1.5 rounded-spa hover:bg-success/10"><Icon name="X" size={16} /></button>
+              <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={handleRebookCancel} aria-label="Stop moving this booking" />
             </div>
           )}
           <CalendarToolbar
@@ -489,7 +486,9 @@ const OperationalCalendar = ({ branchId }) => {
             setHiddenStaffIds={setHiddenStaffIds}
             calendarPositionOptions={calendarPositionOptions}
             onNewBooking={isOverallBranch(branchId) ? undefined : handleNewBooking}
-            onOpenWaitlist={() => setWaitlistSheetOpen(true)}
+            // lg+: the toolbar's Waitlist button shows / hides the docked panel; narrower: the sheet
+            onOpenWaitlist={() => (window.matchMedia('(min-width: 1024px)').matches ? setWaitlistCollapsed((v) => !v) : setWaitlistSheetOpen(true))}
+            waitlistOpen={!waitlistCollapsed}
             waitlistCount={waitlist.entries.length}
             branchId={branchId}
             userRole={userRole}
@@ -511,14 +510,14 @@ const OperationalCalendar = ({ branchId }) => {
           {focusTherapistId && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-focus>
               <span className="text-text-secondary">Showing only <b className="text-text-primary font-medium">{(calendarData?.therapists || []).find(t => t.id === focusTherapistId)?.name || 'one person'}</b></span>
-              <button type="button" onClick={clearFocusTherapist} className="text-primary hover:underline">Show everyone</button>
+              <LinkButton size="small" onClick={clearFocusTherapist}>Show everyone</LinkButton>
             </div>
           )}
           {error && calendarData && <div className="px-4 pb-2" data-calendar-error><ErrorBlock error={error} onRetry={refreshCalendar} /></div>}
           {columnMode === 'therapist' && viewMode !== 'month' && !focusTherapistId && calendarData && filteredTherapists.length === 0 && (hiddenStaffIds.length > 0 || selectedPositions.length > 0) && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-no-match>
               <span className="text-text-secondary">No {staffLabelPlural.toLowerCase()} match this filter.</span>
-              <button type="button" onClick={() => { setHiddenStaffIds([]); setSelectedPositions([]); }} className="text-primary hover:underline">Clear filter</button>
+              <LinkButton size="small" onClick={() => { setHiddenStaffIds([]); setSelectedPositions([]); }}>Clear filter</LinkButton>
             </div>
           )}
           {/* ZNLY-414: on a phone the colour key is a scroll row above the grid (the bottom bar covers anything below it) */}
@@ -537,6 +536,7 @@ const OperationalCalendar = ({ branchId }) => {
                     use24h={use24h}
                     onDayClick={(date) => { setCurrentDate(date); setViewMode('day'); }}
                     onBookingClick={handleBookingClick}
+                    phone={isPhoneView}
                   />
                 ) : (
                 <CalendarGrid
@@ -550,6 +550,7 @@ const OperationalCalendar = ({ branchId }) => {
                   shiftsByTherapist={shiftsByTherapist}
                   checkedOutByTherapistAndDate={calendarData.checkedOutByTherapistAndDate}
                   onBookingClick={handleBookingClick}
+                  hoverCard={{ branchId, use24h, hideSensitive, canViewCustomerDetails, onOpen: (tab, b) => { setOpenTab(tab); handleBookingClick(b); } }}
                   onBookingResize={handleBookingResize}
                   canExtend={canExtend}
                   onExtendBooking={handleExtendBooking}
@@ -780,11 +781,7 @@ const OperationalCalendar = ({ branchId }) => {
       />
 
       {assignedToast && (
-        <div role="status" className="fixed toast-bottom left-1/2 -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center gap-4 bg-success text-white">
-          <Icon name="CheckCircle" size={16} />
-          <span className="font-body font-body-medium text-sm">{assignedToast.msg}</span>
-          <button type="button" onClick={assignedToast.undo} className="min-h-touch -my-2 px-2 text-sm font-semibold underline">Undo</button>
-        </div>
+        <Toast tone="success" title={assignedToast.msg} action={{ label: 'Undo', onClick: assignedToast.undo }} onClose={() => setAssignedToast(null)} />
       )}
 
       {/* Toast */}
@@ -792,14 +789,8 @@ const OperationalCalendar = ({ branchId }) => {
         onAction={(act) => { if (act.intent === 'show-calendar') { setGuideNotice(null); refreshCalendar(); } }} />
 
       {actionToast && (
-        <div className={`fixed toast-top left-1/2 transform -translate-x-1/2 z-toast px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in flex items-center space-x-2 ${
-          actionToast.type === 'error' ? 'bg-error text-white' :
-          actionToast.type === 'info' ? 'bg-primary text-white' :
-          'bg-success text-white'
-        }`}>
-          <Icon name={actionToast.type === 'error' ? 'AlertCircle' : actionToast.type === 'info' ? 'Clock' : 'CheckCircle'} size={16} />
-          <span className="font-body font-body-medium text-sm">{actionToast.msg}</span>
-        </div>
+        // Bottom, not top: at the top it sat on the staff column headers. Nothing to click on it, so it never blocks the grid.
+        <Toast tone={actionToast.type === 'error' ? 'error' : actionToast.type === 'info' ? 'info' : 'success'} title={actionToast.msg} className={assignedToast ? 'top-40!' : ''} onClose={() => setActionToast(null)} />
       )}
 
       {/* Empty-slot choice menu — add further options (e.g. 3c "Transfer staff") to this array */}

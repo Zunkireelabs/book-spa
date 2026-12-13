@@ -138,18 +138,16 @@ const DateRangePicker = ({ onDateRangeChange, onExport }) => {
       {/* Predefined Ranges */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
         {predefinedRanges.map((range) => (
-          <button
+          <Button
             key={range.key}
+            variant={selectedRange === range.key ? 'ghost' : 'secondary'}
+            size="sm"
+            aria-pressed={selectedRange === range.key}
             onClick={() => handleRangeSelect(range.key)}
-            className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-              selectedRange === range.key
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-50 text-gray-500 hover:text-gray-900 hover:bg-gray-100'
-            }`}
+            icon={<Icon name={range.icon} />}
           >
-            <Icon name={range.icon} size={16} />
-            <span className="text-sm font-medium">{range.label}</span>
-          </button>
+            {range.label}
+          </Button>
         ))}
       </div>
 

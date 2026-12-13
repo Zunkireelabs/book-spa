@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import Input from '../../../components/ui/Input';
 
@@ -63,13 +64,7 @@ const PositionSpecialtiesFields = ({ formData, setFormData, allPositionNames, sh
           )}
         </div>
         {selectedPosition && (
-          <button
-            type="button"
-            onClick={() => selectPosition(selectedPosition)}
-            className="font-caption text-xs text-text-secondary hover:text-text-primary hover:underline"
-          >
-            Clear position
-          </button>
+          <Button variant="ghost" size="xs" onClick={() => selectPosition(selectedPosition)}>Clear position</Button>
         )}
       </div>
 

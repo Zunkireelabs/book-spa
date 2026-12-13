@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Icon from '../../AppIcon';
+import Button from 'components/ui/Button';
 
 const ChatInput = ({ onSend, disabled }) => {
   const [value, setValue] = useState('');
@@ -28,26 +29,24 @@ const ChatInput = ({ onSend, disabled }) => {
     }
   };
 
+  // Mockup 1B / 3E: one rounded box, the text on top and the green send button bottom-right.
   return (
-    <div className="flex items-end gap-2 p-4 border-t border-gray-100">
+    <div className="m-3 flex flex-col gap-2.5 rounded-xl border border-border py-2.5 pl-3.5 pr-2.5 shadow-[0_1px_2px_rgba(0,0,0,.03)] focus-within:border-accent-300">
       <textarea
         ref={textareaRef}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Ask me anything..."
+        placeholder="Ask about bookings, staff, sales…"
+        aria-label="Message the Assistant"
         disabled={disabled}
         rows={1}
-        className="flex-1 resize-none rounded-xl border border-gray-200 px-4 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-hidden focus:ring-2 focus:ring-purple-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
+        className="resize-none bg-transparent text-sm text-text-primary placeholder:text-text-tertiary outline-none disabled:opacity-50"
         style={{ maxHeight: '120px' }}
       />
-      <button
-        onClick={handleSubmit}
-        disabled={disabled || !value.trim()}
-        className="shrink-0 w-10 h-10 rounded-xl bg-linear-to-r from-purple-500 to-pink-500 text-white flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <Icon name="Send" size={18} />
-      </button>
+      <div className="flex items-center">
+        <Button size="sm" iconOnly iconName="Send" aria-label="Send" onClick={handleSubmit} disabled={disabled || !value.trim()} className="ml-auto" />
+      </div>
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import {
   fetchOutreachReviewQueue,
   approveOutreachMessage,
@@ -10,6 +11,7 @@ import {
 import { htmlToText } from '../../../../utils/htmlToText';
 import { formatStampNow } from '../../../../utils/clockTime';
 
+import { Textarea } from 'components/base/textarea/textarea';
 function formatDateTime(d) {
   if (!d) return '—';
   return formatStampNow(d);
@@ -164,9 +166,7 @@ const ReviewQueuePanel = () => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={loadData}>Retry</Button>
       </div>
     );
   }
@@ -182,22 +182,8 @@ const ReviewQueuePanel = () => {
         </div>
         {messages.length > 0 && (
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleSelectAll}
-              className="font-caption text-xs text-primary hover:underline"
-            >
-              {selectedIds.length === messages.length ? 'Deselect all' : 'Select all'}
-            </button>
-            <button
-              type="button"
-              onClick={handleBulkApprove}
-              disabled={selectedIds.length === 0 || bulkActing}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-spa bg-success text-white text-xs font-body font-body-medium hover:bg-success/90 disabled:opacity-50 spa-transition-fast"
-            >
-              {bulkActing && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-              <span>Approve selected ({selectedIds.length})</span>
-            </button>
+            <Button variant="ghost" size="sm" onClick={toggleSelectAll}>{selectedIds.length === messages.length ? 'Deselect all' : 'Select all'}</Button>
+            <Button variant="primary" size="sm" onClick={handleBulkApprove} loading={bulkActing} disabled={selectedIds.length === 0}>Approve selected ({selectedIds.length})</Button>
           </div>
         )}
       </div>
@@ -261,19 +247,8 @@ const ReviewQueuePanel = () => {
                             className="w-full h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                           />
                         )}
-                        <textarea
-                          value={editDraft.body}
-                          onChange={(e) => setEditDraft((prev) => ({ ...prev, body: e.target.value }))}
-                          rows={4}
-                          className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="font-caption text-xs text-text-tertiary hover:underline"
-                        >
-                          Close without saving changes
-                        </button>
+                        <Textarea aria-label="Message body" value={editDraft.body ?? ''} onChange={(v) => setEditDraft((prev) => ({ ...prev, body: v }))} rows={4} />
+                        <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>Close without saving changes</Button>
                       </div>
                     ) : (
                       <div className="mt-2 bg-background rounded-spa border border-border p-3">
@@ -283,32 +258,9 @@ const ReviewQueuePanel = () => {
                     )}
 
                     <div className="mt-3 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => (isEditing ? finishEdit(m) : startEdit(m))}
-                        className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-spa border border-border text-text-secondary text-xs font-body font-body-medium hover:bg-background spa-transition-fast"
-                      >
-                        <Icon name="Pencil" size={12} />
-                        <span>{isEditing ? 'Done editing' : 'Edit'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApprove(m.id)}
-                        disabled={isActing}
-                        className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-spa bg-success text-white text-xs font-body font-body-medium hover:bg-success/90 disabled:opacity-50 spa-transition-fast"
-                      >
-                        <Icon name="Check" size={12} />
-                        <span>Approve</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCancel(m.id)}
-                        disabled={isActing}
-                        className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-spa border border-error/30 text-error text-xs font-body font-body-medium hover:bg-error/5 disabled:opacity-50 spa-transition-fast"
-                      >
-                        <Icon name="X" size={12} />
-                        <span>Cancel</span>
-                      </button>
+                      <Button variant="secondary" size="sm" iconName="Pencil" onClick={() => (isEditing ? finishEdit(m) : startEdit(m))}>{isEditing ? 'Done editing' : 'Edit'}</Button>
+                      <Button variant="secondary" size="sm" iconName="Check" onClick={() => handleApprove(m.id)} disabled={isActing}>Approve</Button>
+                      <Button variant="secondary" size="sm" iconName="X" onClick={() => handleCancel(m.id)} disabled={isActing}>Cancel</Button>
                     </div>
                   </div>
                 </div>

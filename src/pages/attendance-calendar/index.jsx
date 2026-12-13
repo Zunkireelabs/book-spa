@@ -1,4 +1,6 @@
 import { nepalLocalDate } from '../../utils/nepalTime';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import HeaderSlot from 'components/ui/HeaderSlot';
 import { friendlyError } from '../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -10,6 +12,7 @@ import { PERIOD_PRESETS, getPeriodRange, getTodayISO, toISO } from 'utils/period
 import { fetchAttendanceReport } from 'services/api';
 import { useAutoRefresh } from 'hooks/useAutoRefresh';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -505,45 +508,22 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
           <div className="flex items-center gap-2 shrink-0">
             {data && staffRows.length > 0 && !isAggregated && !tooManyDays && (
               <>
-                <button
-                  onClick={handleExportHTML}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-primary/40 bg-primary/5 text-sm font-body-medium text-primary hover:bg-primary/10 spa-transition-fast"
-                >
-                  <Icon name="FileCode" size={15} />
-                  Export HTML
-                </button>
-                <button
-                  onClick={handleExportCSV}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-                >
-                  <Icon name="Download" size={15} />
-                  Export CSV
-                </button>
+                <Button variant="secondary" iconName="FileCode" onClick={handleExportHTML}>Export HTML</Button>
+                <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
               </>
             )}
-            <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
-              onClick={load}
-              className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
-            >
-              <Icon name="RefreshCw" size={16} />
-            </button></Tooltip>
+            <Tooltip label="Refresh" className="contents"><Button variant="ghost" iconOnly iconName="RefreshCw" aria-label="Refresh" onClick={load} /></Tooltip>
           </div>
         </div>
       ) : (
-      <header className="sticky top-0 z-header bg-surface border-b border-border px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
+      <HeaderSlot><div className="w-full flex items-center justify-between gap-4 max-lg:sticky max-lg:top-0 max-lg:z-header max-lg:bg-surface max-lg:border-b max-lg:border-border max-lg:px-4 max-lg:py-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={() => navigate(`/${orgSlug}/dashboard?view=attendance-report`)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-spa border border-border bg-background text-sm font-body-medium text-text-secondary hover:bg-border/30 spa-transition-fast shrink-0"
-          >
-            <Icon name="ArrowLeft" size={15} />
-            Back
-          </button>
+          <Button variant="secondary" size="sm" iconName="ArrowLeft" className="shrink-0" onClick={() => navigate(`/${orgSlug}/dashboard?view=attendance-report`)}>Back</Button>
 
           <div className="h-5 w-px bg-border shrink-0" />
 
           <div className="min-w-0">
-            <h1 className="font-heading font-heading-semibold text-lg text-text-primary leading-tight flex items-center gap-2">
+            <h1 className="text-headline-medium text-text-primary leading-tight flex items-center gap-2">
               <Icon name="CalendarDays" size={18} className="text-primary shrink-0" />
               Attendance Calendar
             </h1>
@@ -556,54 +536,32 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
         <div className="flex items-center gap-2 shrink-0">
           {data && staffRows.length > 0 && !isAggregated && !tooManyDays && (
             <>
-              <button
-                onClick={handleExportHTML}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-primary/40 bg-primary/5 text-sm font-body-medium text-primary hover:bg-primary/10 spa-transition-fast"
-              >
-                <Icon name="FileCode" size={15} />
-                Export HTML
-              </button>
-              <button
-                onClick={handleExportCSV}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface text-sm font-body-medium text-text-secondary hover:bg-background spa-transition-fast"
-              >
-                <Icon name="Download" size={15} />
-                Export CSV
-              </button>
+              <Button variant="secondary" iconName="FileCode" onClick={handleExportHTML}>Export HTML</Button>
+              <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
             </>
           )}
-          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh"
-            onClick={load}
-            className="p-2 rounded-spa hover:bg-background text-text-tertiary hover:text-text-secondary spa-transition-fast"
-          >
-            <Icon name="RefreshCw" size={16} />
-          </button></Tooltip>
+          <Tooltip label="Refresh" className="contents"><Button variant="ghost" iconOnly iconName="RefreshCw" aria-label="Refresh" onClick={load} /></Tooltip>
         </div>
-      </header>
+      </div></HeaderSlot>
       )}
 
       {/* ── Filters ── */}
-      <div className={`bg-surface border-border py-3 flex items-center gap-3 flex-wrap ${embedded ? 'border rounded-spa-lg px-3' : 'border-b px-4 sm:px-6 lg:px-8'}`}>
+      <div className={`bg-surface border-border py-3 flex items-center gap-3 flex-wrap ${embedded ? 'border rounded-spa-lg px-3' : 'border-b'}`}>
         {/* Period presets */}
-        <div className="flex items-center gap-1 flex-wrap">
-          {PERIOD_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => {
-                setMode('preset');
-                setActivePreset(p.id);
-                if (p.id !== 'weekly') setWeekOffset(0);
-              }}
-              className={`px-2.5 py-1 rounded text-xs font-body-medium transition-colors ${
-                mode === 'preset' && activePreset === p.id
-                  ? 'bg-primary text-white'
-                  : 'bg-background border border-border text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          aria-label="Period"
+          className="max-w-full overflow-x-auto"
+          selectedKeys={mode === 'preset' ? [activePreset] : []}
+          onSelectionChange={(k) => {
+            const id = [...k][0];
+            if (!id) return;
+            setMode('preset');
+            setActivePreset(id);
+            if (id !== 'weekly') setWeekOffset(0);
+          }}
+        >
+          {PERIOD_PRESETS.map((p) => <SegmentedControlItem key={p.id} id={p.id}>{p.label}</SegmentedControlItem>)}
+        </SegmentedControl>
 
         {/* Custom date range */}
         <div className="flex items-center gap-1.5">
@@ -622,17 +580,14 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
             onChange={(e) => setCustomTo(e.target.value)}
             className="rounded-spa border border-border bg-surface px-2 py-1 font-data text-xs text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/50"
           />
-          <button
+          <Button
+            variant={mode === 'custom' ? 'primary' : 'secondary'}
+            size="xs"
             onClick={() => { if (customFrom) { setAppliedFrom(customFrom); setAppliedTo(customTo); setMode('custom'); } }}
             disabled={!customFrom || !customDirty}
-            className={`px-2.5 py-1 rounded text-xs font-body-medium transition-colors disabled:opacity-40 ${
-              mode === 'custom'
-                ? 'bg-primary text-white'
-                : 'bg-background border border-border text-text-secondary hover:text-text-primary'
-            }`}
           >
             Apply
-          </button>
+          </Button>
         </div>
 
         <div className="h-4 w-px bg-border hidden sm:block" />
@@ -658,19 +613,17 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
             className="pl-7 pr-3 py-1 rounded-spa border border-border bg-surface font-body text-xs text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/50 w-36"
           />
           {searchQuery && (
-            <button
+            <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Clear search"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-text-secondary"
-            >
-              <Icon name="X" size={11} />
-            </button>
+              className="absolute right-1 top-1/2 -translate-y-1/2"
+            />
           )}
         </div>
       </div>
 
       {/* ── Summary strip ── */}
       {!loading && data && (
-        <div className={`bg-surface border-border py-2 flex items-center gap-5 flex-wrap text-xs font-body text-text-secondary ${embedded ? 'border border-t-0 rounded-b-spa-lg px-3' : 'border-b px-4 sm:px-6 lg:px-8'}`}>
+        <div className={`bg-surface border-border py-2 flex items-center gap-5 flex-wrap text-xs font-body text-text-secondary ${embedded ? 'border border-t-0 rounded-b-spa-lg px-3' : 'border-b'}`}>
           <span>{fmtDate(data.startDate)} – {fmtDate(data.endDate)}</span>
           <span className="h-3 w-px bg-border" />
           {isAggregated && selectedStaff ? (
@@ -712,7 +665,7 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
           <div className="flex items-center gap-3 p-4 bg-error/5 border border-error/20 rounded-spa">
             <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
             <p className="font-body text-sm text-error">{error}</p>
-            <button onClick={load} className="ml-auto font-body-medium text-sm text-error underline">Retry</button>
+            <Button variant="secondary" size="sm" onClick={load} className="ml-auto">Retry</Button>
           </div>
         )}
 
@@ -747,23 +700,24 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
               {aggDropdownOpen && aggFilteredStaff.length > 0 && (
                 <div className="absolute z-dropdown top-full mt-1 w-full bg-surface border border-border rounded-spa shadow-spa-elevated max-h-52 overflow-y-auto">
                   {aggFilteredStaff.map((s) => (
-                    <button
+                    <Button
                       key={s.therapistId}
+                      variant={s.therapistId === selectedStaff?.therapistId ? 'secondary' : 'ghost'}
+                      size="sm"
+                      fullWidth
+                      className="justify-start"
                       onMouseDown={(e) => {
                         e.preventDefault();
                         setSelectedStaffId(s.therapistId);
                         setAggSearchInput(s.therapistName);
                         setAggDropdownOpen(false);
                       }}
-                      className={`w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-background spa-transition-fast ${
-                        s.therapistId === selectedStaff?.therapistId ? 'bg-primary/5' : ''
-                      }`}
                     >
-                      <span className="font-body text-sm text-text-primary flex-1">{s.therapistName}</span>
-                      <span className="font-caption text-[10px] text-text-tertiary shrink-0">
+                      <span className="flex-1 text-left">{s.therapistName}</span>
+                      <span className="text-caption-1-regular text-text-tertiary shrink-0">
                         {s.isServiceStaff ? 'Service' : 'Support'}
                       </span>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
@@ -843,22 +797,11 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
                         <td className="sticky left-0 z-10 bg-background border-r border-border min-w-[200px]" />
                         <td colSpan={dates.length} className="bg-background px-3 py-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <Tooltip label="Previous week" className="contents"><button aria-label="Previous week"
-                              onClick={() => setWeekOffset((o) => o + 1)}
-                              className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast"
-                            >
-                              <Icon name="ChevronLeft" size={15} />
-                            </button></Tooltip>
+                            <Tooltip label="Previous week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronLeft" aria-label="Previous week" onClick={() => setWeekOffset((o) => o + 1)} /></Tooltip>
                             <span className="font-body text-xs font-medium text-text-primary whitespace-nowrap">
                               {fmtShort(range.startDate)} – {fmtShort(range.endDate)}
                             </span>
-                            <Tooltip label="Next week" className="contents"><button aria-label="Next week"
-                              onClick={() => setWeekOffset((o) => o - 1)}
-                              disabled={weekOffset === 0}
-                              className="p-1 rounded-spa hover:bg-border/40 text-text-secondary hover:text-text-primary spa-transition-fast disabled:opacity-30 disabled:cursor-not-allowed"
-                            >
-                              <Icon name="ChevronRight" size={15} />
-                            </button></Tooltip>
+                            <Tooltip label="Next week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" aria-label="Next week" onClick={() => setWeekOffset((o) => o - 1)} disabled={weekOffset === 0} /></Tooltip>
                           </div>
                         </td>
                       </tr>

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -13,7 +14,10 @@ import {
   deleteCampaign,
 } from '../../../../services/api';
 import { toDateInputValue } from '../../../../utils/date';
-import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { StatusPill } from '../Area/listKit';
+import HeaderSlot from 'components/ui/HeaderSlot';
 
 function formatDate(d) {
   return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -22,12 +26,18 @@ function formatDate(d) {
 // A campaign's real-world status is derived from is_active + today vs. its
 // date window — not a stored column, so it can never drift out of sync.
 function campaignStatus(campaign) {
-  if (!campaign.is_active) return { label: 'Disabled', className: 'bg-text-secondary/10 text-text-secondary' };
+  if (!campaign.is_active) return 'disabled';
   const today = toDateInputValue(new Date());
-  if (today < campaign.start_date) return { label: 'Scheduled', className: 'bg-accent/10 text-accent' };
-  if (today > campaign.end_date) return { label: 'Ended', className: 'bg-text-secondary/10 text-text-secondary' };
-  return { label: 'Live', className: 'bg-success/10 text-success' };
+  if (today < campaign.start_date) return 'scheduled';
+  if (today > campaign.end_date) return 'ended';
+  return 'live';
 }
+const CAMPAIGN_STATUS = {
+  live: { label: 'Live', dot: '#10B981', pill: 'bg-[#ECFDF5] text-[#065F46]' },
+  scheduled: { label: 'Scheduled', dot: '#F59E0B', pill: 'bg-[#FEF3C7] text-[#92400E]' },
+  ended: { label: 'Ended', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
+  disabled: { label: 'Disabled', dot: '#9CA3AF', pill: 'bg-[#F3F4F6] text-[#4B5563]' },
+};
 
 const CampaignsPanel = () => {
   const [campaigns, setCampaigns] = useState([]);
@@ -61,6 +71,8 @@ const CampaignsPanel = () => {
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+  const sel = useRowSelection(useMemo(() => campaigns.map((c) => String(c.id)), [campaigns]));
+  const tableRef = useRef(null);
 
   const handleToggle = async (campaign) => {
     setError(null);
@@ -97,97 +109,78 @@ const CampaignsPanel = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-heading font-heading-semibold text-lg text-text-primary">Campaigns</h3>
-          <p className="font-body text-sm text-text-secondary">
+      <HeaderSlot>
+        <div className="flex items-center max-md:items-start gap-3 min-w-0">
+          <h1 className="text-title-2-medium text-text-primary shrink-0">Campaigns</h1>
+          <span className="hidden xl:block truncate text-body-regular text-text-tertiary">
             {campaigns.length} campaign{campaigns.length !== 1 ? 's' : ''} — named promotions for specific services/categories on specific days
-          </p>
+          </span>
+          <Button variant="primary" iconName="Plus" onClick={() => setPanel({})} className="ml-auto shrink-0">
+            Add Campaign
+          </Button>
         </div>
-        <Button variant="primary" size="sm" iconName="Plus" iconSize={16} onClick={() => setPanel({})}>
-          Add Campaign
-        </Button>
-      </div>
+      </HeaderSlot>
+      <p className="text-body-regular text-text-tertiary xl:hidden">
+        {campaigns.length} campaign{campaigns.length !== 1 ? 's' : ''} — named promotions for specific services/categories on specific days
+      </p>
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
-      <div className="bg-surface border border-border rounded-spa overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Name</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Dates</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Discount</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary hidden md:table-cell">Applies to</th>
-              <th className="text-left px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Status</th>
-              <th className="text-right px-4 py-3 font-body font-body-medium text-sm text-text-secondary">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {campaigns.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-text-secondary font-body text-sm">
-                  No campaigns yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first campaign</button>
-                </td>
-              </tr>
-            ) : (
+      <div className="bg-surface border border-border rounded-2xl overflow-hidden">
+        <BulkBar sel={sel} tableRef={tableRef} name="campaigns" />
+        <Table ref={tableRef} {...sel.props} aria-label="Campaigns" size="sm" className={campaigns.length ? "min-w-[560px]" : ""}>
+          <TableHeader>
+              {selectColumn()}
+              <TableColumn id="c1" isRowHeader>Name</TableColumn>
+              <TableColumn id="c2">Dates</TableColumn>
+              <TableColumn id="c3">Discount</TableColumn>
+              <TableColumn id="c4" className="hidden md:table-cell">Applies to</TableColumn>
+              <TableColumn id="c5">Status</TableColumn>
+              {actionColumn('', 3)}
+          </TableHeader>
+          <TableBody
+            renderEmptyState={() => (
+              <div className="px-4 py-8 text-center text-text-secondary font-body text-sm">
+                No campaigns yet. <LinkButton type="button" onClick={() => setPanel({})} variant="primary" size="small">Add the first campaign</LinkButton>
+              </div>
+            )}
+          >
+            {
               campaigns.map((c) => {
                 const status = campaignStatus(c);
                 const linkedCount = (c.service_ids?.length || 0) + (c.category_ids?.length || 0);
                 return (
-                  <tr key={c.id} aria-selected={panel?.campaign?.id === c.id || undefined} className={`border-b border-border last:border-b-0 ${rowTone(panel?.campaign?.id === c.id, flashId === c.id)}`}>
-                    <td className={`px-4 py-3 font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.campaign?.id === c.id || flashId === c.id)}`}>{c.name}</td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary">{formatDate(c.start_date)} – {formatDate(c.end_date)}</td>
-                    <td className="px-4 py-3 font-data text-sm text-text-primary">{c.discount_percent}%</td>
-                    <td className="px-4 py-3 font-body text-sm text-text-secondary hidden md:table-cell">
+                  <TableRow key={c.id} id={String(c.id)} aria-selected={panel?.campaign?.id === c.id || undefined} className={`${rowTone(panel?.campaign?.id === c.id, flashId === c.id)}`}>
+                    {selectCell(c.name)}
+                    <TableCell className={`font-body font-body-medium text-sm text-text-primary ${rowBar(panel?.campaign?.id === c.id || flashId === c.id)}`}>{c.name}</TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary">{formatDate(c.start_date)} – {formatDate(c.end_date)}</TableCell>
+                    <TableCell className=" text-sm text-text-primary">{c.discount_percent}%</TableCell>
+                    <TableCell className="font-body text-sm text-text-secondary hidden md:table-cell">
                       {c.category_ids?.length > 0 && `${c.category_ids.length} categor${c.category_ids.length !== 1 ? 'ies' : 'y'}`}
                       {c.category_ids?.length > 0 && c.service_ids?.length > 0 && ', '}
                       {c.service_ids?.length > 0 && `${c.service_ids.length} service${c.service_ids.length !== 1 ? 's' : ''}`}
                       {linkedCount === 0 && '—'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption ${status.className}`}>
-                        {status.label}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-2">
-                        <Tooltip label="Edit" className="contents"><button aria-label="Edit"
-                          onClick={() => setPanel({ campaign: c })}
-                          className="p-1.5 rounded-sm hover:bg-background spa-transition-fast text-text-secondary hover:text-text-primary"
-                        >
-                          <Icon name="Pencil" size={16} />
-                        </button></Tooltip>
-                        <Tooltip label="Delete" className="contents"><button aria-label="Delete"
-                          onClick={() => setConfirmDelete(c)}
-                          className="p-1.5 rounded-sm hover:bg-error/10 spa-transition-fast text-text-secondary hover:text-error"
-                        >
-                          <Icon name="Trash2" size={16} />
-                        </button></Tooltip>
-                        <Tooltip label={c.is_active ? 'Disable' : 'Enable'} className="contents"><button aria-label={c.is_active ? 'Disable' : 'Enable'}
-                          onClick={() => handleToggle(c)}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                            c.is_active ? 'bg-success' : 'bg-border'
-                          }`}
-                        >
-                          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                            c.is_active ? 'translate-x-6' : 'translate-x-1'
-                          }`} />
-                        </button></Tooltip>
-                      </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill status={status} config={CAMPAIGN_STATUS} />
+                    </TableCell>
+                    {actionCell(<RowMenu label={c.name} items={[
+                      { label: 'Edit', icon: 'Pencil', onClick: () => setPanel({ campaign: c }) },
+                      { label: c.is_active ? 'Disable' : 'Enable', icon: c.is_active ? 'EyeOff' : 'Eye', onClick: () => handleToggle(c) },
+                      { label: 'Delete', icon: 'Trash2', danger: true, onClick: () => setConfirmDelete(c) },
+                    ]} />, 3)}
+                  </TableRow>
                 );
               })
-            )}
-          </tbody>
-        </table>
+            }
+          </TableBody>
+        </Table>
       </div>
 
       {confirmDelete && (

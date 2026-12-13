@@ -148,7 +148,7 @@ const CommandPalette = ({ onClose }) => {
             placeholder="Search pages, customers, bookings…"
             className="flex-1 min-w-0 bg-transparent border-0 p-0 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-0 focus:border-0"
           />
-          <kbd className="hidden sm:inline text-[11px] text-text-tertiary border border-border rounded-sm px-1.5 py-0.5">esc</kbd>
+          <kbd className="hidden sm:inline text-caption-2-regular text-text-tertiary border border-border rounded-sm px-1.5 py-0.5">esc</kbd>
         </div>
 
         <div ref={listRef} id="cmdk-list" role="listbox" className="flex-1 min-h-0 overflow-y-auto overscroll-contain sidebar-scroll py-2">
@@ -157,7 +157,7 @@ const CommandPalette = ({ onClose }) => {
           )}
           {groups.map((g) => (
             <div key={g.id} role="group" aria-label={GROUP_LABEL[g.id]} className="mb-1">
-              <div className="px-4 pt-2 pb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
+              <div className="px-4 pt-2 pb-1 flex items-center gap-2 text-caption-2-medium uppercase tracking-wide text-text-tertiary">
                 <span>{GROUP_LABEL[g.id]}</span>
                 {g.loading && <span className="w-3 h-3 rounded-full border-2 border-text-tertiary/40 border-t-text-tertiary animate-spin" aria-label="Loading" />}
               </div>
@@ -187,7 +187,7 @@ const CommandPalette = ({ onClose }) => {
           ))}
         </div>
 
-        <div className="flex items-center gap-4 px-4 h-9 border-t border-border text-[11px] text-text-tertiary shrink-0">
+        <div className="flex items-center gap-4 px-4 h-9 border-t border-border text-caption-2-regular text-text-tertiary shrink-0">
           <span>↑↓ Select</span><span>↵ Open</span><span>esc Close</span>
         </div>
       </div>

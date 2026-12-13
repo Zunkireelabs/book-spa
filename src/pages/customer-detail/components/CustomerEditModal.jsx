@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import Icon from '../../../components/AppIcon';
 import Input from '../../../components/ui/Input';
 import Select from '../../../components/ui/Select';
@@ -10,8 +11,8 @@ import { updateCustomerContact, updateCustomerProfileDetails } from '../../../se
 import ModalShell from '../../../components/ui/ModalShell';
 
 const GENDER_OPTIONS = [
-  { value: 'Male', label: 'Male' },
-  { value: 'Female', label: 'Female' },
+  { value: 'Male', label: 'Male', icon: 'Male' },
+  { value: 'Female', label: 'Female', icon: 'Female' },
 ];
 
 const PRONOUN_OPTIONS = [
@@ -135,26 +136,15 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
     <ModalShell onClose={onClose} aria-labelledby="edit-customer-title" className="max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="sticky top-0 bg-surface border-b border-border px-5 py-3 flex items-center justify-between z-header">
             <h2 id="edit-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Edit Customer</h2>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
-              <Icon name="X" size={16} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
-          <div className="px-5 pt-3 flex items-center gap-1 border-b border-border">
-            {SUB_TABS.map(tab => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setSubTab(tab.key)}
-                className={`px-3 py-2 font-body font-body-medium text-sm spa-transition-fast border-b-2 -mb-px ${
-                  subTab === tab.key
-                    ? 'border-primary text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="px-5 pt-3">
+            <Tabs selectedKey={subTab} onSelectionChange={(k) => setSubTab(String(k))}>
+              <TabList aria-label="Customer sections">
+                {SUB_TABS.map(tab => <Tab key={tab.key} id={tab.key}>{tab.label}</Tab>)}
+              </TabList>
+            </Tabs>
           </div>
 
           <div className="px-5 py-4">
@@ -231,9 +221,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                     {form.tags.map(tag => (
                       <span key={tag} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-caption bg-primary/10 text-primary">
                         {tag}
-                        <button type="button" onClick={() => removeTag(tag)} className="hover:text-error">
-                          <Icon name="X" size={10} />
-                        </button>
+                        <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)} />
                       </span>
                     ))}
                     <input

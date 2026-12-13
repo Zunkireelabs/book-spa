@@ -2,6 +2,7 @@ import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { getTipsSummary, markTipsDistributed, isOverallBranch } from '../../../services/api';
+import Button from 'components/ui/Button';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -74,13 +75,9 @@ const TipsSummaryCard = ({ branchId, userRole = 'staff' }) => {
           </span>
         </div>
         {canDistribute && allTimePending > 0 && (
-          <button
-            onClick={handleDistribute}
-            disabled={distributing}
-            className="text-xs font-medium text-primary hover:underline disabled:opacity-50 shrink-0"
-          >
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={handleDistribute} loading={distributing}>
             {distributing ? 'Marking...' : `Mark ${formatNPR(allTimePending)} distributed`}
-          </button>
+          </Button>
         )}
       </div>
 

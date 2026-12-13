@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
 import { fetchSupplierLastReceived } from '../../../../services/api';
 import { npr } from '../../../../services/productsView';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, Avatar, shortDate, csvDownload, EmptyBlock, ErrorBlock, PrimaryButton } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, Avatar, shortDate, csvDownload, EmptyBlock, ErrorBlock, PrimaryButton, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Suppliers (V25): who you buy from, how many products they supply, what that stock is worth here at cost, and when you last received
 // from them. Row click opens the supplier panel. Managers/admins/viewers only.
@@ -37,60 +38,63 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
   useEffect(() => { registerExport({ run: exportCsv, disabled: list.length === 0 }); }, [exportCsv, list.length, registerExport]);
   useEffect(() => () => registerExport(null), [registerExport]);
 
+  const sel = useRowSelection(useMemo(() => list.map((s) => String(s.id)), [list]));
+  const tableRef = useRef(null);
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(stickyTop);
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const sub = (s) => [s.contactName, s.phone].filter(Boolean).join(' · ') || s.email || '—';
 
   return (
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
+        <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search supplier" ariaLabel="Search suppliers" />
           {canManage && <div className="ml-auto"><PrimaryButton icon="Plus" onClick={onNew} data-new-supplier>New supplier</PrimaryButton></div>}
         </div>
       </div>
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col />{isSm && <col style={{ width: 100 }} />}{isMd && <col style={{ width: 170 }} />}{isMd && <col style={{ width: 130 }} />}<col style={{ width: 28 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Supplier</th>
-              {isSm && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Products</th>}
-              {isMd && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Stock {isOverall ? '' : 'here, '}at cost</th>}
-              {isMd && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Last received</th>}
-              <th scope="col" className={th} style={thTop}><span className="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody>
+        <><BulkBar sel={sel} tableRef={tableRef} name="suppliers" />
+        <Table ref={tableRef} {...sel.props} aria-label="Suppliers" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Supplier</TableColumn>
+              {isSm && <TableColumn id="c2" className={`${th} text-end `} style={thTop}>Products</TableColumn>}
+              {isMd && <TableColumn id="c3" className={`${th} text-end `} style={thTop}>Stock {isOverall ? '' : 'here, '}at cost</TableColumn>}
+              {isMd && <TableColumn id="c4" className={`${th} text-end `} style={thTop}>Last received</TableColumn>}
+              {actionColumn(th)}
+            </TableHeader>
+          <TableBody>
             {list.map((s) => (
-              <tr key={s.id} data-supplier-id={s.id} tabIndex={0} onClick={() => onOpen(s.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(s.id); }}
-                className="cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]">
-                <td className="h-[58px] border-b border-[#F1F1EF] pl-2 pr-3">
+              <TableRow key={s.id} id={s.id} data-supplier-id={s.id} onAction={() => onOpen(s.id)}
+                className="cursor-pointer hover:bg-background-secondary-hover">
+                {selectCell(s.name)}
+                <TableCell>
                   <div className={`flex items-center gap-3 min-w-0 ${s.isActive ? '' : 'opacity-[.55]'}`}>
                     <Avatar name={s.name} size={32} />
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-medium text-text-primary truncate">{s.name}{!s.isActive && <span className="ml-2 text-[11px] text-text-tertiary font-normal">Inactive</span>}</div>
-                      <div className="text-[12.5px] text-text-tertiary truncate">{sub(s)}</div>
+                      <div className=" text-text-primary truncate">{s.name}{!s.isActive && <span className="ml-2 text-caption-2-regular text-text-tertiary">Inactive</span>}</div>
+                      <div className="text-caption-1-regular text-text-tertiary truncate">{sub(s)}</div>
                     </div>
                   </div>
-                </td>
-                {isSm && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums">{s.products}</td>}
-                {isMd && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums">{s.products ? npr(s.value) : '—'}</td>}
-                {isMd && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] tabular-nums text-[#515152]">{s.lastReceived ? shortDate(s.lastReceived, today) : '—'}</td>}
-                <td className="h-[58px] border-b border-[#F1F1EF] pr-1 text-text-tertiary"><Icon name="ChevronRight" size={15} /></td>
-              </tr>
+                </TableCell>
+                {isSm && <TableCell className="text-end tabular-nums">{s.products}</TableCell>}
+                {isMd && <TableCell className="text-end tabular-nums">{s.products ? npr(s.value) : '—'}</TableCell>}
+                {isMd && <TableCell className="text-text-secondary text-end tabular-nums">{s.lastReceived ? shortDate(s.lastReceived, today) : '—'}</TableCell>}
+                {actionCell(<RowMenu label={s.name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => onOpen(s.id) }]} />)}
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table></>
       )}
       {!error && list.length === 0 && (catalog.suppliers.length === 0
         ? <EmptyBlock icon="Truck" title="No suppliers yet" hint={canManage ? 'Add who you buy from, then pick them when you receive stock.' : 'Suppliers appear here once a manager adds them.'} action={canManage ? { label: 'New supplier', run: onNew } : null} />
         : <EmptyBlock icon="Truck" title="No suppliers match" hint="Try a different search." action={{ label: 'Clear search', run: () => setQuery('') }} />)}
-      {!error && list.length > 0 && <p className="text-[12.5px] text-text-tertiary py-4">Stock orders to suppliers (order, then receive in part or in full) come next.</p>}
+      </div>
+      <CardBottom />
+      {!error && list.length > 0 && <p className="text-caption-1-regular text-text-tertiary py-4">Stock orders to suppliers (order, then receive in part or in full) come next.</p>}
     </div>
   );
 };

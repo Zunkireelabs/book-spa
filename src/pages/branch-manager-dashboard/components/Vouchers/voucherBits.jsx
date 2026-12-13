@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { isCoupon, remainingOf, valueOf, npr } from '../../../../services/vouchersView';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 
 // Voucher-only bits (V23), next to the shared list kit in Area/listKit.
 
@@ -54,14 +55,12 @@ export const TicketCard = ({ v, sub, left, right, rightTone = '' }) => {
       {v.issueKind === 'free' && (
         <span className="absolute top-[14px] right-[-34px] rotate-45 bg-[#BE185D] text-white text-[10px] font-semibold tracking-[.12em] w-[120px] text-center py-[3px] shadow-xs" data-free-ribbon>FREE</span>
       )}
-      <div className={`flex justify-between items-center gap-3 text-[11px] tracking-[.08em] uppercase text-[#9A6B0B] font-semibold ${v.issueKind === 'free' ? 'pr-10' : ''}`}>
+      <div className={`flex justify-between items-center gap-3 text-caption-2-semibold tracking-[.08em] uppercase text-[#9A6B0B] ${v.issueKind === 'free' ? 'pr-10' : ''}`}>
         <span className="truncate">{v.voucherTypeName}</span>
-        <Tooltip label={copied ? 'Copied' : 'Copy code'} className="contents"><button type="button" onClick={() => copy(v.voucherCode)} className="inline-flex items-center gap-1.5 font-data tracking-[.06em] normal-case text-[#6B5413] hover:text-text-primary shrink-0" aria-label="Copy voucher code">
-          {v.voucherCode}<Icon name={copied ? 'Check' : 'Copy'} size={12} />
-        </button></Tooltip>
+        <Tooltip label={copied ? 'Copied' : 'Copy code'} className="contents"><Button variant="ghost" size="xs" iconName={copied ? 'Check' : 'Copy'} iconPosition="right" onClick={() => copy(v.voucherCode)} className="font-data tracking-[.06em] normal-case shrink-0" aria-label="Copy voucher code">{v.voucherCode}</Button></Tooltip>
       </div>
       <p className="text-[28px] font-semibold tracking-[-0.8px] mt-3 text-text-primary" data-ticket-value>{coupon ? `${Number(v.percentOff)}% off` : npr(remainingOf(v))}</p>
-      <p className="text-[12.5px] text-[#7A6A45] mt-0.5">{sub}</p>
+      <p className="text-caption-1-regular text-[#7A6A45] mt-0.5">{sub}</p>
       {!coupon && (
         <div className="h-[5px] rounded-full bg-[#EFE3C2] mt-3 overflow-hidden"><div className="h-full rounded-full bg-[#C9971C]" style={{ width: `${share * 100}%` }} /></div>
       )}
@@ -69,7 +68,7 @@ export const TicketCard = ({ v, sub, left, right, rightTone = '' }) => {
         <span className="absolute left-[-9px] top-[-9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
         <span className="absolute right-[-9px] top-[-9px] w-[18px] h-[18px] rounded-full bg-white border border-[#EBDDB6]" />
       </div>
-      <div className="flex justify-between gap-3 mt-3 text-[12px] text-[#7A6A45]">
+      <div className="flex justify-between gap-3 mt-3 text-caption-1-regular text-[#7A6A45]">
         <span className="truncate">{left}</span>
         <span className={`whitespace-nowrap ${rightTone === 'red' ? 'text-[#991B1B] font-semibold' : rightTone === 'amber' ? 'text-[#B45309] font-semibold' : ''}`} data-ticket-valid>{right}</span>
       </div>

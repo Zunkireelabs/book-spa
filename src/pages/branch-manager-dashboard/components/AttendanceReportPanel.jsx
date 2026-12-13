@@ -8,6 +8,9 @@ import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../utils/peri
 import { fetchAttendanceReport } from '../../../services/api';
 import { wordBranch } from '../../../utils/industryTerms';
 import Tooltip from 'components/ui/Tooltip';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import Button from 'components/ui/Button';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const STAFF_TYPE_OPTIONS = [
   { value: 'all', label: 'All staff' },
@@ -61,7 +64,7 @@ function SummaryCard({ label, value, tone }) {
   }[tone] || 'text-text-primary';
   return (
     <div className="bg-surface rounded-spa border border-border px-4 py-3">
-      <p className="font-caption text-[11px] text-text-tertiary uppercase tracking-wide">{label}</p>
+      <p className="font-caption text-caption-2-regular text-text-tertiary uppercase tracking-wide">{label}</p>
       <p className={`font-heading font-heading-semibold text-2xl ${toneClass}`}>{value}</p>
     </div>
   );
@@ -118,95 +121,82 @@ const AttendanceGrid = ({ rankedStaff, data }) => {
         ))}
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="border-collapse" style={{ minWidth: `${200 + dates.length * 44}px` }}>
-          <thead>
-            {/* Day-of-week row */}
-            <tr className="bg-background border-b border-border">
-              <th className="sticky left-0 z-10 bg-background px-4 py-2 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide whitespace-nowrap min-w-[180px]">
-                Staff
-              </th>
-              {dates.map((iso) => {
-                const d = parseLocalDate(iso);
-                const dayIdx = d.getDay();
-                const isWeekend = dayIdx === 0 || dayIdx === 6;
-                return (
-                  <th
-                    key={iso}
-                    className={`px-1 py-2 text-center min-w-[40px] ${isWeekend ? 'bg-background/60' : 'bg-background'}`}
-                  >
-                    <div className={`font-caption text-[10px] font-semibold uppercase ${isWeekend ? 'text-text-tertiary' : 'text-text-secondary'}`}>
-                      {DAY_ABBR[dayIdx]}
-                    </div>
-                    <div className={`font-data text-xs mt-0.5 ${isWeekend ? 'text-text-tertiary' : 'text-text-primary'}`}>
-                      {d.getDate()}
-                    </div>
-                  </th>
-                );
-              })}
-              {/* Attendance % column */}
-              <th className="sticky right-0 bg-background px-3 py-2 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide whitespace-nowrap">
-                Rate
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rankedStaff.length === 0 ? (
-              <tr>
-                <td colSpan={dates.length + 2} className="px-4 py-8 text-center">
-                  <Icon name="CalendarX" size={28} className="text-text-tertiary mx-auto mb-2" />
-                  <p className="font-body text-sm text-text-tertiary">No attendance data for this period.</p>
-                </td>
-              </tr>
-            ) : (
-              rankedStaff.map((s, rowIdx) => {
-                const byDate = lookup[s.therapistId] || {};
-                return (
-                  <tr
-                    key={s.therapistId}
-                    className={`border-b border-border last:border-b-0 ${rowIdx % 2 === 1 ? 'bg-background/30' : ''}`}
-                  >
-                    {/* Sticky staff name */}
-                    <td className={`sticky left-0 z-10 px-4 py-2.5 min-w-[180px] ${rowIdx % 2 === 1 ? 'bg-background/30' : 'bg-surface'}`}>
-                      <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[160px]">
-                        {s.therapistName}
-                      </p></Tooltip>
-                      <p className="font-caption text-[10px] text-text-tertiary">
-                        {s.isServiceStaff ? 'Service' : 'Support'}
-                      </p>
-                    </td>
+      <Table aria-label="Attendance by day" size="sm" style={{ minWidth: `${200 + dates.length * 44}px` }}>
+        <TableHeader>
+          <TableColumn id="staff" isRowHeader className="sticky left-0 z-10 min-w-[180px]">
+            Staff
+          </TableColumn>
+          {dates.map((iso) => {
+            const d = parseLocalDate(iso);
+            const dayIdx = d.getDay();
+            const isWeekend = dayIdx === 0 || dayIdx === 6;
+            return (
+              <TableColumn key={iso} id={iso} className="min-w-[40px] !px-1 text-center">
+                <div className={`font-caption text-[10px] font-semibold uppercase ${isWeekend ? 'text-text-tertiary' : 'text-text-secondary'}`}>
+                  {DAY_ABBR[dayIdx]}
+                </div>
+                <div className={`font-data text-xs mt-0.5 ${isWeekend ? 'text-text-tertiary' : 'text-text-primary'}`}>
+                  {d.getDate()}
+                </div>
+              </TableColumn>
+            );
+          })}
+          {/* Attendance % column */}
+          <TableColumn id="rate" className="sticky right-0 text-center">
+            Rate
+          </TableColumn>
+        </TableHeader>
+        <TableBody
+          renderEmptyState={() => (
+            <div className="px-4 py-8 text-center">
+              <Icon name="CalendarX" size={28} className="text-text-tertiary mx-auto mb-2" />
+              <p className="font-body text-sm text-text-tertiary">No attendance data for this period.</p>
+            </div>
+          )}
+        >
+          {rankedStaff.map((s, rowIdx) => {
+            const byDate = lookup[s.therapistId] || {};
+            const stickyBg = rowIdx % 2 === 1 ? 'bg-background-secondary-default' : 'bg-background-primary-default';
+            return (
+              <TableRow
+                key={s.therapistId}
+                id={s.therapistId}
+                className={rowIdx % 2 === 1 ? 'bg-background-secondary-default' : ''}
+              >
+                {/* Sticky staff name */}
+                <TableCell className={`sticky left-0 z-10 min-w-[180px] ${stickyBg}`}>
+                  <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[160px]">
+                    {s.therapistName}
+                  </p></Tooltip>
+                  <p className="font-caption text-[10px] text-text-tertiary">
+                    {s.isServiceStaff ? 'Service' : 'Support'}
+                  </p>
+                </TableCell>
 
-                    {/* Day cells */}
-                    {dates.map((iso) => {
-                      const st = byDate[iso];
-                      const cell = statusCell(st);
-                      const d = parseLocalDate(iso);
-                      const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-                      return (
-                        <td
-                          key={iso}
-                          className={`px-1 py-2 text-center ${isWeekend ? 'bg-background/20' : ''}`}
-                        ><Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
-                          <span
-                            className={`inline-block w-7 h-7 rounded-xs ${cell.bg}`}
-                          />
-                        </Tooltip></td>
-                      );
-                    })}
+                {/* Day cells */}
+                {dates.map((iso) => {
+                  const st = byDate[iso];
+                  const cell = statusCell(st);
+                  return (
+                    <TableCell key={iso} className="!px-1 text-center">
+                      <Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
+                        <span className={`inline-block w-7 h-7 rounded-xs ${cell.bg}`} />
+                      </Tooltip>
+                    </TableCell>
+                  );
+                })}
 
-                    {/* Sticky rate column */}
-                    <td className={`sticky right-0 px-3 py-2.5 text-center ${rowIdx % 2 === 1 ? 'bg-background/30' : 'bg-surface'}`}>
-                      <span className="font-data text-sm text-text-primary">
-                        {s.marked > 0 ? `${s.attendanceRate}%` : '—'}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                {/* Sticky rate column */}
+                <TableCell className={`sticky right-0 text-center ${stickyBg}`}>
+                  <span className="font-data text-sm text-text-primary tabular-nums">
+                    {s.marked > 0 ? `${s.attendanceRate}%` : '—'}
+                  </span>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     </div>
   );
 };
@@ -346,9 +336,7 @@ const AttendanceReportPanel = ({ branchId }) => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -388,26 +376,14 @@ const AttendanceReportPanel = ({ branchId }) => {
         </div>
         <div className="flex items-center gap-2 self-start flex-wrap">
           {/* View toggle */}
-          <div className="flex items-center gap-0.5 p-0.5 bg-background border border-border rounded-spa">
-            <Tooltip label="Table view" className="contents"><button
-              onClick={() => setDisplayMode('table')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-body-medium transition-colors ${
-                displayMode === 'table' ? 'bg-surface text-primary shadow-xs' : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Icon name="List" size={14} />
-              Table
-            </button></Tooltip>
-            <Tooltip label="Calendar grid view" className="contents"><button
-              onClick={() => setDisplayMode('grid')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-body-medium transition-colors ${
-                displayMode === 'grid' ? 'bg-surface text-primary shadow-xs' : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Icon name="LayoutGrid" size={14} />
-              Grid
-            </button></Tooltip>
-          </div>
+          <SegmentedControl aria-label="Report view" selectedKeys={[displayMode]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k) setDisplayMode(String(k)); }}>
+            <Tooltip label="Table view" className="contents"><SegmentedControlItem id="table">
+              <span className="inline-flex items-center gap-1.5"><Icon name="List" size={14} />Table</span>
+            </SegmentedControlItem></Tooltip>
+            <Tooltip label="Calendar grid view" className="contents"><SegmentedControlItem id="grid">
+              <span className="inline-flex items-center gap-1.5"><Icon name="LayoutGrid" size={14} />Grid</span>
+            </SegmentedControlItem></Tooltip>
+          </SegmentedControl>
 
           {orgSlug && (
             <Tooltip label="Open attendance calendar in full page" className="contents"><Link
@@ -419,17 +395,8 @@ const AttendanceReportPanel = ({ branchId }) => {
             </Link></Tooltip>
           )}
 
-          <Tooltip label="Export to CSV" className="contents"><button
-            onClick={handleExportCSV}
-            disabled={!data || totals.marked === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background disabled:opacity-50 disabled:cursor-not-allowed spa-transition-fast"
-          >
-            <Icon name="Download" size={15} />
-            Export CSV
-          </button></Tooltip>
-          <Tooltip label="Refresh" className="contents"><button aria-label="Refresh" onClick={loadData} className="p-2 rounded-lg hover:bg-gray-100 transition-colors">
-            <Icon name="RefreshCw" size={16} className="text-text-tertiary" />
-          </button></Tooltip>
+          <Tooltip label="Export to CSV" className="contents"><Button variant="secondary" iconName="Download" onClick={handleExportCSV} disabled={!data || totals.marked === 0}>Export CSV</Button></Tooltip>
+          <Tooltip label="Refresh" className="contents"><Button variant="ghost" iconOnly iconName="RefreshCw" aria-label="Refresh" onClick={loadData} /></Tooltip>
         </div>
       </div>
 
@@ -508,30 +475,30 @@ const AttendanceReportPanel = ({ branchId }) => {
                 >
                   <div className="min-w-0 col-span-2 lg:col-span-1">
                     <p className="font-body font-body-medium text-sm text-text-primary truncate">{s.therapistName}</p>
-                    <p className="font-caption text-[11px] text-text-tertiary">{s.isServiceStaff ? 'Service staff' : 'Support staff'}</p>
+                    <p className="font-caption text-caption-2-regular text-text-tertiary">{s.isServiceStaff ? 'Service staff' : 'Support staff'}</p>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Present:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Present:</span>
                     <span className="font-data text-sm text-success">{s.present}</span>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Absent:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Absent:</span>
                     <span className="font-data text-sm text-error">{s.absent}</span>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Leave:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Leave:</span>
                     <span className="font-data text-sm text-warning">{s.leave}</span>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Half Day:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Half Day:</span>
                     <span className="font-data text-sm text-secondary">{s.halfDay}</span>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Days:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Days:</span>
                     <span className="font-data text-sm text-text-primary">{s.marked}</span>
                   </div>
                   <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-[11px] text-text-tertiary uppercase mr-1">Rate:</span>
+                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Rate:</span>
                     <span className="font-data text-sm text-text-primary">{s.marked > 0 ? `${s.attendanceRate}%` : '—'}</span>
                   </div>
                 </div>

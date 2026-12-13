@@ -1,4 +1,5 @@
 import React from 'react';
+import { CONTROL } from './control';
 import CustomSelect from './CustomSelect';
 import StaffPickRow from './StaffPickRow';
 import StaffPicker from './StaffPicker';
@@ -7,6 +8,7 @@ import { pickedRowStatusMulti, staffDayRanges, clockToMin, rangeLabel } from '..
 import { nepalNow } from '../../utils/customerDirectory';
 import { useUse24h } from '../../hooks/useUse24h';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // ZNLY-402 piece 4 (v3): the Staff tab of a booking with several services. EVERY service is a row with its own staff picker (and room
 // picker where the org uses rooms), the same pickers and the same Free / Busy check as the single-service Staff tab. One Save for all rows.
 // The edits live in the panel (`picks` = { [bookingId]: { ids, room } }); a row not in `picks` shows what is saved.
@@ -42,12 +44,13 @@ const BookingStaffRows = ({
           offById: offStaff || {}, date: r.date, today: nepalNow().today, busyOk: allowOverlap,
         });
         return (
-          <div key={r.id} className="rounded-spa-lg border border-border p-3 space-y-2.5" data-staff-row={r.id}>
+          <div key={r.id} className="rounded-xl border border-border p-3 space-y-2.5" data-staff-row={r.id}>
             <div>
-              <p className="text-[13px] font-medium text-text-primary">{r.name}</p>
-              <p className="text-[12px] text-text-secondary">{[r.start ? formatClockRange(r.start, r.end, use24h) : '', r.minutes ? `${r.minutes} min` : ''].filter(Boolean).join(' · ')}</p>
+              <p className="text-body-medium font-medium text-text-primary">{r.name}</p>
+              <p className="text-caption-1-medium text-text-secondary">{[r.start ? formatClockRange(r.start, r.end, use24h) : '', r.minutes ? `${r.minutes} min` : ''].filter(Boolean).join(' · ')}</p>
             </div>
             <StaffPickRow
+ inline
               key={`${r.id}-${(r.staffIds || []).join(',')}`}
               people={people}
               max={maxPick}
@@ -62,6 +65,7 @@ const BookingStaffRows = ({
               title={`${staffLabel || 'Team member'} for ${r.name}`}
               renderPicker={(close) => (
                 <StaffPicker
+ boxed
                   people={therapists}
                   selectedIds={ids}
                   onChange={(next) => { setPick(r, { ids: next }); if (maxPick === 1) close(); }}
@@ -81,7 +85,7 @@ const BookingStaffRows = ({
                 />
               )}
             />
-            {!can && <p className="text-[12px] text-text-secondary">{r.dead ? 'Cancelled.' : 'This service has started, so it cannot change.'}</p>}
+            {!can && <p className="text-caption-1-medium text-text-secondary">{r.dead ? 'Cancelled.' : 'This service has started, so it cannot change.'}</p>}
             {can && rooms.length > 0 && (
               <CustomSelect
                 value={room}
@@ -96,15 +100,8 @@ const BookingStaffRows = ({
         );
       })}
       <div className="space-y-1.5">
-        <label className="font-body font-body-medium text-xs sm:text-sm text-text-primary">Assignment notes</label>
-        <textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={`Add any special instructions for the ${staffLower}...`}
-          rows={3}
-          disabled={notesDisabled}
-          className="w-full px-3 py-2.5 border border-border rounded-spa bg-surface text-text-primary text-sm focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast resize-none disabled:opacity-60"
-        />
+        <label className="font-body font-body-medium text-body-medium text-text-primary">Assignment notes</label>
+        <Textarea value={notes ?? ''} onChange={(v) => setNotes(v)} placeholder={`Add any special instructions for the ${staffLower}...`} rows={3} isDisabled={notesDisabled} />
       </div>
       {error}
     </div>

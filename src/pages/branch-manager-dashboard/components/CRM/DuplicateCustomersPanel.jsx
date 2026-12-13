@@ -1,6 +1,8 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { useToast } from '../Area/listKit';
 import { fetchDuplicateCandidates, mergeCustomers, dismissDuplicateCandidate } from '../../../../services/api';
 
 function formatDate(iso) {
@@ -59,6 +61,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
   // org sees every pair, same as the Customers tab (getCustomerIntelligence).
   const visible = useMemo(() => candidates || [], [candidates]);
 
+  const { notify, toastNode } = useToast();
   const pairKey = (c) => `${c.customer_id_a}:${c.customer_id_b}`;
 
   const handleMerge = async (c) => {
@@ -70,7 +73,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
     const { error } = await mergeCustomers(canonicalId, duplicateId);
     setBusyKey(null);
     if (error) {
-      window.alert(friendlyError(error, 'Merge failed.'));
+      notify(friendlyError(error, 'Merge failed.'), 'error');
       return;
     }
     await load();
@@ -82,7 +85,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
     const { error } = await dismissDuplicateCandidate(orgId, c.customer_id_a, c.customer_id_b);
     setBusyKey(null);
     if (error) {
-      window.alert(friendlyError(error, 'Failed to dismiss.'));
+      notify(friendlyError(error, 'Failed to dismiss.'), 'error');
       return;
     }
     await load();
@@ -104,9 +107,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={load} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={load}>Retry</Button>
       </div>
     );
   }
@@ -125,6 +126,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
 
   return (
     <div className="space-y-3">
+      {toastNode}
       <p className="font-caption font-caption-normal text-xs text-text-tertiary">
         {visible.length} potential duplicate pair{visible.length !== 1 ? 's' : ''} — merging is irreversible.
       </p>
@@ -157,23 +159,8 @@ const DuplicateCustomersPanel = ({ orgId }) => {
               />
             </div>
             <div className="flex items-center justify-end gap-3 mt-3">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleDismiss(c)}
-                className="font-body font-body-normal text-xs text-text-secondary hover:underline disabled:opacity-50"
-              >
-                Not a duplicate
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleMerge(c)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium spa-transition-fast hover:bg-primary/90 disabled:opacity-50"
-              >
-                <Icon name="GitMerge" size={12} />
-                {busy ? 'Merging…' : `Merge into ${pick === 'a' ? 'Record A' : 'Record B'}`}
-              </button>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => handleDismiss(c)}>Not a duplicate</Button>
+              <Button variant="secondary" size="sm" iconName="GitMerge" disabled={busy} onClick={() => handleMerge(c)}>{busy ? 'Merging…' : `Merge into ${pick === 'a' ? 'Record A' : 'Record B'}`}</Button>
             </div>
           </div>
         );

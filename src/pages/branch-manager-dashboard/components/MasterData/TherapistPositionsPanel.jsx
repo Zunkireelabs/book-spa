@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import Icon from '../../../../components/AppIcon';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { PanelShell, FormBody, InlineError, CONTROL, CONTROL_ERROR } from '../../../../components/ui/PanelFormKit';
@@ -97,7 +99,7 @@ const TherapistPositionsPanel = ({ therapists, customPositions, onCustomChange, 
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
                 className={`${CONTROL} ${addError ? CONTROL_ERROR : ''}`}
               />
-              <button type="button" onClick={add} disabled={!newName.trim()} className="h-10 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 disabled:opacity-50 whitespace-nowrap">Add</button>
+              <Button variant="secondary" onClick={add} disabled={!newName.trim()}>Add</Button>
             </div>
             {addError && <p role="alert" className="mt-1.5 text-xs text-error">{addError}</p>}
           </div>
@@ -105,7 +107,7 @@ const TherapistPositionsPanel = ({ therapists, customPositions, onCustomChange, 
           {names.length === 0 ? (
             <div className="py-10 text-center">
               <Icon name="Briefcase" size={26} className="text-text-tertiary mx-auto mb-2" />
-              <p className="text-[13px] text-text-secondary">No positions yet. Add the first one above.</p>
+              <p className="text-body-2-regular text-text-secondary">No positions yet. Add the first one above.</p>
             </div>
           ) : (
             <ul className="border border-border rounded-spa divide-y divide-border">
@@ -129,13 +131,11 @@ const TherapistPositionsPanel = ({ therapists, customPositions, onCustomChange, 
                           {editError && <p role="alert" className="mt-1 text-xs text-error">{editError}</p>}
                         </>
                       ) : (
-                        <Tooltip label="Click to rename" className="contents"><button type="button" onClick={() => { setEditing(pos); setEditValue(pos); setEditError(null); }} className="block max-w-full truncate text-left text-[13px] text-text-primary hover:underline">{pos}</button></Tooltip>
+                        <Tooltip label="Click to rename" className="contents"><LinkButton variant="secondary" size="small" onClick={() => { setEditing(pos); setEditValue(pos); setEditError(null); }} className="max-w-full justify-start">{pos}</LinkButton></Tooltip>
                       )}
                     </div>
                     <span className="text-xs text-text-tertiary tabular-nums whitespace-nowrap">{count} staff</span>
-                    <button type="button" aria-label={`Delete ${pos}`} onClick={() => setConfirmDelete(pos)} disabled={busy} className="w-7 h-7 flex items-center justify-center rounded-spa text-text-secondary hover:bg-error/10 hover:text-error disabled:opacity-40">
-                      <Icon name="Trash2" size={14} />
-                    </button>
+                    <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label={`Delete ${pos}`} onClick={() => setConfirmDelete(pos)} disabled={busy} />
                   </li>
                 );
               })}

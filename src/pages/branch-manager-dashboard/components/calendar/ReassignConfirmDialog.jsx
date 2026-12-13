@@ -8,6 +8,8 @@ import ModalShell from '../../../../components/ui/ModalShell';
 import { useServiceEligibility } from '../../../../components/ui/StaffPicker';
 import { useActiveBranchId } from '../../../../contexts/BranchContext';
 import { useAvailabilityGuard } from '../../../../contexts/AvailabilityOverrideContext';
+import { CONTROL } from 'components/ui/control';
+import Button from 'components/ui/Button';
 
 // Confirmation for a drag that changes a booking's column (reassign / consolidate) or reschedules a shared booking.
 // ZNLY-404: when the org allows overlaps, say (without blocking) that the person already has a booking at the new time.
@@ -80,7 +82,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
         </p>
       )}
       {notListed && (
-        <p data-not-listed-note className="font-body text-xs text-amber-800 mb-3">
+        <p data-not-listed-note className="font-body text-xs text-warning mb-3">
           {canOverride
             ? `${notListed.name} doesn't usually do ${notListed.service}. You can still move it. Just say why. Your name and reason are saved on the booking.`
             : `${notListed.name} doesn't do ${notListed.service}. Ask a manager if you need to move it here.`}
@@ -90,25 +92,16 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
         <label className="block mb-1">
           <span className="font-body text-xs font-medium text-text-primary">Reason</span>
           <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Rojina is off sick today" maxLength={300}
-            className="mt-1 w-full h-11 px-3 bg-surface border border-border rounded-spa text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary" />
+            className={`mt-1 ${CONTROL}`} />
         </label>
       )}
-      {overlap && <p data-overlap-note className="font-body text-xs text-amber-800 mb-3">{overlap}</p>}
+      {overlap && <p data-overlap-note className="font-body text-xs text-warning mb-3">{overlap}</p>}
       <div className="flex items-center justify-end gap-2 mt-4">
-        <button
-          onClick={onCancel}
-          className="px-4 py-2 text-sm font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast"
-        >
-          Cancel
-        </button>
+        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
         {!blocked && (
-          <button
-            onClick={() => onConfirm(needsReason ? reason.trim() : undefined)}
-            disabled={needsReason && !reason.trim()}
-            className="px-4 py-2 text-sm font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast disabled:opacity-50 disabled:cursor-not-allowed"
-          >
+          <Button onClick={() => onConfirm(needsReason ? reason.trim() : undefined)} disabled={needsReason && !reason.trim()}>
             {needsReason ? 'Move' : 'Confirm'}
-          </button>
+          </Button>
         )}
       </div>
   </ModalShell>

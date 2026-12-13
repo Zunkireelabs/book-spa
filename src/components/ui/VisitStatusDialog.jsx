@@ -7,6 +7,7 @@ import { splitStatusPreview } from '../../utils/visitPreview';
 import { visitSetStatus } from '../../services/visitApi';
 import { friendlyError } from '../../utils/friendlyError';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // ZNLY-402 piece 5 (screen C): "Cancel this booking?" / "Mark as no-show?" for a booking with 2+ services. `preview` is the visit_set_status
 // dry run: rows with verdict 'change' (will be cancelled) or 'keep' (already started / paid, stay). `lines` maps booking_id -> { name, price, start, staff }.
 const money = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
@@ -42,9 +43,7 @@ const VisitStatusDialog = ({ kind = 'cancel', preview, reasonOptions, onConfirm,
             </div>
             <h2 className="font-heading font-heading-semibold text-lg text-text-primary">{noShow ? 'Mark as no-show?' : 'Cancel this booking?'}</h2>
           </div>
-          <button onClick={onClose} disabled={isSubmitting} aria-label="Close" className="p-2 rounded-spa hover:bg-background spa-transition-fast spa-touch-target">
-            <Icon name="X" size={20} className="text-text-secondary" />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} disabled={isSubmitting} />
         </div>
         <div className="p-5 space-y-4">
           {nothing ? (
@@ -77,8 +76,7 @@ const VisitStatusDialog = ({ kind = 'cancel', preview, reasonOptions, onConfirm,
                 <CustomSelect value={selected} onChange={setSelected} options={reasonOptions} placeholder="Select a reason..." disabled={isSubmitting} />
               </div>
               {isOthers && (
-                <textarea value={custom} onChange={(e) => setCustom(e.target.value)} rows={3} placeholder="Explain why..." disabled={isSubmitting}
-                  className="w-full px-3 py-2 border border-border rounded-spa text-sm text-text-primary bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/40" />
+                <Textarea value={custom} onChange={(v) => setCustom(v)} rows={3} placeholder="Explain why..." isDisabled={isSubmitting} />
               )}
             </div>
           ))}

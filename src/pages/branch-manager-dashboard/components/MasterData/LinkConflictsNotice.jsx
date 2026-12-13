@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import Button from 'components/ui/Button';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { fetchLinkConflicts, resolveLinkConflict } from '../../../../services/api';
@@ -32,18 +33,17 @@ const LinkConflictsNotice = () => {
     load();
   };
 
-  const btn = 'h-[34px] px-3 rounded-md border border-[#E6C766] bg-white text-[13px] font-medium text-[#6B3A04] hover:bg-[#FFFBEB] disabled:opacity-60';
   return (
     <div className="mb-4 space-y-2.5" data-link-conflicts>
       {rows.map((r) => (
         <section key={r.id} className="bg-[#FEF3C7] border border-[#F3D78A] rounded-xl p-3.5 space-y-2" data-link-conflict={r.reason}>
-          <b className="block text-[13px] text-[#6B3A04]">This login could not be linked automatically</b>
-          <p className="text-[12.5px] text-[#6B3A04] leading-relaxed">{conflictSentence(r, staffLabel)}</p>
+          <b className="block text-body-2-regular text-[#6B3A04]">This login could not be linked automatically</b>
+          <p className="text-caption-1-regular text-[#6B3A04] leading-relaxed">{conflictSentence(r, staffLabel)}</p>
           <div className="flex gap-2 flex-wrap">
-            {canLinkNow(r) && <button type="button" className={btn} disabled={busyId === r.id} onClick={() => settle(r, 'link')}>Link to {r.therapistName}</button>}
-            <button type="button" className={btn} disabled={busyId === r.id} onClick={() => settle(r, 'keep')}>Keep as is</button>
+            {canLinkNow(r) && <Button variant="secondary" size="sm" disabled={busyId === r.id} onClick={() => settle(r, 'link')}>Link to {r.therapistName}</Button>}
+            <Button variant="secondary" size="sm" disabled={busyId === r.id} onClick={() => settle(r, 'keep')}>Keep as is</Button>
           </div>
-          {errors[r.id] && <p className="text-[12px] text-error">{errors[r.id]}</p>}
+          {errors[r.id] && <p className="text-caption-1-regular text-error">{errors[r.id]}</p>}
         </section>
       ))}
     </div>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../../components/AppIcon';
 import Tooltip from '../../../../components/ui/Tooltip';
 import { BOOKING_STATUS_COLORS } from '../../../../utils/bookingStatusColors';
@@ -34,10 +35,7 @@ const CategoryColorLegend = ({ phone = false }) => {
   // The × sits outside the chip row, so on phone it stays put while the chips scroll.
   const close = (
     <Tooltip label="Hide colour key" className="contents">
-      <button type="button" onClick={() => setHidden(true)} aria-label="Hide colour key"
-        className="w-7 h-7 -my-1.5 shrink-0 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background spa-transition-fast">
-        <Icon name="X" size={16} />
-      </button>
+      <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={() => setHidden(true)} aria-label="Hide colour key" className="-my-1.5 shrink-0" />
     </Tooltip>
   );
   return phone

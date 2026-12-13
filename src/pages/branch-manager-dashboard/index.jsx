@@ -1,3 +1,4 @@
+import Toast from 'components/ui/Toast';
 import { announceBooking } from '../../utils/visitAnnounce';
 import { nepalToday } from '../../utils/nepalTime';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -93,7 +94,6 @@ import CollectPaymentPanel from '../branch-staff-dashboard/components/CollectPay
 import EnrollMemberPanel from './components/Memberships/EnrollMemberPanel';
 import NewVoucherPanel from './components/Vouchers/NewVoucherPanel';
 import DashboardHome from '../dashboard-home';
-import { useAIAssistant } from '../../contexts/AIAssistantContext';
 import { wordBranch, wordBranchCap } from '../../utils/industryTerms';
 import { isRestricted } from '../../services/dataMasking';
 
@@ -109,7 +109,6 @@ const BranchManagerDashboard = () => {
   const { notify: notifyAccess, toastNode: accessToast } = useToast();
   const { branchId, branchName, isOverall, branches = [], loading: branchLoading } = useBranch();
   const { items: persistentNotifs, openItem: openNotificationItem, markAllRead: markAllPersistentRead } = useNotifications();
-  const { isOpen: isAssistantOpen, toggleAssistant } = useAIAssistant();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -528,8 +527,6 @@ const BranchManagerDashboard = () => {
         header={{
           realtimeStatus,
           leftExtra: null, // the dashboard is always today, so no period picker
-          onToggleAssistant: toggleAssistant,
-          assistantOpen: isAssistantOpen,
           notifications: feedNotifications,
           unreadCount: unreadNotifications,
           onMarkAllRead: markAllNotificationsRead,
@@ -549,40 +546,11 @@ const BranchManagerDashboard = () => {
         }
         floating={
           actionSuccess ? (
-            <div className="fixed toast-top left-4 right-4 sm:left-1/2 sm:right-auto sm:transform sm:-translate-x-1/2 z-toast bg-success text-white px-4 sm:px-5 py-3 rounded-spa-lg spa-shadow-elevated animate-fade-in">
-              <span className="font-body font-body-medium text-sm">{actionSuccess}</span>
-            </div>
+            <Toast tone="success" title={actionSuccess} onClose={() => setActionSuccess(null)} />
           ) : newBookingNotification && (
-            <div className="fixed toast-top left-4 right-4 sm:left-auto sm:right-6 z-toast bg-primary text-white px-4 sm:px-5 py-3 rounded-lg shadow-lg animate-fade-in sm:max-w-sm">
-              <div className="flex items-start space-x-3">
-                <div className="shrink-0 mt-0.5">
-                  <Icon name="CalendarPlus" size={20} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-body font-body-medium text-sm">{newBookingNotification.message}</p>
-                  {newBookingNotification.customerName && (
-                    <p className="font-caption text-xs text-white/80 mt-0.5 truncate">
-                      {newBookingNotification.customerName}
-                      {newBookingNotification.bookingNumber && ` - ${newBookingNotification.bookingNumber}`}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center space-x-2 shrink-0">
-                  <button
-                    onClick={handleViewNewBooking}
-                    className="px-2.5 py-1.5 bg-white/20 hover:bg-white/30 rounded-sm text-xs font-body font-body-medium transition-colors min-h-[32px]"
-                  >
-                    View
-                  </button>
-                  <button
-                    onClick={() => setNewBookingNotification(null)}
-                    className="hover:opacity-80 text-white/80 hover:text-white p-1 min-h-[32px]"
-                  >
-                    <Icon name="X" size={16} />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <Toast tone="info" title={newBookingNotification.message}
+              description={newBookingNotification.customerName ? `${newBookingNotification.customerName}${newBookingNotification.bookingNumber ? ` - ${newBookingNotification.bookingNumber}` : ''}` : undefined}
+              action={{ label: 'View', onClick: handleViewNewBooking }} onClose={() => setNewBookingNotification(null)} />
           )
         }
       >

@@ -1,25 +1,9 @@
 import React from 'react';
-import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { RadioGroup } from 'components/base/radio/radio';
+import { RadioCard } from 'components/base/radio/radio-card';
 import ServicesSection from '../ServicesSection';
 import { MAX_GROUP_SIZE } from '../../utils/groupBooking';
-
-const PersonRow = ({ person, isActive, onSelect }) => (
-  <button
-    type="button"
-    onClick={onSelect}
-    className={`w-full flex items-center justify-between gap-3 p-3 border rounded-(--zn-radius-lg) text-left transition-colors ${
-      isActive ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
-    }`}
-  >
-    <div className="min-w-0">
-      <p className="font-medium text-sm text-(--zn-foreground)">{person.label}</p>
-      <p className="text-xs text-(--zn-muted-foreground) truncate">
-        {person.service ? person.service.name : 'No services selected'}
-      </p>
-    </div>
-    <Icon name="ChevronRight" size={16} className="text-(--zn-muted-foreground) shrink-0" />
-  </button>
-);
 
 // Fresha's "Add guests and services" screen — one person active at a time; picking a
 // service for the active person reuses the existing ServicesSection, but in
@@ -32,36 +16,26 @@ const GuestsStep = ({ people, services, activeGuestId, onSelectActiveGuest, onSe
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
+      <RadioGroup aria-label="Guest" value={activeGuestId} onChange={onSelectActiveGuest}>
         {people.map((person) => (
           <div key={person.id} className="flex items-center gap-2">
             <div className="flex-1">
-              <PersonRow person={person} isActive={person.id === activeGuestId} onSelect={() => onSelectActiveGuest(person.id)} />
+              <RadioCard
+                value={person.id}
+                className="data-selected:border-(--zn-primary)"
+                title={person.label}
+                description={person.service ? person.service.name : 'No services selected'}
+              />
             </div>
             {!person.isLead && (
-              <button
-                type="button"
-                onClick={() => onRemoveGuest(person.id)}
-                aria-label={`Remove ${person.label}`}
-                className="w-9 h-9 shrink-0 rounded-full border border-(--zn-border) flex items-center justify-center hover:border-error hover:text-error text-(--zn-muted-foreground)"
-              >
-                <Icon name="X" size={14} />
-              </button>
+              <Button variant="secondary" iconOnly iconName="X" onClick={() => onRemoveGuest(person.id)} aria-label={`Remove ${person.label}`} className="shrink-0" />
             )}
           </div>
         ))}
-      </div>
+      </RadioGroup>
 
       <div>
-        <button
-          type="button"
-          onClick={onAddGuest}
-          disabled={atMax}
-          className="w-full flex items-center justify-center gap-2 p-3 border border-dashed border-(--zn-border) rounded-(--zn-radius-lg) text-sm font-medium text-(--zn-primary) hover:bg-(--zn-primary-tint) disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-        >
-          <Icon name="Plus" size={16} />
-          Add guest
-        </button>
+        <Button variant="secondary" fullWidth iconName="Plus" onClick={onAddGuest} disabled={atMax}>Add guest</Button>
         <p className="mt-2 text-xs text-center text-(--zn-muted-foreground)">
           Book a group appointment for up to {maxGroupSize} guest{maxGroupSize === 1 ? '' : 's'}
         </p>

@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
+import StatCard from 'components/ui/StatCard';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -6,6 +7,9 @@ import { useOrg } from '../../../../contexts/OrgContext';
 import { durationText } from 'utils/durationText';
 import { shortDate, dayRange, dayChips, hhmmOf } from './therapistInnerView';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -17,18 +21,14 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const Card = ({ title, aside, children }) => (
   <div className="bg-surface rounded-spa-lg border border-border">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3 pb-2"><h3 className="font-heading font-heading-semibold text-sm text-text-primary">{title}</h3>{aside && <span className="text-[11.5px] text-text-tertiary">{aside}</span>}</div>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3 pb-2"><h3 className="font-heading font-heading-semibold text-sm text-text-primary">{title}</h3>{aside && <span className="text-caption-2-regular text-text-tertiary">{aside}</span>}</div>
     {children}
   </div>
 );
 const Tile = ({ icon, label, value, unit, sub }) => (
-  <div className="bg-surface rounded-spa-lg border border-border p-4">
-    <div className="flex items-center gap-2 text-[13px] text-text-secondary"><Icon name={icon} size={15} />{label}</div>
-    <div className="mt-2 font-data tabular-nums text-2xl font-semibold text-text-primary">{value}{unit && <>{' '}<span className="ml-1 text-[12px] font-normal text-text-tertiary">{unit}</span></>}</div>
-    <div className="mt-1 text-[11.5px] text-text-tertiary leading-snug">{sub}</div>
-  </div>
+  <StatCard icon={icon} label={label} line={sub}>{value}{unit && <span className="text-body-regular text-text-tertiary">{unit}</span>}</StatCard>
 );
-const Chip = ({ tone, children }) => <span className={`inline-flex rounded-sm px-1.5 py-0.5 text-[11px] font-medium ${TONE[tone]}`}>{children}</span>;
+const Chip = ({ tone, children }) => <span className={`inline-flex rounded-sm px-1.5 py-0.5 text-caption-2-medium ${TONE[tone]}`}>{children}</span>;
 
 // One calendar square: colour = what happened; the label under the number says it in words (colour is never the only cue).
 function squareOf(d) {
@@ -51,9 +51,9 @@ function MonthGrid({ days, year, month, markLink = null }) {
   const cells = [...Array(weekdayOf(first.date)).fill(null), ...days];
   return (
     <div className="px-4 pb-3">
-      <div className="mb-1.5 text-[12px] font-medium text-text-secondary">{MONTHS[month]} {year}</div>
+      <div className="mb-1.5 text-caption-1-medium text-text-secondary">{MONTHS[month]} {year}</div>
       <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
-        {WEEKDAY.map((w) => <div key={w} className="text-[11px] text-text-tertiary pb-0.5">{w}</div>)}
+        {WEEKDAY.map((w) => <div key={w} className="text-caption-2-regular text-text-tertiary pb-0.5">{w}</div>)}
         {cells.map((d, i) => {
           if (!d) return <div key={`e${i}`} />;
           const sq = squareOf(d);
@@ -63,7 +63,7 @@ function MonthGrid({ days, year, month, markLink = null }) {
           return (
             <Tooltip key={d.date} label={link ? linkTip : tip} className="contents"><div aria-label={link ? linkTip : tip} style={sq.style} onClick={link || undefined} role={link ? 'link' : undefined}
               className={`rounded-md h-9 sm:h-10 flex flex-col items-center justify-center leading-none ${sq.cls} ${link ? 'cursor-pointer hover:bg-black/6' : ''}`}>
-              <span className="font-data tabular-nums text-[11px]">{Number(d.date.slice(8))}</span>
+              <span className="font-data tabular-nums text-caption-2-regular">{Number(d.date.slice(8))}</span>
               {sq.label && <span className="hidden sm:block text-[9px] mt-0.5 opacity-90">{sq.label}</span>}
             </div></Tooltip>
           );
@@ -96,13 +96,16 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
     return out;
   }, [att]);
 
+  const tableRef = useRef(null);
+  const sel = useRowSelection(useMemo(() => (att?.days || []).filter((d) => d.marked).map((d) => d.date), [att]));
+
   if (ov.loading) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-28 bg-background rounded-spa-lg animate-pulse" />)}</div>;
   if (ov.error || !att) {
     return (
       <div className="bg-warning/10 border border-warning/30 rounded-spa p-4 flex items-center gap-3">
         <Icon name="AlertCircle" size={18} className="text-warning shrink-0" />
         <p className="font-body text-sm text-text-primary">{ov.error || 'Failed to load attendance.'}</p>
-        <button onClick={onRetry} className="ml-auto font-body font-body-medium text-sm text-primary underline">Retry</button>
+        <Button variant="secondary" size="sm" onClick={onRetry} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -142,7 +145,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
 
   return (
     <div className="space-y-4">
-      <div className="bg-surface rounded-spa-lg border border-border px-4 py-3 text-[13px] text-text-primary">
+      <div className="bg-surface rounded-spa-lg border border-border px-4 py-3 text-body-2-regular text-text-primary">
         {offMode
           ? <>{offSentence}{extraClause}</>
           : hasMarked
@@ -155,12 +158,12 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
       </div>
 
       {(offMode ? t.noCheckin > 0 : t.notMarked > 0) && (
-        <div className="bg-accent/10 border border-accent/30 rounded-spa-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-[12.5px] text-text-secondary">
+        <div className="bg-accent/10 border border-accent/30 rounded-spa-lg px-4 py-2.5 flex flex-wrap items-center gap-3 text-caption-1-regular text-text-secondary">
           <span className="text-accent">✦</span>
           <span className="flex-1 min-w-[200px]">{offMode
             ? (t.clockDays === 0 ? 'No clock times are recorded yet, so Clocked in and On time have nothing to show.' : `Clock times exist for only ${t.clockDays} of ${t.rosteredSoFar} days, so Clocked in and On time describe ${t.clockDays === 1 ? 'that 1 day' : `those ${t.clockDays} days`}.`)
             : <>{hasMarked ? `The other ${t.notMarked} rostered days have no attendance, so this tab can say little about ${period}.` : `No attendance is marked yet, so this tab can say little about ${period}.`} Marking them in Attendance would fill in the picture.</>}</span>
-          {markLink && <button type="button" onClick={markLink(oldest(offMode ? 'noCheckin' : 'notMarked'))} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-spa border border-border bg-surface text-[12px] font-body-medium text-text-primary hover:bg-black/3"><Icon name="Calendar" size={13} />{offMode ? 'Add clock times' : 'Mark attendance'}</button>}
+          {markLink && <Button variant="secondary" size="sm" iconName="Calendar" onClick={markLink(oldest(offMode ? 'noCheckin' : 'notMarked'))}>{offMode ? 'Add clock times' : 'Mark attendance'}</Button>}
         </div>
       )}
 
@@ -175,7 +178,7 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
 
       <Card title={months.length === 1 ? `${MONTHS[months[0].month]} at a glance` : `${period} at a glance`} aside={`one square per day · ${shiftText}`}>
         {months.map((m) => <MonthGrid key={m.key} days={m.days} year={m.year} month={m.month} markLink={markLink} />)}
-        <div className="px-4 pb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-text-tertiary">
+        <div className="px-4 pb-3 flex flex-wrap gap-x-4 gap-y-1 text-caption-2-regular text-text-tertiary">
           <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-primary" />Present</span>
           <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs bg-warning" />Present, but late or left early</span>
           <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-xs border-2 border-warning" />Absent</span>
@@ -187,51 +190,60 @@ const AttendanceTab = ({ ov, onRetry, therapistId, therapistName, range, canMark
       </Card>
 
       <Card title="Marked days" aside={marked.length ? `${plural(marked.length, 'day')} · newest first` : null}>
-        {marked.length === 0 ? <p className="px-4 pb-4 text-[12.5px] text-text-tertiary">Nothing marked in {period}.</p> : (
+        {marked.length === 0 ? <p className="px-4 pb-4 text-caption-1-regular text-text-tertiary">Nothing marked in {period}.</p> : (
           <>
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-[12.5px]">
-                <thead><tr className="text-[11.5px] text-text-tertiary border-y border-border/70 bg-black/2">
-                  <th className="text-left font-medium py-1.5 pl-4 pr-2">Date</th><th className="text-right font-medium py-1.5 px-2">Shift</th><th className="text-right font-medium py-1.5 px-2">In</th><th className="text-right font-medium py-1.5 px-2">Out</th><th className="text-right font-medium py-1.5 px-2">Worked</th><th className="text-left font-medium py-1.5 pl-4 pr-4">What happened</th>
-                </tr></thead>
-                <tbody>
+              <BulkBar sel={sel} tableRef={tableRef} name="marked-days" />
+              <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Marked days" size="sm">
+                <TableHeader>
+                  {selectColumn()}
+                  <TableColumn id="date" isRowHeader>Date</TableColumn>
+                  <TableColumn id="shift" className="text-end">Shift</TableColumn>
+                  <TableColumn id="in" className="text-end">In</TableColumn>
+                  <TableColumn id="out" className="text-end">Out</TableColumn>
+                  <TableColumn id="worked" className="text-end">Worked</TableColumn>
+                  <TableColumn id="what">What happened</TableColumn>
+                </TableHeader>
+                <TableBody>
                   {markedList.map((d) => {
                     const { chips, note } = dayChips(d);
                     return (
-                      <tr key={d.date} className="border-b border-border/60 last:border-0">
-                        <td className="py-2 pl-4 pr-2 font-medium text-text-primary whitespace-nowrap">{prettyDate(d.date)}</td>
-                        <td className="py-2 px-2 text-right font-data tabular-nums text-text-secondary whitespace-nowrap">{d.rostered ? `${hhmmOf(d.shiftStart)}–${hhmmOf(d.shiftEnd)} · ${durationText(d.rosteredMin)}` : 'no roster'}</td>
-                        <td className="py-2 px-2 text-right font-data tabular-nums text-text-secondary">{d.checkIn || '—'}{d.workedAt && <div className="text-[10.5px] text-text-tertiary font-body">at {d.workedAt}</div>}</td>
-                        <td className="py-2 px-2 text-right font-data tabular-nums text-text-secondary">{d.checkOut || '—'}</td>
-                        <td className="py-2 px-2 text-right font-data tabular-nums text-text-primary">{d.workedMin != null ? durationText(d.workedMin) : '—'}</td>
-                        <td className="py-2 pl-4 pr-4"><div className="flex flex-wrap items-center gap-1.5">{chips.map((c) => <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}{note && <span className="text-[11.5px] text-text-tertiary">{note}</span>}</div></td>
-                      </tr>
+                      <TableRow key={d.date} id={d.date}>
+                        {selectCell(prettyDate(d.date))}
+                        <TableCell className="font-medium text-text-primary whitespace-nowrap">{prettyDate(d.date)}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-secondary whitespace-nowrap">{d.rostered ? `${hhmmOf(d.shiftStart)}–${hhmmOf(d.shiftEnd)} · ${durationText(d.rosteredMin)}` : 'no roster'}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-secondary">{d.checkIn || '—'}{d.workedAt && <div className="text-[10.5px] text-text-tertiary font-body">at {d.workedAt}</div>}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-secondary">{d.checkOut || '—'}</TableCell>
+                        <TableCell className="text-end tabular-nums text-text-primary">{d.workedMin != null ? durationText(d.workedMin) : '—'}</TableCell>
+                        <TableCell><div className="flex flex-wrap items-center gap-1.5">{chips.map((c) => <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}{note && <span className=" text-text-tertiary">{note}</span>}</div></TableCell>
+                      </TableRow>
                     );
                   })}
-                  <tr className="bg-black/2 font-medium">
-                    <td className="py-2 pl-4 pr-2" colSpan={4}>Clocked in</td>
-                    <td className="py-2 px-2 text-right font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</td>
-                    <td className="py-2 pl-4 pr-4 text-[11.5px] font-normal text-text-tertiary">{t.clockDays ? `from the ${plural(t.clockDays, 'day')} with clock times` : 'no day has both clock times'}</td>
-                  </tr>
-                </tbody>
-              </table>
+                  <TableRow id="total" isDisabled className="font-medium">
+                    <TableCell />
+                    <TableCell colSpan={4}>Clocked in</TableCell>
+                    <TableCell className="text-end tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</TableCell>
+                    <TableCell className=" text-text-tertiary">{t.clockDays ? `from the ${plural(t.clockDays, 'day')} with clock times` : 'no day has both clock times'}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
             </div>
             <div className="md:hidden divide-y divide-border/60">
               {markedList.map((d) => {
                 const { chips, note } = dayChips(d);
                 return (
                   <div key={d.date} className="px-4 py-2.5 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5"><span className="font-medium text-[13px] text-text-primary mr-1">{prettyDate(d.date)}</span>{chips.map((c) => <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div>
-                    <div className="text-[11.5px] text-text-tertiary font-data tabular-nums">{d.rostered ? `${hhmmOf(d.shiftStart)}–${hhmmOf(d.shiftEnd)}` : 'no roster'} · in {d.checkIn || '—'} · out {d.checkOut || '—'} · worked {d.workedMin != null ? durationText(d.workedMin) : '—'}{d.workedAt ? ` · at ${d.workedAt}` : ''}</div>
-                    {note && <div className="text-[11px] text-text-tertiary">{note}</div>}
+                    <div className="flex flex-wrap items-center gap-1.5"><span className="text-body-2-medium text-text-primary mr-1">{prettyDate(d.date)}</span>{chips.map((c) => <Chip key={c.text} tone={c.tone}>{c.text}</Chip>)}</div>
+                    <div className="text-caption-2-regular text-text-tertiary font-data tabular-nums">{d.rostered ? `${hhmmOf(d.shiftStart)}–${hhmmOf(d.shiftEnd)}` : 'no roster'} · in {d.checkIn || '—'} · out {d.checkOut || '—'} · worked {d.workedMin != null ? durationText(d.workedMin) : '—'}{d.workedAt ? ` · at ${d.workedAt}` : ''}</div>
+                    {note && <div className="text-caption-2-regular text-text-tertiary">{note}</div>}
                   </div>
                 );
               })}
-              <div className="px-4 py-2.5 flex justify-between text-[13px] font-medium bg-black/2"><span>Clocked in</span><span className="font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</span></div>
+              <div className="px-4 py-2.5 flex justify-between text-body-2-medium bg-black/2"><span>Clocked in</span><span className="font-data tabular-nums">{t.clockDays ? durationText(t.clockedMin) : '—'}</span></div>
             </div>
           </>
         )}
-        <div className="px-4 py-2.5 text-[11.5px] text-text-tertiary border-t border-border/70 space-y-1">
+        <div className="px-4 py-2.5 text-caption-2-regular text-text-tertiary border-t border-border/70 space-y-1">
           <div><b className="text-text-secondary font-medium">Late</b> = clocked in more than {t.graceMinutes} min after the shift start. <b className="text-text-secondary font-medium">Left early</b> = clocked out more than {t.graceMinutes} min before the shift end. Both are measured from the shift time.</div>
           <div>“—” = not recorded. It adds nothing to Clocked in.</div>
         </div>

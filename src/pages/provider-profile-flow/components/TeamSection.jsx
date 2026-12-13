@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { RatedAvatar } from './AvatarCard';
 import ProfessionalProfileModal from './ProfessionalProfileModal';
 
@@ -38,13 +40,7 @@ const TeamSection = ({ therapists, loading, enableStaffRatings, selectedProfessi
       <div className="flex items-baseline justify-between mb-4">
         <h2 className="font-normal text-[28px] tracking-[-0.01em] text-(--zn-foreground)">Team</h2>
         {therapists.length > TEAM_PREVIEW && !showAll && (
-          <button
-            type="button"
-            onClick={() => setShowAll(true)}
-            className="text-sm underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
-          >
-            See all
-          </button>
+          <LinkButton variant="primary" size="small" onClick={() => setShowAll(true)}>See all</LinkButton>
         )}
       </div>
 
@@ -55,33 +51,22 @@ const TeamSection = ({ therapists, loading, enableStaffRatings, selectedProfessi
           visible.map((t) => {
             const selected = selectedProfessional?.mode === 'specific' && selectedProfessional.therapist?.id === t.id;
             return (
-              <div
-                key={t.id}
-                className={`p-3 border rounded-(--zn-radius-lg) transition-colors flex flex-col items-center text-center gap-1 ${
-                  selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
-                }`}
-              >
-                <button
-                  type="button"
+              <div key={t.id} className="flex flex-col items-center text-center gap-1">
+                <Button
+                  variant={selected ? 'ghost' : 'secondary'}
                   role="radio"
                   aria-checked={selected}
                   onClick={() => onSelect(selected ? null : { mode: 'specific', therapist: t })}
-                  className="w-full flex flex-col items-center gap-2"
+                  className="h-auto w-full flex-col gap-2 py-3"
                 >
                   <RatedAvatar therapist={t} enableStaffRatings={enableStaffRatings} />
-                  <div className="min-w-0">
-                    <p className="font-medium text-sm text-(--zn-foreground) truncate">{t.name}</p>
-                    <p className="text-xs text-(--zn-muted-foreground) truncate">{t.position || 'Staff'}</p>
+                  <div className="min-w-0 max-w-full">
+                    <p className="truncate">{t.name}</p>
+                    <p className="truncate text-caption-1-regular text-text-secondary">{t.position || 'Staff'}</p>
                   </div>
-                </button>
+                </Button>
 
-                <button
-                  type="button"
-                  onClick={() => setProfileTherapist(t)}
-                  className="text-xs underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
-                >
-                  View profile
-                </button>
+                <LinkButton variant="primary" size="xs" onClick={() => setProfileTherapist(t)}>View profile</LinkButton>
               </div>
             );
           })

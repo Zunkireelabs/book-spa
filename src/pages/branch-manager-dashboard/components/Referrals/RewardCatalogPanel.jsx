@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -12,7 +13,8 @@ import {
   toggleRewardCatalogActive,
   deleteRewardCatalogItem,
 } from '../../../../services/api';
-import Tooltip from 'components/ui/Tooltip';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const RewardCatalogPanel = () => {
   const [items, setItems] = useState([]);
@@ -62,6 +64,9 @@ const RewardCatalogPanel = () => {
     setDeleting(false);
   };
 
+  const sel = useRowSelection(useMemo(() => items.map((i) => String(i.id)), [items]));
+  const tableRef = useRef(null);
+
   if (loading) {
     return (
       <div className="text-center py-12">
@@ -90,53 +95,48 @@ const RewardCatalogPanel = () => {
         <div className="p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm flex items-center gap-2">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
       <div className="bg-surface border border-border rounded-spa overflow-hidden">
-        <table className="w-full">
-          <thead>
-            <tr className="bg-background border-b border-border">
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Name</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Value</th>
-              <th className="text-left px-4 py-3 text-sm text-text-secondary">Status</th>
-              <th className="text-right px-4 py-3 text-sm text-text-secondary">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+        <BulkBar sel={sel} tableRef={tableRef} name="gift-vouchers" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Gift vouchers" size="sm">
+          <TableHeader>
+            {selectColumn()}
+            <TableColumn id="name" isRowHeader>Name</TableColumn>
+            <TableColumn id="value">Value</TableColumn>
+            <TableColumn id="status">Status</TableColumn>
+            {actionColumn()}
+          </TableHeader>
+          <TableBody>
             {items.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-text-secondary text-sm">
-                  No gift vouchers yet. <button type="button" onClick={() => setPanel({})} className="text-primary font-body-medium hover:underline">Add the first gift voucher</button>
-                </td>
-              </tr>
+              <TableRow id="empty" isDisabled>
+                <TableCell />
+                <TableCell colSpan={3} className="py-8 text-center text-text-secondary text-sm">
+                  No gift vouchers yet. <LinkButton type="button" onClick={() => setPanel({})} variant="primary" size="small">Add the first gift voucher</LinkButton>
+                </TableCell>
+                <TableCell />
+              </TableRow>
             ) : (
               items.map((item) => (
-                <tr key={item.id} aria-selected={panel?.item?.id === item.id || undefined} className={`border-b border-border last:border-b-0 ${rowTone(panel?.item?.id === item.id, flashId === item.id)}`}>
-                  <td className={`px-4 py-3 text-sm font-medium ${rowBar(panel?.item?.id === item.id || flashId === item.id)}`}>{item.name}</td>
-                  <td className="px-4 py-3 text-sm text-text-secondary">
+                <TableRow key={item.id} id={item.id} aria-selected={panel?.item?.id === item.id || undefined} className={rowTone(panel?.item?.id === item.id, flashId === item.id)}>
+                  {selectCell(item.name)}
+                  <TableCell className={`text-sm font-medium ${rowBar(panel?.item?.id === item.id || flashId === item.id)}`}>{item.name}</TableCell>
+                  <TableCell className="text-sm text-text-secondary tabular-nums">
                     {item.value != null ? `NPR ${Number(item.value).toLocaleString('en-IN')}` : '—'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
-                      onClick={() => handleToggleActive(item)}
-                      className={`px-2 py-0.5 rounded-sm text-xs ${item.is_active ? 'bg-success/10 text-success' : 'bg-gray-100 text-gray-500'}`}
-                    >
-                      {item.is_active ? 'Active' : 'Inactive'}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <Tooltip label="Edit" className="contents"><button onClick={() => setPanel({ item })} aria-label="Edit" className="p-1 hover:text-primary"><Icon name="Pencil" size={16} /></button></Tooltip>
-                      <Tooltip label="Delete" className="contents"><button onClick={() => setConfirmDelete(item)} aria-label="Delete" className="p-1 hover:text-error"><Icon name="Trash2" size={16} /></button></Tooltip>
-                    </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="text-sm text-text-secondary">{item.is_active ? 'Active' : 'Inactive'}</TableCell>
+                  {actionCell(<RowMenu label={item.name} items={[
+                    { label: 'Edit', icon: 'Pencil', onClick: () => setPanel({ item }) },
+                    { label: item.is_active ? 'Make inactive' : 'Make active', icon: 'Power', onClick: () => handleToggleActive(item) },
+                    { label: 'Delete', icon: 'Trash2', danger: true, onClick: () => setConfirmDelete(item) },
+                  ]} />)}
+                </TableRow>
               ))
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
       {confirmDelete && (

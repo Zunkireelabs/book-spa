@@ -9,8 +9,10 @@ import {
   KINDS, RANGES, extensionNote, rangeFor, rangeLead, activityTotals, whenLabel, kindLabel, shortName, npr,
 } from '../../../../services/membershipsView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, thClass, SearchBox, ClearableChip, csvDownload, EmptyBlock, ErrorBlock, leadNodes, RangeMenu, isDate } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, ClearableChip, csvDownload, EmptyBlock, ErrorBlock, leadNodes, RangeMenu, isDate, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom } from '../Area/listKit';
 import { wordBranchCap } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const detailOf = (r) => {
   if (r.kind === 'deduction') return [r.service, r.bookingNumber].filter(Boolean).join(' · ') || r.notes || '';
@@ -99,6 +101,8 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
   useEffect(() => () => registerExport(null), [registerExport]);
 
   const { blockRef, blockH, sentinelRef, stuck } = useStickyBlock(stickyTop);
+  const sel = useRowSelection(useMemo(() => filtered.map((r) => String(r.id)), [filtered]));
+  const tableRef = useRef(null);
   const loading = !rows && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
   const chips = (
@@ -114,15 +118,15 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
 
   const showBy = isLg;
   const showWhen = isSm;
-  const colCount = (showWhen ? 1 : 0) + 1 + (isSm ? 1 : 0) + (showBy ? 1 : 0) + 1;
-  const th = thClass(stuck);
-  const thTop = { top: stickyTop + blockH };
+  const colCount = (showWhen ? 1 : 0) + 1 + (isSm ? 1 : 0) + (showBy ? 1 : 0) + 1 + 2;
+  const th = stickyThClass(stuck);
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.kind || filters.tier || filters.staff || filters.member);
 
   let body = null;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = filtered.map((r) => {
@@ -130,38 +134,40 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
       const k = KINDS[r.kind] || { label: 'Other', tag: 'bg-[#F3F4F6] text-[#4B5563]' };
       const detail = detailOf(r);
       return (
-        <tr key={r.id} data-activity-id={r.id} data-kind={r.kind} tabIndex={0} onClick={() => onOpen(r.membershipId)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(r.membershipId); }}
-          className="cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]">
+        <TableRow key={r.id} id={r.id} data-activity-id={r.id} data-kind={r.kind} onAction={() => onOpen(r.membershipId)}
+          className="cursor-pointer hover:bg-background-secondary-hover">
+          {selectCell(r.memberName)}
           {showWhen && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pl-2 pr-3">
-              <div className="text-[13px] font-medium text-text-primary whitespace-nowrap">{w.day}</div>
-              <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{w.time}</div>
-            </td>
+            <TableCell>
+              <div className=" text-text-primary whitespace-nowrap">{w.day}</div>
+              <div className="text-caption-1-regular text-text-tertiary mt-0.5 tabular-nums">{w.time}</div>
+            </TableCell>
           )}
-          <td className={`h-[58px] border-b border-[#F1F1EF] pr-3 ${showWhen ? '' : 'pl-2'}`}>
-            <div className="text-[13px] font-medium text-text-primary truncate">{r.memberName}</div>
-            <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">{showWhen ? <span className="font-data">{r.cardNo || '—'}</span> : `${w.day} ${w.time} · ${k.label}`}</div>
-          </td>
+          <TableCell>
+            <div className=" text-text-primary truncate">{r.memberName}</div>
+            <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{showWhen ? <span className="font-data">{r.cardNo || '—'}</span> : `${w.day} ${w.time} · ${k.label}`}</div>
+          </TableCell>
           {isMd && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className="flex items-center gap-2 min-w-0">
-                <span className={`h-[22px] px-1.5 rounded-md text-[11.5px] font-medium inline-flex items-center whitespace-nowrap shrink-0 ${k.tag}`} data-kind-tag>{k.label}</span>
-                <span className="text-[13px] text-[#515152] truncate">{detail}</span>
+                <span className={`h-[22px] px-1.5 rounded-md text-caption-2-medium inline-flex items-center whitespace-nowrap shrink-0 ${k.tag}`} data-kind-tag>{k.label}</span>
+                <span className=" truncate">{detail}</span>
               </div>
-            </td>
+            </TableCell>
           )}
           {!isMd && isSm && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
-              <span className={`h-[22px] px-1.5 rounded-md text-[11.5px] font-medium inline-flex items-center whitespace-nowrap ${k.tag}`}>{k.label}</span>
-            </td>
+            <TableCell>
+              <span className={`h-[22px] px-1.5 rounded-md text-caption-2-medium inline-flex items-center whitespace-nowrap ${k.tag}`}>{k.label}</span>
+            </TableCell>
           )}
-          {showBy && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] text-[#515152] truncate">{r.performerName ? shortName(r.performerName) : '—'}</td>}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-2 text-right">
-            <span className={`text-[13px] font-semibold tabular-nums whitespace-nowrap ${r.amount > 0 ? 'text-[#2D7A32]' : r.amount < 0 ? 'text-text-primary' : 'text-[#B4B4BA]'}`} data-amount>
+          {showBy && <TableCell className="text-text-secondary  truncate">{r.performerName ? shortName(r.performerName) : '—'}</TableCell>}
+          <TableCell className="text-end">
+            <span className={` tabular-nums whitespace-nowrap ${r.amount > 0 ? 'text-[#2D7A32]' : r.amount < 0 ? 'text-text-primary' : 'text-text-tertiary'}`} data-amount>
               {r.amount === 0 ? '—' : `${r.amount > 0 ? '+' : '−'} ${npr(Math.abs(r.amount))}`}
             </span>
-          </td>
-        </tr>
+          </TableCell>
+          {actionCell(<RowMenu label={r.memberName} items={[{ label: 'Open member', icon: 'ExternalLink', onClick: () => onOpen(r.membershipId) }]} />)}
+        </TableRow>
       );
     });
   }
@@ -169,8 +175,8 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
   return (
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
+        <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           {rangeMenu}
           {searchBox}
           {isSm && chips}
@@ -178,34 +184,30 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
       </div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}</ScrollRow>}
 
+      <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={load} /> : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            {showWhen && <col style={{ width: 112 }} />}
-            <col style={{ width: isMd ? '20%' : undefined }} />
-            {(isMd || isSm) && <col style={{ width: isMd ? undefined : 120 }} />}
-            {showBy && <col style={{ width: 120 }} />}
-            <col style={{ width: 130 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              {showWhen && <th scope="col" className={`${th} text-left pl-2`} style={thTop}>When</th>}
-              <th scope="col" className={`${th} text-left ${showWhen ? '' : 'pl-2'}`} style={thTop}>Member</th>
-              {(isMd || isSm) && <th scope="col" className={`${th} text-left`} style={thTop}>What happened</th>}
-              {showBy && <th scope="col" className={`${th} text-left`} style={thTop}>By</th>}
-              <th scope="col" className={`${th} text-right pr-2`} style={thTop}>Wallet</th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="wallet-activity" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Wallet activity" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              {showWhen && <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>When</TableColumn>}
+              <TableColumn id="c2" className={`${th} `} style={thTop}>Member</TableColumn>
+              {(isMd || isSm) && <TableColumn id="c3" className={`${th} `} style={thTop}>What happened</TableColumn>}
+              {showBy && <TableColumn id="c4" className={`${th}`} style={thTop}>By</TableColumn>}
+              <TableColumn id="c5" className={`${th} text-end `} style={thTop}>Wallet</TableColumn>
+              {actionColumn(th)}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && filtered.length === 0 && (all.length === 0
         ? <EmptyBlock icon="Wallet" title="No wallet activity in this period" hint="Money added, spent and gifts given show up here." action={rangeId !== 'all' ? { label: 'Show all time', run: () => patch({ r: 'all', from: '', to: '' }) } : null} />
         : <EmptyBlock icon="Wallet" title="Nothing matches" hint={anyFilter ? 'Try a different search or clear a filter.' : ''} action={{ label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', kind: '', tier: '', by: '', member: '' }); } }} />)}
-      {!loading && !error && filtered.length > 0 && (
-        <div className="flex items-center h-[52px] text-[12.5px] text-text-tertiary tabular-nums">{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</div>
-      )}
+      </div>
+      {!loading && !error && filtered.length > 0 ? (
+        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</div>
+      ) : <CardBottom />}
     </div>
   );
 };

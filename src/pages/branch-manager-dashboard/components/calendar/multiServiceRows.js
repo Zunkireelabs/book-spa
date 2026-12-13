@@ -1,3 +1,4 @@
+import { displayPrice } from '../../../../utils/serviceCatalog';
 // ZNLY-402 piece 3b: pure helpers for "+ Add another service" in the New booking panel (orgs with "Several services in one booking" ON).
 // The first service is the panel's own Service row; every extra row is { key, serviceId, therapistId, start } where `start` is '' until the user edits
 // it (then the row starts when the previous service ends).
@@ -9,13 +10,14 @@ let seq = 0;
 export const newRow = () => ({ key: `x${Date.now().toString(36)}${seq++}`, serviceId: '', therapistId: '', start: '' });
 
 /** [{ start, end, startMin, endMin, edited }] for each extra row, chained from the first service's end. */
-export function rowTimes(rows, services, firstStart, firstDuration) {
+// `freeFrom(staffId, from, minutes)` (optional) moves a row that has no hand-set start past that staff's own bookings: same staff stays, the service waits for them.
+export function rowTimes(rows, services, firstStart, firstDuration, freeFrom) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
   let prevEnd = (toMin(firstStart) ?? 0) + (firstDuration || 60);
   return (rows || []).map((r) => {
     const own = toMin(r.start);
-    const startMin = own ?? prevEnd;
     const dur = byId.get(r.serviceId)?.duration_minutes || 0;
+    const startMin = own ?? (freeFrom && r.therapistId && dur ? freeFrom(r.therapistId, prevEnd, dur) : prevEnd);
     const endMin = startMin + dur;
     prevEnd = endMin;
     return { start: minToClock(startMin), end: minToClock(endMin), startMin, endMin, edited: own != null };
@@ -23,14 +25,14 @@ export function rowTimes(rows, services, firstStart, firstDuration) {
 }
 
 /** The booking total over the first service and the extra rows. `approx` = a tiered service is in it (its price depends on who does it). */
-export function bookingTotal(first, rows, services) {
+export function bookingTotal(first, rows, services, tiers = {}) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const all = [first, ...(rows || []).map((r) => byId.get(r.serviceId))].filter(Boolean);
   let total = 0; let approx = false; let known = true;
   for (const s of all) {
-    const p = s.effective_price_npr ?? s.price_npr;
-    if (p == null) { known = false; continue; }
-    total += Number(p);
+    const p = displayPrice(s, tiers[s.id]);
+    if (!p) { known = false; continue; }
+    total += p.amount;
     if (s.price_type === 'tiered') approx = true;
   }
   return { total, approx, known, count: all.length };
@@ -43,9 +45,9 @@ export const rowsIncompleteReason = (rows, offset = 0) => {
 };
 
 /** The `services` list createBookingGroup takes: the first service, then each extra row, with its own start and staff. */
-export function toGroupServices({ first, firstStart, firstTherapistIds, rows, services, overrides = [], overrideNotes = [] }) {
+export function toGroupServices({ first, firstStart, firstTherapistIds, rows, services, overrides = [], overrideNotes = [], freeFrom }) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
-  const times = rowTimes(rows, services, firstStart, first?.duration_minutes);
+  const times = rowTimes(rows, services, firstStart, first?.duration_minutes, freeFrom);
   return [
     { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
     ...rows.map((r, i) => {

@@ -2,22 +2,40 @@ import React from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { viewerAccess } from '../../services/dataMasking';
 import Button from '../../components/ui/Button';
-import ScrollRow from '../../components/ui/ScrollRow';
+import Icon from '../../components/AppIcon';
+import { ButtonGroup, ButtonGroupItem } from 'components/base/buttons/button-group';
+import { Menu, MENU_ROW } from '../../components/ui/ListToolbarKit';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../lib/featureFlags';
 
-/** The front-desk buttons, same order everywhere (Front desk, Branch view): New booking · Check booking · Collect payment · Walk-in. */
+const glyph = (name) => ({ className }) => <Icon name={name} size={18} className={className} />;
+const SearchIcon = glyph('Search');
+const CollectIcon = glyph('HandCoins');
+const MoreIcon = glyph('MoreHorizontal');
+
+/** The front-desk buttons, same order everywhere (Front desk, Branch view): Check booking · Collect payment · More (Walk-in, membership, voucher) · New booking. */
 const DeskButtons = ({ onNew, onWalkIn, onGo, extras = false }) => {
   const { profile } = useAuth();
   const money = viewerAccess(profile).canViewPrices; // ZNLY-235: no money buttons for a no-prices login
+  // One primary, the two everyday lookups beside it, the rest in "More" (was six equal buttons that clipped on a phone).
+  const more = [
+    { icon: 'DoorOpen', label: 'Walk-in', run: onWalkIn },
+    ...(extras && money && MEMBERSHIP_ENABLED ? [{ icon: 'CreditCard', label: 'New membership', run: () => onGo('new-membership') }] : []),
+    ...(extras && money && VOUCHER_ENABLED ? [{ icon: 'Ticket', label: 'New voucher', run: () => onGo('new-voucher') }] : []),
+  ];
   return (
-  <ScrollRow>
-    <Button size="sm" variant="primary" iconName="Plus" onClick={onNew}>New booking</Button>
-    <Button size="sm" variant="outline" className="max-md:order-1" iconName="Search" onClick={() => onGo('check-booking')}>Check booking</Button>
-    {money && <Button size="sm" variant="outline" iconName="HandCoins" onClick={() => onGo('collect-payment')}>Collect payment</Button>}
-    <Button size="sm" variant="outline" iconName="DoorOpen" onClick={onWalkIn}>Walk-in</Button>
-    {extras && money && MEMBERSHIP_ENABLED && <Button size="sm" variant="outline" className="max-md:order-2" iconName="CreditCard" onClick={() => onGo('new-membership')}>New membership</Button>}
-    {extras && money && VOUCHER_ENABLED && <Button size="sm" variant="outline" className="max-md:order-2" iconName="Ticket" onClick={() => onGo('new-voucher')}>New voucher</Button>}
-  </ScrollRow>
+    <div className="flex flex-wrap items-center gap-2">
+      <ButtonGroup size="small" aria-label="Front desk lookups">
+        <ButtonGroupItem size="small" leadingIcon={SearchIcon} onClick={() => onGo('check-booking')}>Check booking</ButtonGroupItem>
+        {money && <ButtonGroupItem size="small" leadingIcon={CollectIcon} onClick={() => onGo('collect-payment')}>Collect payment</ButtonGroupItem>}
+        <Menu title="More" trigger={(open, toggle) => (
+          <ButtonGroupItem size="small" onClick={toggle} aria-haspopup="menu" aria-expanded={open} leadingIcon={MoreIcon}>More</ButtonGroupItem>)}>
+          {(close) => more.map((m) => (
+            <Button key={m.label} variant="ghost" size="sm" fullWidth iconName={m.icon} role="menuitem" className="justify-start" onClick={() => { m.run(); close(); }}>{m.label}</Button>
+          ))}
+        </Menu>
+      </ButtonGroup>
+      <Button size="sm" variant="primary" iconName="Plus" className="ml-auto" onClick={onNew}>New booking</Button>
+    </div>
   );
 };
 

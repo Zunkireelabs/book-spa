@@ -1,10 +1,14 @@
 import { friendlyError } from '../../../../utils/friendlyError';
+import { Checkbox } from 'components/base/checkbox/checkbox';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Icon from '../../../../components/AppIcon';
 import FilterBar from '../../../../components/ui/FilterBar';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
 import { getReferralsReport, setReferralCommission } from '../../../../services/api';
+import Button from 'components/ui/Button';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { rowStop } from '../Area/listKit';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -146,6 +150,8 @@ const ReferralsReportPanel = ({ branchId }) => {
     />
   );
 
+  const sortAria = (key) => (sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+
   const toggleExpand = (key) => {
     setExpanded(prev => {
       const next = new Set(prev);
@@ -283,13 +289,7 @@ const ReferralsReportPanel = ({ branchId }) => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -332,19 +332,8 @@ const ReferralsReportPanel = ({ branchId }) => {
             placeholder={bulkType === 'percentage' ? '%' : 'NPR'}
             className="w-24 rounded-spa border border-border bg-surface px-2 py-1.5 font-data text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/50 focus:border-primary"
           />
-          <button
-            onClick={applyBulk}
-            disabled={bulkSaving || bulkValue === ''}
-            className="px-3 py-1.5 rounded-spa bg-primary text-white text-sm font-body-medium disabled:opacity-50"
-          >
-            {bulkSaving ? 'Applying…' : 'Apply'}
-          </button>
-          <button
-            onClick={() => setSelectedGroups(new Set())}
-            className="px-3 py-1.5 rounded-spa border border-border text-sm font-body-medium text-text-secondary hover:bg-background"
-          >
-            Clear
-          </button>
+          <Button variant="primary" onClick={applyBulk} disabled={bulkValue === ''} loading={bulkSaving}>{bulkSaving ? 'Applying…' : 'Apply'}</Button>
+          <Button variant="secondary" onClick={() => setSelectedGroups(new Set())}>Clear</Button>
         </div>
       )}
 
@@ -373,161 +362,119 @@ const ReferralsReportPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-background border-b border-border">
-                  <th className="w-10 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      ref={(el) => { if (el) el.indeterminate = selectedInView > 0 && !allSelected; }}
-                      onChange={toggleSelectAll}
-                      className="w-4 h-4 align-middle cursor-pointer accent-primary"
-                    />
-                  </th>
-                  <th className="text-left px-4 py-3">
-                    <button type="button" onClick={() => handleSort('name')} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary">
-                      <span>Referred By</span>{sortIcon('name')}
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <button type="button" onClick={() => handleSort('commission')} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary">
-                      <span>Commission</span>{sortIcon('commission')}
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <button type="button" onClick={() => handleSort('bookings')} className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary">
-                      <span># Bookings</span>{sortIcon('bookings')}
-                    </button>
-                  </th>
-                  <th className="w-10" />
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((g) => {
+          <Table aria-label="Referrals report" size="sm">
+            <TableHeader>
+              <TableColumn id="select" className="w-10">
+                <Checkbox size="sm" slot={null} aria-label="Select all" isSelected={allSelected} isIndeterminate={selectedInView > 0 && !allSelected} onChange={toggleSelectAll} />
+              </TableColumn>
+              <TableColumn id="name" isRowHeader aria-sort={sortAria('name')}>
+                <Button variant="ghost" size="xs" onClick={() => handleSort('name')}>
+                  <span>Referred By</span>{sortIcon('name')}
+                </Button>
+              </TableColumn>
+              <TableColumn id="commission" className="text-end" aria-sort={sortAria('commission')}>
+                <Button variant="ghost" size="xs" onClick={() => handleSort('commission')}>
+                  <span>Commission</span>{sortIcon('commission')}
+                </Button>
+              </TableColumn>
+              <TableColumn id="bookings" className="text-end" aria-sort={sortAria('bookings')}>
+                <Button variant="ghost" size="xs" onClick={() => handleSort('bookings')}>
+                  <span># Bookings</span>{sortIcon('bookings')}
+                </Button>
+              </TableColumn>
+              <TableColumn id="toggle" className="w-10"><span className="sr-only">Expand</span></TableColumn>
+            </TableHeader>
+            <TableBody>
+              {[
+                ...sorted.flatMap((g) => {
                   const key = g.referredBy;
                   const isOpen = expanded.has(key);
-                  return (
-                    <React.Fragment key={key}>
-                      <tr
-                        className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast cursor-pointer"
-                        onClick={() => toggleExpand(key)}
-                      >
-                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={selectedGroups.has(key)}
-                            onChange={() => toggleSelect(key)}
-                            className="w-4 h-4 align-middle cursor-pointer accent-primary"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1.5 font-body font-body-medium text-sm text-text-primary">
-                            <Icon name="UserCheck" size={15} className="text-primary" />
-                            {g.referredBy}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right font-data font-data-medium text-sm text-success font-semibold whitespace-nowrap">
-                          {formatNPR(g.totalCommission)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-data text-sm text-text-secondary whitespace-nowrap">
-                          {g.bookingCount}
-                        </td>
-                        <td className="px-2 py-3 text-text-tertiary">
-                          <Icon name={isOpen ? 'ChevronUp' : 'ChevronDown'} size={16} />
-                        </td>
-                      </tr>
-
-                      {isOpen && g.bookings.map((b) => (
-                        <tr key={b.bookingId} className="border-b border-border last:border-b-0 bg-background/30">
-                          <td colSpan={5} className="px-4 py-2.5">
-                            <div className="flex items-center justify-between gap-3 flex-wrap pl-4">
-                              <div className="min-w-0">
-                                <span className="font-body font-body-medium text-sm text-text-primary">{b.customerName}</span>
-                                <span className="font-body text-xs text-text-secondary ml-2">
-                                  #{b.bookingNumber} · {b.serviceName} · {formatDateOnly(b.date)} · {formatNPR(b.finalAmount)}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-3 shrink-0">
-                                {editing === b.bookingId ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <div className="w-20">
-                                      <CustomSelect options={TYPE_OPTIONS} value={editType} onChange={setEditType} size="sm" />
-                                    </div>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="0.01"
-                                      autoFocus
-                                      value={editValue}
-                                      onChange={(e) => setEditValue(e.target.value)}
-                                      onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(b.bookingId); }}
-                                      placeholder={editType === 'percentage' ? '%' : 'NPR'}
-                                      className="w-24 rounded-spa border border-border bg-surface px-2 py-1 font-data text-xs text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/50 focus:border-primary"
-                                    />
-                                    <button
-                                      onClick={() => saveEdit(b.bookingId)}
-                                      disabled={saving || editValue === ''}
-                                      className="px-2 py-1 rounded-spa bg-primary text-white text-xs font-body-medium disabled:opacity-50"
-                                    >
-                                      Save
-                                    </button>
-                                    {b.commissionType && (
-                                      <button
-                                        onClick={() => clearEdit(b.bookingId)}
-                                        disabled={saving}
-                                        className="px-2 py-1 rounded-spa border border-border text-xs font-body-medium text-error hover:bg-error/5"
-                                      >
-                                        Clear
-                                      </button>
-                                    )}
-                                    <button
-                                      onClick={() => setEditing(null)}
-                                      className="p-1 rounded-spa hover:bg-background text-text-secondary"
-                                    >
-                                      <Icon name="X" size={14} />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <>
-                                    <span className="font-body text-xs text-text-secondary">
-                                      Rule: <span className="text-text-primary font-body-medium">{commissionLabel(b.commissionType, b.commissionValue)}</span>
-                                    </span>
-                                    <span className="font-data text-sm text-success font-semibold w-24 text-right">
-                                      {formatNPR(b.commission)}
-                                    </span>
-                                    <button
-                                      onClick={() => startEdit(b)}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-spa border border-border bg-surface text-xs font-body-medium text-primary hover:bg-background spa-transition-fast"
-                                    >
-                                      <Icon name="Pencil" size={13} />
-                                      {b.commissionType ? 'Edit' : 'Set'}
-                                    </button>
-                                  </>
-                                )}
-                              </div>
+                  return [
+                    <TableRow key={key} id={key} onAction={() => toggleExpand(key)}>
+                      <TableCell>
+                        <div {...rowStop}>
+                          <Checkbox size="sm" slot={null} aria-label={`Select ${g.referredBy}`} isSelected={selectedGroups.has(key)} onChange={() => toggleSelect(key)} />
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1.5 font-body font-body-medium text-sm text-text-primary">
+                          <Icon name="UserCheck" size={15} className="text-primary" />
+                          {g.referredBy}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-end-medium text-sm text-success font-semibold whitespace-nowrap">
+                        {formatNPR(g.totalCommission)}
+                      </TableCell>
+                      <TableCell className="text-end text-sm text-text-secondary whitespace-nowrap">
+                        {g.bookingCount}
+                      </TableCell>
+                      <TableCell className="text-text-tertiary">
+                        <Icon name={isOpen ? 'ChevronUp' : 'ChevronDown'} size={16} />
+                      </TableCell>
+                    </TableRow>,
+                    ...(isOpen ? g.bookings.map((b) => (
+                      <TableRow key={`${key}::${b.bookingId}`} id={`${key}::${b.bookingId}`} className="bg-background/30">
+                        <TableCell colSpan={5}>
+                          <div {...rowStop} className="flex items-center justify-between gap-3 flex-wrap pl-4">
+                            <div className="min-w-0">
+                              <span className="font-body font-body-medium text-sm text-text-primary">{b.customerName}</span>
+                              <span className="font-body text-xs text-text-secondary ml-2">
+                                #{b.bookingNumber} · {b.serviceName} · {formatDateOnly(b.date)} · {formatNPR(b.finalAmount)}
+                              </span>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="bg-background border-t-2 border-border">
-                  <td />
-                  <td className="px-4 py-3 font-body font-body-semibold text-sm text-text-primary">Total</td>
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-success whitespace-nowrap">
+                            <div className="flex items-center gap-3 shrink-0">
+                              {editing === b.bookingId ? (
+                                <div className="flex items-center gap-1.5">
+                                  <div className="w-20">
+                                    <CustomSelect options={TYPE_OPTIONS} value={editType} onChange={setEditType} size="sm" />
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    autoFocus
+                                    value={editValue}
+                                    onChange={(e) => setEditValue(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(b.bookingId); }}
+                                    placeholder={editType === 'percentage' ? '%' : 'NPR'}
+                                    className="w-24 rounded-spa border border-border bg-surface px-2 py-1 font-data text-xs text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                                  />
+                                  <Button variant="primary" size="xs" onClick={() => saveEdit(b.bookingId)} disabled={saving || editValue === ''}>Save</Button>
+                                  {b.commissionType && (
+                                    <Button variant="secondary" size="xs" onClick={() => clearEdit(b.bookingId)} disabled={saving}>Clear</Button>
+                                  )}
+                                  <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Cancel edit" onClick={() => setEditing(null)} />
+                                </div>
+                              ) : (
+                                <>
+                                  <span className="font-body text-xs text-text-secondary">
+                                    Rule: <span className="text-text-primary font-body-medium">{commissionLabel(b.commissionType, b.commissionValue)}</span>
+                                  </span>
+                                  <span className="font-data text-sm text-success font-semibold w-24 text-end">
+                                    {formatNPR(b.commission)}
+                                  </span>
+                                  <Button variant="secondary" size="xs" iconName="Pencil" onClick={() => startEdit(b)}>{b.commissionType ? 'Edit' : 'Set'}</Button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )) : []),
+                  ];
+                }),
+                <TableRow key="total" id="total" className="bg-background font-semibold">
+                  <TableCell>{null}</TableCell>
+                  <TableCell className="font-body font-body-semibold text-sm text-text-primary">Total</TableCell>
+                  <TableCell className="text-end-semibold text-sm text-success whitespace-nowrap">
                     {formatNPR(totalCommission)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-data text-sm text-text-secondary">{totalBookings}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </TableCell>
+                  <TableCell className="text-end text-sm text-text-secondary">{totalBookings}</TableCell>
+                  <TableCell>{null}</TableCell>
+                </TableRow>,
+              ]}
+            </TableBody>
+          </Table>
         )}
       </div>
     </div>

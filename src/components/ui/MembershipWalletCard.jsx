@@ -33,7 +33,7 @@ const MembershipWalletCard = ({ membership, paidThisVisit = 0, pendingDeduction 
           <Icon name="Wallet" size={14} className="text-primary shrink-0" />
           <span className="font-body font-body-medium text-sm text-text-primary truncate">{membership.tierName}</span>
           {membership.membershipNumber && (
-            <span className="font-data font-data-medium text-[11px] tracking-widest text-text-secondary">{membership.membershipNumber}</span>
+            <span className="font-data font-data-medium text-caption-2-regular tracking-widest text-text-secondary">{membership.membershipNumber}</span>
           )}
           <span className={`inline-flex items-center space-x-1 px-1.5 py-0.5 rounded-full text-[10px] font-caption font-caption-medium ${styles.pill}`}>
             {styles.label}
@@ -52,28 +52,28 @@ const MembershipWalletCard = ({ membership, paidThisVisit = 0, pendingDeduction 
         </div>
       </div>
       {pendingDeduction > 0 && (
-        <p className="mt-1.5 font-caption text-[11px] text-text-secondary">
+        <p className="mt-1.5 font-caption text-caption-2-regular text-text-secondary">
           Left after this payment: {formatNPR(projectedBalance)}
         </p>
       )}
       {paidThisVisit > 0 && (
-        <p className="mt-1.5 font-caption text-[11px] text-text-secondary">
+        <p className="mt-1.5 font-caption text-caption-2-regular text-text-secondary">
           Paid from wallet for this visit: {formatNPR(paidThisVisit)}
         </p>
       )}
       {membership.status === 'lapsed' && (
-        <p className="mt-1.5 font-caption text-[11px] text-warning">
+        <p className="mt-1.5 font-caption text-caption-2-regular text-warning">
           Membership expired on {membership.expiryDate || '—'}. Wallet balance is still spendable but
           discount privileges no longer apply.
         </p>
       )}
       {membership.status === 'pending' && (
-        <p className="mt-1.5 font-caption text-[11px] text-amber-700">
+        <p className="mt-1.5 font-caption text-caption-2-regular text-amber-700">
           Pending activation — wallet is not yet usable for booking payments. Top up to NPR {Number(membership.tierAdvanceAmount).toLocaleString('en-IN')} to activate.
         </p>
       )}
       {membership.status === 'depleted' && (
-        <p className="mt-1.5 font-caption text-[11px] text-text-tertiary">
+        <p className="mt-1.5 font-caption text-caption-2-regular text-text-tertiary">
           Wallet is depleted.
         </p>
       )}

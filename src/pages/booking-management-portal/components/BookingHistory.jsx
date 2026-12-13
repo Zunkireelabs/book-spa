@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import { to12h } from '../../../services/bookingTransformers';
 
@@ -81,16 +82,7 @@ const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
                       </span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => toggleExpanded(booking.id)}
-                    className="p-2 rounded-spa hover:bg-background spa-transition-fast"
-                  >
-                    <Icon 
-                      name={expandedBooking === booking.id ? "ChevronUp" : "ChevronDown"} 
-                      size={16} 
-                      className="text-text-secondary" 
-                    />
-                  </button>
+                  <Button variant="ghost" size="sm" iconOnly iconName={expandedBooking === booking.id ? "ChevronUp" : "ChevronDown"} aria-label="Toggle details" onClick={() => toggleExpanded(booking.id)} />
                 </div>
               </div>
 
@@ -167,9 +159,7 @@ const BookingHistory = ({ bookings, staffLabel = 'Therapist' }) => {
                           </div>
                         </div>
                         {!booking.rating && (
-                          <button className="px-3 py-1 text-xs font-caption font-caption-normal text-primary border border-primary rounded-spa hover:bg-primary/5 spa-transition-fast">
-                            Rate Service
-                          </button>
+                          <Button variant="secondary" size="sm">Rate Service</Button>
                         )}
                       </div>
                     </div>

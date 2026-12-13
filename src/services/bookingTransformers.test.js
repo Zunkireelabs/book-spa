@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { excludeRelatedFromPreviousDue } from './bookingTransformers';
+import { excludeRelatedFromPreviousDue , toTitleCase } from './bookingTransformers';
 
 describe('excludeRelatedFromPreviousDue', () => {
   it('removes a previousDue booking whose bookingId matches a related booking id', () => {
@@ -59,4 +59,17 @@ describe('visitId (ZNLY-402)', () => {
     expect(transformBooking({ id: 'x', visit_id: 'v1' }).visitId).toBe('v1');
     expect(transformBooking({ id: 'x' }).visitId).toBeNull();
   });
+});
+
+describe('toTitleCase keeps capitals typed on purpose', () => {
+  it.each([
+    ['mary-jane o\'brien', 'Mary-Jane O\'Brien'],
+    ['  ram   sharma ', 'Ram Sharma'],
+    ['RAM SHARMA', 'Ram Sharma'],
+    ['SITA KC', 'Sita KC'],
+    ['QC Scenario', 'QC Scenario'],
+    ['KC', 'KC'],
+    ['McDonald', 'McDonald'],
+    ['sita KC', 'Sita KC'],
+  ])('%s -> %s', (input, out) => expect(toTitleCase(input)).toBe(out));
 });

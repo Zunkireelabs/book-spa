@@ -1,5 +1,6 @@
 import React from 'react';
 import Icon from '../AppIcon';
+import Button from 'components/ui/Button';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount).toLocaleString('en-IN')}`;
@@ -50,13 +51,7 @@ const ReferralRewardCard = ({ referralReward, pendingWalletDeduction = 0, onAppl
               <span className="font-body font-body-normal text-xs text-text-secondary truncate">
                 {v.label} ({formatNPR(v.value)})
               </span>
-              <button
-                type="button"
-                onClick={() => onApplyVoucher(v)}
-                className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-caption font-caption-medium bg-accent/10 text-accent hover:bg-accent/20 spa-transition-fast"
-              >
-                Apply
-              </button>
+              <Button variant="secondary" size="xs" className="shrink-0" onClick={() => onApplyVoucher(v)}>Apply</Button>
             </div>
           ))}
         </div>

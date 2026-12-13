@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 
 import Input from '../../../components/ui/Input';
 import PhoneField from '../../../components/ui/PhoneField';
@@ -8,6 +11,7 @@ import { checkExistingCustomerByPhone, findCustomerMatch } from '../../../servic
 import { formatNPR } from '../../../services/bookingTransformers';
 import { useTenant } from '../../../contexts/TenantContext';
 
+import { Textarea } from 'components/base/textarea/textarea';
 // showSummary defaults to true so the v2 wizard (which has no summary elsewhere) is
 // unaffected; the provider-profile flow already shows a live, multi-service summary
 // in its own SummaryCard and sets this false to avoid a second, contradicting one.
@@ -304,20 +308,8 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
                 Looks like you've booked with us before under this name.
               </p>
               <div className="flex gap-3 mt-2">
-                <button
-                  type="button"
-                  onClick={acceptCustomerMatch}
-                  className="font-body font-body-medium text-xs text-primary hover:underline spa-touch-target"
-                >
-                  Yes, that's me
-                </button>
-                <button
-                  type="button"
-                  onClick={dismissCustomerMatch}
-                  className="font-body font-body-normal text-xs text-text-secondary hover:underline spa-touch-target"
-                >
-                  No, this is different
-                </button>
+                <Button variant="ghost" size="xs" onClick={acceptCustomerMatch}>Yes, that's me</Button>
+                <Button variant="ghost" size="xs" onClick={dismissCustomerMatch}>No, this is different</Button>
               </div>
             </div>
           </div>
@@ -420,8 +412,8 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
             </label>
             <div className="grid grid-cols-3 gap-2 sm:gap-4">
               {[
-                { value: 'male', label: 'Male', icon: 'User' },
-                { value: 'female', label: 'Female', icon: 'User' },
+                { value: 'male', label: 'Male', icon: 'Male' },
+                { value: 'female', label: 'Female', icon: 'Female' },
                 { value: 'other', label: 'Other', icon: 'User' }
               ].map((option) => (
                 <label
@@ -519,20 +511,19 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
             )}
 
             {customerInfo.referralSource === 'social_media' && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-                {['Facebook', 'Instagram', 'TikTok', 'Other'].map((platform) => (
-                  <button
-                    key={platform}
-                    type="button"
-                    onClick={() => onCustomerInfoChange({ ...customerInfo, referralSocialPlatform: platform })}
-                    className={`px-3 py-2 rounded-spa border-2 text-sm font-body font-body-medium spa-transition-fast ${
-                      customerInfo.referralSocialPlatform === platform
-                        ? 'border-primary bg-primary/5 text-text-primary' :'border-border text-text-secondary hover:border-primary/50'
-                    }`}
-                  >
-                    {platform}
-                  </button>
-                ))}
+              <div className="pt-2">
+                <SegmentedControl
+                  aria-label="Social media platform"
+                  selectedKeys={customerInfo.referralSocialPlatform ? [customerInfo.referralSocialPlatform] : []}
+                  onSelectionChange={(keys) => {
+                    const [platform] = [...keys];
+                    if (platform) onCustomerInfoChange({ ...customerInfo, referralSocialPlatform: platform });
+                  }}
+                >
+                  {['Facebook', 'Instagram', 'TikTok', 'Other'].map((platform) => (
+                    <SegmentedControlItem key={platform} id={platform}>{platform}</SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
               </div>
             )}
 
@@ -555,14 +546,13 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
             <label className="font-body font-body-medium text-sm text-text-primary">
               Special Requests (Optional)
             </label>
-            <textarea
+            <Textarea
               name="specialRequests"
               data-ph-mask
               value={customerInfo.specialRequests || ''}
-              onChange={handleInputChange}
+              onChange={(v) => handleInputChange({ target: { name: 'specialRequests', value: v } })}
               placeholder="Any special requirements or health conditions we should know about..."
               rows={3}
-              className="w-full px-3 py-2 border border-border rounded-spa bg-surface text-text-primary focus:ring-2 focus:ring-primary focus:border-primary spa-transition-fast resize-none"
             />
           </div>
         </div>
@@ -584,13 +574,9 @@ const CustomerForm = ({ customerInfo, onCustomerInfoChange, selectedBranch, sele
           <div className="flex-1">
             <span className="font-body font-body-normal text-sm text-text-primary">
               I agree to the{' '}
-              <button className="text-primary hover:text-primary/80 spa-transition-fast">
-                Terms and Conditions
-              </button>
+              <LinkButton variant="primary" size="small">Terms and Conditions</LinkButton>
               {' '}and{' '}
-              <button className="text-primary hover:text-primary/80 spa-transition-fast">
-                Privacy Policy
-              </button>
+              <LinkButton variant="primary" size="small">Privacy Policy</LinkButton>
             </span>
             <p className="font-caption font-caption-normal text-xs text-text-secondary mt-1">
               By proceeding, you consent to receive booking confirmations and updates via email and SMS.

@@ -1,5 +1,6 @@
 // ZNLY-410 step 2: the page a customer opens from the bill link: /:orgSlug/bill/:token. No login. Same <Bill/> as the staff View.
 import React, { useEffect, useState } from 'react';
+import Button from 'components/ui/Button';
 import { useParams } from 'react-router-dom';
 import { Bill, BILL_CSS } from '../../components/ui/Bill/Bill';
 import { buildBill, billSource, billDate } from '../../utils/buildBill';
@@ -47,7 +48,7 @@ const PublicBill = () => {
       </div>
       {d.updatedAt && <p className="mt-3 text-center text-xs text-text-secondary">Updated {billDate(nepalDateOf(d.updatedAt))}</p>}
       <div className="no-print mt-4 flex justify-center">
-        <button type="button" onClick={() => window.print()} className="h-11 px-5 rounded-spa bg-primary text-white text-sm font-medium">Print / Save as PDF</button>
+        <Button onClick={() => window.print()}>Print / Save as PDF</Button>
       </div>
     </Shell>
   );

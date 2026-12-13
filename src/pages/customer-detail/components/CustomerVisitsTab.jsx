@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { Card, VisitRow, visitMoney, npr, clock } from './CustomerVisitRow';
 import { shortDate } from '../../../utils/customerDirectory';
 
@@ -14,14 +15,14 @@ const CustomerVisitsTab = ({ data, detail, onOpenBooking }) => {
   const [which, setWhich] = useState(upcoming.length > 0 ? 'upcoming' : 'past');
   const owedById = Object.fromEntries((detail?.owed || []).map((o) => [o.bookingId, o]));
   const rows = which === 'upcoming' ? upcoming : past;
-  const pill = (key, label) => (
-    <button type="button" onClick={() => setWhich(key)} className={`h-8 px-3 rounded-full text-[13px] border ${which === key ? 'bg-primary/10 border-primary/30 text-primary font-medium' : 'bg-surface border-border text-text-secondary hover:bg-background'}`}>{label}</button>
-  );
   return (
     <div className="space-y-3">
-      <div className="flex gap-2 flex-wrap">{pill('upcoming', `Upcoming ${upcoming.length}`)}{pill('past', `Past ${past.length} booking${past.length === 1 ? '' : 's'}`)}</div>
+      <SegmentedControl aria-label="Visits" selectedKeys={[which]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setWhich(v); }}>
+        <SegmentedControlItem id="upcoming">{`Upcoming ${upcoming.length}`}</SegmentedControlItem>
+        <SegmentedControlItem id="past">{`Past ${past.length} booking${past.length === 1 ? '' : 's'}`}</SegmentedControlItem>
+      </SegmentedControl>
       <Card title={which === 'upcoming' ? 'Upcoming' : 'Past bookings'}>
-        {rows.length === 0 ? <p className="px-4 py-4 text-[13px] text-text-secondary">{which === 'upcoming' ? 'No upcoming bookings' : 'No past bookings'}</p> : rows.map((h) => {
+        {rows.length === 0 ? <p className="px-4 py-4 text-body-2-regular text-text-secondary">{which === 'upcoming' ? 'No upcoming bookings' : 'No past bookings'}</p> : rows.map((h) => {
           const mo = void_.includes(h.status) && !h.refundTotal ? { text: 'Nothing owed', cls: 'text-text-secondary' } : visitMoney(h, owedById);
           const dep = which === 'upcoming' ? Math.min(h.paidTotal || 0, h.finalAmount) : 0;
           return (

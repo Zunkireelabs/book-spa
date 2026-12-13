@@ -254,3 +254,19 @@ export function singleMoveOverlap({ allow, staffId, date, startTime, minutes, bo
   if (!allow || !staffId || !minutes || s == null) return null;
   return overlapNote(staffId, s, s + minutes, (bookings || []).filter((b) => b.date === date), [ownId]);
 }
+
+/** The customer's own active booking (raw, snake_case) on the day that overlaps [start, end) minutes, or null: one person can't be in two chairs.
+ *  Touching ends don't clash. `excludeIds` = the bookings being edited. Returns { start, end, service, staffIds }. */
+export function customerOverlap(customerId, start, end, bookingsOfDay, excludeIds = null) {
+  if (!customerId || start == null || end == null) return null;
+  const skip = excludeIds ? new Set(excludeIds) : null;
+  const hits = [];
+  for (const b of bookingsOfDay || []) {
+    if (b.customer_id !== customerId || !ACTIVE(b) || skip?.has(b.id)) continue;
+    const s = mins(b.start_time);
+    if (s == null) continue;
+    const e = mins(b.end_time) ?? s + 60;
+    if (start < e && end > s) hits.push({ start: s, end: e, service: b.service?.name || b.service_name_snapshot || '', staffIds: b.booking_therapists?.length ? b.booking_therapists.map((bt) => bt.therapist_id) : b.therapist_id ? [b.therapist_id] : [] });
+  }
+  return hits.sort((a, b) => a.start - b.start)[0] || null;
+}

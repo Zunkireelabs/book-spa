@@ -1,6 +1,7 @@
 import React from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
+import { LinkButton } from 'components/base/buttons/link-button';
 
 export const npr = (n) => `NPR ${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 
@@ -45,7 +46,7 @@ export const Problem = ({ message, onRetry }) => (
   <div className="flex items-center gap-2 p-4 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
     <Icon name="AlertCircle" size={16} />
     <span className="flex-1">{message}</span>
-    {onRetry && <button type="button" onClick={onRetry} className="underline">Retry</button>}
+    {onRetry && <LinkButton size="small" variant="secondary" onClick={onRetry}>Retry</LinkButton>}
   </div>
 );
 
@@ -75,9 +76,7 @@ export const Section = ({ id, title, sub, right, editing = false, dimmed = false
       <span className="ml-auto flex items-center gap-2.5">
         {right}
         {canEdit && !editing && (
-          <button type="button" onClick={onEdit} aria-label={`Edit ${title}`} className="h-[30px] px-3 inline-flex items-center gap-1.5 rounded-[7px] border border-border bg-surface text-xs font-medium text-text-primary hover:bg-background">
-            <Icon name="Pencil" size={13} />Edit
-          </button>
+          <Button variant="secondary" size="sm" iconName="Pencil" onClick={onEdit} aria-label={`Edit ${title}`}>Edit</Button>
         )}
       </span>
     </div>
@@ -107,7 +106,7 @@ export const KV = ({ items }) => (
       <div key={it.label} className={it.wide ? 'sm:col-span-2' : ''}>
         <dt className="text-xs font-medium text-text-secondary">{it.label}</dt>
         <dd className="mt-1 text-sm text-text-primary leading-normal">
-          {it.value ? it.value : it.onAdd ? <button type="button" onClick={it.onAdd} className="text-primary font-medium hover:underline">+ {it.add}</button> : <span className="text-text-tertiary">—</span>}
+          {it.value ? it.value : it.onAdd ? <LinkButton type="button" onClick={it.onAdd} variant="primary" size="small">+ {it.add}</LinkButton> : <span className="text-text-tertiary">—</span>}
         </dd>
       </div>
     ))}

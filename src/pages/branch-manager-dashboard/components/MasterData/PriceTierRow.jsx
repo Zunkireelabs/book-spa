@@ -37,7 +37,7 @@ const PriceTierRow = ({ therapistId }) => {
 
   return (
     <section data-price-tier-row>
-      <div className="flex items-center gap-3 text-[13px] text-[#515152]">
+      <div className="flex items-center gap-3 text-body-2-regular text-[#515152]">
         <span className="flex-1">Price tier</span>
         <div className="w-[170px]">
           <CustomSelect
@@ -49,8 +49,8 @@ const PriceTierRow = ({ therapistId }) => {
           />
         </div>
       </div>
-      {error && <p role="alert" className="mt-1.5 text-[12px] text-error">{error}</p>}
-      <p className="mt-1 text-[12px] text-text-tertiary">Sets what a service with tier prices costs when this person does it. Appointments already booked keep their price.</p>
+      {error && <p role="alert" className="mt-1.5 text-caption-1-regular text-error">{error}</p>}
+      <p className="mt-1 text-caption-1-regular text-text-tertiary">Sets what a service with tier prices costs when this person does it. Appointments already booked keep their price.</p>
     </section>
   );
 };

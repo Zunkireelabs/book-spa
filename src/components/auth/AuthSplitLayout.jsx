@@ -44,7 +44,7 @@ const AuthSplitLayout = ({ title, subtitle, bottom, children }) => (
       </div>
     </div>
 
-    <p className="py-3 text-center text-[13px] leading-snug text-[#555] md:h-10 md:py-0 md:leading-10">
+    <p className="py-3 text-center text-body-2-regular leading-snug text-[#555] md:h-10 md:py-0 md:leading-10">
       By clicking continue, you agree to our{' '}
       <a href="#" className="text-[#111] underline underline-offset-2">Terms of Service</a>{' '}
       and{' '}

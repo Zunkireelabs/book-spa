@@ -1,8 +1,10 @@
 import { friendlyError } from '../../utils/friendlyError';
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState } from 'react';
 import Icon from '../AppIcon';
 import PhoneField, { usePhoneState } from './PhoneField';
 import { updateCustomerContact } from '../../services/api';
+import Button from 'components/ui/Button';
 
 // Inline "add/edit email or phone" affordance dropped into the Membership /
 // Voucher / Package detail modals — these customers are frequently enrolled
@@ -64,21 +66,21 @@ const CustomerContactQuickEdit = ({ customerId, email, phone, onSaved }) => {
 
   if (!editing) {
     return (
-      <button
-        type="button"
+      <LinkButton
+        variant="secondary"
+        size="xs"
         onClick={startEditing}
-        className="inline-flex items-center gap-1 font-caption text-xs text-text-secondary hover:text-primary spa-transition-fast"
+        leadingIcon={(p) => <Icon name="Pencil" size={11} {...p} />}
       >
-        <Icon name="Pencil" size={11} />
         {email ? 'Edit contact' : 'Add email'}
-      </button>
+      </LinkButton>
     );
   }
 
   return (
     <div className="bg-background border border-border rounded-spa px-3 py-3 space-y-2.5">
       <div>
-        <label className="block font-caption text-[11px] text-text-tertiary uppercase tracking-wide mb-1">Email</label>
+        <label className="block font-caption text-caption-2-regular text-text-tertiary uppercase tracking-wide mb-1">Email</label>
         <input
           type="email"
           value={emailInput}
@@ -88,7 +90,7 @@ const CustomerContactQuickEdit = ({ customerId, email, phone, onSaved }) => {
         />
       </div>
       <div>
-        <label className="block font-caption text-[11px] text-text-tertiary uppercase tracking-wide mb-1">Phone</label>
+        <label className="block font-caption text-caption-2-regular text-text-tertiary uppercase tracking-wide mb-1">Phone</label>
         <PhoneField {...phoneField.field} id="quick-edit-phone" />
       </div>
 
@@ -100,22 +102,8 @@ const CustomerContactQuickEdit = ({ customerId, email, phone, onSaved }) => {
       )}
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="px-3 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-        >
-          {saving ? 'Saving...' : 'Save'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setEditing(false)}
-          disabled={saving}
-          className="px-3 py-1.5 rounded-spa text-xs font-body font-body-medium text-text-secondary hover:bg-surface spa-transition-fast"
-        >
-          Cancel
-        </button>
+        <Button size="sm" onClick={handleSave} loading={saving}>{saving ? 'Saving...' : 'Save'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
       </div>
     </div>
   );

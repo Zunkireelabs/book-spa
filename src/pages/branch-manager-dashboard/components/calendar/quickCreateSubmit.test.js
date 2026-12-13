@@ -5,8 +5,10 @@ vi.mock('../../../../services/api', () => ({
   createBookingGroup: vi.fn(async () => ({ data: { bookings: [{ id: 'a', booking_number: 'BK-1' }, { id: 'b' }] }, error: null })),
   createComboBookingItems: vi.fn(),
   joinVisitOfBooking: vi.fn(),
+  updateCustomerProfileDetails: vi.fn(async () => ({ data: {}, error: null })),
+  fillCustomerDateOfBirth: vi.fn(async () => ({ data: null, error: null })),
 }));
-import { createBooking, createBookingGroup, joinVisitOfBooking } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth } from '../../../../services/api';
 import { visitUpdate } from '../../../../services/visitApi';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { buildAddServiceSlot } from './addServiceSlot';
@@ -97,5 +99,68 @@ describe('Edit refusal wording (ZNLY-461)', () => {
     const r = await submitQuickCreate({ formData: { ...form, edit: { visitKey: 'v', changes: {}, order: ['a'] } }, branchId: 'br', guard });
     expect(r.error).toBe('That room is fully booked at this time. Choose another time or room.');
     expect(r.row).toBe(0);
+  });
+});
+
+describe('birthday of a new customer', () => {
+  it('is written to the profile after the booking is made', async () => {
+    createBooking.mockResolvedValueOnce({ data: { id: 'new', customer_id: 'c1' }, error: null });
+    await submitQuickCreate({ formData: { ...form, dateOfBirth: '1994-03-12' }, branchId: 'br', guard });
+    expect(fillCustomerDateOfBirth).toHaveBeenCalledWith('c1', '1994-03-12');
+    expect(updateCustomerProfileDetails).not.toHaveBeenCalled(); // a booking never uses the overwriting profile edit
+  });
+  it('no birthday picked: nothing is written; a failed write never fails the booking', async () => {
+    await submitQuickCreate({ formData: form, branchId: 'br', guard });
+    expect(fillCustomerDateOfBirth).not.toHaveBeenCalled();
+    createBooking.mockResolvedValueOnce({ data: { id: 'new', customer_id: 'c1' }, error: null });
+    fillCustomerDateOfBirth.mockRejectedValueOnce(new Error('x'));
+    const r = await submitQuickCreate({ formData: { ...form, dateOfBirth: '1994-03-12' }, branchId: 'br', guard });
+    expect(r.error).toBeUndefined();
+  });
+  it('group: each guest gets their own birthday', async () => {
+    createBooking.mockResolvedValueOnce({ data: { id: 'a', customer_id: 'c1' }, error: null }).mockResolvedValueOnce({ data: { id: 'b', customer_id: 'c2' }, error: null });
+    await submitQuickCreate({ formData: { ...form, mode: 'group', people: [{ serviceId: 's', customerName: 'A', dateOfBirth: '1990-01-02' }, { serviceId: 's', customerName: 'B' }] }, branchId: 'br', guard });
+    expect(fillCustomerDateOfBirth.mock.calls).toEqual([['c1', '1990-01-02']]);
+  });
+});
+
+describe('group booking: Together / One by one, several services per guest', () => {
+  const grp = (people) => ({ ...form, mode: 'group', people });
+  it('Together: every guest shares the start time and one booking_group_id', async () => {
+    createBooking.mockClear();
+    const r = await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A' }, { serviceId: 's', customerName: 'B' }]), branchId: 'br', guard });
+    const calls = createBooking.mock.calls.map((c) => c[0]);
+    expect(calls.map((c) => c.startTime)).toEqual(['10:00', '10:00']);
+    expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
+    expect(r.toast.msg).toMatch(/^2 bookings/);
+  });
+  it('One by one: each guest keeps their own service', async () => {
+    createBooking.mockClear();
+    await submitQuickCreate({ formData: grp([{ serviceId: 's1', customerName: 'A' }, { serviceId: 's2', customerName: 'B' }]), branchId: 'br', guard });
+    expect(createBooking.mock.calls.map((c) => c[0].serviceId)).toEqual(['s1', 's2']);
+  });
+  it('extra services: one more booking per service, back to back, in the same group, on the guest\'s own profile, with no staff', async () => {
+    createBooking.mockClear();
+    createBooking.mockResolvedValueOnce({ data: { id: 'a', customer_id: 'c1' }, error: null });
+    const r = await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', therapistIds: ['t1'], extras: [{ serviceId: 'x', startTime: '11:00' }, { serviceId: 'y', startTime: '11:30' }] }, { serviceId: 's', customerName: 'B' }]), branchId: 'br', guard });
+    const calls = createBooking.mock.calls.map((c) => c[0]);
+    expect(calls.map((c) => [c.serviceId, c.startTime])).toEqual([['s', '10:00'], ['x', '11:00'], ['y', '11:30'], ['s', '10:00']]);
+    expect(calls[1].knownCustomerId).toBe('c1');
+    expect(calls[1].therapistIds).toBeNull();
+    expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
+    expect(r.toast.msg).toMatch(/^4 bookings/);
+  });
+  it('a refused extra service stops the group and says how many were already made', async () => {
+    createBooking.mockClear();
+    createBooking.mockResolvedValueOnce({ data: { id: 'a' }, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'busy' } });
+    const r = await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', extras: [{ serviceId: 'x', startTime: '11:00' }] }]), branchId: 'br', guard });
+    expect(r.error).toMatch(/Failed for A.*1 booking already created/);
+    expect(r.partial).toEqual({ created: 1, total: 1 });
+  });
+  it('an empty group is refused; a removed guest simply is not in people', async () => {
+    expect((await submitQuickCreate({ formData: grp([]), branchId: 'br', guard })).error).toBeTruthy();
+    createBooking.mockClear();
+    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A' }, { serviceId: 's', customerName: 'C' }]), branchId: 'br', guard });
+    expect(createBooking.mock.calls.map((c) => c[0].customerName)).toEqual(['A', 'C']);
   });
 });

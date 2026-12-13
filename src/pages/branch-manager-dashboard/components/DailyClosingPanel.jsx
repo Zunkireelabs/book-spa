@@ -1,3 +1,4 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import { nepalToday } from '../../../utils/nepalTime';
 import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -79,7 +80,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
   const view = dayMoneyView(summary);
   const headline = view.headline;
   const openLink = (id) => (onOpenBooking
-    ? <button type="button" onClick={() => onOpenBooking(id)} className="text-primary underline text-sm max-md:min-h-11 max-md:min-w-11 max-md:inline-flex max-md:items-center max-md:justify-center">Open</button>
+    ? <LinkButton type="button" onClick={() => onOpenBooking(id)} className="max-md:min-h-11 max-md:min-w-11 max-md:inline-flex max-md:items-center max-md:justify-center" variant="primary" size="small">Open</LinkButton>
     : <a href={`${window.location.pathname.split('/').slice(0, 2).join('/')}/bookings/${id}`} target="_blank" rel="noreferrer" className="text-primary underline text-sm max-md:min-h-11 max-md:min-w-11 max-md:inline-flex max-md:items-center max-md:justify-center">Open</a>);
 
   const handleCloseDayClick = () => {
@@ -185,7 +186,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
             <div className="bg-surface rounded-spa-lg spa-shadow-resting p-3.5 border border-border min-w-0">
               <div className="flex items-center space-x-2 mb-2">
                 <Icon name="TrendingUp" size={16} className="text-text-secondary" />
-                <span className="font-caption font-caption-medium text-[11px] text-text-secondary uppercase tracking-wide">Money in</span>
+                <span className="font-caption font-caption-medium text-caption-2-regular text-text-secondary uppercase tracking-wide">Money in</span>
               </div>
               <p className="font-heading font-heading-semibold text-[clamp(1rem,1.35vw,1.25rem)] max-sm:text-xl whitespace-nowrap tabular-nums text-text-primary">
                 {formatNPR(headline.moneyIn)}
@@ -195,7 +196,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
             <div className="bg-surface rounded-spa-lg spa-shadow-resting p-3.5 border border-border min-w-0">
               <div className="flex items-center space-x-2 mb-2">
                 <Icon name="Percent" size={16} className="text-text-secondary" />
-                <span className="font-caption font-caption-medium text-[11px] text-text-secondary uppercase tracking-wide">Refunds</span>
+                <span className="font-caption font-caption-medium text-caption-2-regular text-text-secondary uppercase tracking-wide">Refunds</span>
               </div>
               <p className="font-heading font-heading-semibold text-[clamp(1rem,1.35vw,1.25rem)] max-sm:text-xl whitespace-nowrap tabular-nums text-error">
                 − {formatNPR(headline.refunds)}
@@ -205,7 +206,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
             <div className="bg-surface rounded-spa-lg spa-shadow-resting p-3.5 border border-border border-l-4 border-l-primary min-w-0 max-sm:col-span-2">
               <div className="flex items-center space-x-2 mb-2">
                 <Icon name="IndianRupee" size={16} className="text-success" />
-                <span className="font-caption font-caption-medium text-[11px] text-text-secondary uppercase tracking-wide">{view.closed ? 'Taken at close' : 'Taken today'}</span>
+                <span className="font-caption font-caption-medium text-caption-2-regular text-text-secondary uppercase tracking-wide">{view.closed ? 'Taken at close' : 'Taken today'}</span>
               </div>
               <p className="font-heading font-heading-semibold text-[clamp(1rem,1.35vw,1.25rem)] max-sm:text-xl whitespace-nowrap tabular-nums text-primary">
                 {formatNPR(headline.taken)}
@@ -285,7 +286,7 @@ const DailyClosingPanel = ({ branchId, onOpenBooking, date }) => {   // `date`: 
                       <ul className="mt-2 space-y-1">
                         {block.rows.map((r) => (
                           <li key={r.bookingId} className="flex items-center gap-2 text-sm text-text-primary max-md:min-h-11">
-                            <span className="font-medium max-md:whitespace-nowrap max-md:text-[13px]">{r.bookingNumber}</span><span className="text-text-secondary max-md:min-w-0 max-md:flex-1 max-md:wrap-break-word max-md:leading-tight">{r.customerName} · {r.status}</span>{openLink(r.bookingId)}
+                            <span className="max-md:whitespace-nowrap max-md:text-body-2-medium">{r.bookingNumber}</span><span className="text-text-secondary max-md:min-w-0 max-md:flex-1 max-md:wrap-break-word max-md:leading-tight">{r.customerName} · {r.status}</span>{openLink(r.bookingId)}
                           </li>
                         ))}
                       </ul>

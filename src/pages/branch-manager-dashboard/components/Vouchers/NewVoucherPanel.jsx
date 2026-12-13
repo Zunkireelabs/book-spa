@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import CustomerPick, { EMPTY_CUSTOMER, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import MembershipWalletCard from '../../../../components/ui/MembershipWalletCard';
@@ -16,6 +17,8 @@ import { resolveTenders, splitReason } from '../../../../utils/splitTenders';
 import { MEMBERSHIP_ENABLED } from '../../../../lib/featureFlags';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { friendlyError } from '../../../../utils/friendlyError';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import { Switch } from 'components/base/switch/switch';
 import { KindTag } from './voucherBits';
 import { wordBranch } from '../../../../utils/industryTerms';
 
@@ -25,7 +28,6 @@ const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
 const SPLIT = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
 const DEFAULT_CHIP = '90';
 const MAX_SOLD_DISCOUNT = 99; // a sale must collect something (migration-344); 100% off is "Given free"
-const chipCls = (on) => `h-8 max-md:h-11 px-3 rounded-full border text-[13px] font-medium tabular-nums ${on ? 'border-primary bg-[#EEF3EC] text-primary shadow-[0_0_0_2px_rgba(45,90,39,.10)]' : 'border-border bg-white text-text-primary hover:bg-[#FAFAF9]'}`;
 const isCouponType = (t) => t?.percent_off != null;
 
 
@@ -288,18 +290,16 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
       <PanelShell variant="panel" title={title} onClose={() => onIssued(issued)}
         footerOverride={(
           <div className="flex items-center justify-end gap-3">
-            <button type="button" onClick={issueAnother} className="h-9 max-md:h-11 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">{wasFree ? 'Give another' : 'Sell another'}</button>
-            <button type="button" onClick={() => onIssued(issued)} className="h-9 max-md:h-11 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast whitespace-nowrap">Done</button>
+            <Button variant="secondary" onClick={issueAnother}>{wasFree ? 'Give another' : 'Sell another'}</Button>
+            <Button variant="primary" onClick={() => onIssued(issued)}>Done</Button>
           </div>
         )}>
         <div className="px-5 py-10 text-center" role="status" aria-live="polite">
           <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-3"><Icon name="Check" size={24} className="text-success" /></div>
           <h4 className="font-heading font-heading-semibold text-[15px] text-text-primary">{wasFree ? 'Voucher given' : 'Voucher sold'}</h4>
           <p className="mt-3 font-data font-data-medium text-2xl text-primary tracking-wide break-all">{issued.voucher_code}</p>
-          <button type="button" onClick={copyCode} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-body-medium text-primary hover:underline">
-            <Icon name={copied ? 'Check' : 'Copy'} size={13} />{copied ? 'Copied' : 'Copy'}
-          </button>
-          <p className="mt-4 text-[13px] text-text-secondary tabular-nums">
+          <Button variant="ghost" size="sm" className="mt-2" iconName={copied ? 'Check' : 'Copy'} onClick={copyCode}>{copied ? 'Copied' : 'Copy'}</Button>
+          <p className="mt-4 text-body-2-regular text-text-secondary tabular-nums">
             {worthText}{wasFree ? ' · given free' : ` · paid ${formatNPR(issued.amount_paid)}`} · {issued.guest_name} · valid until {longDate(issued.expiry_date)}
           </p>
         </div>
@@ -322,13 +322,13 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   })();
 
   return (
-    <PanelShell variant="panel" width="460px" title={title} onClose={onClose} dirty={dirty} busy={submitting} reason={why}
+    <PanelShell variant="panel" title={title} onClose={onClose} dirty={dirty} busy={submitting} reason={why}
       primary={isOverall ? undefined : { label: primaryLabel, onClick: submit, disabled: !!why || types === null, loading: submitting }}>
       {isOverall ? (
         <FormBody>
           <div className="py-10 text-center">
             <Icon name="Ticket" size={28} className="text-text-tertiary mx-auto mb-3" />
-            <p className="text-[13px] text-text-secondary">Vouchers are handed out from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
+            <p className="text-body-2-regular text-text-secondary">Vouchers are handed out from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
           </div>
         </FormBody>
       ) : (
@@ -337,14 +337,13 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
           <InlineError message={serverError || loadError} />
 
           {canGiveFree && (
-            <div className="grid grid-cols-2 gap-0.5 p-0.5 bg-background border border-border rounded-lg" role="group" aria-label="Sold or given free">
+            <SegmentedControl aria-label="Sold or given free" selectedKeys={[kind]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k) setKindByUser(k); }} className="w-full [&>button]:flex-1">
               {[['sold', 'Banknote', 'Sold'], ['free', 'Gift', 'Given free']].map(([k, icon, label]) => (
-                <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKindByUser(k)} data-kind={k}
-                  className={`h-9 max-md:h-11 rounded-md text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors ${kind === k ? 'bg-white text-text-primary shadow-[0_1px_2px_rgba(14,13,12,.08)] border border-border' : 'text-[#515152] hover:text-text-primary'}`}>
+                <SegmentedControlItem key={k} id={k} data-kind={k} className="justify-center gap-2 max-md:min-h-11">
                   <Icon name={icon} size={15} />{label}
-                </button>
+                </SegmentedControlItem>
               ))}
-            </div>
+            </SegmentedControl>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr] gap-3">
@@ -366,21 +365,18 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
 
           {!free && (
             <div className="space-y-3">
-              <button type="button" role="switch" aria-checked={gift} onClick={() => { setGift((g) => !g); setDiscountTouched(false); }} className="flex items-start gap-3 text-left w-full" data-gift-toggle>
-                <span className={`relative inline-flex w-[34px] h-5 rounded-full transition-colors shrink-0 mt-0.5 ${gift ? 'bg-primary' : 'bg-[#D6D3D1]'}`}>
-                  <span className={`absolute top-[2px] w-4 h-4 rounded-full bg-white shadow-xs transition-all ${gift ? 'left-4' : 'left-[2px]'}`} />
-                </span>
+              <Switch isSelected={gift} onChange={(v) => { setGift(v); setDiscountTouched(false); }} className="items-start w-full" data-gift-toggle>
                 <span>
-                  <span className="block text-[13px] font-medium text-text-primary">It&apos;s a gift</span>
+                  <span className="block text-body-medium text-text-primary">It&apos;s a gift</span>
                   <span className="block text-xs text-text-secondary">Someone else is paying? Add them, so we can remind them too</span>
                 </span>
-              </button>
+              </Switch>
               {gift && (
                 <CustomerPick value={buyerC} onChange={onBuyerChange} customers={customers} branchId={branchId} requirePhone={requireCustomerPhone}
                   title="Bought by" idPrefix="vch-buyer" />
               )}
               {memberLine && (
-                <p className="flex items-start gap-2 text-[12.5px] text-[#515152]" data-member-line>
+                <p className="flex items-start gap-2 text-caption-1-regular text-[#515152]" data-member-line>
                   <Icon name="CreditCard" size={14} className="text-[#9A6B0B] mt-0.5 shrink-0" /><span>{memberLine}</span>
                 </p>
               )}
@@ -391,7 +387,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
             <Field label="Why is it free?" required id="vch-reason">
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Why is it free">
                 {FREE_REASONS.map((r) => (
-                  <button key={r.id} type="button" role="radio" aria-checked={reason === r.id} onClick={() => setReason(r.id)} className={chipCls(reason === r.id)} data-reason={r.id}>{r.label}</button>
+                  <Button key={r.id} size="sm" variant={reason === r.id ? 'ghost' : 'secondary'} role="radio" aria-checked={reason === r.id} onClick={() => setReason(r.id)} data-reason={r.id}>{r.label}</Button>
                 ))}
               </div>
               <TextInput className="mt-2" value={freeNote} onChange={(e) => setFreeNote(e.target.value)} placeholder="Note (optional), e.g. Dashain walk-in promo" aria-label="Note" />
@@ -399,7 +395,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
           )}
 
           {coupon ? (
-            <div className="rounded-spa border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3 py-2.5 text-[13px] flex items-center justify-between gap-3" data-coupon-line>
+            <div className="rounded-spa border border-[#C7D2FE] bg-[#EEF2FF]/60 px-3 py-2.5 text-body-2-regular flex items-center justify-between gap-3" data-coupon-line>
               <span className="text-[#3730A3] font-medium">{Number(type.percent_off)}% off one visit</span>
               <span className="text-xs text-text-secondary">{free ? 'Guest pays nothing' : `Guest pays ${formatNPR(pays)}`}</span>
             </div>
@@ -408,11 +404,11 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
               <Field label="Worth" required id="vch-worth" hint={canEditWorth ? undefined : 'Set by the voucher type'}>
                 {canEditWorth
                   ? <MoneyInput id="vch-worth" value={worth} onChange={(val) => setWorth(val)} />
-                  : <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-[13px] tabular-nums">{formatNPR(worthNum)}</p>}
+                  : <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-body-2-regular tabular-nums">{formatNPR(worthNum)}</p>}
               </Field>
               {free ? (
                 <Field label="Guest pays">
-                  <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-[13px] text-text-secondary">Nothing · free</p>
+                  <p className="h-10 px-3 flex items-center rounded-spa border border-border bg-background text-body-2-regular text-text-secondary">Nothing · free</p>
                 </Field>
               ) : (
                 <Field label="Discount" id="vch-discount" labelExtra={tierRate > 0 && !discountTouched ? <span className="text-xs text-text-secondary">member rate</span> : null}
@@ -420,17 +416,17 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
                   <div className="relative">
                     <input {...controlA11y('vch-discount', discountNum >= 100)} type="text" inputMode="decimal" autoComplete="off" value={discount} onChange={(e) => onDiscountChange(e.target.value)}
                       className={`${CONTROL} pr-24 font-data tabular-nums ${discountNum >= 100 ? CONTROL_ERROR : ''}`} />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-text-tertiary pointer-events-none tabular-nums">% {discountAmount > 0 ? `· − ${formatNPR(discountAmount)}` : ''}</span>
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption-1-regular text-text-tertiary pointer-events-none tabular-nums">% {discountAmount > 0 ? `· − ${formatNPR(discountAmount)}` : ''}</span>
                   </div>
                   {tierRate > 0 && discountTouched && discountNum !== tierRate && (
-                    <button type="button" onClick={() => setDiscountTouched(false)} className="mt-1.5 text-xs font-body-medium text-primary hover:underline">Reset to member rate ({tierRate}%)</button>
+                    <Button variant="ghost" size="sm" className="mt-1.5" onClick={() => setDiscountTouched(false)}>Reset to member rate ({tierRate}%)</Button>
                   )}
                 </Field>
               )}
             </div>
           )}
           {!free && discountNum >= 100 && canGiveFree && (
-            <button type="button" onClick={() => { setKindByUser('free'); setDiscount('0'); setDiscountTouched(false); }} className="-mt-2 max-md:py-3 text-[13px] font-medium text-primary hover:underline">Switch to Given free</button>
+            <Button variant="ghost" size="sm" onClick={() => { setKindByUser('free'); setDiscount('0'); setDiscountTouched(false); }}>Switch to Given free</Button>
           )}
 
           {canBackdate && (
@@ -441,7 +437,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
             <DateField label="Valid until" id="vch-expiry" value={expiry} min={today} error={errors.expiry} onChange={(d) => { setExpiry(d); setChip(''); clearError('expiry'); }} />
             <div className="flex flex-wrap gap-2 mt-2" role="group" aria-label="Valid for">
               {VALID_CHIPS.map((c) => (
-                <button key={c.id} type="button" aria-pressed={chip === c.id} onClick={() => { setChip(c.id); setExpiry(chipDate(c.id, canBackdate && issuedDate && issuedDate <= today ? issuedDate : today)); clearError('expiry'); }} className={chipCls(chip === c.id)} data-valid-chip={c.id}>{c.label}</button>
+                <Button key={c.id} size="sm" variant="secondary" className={chip === c.id ? 'bg-accent-50! border-accent-300! text-accent-700!' : ''} aria-pressed={chip === c.id} onClick={() => { setChip(c.id); setExpiry(chipDate(c.id, canBackdate && issuedDate && issuedDate <= today ? issuedDate : today)); clearError('expiry'); }} data-valid-chip={c.id}>{c.label}</Button>
               ))}
             </div>
           </div>
@@ -460,7 +456,7 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
             </div>
           )}
 
-          <div className="rounded-spa border border-border bg-background px-4 py-3 flex items-center justify-between gap-3 text-[13px] tabular-nums" data-summary>
+          <div className="rounded-spa border border-border bg-background px-4 py-3 flex items-center justify-between gap-3 text-body-2-regular tabular-nums" data-summary>
             <span className="text-[#515152]">{coupon ? <b className="font-semibold text-text-primary">{Number(type.percent_off)}% off one visit</b> : <>Worth <b className="text-[15px] font-semibold text-text-primary">{formatNPR(worthNum)}</b></>}</span>
             <span className="text-[#515152] text-right">{free ? `Given free${reason ? ` · ${freeReasonLabel(reason)}` : ''}` : <>Guest pays <b className="text-[15px] font-semibold text-text-primary">{formatNPR(pays)}</b></>}</span>
           </div>

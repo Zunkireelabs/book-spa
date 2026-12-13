@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
+import { Switch } from 'components/base/switch/switch';
+import HeaderSlot from '../../components/ui/HeaderSlot';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
@@ -35,7 +38,10 @@ import {
   deleteService,
 } from '../../services/api';
 import { wordBranch } from '../../utils/industryTerms';
+import { LinkButton } from 'components/base/buttons/link-button';
 
+import { Textarea } from 'components/base/textarea/textarea';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 const EMPTY_FORM = {
   name: '', priceNpr: '', priceType: 'fixed', durationMinutes: '', description: '', imageUrl: '', category: '',
   isCouple: false, isCombo: false, offerEnabled: false, offerType: 'percent', offerValue: '',
@@ -56,8 +62,8 @@ const PRICE_TYPE_OPTIONS = [
 const SettingsRow = ({ id, title, description, children }) => (
   <section id={id} className="bg-surface border border-border rounded-spa-lg p-5 space-y-4">
     <div>
-      <h3 className="text-[11.5px] font-medium uppercase tracking-wider text-text-tertiary">{title}</h3>
-      {description && <p className="mt-1 text-[12.5px] text-text-secondary leading-relaxed">{description}</p>}
+      <h3 className="text-caption-2-medium uppercase tracking-wider text-text-tertiary">{title}</h3>
+      {description && <p className="mt-1 text-caption-1-regular text-text-secondary leading-relaxed">{description}</p>}
     </div>
     {children}
   </section>
@@ -412,14 +418,14 @@ const ServiceDetailPage = () => {
 
   return (
     <AppShell variant="page" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
-      <div className="max-w-3xl mx-auto space-y-4 pb-24">
-        <nav className="flex items-center gap-1.5 text-sm text-text-secondary" aria-label="Breadcrumb">
-          <button type="button" onClick={goBack} className="inline-flex items-center gap-1 hover:text-text-primary"><Icon name="ChevronLeft" size={14} />Services</button>
+      <div className="space-y-4 pb-24">
+        <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary" aria-label="Breadcrumb">
+          <LinkButton size="small" variant="secondary" onClick={goBack}><Icon name="ChevronLeft" size={14} />Services</LinkButton>
           <span>/</span>
           <span className="text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</span>
-        </nav>
+        </nav></HeaderSlot>
         <header className="flex flex-wrap items-center gap-3">
-          <h1 className="flex-1 min-w-[200px] font-heading font-heading-semibold text-2xl text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</h1>
+          <h1 className="flex-1 min-w-[200px] text-title-2-medium text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</h1>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={goBack} disabled={saving}>Cancel</Button>
             <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={saving}>{isEdit ? 'Save service' : 'Create service'}</Button>
@@ -480,14 +486,7 @@ const ServiceDetailPage = () => {
                       </Field>
                     </div>
                     <Field label="Description" id="svc-description">
-                      <textarea
-                        id="svc-description"
-                        value={formData.description}
-                        onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                        placeholder="Service description..."
-                        rows={3}
-                        className="w-full rounded-spa border border-border bg-surface px-3 py-2 font-body text-[13px] text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                      />
+                      <Textarea id="svc-description" value={formData.description ?? ''} onChange={(v) => setFormData({ ...formData, description: v })} placeholder="Service description..." rows={3} />
                     </Field>
                     {!isBeauty && (
                       <div>
@@ -540,22 +539,22 @@ const ServiceDetailPage = () => {
 
                     {formData.priceType === 'tiered' && (
                       <div className="space-y-1.5">
-                        <span className="block font-body font-body-medium text-[13px] text-text-primary">Price by tier</span>
+                        <span className="block font-body font-body-medium text-body-2-regular text-text-primary">Price by tier</span>
                         {priceTiers.length === 0 ? (
                           <p className="text-xs text-text-secondary italic">
-                            No price tiers yet. <button type="button" onClick={goManageTiers} className="underline not-italic text-primary">Manage tiers</button>, then come back here.
+                            No price tiers yet. <LinkButton type="button" onClick={goManageTiers} variant="primary" size="xs">Manage tiers</LinkButton>, then come back here.
                           </p>
                         ) : (
                           <>
                             <div className="border border-border rounded-spa-lg overflow-hidden">
-                              <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-b border-[#F0F0EE] text-[13px]">
+                              <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-b border-[#F0F0EE] text-body-2-regular">
                                 <span>Standard (no tier)</span>
                                 <b className="font-semibold">{formData.priceNpr ? formatNPR(formData.priceNpr) : 'NPR 0'}</b>
                               </div>
                               {priceTiers.map((tier) => {
                                 const n = tierStaffCounts[tier.id] || 0;
                                 return (
-                                  <div key={tier.id} className="flex items-center justify-between gap-3 px-3 py-2 border-b border-[#F0F0EE] last:border-b-0 text-[13px]" data-tier-price-row>
+                                  <div key={tier.id} className="flex items-center justify-between gap-3 px-3 py-2 border-b border-[#F0F0EE] last:border-b-0 text-body-2-regular" data-tier-price-row>
                                     <span>{tier.name}<span className="text-text-tertiary text-xs"> · {n} {n === 1 ? staffLabel.toLowerCase() : staffLabelPlural.toLowerCase()}</span></span>
                                     <NumberInput
                                       aria-label={`${tier.name} price`}
@@ -569,11 +568,11 @@ const ServiceDetailPage = () => {
                                 );
                               })}
                             </div>
-                            <p className="text-xs text-text-secondary">A tier left blank charges the standard price. It is never free. <button type="button" onClick={goManageTiers} className="underline text-primary">Manage tiers</button></p>
+                            <p className="text-xs text-text-secondary">A tier left blank charges the standard price. It is never free. <LinkButton type="button" onClick={goManageTiers} variant="primary" size="xs">Manage tiers</LinkButton></p>
                           </>
                         )}
                         {onlineRange && (
-                          <div className="rounded-spa-lg bg-[#F1F6F0] text-primary px-3 py-2.5 text-[12.5px] leading-relaxed" data-online-range>
+                          <div className="rounded-spa-lg bg-[#F1F6F0] text-primary px-3 py-2.5 text-caption-1-regular leading-relaxed" data-online-range>
                             <b>What clients see online:</b> {onlineRange}. At booking they are charged the price of the {staffLabel.toLowerCase()} who does it.
                           </div>
                         )}
@@ -586,24 +585,14 @@ const ServiceDetailPage = () => {
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Restrict to specific {branchWordPlural}?</span>
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <Switch aria-label="Restrict to specific branches" isSelected={restrictBranches} onChange={() => {
                           const next = !restrictBranches;
                           setRestrictBranches(next);
                           if (!next) {
                             setEligibleBranchIds([]);
                             setBranchSearchQuery('');
                           }
-                        }}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                          restrictBranches ? 'bg-success' : 'bg-border'
-                        }`}
-                      >
-                        <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                          restrictBranches ? 'translate-x-6' : 'translate-x-1'
-                        }`} />
-                      </button>
+                        }} />
                     </div>
 
                     {restrictBranches && (
@@ -669,24 +658,14 @@ const ServiceDetailPage = () => {
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Restrict to specific {staffLabelPlural.toLowerCase()}?</span>
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <Switch aria-label="Restrict to specific staff" isSelected={restrictStaff} onChange={() => {
                           const next = !restrictStaff;
                           setRestrictStaff(next);
                           if (!next) {
                             setEligibleTherapistIds([]);
                             setStaffSearchQuery('');
                           }
-                        }}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                          restrictStaff ? 'bg-success' : 'bg-border'
-                        }`}
-                      >
-                        <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                          restrictStaff ? 'translate-x-6' : 'translate-x-1'
-                        }`} />
-                      </button>
+                        }} />
                     </div>
 
                     {restrictStaff && (
@@ -695,8 +674,7 @@ const ServiceDetailPage = () => {
                           <p className="font-caption text-xs text-text-secondary">
                             Ticked staff do this service. The others are greyed out when you book it.
                           </p>
-                          <button type="button" onClick={() => setEligibleTherapistIds(allTherapists.map((t) => t.id))}
-                            className="shrink-0 min-h-touch px-2 text-xs font-medium text-primary hover:underline">Select all staff</button>
+                          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setEligibleTherapistIds(allTherapists.map((t) => t.id))}>Select all staff</Button>
                         </div>
                         <Input
                           value={staffSearchQuery}
@@ -747,45 +725,15 @@ const ServiceDetailPage = () => {
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Enable offer</span>
-                      <button
-                        type="button"
-                        onClick={() => setFormData({ ...formData, offerEnabled: !formData.offerEnabled })}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast ${
-                          formData.offerEnabled ? 'bg-success' : 'bg-border'
-                        }`}
-                      >
-                        <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                          formData.offerEnabled ? 'translate-x-6' : 'translate-x-1'
-                        }`} />
-                      </button>
+                      <Switch aria-label="Enable offer" isSelected={formData.offerEnabled} onChange={() => setFormData({ ...formData, offerEnabled: !formData.offerEnabled })} />
                     </div>
 
                     {formData.offerEnabled ? (
                       <div className="space-y-2">
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setFormData({ ...formData, offerType: 'percent' })}
-                            className={`flex-1 px-3 py-1.5 rounded-spa border text-sm font-body spa-transition-fast ${
-                              formData.offerType === 'percent'
-                                ? 'border-primary bg-primary/5 text-primary'
-                                : 'border-border text-text-secondary'
-                            }`}
-                          >
-                            Percentage off
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setFormData({ ...formData, offerType: 'fixed' })}
-                            className={`flex-1 px-3 py-1.5 rounded-spa border text-sm font-body spa-transition-fast ${
-                              formData.offerType === 'fixed'
-                                ? 'border-primary bg-primary/5 text-primary'
-                                : 'border-border text-text-secondary'
-                            }`}
-                          >
-                            Flat price
-                          </button>
-                        </div>
+                        <SegmentedControl aria-label="Offer type" selectedKeys={[formData.offerType]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setFormData({ ...formData, offerType: v }); }}>
+                          <SegmentedControlItem id="percent">Percentage off</SegmentedControlItem>
+                          <SegmentedControlItem id="fixed">Flat price</SegmentedControlItem>
+                        </SegmentedControl>
                         <Input
                           type="number"
                           value={formData.offerValue}
@@ -835,17 +783,7 @@ const ServiceDetailPage = () => {
                             <p className="font-caption text-xs text-text-secondary mt-0.5">Shown on the public booking page. Turn off to keep it staff/walk-in only.</p>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setFormData((f) => ({ ...f, bookableOnline: !f.bookableOnline }))}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 ${
-                            formData.bookableOnline ? 'bg-success' : 'bg-border'
-                          }`}
-                        >
-                          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                            formData.bookableOnline ? 'translate-x-6' : 'translate-x-1'
-                          }`} />
-                        </button>
+                        <Switch aria-label="Bookable online" isSelected={formData.bookableOnline} onChange={() => setFormData((f) => ({ ...f, bookableOnline: !f.bookableOnline }))} />
                       </div>
 
                       <div className="flex items-center justify-between gap-3 px-4 py-3.5">
@@ -858,24 +796,14 @@ const ServiceDetailPage = () => {
                             <p className="font-caption text-xs text-text-secondary mt-0.5">Makes this service selectable as an add-on when booking other services.</p>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setFormData((f) => ({ ...f, isAddon: !f.isAddon }))}
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 ${
-                            formData.isAddon ? 'bg-success' : 'bg-border'
-                          }`}
-                        >
-                          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-                            formData.isAddon ? 'translate-x-6' : 'translate-x-1'
-                          }`} />
-                        </button>
+                        <Switch aria-label="Add-on service" isSelected={formData.isAddon} onChange={() => setFormData((f) => ({ ...f, isAddon: !f.isAddon }))} />
                       </div>
 
                       <div className="px-4 py-3.5 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <p className="font-body font-body-medium text-sm text-text-primary">Service Add-ons</p>
                           {serviceAddonIds.length > 0 && (
-                            <span className="font-caption font-caption-medium text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
+                            <span className="font-caption font-caption-medium text-caption-2-regular text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
                               {serviceAddonIds.length} selected
                             </span>
                           )}
@@ -958,36 +886,28 @@ const ServiceDetailPage = () => {
 
                         return (
                           <div className="border border-border rounded-spa bg-surface overflow-hidden">
-                            <table className="w-full text-sm">
-                              <thead>
-                                <tr className="bg-background border-b border-border">
-                                  <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Duration</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Starts at</th>
-                                </tr>
-                              </thead>
-                              <tbody>
+                            <Table aria-label="Combo schedule" size="sm">
+                              <TableHeader>
+                                <TableColumn id="service" isRowHeader>Service</TableColumn>
+                                <TableColumn id="duration" className="text-end">Duration</TableColumn>
+                                <TableColumn id="starts" className="text-end">Starts at</TableColumn>
+                              </TableHeader>
+                              <TableBody>
                                 {schedule.map((c) => (
-                                  <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
-                                    <td className="px-3 py-1.5 font-body text-text-primary truncate">{c.name}</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">{c.duration}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">+{c.start}min</td>
-                                  </tr>
+                                  <TableRow key={c.serviceId} id={c.serviceId}>
+                                    <TableCell className="font-body text-text-primary truncate">{c.name}</TableCell>
+                                    <TableCell className=" text-end tabular-nums text-text-secondary">{c.duration}min</TableCell>
+                                    <TableCell className=" text-end tabular-nums text-text-secondary">+{c.start}min</TableCell>
+                                  </TableRow>
                                 ))}
-                              </tbody>
-                            </table>
+                              </TableBody>
+                            </Table>
                             <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
                               <span className="font-body font-body-medium text-sm text-text-primary">
                                 Total combo duration: <span className="font-data">{totalDuration}min</span>
                               </span>
                               {durationMismatch && (
-                                <button
-                                  type="button"
-                                  onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}
-                                  className="text-xs font-body font-body-medium text-primary hover:underline shrink-0"
-                                >
-                                  Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)
-                                </button>
+                                <Button variant="ghost" size="xs" className="shrink-0" onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}>Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)</Button>
                               )}
                             </div>
                           </div>
@@ -1032,56 +952,23 @@ const ServiceDetailPage = () => {
                                 {checked && (
                                   <div className="px-3 pb-2.5 pl-9 flex flex-wrap items-center gap-4">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Timing:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => (
-                                          <button
-                                            key={val}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultTiming === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
+                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Timing:</span>
+                                      <SegmentedControl aria-label="Timing" selectedKeys={[String(component.defaultTiming)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c)); }}>
+{[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
+</SegmentedControl>
                                     </div>
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Staff:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameStaff === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
+                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Staff:</span>
+                                      <SegmentedControl aria-label="Staff" selectedKeys={[String(component.defaultSameStaff)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key === 'true'; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c)); }}>
+{[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
+</SegmentedControl>
                                     </div>
                                     {enableRooms && (
                                       <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Room:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameRoom !== false === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
+                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Room:</span>
+                                      <SegmentedControl aria-label="Room" selectedKeys={[String(component.defaultSameRoom !== false)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key === 'true'; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c)); }}>
+{[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
+</SegmentedControl>
                                     </div>
                                       )}
                                   </div>
@@ -1091,7 +978,7 @@ const ServiceDetailPage = () => {
                           });
                         })()}
                       </div>
-                      <p className="font-caption text-[11px] text-text-tertiary">
+                      <p className="font-caption text-caption-2-regular text-text-tertiary">
                         "Same time" components run alongside the one before them (needs a different staff member to
                         actually happen in parallel). "After previous" starts once the prior component ends.
                         "Different room" lets a component happen in its own physical space (e.g. a treatment room
@@ -1104,14 +991,7 @@ const ServiceDetailPage = () => {
 
                 <SettingsRow title="Padding & Processing Time" description="Block extra time before or after this service for setup, cleanup, or processing (e.g. color developing) — on top of its core duration above.">
                   {!formData.paddingEnabled ? (
-                    <button
-                      type="button"
-                      onClick={() => setFormData((f) => ({ ...f, paddingEnabled: true }))}
-                      className="inline-flex items-center gap-1.5 font-body font-body-medium text-sm text-primary hover:underline"
-                    >
-                      <Icon name="Plus" size={14} />
-                      Add padding and processing times
-                    </button>
+                    <Button variant="ghost" size="sm" iconName="Plus" onClick={() => setFormData((f) => ({ ...f, paddingEnabled: true }))}>Add padding and processing times</Button>
                   ) : (
                     <div className="max-w-xl rounded-spa-lg border border-border bg-surface shadow-spa-resting overflow-hidden">
                       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border">
@@ -1121,13 +1001,7 @@ const ServiceDetailPage = () => {
                           </div>
                           <span className="font-body font-body-medium text-sm text-text-primary">Padding & processing time</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setFormData((f) => ({ ...f, paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding' }))}
-                          className="font-caption font-caption-medium text-xs text-error hover:underline shrink-0"
-                        >
-                          Remove
-                        </button>
+                        <Button variant="ghost" size="xs" className="shrink-0" onClick={() => setFormData((f) => ({ ...f, paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding' }))}>Remove</Button>
                       </div>
 
                       <div className="px-3.5 py-3.5 space-y-3.5">
@@ -1146,7 +1020,7 @@ const ServiceDetailPage = () => {
                                 className="pl-9"
                               />
                             </div>
-                            <p className="font-caption text-[11px] text-text-tertiary">minutes, setup before staff starts</p>
+                            <p className="font-caption text-caption-2-regular text-text-tertiary">minutes, setup before staff starts</p>
                           </div>
                           <div className="space-y-1">
                             <label className="block font-body font-body-medium text-sm text-text-primary">
@@ -1164,29 +1038,18 @@ const ServiceDetailPage = () => {
                                 className="pl-9"
                               />
                             </div>
-                            <p className="font-caption text-[11px] text-text-tertiary">minutes, after the service itself</p>
+                            <p className="font-caption text-caption-2-regular text-text-tertiary">minutes, after the service itself</p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="font-caption font-caption-medium text-[11px] text-text-tertiary uppercase tracking-wide">Type</span>
-                          <div className="inline-flex rounded-spa border border-border p-0.5 bg-background">
-                            {[['padding', 'Padding after'], ['processing', 'Processing time']].map(([val, label]) => (
-                              <button
-                                key={val}
-                                type="button"
-                                onClick={() => setFormData((f) => ({ ...f, paddingAfterType: val }))}
-                                className={`px-2.5 py-1 rounded text-xs font-body font-body-medium spa-transition-fast ${
-                                  formData.paddingAfterType === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                }`}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
+                          <span className="font-caption font-caption-medium text-caption-2-regular text-text-tertiary uppercase tracking-wide">Type</span>
+                          <SegmentedControl aria-label="Type" selectedKeys={[String(formData.paddingAfterType)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key; setFormData((f) => ({ ...f, paddingAfterType: val })); }}>
+{[['padding', 'Padding after'], ['processing', 'Processing time']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
+</SegmentedControl>
                         </div>
 
-                        <p className="font-caption text-[11px] text-text-tertiary leading-relaxed">
+                        <p className="font-caption text-caption-2-regular text-text-tertiary leading-relaxed">
                           <span className="font-caption-medium text-text-secondary">Padding</span> blocks staff's calendar for
                           setup/cleanup. <span className="font-caption-medium text-text-secondary">Processing time</span> is the
                           client's own wait (e.g. color developing) — it extends the appointment slot without requiring the
@@ -1222,14 +1085,7 @@ const ServiceDetailPage = () => {
                             Replace
                             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleImageChange} className="hidden" />
                           </label>
-                          <button
-                            type="button"
-                            onClick={handleRemoveImage}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-error/30 bg-error/5 hover:bg-error/10 spa-transition-fast text-sm text-error"
-                          >
-                            <Icon name="Trash2" size={14} />
-                            Remove
-                          </button>
+                          <Button variant="secondary" size="sm" iconName="Trash2" onClick={handleRemoveImage}>Remove</Button>
                         </div>
                       </div>
                     ) : (

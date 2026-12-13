@@ -3,6 +3,7 @@ import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { formatClockTime } from './timeFormat';
 import ModalShell from '../../../../components/ui/ModalShell';
+import Button from 'components/ui/Button';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -95,9 +96,7 @@ const PrintReportModal = ({ date, bookings = [], onClose, use24h = false }) => {
     <ModalShell onClose={onClose} aria-labelledby="print-report-title" className="max-w-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div className="border-b border-border px-5 py-3 flex items-center justify-between">
           <h2 id="print-report-title" className="font-heading font-heading-semibold text-base text-text-primary">Print report</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
-            <Icon name="X" size={16} className="text-text-secondary" />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
         </div>
 
         <div className="px-5 py-4 space-y-4">
@@ -139,13 +138,11 @@ const PrintReportModal = ({ date, bookings = [], onClose, use24h = false }) => {
         </div>
 
         <div className="border-t border-border px-5 py-3 flex items-center justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-3 py-2 rounded-spa border border-border text-sm font-body font-body-medium text-text-secondary hover:bg-background spa-transition-fast">
-            Cancel
-          </button>
-          <button type="button" onClick={handlePrint} className="px-3 py-2 rounded-spa bg-primary text-white text-sm font-body font-body-medium hover:bg-primary/90 spa-transition-fast inline-flex items-center gap-1.5">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={handlePrint}>
             <Icon name="Printer" size={14} />
             <span>Print</span>
-          </button>
+          </Button>
         </div>
     </ModalShell>
   );

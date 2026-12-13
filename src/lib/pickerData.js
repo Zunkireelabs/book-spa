@@ -12,6 +12,7 @@ import { useOptionalAuth } from '../contexts/AuthContext';
 import { fetchServices, fetchCustomersLightweight, fetchRecentCustomerIds, fetchServiceStaffIndex, fetchServiceBookingCounts, fetchServiceCategoryOrder, fetchServiceMinTierPrices, fetchDiscountApprovers, searchCustomers as searchCustomersOnServer } from '../services/api';
 
 const STALE_MS = 5 * 60 * 1000; // older than this, the next read refreshes it in the background (still shown at once). Own edits refresh it sooner (writes below); this only catches other people's.
+import { demoServices, demoCounts } from './demoServices';
 const RECENT_SHOWN = 8; // CustomerPickRow SHOWN
 const entries = new Map(); // `${kind}|${scope}` -> { snap, at, gen, stale, promise, subs, load, kind }
 const EMPTY = Object.freeze({ data: null, complete: false });
@@ -19,14 +20,14 @@ const EMPTY = Object.freeze({ data: null, complete: false });
 const unwrap = (r) => { if (r?.error) throw r.error; return r?.data ?? null; };
 // How each list is read. (branchId, onPartial) -> data. A failure rejects: the old data stays, nothing broken is cached.
 export const LOADERS = {
-  services: (b) => fetchServices(b).then(unwrap),
+  services: (b) => fetchServices(b).then(unwrap).then(demoServices),
   customers: (b, onPartial) => fetchCustomersLightweight(b, { onPartial }).then(unwrap),
   recent: (b) => fetchRecentCustomerIds(b, RECENT_SHOWN).then(unwrap),
   eligibility: (b) => fetchServiceStaffIndex(b || null).then(unwrap), // ZNLY-490: a branch = that branch's rows only; no branch (Overall view) = the whole org, as before
   approvers: () => fetchDiscountApprovers().then(unwrap), // ZNLY-495: the Discount tab's approver list (per user, not per branch)
   // ZNLY-320 extras the service picker needs (MOST BOOKED counts, category order, tier prices). A failure of any one = empty for it: no group, no error on screen.
   serviceExtras: (b) => Promise.all([fetchServiceBookingCounts(b), fetchServiceCategoryOrder(), fetchServiceMinTierPrices()])
-    .then(([c, o, t]) => ({ counts: c?.data || [], categoryOrder: o?.data || {}, tiers: t?.data || {} })),
+    .then(([c, o, t]) => ({ counts: demoCounts(c?.data || []), categoryOrder: o?.data || {}, tiers: t?.data || {} })),
 };
 // every list is per branch (ZNLY-490: staff eligibility too, one branch's rows; '' = the whole org when there is no branch).
 const scopedBranch = (kind, branchId) => (kind === 'approvers' ? '' : branchId || ''); // approvers are per user, not per branch

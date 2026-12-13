@@ -1,11 +1,12 @@
 import React from 'react';
+import Button from 'components/ui/Button';
 import { shortDate, relativeDayLabel } from '../../../utils/customerDirectory';
 
 const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
 
 const Tile = ({ label, action, value, sub, warn }) => (
   <div className="bg-surface border border-border rounded-spa-lg p-4 flex flex-col gap-1 min-w-0">
-    <span className="text-[12.5px] font-medium text-text-secondary flex items-center justify-between gap-2">{label}{action}</span>
+    <span className="text-caption-1-medium text-text-secondary flex items-center justify-between gap-2">{label}{action}</span>
     <span className={`text-[22px] font-semibold tracking-tight tabular-nums ${warn ? 'text-warning' : 'text-text-primary'}`}>{value}</span>
     <span className="text-xs text-text-secondary">{sub}</span>
   </div>
@@ -20,7 +21,7 @@ const CustomerTiles = ({ stats, today, onCollect, canCollect, collectable }) => 
       <Tile
         label="Owed now"
         warn={owed > 0}
-        action={canCollect && collectable > 0 ? <button type="button" onClick={onCollect} className="h-7 px-2.5 rounded-md border border-border bg-surface text-xs font-medium text-text-primary hover:bg-background">Collect</button> : null}
+        action={canCollect && collectable > 0 ? <Button variant="secondary" size="sm" onClick={onCollect}>Collect</Button> : null}
         value={npr(owed)}
         sub={owed > 0 ? `${stats.unpaidVisits} visit${stats.unpaidVisits === 1 ? '' : 's'} not fully paid` : 'Nothing owed'}
       />

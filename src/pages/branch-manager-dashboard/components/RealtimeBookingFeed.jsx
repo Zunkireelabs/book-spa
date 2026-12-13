@@ -2,6 +2,7 @@ import { nepalToday } from '../../../utils/nepalTime';
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { supabase } from '../../../lib/supabase';
 import { fetchBookings } from '../../../services/api';
 import { transformBookings } from '../../../services/bookingTransformers';
@@ -204,25 +205,17 @@ const RealtimeBookingFeed = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex space-x-1 mb-4 bg-gray-100 rounded-lg p-1">
+      <SegmentedControl aria-label="Filter bookings" selectedKeys={[filter]} onSelectionChange={(keys) => { const k = [...keys][0]; if (k) setFilter(k); }} className="mb-4 w-full [&>button]:flex-1">
         {[
           { key: 'all', label: 'All', count: bookings.length },
           { key: 'pending', label: 'Pending', count: pendingCount },
           { key: 'unassigned', label: 'Unassigned', count: unassignedCount }
         ].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setFilter(tab.key)}
-            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-              filter === tab.key
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-500 hover:text-gray-900'
-            }`}
-          >
+          <SegmentedControlItem key={tab.key} id={tab.key} className="justify-center">
             {tab.label} ({tab.count})
-          </button>
+          </SegmentedControlItem>
         ))}
-      </div>
+      </SegmentedControl>
 
       {/* Booking List */}
       <div className="space-y-3 max-h-96 overflow-y-auto">

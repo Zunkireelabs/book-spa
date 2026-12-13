@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { eligibleFor, staffPickIncomplete, arrangeByTime, staffDayRanges, rangeLabel, pillRange, offStaffReasons, offDayLabel, offReasonFor, staffHeldByOthers, pickedRowStatus, pickedRowStatusMulti, clockToMin, pickProblems, fillFreeStaff, undoFill, overlapNote, overlapLine, ownRowBookings, singleMoveOverlap } from './staffFit';
+import { eligibleFor, staffPickIncomplete, arrangeByTime, staffDayRanges, rangeLabel, pillRange, offStaffReasons, offDayLabel, offReasonFor, staffHeldByOthers, pickedRowStatus, pickedRowStatusMulti, clockToMin, pickProblems, fillFreeStaff, undoFill, overlapNote, overlapLine, ownRowBookings, singleMoveOverlap , customerOverlap } from './staffFit';
 
 const P = (id, name) => ({ id, name });
 const people = [P('a', 'Asha'), P('b', 'Bishnu'), P('c', 'Chhori'), P('d', 'Dil')];
@@ -341,5 +341,22 @@ describe('eligibleFor (ZNLY-418: the staff-list rule, same as the database guard
     const r = arrangeByTime(people, { slotStart: 840, slotEnd: 900, isEligible: (p) => p.id !== 'a', max: 1 });
     expect(r.free.find((x) => x.person.id === 'a').eligible).toBe(false);
     expect(r.bestIds).not.toContain('a');
+  });
+});
+
+describe('customerOverlap: the same customer already booked then', () => {
+  const day = [
+    { id: 'a', customer_id: 'c1', status: 'Pending', start_time: '14:00:00', end_time: '14:20:00', therapist_id: 'sami', service: { name: 'Brow Tint' } },
+    { id: 'b', customer_id: 'c1', status: 'Cancelled', start_time: '15:00:00', end_time: '16:00:00', therapist_id: 'tara' },
+    { id: 'c', customer_id: 'c2', status: 'Pending', start_time: '14:00:00', end_time: '15:00:00', therapist_id: 'tara' },
+  ];
+  it('finds the overlapping booking of that customer', () => {
+    expect(customerOverlap('c1', 14 * 60 + 10, 14 * 60 + 40, day)).toEqual({ start: 840, end: 860, service: 'Brow Tint', staffIds: ['sami'] });
+  });
+  it('ignores touching ends, cancelled bookings, other customers, edited ids and no customer', () => {
+    expect(customerOverlap('c1', 14 * 60 + 20, 15 * 60, day)).toBeNull();
+    expect(customerOverlap('c1', 15 * 60, 15 * 60 + 30, day)).toBeNull();
+    expect(customerOverlap('c1', 840, 860, day, ['a'])).toBeNull();
+    expect(customerOverlap(null, 840, 860, day)).toBeNull();
   });
 });

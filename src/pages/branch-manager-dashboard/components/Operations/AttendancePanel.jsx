@@ -1,10 +1,13 @@
+import Toast from 'components/ui/Toast';
+import { Checkbox } from 'components/base/checkbox/checkbox';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import TransferManagementModal from '../../../../components/ui/TransferManagementModal';
-import RowBoundary from '../../../../components/ui/RowBoundary';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import TransferFitText from '../../../../components/ui/TransferFitText';
 import TransferPill from '../../../../components/ui/TransferPill';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
@@ -51,14 +54,15 @@ const Pill = ({ kind, label }) => {
   const k = KINDS[kind] || KINDS.not_scheduled;
   const t = TONE[k.tone];
   return (
-    <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${t.pill}`}>
+    <span className={`h-[22px] rounded-full pl-[7px] pr-2 text-caption-2-medium inline-flex items-center gap-1.5 whitespace-nowrap ${t.pill}`}>
       <i className="w-1.5 h-1.5 rounded-full" style={{ background: t.dot }} />{label || k.label}
     </span>
   );
 };
 
-const MiniBtn = ({ children, primary, ...props }) => (
-  <button type="button" {...props} className={`h-[28px] px-3 rounded-[7px] border text-[12px] font-medium whitespace-nowrap disabled:opacity-50 ${primary ? 'bg-primary border-primary text-white hover:bg-primary/90' : 'bg-white border-border text-text-primary hover:bg-[#FAFAF9]'}`}>{children}</button>
+// Row actions repeat on every row, so they are all secondary: the view's one primary is the bulk "Mark present" (shortcut: `primary` prop kept so call sites stay unchanged).
+const MiniBtn = ({ children, primary: _primary, ...props }) => (
+  <Button variant="secondary" size="sm" {...props}>{children}</Button>
 );
 
 // The "no check-in" filter (and the end-of-day Review): nothing recorded yet. ON also counts past unmarked days.
@@ -623,7 +627,7 @@ const AttendancePanel = ({ branchId }) => {
       <Tooltip label={spaceAmPm(d.sentence)} className="contents"><button type="button" onClick={() => setTransferTarget({ therapistId: r.id, therapistName: r.name })} data-transfer-cell={d.state}
         className="flex items-center gap-2 h-6 max-w-full min-w-0 text-left hover:bg-background rounded-spa">
         <TransferPill state={d.state}>{spaceAmPm(d.pill)}</TransferPill>
-        <TransferFitText candidates={spaced(d.state === 'now' ? d.afterPills : viewpoint === 'receiving' ? [d.sentence, d.short, d.tiny] : [d.full, d.short, d.tiny])} className="text-[11.5px] text-text-tertiary flex-1 min-w-0 overflow-hidden" />
+        <TransferFitText candidates={spaced(d.state === 'now' ? d.afterPills : viewpoint === 'receiving' ? [d.sentence, d.short, d.tiny] : [d.full, d.short, d.tiny])} className="text-caption-2-regular text-text-tertiary flex-1 min-w-0 overflow-hidden" />
       </button></Tooltip>
     );
   };
@@ -633,14 +637,14 @@ const AttendancePanel = ({ branchId }) => {
     if (r.visitor) {
       const from = r.shift ? (r.visitAllDay ? 'here all day' : `here ${fmtRange(r.shift.start, r.shift.end)}`) : '';
       const why = r.d.kind === 'no_show' ? ` · no check-in ${minText(r.d.minAfterStart)} after start` : r.d.kind === 'no_checkout' ? ' · check-out missing' : r.d.checkedIn && !r.openHere && selectedDate === today ? ` · Done · ${minutesText(r.workedMin || 0)}` : '';
-      return <span className="flex items-center gap-1.5 flex-wrap"><span className="px-1.5 rounded-sm bg-[#EEF3FB] text-[#3B5B8C] text-[11px] font-medium">Visiting</span>{from}{why}</span>;
+      return <span className="flex items-center gap-1.5 flex-wrap"><span className="px-1.5 rounded-sm bg-[#EEF3FB] text-[#3B5B8C] text-caption-2-medium">Visiting</span>{from}{why}</span>;
     }
     if (r.gap) bits.push(`${dayWord(r.gap.date)} never checked out`);
     else if (r.d.kind === 'no_show') bits.push(`no check-in ${minText(r.d.minAfterStart)} after shift start`);
     else if (r.d.kind === 'no_checkout') bits.push('check-out missing');
     else if (r.d.kind === 'present_default') bits.push('counts as present');
     else if (r.d.kind === 'present_saved') bits.push('confirmed, no times');
-    else if (r.d.lateMin > 0) bits.push(<span key="l" className="px-1.5 rounded-sm bg-[#FEF3E2] text-[#B45309] text-[11px] font-medium">Late {minText(r.d.lateMin)}{r.lateDue ? ` (due ${fmt(r.lateDue.start)} at ${branchNameById[r.lateDue.branchId] || 'this branch'})` : ''}</span>);
+    else if (r.d.lateMin > 0) bits.push(<span key="l" className="px-1.5 rounded-sm bg-[#FEF3E2] text-[#B45309] text-caption-2-medium">Late {minText(r.d.lateMin)}{r.lateDue ? ` (due ${fmt(r.lateDue.start)} at ${branchNameById[r.lateDue.branchId] || 'this branch'})` : ''}</span>);
     else if (r.d.minAfterStart > 0) bits.push(`${r.d.minAfterStart} min after start · within grace`);
     else if (r.d.kind === 'later' && r.shift) bits.push(`Starts ${fmt(r.shift.start)}`);
     else if (isHalfDayStatus(r.status) && r.offStart) bits.push(`Half day · off ${fmtRange(r.offStart, r.offEnd)}`);
@@ -672,7 +676,7 @@ const AttendancePanel = ({ branchId }) => {
       if (r.openHere) return <MiniBtn disabled={busy} onClick={() => visitorCheck(r, 'out')}>Check out</MiniBtn>;
       return selectedDate === today
         ? <MiniBtn disabled={busy} onClick={() => visitorCheck(r, 'in')}>Check in again</MiniBtn>
-        : <span className="text-[12px] text-text-tertiary">Done · {minutesText(r.workedMin || 0)}</span>;
+        : <span className="text-caption-1-regular text-text-tertiary">Done · {minutesText(r.workedMin || 0)}</span>;
     }
     const k = r.d.kind;
     if (r.gap) return <MiniBtn primary disabled={busy} onClick={() => openGap(r.gap, r)}>Add out time</MiniBtn>;
@@ -687,7 +691,7 @@ const AttendancePanel = ({ branchId }) => {
     if (['in', 'half'].includes(k)) {
       if (r.openHere) return <MiniBtn disabled={busy} onClick={() => checkOutNow(r)}>Check out</MiniBtn>;
       const away = (r.elsewhere || []).find((q) => !q.checkOut);
-      if (away) return <span className="text-[12px] text-text-tertiary">At {branchNameById[away.branchId] || `another ${wordBranch()}`}</span>;
+      if (away) return <span className="text-caption-1-regular text-text-tertiary">At {branchNameById[away.branchId] || `another ${wordBranch()}`}</span>;
       return <MiniBtn disabled={busy} onClick={() => openPanel(r, { mode: null })}>Add out time</MiniBtn>;
     }
     if (k === 'out') return <MiniBtn disabled={busy} onClick={() => checkIn(r)}>Check in again</MiniBtn>;
@@ -713,88 +717,89 @@ const AttendancePanel = ({ branchId }) => {
     ];
     return (
       <Menu title={`Actions for ${r.name}`} trigger={(open, toggle) => (
-        <button type="button" aria-label={`More for ${r.name}`} aria-expanded={open} onClick={toggle} className="w-7 h-7 rounded-md text-text-secondary hover:bg-[#F1F1EF] flex items-center justify-center"><Icon name="MoreHorizontal" size={16} /></button>
+        <Button variant="secondary" size="sm" iconOnly iconName="MoreVertical" aria-label={`More for ${r.name}`} aria-expanded={open} onClick={toggle} />
       )}>
         {(close) => items.map((it, i) => (it.divider ? <div key={i} className="my-1 border-t border-border" /> : (
-          <button key={it.label} type="button" onClick={() => { close(); it.run(); }} className="w-full text-left px-3 py-1.5 text-[13px] text-text-primary hover:bg-[#F6F6F4]">{it.label}</button>
+          <Button key={it.label} variant="ghost" size="small" onClick={() => { close(); it.run(); }} className="w-full justify-start">{it.label}</Button>
         )))}
       </Menu>
     );
   };
 
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 text-left';
+  const th = 'h-[34px] text-caption-1-medium whitespace-nowrap bg-white md:sticky z-5';
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(0);
   const thTop = { top: blockH - 16 }; // the block sits 16px up, over the scroller's padding
 
-  const renderRow = (r) => {
+  // A collection row can't sit inside an error boundary; a throw while building one row drops just that row.
+  const safe = (fn) => (x) => { try { return fn(x); } catch (e) { console.error('[Attendance] row failed to render:', e); return null; } };
+  const renderRow = safe((r) => {
     const selectable = !r.visitor && !dayClosed && selectedDate === today;
     const k = KINDS[r.d.kind] || KINDS.not_scheduled;
     const pillKind = r.gap ? 'no_checkout' : r.d.kind;
     const shiftText = r.shift ? `${fmtRange(r.shift.start, r.shift.end)}` : '—';
     const showIn = r.gap ? `${dayWord(r.gap.date).split(' ')[0]} ${fmt(r.gap.checkInTime)}` : fmt(r.checkInTime);
     return (
-      <tr className={`border-b border-[#F0F0EE] hover:bg-[#FCFCFB] ${selectedIds.includes(r.id) ? 'bg-primary/4' : ''}`} data-attendance-row={r.id} data-kind={pillKind}>
-        <td className="pl-3 py-2 w-[34px]">{selectable ? <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={() => setSelectedIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/30" /> : null}</td>
-        <td className="py-2 pr-3 min-w-0">
+      <TableRow key={r.id} id={r.id} className={selectedIds.includes(r.id) ? 'bg-primary/4' : ''} data-attendance-row={r.id} data-kind={pillKind}>
+        <TableCell className="pl-3 py-2 w-[34px]">{selectable ? <Checkbox size="sm" slot={null} aria-label={`Select ${r.name}`} isSelected={selectedIds.includes(r.id)} onChange={() => setSelectedIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} /> : null}</TableCell>
+        <TableCell className="py-2 pr-3 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar name={r.name} size={28} />
             <div className="min-w-0">
-              <div className="text-[13px] font-medium text-text-primary">{r.name}</div>
-              <div className="text-[12px] text-text-secondary">{subLine(r)}</div>
+              <div className=" text-text-primary">{r.name}</div>
+              <div className="text-caption-1-regular text-text-secondary">{subLine(r)}</div>
             </div>
           </div>
-        </td>
-        <td className="py-2 pr-3 font-data text-[12.5px] text-text-secondary whitespace-nowrap">{shiftText}</td>
-        <td className="py-2 pr-3"><Pill kind={pillKind} label={r.d.kind === 'half' ? 'Half day' : undefined} /></td>
-        <td className="py-2 pr-3 font-data text-[12.5px] whitespace-nowrap">{showIn || <span className="text-text-tertiary">—</span>}{r.punchCount > 1 && <span className="block font-body text-[11px] text-text-tertiary" data-punch-count>{r.punchCount} punches</span>}</td>
-        <td className="py-2 pr-3 font-data text-[12.5px] whitespace-nowrap">{r.checkOutTime ? fmt(r.checkOutTime) : <span className="text-text-tertiary">—</span>}</td>
-        <td className="py-2 pr-2 text-right whitespace-nowrap">{action(r)}</td>
-        <td className="py-2 pr-2 w-[34px]">{rowMenu(r)}</td>
-      </tr>
+        </TableCell>
+        <TableCell className="py-2 pr-3 text-text-secondary whitespace-nowrap">{shiftText}</TableCell>
+        <TableCell className="py-2 pr-3"><Pill kind={pillKind} label={r.d.kind === 'half' ? 'Half day' : undefined} /></TableCell>
+        <TableCell className="py-2 pr-3 whitespace-nowrap">{showIn || <span className="text-text-tertiary">—</span>}{r.punchCount > 1 && <span className="block font-body text-text-tertiary" data-punch-count>{r.punchCount} punches</span>}</TableCell>
+        <TableCell className="py-2 pr-3 whitespace-nowrap">{r.checkOutTime ? fmt(r.checkOutTime) : <span className="text-text-tertiary">—</span>}</TableCell>
+        <TableCell className="py-2 pr-2 text-end whitespace-nowrap">{action(r)}</TableCell>
+        <TableCell className="py-2 pr-2 w-[34px]">{rowMenu(r)}</TableCell>
+      </TableRow>
     );
-  };
+  });
 
   const groupHead = ({ key, title, count, note, tone, collapsible, open, onToggle, action: headAction }) => (
-    <tr key={key} className={tone === 'err' ? 'bg-[#FDECEC]' : 'bg-[#F6F6F4]'}>
-      <td colSpan={8} className="px-3 py-1.5 text-[12px] font-medium">
+    <TableRow key={key} id={key} className={tone === 'err' ? 'bg-[#FDECEC]' : 'bg-[#F6F6F4]'}>
+      <TableCell colSpan={8} className="px-3 py-1.5">
         <div className="flex items-center gap-3">
-          <button type="button" disabled={!collapsible} onClick={onToggle} className={`flex items-center gap-2 ${tone === 'err' ? 'text-[#B42318]' : 'text-text-primary'} ${collapsible ? 'cursor-pointer' : 'cursor-default'}`}>
-            {collapsible && <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={13} />}
-            {title}<span className="text-text-tertiary font-normal">{count}{note ? ` · ${note}` : ''}</span>
-          </button>
+          <Button variant="ghost" size="xs" disabled={!collapsible} onClick={onToggle} icon={collapsible ? <Icon name={open ? 'ChevronDown' : 'ChevronRight'} /> : null}>
+            {title}<span className="text-text-tertiary font-normal ml-1">{count}{note ? ` · ${note}` : ''}</span>
+          </Button>
           {headAction}
         </div>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 
-  const renderAway = (s) => {
+  const renderAway = safe((s) => {
     const open = ['upcoming', 'now', 'permanent-upcoming'].includes(transferState(toTransferInput(s)));
     const d = describeTransfer(toTransferInput(s), { viewpoint: 'home', use24h, short: true, day: selectedDate, labels: { branch: (locationLabel || 'branch').toLowerCase() } });
     return (
-      <tr className="border-b border-[#F0F0EE]" data-attendance-away={s.id}>
-        <td />
-        <td className="py-2 pr-3">
-          <button type="button" onClick={() => setTransferTarget({ therapistId: s.therapistId, therapistName: s.therapistName })} className="flex items-center gap-2.5 min-w-0 text-left">
+      <TableRow key={`away-${s.id}`} id={`away-${s.id}`} data-attendance-away={s.id}>
+        <TableCell />
+        <TableCell className="py-2 pr-3">
+          <button type="button" onClick={() => setTransferTarget({ therapistId: s.therapistId, therapistName: s.therapistName })} className="flex items-center gap-2.5 min-w-0 text-start">
             <Avatar name={s.name} size={28} />
-            <span className="min-w-0"><span className="block text-[13px] font-medium text-text-primary">{s.name}</span>
+            <span className="min-w-0"><span className="block text-text-primary">{s.name}</span>
               {open && (
                 <span data-transfer-cell={d.state} className="flex items-center gap-2 h-6 min-w-0">
                   <TransferPill state={d.state}>{spaceAmPm(d.pill)}</TransferPill>
-                  <TransferFitText candidates={spaced(d.state === 'now' ? d.afterPills : [d.full, d.short, d.tiny])} className="text-[11.5px] text-text-tertiary min-w-0 overflow-hidden" />
+                  <TransferFitText candidates={spaced(d.state === 'now' ? d.afterPills : [d.full, d.short, d.tiny])} className="text-caption-2-regular text-text-tertiary min-w-0 overflow-hidden" />
                 </span>
               )}
             </span>
           </button>
-        </td>
-        <td className="py-2 pr-3 text-[12px] text-text-tertiary">Away</td>
-        <td className="py-2 pr-3"><Pill kind="not_scheduled" label="Away" /></td>
-        <td className="py-2 pr-3 font-data text-[12.5px]">{s.attendance?.checkInTime ? fmt(s.attendance.checkInTime) : '—'}</td>
-        <td className="py-2 pr-3 font-data text-[12.5px]">{s.attendance?.checkOutTime ? fmt(s.attendance.checkOutTime) : '—'}</td>
-        <td /><td />
-      </tr>
+        </TableCell>
+        <TableCell className="py-2 pr-3 text-text-tertiary">Away</TableCell>
+        <TableCell className="py-2 pr-3"><Pill kind="not_scheduled" label="Away" /></TableCell>
+        <TableCell className="py-2 pr-3">{s.attendance?.checkInTime ? fmt(s.attendance.checkInTime) : '—'}</TableCell>
+        <TableCell className="py-2 pr-3">{s.attendance?.checkOutTime ? fmt(s.attendance.checkOutTime) : '—'}</TableCell>
+        <TableCell /><TableCell />
+      </TableRow>
     );
-  };
+  });
 
   // ── render ─────────────────────────────────────────────────────────────────────────────────────
   const summary = (() => {
@@ -838,37 +843,43 @@ const AttendancePanel = ({ branchId }) => {
     }
     if (shownCount === 0) {
       return (
-        <div className="mt-3 px-4 py-3 rounded-lg bg-[#F6F6F4] text-[13px] text-text-secondary flex items-center" data-testid="no-match">
+        <div className="mt-3 px-4 py-3 rounded-lg bg-[#F6F6F4] text-body-2-regular text-text-secondary flex items-center" data-testid="no-match">
           {q ? <>No one called “{query.trim()}” works here {selectedDate === today ? 'today' : 'that day'}.</> : 'No one matches this filter.'}
-          <button type="button" onClick={() => { setQuery(''); setChip('all'); }} className="ml-auto text-primary font-medium">Clear {q ? 'search' : 'filter'}</button>
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setQuery(''); setChip('all'); }}>Clear {q ? 'search' : 'filter'}</Button>
         </div>
       );
     }
     const allIds = [...groups.attention, ...groups.service, ...groups.support].filter((r) => !dayClosed && selectedDate === today).map((r) => r.id);
     const allOn = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id));
     return (
-      <table className="w-full border-collapse table-fixed mt-2" data-testid="attendance-table">
-        <colgroup><col style={{ width: 34 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 130 }} /><col style={{ width: 96 }} /><col style={{ width: 84 }} /><col style={{ width: 166 }} /><col style={{ width: 38 }} /></colgroup>
-        <thead>
-          <tr>
-            <th className={`${th} pl-3`} style={thTop}>{allIds.length > 0 && <input type="checkbox" aria-label="Select everyone" checked={allOn} onChange={() => setSelectedIds(allOn ? [] : allIds)} className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/30" />}</th>
-            <th className={th} style={thTop}>Name</th><th className={th} style={thTop}>Shift</th><th className={th} style={thTop}>Status</th>
-            <th className={th} style={thTop}>In</th><th className={th} style={thTop}>Out</th><th className={th} style={thTop} /><th className={th} style={thTop} />
-          </tr>
-        </thead>
-        <tbody>
-          {groups.attention.length > 0 && groupHead({ key: 'h-attention', title: 'Needs attention', tone: 'err', count: groups.attention.length, note: "stays at the top until it's sorted", action: startPresentRows.length > 0 ? <button type="button" onClick={markAttentionPresent} className="ml-auto h-[24px] px-2.5 rounded-spa border border-[#F3C6C2] bg-white text-[11.5px] font-medium text-[#B42318] hover:bg-[#FFF6F5]">Mark all present at shift start ({startPresentRows.length})</button> : null })}
-          {groups.attention.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}
+      // Phone: the fixed columns need ~860px, so the table scrolls sideways there; md+ keeps overflow visible so the sticky header still sticks.
+      // Phone: the fixed columns need ~860px, so the table scrolls sideways there; md+ keeps overflow visible so the sticky header still sticks.
+      <div className="mt-3 rounded-2xl border border-border [&_thead_th:first-child]:rounded-tl-2xl [&_thead_th:last-child]:rounded-tr-2xl">
+      <Table aria-label="Attendance" size="sm" data-testid="attendance-table" className="min-w-[860px] md:min-w-0" containerClassName="overflow-x-auto md:overflow-visible">
+        <TableHeader>
+          <TableColumn id="select" className={`${th} pl-3 w-[34px]`} style={thTop}>{allIds.length > 0 && <Checkbox size="sm" slot={null} aria-label="Select everyone" isSelected={allOn} isIndeterminate={!allOn && selectedIds.length > 0} onChange={() => setSelectedIds(allOn ? [] : allIds)} />}</TableColumn>
+          <TableColumn id="name" isRowHeader className={`${th} md:w-[28%]`} style={thTop}>Name</TableColumn>
+          <TableColumn id="shift" className={`${th} md:w-[16%]`} style={thTop}>Shift</TableColumn>
+          <TableColumn id="status" className={`${th} md:w-[16%]`} style={thTop}>Status</TableColumn>
+          <TableColumn id="in" className={`${th} md:w-[10%]`} style={thTop}>In</TableColumn>
+          <TableColumn id="out" className={`${th} md:w-[10%]`} style={thTop}>Out</TableColumn>
+          <TableColumn id="action" className={`${th} w-[166px]`} style={thTop}><span className="block text-end">Actions</span></TableColumn>
+          <TableColumn id="menu" className={`${th} w-[38px]`} style={thTop} />
+        </TableHeader>
+        <TableBody>
+          {groups.attention.length > 0 && groupHead({ key: 'h-attention', title: 'Needs attention', tone: 'err', count: groups.attention.length, note: "stays at the top until it's sorted", action: startPresentRows.length > 0 ? <Button variant="secondary" size="sm" className="ml-auto" onClick={markAttentionPresent}>Mark all present at shift start ({startPresentRows.length})</Button> : null })}
+          {groups.attention.map(renderRow)}
           {groups.service.length > 0 && groupHead({ key: 'h-service', title: staffLabelPlural, count: groups.service.length })}
-          {groups.service.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}
+          {groups.service.map(renderRow)}
           {groups.vis.length > 0 && groupHead({ key: 'h-vis', title: 'Visiting today', count: groups.vis.length, note: `works here on a temporary transfer, paid by their home ${wordBranch()}` })}
-          {groups.vis.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}
+          {groups.vis.map(renderRow)}
           {groups.support.length > 0 && groupHead({ key: 'h-support', title: 'Support staff', count: groups.support.length })}
-          {groups.support.map((r) => <RowBoundary key={r.id}>{renderRow(r)}</RowBoundary>)}
+          {groups.support.map(renderRow)}
           {groups.away.length > 0 && groupHead({ key: 'h-away', title: 'Away today', count: groups.away.length, collapsible: true, open: awayOpen, onToggle: () => setAwayOpen((o) => !o), note: awayOpen ? '' : 'on a transfer' })}
-          {groups.away.length > 0 && awayOpen && groups.away.map((s) => <RowBoundary key={`away-${s.id}`}>{renderAway(s)}</RowBoundary>)}
-        </tbody>
-      </table>
+          {groups.away.length > 0 && awayOpen && groups.away.map(renderAway)}
+        </TableBody>
+      </Table>
+      </div>
     );
   })();
 
@@ -879,18 +890,18 @@ const AttendancePanel = ({ branchId }) => {
       <div ref={blockRef} className="sticky -top-4 -mt-4 z-sticky-filter bg-white pt-4 pb-1">
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5">
-          <button type="button" aria-label="Previous day" onClick={() => setSelectedDate(addDays(selectedDate, -1))} className="w-8 h-8 rounded-md border border-border bg-white hover:bg-[#FAFAF9] flex items-center justify-center"><Icon name="ChevronLeft" size={15} /></button>
+          <Button variant="secondary" size="sm" iconOnly iconName="ChevronLeft" aria-label="Previous day" onClick={() => setSelectedDate(addDays(selectedDate, -1))} />
           <div className="w-[170px] [&_button]:h-8"><DateField value={selectedDate} onChange={setSelectedDate} /></div>
-          <button type="button" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))} className="w-8 h-8 rounded-md border border-border bg-white hover:bg-[#FAFAF9] flex items-center justify-center"><Icon name="ChevronRight" size={15} /></button>
-          <button type="button" onClick={() => setSelectedDate(today)} disabled={selectedDate === today} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium hover:bg-[#FAFAF9] disabled:opacity-50">Today</button>
+          <Button variant="secondary" size="sm" iconOnly iconName="ChevronRight" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))} />
+          <Button variant="secondary" size="sm" onClick={() => setSelectedDate(today)} disabled={selectedDate === today}>Today</Button>
         </div>
       </div>
-      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-[13px] text-text-primary mt-2 tabular-nums" data-testid="attendance-summary">{!loading && summary}</div>
+      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-body-2-regular text-text-primary mt-2 tabular-nums" data-testid="attendance-summary">{!loading && summary}</div>
 
       {focusTherapistId && (
-        <div className="flex items-center gap-2 pt-2 text-[13px]" data-attendance-focus>
+        <div className="flex items-center gap-2 pt-2 text-body-2-regular" data-attendance-focus>
           <span className="text-text-secondary">Showing only <b className="text-text-primary font-medium">{rows.find((r) => r.id === focusTherapistId)?.name || 'one person'}</b></span>
-          <button type="button" onClick={clearFocusTherapist} className="text-primary hover:underline">Show everyone</button>
+          <Button variant="ghost" size="sm" onClick={clearFocusTherapist}>Show everyone</Button>
         </div>
       )}
 
@@ -901,45 +912,44 @@ const AttendancePanel = ({ branchId }) => {
             if (c.id === 'attention' && n === 0 && chip !== 'attention') return null;
             const on = chip === c.id;
             return (
-              <button key={c.id} type="button" aria-pressed={on} onClick={() => setChip(on && c.id !== 'all' ? 'all' : c.id)}
-                className={`h-[30px] px-3 rounded-full border text-[12.5px] font-medium inline-flex items-center gap-1.5 ${on ? 'bg-[#E8F3E6] border-[#CFDCCC] text-primary' : c.tone === 'err' ? 'bg-white border-[#F3C6C2] text-[#B42318]' : 'bg-white border-border text-text-secondary hover:bg-[#FAFAF9]'}`}>
-                {c.label}<span className="tabular-nums opacity-70">{n}</span>
-              </button>
+              <Button key={c.id} variant={on ? 'ghost' : 'secondary'} size="sm" aria-pressed={on} onClick={() => setChip(on && c.id !== 'all' ? 'all' : c.id)}>
+                {c.label}<span className="tabular-nums opacity-70 ml-1.5">{n}</span>
+              </Button>
             );
           })}
         </div>
         {selectedIds.length > 0 && !dayClosed && (
           <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-[#E8F3E6] border border-[#CFDCCC]" data-testid="bulk-bar">
-            <span className="text-[13px] font-medium">{selectedIds.length} selected</span>
-            <button type="button" onClick={() => bulk('present')} className="h-[28px] px-3 rounded-[7px] bg-primary text-white text-[12px] font-medium">Mark present</button>
-            <button type="button" onClick={() => bulk('absent')} className="h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Mark absent</button>
-            <button type="button" onClick={() => bulk('off')} className="h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Day off</button>
-            <button type="button" onClick={() => setSelectedIds([])} className="ml-auto text-[12px] text-text-secondary hover:text-text-primary">Clear</button>
+            <span className="text-body-2-medium">{selectedIds.length} selected</span>
+            <Button variant="primary" size="sm" onClick={() => bulk('present')}>Mark present</Button>
+            <Button variant="secondary" size="sm" onClick={() => bulk('absent')}>Mark absent</Button>
+            <Button variant="secondary" size="sm" onClick={() => bulk('off')}>Day off</Button>
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelectedIds([])}>Clear</Button>
           </div>
         )}
       </div>
 
       {dayClosed && (
-        <div className="mt-2 flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#F1F1EF] text-[13px] text-text-primary" data-testid="closed-banner">
+        <div className="mt-2 flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#F1F1EF] text-body-2-regular text-text-primary" data-testid="closed-banner">
           <Icon name="Lock" size={14} /> {closedLabel} is closed. Attendance can't be changed.
         </div>
       )}
       {!dayClosed && unmarkedBanner && !loading && (
-        <div className="mt-2 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#FEF3E2] border border-[#F6DDB8] text-[13px] text-[#7A4A0B]" data-testid="unmarked-banner">
+        <div className="mt-2 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#FEF3E2] border border-[#F6DDB8] text-body-2-regular text-[#7A4A0B]" data-testid="unmarked-banner">
           <Icon name="AlertTriangle" size={15} />
           <span><b className="font-semibold">{dayWord(unmarkedBanner.date)} has {plural(unmarkedBanner.list.length, 'unmarked person', 'unmarked people')}</b> ({unmarkedBanner.list.slice(0, 2).map((g) => g.therapistName).join(', ')}{unmarkedBanner.list.length > 2 ? ` +${unmarkedBanner.list.length - 2}` : ''}).
             Unmarked days are paid in full.{unmarkedBanner.moreDays > 0 ? ` ${plural(unmarkedBanner.moreDays, 'more day', 'more days')} also need review.` : ''}</span>
-          <button type="button" onClick={() => setSelectedDate(unmarkedBanner.date)} className="ml-auto h-[28px] px-3 rounded-[7px] border border-[#E5C791] bg-white text-[12px] font-medium whitespace-nowrap text-text-primary">Review {dayWord(unmarkedBanner.date).split(' ').slice(0, 2).join(' ')}</button>
+          <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setSelectedDate(unmarkedBanner.date)}>Review {dayWord(unmarkedBanner.date).split(' ').slice(0, 2).join(' ')}</Button>
         </div>
       )}
 
       {confirmRows.length > 0 && (
-        <div className="mt-2 flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#F6F6F4] border border-border text-[13px] text-text-primary" data-testid="eod-bar">
-          <Icon name="ClipboardCheck" size={15} className="text-text-secondary" />
-          <span>{plural(confirmRows.length, 'person has', 'people have')} no attendance saved for {dayWord(selectedDate)}. Confirm present?</span>
-          <span className="ml-auto flex items-center gap-2">
-            <button type="button" onClick={confirmAllPresent} className="h-[28px] px-3 rounded-[7px] bg-primary text-white text-[12px] font-medium whitespace-nowrap">Confirm all present</button>
-            <button type="button" onClick={() => setChip('notin')} className="h-[28px] px-3 rounded-[7px] border border-border bg-white text-[12px] font-medium">Review</button>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5 rounded-lg bg-[#F6F6F4] border border-border text-body-2-regular text-text-primary" data-testid="eod-bar">
+          <Icon name="ClipboardCheck" size={15} className="text-text-secondary shrink-0" />
+          <span className="flex-1 min-w-[200px]">{plural(confirmRows.length, 'person has', 'people have')} no attendance saved for {dayWord(selectedDate)}. Confirm present?</span>
+          <span className="sm:ml-auto flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={confirmAllPresent}>Confirm all present</Button>
+            <Button variant="secondary" size="sm" onClick={() => setChip('notin')}>Review</Button>
           </span>
         </div>
       )}
@@ -994,10 +1004,7 @@ const AttendancePanel = ({ branchId }) => {
         />
       )}
       {toast && (
-        <div role="status" className={`fixed toast-bottom left-1/2 -translate-x-1/2 z-toast px-4 py-2.5 rounded-lg shadow-lg text-[13px] font-medium flex items-center gap-3 ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-text-primary text-white'}`}>
-          <span>{toast.msg}</span>
-          {toast.undo && <button type="button" onClick={() => undo(toast.undo)} className="underline text-white/90 hover:text-white">Undo</button>}
-        </div>
+        <Toast tone={toast.type === 'error' ? 'error' : 'neutral'} title={toast.msg} action={toast.undo && { label: 'Undo', onClick: () => undo(toast.undo) }} onClose={() => setToast(null)} />
       )}
     </div>
   );

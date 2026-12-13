@@ -3,6 +3,7 @@ import Icon from '../../../components/AppIcon';
 import Button from '../../../components/ui/Button';
 import { updateCustomerProfileDetails } from '../../../services/api';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const CustomerNotesTab = ({ customer, onSaved }) => {
   const [notes, setNotes] = useState(customer.notes || '');
   const [saving, setSaving] = useState(false);
@@ -33,13 +34,7 @@ const CustomerNotesTab = ({ customer, onSaved }) => {
           <span>{error}</span>
         </div>
       )}
-      <textarea
-        value={notes}
-        onChange={(e) => { setNotes(e.target.value); setSaved(false); }}
-        placeholder="Add a note about this customer..."
-        rows={6}
-        className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast resize-none"
-      />
+      <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} placeholder="Add a note about this customer..." rows={6} />
       <div className="flex items-center gap-3">
         <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>
           Save

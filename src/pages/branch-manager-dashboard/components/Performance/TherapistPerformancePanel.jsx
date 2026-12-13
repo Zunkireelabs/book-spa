@@ -1,11 +1,14 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import FilterBar from '../../../../components/ui/FilterBar';
 import { PERIOD_PRESETS, getPeriodRange, getTodayISO } from '../../../../utils/periodPresets';
 import { getTherapistPerformance } from '../../../../services/api';
 import TherapistDetailView from './TherapistDetailView';
 import { useIndustry } from '../../../../hooks/useIndustry';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 function getTier(score) {
   if (score >= 85) return { label: 'Top Performer', color: 'bg-success/10 text-success' };
@@ -19,7 +22,7 @@ function ScoreBadge({ score }) {
   return (
     <div className="flex items-center space-x-2">
       <span className="font-data font-data-medium text-sm text-text-primary">{score}</span>
-      <span className={`inline-flex items-center px-2 py-0.5 rounded-sm font-caption font-caption-medium text-[11px] ${tier.color}`}>
+      <span className={`inline-flex items-center px-2 py-0.5 rounded-sm font-caption font-caption-medium text-caption-2-regular ${tier.color}`}>
         {tier.label}
       </span>
     </div>
@@ -97,6 +100,9 @@ const TherapistPerformancePanel = ({ branchId }) => {
     return all.filter((t) => (t.therapistName || '').toLowerCase().includes(q));
   }, [data, searchQuery]);
 
+  const sel = useRowSelection(useMemo(() => visibleTherapists.map((t) => String(t.therapistId)), [visibleTherapists]));
+  const tableRef = useRef(null);
+
   const handleExportCSV = () => {
     const rows = visibleTherapists;
     if (!rows.length) return;
@@ -160,9 +166,7 @@ const TherapistPerformancePanel = ({ branchId }) => {
       <div className="bg-error/5 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
         <Icon name="AlertCircle" size={18} className="text-error shrink-0" />
         <p className="font-body text-sm text-error">{error}</p>
-        <button onClick={loadData} className="ml-auto font-body font-body-medium text-sm text-error underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData} className="ml-auto">Retry</Button>
       </div>
     );
   }
@@ -181,13 +185,7 @@ const TherapistPerformancePanel = ({ branchId }) => {
           </p>
         </div>
         {therapists.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -222,7 +220,7 @@ const TherapistPerformancePanel = ({ branchId }) => {
         ].map(t => (
           <div key={t.label} className="flex items-center space-x-1.5">
             <span className={`w-2.5 h-2.5 rounded-full ${t.color}`} />
-            <span className="font-caption font-caption-normal text-[11px] text-text-tertiary">{t.label}</span>
+            <span className="font-caption font-caption-normal text-caption-2-regular text-text-tertiary">{t.label}</span>
           </div>
         ))}
       </div>
@@ -237,43 +235,43 @@ const TherapistPerformancePanel = ({ branchId }) => {
           </div>
         ) : (
           <>
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[720px]">
-              <thead>
-                <tr className="bg-background/50 border-b border-border">
-                  <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide w-12">#</th>
-                  <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">{staffLabel}</th>
-                  <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Score</th>
-                  <th className="px-4 py-3 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Services</th>
-                  <th className="px-4 py-3 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Customers</th>
-                  <th className="px-4 py-3 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Worked</th>
-                  <th className="px-4 py-3 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Occupied</th>
-                  <th className="px-4 py-3 text-center font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">Utilization</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+          <div className="hidden md:block">
+            <BulkBar sel={sel} tableRef={tableRef} name="performance" />
+            <Table ref={tableRef} {...sel.props} aria-label="Performance" size="sm" className="min-w-[720px]">
+              <TableHeader>
+                {selectColumn()}
+                <TableColumn id="rank" className="w-12">#</TableColumn>
+                <TableColumn id="name" isRowHeader>{staffLabel}</TableColumn>
+                <TableColumn id="score">Score</TableColumn>
+                <TableColumn id="services" className="text-end">Services</TableColumn>
+                <TableColumn id="customers" className="text-end">Customers</TableColumn>
+                <TableColumn id="worked" className="text-end">Worked</TableColumn>
+                <TableColumn id="occupied" className="text-end">Occupied</TableColumn>
+                <TableColumn id="util" className="text-end">Utilization</TableColumn>
+                {actionColumn()}
+              </TableHeader>
+              <TableBody>
                 {therapists.map((t, idx) => {
                   const rank = idx + 1;
                   return (
-                    <tr
+                    <TableRow
                       key={t.therapistId}
-                      onClick={() => setSelectedTherapist({ id: t.therapistId, name: t.therapistName })}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedTherapist({ id: t.therapistId, name: t.therapistName }); } }}
-                      role="button"
-                      tabIndex={0}
-                      className="hover:bg-background/30 spa-transition-fast cursor-pointer"
+                      id={String(t.therapistId)}
+                      onAction={() => setSelectedTherapist({ id: t.therapistId, name: t.therapistName })}
+                      className="cursor-pointer hover:bg-background-secondary-hover"
                     >
+                      {selectCell(t.therapistName)}
                       {/* Rank */}
-                      <td className="px-4 py-3">
+                      <TableCell>
                         <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-data font-data-medium text-xs ${
                           rank <= 3 ? 'bg-accent/10 text-accent' : 'bg-background text-text-tertiary'
                         }`}>
                           {rank}
                         </span>
-                      </td>
+                      </TableCell>
 
                       {/* Therapist */}
-                      <td className="px-4 py-3">
+                      <TableCell>
                         <div className="flex items-center space-x-2 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                             <Icon name="User" size={14} className="text-primary" />
@@ -281,46 +279,47 @@ const TherapistPerformancePanel = ({ branchId }) => {
                           <span className="font-body font-body-medium text-sm text-text-primary truncate">{t.therapistName}</span>
                           <Icon name="ChevronRight" size={14} className="text-text-tertiary ml-auto shrink-0" />
                         </div>
-                      </td>
+                      </TableCell>
 
                       {/* Score */}
-                      <td className="px-4 py-3">
+                      <TableCell>
                         <ScoreBadge score={t.performanceScore} />
-                      </td>
+                      </TableCell>
 
                       {/* Services */}
-                      <td className="px-4 py-3 text-center">
+                      <TableCell className="text-end tabular-nums">
                         <span className="font-data font-data-normal text-sm text-text-primary">{t.servicesCompleted}</span>
-                      </td>
+                      </TableCell>
 
                       {/* Customers */}
-                      <td className="px-4 py-3 text-center">
+                      <TableCell className="text-end tabular-nums">
                         <span className="font-data font-data-normal text-sm text-text-primary">{t.customersAttended}</span>
-                      </td>
+                      </TableCell>
 
                       {/* Worked */}
-                      <td className="px-4 py-3 text-center">
+                      <TableCell className="text-end tabular-nums">
                         <span className="font-data font-data-normal text-sm text-text-primary">{formatHours(t.workedHours)}</span>
-                      </td>
+                      </TableCell>
 
                       {/* Occupied */}
-                      <td className="px-4 py-3 text-center">
+                      <TableCell className="text-end tabular-nums">
                         <span className="font-data font-data-normal text-sm text-text-primary">{formatHours(t.occupiedHours)}</span>
-                      </td>
+                      </TableCell>
 
                       {/* Utilization */}
-                      <td className="px-4 py-3 text-center">
+                      <TableCell className="text-end tabular-nums">
                         <span className={`font-data font-data-normal text-sm ${
                           t.utilizationRate >= 70 ? 'text-success' : t.utilizationRate >= 40 ? 'text-warning' : 'text-error'
                         }`}>
                           {t.utilizationRate}%
                         </span>
-                      </td>
-                    </tr>
+                      </TableCell>
+                      {actionCell(<RowMenu label={t.therapistName} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => setSelectedTherapist({ id: t.therapistId, name: t.therapistName }) }]} />)}
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {/* Mobile card stack */}

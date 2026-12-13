@@ -1,4 +1,5 @@
 import { NEPAL_TZ } from '../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../components/AppIcon';
@@ -33,17 +34,17 @@ const Delta = ({ now, prev, unit }) => {
 };
 
 const WeekStrip = ({ week }) => (
-  <div className="grid grid-cols-7 gap-2">
+  <div className="grid grid-cols-7 gap-3">
     {(week || []).map((d, i) => {
       const pct = sharePct(d.booked_share);
       const low = pct != null && pct < 45;
       return (
         <div key={d.date} className="text-center">
-          <div className="h-16 bg-gray-50 rounded-sm relative flex items-end overflow-hidden">
-            <div className={`w-full ${low ? 'bg-accent' : 'bg-primary/70'}`} style={{ height: `${Math.min(100, pct || 0)}%` }} />
+          <div className="h-32 bg-black/[0.06] rounded-2xl relative flex items-end overflow-hidden">
+            <div className={`w-full rounded-2xl ${low ? 'bg-accent' : 'bg-primary'}`} style={{ height: `${Math.min(100, pct || 0)}%` }} />
           </div>
-          <div className="text-xs font-medium text-gray-900 mt-1">{pct == null ? '—' : `${pct}%`}</div>
-          <div className="text-[11px] text-gray-500">{i === 0 ? 'Today' : new Date(`${d.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })}</div>
+          <div className="text-body-2-medium text-text-primary mt-2">{pct == null ? '—' : `${pct}%`}</div>
+          <div className="text-caption-1-regular text-text-tertiary">{i === 0 ? 'Today' : new Date(`${d.date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })}</div>
         </div>
       );
     })}
@@ -137,19 +138,19 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const oldestOpen = needs?.oldest_not_closed;
   // Exact counts, capped lists: what is not listed is said ("N more"), never dropped.
   const moreRow = (key, kind, listed) => (counts[kind] || 0) > listed.length && (
-    <p key={`m${key}`} className="text-xs text-gray-500 pl-1 pb-1" data-more={kind}>+ {(counts[kind] || 0) - listed.length} more · <button type="button" className="underline" onClick={() => go('bookings')}>open Bookings</button></p>
+    <p key={`m${key}`} className="text-xs text-gray-500 pl-1 pb-1" data-more={kind}>+ {(counts[kind] || 0) - listed.length} more · <LinkButton size="xs" onClick={() => go('bookings')}>open Bookings</LinkButton></p>
   );
   const unpaidRows = owed.map((b) => (
     <Row key={`p${b.id}`} icon="HandCoins" tone="text-error" title={`Collect ${npr(b.amount_due)} · ${rowName(b)}`} sub={[`Completed ${b.date === today ? clock12(b.start_time) : shortDay(b.date)}`, paidNote(b) || 'not paid'].join(' · ')}
-      actions={canAct && <Button size="sm" variant="primary" onClick={() => setPanel({ type: 'collect', booking: b })}>Collect</Button>} />
+      actions={canAct && <Button size="sm" variant="outline" onClick={() => setPanel({ type: 'collect', booking: b })}>Collect</Button>} />
   ));
   const unconfirmedRows = unconfirmed.map((b) => (
     <Row key={`c${b.id}`} icon="Clock" tone="text-warning" title={`${rowName(b)} at ${clock12(b.start_time)} not confirmed`} sub={b.service_name_snapshot}
-      actions={<Button size="sm" variant="primary" disabled={busyId === b.id} onClick={() => confirm(b.id)}>Confirm</Button>} />
+      actions={<Button size="sm" variant="outline" disabled={busyId === b.id} onClick={() => confirm(b.id)}>Confirm</Button>} />
   ));
   const unassignedRows = unassigned.map((b) => (
     <Row key={`a${b.id}`} icon="UserPlus" tone="text-blue-600" title={`${rowName(b)} at ${clock12(b.start_time)} needs a ${(staffLabelPlural || 'person').toLowerCase().replace(/s$/, '')}`} sub={b.service_name_snapshot}
-      actions={<Button size="sm" variant="primary" onClick={() => openBooking(b.id)}>Assign</Button>} />
+      actions={<Button size="sm" variant="outline" onClick={() => openBooking(b.id)}>Assign</Button>} />
   ));
 
   const discounts = canAct && <PendingDiscountsPanel branchId={branchId} highlightBookingId={highlight} />;
@@ -185,15 +186,15 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const mineIn = mineNext && mineNext.status !== 'In-Progress' ? toMinHm(mineNext.start) - toMinHm(nowHm) : null;
   const mineDay = dayStatus(mineList, nowHm || '00:00');
   const myDay = mineList.length > 0 && (
-    <section className="bg-primary text-white rounded-lg px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2" data-myday-strip>
+    <section className="bg-primary text-white rounded-2xl px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2" data-myday-strip>
       <div className="min-w-0">
-        <div className="text-[11px] tracking-wide opacity-75">
+        <div className="text-caption-2-regular tracking-wide opacity-75">
           {mineNext ? (mineNext.status === 'In-Progress' ? 'MY DAY · WITH YOU NOW' : mineIn > 0 ? `MY DAY · NEXT CLIENT IN ${fmtDuration(mineIn).replace(/m$/, ' MIN').toUpperCase()}` : 'MY DAY · NEXT CLIENT IS DUE') : mineDay.allClosed ? 'MY DAY · ALL DONE' : 'MY DAY · NO MORE CLIENTS TODAY'}
         </div>
         {mineNext && <div className="text-[15px] font-semibold truncate">{clock12(mineNext.start)} · {mineNext.customer || mineNext.number} · {mineNext.service}</div>}
         <div className="text-xs opacity-85">{[mineNext?.room, !mineNext && !mineDay.allClosed ? `${mineDay.open} not closed yet` : null, `${dayProgressText({ finished: mineDay.done, total: mineDay.total, noShow: mineDay.noShow })} today`].filter(Boolean).join(' · ')}</div>
       </div>
-      <button type="button" onClick={onOpenMyDay} className="ml-auto bg-white text-primary text-xs font-medium rounded-lg px-3 py-1.5 hover:bg-white/90">Open my day</button>
+      <Button variant="secondary" size="sm" onClick={onOpenMyDay} className="ml-auto">Open my day</Button>
     </section>
   );
 
@@ -202,9 +203,9 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   const frontDesk = canAct && <DeskButtons onNew={bookNow} onWalkIn={walkIn} onGo={go} extras />;
 
   const brief = (icon, children) => badNeeds ? (
-    <div className="bg-white border border-gray-200 rounded-lg px-4 py-3"><LoadError onRetry={refresh} /></div>
+    <div className="bg-surface border border-border rounded-2xl px-4 py-3"><LoadError onRetry={refresh} /></div>
   ) : (
-    <div className="flex items-start gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm text-gray-700"><Icon name={icon} size={16} className="text-gray-500 mt-0.5" /><div>{children}</div></div>
+    <div className="flex items-start gap-3 bg-surface border border-border rounded-2xl px-4 py-3 text-body-regular text-text-secondary"><Icon name={icon} size={16} className="text-gray-500 mt-0.5" /><div>{children}</div></div>
   );
   const sep = <span className="text-gray-300 mx-1.5">·</span>;
 
@@ -280,7 +281,7 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   } else {
     body = (
       <>
-        {bad ? <Card icon="CalendarDays" title="Today so far" error onRetry={refresh} /> : <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        {bad ? <Card icon="CalendarDays" title="Today so far" error onRetry={refresh} /> : <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Tile label="Bookings today" value={pulse.bookings ?? 0} sub={splitLine(split)} icon="CalendarDays" onClick={() => go('bookings')} />
           <Tile label="Taken today" value={canMoney ? npr(pulse.revenue) : '—'} sub={canMoney ? (data?.money?.after_close?.amount ? `incl. ${npr(data.money.after_close.amount)} after close` : (newTenant ? 'No comparison yet' : <Delta now={pulse.revenue} prev={pulse.revenue_prev} unit="%" />)) : 'Managers see this'} icon="Banknote" onClick={toSales} />
           <Tile label="Free time left" value={newTenant ? '—' : fmtFreeTotal(free.total)} sub={newTenant ? 'Fills in once you take bookings' : free.biggest ? `${free.total >= 24 * 60 ? `across ${plural(free.people, (staffLabel || 'person').toLowerCase(), (staffLabelPlural || 'people').toLowerCase())} · ` : ''}Biggest gap ${fmtRange(free.biggest.from_min, free.biggest.to_min)}` : 'No gaps of 1h or more'} icon="Clock" onClick={() => go('calendar')} />

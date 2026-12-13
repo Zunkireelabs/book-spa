@@ -1,3 +1,4 @@
+import Toast from 'components/ui/Toast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import BookingActionModal from '../../components/ui/BookingActionModal';
 import SidePanel from '../../components/ui/SidePanel';
@@ -117,7 +118,7 @@ const InboxBookingPanel = ({ bookingId, onClose, onChanged }) => {
   if (missing) {
     return (
       <SidePanel isOpen={!!bookingId} title={`This ${words.one} no longer exists`} onClose={onClose}>
-        <p className="px-5 py-4 text-[13px] text-text-secondary">It was deleted after this notification was sent. The notification stays here as a record.</p>
+        <p className="px-5 py-4 text-body-2-regular text-text-secondary">It was deleted after this notification was sent. The notification stays here as a record.</p>
       </SidePanel>
     );
   }
@@ -144,9 +145,7 @@ const InboxBookingPanel = ({ bookingId, onClose, onChanged }) => {
         onViewBooking={() => {}}
       />
       {toast && (
-        <div className={`fixed toast-top left-1/2 -translate-x-1/2 z-toast px-5 py-3 rounded-lg shadow-lg ${toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>
-          <span className="text-sm font-medium">{toast.msg}</span>
-        </div>
+        <Toast tone={toast.type === 'error' ? 'error' : 'success'} title={toast.msg} onClose={() => setToast(null)} />
       )}
     </>
   );

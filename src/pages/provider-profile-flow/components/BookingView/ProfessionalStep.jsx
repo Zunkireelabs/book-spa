@@ -1,29 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { LinkButton } from 'components/base/buttons/link-button';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
+import { RadioGroup } from 'components/base/radio/radio';
+import { RadioCard } from 'components/base/radio/radio-card';
 import ProfessionalProfileModal from '../ProfessionalProfileModal';
 import { RatedAvatar } from '../AvatarCard';
-
-const RadioCard = ({ selected, onClick, children }) => (
-  <button
-    type="button"
-    role="radio"
-    aria-checked={selected}
-    onClick={onClick}
-    className={`w-full flex items-center gap-3 p-3 border rounded-(--zn-radius-lg) text-left transition-colors ${
-      selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
-    }`}
-  >
-    {children}
-    <span
-      className={`ml-auto shrink-0 px-2.5 py-1 rounded-(--zn-radius-full) text-xs font-medium ${
-        selected ? 'bg-(--zn-primary) text-white' : 'border border-(--zn-border) text-(--zn-muted-foreground)'
-      }`}
-    >
-      {selected ? 'Selected' : 'Select'}
-    </span>
-  </button>
-);
 
 const SkeletonCard = () => (
   <div className="flex items-center gap-3 p-3 border border-(--zn-border) rounded-(--zn-radius-lg) animate-pulse">
@@ -84,70 +66,58 @@ const ProfessionalStep = ({
     );
   }
 
+  const selectedKey = selectedProfessional?.mode === 'any'
+    ? 'any'
+    : selectedProfessional?.mode === 'specific' ? `t:${selectedProfessional.therapist?.id}` : null;
+
   return (
-    <div className="space-y-3" role="radiogroup" aria-label="Pick a professional">
-      <RadioCard
-        selected={selectedProfessional?.mode === 'any'}
-        onClick={() => onSelect({ mode: 'any' })}
+    <div className="space-y-3">
+      <RadioGroup
+        aria-label="Pick a professional"
+        value={selectedKey}
+        onChange={(key) => onSelect(key === 'any' ? { mode: 'any' } : { mode: 'specific', therapist: therapists.find((t) => `t:${t.id}` === key) })}
+        className="gap-3"
       >
-        <div className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
-          <Icon name="Users" size={20} />
-        </div>
-        <div className="min-w-0">
-          <p className="font-medium text-sm text-(--zn-foreground)">Any professional</p>
-          <p className="text-xs text-(--zn-muted-foreground)">Maximum availability</p>
-        </div>
-      </RadioCard>
+        <RadioCard
+          value="any"
+          className="data-selected:border-(--zn-primary)"
+          title={(
+            <span className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-full shrink-0 flex items-center justify-center bg-(--zn-primary-tint-strong) text-(--zn-primary)">
+                <Icon name="Users" size={20} />
+              </span>
+              <span className="min-w-0 flex flex-col">
+                <span>Any professional</span>
+                <span className="text-body-regular text-text-secondary">Maximum availability</span>
+              </span>
+            </span>
+          )}
+        />
 
-      {therapists.length === 0 ? (
-        <p className="text-sm text-(--zn-muted-foreground) px-1">No professionals to choose from yet — "Any professional" still works.</p>
-      ) : (
-        therapists.map((t) => {
-          const selected = selectedProfessional?.mode === 'specific' && selectedProfessional.therapist?.id === t.id;
-          // "View profile" is its own control, so the row can't be a single <button>
-          // (nested buttons are invalid) — the radio is the inner button and the link
-          // sits beside it, offered unconditionally (Fresha parity) regardless of how
-          // complete the therapist's profile fields are.
-          return (
-            <div
-              key={t.id}
-              className={`p-3 border rounded-(--zn-radius-lg) transition-colors ${
-                selected ? 'border-(--zn-primary) bg-(--zn-primary-tint)' : 'border-(--zn-border) hover:border-(--zn-primary-soft)'
-              }`}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => onSelect({ mode: 'specific', therapist: t })}
-                className="w-full flex items-center gap-3 text-left"
-              >
-                <RatedAvatar therapist={t} enableStaffRatings={enableStaffRatings} />
-                <div className="min-w-0">
-                  <p className="font-medium text-sm text-(--zn-foreground) truncate">{t.name}</p>
-                  <p className="text-xs text-(--zn-muted-foreground) truncate">{t.position || 'Staff'}</p>
-                </div>
-
-                <span
-                  className={`ml-auto shrink-0 px-2.5 py-1 rounded-(--zn-radius-full) text-xs font-medium ${
-                    selected ? 'bg-(--zn-primary) text-white' : 'border border-(--zn-border) text-(--zn-muted-foreground)'
-                  }`}
-                >
-                  {selected ? 'Selected' : 'Select'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setProfileTherapist(t)}
-                className="ml-[60px] mt-1 text-xs underline text-(--zn-primary) hover:text-(--zn-primary-hover)"
-              >
-                View profile
-              </button>
+        {therapists.length === 0 ? (
+          <p className="text-sm text-(--zn-muted-foreground) px-1">No professionals to choose from yet — "Any professional" still works.</p>
+        ) : (
+          therapists.map((t) => (
+            // "View profile" is its own control, so it sits beside (not inside) the radio card.
+            <div key={t.id}>
+              <RadioCard
+                value={`t:${t.id}`}
+                className="data-selected:border-(--zn-primary)"
+                title={(
+                  <span className="flex items-center gap-3">
+                    <RatedAvatar therapist={t} enableStaffRatings={enableStaffRatings} />
+                    <span className="min-w-0 flex flex-col">
+                      <span className="truncate">{t.name}</span>
+                      <span className="truncate text-body-regular text-text-secondary">{t.position || 'Staff'}</span>
+                    </span>
+                  </span>
+                )}
+              />
+              <LinkButton variant="primary" size="xs" onClick={() => setProfileTherapist(t)} className="ml-[60px] mt-1">View profile</LinkButton>
             </div>
-          );
-        })
-      )}
+          ))
+        )}
+      </RadioGroup>
 
       {profileTherapist && (
         <ProfessionalProfileModal

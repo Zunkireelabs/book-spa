@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import { useLocation } from 'react-router-dom';
 import Icon from 'components/AppIcon';
 import Tooltip from './Tooltip';
@@ -100,7 +101,7 @@ export default function VersionBanner() {
   if (!versionVisible) {
     return (
       <div ref={ref} role="status" aria-live="polite" data-version-banner data-notice data-tone={notice.tone}
-        className="version-banner relative z-app-banner flex items-start justify-center gap-2 text-[13.5px] pl-4 pr-11 md:pl-12 md:pr-12">
+        className="version-banner relative z-app-banner flex items-start justify-center gap-2 text-body-2-regular pl-4 pr-11 md:pl-12 md:pr-12">
         <NoticeContent notice={notice} onDismiss={() => dismiss(notice.id)} />
       </div>
     );
@@ -116,31 +117,26 @@ export default function VersionBanner() {
       role="status"
       aria-live="polite"
       data-version-banner
-      className="version-banner relative z-app-banner flex items-center justify-center gap-2 text-primary-deep text-[13.5px] pl-4 pr-12 md:pl-12"
+      className="version-banner relative z-app-banner flex items-center justify-center gap-2 text-primary-deep text-body-2-regular pl-4 pr-12 md:pl-12"
     >
       <Icon name="RefreshCw" size={16} className="flex-none" />
-      {important && <span className="flex-none rounded-full bg-white border border-primary/30 text-primary text-[11px] font-semibold px-2 py-px">Important</span>}
+      {important && <span className="flex-none rounded-full bg-white border border-primary/30 text-primary text-caption-2-semibold px-2 py-px">Important</span>}
       <span className="font-medium truncate max-md:hidden">{text}</span>
       <span className="font-medium truncate md:hidden">{dirty && !important ? 'Save, then refresh' : important ? 'Important update' : 'New version ready'}</span>
       {dirty ? (
         <Tooltip label="Save or close what you're editing first, so nothing is lost.">
-          <button type="button" aria-disabled="true" onClick={(e) => e.preventDefault()}
-            className="flex-none rounded-full border border-primary/50 text-primary/70 text-[12.5px] font-medium px-3 py-1 cursor-not-allowed max-md:min-h-[32px]">
+          <Button variant="secondary" size="xs" aria-disabled="true" onClick={(e) => e.preventDefault()} className="flex-none cursor-not-allowed">
             Save first
-          </button>
+          </Button>
         </Tooltip>
       ) : (
-        <button type="button" onClick={() => window.location.reload()}
-          className="flex-none rounded-full bg-primary text-primary-foreground text-[12.5px] font-semibold px-3 py-1 hover:bg-primary/90 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+        <Button variant="primary" size="xs" onClick={() => window.location.reload()} className="flex-none">
           <span className="max-md:hidden">Refresh now →</span><span className="md:hidden">Refresh →</span>
-        </button>
+        </Button>
       )}
       {!important && (
         <Tooltip label="Remind me in 30 min" className="absolute right-0 top-0 bottom-0 inline-flex">
-          <button type="button" aria-label="Remind me in 30 minutes" onClick={() => { snooze(); setTick((n) => n + 1); }}
-            className="w-11 h-full inline-flex items-center justify-center text-primary-deep hover:bg-primary/10">
-            <Icon name="X" size={16} />
-          </button>
+          <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Remind me in 30 minutes" onClick={() => { snooze(); setTick((n) => n + 1); }} className="self-center" />
         </Tooltip>
       )}
     </div>

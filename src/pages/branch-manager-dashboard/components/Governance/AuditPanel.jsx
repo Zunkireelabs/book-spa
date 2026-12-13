@@ -1,10 +1,13 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
+import { PageNav } from '../Area/listKit';
 import { fetchAuditLogs } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 
 const TABLE_OPTIONS = [
   { value: '', label: 'All Tables' },
@@ -46,65 +49,78 @@ function JsonViewer({ data, label }) {
   );
 }
 
-function ExpandableRow({ log }) {
-  const [expanded, setExpanded] = useState(false);
-
+// A plain function (not a component): react-aria collections need rows as direct children.
+function auditRows(log, expanded, toggle) {
   const badgeClass = ACTION_BADGES[log.action_type] || 'bg-gray-100 text-gray-700';
-
-  return (
-    <>
-      <tr
-        className="border-b border-border hover:bg-background/50 cursor-pointer spa-transition-fast"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <td className="px-4 py-3">
-          <div className="flex items-center space-x-1">
-            <Icon
-              name={expanded ? 'ChevronDown' : 'ChevronRight'}
-              size={14}
-              className="text-text-tertiary"
-            />
-            <span className="font-body text-xs text-text-secondary">
-              {formatTimestamp(log.changed_at)}
-            </span>
+  const rows = [
+    <TableRow
+      key={log.id}
+      id={String(log.id)}
+      onAction={() => toggle(log.id)}
+      className="cursor-pointer hover:bg-background-secondary-hover"
+    >
+      {selectCell(`${log.table_name} ${log.action_type}`)}
+      <TableCell>
+        <div className="flex items-center space-x-1">
+          <Icon
+            name={expanded ? 'ChevronDown' : 'ChevronRight'}
+            size={14}
+            className="text-text-tertiary"
+          />
+          <span className="font-body text-xs text-text-secondary">
+            {formatTimestamp(log.changed_at)}
+          </span>
+        </div>
+      </TableCell>
+      <TableCell>
+        <span className="font-body font-body-medium text-sm text-text-primary">
+          {log.table_name}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption font-caption-normal ${badgeClass}`}>
+          {log.action_type}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className="font-body text-sm text-text-secondary">
+          {log.changed_by_name}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className="font-mono text-xs text-text-tertiary truncate block max-w-[180px]">
+          {log.record_id}
+        </span>
+      </TableCell>
+      {actionCell(<RowMenu label={`${log.table_name} ${log.action_type}`} items={[
+        { label: expanded ? 'Hide details' : 'Show details', icon: expanded ? 'ChevronUp' : 'ChevronDown', onClick: () => toggle(log.id) },
+      ]} />)}
+    </TableRow>,
+  ];
+  if (expanded) {
+    rows.push(
+      <TableRow key={`${log.id}::detail`} id={`${log.id}::detail`} isDisabled className="bg-background-secondary-default">
+        <TableCell />
+        <TableCell colSpan={5}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <JsonViewer data={log.old_data} label="Old Data" />
+            <JsonViewer data={log.new_data} label="New Data" />
           </div>
-        </td>
-        <td className="px-4 py-3">
-          <span className="font-body font-body-medium text-sm text-text-primary">
-            {log.table_name}
-          </span>
-        </td>
-        <td className="px-4 py-3">
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-caption font-caption-normal ${badgeClass}`}>
-            {log.action_type}
-          </span>
-        </td>
-        <td className="px-4 py-3">
-          <span className="font-body text-sm text-text-secondary">
-            {log.changed_by_name}
-          </span>
-        </td>
-        <td className="px-4 py-3">
-          <span className="font-mono text-xs text-text-tertiary truncate block max-w-[180px]">
-            {log.record_id}
-          </span>
-        </td>
-      </tr>
-      {expanded && (
-        <tr className="border-b border-border bg-background/30">
-          <td colSpan={5} className="px-6 py-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <JsonViewer data={log.old_data} label="Old Data" />
-              <JsonViewer data={log.new_data} label="New Data" />
-            </div>
-          </td>
-        </tr>
-      )}
-    </>
-  );
+        </TableCell>
+        <TableCell />
+      </TableRow>
+    );
+  }
+  return rows;
 }
 
 const AuditPanel = ({ branchId, initialRecordId = '' }) => {
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const toggleExpanded = useCallback((id) => setExpandedIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  }), []);
   const { staffLabelPlural, enableRooms, locationLabelPlural } = useIndustry();
   const tableOptions = TABLE_OPTIONS.filter((o) => enableRooms || o.value !== 'rooms')
     .map((o) => o.value === 'therapists' ? { ...o, label: staffLabelPlural } : o.value === 'rooms' ? { ...o, label: locationLabelPlural } : o);
@@ -123,6 +139,8 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
   const [initialSearchDone, setInitialSearchDone] = useState(false);
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
+  const sel = useRowSelection(useMemo(() => logs.map((l) => String(l.id)), [logs]));
+  const tableRef = useRef(null);
 
   // Auto-search if initialRecordId is provided (deep-link from booking details)
   useEffect(() => {
@@ -309,34 +327,33 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
 
           {/* Table */}
           {logs.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="bg-background/50 border-b border-border">
-                    <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">
+            <>
+              <BulkBar sel={sel} tableRef={tableRef} name="audit-log" />
+              <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Audit log" size="sm">
+                <TableHeader>
+                    {selectColumn()}
+                    <TableColumn id="c1" isRowHeader className="uppercase tracking-wide">
                       Timestamp
-                    </th>
-                    <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">
+                    </TableColumn>
+                    <TableColumn id="c2" className="uppercase tracking-wide">
                       Table
-                    </th>
-                    <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">
+                    </TableColumn>
+                    <TableColumn id="c3" className="uppercase tracking-wide">
                       Action
-                    </th>
-                    <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">
+                    </TableColumn>
+                    <TableColumn id="c4" className="uppercase tracking-wide">
                       Changed By
-                    </th>
-                    <th className="px-4 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide">
+                    </TableColumn>
+                    <TableColumn id="c5" className="uppercase tracking-wide">
                       Record ID
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {logs.map((log) => (
-                    <ExpandableRow key={log.id} log={log} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                    </TableColumn>
+                    {actionColumn()}
+                </TableHeader>
+                <TableBody>
+                  {logs.flatMap((log) => auditRows(log, expandedIds.has(log.id), toggleExpanded))}
+                </TableBody>
+              </Table>
+            </>
           ) : (
             <div className="px-4 py-12 text-center">
               <Icon name="FileSearch" size={40} className="text-text-tertiary mx-auto mb-3" />
@@ -350,52 +367,8 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="px-4 py-3 border-t border-border flex items-center justify-between">
-              <Button
-                variant="ghost"
-                iconName="ChevronLeft"
-                onClick={() => handlePageChange(page - 1)}
-                disabled={page === 0 || loading}
-              >
-                Previous
-              </Button>
-
-              <div className="flex items-center space-x-1">
-                {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i;
-                  } else if (page < 3) {
-                    pageNum = i;
-                  } else if (page > totalPages - 4) {
-                    pageNum = totalPages - 5 + i;
-                  } else {
-                    pageNum = page - 2 + i;
-                  }
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => handlePageChange(pageNum)}
-                      disabled={loading}
-                      className={`w-8 h-8 rounded-spa text-sm font-body font-body-medium spa-transition-fast ${
-                        pageNum === page
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-text-secondary hover:bg-background'
-                      }`}
-                    >
-                      {pageNum + 1}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <Button
-                variant="ghost"
-                onClick={() => handlePageChange(page + 1)}
-                disabled={page >= totalPages - 1 || loading}
-              >
-                Next
-                <Icon name="ChevronRight" size={16} className="ml-1" />
-              </Button>
+              <span className="text-caption-1-regular text-text-tertiary tabular-nums">{page * PAGE_SIZE + 1}–{Math.min(totalCount, (page + 1) * PAGE_SIZE)} of {totalCount}</span>
+              <div className={loading ? 'pointer-events-none opacity-60' : ''}><PageNav page={page + 1} pageCount={totalPages} onPage={(n) => handlePageChange(n - 1)} /></div>
             </div>
           )}
         </div>

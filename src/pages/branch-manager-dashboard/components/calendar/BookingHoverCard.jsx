@@ -12,9 +12,11 @@ import { paymentStatusLabel } from '../../../../utils/paymentStatusLabel';
 import { formatClockRange } from '../../../../utils/clockTime';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
+import Button from 'components/ui/Button';
 import { Glyph } from './CardIcon';
 import { iconsForBooking, iconWord, lockReason } from '../../../../services/calendarCardLayout';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
+import { CardBody } from './BookingCard';
 
 // ── Hover-card controller (module singleton) ──────────────────────────────────────────────────────────────────────────
 // One popover for the whole calendar. Cards report enter/leave/focus; this decides when to show it:
@@ -124,24 +126,31 @@ function CopyButton({ value, label }) {
   const [done, setDone] = useState(false);
   useEffect(() => { if (!done) return undefined; const t = setTimeout(() => setDone(false), 1500); return () => clearTimeout(t); }, [done]);
   return (
-    <Tooltip label={done ? 'Copied' : label} className="contents"><button
-      type="button"
-      aria-label={done ? 'Copied' : label}
-      onClick={(e) => { e.stopPropagation(); try { navigator.clipboard?.writeText(value); setDone(true); } catch (_) { /* clipboard unavailable */ } }}
-      className="p-1 rounded-spa text-text-tertiary hover:text-primary hover:bg-background spa-transition-fast"
-    >
-      <Icon name={done ? 'Check' : 'Copy'} size={12} />
-    </button></Tooltip>
+    <Tooltip label={done ? 'Copied' : label} className="contents"><Button variant="ghost" size="xs" iconOnly iconName={done ? 'Check' : 'Copy'} aria-label={done ? 'Copied' : label}
+      onClick={(e) => { e.stopPropagation(); try { navigator.clipboard?.writeText(value); setDone(true); } catch (_) { /* clipboard unavailable */ } }} /></Tooltip>
   );
 }
 
 // "ALERTS" block shared by the hover card and the side panel's Details tab: customer notes + this visit's special request.
-export function AlertsBlock({ customerNotes, specialRequests, className = '' }) {
+export function AlertsBlock({ customerNotes, specialRequests, className = '', panel = false }) {
   if (!customerNotes && !specialRequests) return null;
   const rows = [
     customerNotes && { key: 'p', icon: 'AlertTriangle', text: customerNotes, tag: 'Customer' },
     specialRequests && { key: 'v', icon: 'MessageSquare', text: specialRequests, tag: 'This visit' },
   ].filter(Boolean);
+  // Side panel: each note is its own card: a small label (Customer note / This visit) over the full text, never cut to 3 lines.
+  if (panel) {
+    return (
+      <div className={`space-y-2 ${className}`} role="note" aria-label="Alerts">
+        {rows.map((r) => (
+          <div key={r.key} className="rounded-2lg px-3.5 py-3" style={{ backgroundColor: AMBER.fill, color: AMBER.text }}>
+            <p className="flex items-center gap-1.5 text-caption-1-medium uppercase tracking-wide opacity-80"><Icon name={r.icon} size={13} />{r.key === 'p' ? 'Customer note' : 'Note for this visit'}</p>
+            <p className="mt-1 text-body-medium wrap-break-word whitespace-pre-wrap">{r.text}</p>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className={`rounded-spa px-3 py-2 space-y-1.5 ${className}`} style={{ backgroundColor: AMBER.fill, color: AMBER.text }} role="note" aria-label="Alerts">
       {rows.map((r) => (
@@ -244,7 +253,8 @@ export function BookingHoverContent({ booking, draggable }) {
 }
 
 // ── Layer: positions + renders the single popover ─────────────────────────────────────────────────────────────────────
-export function BookingHoverLayer() {
+// cardProps (calendar): show the booking card (mockup 2B) instead of the old content; its buttons call cardProps.onOpen(tab, booking).
+export function BookingHoverLayer({ cardProps = null } = {}) {
   const { booking, anchor, draggable, id } = useSyncExternalStore(subscribe, getState);
   const tooltipRef = useRef(null);
   const [pos, setPos] = useState(null);
@@ -253,25 +263,35 @@ export function BookingHoverLayer() {
 
   useLayoutEffect(() => {
     if (!booking || !anchor || !tooltipRef.current) { setPos(null); return; }
-    const W = 340;
+    const W = cardProps ? 302 : 340;
     const H = tooltipRef.current.offsetHeight;
     const r = anchor.getBoundingClientRect();
     const M = 8; const GAP = 6;
     const panel = document.querySelector('[data-side-panel]');
     const pr = panel ? panel.getBoundingClientRect() : null;
     const rightBound = (pr && pr.width > 0 && pr.left < window.innerWidth ? Math.min(window.innerWidth, pr.left) : window.innerWidth) - M;
-    const clampTop = (t) => Math.max(M, Math.min(t, window.innerHeight - M - H));
-    let left; let top; let side;
-    if (r.right + GAP + W <= rightBound) { side = 'right'; left = r.right + GAP; top = clampTop(r.top); }
-    else if (r.left - GAP - W >= M) { side = 'left'; left = r.left - GAP - W; top = clampTop(r.top); }
-    else {
-      // Not enough room beside the card: below, else above, centred on the card and clamped inside the usable width.
-      left = Math.max(M, Math.min(r.left + r.width / 2 - W / 2, rightBound - W));
-      if (r.bottom + GAP + H <= window.innerHeight - M) { side = 'below'; top = r.bottom + GAP; }
-      else { side = 'above'; top = Math.max(M, r.top - GAP - H); }
-    }
+    // Never over the sticky staff-name row: the card's top stays below it.
+    const top0 = Math.max(M, ...[...document.querySelectorAll('[data-cal-header]')].map((el) => el.getBoundingClientRect().bottom + M));
+    const clampTop = (t) => Math.max(top0, Math.min(t, window.innerHeight - M - H));
+    // The customer's other cards on screen: prefer the spot that covers the least of them (a card of the same visit weighs 10x).
+    const visitIds = new Set((booking._visit?.members || []).map((m) => m.bookingId));
+    const others = [...document.querySelectorAll('[data-booking-card]')]
+      .filter((el) => el !== anchor && (visitIds.has(el.dataset.bookingKey) || (booking.customerId && el.dataset.customerId === String(booking.customerId))))
+      .map((el) => ({ r: el.getBoundingClientRect(), w: visitIds.has(el.dataset.bookingKey) ? 10 : 1 }));
+    const centred = Math.max(M, Math.min(r.left + r.width / 2 - W / 2, rightBound - W));
+    // Beside the card first (right, left), then below / above centred on it, each only where it fits on screen.
+    const spots = [
+      r.right + GAP + W <= rightBound && { side: 'right', left: r.right + GAP, top: clampTop(r.top) },
+      r.left - GAP - W >= M && { side: 'left', left: r.left - GAP - W, top: clampTop(r.top) },
+      r.bottom + GAP + H <= window.innerHeight - M && { side: 'below', left: centred, top: r.bottom + GAP },
+      r.top - GAP - H >= top0 && { side: 'above', left: centred, top: r.top - GAP - H },
+    ].filter(Boolean);
+    if (!spots.length) spots.push({ side: 'right', left: Math.min(r.right + GAP, rightBound - W), top: clampTop(r.top) });
+    const covered = (p) => others.reduce((t, { r: o, w }) => t + w * Math.max(0, Math.min(o.right, p.left + W) - Math.max(o.left, p.left)) * Math.max(0, Math.min(o.bottom, p.top + H) - Math.max(o.top, p.top)), 0);
+    // Right of the card whenever it fits on screen (owner 2026-12-10); only otherwise the least-covering spot.
+    const { left, top, side } = spots[0].side === 'right' ? spots[0] : spots.reduce((best, p) => (covered(p) < covered(best) ? p : best), spots[0]);
     setPos({ left, top, side });
-  }, [id, booking, anchor]);
+  }, [id, booking, anchor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setShown(false);
@@ -294,7 +314,7 @@ export function BookingHoverLayer() {
       onPointerLeave={scheduleClose}
       className="fixed z-dropdown"
       style={{
-        top: pos?.top ?? 0, left: pos?.left ?? 0, width: 340,
+        top: pos?.top ?? 0, left: pos?.left ?? 0, width: cardProps ? 302 : 340,
         visibility: hiddenUntilPlaced ? 'hidden' : 'visible',
         opacity: shown || reduce ? 1 : 0,
         transform: shown || reduce ? 'translate(0, 0)' : `translate(${offset})`,
@@ -302,9 +322,15 @@ export function BookingHoverLayer() {
       }}
     >
       <div aria-hidden="true" className="absolute" style={bridge} />
-      <div className="bg-surface rounded-spa-lg border border-border shadow-spa-elevated">
-        <BookingHoverContent booking={booking} draggable={draggable} />
-      </div>
+      {cardProps ? (
+        <div className="rounded-2xl border border-[#ebebeb] bg-white p-2.5 shadow-[0_1px_2px_rgba(0,0,0,.04),0_7px_14px_-4px_rgba(0,0,0,.08),0_24px_48px_-12px_rgba(0,0,0,.14)]">
+          <CardBody booking={booking} {...cardProps} onOpen={(tab) => { hide(); cardProps.onOpen(tab, booking); }} />
+        </div>
+      ) : (
+        <div className="bg-surface rounded-2xl border border-border shadow-spa-elevated">
+          <BookingHoverContent booking={booking} draggable={draggable} />
+        </div>
+      )}
     </div>,
     document.body
   );

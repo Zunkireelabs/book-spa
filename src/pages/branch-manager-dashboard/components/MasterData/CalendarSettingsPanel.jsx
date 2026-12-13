@@ -1,4 +1,7 @@
 import { friendlyError } from '../../../../utils/friendlyError';
+import Button from 'components/ui/Button';
+import TimeBoxInput from '../../../../components/ui/TimeBoxInput';
+import { Switch } from 'components/base/switch/switch';
 import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { useOrg } from '../../../../contexts/OrgContext';
@@ -72,7 +75,7 @@ const CalendarSettingsPanel = () => {
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
-          <button onClick={() => setError(null)} className="ml-auto"><Icon name="X" size={14} /></button>
+          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
         </div>
       )}
 
@@ -82,11 +85,10 @@ const CalendarSettingsPanel = () => {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Calendar start time</label>
-            <input
-              type="time"
+            <TimeBoxInput
+              className="w-full"
               value={startTime}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (v && parseInt(v.split(':')[0], 10) >= parseInt(endTime.split(':')[0], 10)) {
                   setError('Start time must be before the end time.');
                   return;
@@ -94,18 +96,16 @@ const CalendarSettingsPanel = () => {
                 save('calendar_start_time', v);
               }}
               disabled={saving === 'calendar_start_time'}
-              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
             />
-            <p className="font-caption text-[11px] text-text-tertiary mt-1">The Day/Week grid's default visible starting hour.</p>
+            <p className="font-caption text-caption-2-regular text-text-tertiary mt-1">The Day/Week grid's default visible starting hour.</p>
           </div>
 
           <div>
             <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Calendar end time</label>
-            <input
-              type="time"
+            <TimeBoxInput
+              className="w-full"
               value={endTime}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (v && parseInt(v.split(':')[0], 10) <= parseInt(startTime.split(':')[0], 10)) {
                   setError('End time must be after the start time.');
                   return;
@@ -113,9 +113,8 @@ const CalendarSettingsPanel = () => {
                 save('calendar_end_time', v);
               }}
               disabled={saving === 'calendar_end_time'}
-              className="w-full h-10 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
             />
-            <p className="font-caption text-[11px] text-text-tertiary mt-1">The Day/Week grid's last visible hour.</p>
+            <p className="font-caption text-caption-2-regular text-text-tertiary mt-1">The Day/Week grid's last visible hour.</p>
           </div>
 
           <div>
@@ -126,7 +125,7 @@ const CalendarSettingsPanel = () => {
               options={INTERVAL_OPTIONS.map((m) => ({ value: m, label: `${m} minutes` }))}
               disabled={saving === 'calendar_interval_minutes'}
             />
-            <p className="font-caption text-[11px] text-text-tertiary mt-1">Grid-line spacing on the Day/Week hour grid.</p>
+            <p className="font-caption text-caption-2-regular text-text-tertiary mt-1">Grid-line spacing on the Day/Week hour grid.</p>
           </div>
         </div>
 
@@ -139,18 +138,7 @@ const CalendarSettingsPanel = () => {
                 : 'The Day/Week grid only shows the hours between the start and end time above.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => save('calendar_show_full_day', !showFullDay)}
-            disabled={saving === 'calendar_show_full_day'}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full spa-transition-fast shrink-0 disabled:opacity-50 ${
-              showFullDay ? 'bg-success' : 'bg-border'
-            }`}
-          >
-            <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-              showFullDay ? 'translate-x-6' : 'translate-x-1'
-            }`} />
-          </button>
+          <Switch aria-label="Show whole hours of a day" isSelected={showFullDay} isDisabled={saving === 'calendar_show_full_day'} onChange={(v) => save('calendar_show_full_day', v)} />
         </div>
       </div>
 
@@ -160,14 +148,7 @@ const CalendarSettingsPanel = () => {
             <h4 className="font-body font-body-medium text-sm text-text-primary">Cancellation reasons</h4>
             <p className="font-caption text-xs text-text-secondary">Shown when staff cancel a booking.</p>
           </div>
-          <button
-            type="button"
-            onClick={addReason}
-            disabled={saving === 'cancellation_reasons'}
-            className="flex items-center justify-center w-8 h-8 rounded-spa bg-primary text-white hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-          >
-            <Icon name="Plus" size={14} />
-          </button>
+          <Button variant="secondary" size="sm" iconOnly iconName="Plus" aria-label="Add reason" onClick={addReason} disabled={saving === 'cancellation_reasons'} />
         </div>
 
         <div className="space-y-2">
@@ -181,14 +162,7 @@ const CalendarSettingsPanel = () => {
                 disabled={saving === 'cancellation_reasons'}
                 className="flex-1 h-9 px-3 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:opacity-50"
               />
-              <button
-                type="button"
-                onClick={() => removeReason(i)}
-                disabled={saving === 'cancellation_reasons'}
-                className="p-2 rounded-spa text-error hover:bg-error/10 disabled:opacity-50 spa-transition-fast"
-              >
-                <Icon name="Trash2" size={14} />
-              </button>
+              <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Remove reason" onClick={() => removeReason(i)} disabled={saving === 'cancellation_reasons'} />
             </div>
           ))}
           {draftReasons.length === 0 && (

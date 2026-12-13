@@ -1,5 +1,6 @@
 import React from 'react';
 import Icon from '../AppIcon';
+import Button from 'components/ui/Button';
 
 // Session-package redemption card at checkout — same visual/structural
 // pattern as VoucherWalletCard (rounded-spa border, bg-primary/5, icon + name
@@ -46,34 +47,22 @@ const PackageWalletCard = ({ packages, selectedPackageId = null, redeemDisabled 
               </div>
             </div>
             <div className="mt-1.5 flex items-center justify-between">
-              <p className="font-caption text-[11px] text-text-secondary">
+              <p className="font-caption text-caption-2-regular text-text-secondary">
                 {expiryLabel ? `Expires ${expiryLabel}` : 'No expiry'}
                 {p.packageCode ? ` · ${p.packageCode}` : ''}
               </p>
               {isSelected ? (
-                <button
-                  type="button"
-                  onClick={() => onUndo && onUndo(p)}
-                  className="text-[11px] font-caption text-primary hover:underline shrink-0"
-                >
-                  Selected — undo
-                </button>
+                <Button variant="ghost" size="xs" className="shrink-0" onClick={() => onUndo && onUndo(p)}>Selected — undo</Button>
               ) : redeemDisabled ? (
-                <span className="text-[11px] font-caption text-text-tertiary shrink-0">
+                <span className="text-caption-2-regular font-caption text-text-tertiary shrink-0">
                   Booking already settled
                 </span>
               ) : splitInProgress ? (
-                <span className="text-[11px] font-caption text-text-tertiary shrink-0">
+                <span className="text-caption-2-regular font-caption text-text-tertiary shrink-0">
                   Remove other payment methods first
                 </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => onRedeem && onRedeem(p)}
-                  className="text-[11px] font-caption text-primary hover:underline shrink-0"
-                >
-                  Claim Session
-                </button>
+                <Button variant="ghost" size="xs" className="shrink-0" onClick={() => onRedeem && onRedeem(p)}>Claim Session</Button>
               )}
             </div>
           </div>

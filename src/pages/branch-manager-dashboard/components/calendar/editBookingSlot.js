@@ -28,7 +28,7 @@ export const formRowFromBooking = (b) => ({
   locked: lockReason({ status: b.status, paymentStatus: b.paymentStatus, paid: b.amountPaid, final: b.finalAmount }),
 });
 
-export function buildEditSlot({ booking, blockRows = null, referredBy = '' }) {
+export function buildEditSlot({ booking, blockRows = null, referredBy = '', single = false }) {
   const live = (blockRows && blockRows.length ? blockRows.filter((r) => !r.dead).map(formRowFromBlock) : [formRowFromBooking(booking)])
     .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   const first = live[0];
@@ -37,7 +37,7 @@ export function buildEditSlot({ booking, blockRows = null, referredBy = '' }) {
   return {
     day: booking.date,
     returnToBooking: booking,   // ZNLY-436: Back returns to this booking
-    title: `Edit booking · ${booking.customerName || ''}`.trim(),
+    title: `${single ? 'Edit service' : 'Edit booking'} · ${booking.customerName || ''}`.trim(),
     hour: hm ? Number(hm[1]) : 9,
     minute: hm ? Number(hm[2]) : 0,
     lockedClient: lc ? { ...lc, phone: booking.customerPhone ? formatPhoneGrouped(booking.customerPhone) : '', bookingNumber: '' } : { kind: 'existing', customerId: null, name: booking.customerName || '', phone: booking.customerPhone ? formatPhoneGrouped(booking.customerPhone) : '' },

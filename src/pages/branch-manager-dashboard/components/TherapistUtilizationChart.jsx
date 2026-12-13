@@ -4,6 +4,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import Icon from '../../../components/AppIcon';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { getUtilizationIntelligence } from '../../../services/api';
+import Button from 'components/ui/Button';
 
 const TherapistUtilizationChart = ({ branchId, period }) => {
   const { staffLabel, staffLabelPlural } = useIndustry();
@@ -99,9 +100,7 @@ const TherapistUtilizationChart = ({ branchId, period }) => {
           <Icon name="AlertCircle" size={18} className="text-red-600" />
           <p className="text-sm text-red-600">{error}</p>
         </div>
-        <button onClick={loadData} className="text-sm font-medium text-red-600 underline">
-          Retry
-        </button>
+        <Button variant="secondary" size="sm" onClick={loadData}>Retry</Button>
       </div>
     );
   }
@@ -122,9 +121,7 @@ const TherapistUtilizationChart = ({ branchId, period }) => {
             </p>
           </div>
         </div>
-        <button className="p-2 rounded-lg hover:bg-gray-100 transition-colors shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center">
-          <Icon name="MoreVertical" size={16} className="text-gray-500" />
-        </button>
+        <Button variant="ghost" size="medium" iconOnly iconName="MoreVertical" aria-label="More options" className="shrink-0" />
       </div>
 
       {utilizationData.length === 0 ? (

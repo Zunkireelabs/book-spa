@@ -36,9 +36,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
     <ModalShell onClose={onClose} aria-labelledby="merge-customer-title" className="max-w-lg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
             <h2 id="merge-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Merge Customer</h2>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-spa hover:bg-background spa-transition-fast">
-              <Icon name="X" size={16} className="text-text-secondary" />
-            </button>
+            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           <div className="px-5 py-4 space-y-4">
@@ -66,9 +64,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
                   <p className="font-body font-body-medium text-sm text-text-primary truncate">{duplicate.full_name}</p>
                   <p className="font-caption text-xs text-text-secondary mt-0.5">{duplicate.phone || '—'}</p>
                 </div>
-                <button type="button" onClick={() => setDuplicate(null)} className="shrink-0 text-text-tertiary hover:text-error spa-transition-fast">
-                  <Icon name="X" size={16} />
-                </button>
+                <Button variant="ghost" size="xs" className="shrink-0" iconOnly iconName="X" aria-label="Clear" onClick={() => setDuplicate(null)} />
               </div>
             ) : (
               <CustomerAutocomplete

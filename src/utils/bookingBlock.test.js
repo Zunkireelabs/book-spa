@@ -45,3 +45,13 @@ describe('buildBookingBlock', () => {
     expect(b.toPay).toBe(600);
   });
 });
+
+describe('one payment covering two services', () => {
+  it('reads Paid on every service when the visit total is paid', () => {
+    const row = (id, final, payments) => ({ id, booking_number: id, status: 'Confirmed', payment_status: payments.length ? 'paid' : 'unpaid', final_amount: final, base_amount: final, discount_amount: 0, payments, payment_refunds: [] });
+    const b = buildBookingBlock([row('a', 500, [{ amount: 3000 }]), row('b', 2500, [])], 'a');
+    expect(b.allPaid).toBe(true);
+    expect(b.rows.every((r) => r.paymentStatus === 'paid')).toBe(true);
+    expect(b.toPay).toBe(0);
+  });
+});

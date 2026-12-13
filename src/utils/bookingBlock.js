@@ -67,10 +67,13 @@ export function buildBookingBlock(rawRows, openId) {
   const payable = live.filter((r) => r.status !== 'pending');
   const waiting = live.length - payable.length;
   const payableToPay = r2(payable.reduce((s, r) => s + Math.max(r.final - r.paid, 0), 0));
+  // One payment covers the whole visit: when the visit's total is paid, every live service reads Paid, wherever the payment row sits.
+  const allPaid = live.length > 0 && (total > 0 && paid >= total || live.every((r) => r.paymentStatus === 'paid' || r.paid >= r.final));
+  const settle = (r) => (allPaid && !r.dead ? { ...r, paymentStatus: 'paid' } : r);
   return {
     show: rows.length >= 1,
-    rows,
-    live,
+    rows: rows.map(settle),
+    live: live.map(settle),
     count: live.length,
     total,
     base: r2(live.reduce((s, r) => s + r.base, 0)),
@@ -81,6 +84,6 @@ export function buildBookingBlock(rawRows, openId) {
     openId,
     // The one reference number of the booking = the first service's number (U5).
     reference: (live[0] || rows[0])?.number || '',
-    allPaid: live.length > 0 && live.every((r) => r.paymentStatus === 'paid' || r.paid >= r.final),
+    allPaid,
   };
 }

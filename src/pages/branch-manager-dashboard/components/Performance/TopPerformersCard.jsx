@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { getTherapistPerformance } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
+import Button from 'components/ui/Button';
 
 function getTier(score) {
   if (score >= 85) return { label: 'Top', color: 'bg-green-50 text-green-600' };
@@ -74,13 +75,7 @@ const TopPerformersCard = ({ branchId, period }) => {
             </p>
           </div>
         </div>
-        <button
-          onClick={() => navigate(`${basePath}?view=performance`)}
-          className="flex items-center space-x-2 px-3 py-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-        >
-          <span className="text-sm font-medium">View All</span>
-          <Icon name="ArrowRight" size={16} />
-        </button>
+        <Button variant="ghost" size="sm" iconName="ArrowRight" iconPosition="right" onClick={() => navigate(`${basePath}?view=performance`)}>View All</Button>
       </div>
 
       {/* Top 3 list */}
@@ -108,7 +103,7 @@ const TopPerformersCard = ({ branchId, period }) => {
                     <span className="text-sm font-medium text-gray-900 truncate">
                       {t.therapistName}
                     </span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] font-medium ${tier.color}`}>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-caption-2-medium ${tier.color}`}>
                       {t.performanceScore}
                     </span>
                   </div>

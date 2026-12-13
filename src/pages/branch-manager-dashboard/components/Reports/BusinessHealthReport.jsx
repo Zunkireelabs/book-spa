@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Icon from 'components/AppIcon';
 import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
@@ -11,6 +11,8 @@ import { isReportOpenable } from './reportRegistry';
 import { useBusinessHealth } from './useBusinessHealth';
 import { buildTiles, buildBridge, hasPreviousData, methodSlices, bookingFunnel, isEmptyPeriod, exportRows, num, pctText, DEFINITIONS } from './businessHealthView';
 import { wordBranch, wordBranchCap, wordBranches, wordBranchesCap } from '../../../../utils/industryTerms';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const Card = ({ title, meta, children }) => (
   <div className="bg-surface border border-border rounded-spa-lg">
@@ -48,13 +50,13 @@ const BridgeCard = ({ c }) => (
       {buildBridge(c).map((r, i) => (r.sub
         ? <div key={i} className="px-4 pl-7 py-0.5 text-xs text-text-tertiary">{r.sub}</div>
         : (
-          <div key={i} className={`flex justify-between px-4 py-2 text-[13px] ${r.total ? 'border-t border-border mt-1 pt-2.5' : ''}`}>
+          <div key={i} className={`flex justify-between px-4 py-2 text-body-2-regular ${r.total ? 'border-t border-border mt-1 pt-2.5' : ''}`}>
             <span className={r.total ? 'font-semibold text-text-primary' : 'text-text-secondary'}>{r.label}</span>
             <b className={`font-data tabular-nums ${r.total ? 'font-semibold text-sm' : 'font-medium'}`}>{r.value}</b>
           </div>
         )))}
     </div>
-    <p className="px-4 pb-3 text-[11.5px] text-text-tertiary">
+    <p className="px-4 pb-3 text-caption-2-regular text-text-tertiary">
       Not paid yet → Money owed{c.owed?.count > 0 && ` (NPR ${num(c.owed.amount)} on ${c.owed.count} booking${c.owed.count > 1 ? 's' : ''} right now)`}.
     </p>
   </Card>
@@ -69,10 +71,10 @@ const MethodCard = ({ by, refunds }) => {
           <div className="flex h-2.5 rounded-full overflow-hidden mx-4 mt-1 mb-2" role="img" aria-label="Cash in by method">
             {slices.map((s) => <i key={s.key} style={{ width: `${s.share * 100}%`, background: s.color }} />)}
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-3 text-[11.5px] text-text-secondary">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-3 text-caption-2-regular text-text-secondary">
             {slices.map((s) => <span key={s.key} className="inline-flex items-center gap-1.5"><i className="w-2 h-2 rounded-xs inline-block" style={{ background: s.color }} />{s.label} {num(s.amount)}</span>)}
           </div>
-          {Number(refunds) > 0 && <p className="px-4 pb-3 text-[11.5px] text-text-tertiary">Refunds of {num(refunds)} come off these.</p>}
+          {Number(refunds) > 0 && <p className="px-4 pb-3 text-caption-2-regular text-text-tertiary">Refunds of {num(refunds)} come off these.</p>}
         </>
       )}
     </Card>
@@ -85,14 +87,14 @@ const FunnelCard = ({ c }) => {
     <Card title="Bookings" meta={`${num(f.made)} made`}>
       <div className="flex flex-col gap-2 px-4 py-3">
         {f.rows.map((r) => (
-          <div key={r.label} className="grid grid-cols-[90px_1fr_50px] gap-2.5 items-center text-[12.5px]">
+          <div key={r.label} className="grid grid-cols-[90px_1fr_50px] gap-2.5 items-center text-caption-1-regular">
             <span>{r.label}</span>
             <div className="h-2 rounded-full bg-black/5 overflow-hidden"><i className="block h-full" style={{ width: `${r.share * 100}%`, background: r.color }} /></div>
             <b className={`font-data tabular-nums font-medium text-right`}>{num(r.n)}</b>
           </div>
         ))}
       </div>
-      <p className="px-4 pb-3 text-[11.5px] text-text-tertiary">Bookings tile = {num(f.made)} − {num(c.cancelled)} cancelled = {num(c.bookings)}.</p>
+      <p className="px-4 pb-3 text-caption-2-regular text-text-tertiary">Bookings tile = {num(f.made)} − {num(c.cancelled)} cancelled = {num(c.bookings)}.</p>
     </Card>
   );
 };
@@ -100,39 +102,45 @@ const FunnelCard = ({ c }) => {
 const BranchesTable = ({ data, onPickBranch }) => {
   const rows = data.branches || [];
   const hasPrev = hasPreviousData(data);
-  const cell = `px-3.5 py-2.5 border-b border-border text-right font-data tabular-nums text-[12.5px]`;
+  const cell = 'text-end font-data tabular-nums';
+  const sel = useRowSelection(useMemo(() => rows.map((b) => String(b.branch_id)), [rows]));
+  const tableRef = useRef(null);
   const line = (key, name, cur, prev, bold, onClick) => {
     const d = hasPrev ? computeDelta(cur.sales, prev.sales) : null;
     const share = cur.busy?.share;
     return (
-      <tr key={key} onClick={onClick} className={onClick ? 'cursor-pointer hover:bg-black/2' : ''}>
-        <td className={`${cell} text-left! font-body! ${bold ? 'font-semibold' : ''}`}>{name}</td>
-        <td className={`${cell} ${bold ? 'font-semibold' : ''}`}>{num(cur.sales)}</td>
-        <td className={cell}>{d ? <DeltaChip delta={d} /> : ''}</td>
-        <td className={cell}>{num(cur.bookings)}</td>
-        <td className={cell}>{num(cur.avg_ticket)}</td>
-        <td className={cell}>{share == null ? 'No hours set' : (
+      <TableRow key={key} id={key} isDisabled={!onClick} onAction={onClick || undefined} className={onClick ? 'cursor-pointer hover:bg-background-secondary-hover' : ''}>
+        {onClick ? selectCell(name) : <TableCell />}
+        <TableCell className={`font-body ${bold ? 'font-semibold' : ''}`}>{name}</TableCell>
+        <TableCell className={`${cell} ${bold ? 'font-semibold' : ''}`}>{num(cur.sales)}</TableCell>
+        <TableCell className={cell}>{d ? <DeltaChip delta={d} /> : ''}</TableCell>
+        <TableCell className={cell}>{num(cur.bookings)}</TableCell>
+        <TableCell className={cell}>{num(cur.avg_ticket)}</TableCell>
+        <TableCell className={cell}>{share == null ? 'No hours set' : (
           <><span className="inline-block w-14 h-[5px] rounded-full bg-black/6 overflow-hidden align-middle mr-1.5"><i className="block h-full bg-primary" style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{pctText(share)}</>
-        )}</td>
-        <td className={cell}>{pctText(cur.return_rate?.rate) ?? '—'}</td>
-        <td className={cell}>{num(cur.owed?.amount ?? 0)}</td>
-      </tr>
+        )}</TableCell>
+        <TableCell className={cell}>{pctText(cur.return_rate?.rate) ?? '—'}</TableCell>
+        <TableCell className={cell}>{num(cur.owed?.amount ?? 0)}</TableCell>
+        {onClick ? actionCell(<RowMenu label={name} items={[{ label: 'Open', icon: 'ExternalLink', onClick }]} />) : <TableCell />}
+      </TableRow>
     );
   };
+  const heads = [`${wordBranchCap()}`, 'Sales', 'vs prev', 'Bookings', 'Avg ticket', 'Busy', 'Return rate', 'Owed'];
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse">
-        <thead>
-          <tr>{[`${wordBranchCap()}`, 'Sales', 'vs prev', 'Bookings', 'Avg ticket', 'Busy', 'Return rate', 'Owed'].map((h, i) => (
-            <th key={h} className={`px-3.5 py-2 text-[11px] font-medium text-text-tertiary bg-background border-b border-border ${i === 0 ? 'text-left' : 'text-right'}`}>{h}</th>
-          ))}</tr>
-        </thead>
-        <tbody>
-          {rows.map((b) => line(b.branch_id, b.name, b.current, b.previous, false, () => onPickBranch(b.branch_id)))}
-          {line('all', `All ${wordBranches()}`, data.current, data.previous, true, null)}
-        </tbody>
-      </table>
-    </div>
+    <>
+    <BulkBar sel={sel} tableRef={tableRef} name="sales-by-branch" />
+    <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label={`Sales by ${wordBranch()}`} size="sm">
+      <TableHeader>
+        {selectColumn()}
+        {heads.map((h, i) => <TableColumn key={h} id={h} isRowHeader={i === 0} className={i === 0 ? '' : 'text-end'}>{h}</TableColumn>)}
+        {actionColumn()}
+      </TableHeader>
+      <TableBody>
+        {rows.map((b) => line(b.branch_id, b.name, b.current, b.previous, false, () => onPickBranch(b.branch_id)))}
+        {line('all', `All ${wordBranches()}`, data.current, data.previous, true, null)}
+      </TableBody>
+    </Table>
+    </>
   );
 };
 

@@ -1,3 +1,4 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomerPick, { EMPTY_CUSTOMER, customerFromInitial, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
@@ -15,7 +16,9 @@ import { toDateInputValue } from '../../../../utils/date';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { resolveTenders, splitReason } from '../../../../utils/splitTenders';
+import Button from 'components/ui/Button';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const SPLIT = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
@@ -266,8 +269,8 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
         onClose={() => onIssued(issued)}
         footerOverride={(
           <div className="flex items-center justify-end gap-3">
-            <button type="button" onClick={issueAnother} className="h-9 px-3 text-[13px] font-body font-body-medium text-text-secondary hover:text-text-primary hover:bg-black/4 rounded-spa spa-transition-fast whitespace-nowrap">Issue another</button>
-            <button type="button" onClick={() => onIssued(issued)} className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 transition-colors whitespace-nowrap">Done</button>
+            <Button variant="secondary" onClick={issueAnother}>Issue another</Button>
+            <Button variant="primary" onClick={() => onIssued(issued)}>Done</Button>
           </div>
         )}
       >
@@ -279,17 +282,15 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
           {issued.package_code ? (
             <>
               <p className="mt-3 font-data font-data-medium text-2xl text-primary tracking-wide break-all">{issued.package_code}</p>
-              <button type="button" onClick={copyCode} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-body-medium text-primary hover:underline">
-                <Icon name={copied ? 'Check' : 'Copy'} size={13} />{copied ? 'Copied' : 'Copy'}
-              </button>
+              <Button variant="ghost" size="xs" iconName={copied ? 'Check' : 'Copy'} onClick={copyCode} className="mt-2">{copied ? 'Copied' : 'Copy'}</Button>
             </>
           ) : (
             <p className="mt-3 font-data font-data-medium text-2xl text-primary tabular-nums">{issued.sessions_total} session{issued.sessions_total !== 1 ? 's' : ''}</p>
           )}
-          <p className="mt-4 text-[13px] text-text-secondary tabular-nums">
+          <p className="mt-4 text-body-2-regular text-text-secondary tabular-nums">
             {issued.package_code ? `${issued.sessions_total} session${issued.sessions_total !== 1 ? 's' : ''} · ` : ''}{customer.name.trim() || 'Linked customer'} · {formatNPR(issued.paid_amount)} paid · expires {longDate(expiryDate)}
           </p>
-          {due > 0 && <p className="mt-1 text-[13px] text-warning tabular-nums">{formatNPR(due)} due · {dueHolderName.trim()}</p>}
+          {due > 0 && <p className="mt-1 text-body-2-regular text-warning tabular-nums">{formatNPR(due)} due · {dueHolderName.trim()}</p>}
         </div>
       </PanelShell>
     );
@@ -314,7 +315,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
         <FormBody>
           <div className="py-10 text-center">
             <Icon name="Layers" size={28} className="text-text-tertiary mx-auto mb-3" />
-            <p className="text-[13px] text-text-secondary">Packages are issued from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
+            <p className="text-body-2-regular text-text-secondary">Packages are issued from one {wordBranch()}. Switch {wordBranch()} in the header to continue.</p>
           </div>
         </FormBody>
       ) : (
@@ -342,17 +343,15 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
               </p>
             )}
             {isAdmin && !showNewType && (
-              <button type="button" onClick={() => setShowNewType(true)} className="mt-1.5 text-[13px] font-body-medium text-primary hover:underline">+ New type</button>
+              <LinkButton type="button" onClick={() => setShowNewType(true)} className="mt-1.5" variant="primary" size="small">+ New type</LinkButton>
             )}
           </Field>
 
           {isAdmin && showNewType && (
             <div className="border border-border rounded-spa p-3 space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="font-heading font-heading-semibold text-[13px] text-text-primary">New package type</h4>
-                <button type="button" aria-label="Close new type" onClick={() => { setShowNewType(false); setNewType(EMPTY_NEW_TYPE); setNewTypeErrors({}); }} className="p-1 rounded-spa hover:bg-black/5 text-text-secondary">
-                  <Icon name="X" size={14} />
-                </button>
+                <h4 className="font-heading font-heading-semibold text-body-2-regular text-text-primary">New package type</h4>
+                <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Close new type" onClick={() => { setShowNewType(false); setNewType(EMPTY_NEW_TYPE); setNewTypeErrors({}); }} />
               </div>
               <InlineError message={newTypeErrors.form} />
               <Field label="Name" required id="pkg-nt-name" error={newTypeErrors.name}>
@@ -373,10 +372,7 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
                 <TextInput {...controlA11y('pkg-nt-validity', newTypeErrors.validityDays)} error={newTypeErrors.validityDays} inputMode="numeric" value={newType.validityDays} onChange={(e) => { setNewType((p) => ({ ...p, validityDays: intOnly(e.target.value) })); setNewTypeErrors((x) => ({ ...x, validityDays: undefined })); }} />
               </Field>
               <div className="flex justify-end">
-                <button type="button" onClick={handleCreateNewType} disabled={newTypeSubmitting} className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-2">
-                  {newTypeSubmitting && <div className="animate-spin w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />}
-                  Add type
-                </button>
+                <Button variant="secondary" onClick={handleCreateNewType} loading={newTypeSubmitting}>Add type</Button>
               </div>
             </div>
           )}
@@ -421,16 +417,16 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
           </div>
           <div className="-mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {EXPIRY_CHIPS.map((c) => (
-              <button key={c.label} type="button" onClick={() => { setExpiryDate(c.next(issuedDate)); setExpiryTouched(true); clearError('expiry'); }} className="text-xs font-body-medium text-primary hover:underline tabular-nums">{c.label}</button>
+              <LinkButton key={c.label} type="button" onClick={() => { setExpiryDate(c.next(issuedDate)); setExpiryTouched(true); clearError('expiry'); }} className="tabular-nums" variant="primary" size="xs">{c.label}</LinkButton>
             ))}
           </div>
 
           {showRemarks ? (
             <Field label="Remarks">
-              <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={3} placeholder="Anything to remember for this package…" className="w-full px-3 py-2 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y" />
+              <Textarea value={remarks} onChange={(v) => setRemarks(v)} rows={3} placeholder="Anything to remember for this package…" />
             </Field>
           ) : (
-            <button type="button" onClick={() => setShowRemarks(true)} className="block text-[13px] font-body-medium text-primary hover:underline">+ Add remarks</button>
+            <LinkButton type="button" onClick={() => setShowRemarks(true)} variant="primary" size="small">+ Add remarks</LinkButton>
           )}
         </FormBody>
       )}

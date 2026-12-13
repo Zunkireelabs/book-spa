@@ -74,7 +74,7 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
       primary={{ label: busy ? 'Rescheduling…' : (ready ? `Reschedule to ${newSlot}` : 'Reschedule'), onClick: submit, disabled: !!reason, loading: busy }}
     >
       <FormBody>
-        <p className="text-[13px] text-text-secondary">{booking?.service}{booking?.id ? ` · ${booking.id}` : ''}</p>
+        <p className="text-body-2-regular text-text-secondary">{booking?.service}{booking?.id ? ` · ${booking.id}` : ''}</p>
         <DateField label="New date" required value={date} min={minDate} max={maxDate} onChange={(v) => { setDate(v); setErrors((x) => ({ ...x, date: undefined })); setConflict(null); }} hint={`From ${formatShortDate(minDate)} to ${formatShortDate(maxDate)}.`} />
         {errors.date && <p role="alert" className="-mt-2 text-xs text-error">{errors.date}</p>}
         <TimeField label="New time" required value={time} fromTime={FROM} toTime={TO} step={30} onChange={(v) => { setTime(v); setErrors((x) => ({ ...x, time: undefined })); setConflict(null); }} />
@@ -83,7 +83,7 @@ const StaffReschedulePanel = ({ booking, onClose, onConfirm, staffLabel = 'Thera
         <InfoRows rows={rows} />
 
         {conflict ? (
-          <p role="alert" className="flex items-start gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2 text-[13px] text-error">
+          <p role="alert" className="flex items-start gap-2 border border-error/30 bg-error/5 rounded-spa px-3 py-2 text-body-2-regular text-error">
             <Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" /><span>{conflict}</span>
           </p>
         ) : (

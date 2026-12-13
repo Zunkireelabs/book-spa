@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CustomSelect from 'components/ui/CustomSelect';
 import PlatformNav from './components/PlatformNav';
 import { getRevenueRollup, formatNPR } from 'services/platformApi';
 import { PERIOD_PRESETS, getPeriodRange } from 'utils/periodPresets';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const PlatformDashboard = () => {
   const navigate = useNavigate();
@@ -23,6 +25,8 @@ const PlatformDashboard = () => {
     return () => { alive = false; };
   }, [range.startDate, range.endDate]);
 
+  const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.org_id)), [rows]));
+  const tableRef = useRef(null);
   const money = (v) => (v == null ? '—' : formatNPR(v));
   const pct = (v) => (v == null ? 'Not configured' : `${Number(v)}%`);
 
@@ -47,38 +51,41 @@ const PlatformDashboard = () => {
         {loading ? (
           <p className="font-body text-sm text-text-secondary">Loading…</p>
         ) : (
-          <div className="overflow-x-auto bg-surface rounded-spa-lg shadow-spa-resting">
-            <table className="w-full text-sm font-data">
-              <thead className="text-text-secondary border-b border-border">
-                <tr>
-                  <th className="text-left px-4 py-2 font-body">Client</th>
-                  <th className="text-right px-4 py-2 font-body">Sales (range)</th>
-                  <th className="text-right px-4 py-2 font-body">Rate</th>
-                  <th className="text-right px-4 py-2 font-body">Commission (range)</th>
-                  <th className="text-right px-4 py-2 font-body">Owed to date</th>
-                  <th className="text-right px-4 py-2 font-body">Collected</th>
-                  <th className="text-right px-4 py-2 font-body">Net owed</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="bg-surface rounded-spa-lg shadow-spa-resting">
+            <BulkBar sel={sel} tableRef={tableRef} name="clients" />
+            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Clients" size="sm" className="font-data">
+              <TableHeader>
+                {selectColumn()}
+                <TableColumn id="client" isRowHeader>Client</TableColumn>
+                <TableColumn id="sales" className="text-end">Sales (range)</TableColumn>
+                <TableColumn id="rate" className="text-end">Rate</TableColumn>
+                <TableColumn id="commission" className="text-end">Commission (range)</TableColumn>
+                <TableColumn id="owed" className="text-end">Owed to date</TableColumn>
+                <TableColumn id="collected" className="text-end">Collected</TableColumn>
+                <TableColumn id="net" className="text-end">Net owed</TableColumn>
+                {actionColumn()}
+              </TableHeader>
+              <TableBody>
                 {rows.map((r) => (
-                  <tr key={r.org_id}
-                    onClick={() => navigate(`/platform/dashboard/${r.org_id}`)}
-                    className="border-b border-border hover:bg-background cursor-pointer">
-                    <td className="px-4 py-2 font-body text-text-primary">{r.org_name}</td>
-                    <td className="px-4 py-2 text-right">{money(r.gross_total)}</td>
-                    <td className="px-4 py-2 text-right">{pct(r.active_rate_percent)}</td>
-                    <td className="px-4 py-2 text-right">{money(r.commission_for_range)}</td>
-                    <td className="px-4 py-2 text-right">{money(r.commission_owed_to_date)}</td>
-                    <td className="px-4 py-2 text-right">{money(r.collected_to_date)}</td>
-                    <td className="px-4 py-2 text-right">{money(r.net_owed)}</td>
-                  </tr>
+                  <TableRow key={r.org_id} id={r.org_id}
+                    onAction={() => navigate(`/platform/dashboard/${r.org_id}`)}
+                    className="cursor-pointer hover:bg-background-secondary-hover">
+                    {selectCell(r.org_name)}
+                    <TableCell className="font-body text-text-primary">{r.org_name}</TableCell>
+                    <TableCell className="text-end tabular-nums">{money(r.gross_total)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{pct(r.active_rate_percent)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{money(r.commission_for_range)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{money(r.commission_owed_to_date)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{money(r.collected_to_date)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{money(r.net_owed)}</TableCell>
+                    {actionCell(<RowMenu label={r.org_name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => navigate(`/platform/dashboard/${r.org_id}`) }]} />)}
+                  </TableRow>
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={7} className="px-4 py-6 text-center font-body text-text-secondary">No orgs.</td></tr>
+                  <TableRow id="empty" isDisabled><TableCell colSpan={9} className="py-6 text-center font-body text-text-secondary">No orgs.</TableCell></TableRow>
                 )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </main>

@@ -1,4 +1,5 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
+import Tooltip from '../../../../components/ui/Tooltip';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect } from 'react';
 import { nameForList } from '../../../../services/dataMasking';
@@ -7,17 +8,19 @@ import { CSS } from '@dnd-kit/utilities';
 
 import { useCategoryColors } from './categoryColors';
 import { useBookingHover, HOVER_CARD_ID } from './BookingHoverCard';
-import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
+import { formatClockTime, formatClockRange, formatClockRangeBare } from '../../../../utils/clockTime';
 import { isNoShow } from '../../../../services/bookingTransformers';
 import { OUTSIDE_HOURS_OUTLINE } from '../../../../services/availabilityShading';
-import { cardTier, iconsForBooking, statusTag, lockReason, planFullCard, planLine1, planTiny, tinyIconLimits, nameForms, pickFit, iconWord, alsoText, NARROW_BELOW, LANE_BELOW, LINE_GAP, LINE_PX } from '../../../../services/calendarCardLayout';
-import CardIcon, { MoreChip } from './CardIcon';
+import { cardTier, iconsForBooking, statusTag, lockReason, planFullCard, planLine1, planTiny, tinyIconLimits, nameForms, pickFit, NARROW_BELOW, LANE_BELOW, LINE_GAP, LINE_PX } from '../../../../services/calendarCardLayout';
+import Icon from '../../../../components/AppIcon';
+import CardIcon, { MoreChip, iconWord, alsoText } from './CardIcon';
 import { useCardIconPrefs } from './cardIconPrefs';
 import { snapLength, lengthLabel } from '../../../../utils/calendarStep';
+import { birthdayWeekLabel } from './birthdayWeek';
 import { phoneCardPlan, startNoMeridiem, coupleName } from './phoneCalendarLayout';
 
 // Fixed icon widths for the fit rules (13 px glyphs; the lock is 12; a group icon carries its count; "+N" is one digit).
-const iconWidth = (i) => (i.key === 'lock' ? 12 : i.key === 'group' ? 14 + 6 * String(i.count).length : 13);
+const iconWidth = (i) => (i.key === 'lock' ? 12 : i.key === 'group' ? 14 + 6 * String(i.count).length : i.key === 'visit' ? 13 + 6 * `${i.pos}/${i.size}`.length : 13);
 const CHIP_WIDTH = 14;
 const BADGE_ROOM = 14; // a phone lane card keeps this much free for its corner badge
 
@@ -63,6 +66,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
   const isDraggable = canDragBooking(booking);
+  const birthdayLabel = hideSensitive ? '' : birthdayWeekLabel(booking.customerDateOfBirth, booking.date);
 
   // Hover card: one shared popover (see BookingHoverCard.jsx). Not shown for the booking already open in the side panel.
   const prefetch = useBookingPanelPrefetch(booking); // warms the panel's one read on hover / focus (ZNLY-495)
@@ -76,6 +80,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;
   const startExtend = (e) => {
     if (e.button != null && e.button !== 0) return;
+    // A finger never lengthens a booking: a swipe that starts on the 9px bottom edge is a scroll (tablet bug).
+    if (e.pointerType === 'touch') return;
     e.preventDefault(); e.stopPropagation();
     const y0 = e.clientY; const el = e.currentTarget;
     try { el.setPointerCapture(e.pointerId); } catch { /* older browsers: window listeners below still work */ }
@@ -175,13 +181,15 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const prefs = useCardIconPrefs();
   const tag = statusTag(booking);
   const lockWhy = prefs.lock !== false ? lockReason(booking, getNepalNow()) : null;
-  const icons = iconsForBooking(booking, prefs, lockWhy); // ZNLY-487: the lock is the last, normal icon
+  const visit = booking._visit; // same-visit marker "1/2" (CalendarGrid, sameVisit.visitGroups): last, so it is the first to fold into "+N"
+  const icons = [...iconsForBooking(booking, prefs, lockWhy), ...(visit && prefs.visit !== false ? [{ key: 'visit', pos: visit.pos, size: visit.size }] : [])]; // ZNLY-487: the lock is a normal icon
   const tagColor = tag === 'No-show' ? '#374151' : '#991B1B';
   const displayName = hideSensitive ? '•••••' : nameForList(booking.customerName, booking.customerPhone);
   const cardName = phone && !hideSensitive ? coupleName(displayName, booking.companionName) : displayName;
   const nameOpts = phone && booking.companionName ? [cardName, cardName, cardName, cardName] : nameForms(cardName); // a couple stays whole
   const startOnly = formatClockTime(booking.startTime, use24h);
-  const timeOpts = [rangeLabel, startOnly, startNoMeridiem(startOnly)]; // the time never loses a digit: range → start + am/pm → start
+  const rangeShort = booking.endTime ? formatClockRangeBare(booking.startTime, booking.endTime, use24h) : startOnly;
+  const timeOpts = [rangeLabel, rangeShort, startOnly]; // start AND end always show, and am/pm is never dropped: range → range with one am/pm → start only (lane cards under 80 px)
   const WORDS = { wordBreak: 'keep-all', overflowWrap: 'normal' }; // whole words only; overflow ends in an ellipsis
   const CLAMP2 = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', ...WORDS };
   const nameCls = `font-body font-semibold ${phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
@@ -207,7 +215,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   }, [tier, booking.serviceName, tag, outsideHours]);
   // ZNLY-487 option 1: a short (30-min) card that is not narrow reads "start time · name · icons" on line 1 and the service on line 2 (phone: also a full-tier card too short for the service).
   const short1Want = !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
-  const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}`).join(',')}`;
+  const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}${i.pos || ''}`).join(',')}`;
   useLayoutEffect(() => {
     const line = lineRef.current;
     const m = measureRef.current;
@@ -283,11 +291,12 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         cardRef.current = node;
         setNodeRef(node);
       }}
-      className={`group/card absolute left-0.5 right-0.5 rounded-spa overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
+      className={`group/card absolute left-1 right-1 rounded-[10px] overflow-visible outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-colors duration-150 ease-out hover:z-dropdown hover:brightness-[0.97] ${
         isDraggable && !isResizing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-      } ${isSelected ? 'ring-2 ring-primary ring-offset-1' : ''} ${isPanelSelected ? 'ring-2 ring-primary z-3 shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_--theme(--color-warning/40%)]' : ''}`}
+      } ${isSelected ? 'ring-2 ring-accent-500 ring-offset-2' : ''} ${isPanelSelected ? 'ring-[1.5px] ring-accent-500 ring-offset-2 z-3 shadow-spa-elevated' : ''} ${booking.isWalkIn && !isPanelSelected && !byCategory ? 'shadow-[inset_4px_0_0_0_--theme(--color-warning/40%)]' : ''}`}
       data-booking-card="true"
       data-booking-key={booking.bookingId || booking.id}
+      data-customer-id={booking.customerId || undefined}
       data-outside-hours={outsideHours ? 'true' : undefined}
       data-booking-id={(booking.isShared || booking.isRoomShared || booking.isCombo) ? booking.bookingId : undefined}
       data-shared={(booking.isShared || booking.isRoomShared || booking.isCombo) ? 'true' : undefined}
@@ -302,6 +311,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         // The open booking: one step deeper than its own status fill (ZNLY-285), so it stands out from same-client outlines.
         backgroundColor: isPanelSelected ? `color-mix(in srgb, ${colors.fill} 80%, ${colors.bar})` : booking._isFaded ? `color-mix(in srgb, ${colors.fill} 55%, white)` : colors.fill,
         opacity: isDragging ? 0.3 : 1,
+        // BoardUI raised block (mockup 2A): a faint ring in the block's own colour, a top highlight and a soft drop shadow.
+        color: colors.bar,
+        ...(!isPanelSelected && !isSelected ? { boxShadow: 'inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent), inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(0,0,0,.06), 0 2px 6px -3px rgba(0,0,0,.08)' } : {}),
         // Booked before the therapist's hours / break / leave changed: left where it is, flagged (ZNLY-100).
         ...(outsideHours && !isDragging ? { boxShadow: `inset 0 0 0 1.5px ${OUTSIDE_HOURS_OUTLINE}` } : {}),
         // Linked highlight (all copies of the hovered/focused/open shared booking); the panel ring wins on the open card.
@@ -316,7 +328,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
           if (onSelect && (e.metaKey || e.ctrlKey)) {
             onSelect(booking, e);
           } else {
-            onClick(booking);
+            onClick(booking, e);
           }
         }
       }}
@@ -325,7 +337,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       aria-describedby={hoverOpen ? HOVER_CARD_ID : undefined}
       onKeyDown={(e) => {
         hoverHandlers.onKeyDown(e);
-        if (!e.defaultPrevented && e.key === 'Enter' && e.target === e.currentTarget && !isResizing) { e.preventDefault(); hideNow(); onClick(booking); }
+        if (!e.defaultPrevented && e.key === 'Enter' && e.target === e.currentTarget && !isResizing) { e.preventDefault(); hideNow(); onClick(booking, e); }
       }}
       onPointerEnter={(e) => { hoverHandlers.onPointerEnter?.(e); prefetch.onEnter(e); onClientActivate?.(booking.bookingId || booking.id); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedActivate?.(booking.bookingId); }}
       onPointerLeave={(e) => { hoverHandlers.onPointerLeave?.(e); prefetch.onLeave(); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
@@ -333,10 +345,17 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       onBlur={(e) => { hoverHandlers.onBlur?.(e); prefetch.onLeave(); onClientDeactivate?.(); if (booking.isShared || booking.isRoomShared || booking.isCombo) onSharedDeactivate?.(); }}
     >
       {/* 3 px status bar: a straight bar clipped by the rounded corner (a CSS border would taper) */}
-      <span aria-hidden="true" className="absolute inset-0 rounded-spa overflow-hidden pointer-events-none">
+      <span aria-hidden="true" className="absolute inset-0 rounded-[10px] overflow-hidden pointer-events-none">
         <span className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: booking._isFaded ? `color-mix(in srgb, ${colors.bar} 50%, transparent)` : colors.bar }} />
       </span>
       {laneBadge}
+      {birthdayLabel && (
+        <span className="absolute top-[3px] right-[3px] z-[1]">
+          <Tooltip label={birthdayLabel}>
+            <span role="img" aria-label={birthdayLabel} className="text-[#EA7A1A] leading-none"><Icon name="Cake" size={12} /></span>
+          </Tooltip>
+        </span>
+      )}
       {/* Drag handle area — middle section of card, not edges */}
       <div
         className={`${tier === 'tiny' ? 'py-0 justify-center' : tier === 'short' ? 'py-[2px]' : 'py-[3px]'} pl-[9px] pr-2 relative h-full flex flex-col overflow-hidden`}
@@ -410,7 +429,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
       {canExtendThis && (
         <>
           <div data-extend-grip role="separator" aria-label="Drag to make this longer" onPointerDown={startExtend} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
-            className="absolute left-0 right-0 bottom-[-3px] h-[9px] z-10 cursor-ns-resize touch-none flex items-end justify-center group/grip">
+            className="absolute left-0 right-0 bottom-[-3px] h-[9px] z-10 cursor-ns-resize flex items-end justify-center group/grip">
             <span className={`mb-[3px] h-[3px] w-6 rounded-full bg-text-secondary/60 transition-opacity ${extLen != null ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100'}`} />
           </div>
           {extLen != null && (

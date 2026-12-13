@@ -1,4 +1,6 @@
 import React from 'react';
+import { Switch } from 'components/base/switch/switch';
+import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import TimeBoxInput from '../../../components/ui/TimeBoxInput';
 import { dayWorkingMinutes, weekWorkingMinutes, formatMinutes } from '../../../utils/staffDay';
@@ -58,15 +60,12 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
           return (
             <div key={row.dayOfWeek} className={`py-3 first:pt-0 last:pb-0 ${changedDays.includes(row.dayOfWeek) ? 'border-l-2 border-warning pl-3 -ml-3' : ''}`}>
               <div className="flex items-start gap-3">
-                <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><button
-                  type="button"
-                  onClick={() => toggleWorking(row)}
-                  className={`shrink-0 w-7 h-7 rounded-full flex items-center justify-center spa-transition-fast ${
-                    working ? 'bg-primary' : 'bg-border'
-                  }`}
-                >
-                  {working && <Icon name="Check" size={14} className="text-white" />}
-                </button></Tooltip>
+                <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><Switch
+                  className="shrink-0"
+                  aria-label={`${row.dayLabel}: ${working ? 'working' : 'day off'}`}
+                  isSelected={working}
+                  onChange={() => toggleWorking(row)}
+                /></Tooltip>
                 <span className="w-24 shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
 
                 {working ? (
@@ -82,13 +81,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                         onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })}
                       />
 
-                      <button
-                        type="button"
-                        onClick={() => addBreak(row)}
-                        className="font-caption text-xs text-primary hover:underline underline-offset-2 spa-transition-fast"
-                      >
-                        + break
-                      </button>
+                      <Button variant="ghost" size="xs" onClick={() => addBreak(row)}>+ break</Button>
                     </div>
 
                     {breaks.map((brk, index) => (
@@ -109,13 +102,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
                           value={brk.endTime}
                           onChange={(v) => updateBreak(row, index, { endTime: v })}
                         />
-                        <Tooltip label="Remove break" className="contents"><button aria-label="Remove break"
-                          type="button"
-                          onClick={() => removeBreak(row, index)}
-                          className="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-error/70 hover:text-error hover:bg-error/10 spa-transition-fast"
-                        >
-                          <Icon name="Trash2" size={14} />
-                        </button></Tooltip>
+                        <Tooltip label="Remove break" className="contents"><Button variant="ghost" size="xs" className="shrink-0" iconOnly iconName="Trash2" aria-label="Remove break" onClick={() => removeBreak(row, index)} /></Tooltip>
                       </div>
                     ))}
                   </div>

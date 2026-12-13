@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Button from 'components/ui/Button';
 import Icon from '../AppIcon';
 import { useAuth } from '../../contexts/AuthContext';
 import { capture } from '../../lib/analytics';
@@ -111,22 +112,21 @@ const Spotlight = ({ slides, label = 'Highlights' }) => {
               className={`[grid-area:1/1] flex items-center px-5 py-6 sm:px-8 sm:py-[26px] transition-opacity ${reducedMotion ? 'duration-0' : 'duration-200'} ${active ? 'opacity-100' : 'opacity-0 pointer-events-none invisible'}`}
             >
               <div className={`relative z-1 min-w-0 pr-9 ${s.art ? 'lg:pr-[330px]' : ''} ${count > 1 ? 'pb-8 sm:pb-0' : ''}`}>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[.06em] uppercase text-[#E9C66B]">
+                <span className="inline-flex items-center gap-1.5 text-caption-2-semibold tracking-[.06em] uppercase text-[#E9C66B]">
                   <Icon name="Sparkles" size={13} />{s.eyebrow}
                 </span>
                 <h3 className="text-[17px] font-semibold tracking-[-0.3px] mt-2 leading-[1.3]">{s.title}</h3>
-                <p className="text-[13px] leading-normal text-white/72 mt-1.5 max-w-[500px]">{s.body}</p>
+                <p className="text-body-2-regular leading-normal text-white/72 mt-1.5 max-w-[500px]">{s.body}</p>
                 <div className="flex gap-4 items-center mt-4 flex-wrap relative">
-                  <button type="button" tabIndex={active ? 0 : -1} onClick={click(s, s.primary)} className="h-[30px] px-3.5 rounded-full bg-white text-[#1E3B1A] text-[12.5px] font-semibold hover:bg-white/90">{s.primary.label}</button>
+                  <Button variant="secondary" size="sm" tabIndex={active ? 0 : -1} onClick={click(s, s.primary)}>{s.primary.label}</Button>
                   {s.secondary && (
-                    <button
-                      type="button" tabIndex={active ? 0 : -1} aria-expanded={s.secondary.popover ? popover : undefined}
+                    <Button
+                      variant="secondary" size="sm" tabIndex={active ? 0 : -1} aria-expanded={s.secondary.popover ? popover : undefined}
                       onClick={() => { if (s.secondary.popover) { tracker.current.clicked(s.id); setPopover((v) => !v); } else click(s, s.secondary)(); }}
-                      className="text-[12.5px] font-medium text-white/80 hover:text-white"
-                    >{s.secondary.label}</button>
+                    >{s.secondary.label}</Button>
                   )}
                   {active && s.secondary?.popover && popover && (
-                    <div role="dialog" aria-label={s.secondary.label} className="absolute left-0 top-full mt-2 z-20 w-[300px] rounded-lg bg-white text-[#2b2b2c] shadow-[0_12px_32px_rgba(14,13,12,.25)] p-3.5 text-[12.5px] leading-normal">
+                    <div role="dialog" aria-label={s.secondary.label} className="absolute left-0 top-full mt-2 z-20 w-[300px] rounded-lg bg-white text-[#2b2b2c] shadow-[0_12px_32px_rgba(14,13,12,.25)] p-3.5 text-caption-1-regular leading-normal">
                       {s.secondary.popover}
                     </div>
                   )}
@@ -138,19 +138,17 @@ const Spotlight = ({ slides, label = 'Highlights' }) => {
         })}
       </div>
 
-      <button type="button" onClick={() => dismiss(current)} aria-label="Dismiss" className="absolute top-4 right-4 z-2 w-6 h-6 grid place-items-center rounded-md text-white/60 hover:text-white hover:bg-white/10">
-        <Icon name="X" size={16} />
-      </button>
+      <Button variant="secondary" size="xs" iconOnly iconName="X" onClick={() => dismiss(current)} aria-label="Dismiss" className="absolute top-4 right-4 z-2" />
 
       {count > 1 && (
         <div className="absolute right-5 bottom-[18px] z-2 flex items-center gap-2">
-          <button type="button" onClick={() => go(-1)} aria-label="Previous" className="w-[22px] h-[22px] rounded-md grid place-items-center bg-white/8 border border-white/[.14] text-white/80 hover:bg-white/15"><Icon name="ChevronLeft" size={12} /></button>
+          <Button variant="secondary" size="xs" iconOnly iconName="ChevronLeft" onClick={() => go(-1)} aria-label="Previous" />
           <div className="flex gap-[5px]">
             {live.map((s, i) => (
               <button key={s.id} type="button" onClick={() => goTo(i)} aria-label={`Slide ${i + 1} of ${count}`} aria-current={s.id === current.id} className={`h-1.5 rounded-full transition-all ${s.id === current.id ? 'w-4 bg-[#E9C66B]' : 'w-1.5 bg-white/30 hover:bg-white/50'}`} />
             ))}
           </div>
-          <button type="button" onClick={() => go(1)} aria-label="Next" className="w-[22px] h-[22px] rounded-md grid place-items-center bg-white/8 border border-white/[.14] text-white/80 hover:bg-white/15"><Icon name="ChevronRight" size={12} /></button>
+          <Button variant="secondary" size="xs" iconOnly iconName="ChevronRight" onClick={() => go(1)} aria-label="Next" />
         </div>
       )}
     </section>

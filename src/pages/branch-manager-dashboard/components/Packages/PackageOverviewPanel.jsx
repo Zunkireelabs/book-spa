@@ -1,12 +1,16 @@
+import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
-import { useMinWidth, useSlashFocus, SearchBox, RowSwitch, MiniButton, npr, csvDownload, ErrorBlock } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, SearchBox, RowSwitch, npr, csvDownload, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { updatePackageType } from '../../../../services/api';
 import { perSession, typeUsage, validityLabel } from '../../../../services/packagesView';
 import { friendlyError } from '../../../../utils/friendlyError';
 import PackageTypePanel from './PackageTypePanel';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 const SHOW = { all: 'All', on: 'On sale', hidden: 'Hidden' };
 const typeTitle = (t) => t.name;
@@ -100,33 +104,31 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
     return () => ro.disconnect();
   }, []);
 
+  const sel = useRowSelection(useMemo(() => visible.map((t) => String(t.id)), [visible]));
+  const tableRef = useRef(null);
   const loading = !types && !error;
   const showSessions = isMd;
   const showPer = isLg;
   const showValid = isMd;
   const showGuests = isLg;
   const showPrice = isSm;
-  const colCount = 3 + (showSessions ? 1 : 0) + (showPrice ? 1 : 0) + (showPer ? 1 : 0) + (showValid ? 1 : 0) + (showGuests ? 1 : 0);
-  const th = 'h-[34px] text-[12px] font-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5';
-  const thTop = { top: stickyTop + blockH };
+  const colCount = 3 + (showSessions ? 1 : 0) + (showPrice ? 1 : 0) + (showPer ? 1 : 0) + (showValid ? 1 : 0) + (showGuests ? 1 : 0) + 1;
+  const th = 'sticky z-5';
+  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || service || show !== 'all');
 
   const showMenu = (
     <Menu title="Show" trigger={(open, toggleMenu) => (
-      <button type="button" onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} className="h-7 px-2 rounded-md text-[12.5px] text-[#515152] inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] whitespace-nowrap">
-        Show <b className="text-text-primary font-medium">{SHOW[show]}</b><Icon name="ChevronDown" size={13} />
-      </button>)}>
+      <Button variant="ghost" size="sm" onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right" className="whitespace-nowrap">Show {SHOW[show]}</Button>)}>
       {(close) => Object.entries(SHOW).map(([id, label]) => (
-        <button key={id} type="button" onClick={() => { patch({ show: id === 'all' ? '' : id }); close(); }} className={`w-full text-left px-3 py-1.5 text-[13px] hover:bg-[#FAFAF9] flex justify-between ${show === id ? 'font-medium' : ''}`}>
-          {label}{show === id && <Icon name="Check" size={13} />}
-        </button>))}
+        <Button key={id} variant="ghost" size="sm" onClick={() => { patch({ show: id === 'all' ? '' : id }); close(); }} className="w-full justify-start" {...(show === id ? { iconName: 'Check', iconPosition: 'right' } : {})}>{label}</Button>))}
     </Menu>
   );
 
   let body = null;
   if (loading) {
     body = Array.from({ length: 5 }).map((_, i) => (
-      <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = visible.map((t) => {
@@ -135,102 +137,88 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
       const u = usage[t.id] || { active: 0, sold: 0 };
       const fade = on ? '' : 'opacity-[.55]';
       return (
-        <tr key={t.id} data-type-id={t.id} data-on-sale={on ? '1' : '0'} tabIndex={isAdmin ? 0 : undefined}
-          onClick={isAdmin ? () => setEditing(t) : undefined} onKeyDown={isAdmin ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setEditing(t); } : undefined}
-          className={`group ${isAdmin ? 'cursor-pointer hover:bg-[#FAFAF9] focus:outline-hidden focus-visible:bg-[#FAFAF9]' : ''}`}>
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+        <TableRow key={t.id} id={t.id} data-type-id={t.id} data-on-sale={on ? '1' : '0'}
+          onAction={isAdmin ? () => setEditing(t) : undefined}
+          className={`group ${isAdmin ? 'cursor-pointer hover:bg-background-secondary-hover' : ''}`}>
+          {selectCell(t.name)}
+          <TableCell>
             <div className={`pl-2 min-w-0 ${fade}`}>
-              <div className="font-medium text-[13px] text-text-primary truncate">{typeTitle(t)}</div>
-              <div className="text-[12.5px] text-text-tertiary mt-0.5 truncate">
+              <div className=" text-text-primary truncate">{typeTitle(t)}</div>
+              <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">
                 {isSm ? serviceLine(t) || '—' : [t.default_sessions != null ? `${t.default_sessions} sessions` : 'Open sessions', t.standard_price != null ? npr(t.standard_price) : 'Price set at sale'].join(' · ')}
               </div>
             </div>
-          </td>
-          {showSessions && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums"><span className={fade}>{t.default_sessions ?? <span className="text-text-tertiary font-normal">Open</span>}</span></td>}
-          {showPrice && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-right text-[13px] font-medium tabular-nums whitespace-nowrap"><span className={fade}>{t.standard_price != null ? npr(t.standard_price) : <span className="text-text-tertiary font-normal">Set at sale</span>}</span></td>}
+          </TableCell>
+          {showSessions && <TableCell className="text-end tabular-nums"><span className={fade}>{t.default_sessions ?? <span className="text-text-tertiary font-normal">Open</span>}</span></TableCell>}
+          {showPrice && <TableCell className="text-end tabular-nums whitespace-nowrap"><span className={fade}>{t.standard_price != null ? npr(t.standard_price) : <span className="text-text-tertiary font-normal">Set at sale</span>}</span></TableCell>}
           {showPer && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-4 text-right">
+            <TableCell className="text-end">
               <div className={fade}>
-                <div className="text-[13px] font-medium tabular-nums whitespace-nowrap inline-flex items-center justify-end gap-2">
+                <div className=" tabular-nums whitespace-nowrap inline-flex items-center justify-end gap-2">
                   {ps.per != null ? npr(ps.per) : <span className="text-text-tertiary font-normal">—</span>}
-                  {ps.saves != null && <span className="h-5 px-[7px] rounded-full bg-[#EEF3EC] text-primary text-[11.5px] font-medium inline-flex items-center" data-saves>saves {ps.saves}%</span>}
+                  {ps.saves != null && <span className="h-5 px-[7px] rounded-full bg-[#EEF3EC] text-primary text-caption-2-medium inline-flex items-center" data-saves>saves {ps.saves}%</span>}
                 </div>
-                {ps.per != null && ps.single != null && <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums whitespace-nowrap">single visit {npr(ps.single)}</div>}
+                {ps.per != null && ps.single != null && <div className="text-caption-1-regular text-text-tertiary mt-0.5 tabular-nums whitespace-nowrap">single visit {npr(ps.single)}</div>}
               </div>
-            </td>
+            </TableCell>
           )}
-          {showValid && <td className="h-[58px] border-b border-[#F1F1EF] pr-3 text-[13px] whitespace-nowrap"><span className={fade}>{validityLabel(t.validity_days)}</span></td>}
+          {showValid && <TableCell className=" whitespace-nowrap"><span className={fade}>{validityLabel(t.validity_days)}</span></TableCell>}
           {showGuests && (
-            <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
+            <TableCell>
               <div className={fade} data-guests>
-                <div className="text-[13px] font-medium tabular-nums">{u.active} active</div>
-                <div className="text-[12.5px] text-text-tertiary mt-0.5 tabular-nums">{u.sold} sold</div>
+                <div className=" tabular-nums">{u.active} active</div>
+                <div className="text-caption-1-regular text-text-tertiary mt-0.5 tabular-nums">{u.sold} sold</div>
               </div>
-            </td>
+            </TableCell>
           )}
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-3">
-            {isAdmin
+          <TableCell>
+            <div {...rowStop}>{isAdmin
               ? <RowSwitch checked={on} busy={busyId === t.id} label={`${t.name} on sale`} onChange={(next) => toggle(t, next)} />
-              : <span className={`text-[12.5px] ${on ? 'text-text-primary' : 'text-text-tertiary'}`}>{on ? 'On sale' : 'Hidden'}</span>}
-          </td>
-          <td className="h-[58px] border-b border-[#F1F1EF] pr-1">
-            <div className="flex gap-1.5 justify-end items-center text-text-tertiary">
-              {isSm && (on
-                ? (!readOnly && <MiniButton primary data-row-action="Sell" onClick={(e) => { e.stopPropagation(); onSell({ typeId: t.id }); }}>Sell</MiniButton>)
-                : <span className="h-5 px-[7px] rounded-full text-[11.5px] font-medium inline-flex items-center bg-white text-text-tertiary shadow-[inset_0_0_0_1px_#E7E8E6] whitespace-nowrap">Hidden from sale</span>)}
-              {isAdmin && <Icon name="ChevronRight" size={15} />}
-            </div>
-          </td>
-        </tr>
+              : <span className={`text-caption-1-regular ${on ? 'text-text-primary' : 'text-text-tertiary'}`}>{on ? 'On sale' : 'Hidden'}</span>}</div>
+          </TableCell>
+          {actionCell(<RowMenu label={t.name} items={[
+            { label: 'Sell', icon: 'Wallet', hidden: !on || readOnly, onClick: () => onSell({ typeId: t.id }) },
+            { label: 'Edit', icon: 'Pencil', hidden: !isAdmin, onClick: () => setEditing(t) },
+          ]} />)}
+        </TableRow>
       );
     });
   }
 
   return (
     <div>
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
+      <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
           <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />
           <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />
           <div className="ml-auto flex items-center gap-2">
             {showMenu}
             {isAdmin && (
-              <button type="button" onClick={() => setEditing('new')} className="h-8 px-3 rounded-md border border-border bg-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#FAFAF9] whitespace-nowrap">
-                <Icon name="Plus" size={14} />New package type
-              </button>
+              <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New package type</Button>
             )}
           </div>
         </div>
       </div>
 
+      <div className={CARD_BODY}>
       {error ? (
         <ErrorBlock error={error} onRetry={onRetry} />
       ) : (
-        <table className="w-full border-collapse table-fixed">
-          <colgroup>
-            <col />
-            {showSessions && <col style={{ width: 80 }} />}
-            {showPrice && <col style={{ width: 112 }} />}
-            {showPer && <col style={{ width: 200 }} />}
-            {showValid && <col style={{ width: 96 }} />}
-            {showGuests && <col style={{ width: 96 }} />}
-            <col style={{ width: isAdmin ? 72 : 84 }} />
-            <col style={{ width: isSm ? 150 : 28 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${th} text-left pl-2`} style={thTop}>Package</th>
-              {showSessions && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Sessions</th>}
-              {showPrice && <th scope="col" className={`${th} text-right pr-3`} style={thTop}>Price</th>}
-              {showPer && <th scope="col" className={`${th} text-right pr-4`} style={thTop}>Per session</th>}
-              {showValid && <th scope="col" className={`${th} text-left`} style={thTop}>Valid for</th>}
-              {showGuests && <th scope="col" className={`${th} text-left`} style={thTop}>Guests</th>}
-              <th scope="col" className={`${th} text-left`} style={thTop}>On sale</th>
-              <th scope="col" className={th} style={thTop}><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
+        <><BulkBar sel={sel} tableRef={tableRef} name="package-types" />
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Package types" size="sm" containerClassName="overflow-visible">
+          <TableHeader>
+              {selectColumn(th)}
+              <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Package</TableColumn>
+              {showSessions && <TableColumn id="c2" className={`${th} text-end `} style={thTop}>Sessions</TableColumn>}
+              {showPrice && <TableColumn id="c3" className={`${th} text-end `} style={thTop}>Price</TableColumn>}
+              {showPer && <TableColumn id="c4" className={`${th} text-end `} style={thTop}>Per session</TableColumn>}
+              {showValid && <TableColumn id="c5" className={`${th}`} style={thTop}>Valid for</TableColumn>}
+              {showGuests && <TableColumn id="c6" className={`${th}`} style={thTop}>Guests</TableColumn>}
+              <TableColumn id="c7" className={`${th} `} style={thTop}>On sale</TableColumn>
+              {actionColumn(th)}
+            </TableHeader>
+          <TableBody>{body}</TableBody>
+        </Table></>
       )}
 
       {!loading && !error && visible.length === 0 && (
@@ -238,21 +226,23 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
           <Icon name="Layers" size={28} className="text-[#B4B4BA] mx-auto mb-3" />
           {(types || []).length === 0 ? (
             <>
-              <p className="text-[14px] font-medium text-text-primary">No package types yet</p>
-              <p className="text-[13px] text-text-tertiary mt-1">{isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.'}</p>
-              {isAdmin && <button type="button" onClick={() => setEditing('new')} className="mt-3 text-[13px] font-medium text-primary hover:underline">New package type</button>}
+              <p className="text-body-medium text-text-primary">No package types yet</p>
+              <p className="text-body-2-regular text-text-tertiary mt-1">{isAdmin ? 'Create the packages you offer, then sell them to guests.' : 'An admin can add the packages you offer.'}</p>
+              {isAdmin && <LinkButton type="button" onClick={() => setEditing('new')} className="mt-3" variant="primary" size="small">New package type</LinkButton>}
             </>
           ) : (
             <>
-              <p className="text-[14px] font-medium text-text-primary">No package types match</p>
-              <p className="text-[13px] text-text-tertiary mt-1">Try a different search or clear a filter.</p>
-              {anyFilter && <button type="button" onClick={() => { setSearchText(''); patch({ q: '', sv: '', show: '' }); }} className="mt-3 text-[13px] font-medium text-primary hover:underline">Clear filters</button>}
+              <p className="text-body-medium text-text-primary">No package types match</p>
+              <p className="text-body-2-regular text-text-tertiary mt-1">Try a different search or clear a filter.</p>
+              {anyFilter && <LinkButton type="button" onClick={() => { setSearchText(''); patch({ q: '', sv: '', show: '' }); }} className="mt-3" variant="primary" size="small">Clear filters</LinkButton>}
             </>
           )}
         </div>
       )}
+      </div>
+      <CardBottom />
       {!loading && !error && visible.length > 0 && (
-        <p className="text-[12.5px] text-text-tertiary mt-3.5">Turning a package off hides it from &ldquo;Sell package&rdquo;. Guests who already bought it keep their sessions.</p>
+        <p className="text-caption-1-regular text-text-tertiary mt-3.5">Turning a package off hides it from &ldquo;Sell package&rdquo;. Guests who already bought it keep their sessions.</p>
       )}
 
       {isAdmin && editing && (

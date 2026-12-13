@@ -1,4 +1,6 @@
 import { nepalToday, addDays } from '../../../../utils/nepalTime';
+import { LinkButton } from 'components/base/buttons/link-button';
+import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useMemo } from 'react';
 import Icon from '../../../../components/AppIcon';
@@ -149,12 +151,7 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
           <span className="text-(--zn-muted-foreground)">
             Could not load availability. No slots are shown until this is retried.
           </span>
-          <button
-            onClick={loadTherapistWindow}
-            className="font-medium text-(--zn-primary) hover:text-(--zn-primary-hover) shrink-0"
-          >
-            Retry
-          </button>
+          <LinkButton variant="primary" size="small" onClick={loadTherapistWindow} className="shrink-0">Retry</LinkButton>
         </div>
       )}
 
@@ -200,21 +197,17 @@ const GroupTimeStep = ({ selectedBranch, orgSlug, people, therapists, selectedDa
           ) : (
             <div className="grid grid-cols-4 @sm:grid-cols-6 @2xl:grid-cols-8 gap-2">
               {timeSlots.map((slot) => (
-                <button
+                <Button
                   key={slot.time24}
+                  variant={slot.isAvailable && selectedDateTime.time === slot.time24 ? 'ghost' : 'secondary'}
+                  aria-pressed={selectedDateTime.time === slot.time24}
                   onClick={() => slot.isAvailable && handleTimeSelect(slot.time24)}
                   disabled={!slot.isAvailable}
-                  className={`aspect-5/4 flex flex-col items-center justify-center py-2 px-1 rounded-(--zn-radius-md) transition-colors ${
-                    !slot.isAvailable
-                      ? 'opacity-50 cursor-not-allowed bg-(--zn-background) text-(--zn-muted-foreground)'
-                      : selectedDateTime.time === slot.time24
-                        ? 'bg-(--zn-primary) text-(--zn-primary-foreground)'
-                        : 'hover:bg-(--zn-background) text-(--zn-muted-foreground) hover:text-(--zn-foreground) border border-(--zn-border)'
-                  }`}
+                  className="aspect-5/4 h-auto flex-col"
                 >
-                  <span className="text-xs">{slot.time12}</span>
-                  {slot.isPast && <span className="text-[10px] text-(--zn-muted-foreground)">Past</span>}
-                </button>
+                  <span>{slot.time12}</span>
+                  {slot.isPast && <span className="text-[10px]">Past</span>}
+                </Button>
               ))}
             </div>
           )}

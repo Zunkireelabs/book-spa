@@ -213,12 +213,7 @@ const BookingsList = ({ bookings, therapists = [], onStatusUpdate, onAssignThera
                       </h3>
                     </div>
                     {/* More Actions Button */}
-                    <button
-                      onClick={() => handleBookingAction(booking)}
-                      className="shrink-0 p-2 -mr-1 rounded-lg hover:bg-gray-100 min-h-[40px] min-w-[40px] flex items-center justify-center"
-                    >
-                      <Icon name="MoreVertical" size={18} className="text-gray-500" />
-                    </button>
+                    <Button variant="ghost" className="shrink-0" iconOnly iconName="MoreVertical" aria-label="More actions" onClick={() => handleBookingAction(booking)} />
                   </div>
 
                   {/* Status Badges Row */}

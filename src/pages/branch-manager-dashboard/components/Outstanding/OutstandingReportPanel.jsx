@@ -1,6 +1,11 @@
 import { friendlyError } from '../../../../utils/friendlyError';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { rowStop } from '../Area/listKit';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import FilterBar from '../../../../components/ui/FilterBar';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import PaymentModal from '../../../../components/ui/PaymentModal';
@@ -167,6 +172,8 @@ const OutstandingReportPanel = ({ branchId }) => {
     [filtered]
   );
   const totalBookings = filtered.length;
+  const sel = useRowSelection(useMemo(() => filtered.map((r) => String(r.bookingId)), [filtered]));
+  const tableRef = useRef(null);
 
   const handleSort = (key) => {
     if (sortKey === key) {
@@ -181,6 +188,8 @@ const OutstandingReportPanel = ({ branchId }) => {
     if (sortKey !== key) return 'ChevronsUpDown';
     return sortDir === 'asc' ? 'ChevronUp' : 'ChevronDown';
   };
+
+  const sortAria = (key) => (sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
 
   const startAssign = (bookingId, current) => {
     setAssigning(bookingId);
@@ -299,26 +308,12 @@ const OutstandingReportPanel = ({ branchId }) => {
   return (
     <div className="space-y-4">
       {/* Tabs */}
-      <div className="border-b border-border">
-        <nav className="flex gap-6">
-          {[
-            { id: 'outstanding', label: 'Outstanding' },
-            { id: 'settled', label: 'Settled' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setView(tab.id)}
-              className={`py-2.5 px-1 border-b-2 spa-transition-fast font-body font-body-medium text-sm ${
-                view === tab.id
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <Tabs selectedKey={view} onSelectionChange={(k) => setView(String(k))} aria-label="Outstanding views" className="-ml-2.5">
+        <TabList>
+          <Tab id="outstanding">Outstanding</Tab>
+          <Tab id="settled">Settled</Tab>
+        </TabList>
+      </Tabs>
 
       {view === 'settled' ? (
         <SettledDueHistoryPanel branchId={branchId} />
@@ -335,13 +330,7 @@ const OutstandingReportPanel = ({ branchId }) => {
           </p>
         </div>
         {filtered.length > 0 && (
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface font-body font-body-medium text-sm text-text-secondary hover:bg-background spa-transition-fast shrink-0"
-          >
-            <Icon name="Download" size={16} />
-            <span>Export CSV</span>
-          </button>
+          <Button variant="secondary" iconName="Download" className="shrink-0" onClick={handleExportCSV}>Export CSV</Button>
         )}
       </div>
 
@@ -405,50 +394,35 @@ const OutstandingReportPanel = ({ branchId }) => {
             </p>
           </div>
         ) : (
-          <div className={`overflow-x-auto ${filtered.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}`}>
-            <table className="w-full">
-              <thead className="sticky top-0 z-sticky-filter">
-                <tr className="bg-background border-b border-border">
-                  <th className="text-left px-4 py-3">
-                    <button
-                      onClick={() => handleSort('customer')}
-                      className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary spa-transition-fast"
-                    >
-                      Customer <Icon name={sortIcon('customer')} size={14} />
-                    </button>
-                  </th>
-                  <th className="text-left px-4 py-3">
-                    <button
-                      onClick={() => handleSort('responsible')}
-                      className="inline-flex items-center gap-1 font-body font-body-medium text-sm text-text-secondary hover:text-text-primary spa-transition-fast"
-                    >
-                      Responsible Person <Icon name={sortIcon('responsible')} size={14} />
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <button
-                      onClick={() => handleSort('due')}
-                      className="inline-flex items-center gap-1 ml-auto font-body font-body-medium text-sm text-text-secondary hover:text-text-primary spa-transition-fast"
-                    >
-                      Outstanding <Icon name={sortIcon('due')} size={14} />
-                    </button>
-                  </th>
-                  <th className="text-right px-4 py-3">
-                    <span className="font-body font-body-medium text-sm text-text-secondary">Action</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((r) => (
-                  <tr key={r.bookingId} className="border-b border-border last:border-b-0 hover:bg-background/50 spa-transition-fast">
-                    <td className="px-4 py-3">
+          <><BulkBar sel={sel} tableRef={tableRef} name="outstanding-balances" />
+          <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Outstanding balances" size="sm" containerClassName={filtered.length > 10 ? 'max-h-[640px] overflow-y-auto' : undefined}>
+            <TableHeader>
+              {selectColumn('sticky top-0 z-5')}
+              <TableColumn id="customer" isRowHeader className="sticky top-0 z-5" aria-sort={sortAria('customer')}>
+                <Button variant="ghost" size="small" onClick={() => handleSort('customer')} iconName={sortIcon('customer')} iconPosition="right">Customer</Button>
+              </TableColumn>
+              <TableColumn id="responsible" className="sticky top-0 z-5" aria-sort={sortAria('responsible')}>
+                <Button variant="ghost" size="small" onClick={() => handleSort('responsible')} iconName={sortIcon('responsible')} iconPosition="right">Responsible Person</Button>
+              </TableColumn>
+              <TableColumn id="due" className="sticky top-0 z-5 text-end" aria-sort={sortAria('due')}>
+                <Button variant="ghost" size="small" onClick={() => handleSort('due')} iconName={sortIcon('due')} iconPosition="right">Outstanding</Button>
+              </TableColumn>
+              {actionColumn('sticky top-0 z-5')}
+            </TableHeader>
+            <TableBody>
+              {[
+                ...filtered.map((r) => (
+                  <TableRow key={r.bookingId} id={String(r.bookingId)}>
+                    {selectCell(r.customerName)}
+                    <TableCell>
                       <div className="font-body font-body-medium text-sm text-text-primary">{r.customerName}</div>
                       <div className="font-caption text-xs text-text-tertiary">{r.customerPhone || '—'}</div>
                       <div className="font-body text-xs text-text-secondary">
                         #{r.bookingNumber} · {r.serviceName} · {formatDateOnly(r.date)}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
+                      <div {...rowStop}>
                       {r.isUnassigned ? (
                         assigning === r.bookingId ? (
                           <div className="flex items-center gap-1.5">
@@ -467,31 +441,21 @@ const OutstandingReportPanel = ({ branchId }) => {
                               {showAssignSuggestions && filteredAssignSuggestions.length > 0 && (
                                 <div className="absolute z-dropdown left-0 right-0 mt-1 bg-surface border border-border rounded-spa shadow-spa-elevated max-h-44 overflow-y-auto">
                                   {filteredAssignSuggestions.map((name) => (
-                                    <button
+                                    <Button
                                       key={name}
-                                      type="button"
+                                      variant="ghost"
+                                      size="xs"
                                       onMouseDown={() => { setAssignName(name); setShowAssignSuggestions(false); }}
-                                      className="w-full text-left px-2 py-1.5 text-xs text-text-primary hover:bg-background spa-transition-fast"
+                                      className="w-full justify-start"
                                     >
                                       {name}
-                                    </button>
+                                    </Button>
                                   ))}
                                 </div>
                               )}
                             </div>
-                            <button
-                              onClick={() => saveAssign(r.bookingId)}
-                              disabled={assignSaving || !assignName.trim()}
-                              className="px-2 py-1 rounded-spa bg-primary text-white text-xs font-body-medium disabled:opacity-50"
-                            >
-                              Save
-                            </button>
-                            <button
-                              onClick={() => { setAssigning(null); setAssignName(''); setShowAssignSuggestions(false); }}
-                              className="p-1 rounded-spa hover:bg-background text-text-secondary"
-                            >
-                              <Icon name="X" size={14} />
-                            </button>
+                            <Button variant="primary" size="sm" onClick={() => saveAssign(r.bookingId)} disabled={assignSaving || !assignName.trim()}>Save</Button>
+                            <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Cancel assigning" onClick={() => { setAssigning(null); setAssignName(''); setShowAssignSuggestions(false); }} />
                           </div>
                         ) : (
                           <div className="flex items-center gap-2">
@@ -499,47 +463,38 @@ const OutstandingReportPanel = ({ branchId }) => {
                               <Icon name="HelpCircle" size={15} />
                               {UNASSIGNED_LABEL}
                             </span>
-                            {canAct && <button
-                              onClick={() => startAssign(r.bookingId, '')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-spa border border-border bg-surface text-xs font-body-medium text-primary hover:bg-background spa-transition-fast"
-                            >
-                              <Icon name="UserPlus" size={13} />
-                              Assign
-                            </button>}
                           </div>
                         )
                       ) : (
                         <span className="font-body font-body-medium text-sm text-text-primary">{r.responsible}</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-right font-data font-data-medium text-sm text-warning font-semibold whitespace-nowrap">
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-end-medium text-sm text-warning font-semibold whitespace-nowrap">
                       {formatNPR(r.amountDue)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {canAct && r.isLocked && <Tooltip label="The day was closed; the payment is recorded today and the closed report does not change" className="contents"><span className="mr-2 font-body text-xs text-text-tertiary">Closed day</span></Tooltip>}
-                      {canAct && <button
-                        onClick={() => openPay(r)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-spa bg-success text-white text-xs font-body-medium hover:bg-success/90 spa-transition-fast"
-                      >
-                        <Icon name="CreditCard" size={13} />
-                        Pay
-                      </button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="bg-background border-t-2 border-border">
-                  <td className="px-4 py-3 font-body font-body-semibold text-sm text-text-primary">Total</td>
-                  <td className="px-4 py-3" />
-                  <td className="px-4 py-3 text-right font-data font-data-semibold text-sm text-warning whitespace-nowrap">
+                    </TableCell>
+                    {actionCell(<div className="flex items-center justify-end gap-2">
+                      {canAct && r.isLocked && <Tooltip label="The day was closed; the payment is recorded today and the closed report does not change" className="contents"><span className="font-body text-xs text-text-tertiary">Closed day</span></Tooltip>}
+                      <RowMenu label={r.customerName} items={[
+                        { label: 'Pay', icon: 'CreditCard', hidden: !canAct, onClick: () => openPay(r) },
+                        { label: 'Assign', icon: 'UserPlus', hidden: !canAct || !r.isUnassigned, onClick: () => startAssign(r.bookingId, '') },
+                      ]} />
+                    </div>)}
+                  </TableRow>
+                )),
+                <TableRow key="total" id="total" isDisabled className="bg-background font-semibold">
+                  <TableCell />
+                  <TableCell className="font-body font-body-semibold text-sm text-text-primary">Total</TableCell>
+                  <TableCell>{null}</TableCell>
+                  <TableCell className="text-end-semibold text-sm text-warning whitespace-nowrap">
                     {formatNPR(totalOutstanding)}
-                  </td>
-                  <td className="px-4 py-3" />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                  </TableCell>
+                  <TableCell>{null}</TableCell>
+                  <TableCell />
+                </TableRow>,
+              ]}
+            </TableBody>
+          </Table></>
         )}
       </div>
       <NeedsClosingSection branchId={branchId} from={range.from} to={range.to} />

@@ -1,6 +1,7 @@
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import Button from 'components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { sanitizeHtml } from '../../../../utils/sanitizeHtml';
@@ -14,6 +15,7 @@ import {
 } from '../../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
 
+import { Textarea } from 'components/base/textarea/textarea';
 const CHANNEL_OPTIONS = [
   { value: 'email', label: 'Email' },
   { value: 'sms', label: 'SMS (coming soon)', disabled: true },
@@ -196,14 +198,7 @@ const TemplateEditorPanel = () => {
       <div className="lg:col-span-2 space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="font-body font-body-semibold text-sm text-text-primary">Templates</h4>
-          <button
-            type="button"
-            onClick={() => selectTemplate(null)}
-            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-spa bg-primary/10 text-primary text-xs font-body font-body-medium hover:bg-primary/20 spa-transition-fast"
-          >
-            <Icon name="Plus" size={12} />
-            <span>New</span>
-          </button>
+          <Button variant="secondary" size="sm" iconName="Plus" onClick={() => selectTemplate(null)}>New</Button>
         </div>
 
         {error && (
@@ -234,14 +229,7 @@ const TemplateEditorPanel = () => {
                     {t.channel} {!t.is_active && '· inactive'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
-                  disabled={deletingId === t.id}
-                  className="p-1.5 rounded-spa hover:bg-error/10 spa-transition-fast disabled:opacity-50 shrink-0"
-                >
-                  <Icon name="Trash2" size={14} className="text-error" />
-                </button>
+                <Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Delete template" className="shrink-0" onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }} disabled={deletingId === t.id} />
               </div>
             ))}
           </div>
@@ -288,25 +276,12 @@ const TemplateEditorPanel = () => {
               />
               <div className="mt-2">
                 {!showNewLayout ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowNewLayout(true)}
-                    className="flex items-center gap-1 text-xs font-body font-body-medium text-primary hover:underline"
-                  >
-                    <Icon name="Plus" size={12} />
-                    <span>Can't find a style you like? Paste your own layout</span>
-                  </button>
+                  <Button variant="ghost" size="sm" iconName="Plus" onClick={() => setShowNewLayout(true)}>Can't find a style you like? Paste your own layout</Button>
                 ) : (
                   <div className="bg-background border border-border rounded-spa p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <h4 className="font-heading font-heading-semibold text-xs text-text-primary">New layout</h4>
-                      <button
-                        type="button"
-                        onClick={() => { setShowNewLayout(false); setNewLayout(EMPTY_NEW_LAYOUT); setNewLayoutError(null); }}
-                        className="p-1 rounded-spa hover:bg-surface spa-transition-fast"
-                      >
-                        <Icon name="X" size={12} className="text-text-secondary" />
-                      </button>
+                      <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Close" onClick={() => { setShowNewLayout(false); setNewLayout(EMPTY_NEW_LAYOUT); setNewLayoutError(null); }} />
                     </div>
                     <input
                       type="text"
@@ -315,26 +290,12 @@ const TemplateEditorPanel = () => {
                       placeholder="Layout name, e.g. Autumn Promo"
                       className="w-full h-9 px-2.5 text-xs border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
                     />
-                    <textarea
-                      value={newLayout.html}
-                      onChange={(e) => setNewLayout((p) => ({ ...p, html: e.target.value }))}
-                      rows={6}
-                      placeholder="Paste your HTML here — must include a {{content}} placeholder where the template body goes."
-                      className="w-full px-2.5 py-2 text-xs font-data border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-                    />
+                    <Textarea value={newLayout.html ?? ''} onChange={(v) => setNewLayout((p) => ({ ...p, html: v }))} rows={6} placeholder="Paste your HTML here — must include a {{content}} placeholder where the template body goes." />
                     {newLayoutError && (
                       <p className="font-caption text-xs text-error">{newLayoutError}</p>
                     )}
                     <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={handleCreateLayout}
-                        disabled={newLayoutSubmitting}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-spa bg-primary text-white text-xs font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-                      >
-                        {newLayoutSubmitting && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-                        <span>Save layout</span>
-                      </button>
+                      <Button variant="primary" size="sm" onClick={handleCreateLayout} loading={newLayoutSubmitting}>Save layout</Button>
                     </div>
                   </div>
                 )}
@@ -358,25 +319,11 @@ const TemplateEditorPanel = () => {
               <label className="block font-body font-body-medium text-xs text-text-secondary">Body</label>
               <div className="flex items-center gap-1.5">
                 {MERGE_FIELDS.map((f) => (
-                  <Tooltip key={f.token} label={`Insert ${f.label}`} className="contents"><button
-                    type="button"
-                    onClick={() => insertMergeField(f.token)}
-                    className="inline-flex items-center space-x-1 px-2 py-1 rounded-spa bg-accent/10 text-secondary text-[11px] font-caption font-caption-medium hover:bg-accent/20 spa-transition-fast"
-                  >
-                    <Icon name="Plus" size={10} />
-                    <span>{f.token}</span>
-                  </button></Tooltip>
+                  <Tooltip key={f.token} label={`Insert ${f.label}`} className="contents"><Button variant="secondary" size="xs" iconName="Plus" onClick={() => insertMergeField(f.token)}>{f.token}</Button></Tooltip>
                 ))}
               </div>
             </div>
-            <textarea
-              ref={bodyRef}
-              value={form.body}
-              onChange={(e) => setForm((prev) => ({ ...prev, body: e.target.value }))}
-              rows={6}
-              placeholder="Hi {{customer_name}}, it's been a while..."
-              className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-y"
-            />
+            <Textarea ref={bodyRef} value={form.body ?? ''} onChange={(v) => setForm((prev) => ({ ...prev, body: v }))} rows={6} placeholder="Hi {{customer_name}}, it's been a while..." />
           </div>
 
           <label className="inline-flex items-center space-x-2 cursor-pointer">
@@ -398,22 +345,9 @@ const TemplateEditorPanel = () => {
 
           <div className="flex items-center justify-end gap-2">
             {form.id && (
-              <button
-                type="button"
-                onClick={() => selectTemplate(null)}
-                className="px-3 py-2 rounded-spa border border-border text-text-secondary text-sm font-body font-body-medium hover:bg-background spa-transition-fast"
-              >
-                Cancel
-              </button>
+              <Button variant="secondary" onClick={() => selectTemplate(null)}>Cancel</Button>
             )}
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-spa bg-primary text-white text-sm font-body font-body-medium hover:bg-primary/90 disabled:opacity-50 spa-transition-fast"
-            >
-              {saving && <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-              <span>{form.id ? 'Save changes' : 'Create template'}</span>
-            </button>
+            <Button type="submit" variant="primary" loading={saving}>{form.id ? 'Save changes' : 'Create template'}</Button>
           </div>
         </form>
 

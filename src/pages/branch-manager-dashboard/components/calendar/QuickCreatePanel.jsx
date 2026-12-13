@@ -1,3 +1,5 @@
+import Button from 'components/ui/Button';
+import { StaffIcon } from 'components/GenderAvatars';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { viewerAccess } from '../../../../services/dataMasking';
@@ -10,10 +12,12 @@ import AvailabilityNotice from '../../../../components/ui/AvailabilityNotice';
 import { useAvailabilityPrecheck } from '../../../../hooks/useAvailabilityPrecheck';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
+import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import CustomerPickRow from '../../../../components/ui/CustomerPickRow';
 import { phoneProblem } from '../../../../utils/phone';
 import { customerSavePayload, customerMissing, seedFromSearch, PICK_REASON } from '../../../../utils/customerPick';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import ErrorGuide from '../../../../components/ui/GuideCard';
 import { describeError, makeRef } from '../../../../utils/errorGuide';
 import { roomStates } from '../../../../utils/roomPick';
@@ -26,37 +30,86 @@ import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComp
 import { homeServiceNameSet, servicesBookableHere } from '../../../../utils/visitorServices';
 import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
 import StaffPicker, { useServiceEligibility } from '../../../../components/ui/StaffPicker';
-import { Segmented } from '../../../../components/ui/PanelFormKit';
+import { Segmented, Stepper, CONTROL } from '../../../../components/ui/PanelFormKit';
+import { RiTeamLine, RiUserLine } from '@remixicon/react';
+import { Avatar as CustomerAvatar } from '../../../../components/ui/CustomerPickRow';
 import { ExistingCustomerTag, EarlierBalanceNotice } from '../../../../components/ui/ExistingCustomerNotes';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
-import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin } from '../../../../utils/staffFit';
+import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, customerOverlap, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin } from '../../../../utils/staffFit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
 import { useOrg } from '../../../../contexts/OrgContext';
 import ExtraServiceRows from './ExtraServiceRows';
-import { rowTimes, rowsIncompleteReason, toGroupServices, ownOverlaps, staffRowProblem } from './multiServiceRows';
+import { rowTimes, rowsIncompleteReason, toGroupServices, ownOverlaps, staffRowProblem, newRow, bookingTotal, minToClock } from './multiServiceRows';
+import InlineServicePicker from './InlineServicePicker';
+import QuickCreateReview from './QuickCreateReview';
+import Tooltip from '../../../../components/ui/Tooltip';
+import BirthdayChip from '../../../../components/ui/BirthdayChip';
+import { DOB_CHIP } from '../../../../components/ui/DobFields';
+import ExistingBirthdayChip from '../../../../components/ui/ExistingBirthdayChip';
+import { formatNPR } from '../../../../services/bookingTransformers';
+import { displayPrice } from '../../../../utils/serviceCatalog';
+import useServicePickerData from '../../../../hooks/useServicePickerData';
+import { LinkButton } from 'components/base/buttons/link-button';
 import { useClock, useUse24h } from '../../../../hooks/useUse24h';
 import { formatClockRange } from '../../../../utils/clockTime';
 
 
+import { Textarea } from 'components/base/textarea/textarea';
 // ZNLY-365: the client row when the panel was opened from a booking ("+ Service" / Rebook). Not editable: same client as that booking.
-const LockedClientCard = ({ client, name, sub = '' }) => {
+// The special-requests card the header icon opens below the form: edits a draft, Save writes it, Cancel drops it.
+const NotesCard = ({ value, onSave, onCancel }) => {
+  const [draft, setDraft] = useState(value);
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, []);
+  return (
+    <div ref={ref} className="rounded-xl border border-border bg-surface p-3 space-y-3" data-qc-side-card data-qc-notes-card>
+      <span className="block text-body-medium font-body-medium text-text-primary">Special requests</span>
+      <Textarea value={draft} onChange={setDraft} placeholder="Any special requests or notes..." rows={3} autoFocus />
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onCancel}>Cancel</Button>
+        <Button className="flex-1" onClick={() => onSave(draft.trim() === value.trim() ? value : draft)}>Save</Button>
+      </div>
+    </div>
+  );
+};
+
+const LockedClientCard = ({ client, name, sub = '', rows = [], use24h = false, showPrice = false }) => {
   const label = client.kind === 'walkin' ? `Walk-in${client.walkInLabel ? ` · ${client.walkInLabel}` : ''}` : (name || client.name || 'Client');
   const initials = client.kind === 'walkin' ? 'WI' : label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
-    <div data-locked-client className="flex items-center gap-2.5 rounded-spa bg-gray-100 px-3 py-2">
-      <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fde7c7] text-[11px] font-semibold text-secondary">{initials}</span>
+    <div data-locked-client className="rounded-xl border border-border bg-surface px-3 py-2">
+    {rows.length === 0 && <div className="flex items-center gap-2.5">
+      <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#fde7c7] text-caption-1-medium font-semibold text-secondary">{initials}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-text-primary">{label}</span>
-        <span className="block truncate text-xs text-text-secondary">
+        <span className="block truncate text-body-medium text-text-primary">{label}</span>
+        <span className="block truncate text-caption-1-medium text-text-secondary">
           {sub || (client.phone ? client.phone : client.bookingNumber ? `Same client as ${client.bookingNumber}` : 'Same client')}
-          {!sub && client.kind === 'walkin' && <span className="ml-1.5 rounded-full bg-[#FDF1DC] px-2 py-px text-[11px] font-medium text-secondary">Walk-in</span>}
+          {!sub && client.kind === 'walkin' && <span className="ml-1.5 rounded-full bg-[#FDF1DC] px-2 py-px text-caption-1-medium font-medium text-secondary">Walk-in</span>}
         </span>
       </span>
-      {!sub && !client.phone && <span className="flex shrink-0 items-center gap-1 text-[11px] text-text-tertiary"><Icon name="Lock" size={12} />same client</span>}
+      {!sub && !client.phone && <span className="flex shrink-0 items-center gap-1 text-caption-1-medium text-text-tertiary"><Icon name="Lock" size={12} />same client</span>}
+    </div>}
+    {rows.length > 0 && (
+      <ul className="divide-y divide-border" data-visit-rows>
+        {rows.map((r, ri) => (
+          <li key={r.id} className="flex items-start gap-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-caption-1-medium text-text-secondary">Service {ri + 1}</p>
+              <p className="truncate text-body-medium font-medium text-text-primary">{r.name}</p>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary">
+                <span className="tabular-nums">{formatClockRange(r.start, r.end, use24h)}{r.minutes ? ` · ${r.minutes} min` : ''}</span>
+                <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{r.staff || 'Unassigned'}</span></span>
+              </p>
+            </div>
+            {showPrice && r.final != null && <span className="shrink-0 text-body-medium text-text-primary tabular-nums">{formatNPR(Number(r.final))}</span>}
+          </li>
+        ))}
+      </ul>
+    )}
     </div>
   );
 };
@@ -116,8 +169,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const [groupType, setGroupType] = useState('couple');         // 'couple' | 'separate'
   const [separateCount, setSeparateCount] = useState(3);        // people when 'separate'
   const [countText, setCountText] = useState('3');              // editable text for the count combo
-  const [countDropdownOpen, setCountDropdownOpen] = useState(false);
-  const countDropdownRef = useRef(null);
   const [serviceMode, setServiceMode] = useState('same');       // 'same' | 'different'
   const [groupServiceId, setGroupServiceId] = useState('');     // shared service when 'same'
   const [groupRoomId, setGroupRoomId] = useState('');           // shared room (couple)
@@ -133,6 +184,16 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const initialDraftRef = useRef({ date: '', time: '', therapist: '', room: '', service: '' });
   // Inline confirm in the footer: { type: 'discard' } or { type: 'move', slot }. Replaces window.confirm.
   const [confirm, setConfirm] = useState(null);
+  // New booking as 3 steps (Who, What, Review). Display only: every field stays mounted, so state, validation and submit are unchanged.
+  const [step, setStep] = useState(1);
+  const [walkSaved, setWalkSaved] = useState(false); // a walk-in's typed first name was saved (no name typed = nothing to save)
+  const [newSaved, setNewSaved] = useState(false); // a NEW customer's details were saved with the Save button: the form folds into the picked-customer line
+  const [addingService, setAddingService] = useState(false);   // step 2: the inline list is re-opened by Add service
+  const [sideEdit, setSideEdit] = useState(null);             // 'dob' | 'notes': the card opened from the side buttons next to the drawer
+  const [editDate, setEditDate] = useState(false);              // step 3: Change on the date line shows the date and time fields
+  const [pickedCustomerId, setPickedCustomerId] = useState(null);  // the customer picked from search (their saved birthday shows as a read-only chip)
+  const [newDob, setNewDob] = useState('');
+  useEffect(() => { if (step !== 2) setAddingService(false); }, [step]);
 
   // Previous-due reminder — set when the selected/typed phone matches an existing
   // outstanding balance from an earlier visit. Non-blocking: booking creation isn't
@@ -182,10 +243,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     if (choice.kind === 'walkin') {
       setCustomerKind('walkin');
       setCustomerName(''); setCustomerPhone(''); setCustomerEmail(''); setCustomerGender('');
-      setKnownCustomerId(null); setIsExistingCustomer(false); setPreviousDue(null);
+      setKnownCustomerId(null); setIsExistingCustomer(false); setPreviousDue(null); setPickedCustomerId(null);
       setReferringCustomerId(''); setReferringCustomerPhone(''); setReferringCustomerName(''); setReferringRewardAmount('');
     } else if (choice.kind === 'existing') {
-      handleCustomerSelect(choice.customer);
+      handleCustomerSelect(choice.customer); setPickedCustomerId(choice.customer.id);
       setKnownCustomerId(null); // saved by phone as before, so an email / gender typed below reaches the profile
       setProfileMissing({ email: !choice.customer.email, gender: !choice.customer.gender });
       setCustomerKind('existing');
@@ -193,7 +254,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       const seed = seedFromSearch(choice.seed);
       if (customerKind === 'new' && !choice.seed) return;
       setCustomerKind('new');
-      setKnownCustomerId(null); setIsExistingCustomer(false); setPreviousDue(null);
+      setKnownCustomerId(null); setIsExistingCustomer(false); setPreviousDue(null); setPickedCustomerId(null);
       setCustomerName(seed.name); setCustomerPhone(seed.phone); setCustomerEmail(''); setCustomerGender('');
     }
   };
@@ -237,6 +298,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Reset form when slot changes + pre-select therapist/room from column
   useEffect(() => {
+    // Closing (slot -> null) keeps what is on screen while the panel slides out; the next open sets a new slot and resets then.
+    if (!slotInfo) return;
     setServiceId(slotInfo?.defaultServiceId || '');
     setCustomerName(slotInfo?.defaultCustomerName || '');
     setCustomerPhone(slotInfo?.defaultCustomerPhone || '');
@@ -276,6 +339,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setBookingTime(slotTime);
     setDragMinutes(slotInfo?.dragMinutes || 0);
     setBookingMode('individual');
+    // A slot that already carries the customer (and service) opens past those steps.
+    setNewDob(''); setEditDate(false); setPickedCustomerId(null); setNewSaved(false); setWalkSaved(false);
+    setStep(slotInfo?.walkIn || slotInfo?.defaultCustomerId || slotInfo?.defaultCustomerName || slotInfo?.defaultCustomerPhone ? 2 : 1);
     setGroupType('couple');
     setSeparateCount(3);
     setCountText('3');
@@ -347,7 +413,33 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const useCard = bookingMode === 'individual' && !selectedService?.is_combo && !selectedService?.is_couple;
   const activeRows = canMulti ? extraRows : [];
   const extraServices = useMemo(() => pickerServices.filter((x) => !x.is_combo && !x.is_couple), [pickerServices]);
-  const extraTimes = useMemo(() => rowTimes(activeRows, services, bookingTime, selectedService?.duration_minutes), [activeRows, services, bookingTime, selectedService]);
+  // ZNLY-310: Free / Busy / Off for the picked DATE. The calendar's day data (bookings + offStaff) is only right for offDate; for any other date
+  // (Bookings, Dashboard, another day) the panel fetches that day itself. Not ready / own-only login => null = plain staff list.
+  const reuseCalDay = bookingDate === offDate;
+  const ownDayData = useDayAvailability({ branchId, date: bookingDate, enabled: !!bookingDate && !reuseCalDay && !viewerAccess(viewerProfile).ownOnly });
+  // dayChecking: the fetch is in flight (show "Checking who's free…"); dayKnown false and not checking = failed / own-only: plain list, no Fill.
+  const dayKnown = reuseCalDay || ownDayData.ready;
+  const dayChecking = !!bookingDate && !dayKnown && !ownDayData.failed && !viewerAccess(viewerProfile).ownOnly;
+  const dayBookings = reuseCalDay ? bookings : (ownDayData.ready ? (edit ? ownDayData.bookings.filter((b) => !edit.ownIds.includes(b.id)) : ownDayData.bookings) : null);
+  const dayOff = reuseCalDay ? offStaff : (ownDayData.ready ? ownDayData.offById : {});
+  // A new service waits for its staff: same staff keeps the slot right after the previous service, or after that staff's own booking if they are busy then. Another staff = chain from the previous end.
+  const freeFrom = useMemo(() => {
+    if (allowStaffOverlap || !dayBookings || !bookingDate) return undefined;
+    // A Completed service still holds its staff until its end time (staffDayRanges skips Completed, so it is counted as Confirmed here).
+    const ranges = staffDayRanges(dayBookings.map((b) => (String(b.status || '').toLowerCase() === 'completed' ? { ...b, status: 'Confirmed' } : b)), { date: bookingDate });
+    return (id, from, dur) => { let st = from; for (const r of [...(ranges[id] || [])].sort((x, y) => x.start - y.start)) if (st < r.end && st + dur > r.start) st = r.end; return st; };
+  }, [allowStaffOverlap, dayBookings, bookingDate]);
+  // + Service on a booking: the new service waits for its staff's own bookings (same rule as the extra rows). A reactive effect, so it also lands when the day's bookings arrive after the staff is picked.
+  const addStaffId = selectedTherapistIds[0] || '';
+  const addDur = selectedService?.duration_minutes || 60;
+  useEffect(() => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(bookingTime || '');
+    if (!addMode || !addStaffId || !freeFrom || !selectedService || !m) return;
+    const from = Number(m[1]) * 60 + Number(m[2]);
+    const to = freeFrom(addStaffId, from, addDur);
+    if (to > from) setBookingTime(minToClock(to));
+  }, [addMode, addStaffId, freeFrom, selectedService, addDur, bookingTime]);
+  const extraTimes = useMemo(() => rowTimes(activeRows, services, bookingTime, selectedService?.duration_minutes, freeFrom), [activeRows, services, bookingTime, selectedService, freeFrom]);
   const extraIncomplete = rowsIncompleteReason(activeRows, svcOffset);
   // Live checks per extra row, reported by the rows themselves (shift / break / leave / clash: the same rule as a single booking). Nothing is created until every row passes.
   const [rowProblems, setRowProblems] = useState({});
@@ -437,6 +529,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     });
   }, [bookingMode, peopleCount]);
 
+  // Remove one guest before confirming (never the contact, never below 2). Rows and count change in one step so no other guest's details shift.
+  const removeGuest = (idx) => {
+    if (idx < 1 || peopleCount <= 2) return;
+    const n = peopleCount - 1;
+    setGroupType('separate'); setSeparateCount(n); setCountText(String(n));
+    setPeople((prev) => prev.filter((_, i) => i !== idx));
+  };
   const setPerson = (idx, patch) =>
     setPeople((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
 
@@ -455,15 +554,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       return { idx, staffId: p.therapistId || '', start, end: start + dur, serviceId: sid || null };
     });
   }, [bookingMode, bookingTime, people, serviceMode, groupServiceId, services]); // eslint-disable-line react-hooks/exhaustive-deps
-  // ZNLY-310: Free / Busy / Off for the picked DATE. The calendar's day data (bookings + offStaff) is only right for offDate; for any other date
-  // (Bookings, Dashboard, another day) the panel fetches that day itself. Not ready / own-only login => null = plain staff list.
-  const reuseCalDay = bookingDate === offDate;
-  const ownDayData = useDayAvailability({ branchId, date: bookingDate, enabled: !!bookingDate && !reuseCalDay && !viewerAccess(viewerProfile).ownOnly });
-  // dayChecking: the fetch is in flight (show "Checking who's free…"); dayKnown false and not checking = failed / own-only: plain list, no Fill.
-  const dayKnown = reuseCalDay || ownDayData.ready;
-  const dayChecking = !!bookingDate && !dayKnown && !ownDayData.failed && !viewerAccess(viewerProfile).ownOnly;
-  const dayBookings = reuseCalDay ? bookings : (ownDayData.ready ? (edit ? ownDayData.bookings.filter((b) => !edit.ownIds.includes(b.id)) : ownDayData.bookings) : null);
-  const dayOff = reuseCalDay ? offStaff : (ownDayData.ready ? ownDayData.offById : {});
   const groupRanges = useMemo(() => (bookingMode === 'group' && bookingDate && dayBookings ? staffDayRanges(dayBookings, { date: bookingDate }) : {}), [bookingMode, bookingDate, dayBookings]);
   const groupOff = dayOff;
   const groupHeld = useMemo(() => staffHeldByOthers(guestSlots, { allowOverlap: allowStaffOverlap }), [guestSlots, allowStaffOverlap]);
@@ -597,18 +687,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   const svcSubLine = [bookingDate ? new Date(`${bookingDate}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '', bookingTime ? clock(bookingTime) : ''].filter(Boolean).join(' · ');
 
-  // Close the people-count dropdown on outside click
-  useEffect(() => {
-    if (!countDropdownOpen) return;
-    const handleClick = (e) => {
-      if (countDropdownRef.current && !countDropdownRef.current.contains(e.target)) {
-        setCountDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [countDropdownOpen]);
-
   const commitCount = (raw) => {
     const n = parseInt(raw, 10);
     const clamped = Number.isNaN(n) ? 2 : Math.min(Math.max(n, 2), 20);
@@ -623,8 +701,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const groupServiceValid = serviceMode === 'same'
     ? !!groupServiceId
     : (people.length > 0 && people.every((p) => !!p.serviceId));
+  const extrasValid = people.every((p) => (p.extraServiceIds || []).every(Boolean));
   const groupValid = bookingMode !== 'group'
-    || (!guestPhoneProblem && (people[0]?.kind === 'walkin' ? groupServiceValid : (people[0]?.kind && people[0]?.name?.trim() && (people[0]?.phone?.replace(/\D/g, '') || !requireCustomerPhone) && !(people[0].kind === 'new' && contactPhoneProblem) && groupServiceValid)));
+    || (extrasValid && !guestPhoneProblem && (people[0]?.kind === 'walkin' ? groupServiceValid : (people[0]?.kind && people[0]?.name?.trim() && (people[0]?.phone?.replace(/\D/g, '') || !requireCustomerPhone) && !(people[0].kind === 'new' && contactPhoneProblem) && groupServiceValid)));
 
   const buildGroupPeople = () => {
     // Blank "other" persons inherit the booking contact's credentials.
@@ -647,9 +726,15 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       customerEmail: p.email?.trim() || (idx === 0 ? null : leadEmail) || null,
       customerGender: p.gender || (idx === 0 ? null : lead.gender) || null,
       serviceId: serviceMode === 'same' ? groupServiceId : p.serviceId,
+      extras: (() => { // each extra starts when the guest's previous service ends
+        let t = (clockToMin(bookingTime) ?? 0) + svcDur(serviceMode === 'same' ? groupServiceId : p.serviceId);
+        return (p.extraServiceIds || []).filter(Boolean).map((sid) => { const x = { serviceId: sid, startTime: minToHHMM(t) }; t += svcDur(sid); return x; });
+      })(),
       therapistIds: p.therapistId ? [p.therapistId] : null,
       roomId: groupType === 'couple' ? (groupRoomId || null) : (p.roomId || null),
       // ZNLY-303: a picked customer links the booking; a guest left fully blank is the contact, so shares their link.
+      // Birthday only for a guest who is a new profile of their own (a blank guest shares the contact's profile, a picked one has theirs).
+      dateOfBirth: (idx === 0 ? p.kind === 'new' : !!p.name?.trim() && !p.customerId) && p.dateOfBirth ? p.dateOfBirth : undefined,
       knownCustomerId: p.customerId || (idx > 0 && !p.name?.trim() && !p.phone?.replace(/\D/g, '') && !p.email?.trim() ? lead.customerId : null) || null,
       ...(walkIn || {}),
       };
@@ -694,6 +779,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       : {
           serviceId,
           ...customerSavePayload(customerFields),
+          dateOfBirth: customerKind === 'new' && newDob ? newDob : undefined,
           specialRequests: specialRequests.trim() || null,
           therapistIds: selectedTherapistIds.length > 0 ? selectedTherapistIds : null,
           roomId: roomId || null,
@@ -714,7 +800,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
           multiServices: activeRows.length > 0
-            ? toGroupServices({ first: selectedService, firstStart: bookingTime, firstTherapistIds: selectedTherapistIds, rows: activeRows, services, overrides: [!!precheck.warn, ...rowOverrides], overrideNotes: [precheck.verdict?.message, ...activeRows.map((r) => rowProblems[r.key]?.text)] })
+            ? toGroupServices({ first: selectedService, firstStart: bookingTime, firstTherapistIds: selectedTherapistIds, rows: activeRows, services, freeFrom, overrides: [!!precheck.warn, ...rowOverrides], overrideNotes: [precheck.verdict?.message, ...activeRows.map((r) => rowProblems[r.key]?.text)] })
             : undefined,
           bookingDate,
           bookingTime,
@@ -930,7 +1016,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const errField = activeCard ? (activeCard.field || fieldForErrorCode(errorCode) || errorField(activeError)) : activeError ? (fieldForErrorCode(errorCode) || errorField(activeError)) : (liveCard?.field || null);
   // A refusal about staff: the staff row it is about shows it (and no Free chip) until the form changes.
   const refusedStaff = (staffName, hasStaff = true, liveText = '') => staffRowProblem({ liveText, refused: !!activeError, errorStaff: errField === 'staff', hasStaff, errorText: activeError || '', staffName });
-  const fieldRing = (name) => (errField === name && !rowRefused ? 'rounded-spa ring-2 ring-error' : '');
+  const fieldRing = (name) => (errField === name && !rowRefused ? 'rounded-xl ring-2 ring-error' : '');
   // Fix buttons only fill or open something. Nothing here saves.
   const scrollToField = (f) => requestAnimationFrame(() => document.querySelector(`[data-qc-field="${f}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   const onGuideAction = (a) => {
@@ -957,61 +1043,162 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
       : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
-  const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
+  const createDisabled = submitting || (edit && !isDirty) || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
        confirm.slot.day,
        clock(`${String(confirm.slot.hour).padStart(2, '0')}:${String(confirm.slot.minute).padStart(2, '0')}`)].filter(Boolean).join(' · ')
     : '';
 
-  const footerNode = confirm ? (
-    // Distinct keys: without them React reuses the same <button> DOM nodes between the confirm and the normal footer,
-    // flipping a `type="button"` into the `type="submit"` Create button mid-click — which then submits the form.
-    <div key="confirm" role="alertdialog" aria-label={confirm.type === 'move' ? 'Move draft' : 'Discard draft'} className="flex items-center gap-3">
-      <p className="flex-1 min-w-0 text-[13px] text-text-primary">
-        {confirm.type === 'move' ? `Move this draft to ${confirmSlotLabel}?` : 'Discard this draft?'}
-      </p>
-      <button
-        type="button"
-        onClick={() => setConfirm(null)}
-        className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast whitespace-nowrap"
-      >
-        {confirm.type === 'move' ? 'Keep here' : 'Keep editing'}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          const c = confirm;
-          setConfirm(null);
-          if (c.type === 'move') applyRetarget(c.slot); else if (c.type === 'switch') c.action?.(); else if (c.type === 'back') onBack?.(); else onClose();
-        }}
-        className="h-9 px-3 text-[13px] font-body font-body-medium bg-text-primary text-white rounded-spa hover:opacity-90 spa-transition-fast whitespace-nowrap"
-      >
-        {confirm.type === 'move' ? 'Move' : 'Discard'}
-      </button>
+  const confirmYes = () => {
+    const c = confirm;
+    setConfirm(null);
+    if (c.type === 'move') applyRetarget(c.slot); else if (c.type === 'switch') c.action?.(); else if (c.type === 'back') onBack?.(); else onClose();
+  };
+
+  // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
+  const removeFirstService = (next) => { if (!next) return; if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setExtraRows((rs) => rs.slice(1)); };
+
+  const wizard = !edit && !addMode && !slotInfo?.lockedClient && bookingMode === 'individual';
+  // A new customer's details are complete: the service part shows on the same screen below them (no Save step).
+  const newValid = customerKind === 'new' && !!customerName.trim() && !customerMissing(customerFields) && !phoneBad;
+  const newSavedNow = wizard && newSaved && newValid; // Save was pressed and the details still hold
+  const walkSavedNow = wizard && walkSaved && customerKind === 'walkin' && !!walkInLabel.trim();
+  const custSaved = newSavedNow || walkSavedNow;
+  const newReady = wizard && step === 1 && (newSavedNow || customerKind === 'existing' || customerKind === 'walkin'); // customer done (picked, walk-in, or a complete new one)
+  // The services stay below the customer on step 1 once the customer is complete, or once a service is already picked (Edit customer from step 2).
+  const servicesBelow = wizard && step === 1; // the services stay on screen under the customer: Save (new customer / typed walk-in name) sits between them
+  const show = (n) => !wizard || step === n || (n === 2 && servicesBelow);
+  // A new customer moves on only with Save (no auto move while typing).
+  // Back to Who: an existing / walk-in pick is cleared, or the step would move straight on again.
+  const backToWho = () => {
+    if (newSavedNow) { setNewSaved(false); return; } // edit the saved new customer
+    if (walkSavedNow) { setWalkSaved(false); return; }
+    // Already on the customer screen (a new customer with the services below): bring the Name field into view and focus it.
+    if (step === 1) { const el = document.querySelector('[data-qc-field="customer"]'); el?.scrollIntoView({ block: 'start', behavior: 'smooth' }); nameRef.current?.focus({ preventScroll: true }); return; }
+    if (customerKind !== 'new') { setCustomerKind(null); setPickedCustomerId(null); } setStep(1);
+  };
+  // The header's ‹ on the customer screen: forget the pick (existing / walk-in / typed new customer) and show the customer list again.
+  const backToPicker = () => {
+    setCustomerKind(null); setPickedCustomerId(null); setNewSaved(false); setWalkSaved(false);
+    setCustomerName(''); setCustomerPhone(''); setCustomerEmail(''); setCustomerGender('');
+    setKnownCustomerId(null); setIsExistingCustomer(false); setPreviousDue(null);
+  };
+  // Step 2 (What): the inline list picks the first service, and Add service re-opens it without the services already in the booking. It sets the same
+  // state the cards use (serviceId / extraRows), so staff, time, price and eligibility rules are the cards' own.
+  // No customer yet: the whole list is open. Once a walk-in, an existing customer or a typed name is there, the list collapses into Add service (each service is added on purpose, so a referral can be credited to it).
+  const customerEntered = customerKind === 'walkin' || customerKind === 'existing' || (customerKind === 'new' && !!customerName.trim());
+  const inlinePick = wizard && (step === 2 || servicesBelow) && (!serviceId || addingService);
+  const takenServiceIds = [serviceId, ...extraRows.map((r) => r.serviceId)].filter(Boolean);
+  const inlineServices = !serviceId ? pickerServices : extraServices.filter((x) => !takenServiceIds.includes(x.id));
+  const pickInline = (id) => {
+    if (!serviceId) setServiceId(id);
+    else setExtraRows((rs) => { const prev = rs.length ? rs[rs.length - 1].therapistId : (selectedTherapistIds[0] || ''); return [...rs, { ...newRow(), serviceId: id, therapistId: prev || '', autoStaff: !!prev }]; });
+    setAddingService(false);
+  };
+  // Review: repeat the last service straight after itself (same staff). `start` stays '' so the row chains from the previous end.
+  const backToBack = () => {
+    const last = activeRows.length ? activeRows[activeRows.length - 1] : { serviceId, therapistId: selectedTherapistIds[0] || '' };
+    setExtraRows((rs) => [...rs, { ...newRow(), serviceId: last.serviceId, therapistId: last.therapistId || '', autoStaff: !!last.therapistId }]);
+  };
+  // Review: continue as a group of 2 with this customer as the booking contact; the service(s) carry over (Together), extra services stay on the contact.
+  const addGuestFromReview = () => {
+    const walkIn = customerKind === 'walkin';
+    const contact = { name: walkIn ? '' : customerName, phone: walkIn ? '' : customerPhone, countryCode: customerCountryCode || '+977', email: walkIn ? '' : customerEmail, gender: walkIn ? '' : customerGender,
+      customerId: customerKind === 'existing' ? pickedCustomerId : null, kind: customerKind, label: walkIn ? walkInLabel : '', previousDue: null, therapistId: selectedTherapistIds[0] || '', serviceId: '', roomId: '',
+      dateOfBirth: customerKind === 'new' ? newDob : '', extraServiceIds: activeRows.map((r) => r.serviceId) };
+    const guest = { name: '', phone: '', countryCode: '+977', email: '', gender: '', therapistId: '', serviceId: '', roomId: '', kind: null, label: '', extraServiceIds: [] };
+    setPeople([contact, guest]); setGroupServiceId(serviceId); setServiceMode('same'); setGroupType('separate'); setSeparateCount(2); setCountText('2'); setBookingMode('group');
+  };
+  const { tiers: svcTiers } = useServicePickerData(branchId);
+  const wizTotal = bookingTotal(selectedService, activeRows, services, svcTiers);
+  const priceNote = (t) => (canViewPrices && t.known ? ` · ${t.approx ? 'from ' : ''}${formatNPR(t.total)}` : '');
+  const svcPrice = (sv) => { const p = displayPrice(sv, svcTiers[sv?.id]); return canViewPrices && p ? `${p.from ? 'from ' : ''}${formatNPR(p.amount)}` : ''; };
+  // Step 3 (Review): one line per service, from the same rows and times the cards use.
+  const reviewRows = selectedService ? [
+    { key: 'first', svc: selectedService, start: bookingTime, staff: selectedTherapistIds },
+    ...activeRows.map((r, i) => ({ key: r.key, svc: (services || []).find((x) => x.id === r.serviceId), start: extraTimes[i]?.start || r.start, staff: r.therapistId ? [r.therapistId] : [] })),
+  ].filter((r) => r.svc).map((r) => {
+    const sm = clockToMin(r.start);
+    const names = r.staff.map(staffNameOf).filter(Boolean).join(' & ');
+    const noStaff = !names && r.svc.requires_therapist !== false;
+    return { key: r.key, name: r.svc.name, price: svcPrice(r.svc), minutes: r.svc.duration_minutes || 0, noStaff, startMin: sm,
+      time: sm != null ? formatClockRange(r.start, minToHHMM(sm + (r.svc.duration_minutes || 0)), use24h) : '',
+      staff: names || (noStaff ? `No ${staffLabel.toLowerCase()} yet` : '') };
+  }) : [];
+  const canRefer = !edit && CUSTOMER_REFERRALS_ENABLED && !!customerName.trim() && customerPhone.replace(/\D/g, '').length >= 7 && /\S+@\S+\.\S+/.test(customerEmail.trim()) && !isExistingCustomer;
+  // Review warnings (never blocking: a couple or a parent with a child can be booked side by side on purpose).
+  // 1) this customer already has a booking then; 2) two services of this booking run at the same time.
+  const clientId = customerKind === 'existing' ? (pickedCustomerId || knownCustomerId) : null;
+  const reviewClash = (() => {
+    const timed = reviewRows.filter((r) => r.startMin != null);
+    if (clientId && dayBookings) {
+      for (const r of timed) {
+        const hit = customerOverlap(clientId, r.startMin, r.startMin + (r.minutes || 60), dayBookings, edit?.ownIds);
+        if (hit) {
+          const who = hit.staffIds.map(staffNameOf).filter(Boolean).join(' & ');
+          return `${customerName.trim() || 'This customer'} is already booked ${formatClockRange(minToHHMM(hit.start), minToHHMM(hit.end), use24h)}${hit.service ? ` (${hit.service}${who ? ` with ${who}` : ''})` : ''}. You can still book it.`;
+        }
+      }
+    }
+    for (let i = 1; i < timed.length; i++) {
+      const r = timed[i];
+      const o = timed.slice(0, i).find((x) => r.startMin < x.startMin + x.minutes && r.startMin + r.minutes > x.startMin);
+      if (o) return `${o.name} and ${r.name} run at the same time, so one person is in two places. You can still book it.`;
+    }
+    return '';
+  })();
+  const reviewMinutes = reviewRows.reduce((n, r) => n + r.minutes, 0);
+  const reviewTotalLine = reviewRows.length ? [`${reviewRows.length} service${reviewRows.length === 1 ? '' : 's'}`, reviewMinutes ? `${Math.floor(reviewMinutes / 60) ? `${Math.floor(reviewMinutes / 60)} h ` : ''}${reviewMinutes % 60 ? `${reviewMinutes % 60} min` : ''}`.trim() : ''].filter(Boolean).join(' · ') : '';
+  const reviewTotalPrice = canViewPrices && wizTotal.known ? `${wizTotal.approx ? 'from ' : ''}${formatNPR(wizTotal.total)}` : '';
+
+  const genderBlock = (
+    <div>
+      <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Gender</label>
+      <Segmented options={[['male', 'Male', 'Male'], ['female', 'Female', 'Female']]} value={customerGender} onChange={(g) => setCustomerGender(customerGender === g ? '' : g)} />
     </div>
-  ) : (
+  );
+
+  // The customer from step 1, on one line (name · phone, ✓ picked); a tap goes back to change them.
+  const whoLine = (
+    <button type="button" onClick={backToWho} aria-label={`Customer: ${customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName}. Change`} data-qc-who-line
+      className="group flex w-full items-center gap-3 rounded-2xl border border-accent-500/40 bg-accent-50 px-3 py-2.5 text-left hover:border-accent-500 spa-transition-fast">
+      <CustomerAvatar type={customerKind === 'walkin' ? 'walkin' : 'picked'} name={customerName} />
+      <span className="flex-1 min-w-0">
+        <span className="block text-caption-1-medium text-accent-700">Customer</span>
+        <span className="flex items-baseline gap-2 min-w-0">
+          <span className="truncate text-body-medium font-body-medium text-text-primary">{customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName}</span>
+          {customerKind !== 'walkin' && customerPhone && <span className="shrink-0 text-caption-1-regular text-text-secondary tabular-nums">{customerCountryCode} {customerPhone}</span>}
+        </span>
+      </span>
+      <span className="shrink-0 text-caption-1-medium text-accent-700 opacity-0 group-hover:opacity-100 spa-transition-fast">Change</span>
+      <span aria-hidden="true" className="shrink-0 inline-flex size-6 items-center justify-center rounded-full bg-accent-500 text-white"><Icon name="Check" size={14} strokeWidth={3} /></span>
+    </button>
+  );
+
+  // Before Review the footer holds only Confirm (and an error): with neither, the panel has no footer bar at all.
+  const wizCheckout = !!serviceId && !(step === 1 && !newReady);
+  const footerNode = wizard && step < 3 && !wizCheckout && !activeError ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
-      <p className={`min-w-0 text-xs ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 sm:basis-auto sm:flex-1 sm:line-clamp-3 ${(createDisabled && disabledReason) || groupReadyNote ? '' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|customer)|This number)/.test(disabledReason || '') && !activeError
-        ? <button type="button" onClick={tapPickService} className="text-left text-error font-medium underline underline-offset-2">{disabledReason}</button>
-        : (createDisabled ? disabledReason : groupReadyNote)}</p>
-      <button
-        type="button"
-        onClick={canBack ? requestBack : requestClose}
-        className="h-9 px-3 text-[13px] font-body font-body-medium border border-border rounded-spa hover:bg-background spa-transition-fast"
+      {/* Who / What: the step's own field says what is missing, so the footer would only repeat it (an error still shows). Add-a-service is one short form with the Service field in view: same. */}
+      {(wizard && step < 3 && !activeError) || (addMode && !activeError && /^Pick a service/.test(disabledReason || '')) ? <span className="flex-1" /> : <p className={`min-w-0 text-caption-1-medium ${activeError || precheck.blocked || blockOverlapMsg ? 'text-error font-medium' : 'text-text-secondary'} basis-full line-clamp-2 sm:basis-auto sm:flex-1 sm:line-clamp-3 ${(createDisabled && disabledReason) || groupReadyNote ? '' : 'hidden sm:block'}`} role={activeError ? 'alert' : undefined} aria-live="polite">{createDisabled && firstEmptyField && /^(Pick a (service|customer)|This number)/.test(disabledReason || '') && !activeError
+        ? <LinkButton variant="secondary" size="small" onClick={tapPickService} className="text-left underline">{disabledReason}</LinkButton>
+        : (createDisabled ? disabledReason : groupReadyNote)}</p>}
+      {/* A new booking has no Cancel / Back here: × closes it, Back is the ‹ next to the title. */}
+      {!wizard && !addMode && !edit && <Button
+        variant="secondary"
+        onClick={wizard && step > 1 ? () => setStep(step - 1) : canBack ? requestBack : requestClose}
       >
-        {canBack ? 'Back' : 'Cancel'}
-      </button>
-      <button
-        type="submit"
-        form="quick-create-form"
-        disabled={createDisabled}
-        className="h-9 px-4 text-[13px] font-body font-body-medium bg-primary text-white rounded-spa hover:bg-primary/90 spa-transition-fast disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap"
-      >
-        {submitting && <div className="animate-spin w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full" />}
+        {wizard && step > 1 || canBack ? 'Back' : 'Cancel'}
+      </Button>}
+      {wizard && !wizCheckout ? null : wizard ? (
+        <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
+          {submitting ? 'Creating...' : (precheck.warn || anyRowOverride) ? 'Book anyway…' : `Confirm · ${wizTotal.count > 1 ? `${wizTotal.count} services` : selectedService?.name || ''}${priceNote(wizTotal)}`}
+        </Button>
+      ) : <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
         {submitting ? (edit ? 'Saving...' : addMode ? 'Adding...' : 'Creating...') : edit ? 'Save changes' : bookingMode === 'group' ? `Create ${peopleCount} bookings` : (precheck.warn || anyRowOverride) ? 'Book anyway…' : addMode ? 'Add to booking' : 'Create booking'}
-      </button>
+      </Button>}
     </div>
   );
 
@@ -1035,7 +1222,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const personFields = (p, idx) => (
   <>
                   <div>
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                    <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                       Name {idx === 0 && <span className="text-error">*</span>}
                       {p.customerId && <span className="ml-2 align-middle"><ExistingCustomerTag /></span>}
                     </label>
@@ -1045,11 +1232,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                       onSelect={(c) => handleGuestCustomerSelect(idx, c)}
                       branchId={branchId}
                       searchBy="any"
+                      inputClassName={CONTROL}
                       placeholder={idx === 0 ? 'Search or type a name' : `Name (blank = ${contactFirst}'s)`}
                     />
                   </div>
 
-                  <div {...(idx === 0 ? { 'data-qc-field': 'phone' } : {})} className={idx === 0 && flashSvc === 'phone' ? 'rounded-spa ring-2 ring-error' : ''}>
+                  <div {...(idx === 0 ? { 'data-qc-field': 'phone' } : {})} className={idx === 0 && flashSvc === 'phone' ? 'rounded-xl ring-2 ring-error' : ''}>
                     <PhoneField
                       label="Phone" required={idx === 0 && requireCustomerPhone} id={`qc-person-${idx}-phone`} walkInHint
                       dial={p.countryCode || '+977'} national={p.phone || ''}
@@ -1062,48 +1250,64 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   {canViewPrices && <EarlierBalanceNotice name={p.name} due={p.previousDue} />}
 
                   <div>
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Email</label>
+                    <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Email</label>
                     <input
                       type="email"
                       value={p.email}
                       onChange={(e) => setPerson(idx, { email: e.target.value })}
                       placeholder={idx === 0 ? 'customer@email.com' : `Blank = ${contactFirst}'s`}
-                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                      className={CONTROL}
                     />
                   </div>
 
                   <div>
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Gender</label>
-                    <div className="flex gap-2">
-                      {['Male', 'Female'].map((g) => (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => setPerson(idx, { gender: p.gender === g.toLowerCase() ? '' : g.toLowerCase() })}
-                          className={`px-4 py-2 text-sm border rounded-spa transition-colors ${
-                            p.gender === g.toLowerCase()
-                              ? 'border-primary bg-primary/10 text-primary font-medium'
-                              : 'border-border bg-surface text-text-secondary hover:bg-background'
-                          }`}
-                        >
-                          {g}
-                        </button>
-                      ))}
-                    </div>
+                    <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Gender</label>
+                    <Segmented options={[['male', 'Male', 'Male'], ['female', 'Female', 'Female']]} value={p.gender} onChange={(g) => setPerson(idx, { gender: p.gender === g ? '' : g })} />
                   </div>
   </>
   );
 
+  // Adding another service: the picker goes below the services already chosen (their staff and time stay on top).
+  const pickBlock = inlinePick && (
+    <div data-qc-field="service" className={flashSvc === 'service' && !serviceId ? 'rounded-xl ring-2 ring-error p-1' : ''}>
+      <span className="block font-body font-body-medium text-body-medium text-text-primary mb-2.5">Services <span className="text-error">*</span></span>
+      <InlineServicePicker services={inlineServices} branchId={branchId} canViewPrices={canViewPrices} loading={servicesLoading} onPick={pickInline} onCancel={addingService ? () => setAddingService(false) : null} />
+    </div>
+  );
+
   return (
-    <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} title={slotInfo?.title || 'New booking'} onClose={requestClose} onBack={canBack ? requestBack : undefined} footer={footerNode}>
+    <SidePanel isOpen={isOpen} width={PANEL_WIDTH_BOOKING} title={addMode && (customerName.trim() || slotInfo?.lockedClient?.kind === 'walkin') ? <>{slotInfo.title} <span data-add-client className="font-body-medium text-text-secondary">· {customerName.trim() || `Walk-in${slotInfo.lockedClient.walkInLabel ? ` · ${slotInfo.lockedClient.walkInLabel}` : ''}`}</span></> : (slotInfo?.title || 'New booking')} onClose={requestClose} onBack={wizard && step > 1 ? () => setStep(step - 1) : canBack ? requestBack : wizard && customerKind ? backToPicker : undefined} footer={footerNode} headerExtra={<>{customerKind === 'existing' && pickedCustomerId && <ExistingBirthdayChip customerId={pickedCustomerId} variant="icon" />}{wizard && (step > 1 || newReady) && customerKind ? (
+      // Next to the ×: back to Who to change the customer (a new customer keeps their details; an existing / walk-in pick is cleared so the picker shows again).
+      <Tooltip label={`Edit customer · ${customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName}`} className="contents">
+        <Button variant="ghost" size="md" iconOnly iconName="Pencil" aria-label="Edit customer" data-qc-edit-who onClick={backToWho} />
+      </Tooltip>
+    ) : null}{wizard && customerKind && (step > 1 || newReady) ? (<>
+      {/* No Review step: birthday (new customers) and notes live beside the drawer, opening on hover / focus / tap. */}
+      {customerKind === 'new' && <Button variant="ghost" size="sm" iconOnly iconName="Cake" aria-label="Add date of birth" data-qc-side="dob" onClick={() => setSideEdit((v) => (v === 'dob' ? null : 'dob'))} />}
+      <Button variant="ghost" size="sm" iconOnly iconName="StickyNote" aria-label="Special requests" data-qc-side="notes" onClick={() => setSideEdit((v) => (v === 'notes' ? null : 'notes'))} />
+    </>) : null}{!wizard && <Button variant={specialRequests.trim() ? 'secondary' : 'ghost'} size="sm" iconOnly iconName="StickyNote" aria-label="Special requests" data-qc-side="notes" onClick={() => setSideEdit((v) => (v === 'notes' ? null : 'notes'))} />}</>}>
       <form id="quick-create-form" onSubmit={handleSubmit} className="px-5 py-5 space-y-4">
-        {summaryRow}
+        {!wizard || step > 1 ? <div className={wizard && step === 3 && !editDate ? 'hidden' : undefined}>{summaryRow}</div> : null}
+
+        {!wizard && sideEdit === 'notes' && (
+          <NotesCard value={specialRequests} onSave={(v) => { setSpecialRequests(v); setSideEdit(null); }} onCancel={() => setSideEdit(null)} />
+        )}
+
+        {wizard && sideEdit === 'dob' && (
+          <div className="rounded-xl border border-border bg-surface p-3 space-y-3" data-qc-side-card>
+            <div className="flex items-center justify-between">
+              <span className="text-body-medium font-body-medium text-text-primary">Date of birth</span>
+              <LinkButton variant="secondary" size="xs" onClick={() => setSideEdit(null)}>Cancel</LinkButton>
+            </div>
+            <BirthdayChip inline value={newDob} onChange={setNewDob} onDone={() => setSideEdit(null)} />
+          </div>
+        )}
 
         <BlockOverlapWarning message={blockOverlapMsg} />
         {card && (
           <div ref={cardRef}>
             <ErrorGuide card={card} onAction={onGuideAction} area="create-booking" />
-            {liveCard && !liveCard.blocking && <p className="mt-1.5 px-0.5 text-xs text-text-secondary">You can still book it; you'll be asked why.</p>}
+            {liveCard && !liveCard.blocking && <p className="mt-1.5 px-0.5 text-caption-1-medium text-text-secondary">You can still book it; you'll be asked why.</p>}
           </div>
         )}
         <AvailabilityNotice
@@ -1114,37 +1318,42 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
         />
 
             {/* Booking mode: Individual | Group */}
-            {!slotInfo?.lockedClient && <Segmented options={[['individual', 'Individual'], ['group', 'Group']]} value={bookingMode} onChange={setBookingMode} />}
+            {!slotInfo?.lockedClient && (!wizard || step === 1) && <Segmented options={[['individual', 'Individual', <RiUserLine size={16} />], ['group', 'Group', <RiTeamLine size={16} />]]} iconOnly value={bookingMode} onChange={setBookingMode} />}
 
             {bookingMode === 'individual' && (
             <>
+            <div className={show(1) ? 'space-y-4' : 'hidden'}>
             {/* Customer: one closed row (ZNLY-327), like Service and Staff */}
-            <div data-qc-field="customer" className={fieldRing('customer')}>
-              {!addMode && <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+            {custSaved && <div className="pt-2">{whoLine}</div>}
+            <div data-qc-field="customer" className={`${fieldRing('customer')} pt-2 ${custSaved ? 'hidden' : ''}`}>
+              {!addMode && <label className="flex items-center gap-2 font-body font-body-medium text-body-medium text-text-primary mb-2.5">
                 Customer <span className="text-error">*</span>
-                {customerKind === 'existing' && <span className="ml-2 align-middle"><ExistingCustomerTag /></span>}
+                {customerKind === 'existing' && <ExistingCustomerTag />}
               </label>}
-              {slotInfo?.lockedClient ? <LockedClientCard client={slotInfo.lockedClient} name={customerName} sub={addMode && slotInfo.visit ? `${slotInfo.visit.count} service${slotInfo.visit.count === 1 ? '' : 's'} booked · ${formatClockRange(slotInfo.visit.start, slotInfo.visit.end, use24h)}` : ''} /> : <CustomerPickRow invalid={flashSvc === 'customer' && !customerKind} kind={customerKind} name={customerName} phone={customerPhone ? `${customerCountryCode}${customerPhone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleCustomerPick} />}
+              {slotInfo?.lockedClient ? <LockedClientCard client={slotInfo.lockedClient} name={customerName} rows={addMode ? slotInfo.visit?.rows : undefined} use24h={use24h} showPrice={!!canViewPrices} sub={addMode && slotInfo.visit ? `${slotInfo.visit.count} service${slotInfo.visit.count === 1 ? '' : 's'} booked · ${formatClockRange(slotInfo.visit.start, slotInfo.visit.end, use24h)}` : ''} /> : <CustomerPickRow invalid={flashSvc === 'customer' && !customerKind} kind={customerKind} name={customerName} phone={customerPhone ? `${customerCountryCode}${customerPhone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleCustomerPick} />}
             </div>
 
-            {customerKind === 'walkin' && !slotInfo?.lockedClient && (
+            {customerKind === 'walkin' && !slotInfo?.lockedClient && !walkSavedNow && (
               <div>
-                <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                  <span>Name</span><span className="text-xs font-normal text-text-secondary">optional</span>
+                <label className="flex items-baseline justify-between font-body font-body-medium text-body-medium text-text-primary mb-1.5">
+                  <span>Name</span><span className="text-caption-1-medium font-normal text-text-secondary">optional</span>
                 </label>
                 <input type="text" value={walkInLabel} onChange={(e) => setWalkInLabel(e.target.value)} placeholder="First name, e.g. Ram" maxLength={40}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
-                <p className="mt-1.5 text-xs text-text-secondary">No customer profile is created. You can add the client later from the booking.</p>
+                  className={CONTROL} />
+                <p className="mt-1.5 text-caption-1-medium text-text-secondary">No customer profile is created. You can add the client later from the booking.</p>
+                {wizard && walkInLabel.trim() && <Button type="button" variant="primary" size="sm" onClick={() => setWalkSaved(true)} data-qc-save-customer className="mt-3">Save</Button>}
               </div>
             )}
 
+            {customerKind === 'existing' && pickedCustomerId && <div><ExistingBirthdayChip customerId={pickedCustomerId} /></div>}
             {customerKind === 'existing' && canViewPrices && <EarlierBalanceNotice name={customerName} due={previousDue} />}
 
-            {customerKind === 'new' && (
+            {customerKind === 'new' && !newSavedNow && (
             <>
-            {/* Customer name */}
+            {/* Row 1: Name + Gender */}
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_190px] sm:items-start">
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                 Name <span className="text-error">*</span>
               </label>
               <CustomerAutocomplete
@@ -1153,12 +1362,17 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 onSelect={handleCustomerSelect}
                 branchId={branchId}
                 inputRef={nameRef}
+                inputClassName={CONTROL}
                 required
               />
             </div>
 
-            {/* Phone */}
-            <div data-qc-field="phone" className={flashSvc === 'phone' ? 'rounded-spa ring-2 ring-error' : ''}>
+            {genderBlock}
+            </div>
+
+            {/* Row 2: Phone + Email */}
+            <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
+            <div data-qc-field="phone" className={flashSvc === 'phone' ? 'rounded-xl ring-2 ring-error' : ''}>
               <PhoneField
                 label="Phone" required={requireCustomerPhone} id="qc-phone" walkInHint
                 dial={customerCountryCode} national={customerPhone}
@@ -1180,15 +1394,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               />
             </div>
 
-            {canViewPrices && <EarlierBalanceNotice name={customerName} due={previousDue} />}
-
-            </>
-            )}
-
-            {/* Email (an existing customer's profile that has none) */}
-            {(customerKind === 'new' || (customerKind === 'existing' && profileMissing.email)) && (
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                 Email
               </label>
               <input
@@ -1196,45 +1403,69 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 placeholder="customer@email.com"
-                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                className={CONTROL}
+              />
+            </div>
+            </div>
+
+            {canViewPrices && <EarlierBalanceNotice name={customerName} due={previousDue} />}
+
+            {newValid && <Button type="button" variant="primary" size="sm" onClick={() => setNewSaved(true)} data-qc-save-customer className="self-start justify-self-start">Save</Button>}
+            </>
+            )}
+
+            {/* Email (an existing customer's profile that has none) */}
+            {customerKind === 'existing' && profileMissing.email && (
+            <div>
+              <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
+                placeholder="customer@email.com"
+                className={CONTROL}
               />
             </div>
             )}
 
-            {/* Gender */}
-            {(customerKind === 'new' || (customerKind === 'existing' && profileMissing.gender)) && (
-            <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                Gender
-              </label>
-              <div className="flex gap-2">
-                {['Male', 'Female'].map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setCustomerGender(customerGender === g.toLowerCase() ? '' : g.toLowerCase())}
-                    className={`px-4 py-2 text-sm border rounded-spa transition-colors ${
-                      customerGender === g.toLowerCase()
-                        ? 'border-primary bg-primary/10 text-primary font-medium'
-                        : 'border-border bg-surface text-text-secondary hover:bg-background'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
+            {customerKind === 'existing' && profileMissing.gender && genderBlock}
+
+            {newSavedNow && canRefer && (
+              <div className="space-y-3" data-qc-referral>
+                <label className="block font-body font-body-medium text-body-medium text-text-primary">Referred by <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <CustomerAutocomplete value={referringCustomerName} onChange={handleReferringNameChange} onSelect={handleReferringCustomerSelect} branchId={branchId} placeholder="Referrer's name" />
+                  <PhoneField
+                    label="" id="qc-referrer-phone" showProblem={false}
+                    dial={referringCustomerCountryCode} national={referringCustomerPhone}
+                    onChange={({ dial, national }) => { if (dial !== referringCustomerCountryCode) setReferringCustomerCountryCode(dial); if (national !== referringCustomerPhone) handleReferringPhoneChange(national); }}
+                    renderInput={(r) => (
+                      <CustomerAutocomplete id={r.id} value={r.value} onChange={r.onValueChange} onSelect={handleReferringCustomerSelect} branchId={branchId} searchBy="phone" inputMode={r.inputMode} inputClassName={r.className} />
+                    )}
+                  />
+                </div>
+                {referringCustomerId && (
+                  <input type="number" min="0" value={referringRewardAmount} onChange={(e) => setReferringRewardAmount(e.target.value)} placeholder="Reward (wallet credit), e.g. 500 (blank = org default)" className={CONTROL} />
+                )}
               </div>
-            </div>
             )}
 
+
+            </div>
+            <div className={show(2) ? 'space-y-4' : 'hidden'}>
+            {wizard && step === 2 && customerKind && whoLine}
+            {!addingService && pickBlock}
             {/* Service (with 2+ services, Service 1 is drawn as the same card as the others, below) */}
             {!useCard && (
             <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+              <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                 Service <span className="text-error">*</span>
               </label>
               <div data-qc-field="service"><ServicePickRow required invalid={flashSvc === 'service' && !serviceId} services={pickerServices} value={serviceId} onChange={setServiceId} branchId={branchId} canViewPrices={canViewPrices} loading={servicesLoading} openSignal={openServiceSignal} onSignalConsumed={() => setOpenServiceSignal(0)} title="Service for the booking" sub={svcSubLine} ariaLabel="Service" /></div>
               {visitorTherapist && visitorServiceNames && (
-                <p className="mt-1.5 text-xs text-text-secondary" data-visitor-services-help>
+                <p className="mt-1.5 text-caption-1-medium text-text-secondary" data-visitor-services-help>
                   Showing the {pickerServices.length} service{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
                 </p>
               )}
@@ -1244,7 +1475,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {/* Room */}
             {rooms && rooms.length > 0 && (
               <div data-qc-field="room" className={fieldRing('room')}>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                   Room
                 </label>
                 <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
@@ -1267,8 +1498,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               const lbl = selectedTherapistIds.length > 1 ? staffLabelPlural : staffLabel;
               return (
                 <div>
-                  <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-[13px] text-text-primary">{lbl} <span className="text-xs font-normal text-text-secondary">optional</span></p>
+                  <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-body-medium text-text-primary">{lbl} <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></p>
                   <StaffPickRow
+ inline
                     people={picked}
                     max={maxPick}
                     statusLine={info.statusLine}
@@ -1279,6 +1511,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                     title={`${lbl} for the booking`}
                     renderPicker={(close) => (
                       <StaffPicker
+ boxed
                         people={pickerPeople}
                         selectedIds={selectedTherapistIds}
                         onChange={(ids) => { setSelectedTherapistIds(ids); if (maxPick === 1) close(); }}
@@ -1303,15 +1536,16 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
             {/* ZNLY-402 3b: more services for the same person in one booking (org setting ON; nothing is drawn otherwise) */}
             {useCard && (
+              <div className={wizard && !serviceId ? 'hidden' : undefined}>
               <ExtraServiceRows
-                offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti}
+                offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard}
                 firstCard={{
                   locked: firstEdit?.locked || '',
                   serviceId, therapistId: selectedTherapistIds[0] || '', start: bookingTime, flash: flashSvc === 'service' && !serviceId,
-                  firstServices: pickerServices, loading: servicesLoading, openSignal: openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
+                  firstServices: pickerServices, loading: servicesLoading, openSignal: wizard && !serviceId ? 0 : openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
                   onService: setServiceId, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
-                  onRemove: (next) => { if (!next) return; if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setExtraRows((rs) => rs.slice(1)); },
+                  onRemove: removeFirstService,
                 }}
                 staffRing={fieldRing('staff')}
                 onRemoved={(id) => setRemovedIds((ids) => [...ids, id])}
@@ -1319,24 +1553,29 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 branchHours={branchHours} bookingDate={bookingDate} allowStaffOverlap={allowStaffOverlap} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}
                 problems={rowProblems} ownProblems={ownProblems} onProblem={onRowProblem} errorRow={errorKey === formKey ? errorRow : null} errorText={activeError || ''} errorStaff={errField === 'staff'} editMode={!!edit} flashRow={flashSvc && /^service-x\d+$/.test(flashSvc) ? Number(flashSvc.slice(9)) : null}
               />
+              </div>
+            )}
+            {addingService && pickBlock}
+            {wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId)) && (
+              <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} onClick={() => setAddingService(true)} data-add-service>Add service</Button>
             )}
             {useCard && visitorTherapist && visitorServiceNames && (
-              <p className="-mt-1 text-xs text-text-secondary" data-visitor-services-help>
+              <p className="-mt-1 text-caption-1-medium text-text-secondary" data-visitor-services-help>
                 Showing the {pickerServices.length} service{pickerServices.length === 1 ? '' : 's'} {visitorTherapist.name} does at the home {(locationLabel || 'branch').toLowerCase()} that this one also offers.
               </p>
             )}
 
             {/* Couple — separate rooms & companion; only for a couple service with 2+ therapists */}
             {isCoupleBooking && (
-              <div className="space-y-2 p-3 border border-border rounded-spa-lg bg-background">
-                <p className="font-body font-body-medium text-[13px] text-text-primary">Couple · separate rooms &amp; companion (optional)</p>
-                <p className="text-xs text-text-secondary">Leave a companion's room unset to keep them in the room selected above.</p>
+              <div className="space-y-2 p-3 border border-border rounded-xl bg-surface">
+                <p className="font-body font-body-medium text-body-medium text-text-primary">Couple · separate rooms &amp; companion (optional)</p>
+                <p className="text-caption-1-medium text-text-secondary">Leave a companion's room unset to keep them in the room selected above.</p>
                 <div className="space-y-1.5">
                   {selectedTherapistIds.slice(1).map((tid) => {
                     const t = (therapists || []).find((th) => th.id === tid);
                     return (
                       <div key={tid} className="flex items-center gap-2">
-                        <span className="font-body font-body-medium text-[13px] text-text-primary w-24 truncate shrink-0">{t?.name || 'Companion'}</span>
+                        <span className="font-body font-body-medium text-body-medium text-text-primary w-24 truncate shrink-0">{t?.name || 'Companion'}</span>
                         <div className="flex-1 min-w-0"><RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
                           durationMin={selectedService?.duration_minutes || dragMinutes || 60} value={therapistRoomOverrides[tid] || ''}
                           onChange={(val) => setTherapistRoomOverrides((prev) => ({ ...prev, [tid]: val }))}
@@ -1347,7 +1586,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input type="text" value={companionName} onChange={(e) => setCompanionName(e.target.value)} placeholder="Companion's name (optional)"
-                    className="w-full h-10 px-3 text-[13px] border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
+                    className={CONTROL} />
                   <PhoneField {...companionPhone.field} id="qc-companion-phone" placeholder="Companion's phone (optional)" />
                 </div>
               </div>
@@ -1355,21 +1594,21 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
             {/* Combo schedule & staff: when each component runs (same offset algorithm as createComboBookingItems) and who does it */}
             {isComboService && (
-              <div className="rounded-spa-lg border border-border bg-surface shadow-spa-resting">
+              <div className="rounded-xl border border-border bg-surface shadow-spa-resting">
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border rounded-t-spa-lg">
                   <div className="flex items-center gap-2">
                     <Icon name="Layers" size={14} className="text-primary" />
-                    <span className="font-body font-body-medium text-[13px] text-text-primary">Combo schedule &amp; staff</span>
+                    <span className="font-body font-body-medium text-body-medium text-text-primary">Combo schedule &amp; staff</span>
                   </div>
                   {comboComponents.length > 0 && (
-                    <span className="text-[11px] text-text-secondary bg-surface border border-border rounded-full px-2 py-0.5">{comboComponents.length} services</span>
+                    <span className="text-caption-1-medium text-text-secondary bg-surface border border-border rounded-full px-2 py-0.5">{comboComponents.length} services</span>
                   )}
                 </div>
                 <div className="px-3.5 py-3">
                   {comboComponentsLoading ? (
-                    <p className="text-xs text-text-secondary py-1">Loading combo services...</p>
+                    <p className="text-caption-1-medium text-text-secondary py-1">Loading combo services...</p>
                   ) : comboComponents.length === 0 ? (
-                    <p className="text-xs text-text-secondary py-1">No components configured for this combo.</p>
+                    <p className="text-caption-1-medium text-text-secondary py-1">No components configured for this combo.</p>
                   ) : (
                     <div className="relative space-y-3.5">
                       {comboSchedule.map((c, index) => {
@@ -1378,17 +1617,17 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                         return (
                           <div key={c.componentId} className="flex items-start gap-3">
                             <div className="flex flex-col items-center shrink-0">
-                              <div className="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-data text-[11px]">{index + 1}</div>
+                              <div className="w-6 h-6 rounded-full bg-accent-500 text-white flex items-center justify-center font-data text-caption-1-medium">{index + 1}</div>
                               {index < comboSchedule.length - 1 && <div className="w-px flex-1 min-h-[22px] bg-border mt-1" />}
                             </div>
                             <div className="flex-1 min-w-0 pb-0.5">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
-                                  <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
+                                  <p className="font-body font-body-medium text-body-medium text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
+                                  <p className="font-data text-caption-1-medium text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
                                 </div>
                                 {c.defaultSameStaff && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
+                                  <span className="shrink-0 inline-flex items-center gap-1 text-caption-1-medium text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
                                     <Icon name="Link" size={10} />
                                     Same staff
                                   </span>
@@ -1397,6 +1636,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                               {!c.defaultSameStaff && (
                                 <div className="mt-2">
                                   <StaffPickRow
+ inline
                                     id={comboTherapistOverrides[c.serviceId] || null}
                                     {...comboPick(index)}
                                     problem={refusedStaff(comboPick(index).name, !!comboPick(index).name, comboProblemText(index))}
@@ -1404,6 +1644,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                     title={`${staffLabel} for step ${index + 1}`}
                                     renderPicker={(close) => (
                                       <StaffPicker
+ boxed
                                         people={pickerPeople}
                                         selectedIds={comboTherapistOverrides[c.serviceId] ? [comboTherapistOverrides[c.serviceId]] : []}
                                         onChange={(ids) => { setComboTherapistOverrides((prev) => ({ ...prev, [c.serviceId]: ids[0] || '' })); close(); }}
@@ -1441,89 +1682,39 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
 
+            </div>
             </>
             )}
 
             {bookingMode === 'group' && (
             <>
-            {(() => { const p = people[0] || {}; return (
-            <>
-            {(
-              <div data-qc-field="customer" className={fieldRing('customer')}>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                  Customer <span className="text-error">*</span>
-                  {p.kind === 'existing' && <span className="ml-2 align-middle"><ExistingCustomerTag /></span>}
-                </label>
-                <CustomerPickRow invalid={flashSvc === 'customer' && !p.kind} kind={p.kind} name={p.name} phone={p.phone ? `${p.countryCode || '+977'}${p.phone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleContactPick} />
+            {/* Group set-up: one card, one row per decision (label left, control right), each with a one-line help */}
+            <div className="rounded-[14px] border border-border bg-surface p-3.5 space-y-4" data-qc-group-setup>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-medium font-body-medium text-text-primary">Group type</span>
+                  <div className="w-[220px] max-w-[60%]"><Segmented options={[['couple', 'Couple'], ['separate', 'Separate']]} value={groupType} onChange={setGroupType} /></div>
+                </div>
+                <p className="text-caption-1-medium text-text-secondary">{groupType === 'couple' ? 'Two guests sharing one room.' : 'Guests are booked separately; each can have their own staff and room.'}</p>
               </div>
-            )}
-            {p.kind === 'walkin' && (
-              <div>
-                <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                  <span>Name</span><span className="text-xs font-normal text-text-secondary">optional</span>
-                </label>
-                <input type="text" value={p.label || ''} onChange={(e) => setPerson(0, { label: e.target.value })} placeholder="First name, e.g. Ram" maxLength={40}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary" />
-                <p className="mt-1.5 text-xs text-text-secondary">No customer profile is created. Guests left blank are walk-ins too.</p>
+              {groupType === 'separate' && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-medium font-body-medium text-text-primary">Guests</span>
+                  <Stepper ariaLabel="How many people" min={2} max={20} value={countText}
+                    onChange={(raw) => { setCountText(raw); const n = parseInt(raw, 10); if (!Number.isNaN(n) && n >= 2 && n <= 20) setSeparateCount(n); }}
+                    onBlur={() => commitCount(countText)} />
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-medium font-body-medium text-text-primary">Services</span>
+                  <div className="w-[220px] max-w-[60%]"><Segmented options={[['same', 'Together'], ['different', 'One by one']]} value={serviceMode} onChange={setServiceMode} /></div>
+                </div>
+                <p className="text-caption-1-medium text-text-secondary">{serviceMode === 'same' ? 'Everyone gets the same service.' : 'Each guest picks their own service.'}</p>
               </div>
-            )}
-            {p.kind === 'existing' && canViewPrices && <EarlierBalanceNotice name={p.name} due={p.previousDue} />}
-            {p.kind === 'new' && personFields(p, 0)}
-            </>
-            ); })()}
-
-            {/* Couple | Separate (+ How many? on the same row) */}
-            <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Group type</label>
-              <div className="flex items-center gap-3">
-                <div className="flex-1 min-w-0"><Segmented options={[['couple', 'Couple (2)'], ['separate', 'Separate']]} value={groupType} onChange={setGroupType} /></div>
-                {groupType === 'separate' && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[13px] font-body-medium text-text-primary whitespace-nowrap">How many?</span>
-                    <div className="relative w-20" ref={countDropdownRef}>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        aria-label="How many people"
-                        value={countText}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace(/\D/g, '');
-                          setCountText(raw);
-                          const n = parseInt(raw, 10);
-                          if (!Number.isNaN(n) && n >= 2 && n <= 20) setSeparateCount(n);
-                        }}
-                        onFocus={(e) => { e.target.select(); setCountDropdownOpen(true); }}
-                        onBlur={() => commitCount(countText)}
-                        className="w-full h-10 max-md:h-11 pl-3 pr-7 text-sm border border-border rounded-spa bg-surface text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
-                      />
-                      <button type="button" aria-label="Show counts" onClick={() => setCountDropdownOpen((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary hover:text-primary transition-colors">
-                        <Icon name="ChevronDown" size={14} />
-                      </button>
-                      {countDropdownOpen && (
-                        <div className="absolute top-full right-0 mt-1 w-full max-h-48 overflow-y-auto bg-surface border border-border rounded-spa shadow-spa-elevated z-dropdown">
-                          {[2, 3, 4, 5, 6, 8, 10].map((n) => (
-                            <button key={n} type="button" onClick={() => { commitCount(String(n)); setCountDropdownOpen(false); }}
-                              className={`w-full text-left px-3 py-1.5 text-sm font-body cursor-pointer hover:bg-primary/10 ${n === separateCount ? 'bg-primary/10 font-body-medium text-primary' : 'text-text-primary'}`}>
-                              {n}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Same | Different service */}
-            <div>
-              <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                Group service
-              </label>
-              <Segmented options={[['same', 'Same for everyone'], ['different', 'Different per guest']]} value={serviceMode} onChange={setServiceMode} />
               {serviceMode === 'same' && (
-                <div className="mt-2" data-qc-field="service">
-                  <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                <div data-qc-field="service">
+                  <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                     Service <span className="text-error">*</span>
                   </label>
                   <ServicePickRow required invalid={flashSvc === 'service' && !groupServiceId} services={groupServices} value={groupServiceId} onChange={setGroupServiceId} branchId={branchId} canViewPrices={canViewPrices} title="Service for the group" sub={svcSubLine} ariaLabel="Service" />
@@ -1531,11 +1722,37 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               )}
             </div>
 
+            {(() => { const p = people[0] || {}; return (
+            <>
+            {(
+              <div data-qc-field="customer" className={fieldRing('customer')}>
+                <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
+                  Person 1 · booking contact <span className="text-error">*</span>
+                  {p.kind === 'existing' && <span className="ml-2 align-middle"><ExistingCustomerTag /></span>}
+                </label>
+                <CustomerPickRow invalid={flashSvc === 'customer' && !p.kind} kind={p.kind} name={p.name} phone={p.phone ? `${p.countryCode || '+977'}${p.phone}` : ''} sub={svcSubLine} branchId={branchId} onPick={handleContactPick} />
+              </div>
+            )}
+            {p.kind === 'walkin' && (
+              <div>
+                <label className="flex items-baseline justify-between font-body font-body-medium text-body-medium text-text-primary mb-1.5">
+                  <span>Name</span><span className="text-caption-1-medium font-normal text-text-secondary">optional</span>
+                </label>
+                <input type="text" value={p.label || ''} onChange={(e) => setPerson(0, { label: e.target.value })} placeholder="First name, e.g. Ram" maxLength={40}
+                  className={CONTROL} />
+                <p className="mt-1.5 text-caption-1-medium text-text-secondary">No customer profile is created. Guests left blank are walk-ins too.</p>
+              </div>
+            )}
+            {p.kind === 'existing' && canViewPrices && <EarlierBalanceNotice name={p.name} due={p.previousDue} />}
+            {p.kind === 'new' && personFields(p, 0)}
+            </>
+            ); })()}
+
             {/* Shared room for couple */}
             {groupType === 'couple' && rooms && rooms.length > 0 && (
               <div>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                  Room <span className="text-xs text-text-secondary font-normal">(shared — needs capacity 2)</span>
+                <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
+                  Room <span className="text-caption-1-medium text-text-secondary font-normal">(shared — needs capacity 2)</span>
                 </label>
                 <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime} minCapacity={2}
                   durationMin={svcDur(groupServiceId)} value={groupRoomId} onChange={setGroupRoomId} title="Shared room" />
@@ -1545,21 +1762,21 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {/* Fill free staff (ZNLY-303): only while some guest has no staff; afterwards a one-line result with Undo */}
             {bookingDate && bookingTime && dayChecking && emptyGuests > 0 && hasAnyService && (
               <div className="flex items-center gap-3 px-3.5 py-2.5 border border-primary/20 rounded-[11px] bg-primary/5">
-                <p className="flex-1 min-w-0 text-[13px] text-text-secondary">{emptyGuests} of {people.length} guests have no {staffLabel.toLowerCase()}</p>
-                <button type="button" disabled className="min-h-[36px] text-[13px] font-body font-bold text-text-secondary whitespace-nowrap cursor-wait">Checking who&apos;s free…</button>
+                <p className="flex-1 min-w-0 text-body-medium text-text-secondary">{emptyGuests} of {people.length} guests have no {staffLabel.toLowerCase()}</p>
+                <LinkButton variant="secondary" disabled className="whitespace-nowrap cursor-wait">Checking who&apos;s free…</LinkButton>
               </div>
             )}
             {bookingDate && bookingTime && dayKnown && ((emptyGuests > 0 && hasAnyService) || fillUndo) && (
               <div className="flex items-center gap-3 px-3.5 py-2.5 border border-primary/20 rounded-[11px] bg-primary/5">
                 {emptyGuests > 0 ? (
                   <>
-                    <p className="flex-1 min-w-0 text-[13px] text-text-primary">{emptyGuests} of {people.length} guests have no {staffLabel.toLowerCase()}</p>
-                    <button type="button" onClick={fillFree} className="min-h-[36px] text-[13px] font-body font-bold text-primary hover:underline whitespace-nowrap">Fill free {staffLabelPlural.toLowerCase()}</button>
+                    <p className="flex-1 min-w-0 text-body-medium text-text-primary">{emptyGuests} of {people.length} guests have no {staffLabel.toLowerCase()}</p>
+                    <LinkButton variant="primary" onClick={fillFree} className="whitespace-nowrap">Fill free {staffLabelPlural.toLowerCase()}</LinkButton>
                   </>
                 ) : (
                   <>
-                    <p className="flex-1 min-w-0 text-[13px] text-text-primary">All {people.length} guests have {staffLabelPlural.toLowerCase()} · {fillUndo.count} filled</p>
-                    <button type="button" onClick={undoFillFree} className="min-h-[36px] text-[13px] font-body font-bold text-primary hover:underline">Undo</button>
+                    <p className="flex-1 min-w-0 text-body-medium text-text-primary">All {people.length} guests have {staffLabelPlural.toLowerCase()} · {fillUndo.count} filled</p>
+                    <LinkButton variant="primary" onClick={undoFillFree}>Undo</LinkButton>
                   </>
                 )}
               </div>
@@ -1569,28 +1786,51 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             <div className="space-y-3">
               {people.map((p, idx) => (
                 <div key={idx} className="border border-border rounded-[14px] p-3.5 space-y-3 bg-surface">
-                  <div className="flex flex-col gap-0.5 md:flex-row md:items-baseline md:justify-between md:gap-2">
-                    <span className="whitespace-nowrap text-sm font-body font-body-semibold text-text-primary">
-                      {`Person ${idx + 1}`}
-                    </span>
-                    <span className="text-xs text-text-secondary md:text-right">{idx > 0 ? "optional · blank uses the contact's details" : 'the customer above'}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-text-primary text-caption-1-medium text-white" aria-hidden="true">{idx + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-body-medium font-body-medium text-text-primary">{`Person ${idx + 1}`}{p.name?.trim() ? ` · ${p.name.trim()}` : ''}</p>
+                      <p className="text-caption-1-medium text-text-secondary">{idx > 0 ? "Optional. Blank uses the contact's details." : 'The booking contact, picked above'}</p>
+                    </div>
+                    {idx > 0 && peopleCount > 2 && (
+                      <Button variant="ghost" size="sm" iconOnly iconName="X" data-remove-guest aria-label={`Remove ${guestLabel(idx)}`} onClick={() => removeGuest(idx)} className="shrink-0" />
+                    )}
                   </div>
-
 
                   {idx > 0 && personFields(p, idx)}
 
+                  {(idx === 0 ? p.kind === 'new' : !!p.name?.trim() && !p.customerId) && (
+                    <div className="flex items-center gap-2"><span className="text-body-medium font-body-medium text-text-primary">Birthday</span><span className="text-caption-1-medium text-text-secondary">optional</span><BirthdayChip value={p.dateOfBirth || ''} onChange={(v) => setPerson(idx, { dateOfBirth: v })} /></div>
+                  )}
+                  {p.customerId && <div><ExistingBirthdayChip customerId={p.customerId} /></div>}
+
                   {serviceMode === 'different' && (
                     <div data-qc-field={`service-${idx}`}>
-                      <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
+                      <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">
                         Service <span className="text-error">*</span>
                       </label>
                       <ServicePickRow required invalid={flashSvc === `service-${idx}` && !p.serviceId} services={groupServices} value={p.serviceId} onChange={(val) => setPerson(idx, { serviceId: val })} branchId={branchId} canViewPrices={canViewPrices} title={`Service for ${idx === 0 ? 'the booking contact' : `Person ${idx + 1}`}`} sub={svcSubLine} ariaLabel="Service" />
                     </div>
                   )}
 
+                  {multiServiceBookings && (
+                    <div className="space-y-2" data-guest-extras>
+                      {(p.extraServiceIds || []).map((sid, k) => (
+                        <div key={k} className="flex items-center gap-2" data-qc-field={`extra-${idx}-${k}`}>
+                          <div className="flex-1 min-w-0"><ServicePickRow required invalid={flashSvc === `extra-${idx}-${k}` && !sid} services={extraServices} value={sid} onChange={(val) => setPerson(idx, { extraServiceIds: p.extraServiceIds.map((x, j) => (j === k ? val : x)) })} branchId={branchId} canViewPrices={canViewPrices} title={`Service ${k + 2} for ${guestLabel(idx)}`} sub={svcSubLine} ariaLabel={`Service ${k + 2}`} /></div>
+                          <Button variant="ghost" size="md" iconOnly iconName="X" aria-label={`Remove service ${k + 2}`} onClick={() => setPerson(idx, { extraServiceIds: p.extraServiceIds.filter((_, j) => j !== k) })} className="shrink-0" />
+                        </div>
+                      ))}
+                      {(p.extraServiceIds || []).length < 4 && (
+                        <Button variant="secondary" size="small" iconName="Plus" iconSize={15} data-add-guest-service onClick={() => setPerson(idx, { extraServiceIds: [...(p.extraServiceIds || []), ''] })}>Add service</Button>
+                      )}
+                    </div>
+                  )}
+
                   <div>
-                    <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5">{staffLabel} <span className="text-xs font-normal text-text-secondary">optional</span></label>
+                    <label className="flex items-baseline justify-between font-body font-body-medium text-body-medium text-text-primary mb-1.5">{staffLabel} <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></label>
                     <StaffPickRow
+ inline
                       id={p.therapistId}
                       {...guestPick(idx)}
                       problem={refusedStaff(guestPick(idx).name, !!guestPick(idx).name, problemText(idx))}
@@ -1599,6 +1839,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                       renderPicker={(close) => (
                         <>
                           <StaffPicker
+ boxed
                             people={pickerPeople}
                             selectedIds={p.therapistId ? [p.therapistId] : []}
                             onChange={(ids) => { setGuestStaff(idx, ids[0] || ''); close(); }}
@@ -1621,96 +1862,69 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
                   {groupType === 'separate' && rooms && rooms.length > 0 && (
                     <div>
-                    <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5">Room <span className="text-xs font-normal text-text-secondary">optional</span></label>
+                    <label className="flex items-baseline justify-between font-body font-body-medium text-body-medium text-text-primary mb-1.5">Room <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></label>
                     <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime={bookingTime}
                       durationMin={svcDur(p.serviceId)} value={p.roomId} onChange={(val) => setPerson(idx, { roomId: val })} title={`Room for ${guestLabel(idx)}`} />
                     </div>
                   )}
                 </div>
               ))}
+              {peopleCount < 20 && (
+                <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} data-add-guest onClick={() => { const n = peopleCount + 1; setGroupType('separate'); setSeparateCount(n); setCountText(String(n)); }}>Add guest</Button>
+              )}
             </div>
             </>
             )}
 
-            {!edit && CUSTOMER_REFERRALS_ENABLED && customerName.trim() && customerPhone.replace(/\D/g, '').length >= 7 && !isExistingCustomer && (
-              <div className="space-y-3">
-                <label className="block font-body font-body-medium text-sm text-text-primary -mb-2">
-                  Referred by (customer)
-                </label>
-                <div>
-                  <CustomerAutocomplete
-                    value={referringCustomerName}
-                    onChange={handleReferringNameChange}
-                    onSelect={handleReferringCustomerSelect}
-                    branchId={branchId}
-                    placeholder="Referrer's name"
-                  />
+            <div className={show(3) ? 'space-y-4' : 'hidden'}>
+            {wizard && step === 3 && reviewRows.length > 0 && (
+              <QuickCreateReview who={customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : [customerName.trim(), customerPhone ? `${customerCountryCode} ${customerPhone}` : ''].filter(Boolean).join(' · ')}
+                onChangeWho={slotInfo?.lockedClient ? null : backToWho}
+                editingDate={editDate} dateLine={svcSubLine} onChangeDate={() => setEditDate((v) => !v)} rows={reviewRows} totalLine={reviewTotalLine} totalPrice={reviewTotalPrice}
+                onEditService={() => setStep(2)}
+                onAddService={canMulti ? () => { setAddingService(true); setStep(2); } : null}
+                onBackToBack={canMulti && reviewRows.length < 5 ? backToBack : null}
+                onAddGuest={customerKind ? addGuestFromReview : null} />
+            )}
+            {wizard && step === 3 && reviewClash && (
+              <p role="status" data-qc-customer-clash className="flex items-start gap-2 rounded-xl bg-warning/10 px-3.5 py-2.5 text-body-medium text-warning">
+                <Icon name="AlertTriangle" size={16} className="mt-0.5 shrink-0" />{reviewClash}
+              </p>
+            )}
+            {wizard && (customerKind === 'new' || canRefer) && (
+              <div className="space-y-2" data-qc-optional>
+                <p className="text-caption-1-medium uppercase tracking-wide text-text-secondary">Optional</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {customerKind === 'new' && <BirthdayChip value={newDob} onChange={setNewDob} />}
                 </div>
-                <PhoneField
-                  label="Phone" id="qc-referrer-phone" showProblem={false}
-                  dial={referringCustomerCountryCode} national={referringCustomerPhone}
-                  onChange={({ dial, national }) => { if (dial !== referringCustomerCountryCode) setReferringCustomerCountryCode(dial); if (national !== referringCustomerPhone) handleReferringPhoneChange(national); }}
-                  renderInput={(r) => (
-                    <CustomerAutocomplete
-                      id={r.id}
-                      value={r.value}
-                      onChange={r.onValueChange}
-                      onSelect={handleReferringCustomerSelect}
-                      branchId={branchId}
-                      searchBy="phone"
-                      inputMode={r.inputMode}
-                      inputClassName={r.className}
-                    />
-                  )}
-                />
-
-                {referringCustomerId && (
-                  <div>
-                    <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                      Reward (wallet credit)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={referringRewardAmount}
-                      onChange={(e) => setReferringRewardAmount(e.target.value)}
-                      placeholder="e.g. 500 (leave blank for the org default)"
-                      className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
-                    />
-                  </div>
-                )}
-
-                <p className="font-body text-xs text-text-secondary">
-                  This looks like a new customer. If an existing customer referred them, enter their
-                  phone number or name and pick them from the suggestions, then choose their reward —
-                  it'll be credited once this booking is completed and paid.
-                </p>
               </div>
             )}
-
             {edit?.referredBy && (
               <div data-edit-referred-by>
-                <label className="block font-body font-body-medium text-[13px] text-text-primary mb-1.5">Referred by</label>
-                <p className="px-3 py-2 text-sm rounded-spa bg-gray-100 text-text-primary">{edit.referredBy}</p>
+                <label className="block font-body font-body-medium text-body-medium text-text-primary mb-1.5">Referred by</label>
+                <p className="px-3 py-2 text-body-regular rounded-xl bg-gray-100 text-text-primary">{edit.referredBy}</p>
               </div>
             )}
-
-            {/* Special requests */}
-            <div>
-              <label className="flex items-baseline justify-between font-body font-body-medium text-[13px] text-text-primary mb-1.5">
-                Special requests
-                {bookingMode === 'group' && <span className="text-xs font-normal text-text-secondary">for every booking in this group</span>}
-              </label>
-              <textarea
-                value={specialRequests}
-                onChange={(e) => setSpecialRequests(e.target.value)}
-                placeholder="Any special requests or notes..."
-                rows={3}
-                className="w-full px-3 py-2 text-sm border border-border rounded-spa bg-surface text-text-primary placeholder:text-text-secondary/50 focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary resize-none"
-              />
             </div>
 
+        {wizard && sideEdit === 'notes' && (
+          <NotesCard value={specialRequests} onSave={(v) => { setSpecialRequests(v); setSideEdit(null); }} onCancel={() => setSideEdit(null)} />
+        )}
       </form>
+      {/* Discard / move a dirty draft: a pop-up, not the footer bar. */}
+      {confirm && (
+        <ConfirmDialog
+          title={confirm.type === 'move' ? 'Move this draft?' : 'Discard this draft?'}
+          message={confirm.type === 'move' ? `Move it to ${confirmSlotLabel}.` : 'What you entered in this booking will be lost.'}
+          requireReason={false}
+          cancelLabel={confirm.type === 'move' ? 'Keep here' : 'Keep editing'}
+          confirmLabel={confirm.type === 'move' ? 'Move' : 'Discard'}
+          confirmVariant={confirm.type === 'move' ? 'primary' : 'danger'}
+          tone={confirm.type === 'move' ? 'warning' : 'danger'}
+          onConfirm={confirmYes}
+          onClose={() => setConfirm(null)}
+        />
+      )}
     </SidePanel>
   );
 };

@@ -9,8 +9,8 @@ import { useTenant } from '../../../../contexts/TenantContext';
 import { useResolvedServicePricing } from '../../../../hooks/useCustomerServicePricing';
 
 const GUEST_GENDER_OPTIONS = [
-  { value: 'male', label: 'Male' },
-  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male', icon: 'Male' },
+  { value: 'female', label: 'Female', icon: 'Female' },
   { value: 'other', label: 'Other' },
 ];
 
@@ -128,23 +128,24 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
                 </div>
                 <p className="text-xs text-(--zn-muted-foreground) truncate -mt-1.5">{person.service?.name}</p>
 
-                <button
-                  type="button"
-                  onClick={() => toggleGuestExpanded(person.id)}
-                  className="flex items-center gap-1.5 text-xs font-medium text-primary"
-                >
-                  <Icon name={expandedGuestIds.has(person.id) ? 'ChevronDown' : 'ChevronRight'} size={14} />
-                  <span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    iconName={expandedGuestIds.has(person.id) ? 'ChevronDown' : 'ChevronRight'}
+                    aria-expanded={expandedGuestIds.has(person.id)}
+                    onClick={() => toggleGuestExpanded(person.id)}
+                  >
                     {isGuestFilled(person)
                       ? `${person.label}'s information`
                       : `Add ${person.label.toLowerCase()}'s information`}
-                  </span>
+                  </Button>
                   {!expandedGuestIds.has(person.id) && !isGuestFilled(person) && (
-                    <span className="text-(--zn-muted-foreground) font-normal">
+                    <span className="text-xs text-(--zn-muted-foreground)">
                       (optional — defaults to {leadContact.firstName || 'your'} details)
                     </span>
                   )}
-                </button>
+                </div>
 
                 {expandedGuestIds.has(person.id) && (
                   <div className="space-y-2.5 pt-1">
@@ -176,18 +177,15 @@ const GroupConfirmStep = ({ people, leadContact, onLeadContactChange, selectedBr
                     />
                     <div className="grid grid-cols-3 gap-2">
                       {GUEST_GENDER_OPTIONS.map((option) => (
-                        <button
+                        <Button
                           key={option.value}
-                          type="button"
+                          variant={person.gender === option.value ? 'ghost' : 'secondary'}
+                          size="small"
+                          aria-pressed={person.gender === option.value}
                           onClick={() => onGuestFieldChange(person.id, 'gender', person.gender === option.value ? '' : option.value)}
-                          className={`py-1.5 rounded-(--zn-radius) border text-xs font-medium spa-transition-fast ${
-                            person.gender === option.value
-                              ? 'border-primary bg-primary/5 text-primary'
-                              : 'border-(--zn-border) text-(--zn-muted-foreground) hover:border-primary/50'
-                          }`}
                         >
                           {option.label}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                     {!isGuestContactValid(person) && (

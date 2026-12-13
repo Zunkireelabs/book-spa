@@ -4,6 +4,7 @@ import Icon from '../AppIcon';
 import BrandMark from './BrandMark';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLock } from '../../contexts/LockContext';
+import Button from 'components/ui/Button';
 
 // Full-viewport lock screen. Mounted by ProtectedRoute whenever isLocked is
 // true — see LockContext.jsx for the (deliberately limited) security model.
@@ -160,31 +161,14 @@ const LockScreenOverlay = () => {
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={!isPinValid || isVerifying}
-            className="mt-4 w-full h-12 px-4 rounded-spa bg-primary text-white font-body font-body-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {isVerifying ? (
-              <>
-                <Icon name="Loader2" size={16} className="animate-spin" />
-                Verifying…
-              </>
-            ) : (
-              'Unlock'
-            )}
-          </button>
+          <Button type="submit" fullWidth className="mt-4" disabled={!isPinValid} loading={isVerifying}>{isVerifying ? 'Verifying…' : 'Unlock'}</Button>
         </form>
 
         <div className="w-full border-t border-border my-6" />
 
-        <button
-          type="button"
-          onClick={handleLoginAsSomeoneElse}
-          className="h-11 px-3 font-body font-body-medium text-[13px] text-text-secondary hover:text-primary transition-colors underline underline-offset-2"
-        >
+        <Button variant="ghost" size="sm" onClick={handleLoginAsSomeoneElse}>
           Log in as someone else
-        </button>
+        </Button>
       </div>
     </div>
   );
