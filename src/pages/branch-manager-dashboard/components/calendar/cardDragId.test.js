@@ -14,3 +14,11 @@ describe('cardDragId', () => {
     expect(cardDragId({ id: 'BK-1', bookingId: 'u1' })).toBe('u1');
   });
 });
+
+describe('refuseText (ZNLY-707)', () => {
+  it('tells an own-only login to ask a manager', async () => {
+    const { refuseText } = await import('./CalendarBookingCard');
+    expect(refuseText({}, true)).toBe('Ask a manager to move this booking.');
+    expect(refuseText({ date: '2026-12-14', startTime: '10:00' }, false)).toMatch(/Open it to change the time or staff\.$/);
+  });
+});

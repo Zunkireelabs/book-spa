@@ -40,6 +40,11 @@ function isTimeLocked(booking) {
   return getNepalNow() >= start;
 }
 
+// What a finger held on a card that cannot be moved is told (the card and its row in the "+N" list share it).
+export const refuseText = (booking, ownOnly) => (ownOnly
+  ? 'Ask a manager to move this booking.'
+  : `${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`);
+
 // One id per drawn card: the draggable's id and the key of its row in the "+N" list. Combo parts can share a column, so each carries its index (ZNLY-707).
 export const cardDragId = (booking) => ((booking._colTherapistId || booking._colRoomId)
   ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}`
@@ -163,7 +168,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const refuseHandlers = !isDraggable && !viewOnly && notify ? { // a view-only login is simply not given a move: no "can't be moved" hint either
     onPointerDown: (e) => {
       if (e.pointerType !== 'touch') return;
-      refuseHold.current.start(e.clientX, e.clientY, () => notify(ownOnly ? 'Ask a manager to move this booking.' : `${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
+      refuseHold.current.start(e.clientX, e.clientY, () => notify(refuseText(booking, ownOnly)));
     },
     onPointerMove: (e) => refuseHold.current.move(e.clientX, e.clientY),
     onPointerUp: () => refuseHold.current.cancel(),
