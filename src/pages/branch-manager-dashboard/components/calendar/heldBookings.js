@@ -30,6 +30,10 @@ export const peopleMainFirst = (raw) => {
   return raw?.therapist_id && ids.includes(raw.therapist_id) ? [raw.therapist_id, ...ids.filter((id) => id !== raw.therapist_id)] : ids;
 };
 
+// ZNLY-726: who a reschedule/rebook slot click gives the booking to. A therapist column chooses the main person; a room column chooses the room and time only,
+// so a reschedule keeps the booking's own main person (a rebook is a new booking: no person from a room column).
+export const slotMainPerson = (slotInfo, source) => slotInfo.colType === 'therapist' ? slotInfo.colId : (source?.isReschedule ? source.booking?.therapistId || null : null);
+
 // The end grip changes the BOOKING's length, so it shows only on a card that covers the booking's whole time: a single-person card, or a shared card whose
 // own slice equals the booking's (a staggered one is lengthened from the booking panel, ZNLY-707).
 export const spansBooking = (card) => !card.isShared

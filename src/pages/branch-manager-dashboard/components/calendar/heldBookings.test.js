@@ -1,6 +1,6 @@
 // ZNLY-546: the dropped / resized card is kept until the save is confirmed, and returns on a refusal or failure.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking } from './heldBookings';
+import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking, slotMainPerson } from './heldBookings';
 
 const data = () => ({
   rooms: [],
@@ -110,4 +110,19 @@ describe('ZNLY-707: who gets the end grip', () => {
   it('a shared card whose own slice is the booking time has it', () => expect(spansBooking(sh({ startTime: '13:00', endTime: '15:00:00' }))).toBe(true));
   it('a staggered shared main card does not', () => expect(spansBooking(sh({ _isMainCard: true, endTime: '14:00:00' }))).toBe(false));
   it('a staggered shared non-main card does not', () => expect(spansBooking(sh({ startTime: '14:00:00' }))).toBe(false));
+});
+
+// ZNLY-726: a room column never chooses the people.
+describe('slotMainPerson', () => {
+  const resched = { isReschedule: true, booking: { therapistId: 'tA' } };
+  it('reschedule from a room column keeps the booking\'s main person', () => {
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, resched)).toBe('tA');
+  });
+  it('a therapist column still chooses the main person', () => {
+    expect(slotMainPerson({ colType: 'therapist', colId: 'tB' }, resched)).toBe('tB');
+  });
+  it('a rebook from a room column has no person; a booking with none stays none', () => {
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { booking: { therapistId: 'tA' } })).toBeNull();
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { isReschedule: true, booking: {} })).toBeNull();
+  });
 });
