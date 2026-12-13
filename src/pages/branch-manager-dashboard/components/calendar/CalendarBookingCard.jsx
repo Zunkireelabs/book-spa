@@ -1,5 +1,6 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
 import { createRefuseHold } from './refuseHold';
+import { spansBooking } from './heldBookings';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
 import { MoveModeContext, showEndGrip } from './moveMode';
@@ -94,7 +95,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const isPicked = pickedKey != null && (pickedKey === dragId || heldKey === dragId);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const canExtendThis = showEndGrip({ extendEnabled, isPicked, hasDraft, phone, coarse }) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
-    && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;
+    && !booking.isLocked && !booking.isCombo && !booking.isRoomShared && spansBooking(booking);
   const startExtend = (e) => {
     if (e.button != null && e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();

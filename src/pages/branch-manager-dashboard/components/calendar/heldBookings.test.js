@@ -1,6 +1,6 @@
 // ZNLY-546: the dropped / resized card is kept until the save is confirmed, and returns on a refusal or failure.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice } from './heldBookings';
+import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking } from './heldBookings';
 
 const data = () => ({
   rooms: [],
@@ -102,4 +102,12 @@ describe('heldPatchFor (ZNLY-708: a held swap never moves anyone\'s time)', () =
     expect(out).toMatchObject({ date: '2026-12-14', start_time: '12:00', end_time: '13:00', therapist_id: 'c' });
     expect(heldPatchFor({ newDate: '2026-12-13', newStartTime: '12:00', newEndTime: '13:00', timeOnly: true, type: 'therapist', targetColId: 'a' })(b).therapist_id).toBe('a');
   });
+});
+
+describe('ZNLY-707: who gets the end grip', () => {
+  const sh = (over) => ({ isShared: true, startTime: '13:00:00', endTime: '15:00:00', _bookingStartTime: '13:00:00', _bookingEndTime: '15:00:00', ...over });
+  it('a single-person card has it', () => expect(spansBooking({ startTime: '09:00', endTime: '09:45' })).toBe(true));
+  it('a shared card whose own slice is the booking time has it', () => expect(spansBooking(sh({ startTime: '13:00', endTime: '15:00:00' }))).toBe(true));
+  it('a staggered shared main card does not', () => expect(spansBooking(sh({ _isMainCard: true, endTime: '14:00:00' }))).toBe(false));
+  it('a staggered shared non-main card does not', () => expect(spansBooking(sh({ startTime: '14:00:00' }))).toBe(false));
 });
