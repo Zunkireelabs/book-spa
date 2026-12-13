@@ -24,6 +24,17 @@ describe('sensors: who may start a drag', () => {
     expect(make(el([CARD])).props.options.activationConstraint).toEqual(HOLD_CONSTRAINT);
     expect(make(el([PICKED, CARD])).props.options.activationConstraint).toEqual(PICKED_CONSTRAINT);
   });
+  it('ZNLY-707: only the left button starts a drag (the wheel click and right click do not)', () => {
+    expect(run(MouseOnlyPointerSensor, { ...pointer('mouse'), button: 1 })).toBe(false);
+    expect(run(MouseOnlyPointerSensor, { ...pointer('mouse'), button: 2 })).toBe(false);
+  });
+  it('ZNLY-707: the reorder lists and the calendar header use that sensor, not dnd-kit\'s MouseSensor (it also starts on the wheel click)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const dir = 'src/pages/branch-manager-dashboard/components/'; // vitest runs from the repo root
+    for (const f of ['calendar/CalendarGrid.jsx', 'MasterData/PriceTiersPanel.jsx', 'MasterData/TherapistManagementPanel.jsx']) {
+      expect(readFileSync(dir + f, 'utf8')).not.toMatch(/useSensor\(MouseSensor/);
+    }
+  });
   it('(last: it stamps the pen clock) a pen drags with the mouse rule, and its touchstart (iOS / Chrome) never starts a second sensor', () => {
     expect(run(MouseOnlyPointerSensor, pointer('pen'))).toBe(true);
     expect(run(FingerSensor, touch(el([CARD])))).toBe(false); // right after the pen's pointerdown

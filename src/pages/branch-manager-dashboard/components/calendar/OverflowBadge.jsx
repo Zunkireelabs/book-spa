@@ -1,7 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import Icon from '../../../../components/AppIcon';
-import { canDragBooking } from './CalendarBookingCard';
+import { canDragBooking, cardDragId, refuseText } from './CalendarBookingCard';
+import { createRefuseHold } from './refuseHold';
+import { MoveModeContext } from './moveMode';
+import { HOLD_MS } from './touchAwareSensor';
 import { useBookingHover } from './BookingHoverCard';
 import { formatClockRange } from '../../../../utils/clockTime';
 import Tooltip from 'components/ui/Tooltip';
@@ -14,10 +17,21 @@ import { useViewOnly, useOwnBookingsOnly } from '../../../../contexts/AuthContex
 // fade out (not unmount — unmounting mid-drag would tear down dnd-kit's
 // active drag) while it's in flight, then close once the drag ends.
 const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensitive }) => {
-  const isDraggable = canDragBooking(booking, useViewOnly(), useOwnBookingsOnly());
-  const dragId = (booking._colTherapistId || booking._colRoomId)
-    ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}`
-    : (booking.bookingId || booking.id);
+  const viewOnly = useViewOnly();
+  const ownOnly = useOwnBookingsOnly();
+  const isDraggable = canDragBooking(booking, viewOnly, ownOnly);
+  // A finger held on a row that cannot be moved says why (as on a card); a view-only login is simply not given a move (ZNLY-707).
+  const { notify } = useContext(MoveModeContext);
+  const refuseHold = useRef(null);
+  if (!refuseHold.current) refuseHold.current = createRefuseHold({ ms: HOLD_MS });
+  useEffect(() => () => refuseHold.current.cancel(), []);
+  const refuseHandlers = !isDraggable && !viewOnly && notify ? {
+    onPointerDown: (e) => { if (e.pointerType === 'touch') refuseHold.current.start(e.clientX, e.clientY, () => notify(refuseText(booking, ownOnly))); },
+    onPointerMove: (e) => refuseHold.current.move(e.clientX, e.clientY),
+    onPointerUp: () => refuseHold.current.cancel(),
+    onPointerCancel: () => refuseHold.current.cancel(),
+  } : {};
+  const dragId = cardDragId(booking);
 
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: dragId,
@@ -56,7 +70,7 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
         onFocus={hoverHandlers.onFocus}
         onBlur={hoverHandlers.onBlur}
         onKeyDown={hoverHandlers.onKeyDown}
-        {...(isDraggable ? { ...listeners, ...attributes } : {})}
+        {...(isDraggable ? { ...listeners, ...attributes } : refuseHandlers)}
       >
         <div className="text-[11px] font-medium text-text-primary truncate">{hideSensitive ? '•••••' : (booking.customerName || 'Guest')}</div>
         <div className="text-[10px] text-text-secondary truncate">{booking.serviceName || 'Service'}</div>
@@ -120,7 +134,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
         <div className="flex-1 min-h-0 overflow-y-auto">
           {(bookings || []).map((booking) => (
             <OverflowPopoverRow
-              key={booking._colRoomId ? `${booking.id}__${booking._colRoomId}` : booking.id}
+              key={cardDragId(booking)}
               booking={booking}
               use24h={use24h}
               hideSensitive={hideSensitive}
