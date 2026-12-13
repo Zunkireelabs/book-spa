@@ -2,6 +2,7 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { fetchDuplicateCandidates, mergeCustomers, dismissDuplicateCandidate } from '../../../../services/api';
+import { useViewOnly } from '../../../../contexts/AuthContext';
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -32,6 +33,7 @@ const CandidateSide = ({ label, name, phone, email, branchId, createdAt, isCanon
 );
 
 const DuplicateCustomersPanel = ({ orgId }) => {
+  const viewOnly = useViewOnly(); // ZNLY-703: sees the pairs, no Merge / Not a duplicate
   const [candidates, setCandidates] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -156,7 +158,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
                 onPick={() => setCanonicalPick(prev => ({ ...prev, [key]: 'b' }))}
               />
             </div>
-            <div className="flex items-center justify-end gap-3 mt-3">
+            {!viewOnly && <div className="flex items-center justify-end gap-3 mt-3">
               <button
                 type="button"
                 disabled={busy}
@@ -174,7 +176,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
                 <Icon name="GitMerge" size={12} />
                 {busy ? 'Merging…' : `Merge into ${pick === 'a' ? 'Record A' : 'Record B'}`}
               </button>
-            </div>
+            </div>}
           </div>
         );
       })}
