@@ -2,6 +2,14 @@
 -- The ledger row is removed so 506 can be applied again.
 BEGIN;
 
+-- Guard (ZNLY-707): a newer migration that redefines assign_booking_staff would be overwritten by this body. Add new redefiners to the list.
+DO $guard$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE version IN ('507', '509')) THEN
+    RAISE EXCEPTION 'Roll back 507+ first (newest first): a newer migration also redefines assign_booking_staff';
+  END IF;
+END $guard$;
+
 CREATE OR REPLACE FUNCTION public.assign_booking_staff(
   p_booking_id uuid, p_therapist_ids uuid[] DEFAULT '{}', p_set_room boolean DEFAULT false, p_room_id uuid DEFAULT NULL,
   p_room_overrides jsonb DEFAULT NULL, p_set_companion_name boolean DEFAULT false, p_companion_name text DEFAULT NULL,
