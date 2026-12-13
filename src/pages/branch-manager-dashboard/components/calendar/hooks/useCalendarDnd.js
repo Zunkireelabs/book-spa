@@ -62,7 +62,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     setPendingReassignState(next);
   }, [holdBooking]);
   // the booking row as the server last told us (no holds): only the columns the write is conditioned on
-  const seenRow = (id) => { const b = rawRef.current?.bookings?.find((x) => x.id === id); return b ? Object.fromEntries(SEEN_COLUMNS.map((c) => [c, b[c] ?? null])) : undefined; };
+  const seenRow = (id) => { const b = rawRef.current?.bookings?.find((x) => x.id === id); return b ? { ...Object.fromEntries(SEEN_COLUMNS.map((c) => [c, b[c] ?? null])), ...(Array.isArray(b.booking_therapists) ? { staff_ids: [...new Set([b.therapist_id, ...peopleMainFirst(b)].filter(Boolean))] } : {}) } : undefined; }; // staff_ids (ZNLY-704): the people seen, so a colleague's add/remove refuses a stale swap
   const takePending = () => { const p = pendingRef.current; pendingRef.current = null; setPendingReassignState(null); return p; };
 
   const [activeDragBlock, setActiveDragBlock] = useState(null);

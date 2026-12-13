@@ -3565,7 +3565,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       p_set_companion_phone: companionPhone !== undefined,
       p_companion_phone: companionPhone ? toE164(companionPhone) : null,
       p_override_reason: overrideReasonOf(overrideReason),
-      p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
+      p_expected: seen ? { ...Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])), ...(Array.isArray(seen.staff_ids) ? { staff_ids: seen.staff_ids } : {}) } : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
     });
     if (error) {
       if (bookingChangedError(error)) return { data: null, error: BOOKING_CHANGED };
