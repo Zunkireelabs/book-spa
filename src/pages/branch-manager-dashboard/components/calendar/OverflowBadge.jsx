@@ -91,8 +91,11 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
 // NOT the 2 already-visible ones too: they're already rendered as their own
 // draggable CalendarBookingCard, and dnd-kit doesn't allow two draggable
 // elements sharing the same id in one DndContext.
-const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onAdd, use24h, hideSensitive }) => {
+const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, onAdd, use24h, hideSensitive, onOpenChange }) => {
   const [expanded, setExpanded] = useState(false);
+  // The grid lifts this cluster above its neighbours and hides the hover time label while the list is open (ZNLY-712).
+  useEffect(() => { onOpenChange?.(expanded); }, [expanded]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onOpenChange?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [rowDragging, setRowDragging] = useState(false);
   const wrapRef = useRef(null);
 
@@ -117,6 +120,7 @@ const OverflowBadge = ({ count, bookings, style, expandedStyle, onBookingClick, 
     return (
       <div
         ref={wrapRef}
+        data-overflow-list="true"
         className="absolute overflow-hidden border-2 border-primary/50 bg-surface rounded-sm flex flex-col z-dropdown shadow-spa-elevated"
         style={{ ...(expandedStyle || style), opacity: rowDragging ? 0 : 1, pointerEvents: rowDragging ? 'none' : 'auto' }}
         onMouseDown={(e) => e.stopPropagation()}
