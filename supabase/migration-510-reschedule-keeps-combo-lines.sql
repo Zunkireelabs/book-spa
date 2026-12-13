@@ -141,6 +141,7 @@ BEGIN
   -- ZNLY-709: a cancelled booking's combo lines still sit in excl_combo_item_therapist_overlap (it cannot see the booking's status), so a move
   -- that overlaps the old time would refuse itself. Release the old lines' time range (start/end_datetime NULL = outside the exclusion); date,
   -- start/end time, person, room and share stay, so the cancelled booking still shows its lines.
+  -- shortcut: this NULLing is only for reschedule; the general fix (release a cancelled booking's lines at cancel time, own ticket) makes it redundant once it ships.
   UPDATE public.booking_combo_items SET start_datetime = NULL, end_datetime = NULL WHERE booking_id = p_booking_id;
 
   -- Bypass trg_bookings_require_phone (migration-263) for this one copy-forward
