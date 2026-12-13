@@ -158,8 +158,8 @@ export function AlertsBlock({ customerNotes, specialRequests, className = '' }) 
 function Avatars({ names }) {
   return (
     <span className="flex -space-x-1.5 shrink-0">
-      {names.slice(0, 3).map((n) => (
-        <span key={n} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">{initialsOf(n)}</span>
+      {names.slice(0, 3).map((n, i) => (
+        <span key={`${n}-${i}`}className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">{initialsOf(n)}</span>
       ))}
     </span>
   );
