@@ -82,7 +82,7 @@ Two Supabase projects exist — **staging** (default for local dev) and **produc
 | Env | Supabase Project | Domain |
 |-----|-----------------|--------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| Production | `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489) and is not a rollback target; decision in ZNLY-630. | `app.zennly.io` |
+| Production | `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is retired: DB read-only and API off since 11 Dec 2026 (ZNLY-652), final dump restore-tested; not a rollback target; delete decision in ZNLY-630. | `app.zennly.io` |
 
 Production moved from Seoul to Mumbai (`ampkexqlefnjujvczldb`) on 10 Dec 2026 22:21 NPT. Code rollback = an older Mumbai-built image (`rollback.yml`); migrations stay.
 
@@ -91,7 +91,7 @@ Production moved from Seoul to Mumbai (`ampkexqlefnjujvczldb`) on 10 Dec 2026 22
 | Git branch(es) | Supabase database |
 |----------------|-------------------|
 | `feature/*`, `stage` | Staging (`snzcckzfmpboeqkktmwy`) |
-| `main` (production) | Production: `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489) and is not a rollback target; decision in ZNLY-630. |
+| `main` (production) | Production: `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is retired: DB read-only and API off since 11 Dec 2026 (ZNLY-652), final dump restore-tested; not a rollback target; delete decision in ZNLY-630. |
 
 Deploys ship **frontend code only** — they do **NOT** copy rows between the two databases.
 Any data created in staging (branches/outlets, rooms, staff, services, logins, exclusions,
