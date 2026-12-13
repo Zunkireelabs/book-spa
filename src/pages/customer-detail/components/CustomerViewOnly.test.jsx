@@ -46,6 +46,7 @@ describe('potential duplicates actions', () => {
     await screen.findByText('Sita R');
     expect(screen.queryByText(/^Merge into/)).toBeNull();
     expect(screen.queryByText('Not a duplicate')).toBeNull();
+    expect(screen.queryByText(/keep this one|irreversible/i) || screen.queryAllByRole('button').find((b) => b.textContent.includes('Sita R'))).toBeFalsy();
   });
   it('an admin keeps them', async () => {
     viewOnly = false;
