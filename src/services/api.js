@@ -18,6 +18,7 @@ import { isOwnCalendar } from './staffAccessRules';
 import { transformMembership, transformMemberships, toTitleCase, isNoShow, futureBookingMessage } from './bookingTransformers';
 import { dedupeTransfersByKey, sortTransfersByTime } from './transferDedup';
 import { capture } from '../lib/analytics';
+import { UNCONFIRMED_MEMBERSHIP_TEXT } from '../utils/checkoutReceipt';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED } from '../lib/featureFlags';
 import { toE164, samePhone } from '../utils/phone';
 import { isNewCustomerBooking, walkInName } from '../utils/customerPick';
@@ -1819,6 +1820,10 @@ async function writeBookingPayment(bookingId, rows, key, notes, expectedFinal = 
 const asPriceChanged = (error) => (/^PRICE_CHANGED:/.test(error?.message || '')
   ? Object.assign(new Error(error.message.replace(/^PRICE_CHANGED:\s*/, '')), { code: 'PRICE_CHANGED' }) : error);
 
+// ZNLY-691: a refusal the database itself raised (a 5-char SQLSTATE such as P0001/23xxx; the transaction rolled back, nothing was written). Connection (08), resource (53), timeout/cancel (57),
+// operator (58/XX) classes, PostgREST/gateway errors and a transport failure with no code are NOT definitive: the write may have committed before the answer was lost.
+const isDefinitiveRefusal = (e) => /^[0-9A-Z]{5}$/.test(e?.code || '') && !/^(08|53|57|58|XX)/.test(e.code);
+
 // redeem_package_session now also records the payment (record_booking_payment inside it): its refusals arrive with the same code prefixes as writeBookingPayment's.
 const asPackageError = (error) => {
   const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED|REPLAY_AMOUNT_MISMATCH):\s*(.*)$/s.exec(error?.message || '');
@@ -1835,6 +1840,7 @@ const WALK_IN_NEEDS_CLIENT_MSG = 'Packages, memberships, vouchers and wallets be
 const WALK_IN_PAY_IN_FULL_MSG = 'A walk-in with no client has to pay in full. Collect the whole amount, or add a client to leave a balance.';
 export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey, expectedFinal = null }) {
   const attemptKey = idempotencyKey || crypto.randomUUID();
+  let unconfirmed = 0; // ZNLY-691: a membership debit whose answer was lost: it may or may not be stored, so it is neither saved nor "not recorded"
   let saved = 0; // ZNLY-691: money already written by this call, so a failure part-way can say what WAS saved (an error result carries it as `saved`)
   try {
     // 1. Fetch booking
@@ -2046,7 +2052,11 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_notes: noteText,
         ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: the server refuses a stale price under the booking lock, before the wallet is touched
       });
-      if (rpcError) throw asPriceChanged(rpcError);
+      if (rpcError) {
+        // No attempt key to match the debit to (record_membership_payment has none, ZNLY-691 follow-up): any answer that is not a database refusal stays unconfirmed.
+        if (!isDefinitiveRefusal(rpcError) && !/^PRICE_CHANGED:/.test(rpcError.message || '')) unconfirmed = membershipTotal;
+        throw asPriceChanged(rpcError);
+      }
       if (paymentId) insertedIds.push(paymentId);
       saved += membershipTotal;
     }
@@ -2201,7 +2211,8 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     console.error('[API] recordPayment error:', error.message);
     // saved rides on the error too: every host hands `result.error` on, so the checkout can still report the tenders that were recorded (ZNLY-691)
     const savedTotal = Math.round(saved * 100) / 100;
-    return { data: null, error: savedTotal > 0 ? { ...plainError(error), saved: savedTotal } : plainError(error), saved: savedTotal };
+    const extra = { ...(savedTotal > 0 ? { saved: savedTotal } : {}), ...(unconfirmed > 0 ? { unconfirmed } : {}) };
+    return { data: null, error: { ...plainError(error), ...extra }, saved: savedTotal };
   }
 }
 
@@ -2478,7 +2489,11 @@ export async function recordBundledAllocationsDetailed({ allocations = [], notes
       const number = row?.bookingNumber || alloc.bookingNumber || alloc.bookingId;
       // ZNLY-691: tenders saved before the failure stay saved, so only the UNSAVED part is "not recorded" (else the receipt shows it due and staff collect it twice).
       const asked = (alloc.tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0);
-      failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: Math.max(0, Math.round((asked - (res.saved || 0)) * 100) / 100), text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
+      // ZNLY-691: a membership debit whose answer was lost is neither saved nor "not recorded": its own entry, with the plain unconfirmed sentence.
+      const unconfirmed = Number(res.error.unconfirmed) || 0;
+      const rest = Math.max(0, Math.round((asked - (res.saved || 0) - unconfirmed) * 100) / 100);
+      if (unconfirmed === 0 || rest > 0) failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: rest, text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
+      if (unconfirmed > 0) failures.push({ bookingId: alloc.bookingId, bookingNumber: number, unconfirmed: true, reason: '', amount: unconfirmed, text: `${number} (${UNCONFIRMED_MEMBERSHIP_TEXT})` });
     }
   }
   return failures;
