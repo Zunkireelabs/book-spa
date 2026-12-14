@@ -369,7 +369,7 @@ BEGIN
   FOREACH sp IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
     ASSERT has_function_privilege(sp, 'public.public_quote_visit(text,uuid,date,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' executes the quote';
     ASSERT has_function_privilege(sp, 'public.public_get_online_booking_settings(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes the settings read';
-    ASSERT has_function_privilege(sp, 'public.public_get_open_any_times(text,uuid,date,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' executes the Any day read';
+    ASSERT has_function_privilege(sp, 'public.public_get_open_any_times(text,uuid,date,jsonb,integer)', 'EXECUTE'), 'AC8 ' || sp || ' executes the Any day read';
     ASSERT has_function_privilege(sp, 'public.public_get_bookable_services(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes public_get_bookable_services';
     ASSERT has_function_privilege(sp, 'public.public_check_therapist_bookings_range(text,uuid,date,date)', 'EXECUTE'), 'AC8 ' || sp || ' executes the therapist range read';
   END LOOP;
@@ -414,8 +414,8 @@ BEGIN
   END;
   RETURN res;
 END $f$;
-CREATE FUNCTION pg_temp.times(p_slug text, p_br uuid, p_d date, p_rows jsonb) RETURNS text[] LANGUAGE sql AS $f$
-  SELECT COALESCE(array_agg(t), '{}') FROM jsonb_array_elements_text(public.public_get_open_any_times(p_slug, p_br, p_d, p_rows)->'times') t;
+CREATE FUNCTION pg_temp.times(p_slug text, p_br uuid, p_d date, p_rows jsonb, p_step int DEFAULT 30) RETURNS text[] LANGUAGE sql AS $f$
+  SELECT COALESCE(array_agg(t), '{}') FROM jsonb_array_elements_text(public.public_get_open_any_times(p_slug, p_br, p_d, p_rows, p_step)->'times') t;
 $f$;
 DO $$
 DECLARE
@@ -533,6 +533,10 @@ BEGIN
   ASSERT res->>'error_code' = 'ORG_NOT_ENABLED', '757 read: unknown org: ' || res::text;
   res := public.public_get_open_any_times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sK)));
   ASSERT res->>'error_code' = 'COUPLE_NOT_ALONE', '757 read: couple service refused: ' || res::text;
+  res := public.public_get_open_any_times(v_slug, br, d, rows1, 20);
+  ASSERT res->>'error_code' = 'INVALID_STEP', '757 read: step 20 refused: ' || res::text;
+  res := public.public_get_open_any_times(v_slug, br, d, rows1, NULL);
+  ASSERT res->>'error_code' = 'INVALID_STEP', '757 read: null step refused: ' || res::text;
   -- yesterday and a closed weekday return no times, not an error
   ASSERT pg_temp.times(v_slug, br, current_date - 1, rows1) = '{}', '757 read: a past day has no times';
   -- anon can call the read (a definer function), nothing else
@@ -554,14 +558,14 @@ BEGIN
   PERFORM pg_temp.bk(br, sK, NULL, d, '17:00', '18:00');            -- couple
   PERFORM pg_temp.bk(br, sA, NULL, d, '17:30', '18:30');
   rows3 := jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB), jsonb_build_object('service_id', sC));
-  FOR k IN 1..2 LOOP
+  FOR k IN 1..4 LOOP   -- 1,2 = step 30 (1 and 3 rows); 3,4 = step 15
     n_yes := 0; n_no := 0;
-    tt := pg_temp.times(v_slug, br, d, CASE k WHEN 1 THEN rows1 ELSE rows3 END);
-    FOR v_t IN SELECT g::time FROM generate_series(timestamp '2000-01-01 09:00', timestamp '2000-01-01 21:00', interval '30 minutes') g(g) LOOP
-      res := pg_temp.try_create(v_slug, br, d, v_t, CASE k WHEN 1 THEN rows1 ELSE rows3 END);
+    tt := pg_temp.times(v_slug, br, d, CASE k % 2 WHEN 1 THEN rows1 ELSE rows3 END, CASE WHEN k <= 2 THEN 30 ELSE 15 END);
+    FOR v_t IN SELECT g::time FROM generate_series(timestamp '2000-01-01 09:00', timestamp '2000-01-01 21:00', CASE WHEN k <= 2 THEN interval '30 minutes' ELSE interval '15 minutes' END) g(g) LOOP
+      res := pg_temp.try_create(v_slug, br, d, v_t, CASE k % 2 WHEN 1 THEN rows1 ELSE rows3 END);
       ok_create := COALESCE((res->>'success')::boolean, false);
       in_read := to_char(v_t, 'HH24:MI') = ANY (tt);
-      ASSERT ok_create = in_read, format('757 AC1 %s-row visit at %s: create=%s read=%s (%s)', CASE k WHEN 1 THEN 1 ELSE 3 END, v_t, ok_create, in_read, res::text);
+      ASSERT ok_create = in_read, format('757 AC1 %s-row visit, step %s, at %s: create=%s read=%s (%s)', CASE k % 2 WHEN 1 THEN 1 ELSE 3 END, CASE WHEN k <= 2 THEN 30 ELSE 15 END, v_t, ok_create, in_read, res::text);
       IF ok_create THEN n_yes := n_yes + 1; ELSE n_no := n_no + 1; END IF;
     END LOOP;
     ASSERT n_yes > 0 AND n_no > 0, format('757 AC1 fixture must have both open and closed times: yes=%s no=%s', n_yes, n_no);

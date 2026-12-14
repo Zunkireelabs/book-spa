@@ -27,7 +27,7 @@
 --   public_get_marketplace_studio (475);
 --   DROP: _online_row_price(uuid,uuid), _booking_is_unassigned(uuid,uuid), _online_max_services(boolean,jsonb), _online_busy_day(text,uuid,date), _online_any_elig(...), _online_any_search(...),
 --   _online_any_eval(text,uuid,date,jsonb,int[],boolean,jsonb), _online_any_slot_open(text,uuid,uuid,date,time,time,jsonb), _online_visit_plan(text,uuid,date,time,jsonb,boolean),
---   _online_visit_result(uuid), public_get_online_booking_settings(text), public_quote_visit(text,uuid,date,time,jsonb), public_get_open_any_times(text,uuid,date,jsonb),
+--   _online_visit_result(uuid), public_get_online_booking_settings(text), public_quote_visit(text,uuid,date,time,jsonb), public_get_open_any_times(text,uuid,date,jsonb,int),
 --   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid).  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
 
 BEGIN;
@@ -591,17 +591,21 @@ END $$;
 
 -- The Any day read: which start times of ONE day can take this whole visit (all rows, chained back to back) with the Any rows given a real person?
 -- p_rows = [{service_id, therapist_id?, gender_preference?}] (the same rows as the quote; a row with a therapist_id is a named person and is not searched).
--- Times = the 30-minute grid from opening time (the weekday row of branch_working_hours, else branches.open_time/close_time: create's rule), where the visit ends by
+-- Times = the grid from opening time in steps of p_step_min (15 or 30, else INVALID_STEP; default 30) (the weekday row of branch_working_hours, else branches.open_time/close_time: create's rule), where the visit ends by
 -- closing time, is not in the past, and is inside the advance-booking window, on a day that is not a closed date; AND the SAME search as create says yes (_online_any_eval).
 -- Rooms and the other booking rules are not part of it (create keeps those). Anon read; reads the day once and searches in memory.
 -- Returns {success: true, times: ["10:00", "10:30", ...]} or {success: false, error_code, message}. A cap hit on a start leaves that start out (create would answer ANY_CHECK_LIMIT).
-CREATE OR REPLACE FUNCTION public.public_get_open_any_times(p_org_slug text, p_branch_id uuid, p_date date, p_rows jsonb)
+DROP FUNCTION IF EXISTS public.public_get_open_any_times(text, uuid, date, jsonb);
+CREATE OR REPLACE FUNCTION public.public_get_open_any_times(p_org_slug text, p_branch_id uuid, p_date date, p_rows jsonb, p_step_min int DEFAULT 30)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 DECLARE
   v_plan jsonb; v_branch record; v_wh record; v_open time; v_close time; v_open_min int; v_close_min int; v_dur int; v_t int;
   v_starts int[] := '{}'; v_units jsonb; v_chk jsonb; v_times jsonb := '[]'::jsonb; i int; v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date;
 BEGIN
+  IF p_step_min IS NULL OR p_step_min NOT IN (15, 30) THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_STEP', 'message', 'The step between start times must be 15 or 30 minutes.');
+  END IF;
   IF p_date IS NULL OR NOT isfinite(p_date) THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_DATE', 'message', 'Choose a real date.');
   END IF;
@@ -628,7 +632,7 @@ BEGIN
   v_t := v_open_min;
   WHILE v_t + v_dur <= v_close_min AND v_t + v_dur < 1440 LOOP
     IF ((p_date + make_interval(mins => v_t)) AT TIME ZONE 'Asia/Kathmandu') >= now() THEN v_starts := v_starts || v_t; END IF;
-    v_t := v_t + 30;
+    v_t := v_t + p_step_min;
   END LOOP;
   IF cardinality(v_starts) = 0 THEN RETURN jsonb_build_object('success', true, 'times', '[]'::jsonb); END IF;
 
@@ -948,8 +952,8 @@ REVOKE ALL ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb,
 GRANT EXECUTE ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb, jsonb, text, text, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) TO anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb, int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb, int) TO anon, authenticated, service_role;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('514', 'public-visit') ON CONFLICT (version) DO NOTHING;
 
