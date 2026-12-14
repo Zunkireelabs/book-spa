@@ -280,7 +280,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.getByLabelText('Search services')).toBeTruthy(); // the list is open
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(screen.queryByLabelText('Search services')).toBeNull();
-    expect(screen.getByRole('button', { name: /^Confirm · Massage/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeTruthy();
   });
   it('a new customer: Save appears when the details are filled and folds the form; the services stay on screen, and Confirm only after a service', () => {
     render(<QuickCreatePanel {...props} slotInfo={{ day: '2026-11-20', hour: 17, minute: 20, colType: 'therapist', colId: 't1', dragMinutes: 0 }} />);
@@ -294,7 +294,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.queryByPlaceholderText('Enter customer name')).toBeNull(); // the form folded into the customer line
     expect(screen.getByLabelText('Search services')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
-    expect(screen.getByRole('button', { name: /^Confirm · Massage/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeTruthy();
   });
   it('Edit customer keeps the picked services on screen (and editable) below the customer picker', () => {
     const slot = newBookingSlot({
@@ -316,7 +316,7 @@ describe('QuickCreatePanel smoke', () => {
     render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(document.querySelector('[data-qc-review]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Confirm · Massage/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm booking' }));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
   });
   it('birthday and notes open from the buttons beside the drawer', () => {

@@ -86,7 +86,10 @@ const ExtraRow = ({
         // The price sits on the time row, inside the same card (no separate footer band).
         <div className="flex items-center justify-between gap-3">
           {t.start ? <p className="inline-flex items-center gap-1.5 text-body-medium font-body-medium text-text-primary" data-service-time><Icon name="Clock" size={14} className="shrink-0 text-text-secondary" />{rangeLabel(t.startMin, t.endMin)}</p> : <span />}
-          {canViewPrices && (svc.effective_price_npr ?? svc.price_npr) != null && <span className="text-body-medium font-body-medium text-text-primary tabular-nums" data-service-summary>{svc.price_type === 'tiered' ? 'from ' : ''}{formatNPR(Number(svc.effective_price_npr ?? svc.price_npr))}</span>}
+          <span className="flex items-center gap-3">
+            {isFirst && first1?.confirm}
+            {canViewPrices && (svc.effective_price_npr ?? svc.price_npr) != null && <span className="text-body-medium font-body-medium text-text-primary tabular-nums" data-service-summary>{svc.price_type === 'tiered' ? 'from ' : ''}{formatNPR(Number(svc.effective_price_npr ?? svc.price_npr))}</span>}
+          </span>
         </div>
       )}
       <p className="font-body font-body-medium text-body-medium text-text-primary -mb-1.5">Service <span className="text-error">*</span></p>

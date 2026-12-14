@@ -1178,7 +1178,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Before Review the footer holds only Confirm (and an error): with neither, the panel has no footer bar at all.
   const wizCheckout = !!serviceId && !(step === 1 && !newReady);
-  const footerNode = wizard && step < 3 && !wizCheckout && !activeError ? null : (
+  // One service, no warning: Confirm sits in the service card beside the price (like a row's step button), not in the footer.
+  const inlineConfirm = wizard && step < 3 && wizCheckout && activeRows.length === 0 && !(precheck.warn || anyRowOverride);
+  const confirmBtn = inlineConfirm ? <Tooltip label="Confirm booking" className="contents"><Button key="create" type="submit" form="quick-create-form" iconOnly iconName="Check" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip> : null;
+  const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
       {/* Who / What: the step's own field says what is missing, so the footer would only repeat it (an error still shows). Add-a-service is one short form with the Service field in view: same. */}
@@ -1192,10 +1195,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       >
         {wizard && step > 1 || canBack ? 'Back' : 'Cancel'}
       </Button>}
-      {wizard && !wizCheckout ? null : wizard ? (
-        <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
-          {submitting ? 'Creating...' : (precheck.warn || anyRowOverride) ? 'Book anyway…' : `Confirm · ${wizTotal.count > 1 ? `${wizTotal.count} services` : selectedService?.name || ''}${priceNote(wizTotal)}`}
-        </Button>
+      {wizard && (!wizCheckout || inlineConfirm) ? null : wizard ? (
+        (precheck.warn || anyRowOverride)
+          ? <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">{submitting ? 'Creating...' : 'Book anyway…'}</Button>
+          : <>
+            <span className="min-w-0 truncate text-body-medium font-body-medium text-text-primary tabular-nums" data-qc-footer-total>{wizTotal.count > 1 ? `${wizTotal.count} services` : selectedService?.name || ''}{priceNote(wizTotal)}</span>
+            <Tooltip label="Confirm booking" className="contents"><Button key="create" type="submit" form="quick-create-form" iconOnly iconName="Check" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip>
+          </>
       ) : <Button key="create" type="submit" form="quick-create-form" disabled={createDisabled} loading={submitting} className="whitespace-nowrap">
         {submitting ? (edit ? 'Saving...' : addMode ? 'Adding...' : 'Creating...') : edit ? 'Save changes' : bookingMode === 'group' ? `Create ${peopleCount} bookings` : (precheck.warn || anyRowOverride) ? 'Book anyway…' : addMode ? 'Add to booking' : 'Create booking'}
       </Button>}
@@ -1540,6 +1546,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <ExtraServiceRows
                 offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard}
                 firstCard={{
+                  confirm: confirmBtn,
                   locked: firstEdit?.locked || '',
                   serviceId, therapistId: selectedTherapistIds[0] || '', start: bookingTime, flash: flashSvc === 'service' && !serviceId,
                   firstServices: pickerServices, loading: servicesLoading, openSignal: wizard && !serviceId ? 0 : openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
