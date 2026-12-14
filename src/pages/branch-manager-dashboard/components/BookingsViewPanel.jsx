@@ -775,7 +775,7 @@ const BookingsViewPanel = ({ branchId }) => {
           <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
             {isMd && <>{chips}{sortCols}</>}
             {searchBox}
-            {columnsMenu}
+            {isMd && columnsMenu}
           </div>
         </div>
       </div>

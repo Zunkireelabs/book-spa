@@ -10,7 +10,7 @@ import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from 
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
-import { ErrorBlock, SearchBox, LifecycleStrip, ListTotal, ListFooter } from '../Area/listKit';
+import { ErrorBlock, SearchBox, LifecycleStrip, ListTotal, ListFooter, SortMenu } from '../Area/listKit';
 import CustomerPanel from './CustomerPanel';
 import CustomersSpotlight from './CustomersSpotlight';
 import { useBranch } from '../../../../contexts/BranchContext';
@@ -402,13 +402,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   );
 
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or email" ariaLabel="Search customers" />;
-  const sortMenu = (
-    <Menu title="Sort by" trigger={(open, toggle) => (
-      <Button variant="ghost" size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right">Sort {SORTS[sort].label}</Button>)}>
-      {(close) => Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp).map(([id, s]) => (
-        <Button key={id} variant="ghost" size="sm" onClick={() => { patchParams({ sort: id, dir: '' }); close(); }} className="w-full justify-start" {...(sort === id ? { iconName: 'Check', iconPosition: 'right' } : {})}>{s.label}</Button>))}
-    </Menu>
-  );
+  const sortMenu = <SortMenu sorts={Object.fromEntries(Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp))} value={sort} onChange={(id) => patchParams({ sort: id, dir: '' })} />;
   const columnsMenu = (
     <Menu title="Columns" trigger={(open, toggle) => (
       <Button variant="secondary" size="sm" iconOnly iconName="Columns" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>

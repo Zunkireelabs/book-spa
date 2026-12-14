@@ -55,13 +55,15 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   const search = options.length > SEARCH_FROM && (
     <SearchBox autoFocus={!phone} value={q} onChange={setQ} placeholder={`Search ${String(label).toLowerCase()}`} ariaLabel={`Search ${label}`} className="shrink-0 w-full" />
   );
-  // Desktop, short list: the BoardUI Select (Customers data-table header). Long lists keep the searchable menu; phone keeps the bottom sheet.
-  if (!phone && options.length > 0 && options.length <= SEARCH_FROM) {
+  // Desktop: always the BoardUI Select (Customers data-table header; long lists scroll and type-ahead). Phone keeps the searchable bottom sheet.
+  if (!phone) {
     const ALL = '__all';
+    const l = String(label).toLowerCase();
+    const allText = `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; // "All services", "All staff"
     return (
-      <Select aria-label={String(label)} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
+      <Select aria-label={String(label)} isDisabled={options.length === 0} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
         onSelectionChange={(k) => onChange(k === ALL ? '' : options.find((o) => String(o.id) === String(k))?.id)}>
-        <SelectItem id={ALL} textValue={`All ${label}`}>{`All ${String(label).toLowerCase()}`}</SelectItem>
+        <SelectItem id={ALL} textValue={allText}>{allText}</SelectItem>
         {options.map((o) => <SelectItem key={o.id} id={String(o.id)} textValue={String(o.label)}>{o.label}</SelectItem>)}
       </Select>
     );
