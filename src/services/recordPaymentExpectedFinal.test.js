@@ -123,6 +123,24 @@ describe('recordPayment expectedFinal', () => {
     const none = await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 100, paymentMode: 'Membership' }], expectedFinal: 100 });
     expect(none.error.saved).toBeUndefined();
   });
+  it('ZNLY-691: a membership call lost in transport is UNCONFIRMED (not "not recorded"); a database refusal stays a refusal', async () => {
+    booking.final_amount = 100;
+    const lost = (error) => rpcMock.mockImplementation(async (fn) => (fn === 'record_membership_payment' ? { data: null, error } : { data: { payment_ids: ['p1'] }, error: null }));
+    const tenders = [{ amount: 50, paymentMode: 'Cash' }, { amount: 50, paymentMode: 'Membership' }];
+    for (const e of [{ message: 'TypeError: Failed to fetch' }, { code: '', message: 'timeout' }, { code: '57014', message: 'canceling statement' }, { code: 'PGRST301', message: 'JWT expired' }]) {
+      lost(e);
+      const r = await recordPayment({ bookingId: 'bk1', tenders, expectedFinal: 100 });
+      expect(r.error.saved).toBe(50);
+      expect(r.error.unconfirmed).toBe(50);
+    }
+    lost({ code: 'P0001', message: 'insufficient wallet balance' });
+    const refused = await recordPayment({ bookingId: 'bk1', tenders, expectedFinal: 100 });
+    expect(refused.error.unconfirmed).toBeUndefined();
+    const f = await (async () => { lost({ message: 'Failed to fetch' }); return recordBundledAllocationsDetailed({ allocations: [{ bookingId: 'bk1', tenders }], bookings: [{ bookingId: 'bk1', bookingNumber: 'BK-9' }], expectedFinals: { bk1: 100 } }); })();
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ unconfirmed: true, amount: 50 });
+    expect(f[0].text).toContain("We couldn't confirm the membership payment");
+  });
   it('a package tender with nothing left to settle redeems no session', async () => {
     booking.final_amount = 100;
     await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 100, paymentMode: 'Cash' }, { amount: 1, paymentMode: 'SessionPackage', packageId: 'pk1' }], expectedFinal: 100 });
@@ -130,7 +148,7 @@ describe('recordPayment expectedFinal', () => {
   });
   it('a bundled booking that failed part-way reports only the UNSAVED amount (Cash 50 saved, wallet 50 refused)', async () => {
     booking.final_amount = 100;
-    rpcMock.mockImplementation(async (fn) => (fn === 'record_membership_payment' ? { data: null, error: { message: 'insufficient wallet balance' } } : { data: { payment_ids: ['p1'] }, error: null }));
+    rpcMock.mockImplementation(async (fn) => (fn === 'record_membership_payment' ? { data: null, error: { code: 'P0001', message: 'insufficient wallet balance' } } : { data: { payment_ids: ['p1'] }, error: null }));
     const f = await recordBundledAllocationsDetailed({ allocations: [{ bookingId: 'bk1', tenders: [{ amount: 50, paymentMode: 'Cash' }, { amount: 50, paymentMode: 'Membership' }] }], bookings: [{ bookingId: 'bk1', bookingNumber: 'BK-9' }], expectedFinals: { bk1: 100 } });
     expect(f).toHaveLength(1);
     expect(f[0].amount).toBe(50);
