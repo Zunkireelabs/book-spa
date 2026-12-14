@@ -77,8 +77,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (error) {
       // Deadlock / serialization failure (rare: a visit and a single online booking for the same phone at a capped
-      // branch). Postgres rolled our side back, so the marketplace can safely retry with the same idempotency_key.
-      if (error.code === '40P01' || error.code === '40001') {
+      // branch), or a unique violation (two requests racing on one idempotency_key). Postgres rolled our side back,
+      // so the marketplace can safely retry with the same idempotency_key: the retry replays the saved visit.
+      if (error.code === '40P01' || error.code === '40001' || error.code === '23505') {
         console.warn('public_create_visit retryable error:', error.code);
         return json({ success: false, error_code: 'RETRY', message: 'Busy, please try again.' }, 503);
       }
