@@ -488,6 +488,7 @@ const BookingActionModal = ({
   const legacyGroups = !multiServiceBookings;
   const [groupSiblings, setGroupSiblings] = useState([]);
   const [blockRows, setBlockRows] = useState(null); // null = not loaded yet
+  const [pickedIds, setPickedIds] = useState(() => new Set()); // services ticked for the bulk button (empty = all)
   const [blockReload, setBlockReload] = useState(0);
   const [rowBusy, setRowBusy] = useState(null);
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
@@ -1830,17 +1831,20 @@ const BookingActionModal = ({
   // so every check (future day, locked, paid, state machine in onUpdateStatus) runs per service exactly as from that service's own menu.
   const bulk = (() => {
     if (isViewer || isLocked || !onUpdateStatus || !blockReady || block.live.length === 0) return null;
-    const acts = block.live.map((r) => blockRowAction(r));
-    const step = [['confirm', 'Confirm all'], ['start', 'Start all'], ['done', 'Mark all done']].find(([k]) => acts.some((a) => a?.[k]));
+    const all = block.live.map((r) => ({ id: r.id, a: blockRowAction(r) }));
+    const ticked = all.filter((x) => pickedIds.has(x.id) && (x.a?.confirm || x.a?.start || x.a?.done));
+    const scope = ticked.length ? ticked : all; // ticked services only; none ticked = every service, as before
+    const acts = scope.map((x) => x.a);
+    const step = [['confirm', 'Confirm'], ['start', 'Start'], ['done', 'Mark done']].map(([k, w]) => [k, ticked.length ? `${w} ${acts.filter((a) => a?.[k]).length} selected` : w === 'Mark done' ? 'Mark all done' : `${w} all`]).find(([k]) => acts.some((a) => a?.[k]));
     if (!step) return block.live.every((r) => r.status === 'completed' || r.paymentStatus === 'paid') ? { tone: 'completed', text: block.allPaid ? 'All paid' : 'Service done · ready for checkout' } : null;
     const [k, label] = step;
     const todo = acts.map((a) => a?.[k]).filter(Boolean);
     const stuck = todo.every((a) => a.disabled);
     return {
       tone: k === 'confirm' ? 'pending' : k === 'start' ? 'confirmed' : 'in-progress',
-      text: k === 'confirm' ? `${block.waiting} of ${block.count} waiting for confirmation` : k === 'start' ? 'Ready to start' : 'Finish when the service ends',
+      text: ticked.length ? `${ticked.length} selected` : k === 'confirm' ? `${block.waiting} of ${block.count} waiting for confirmation` : k === 'start' ? 'Ready to start' : 'Finish when the service ends',
       label, disabled: stuck, reason: stuck ? todo[0]?.reason : null,
-      run: async () => { for (const a of todo) { if (a.disabled) continue; if ((await a.run()) === false) return false; } return true; }, // false = a step was refused (Confirm & checkout then stays closed)
+      run: async () => { for (const a of todo) { if (a.disabled) continue; if ((await a.run()) === false) return false; } setPickedIds(new Set()); return true; }, // false = a step was refused (Confirm & checkout then stays closed)
     };
   })();
   const blockPaid = block.allPaid ? { label: 'Paid', cls: 'bg-success/10 text-success' } : block.paid > 0 ? { label: 'Part paid', cls: 'bg-warning/10 text-warning' } : { label: 'Not paid yet', cls: 'bg-warning/10 text-warning' };
@@ -2078,6 +2082,8 @@ const BookingActionModal = ({
             {!(isEditing && activeTab === 'details') && (blockReady ? (
               <BookingServicesBlock
                 block={block}
+                picked={pickedIds}
+                onPick={(id) => setPickedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                 alsoRows={activeTab === 'details' && isPanel && clientDayRows ? clientDayRows.map(toBlockRow).sort((a, b) => (a.start || '').localeCompare(b.start || '')) : null}
                 mode={activeTab === 'details' ? 'full' : 'strip'}
                 canViewPrices={canViewPrices}

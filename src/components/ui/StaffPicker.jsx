@@ -169,7 +169,7 @@ const StaffPicker = ({
         {note}
         {people.length > 0 && (
           <>
-            {(people.length > SEARCH_MIN || query) && <div className={header && !boxed ? 'px-3' : 'mt-2'}><SearchBox value={query} onChange={setQuery} placeholder={`Search ${staffPluralLower}`} className="w-full" /></div>}
+            {(people.length > SEARCH_MIN || query) && <div className={header && !boxed ? 'px-3' : boxed ? 'mt-2 px-3' : 'mt-2'}><SearchBox value={query} onChange={setQuery} placeholder={`Search ${staffPluralLower}`} className="w-full" /></div>}
             {!header && !single && (
               <>
                 <div className="mt-1.5 flex justify-between text-xs text-text-secondary">

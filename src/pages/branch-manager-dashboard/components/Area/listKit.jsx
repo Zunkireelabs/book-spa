@@ -13,6 +13,8 @@ import { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { DateField } from '../../../../components/ui/PanelFormKit';
 import Button from '../../../../components/ui/Button';
 import { Switch } from 'components/base/switch/switch';
+import { Select, SelectItem } from 'components/base/select/select';
+import { Pagination } from 'components/base/pagination/pagination';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { getAreaForView, getVisibleTabs } from './areaTabsRegistry';
@@ -216,18 +218,11 @@ export const RangeMenu = ({ id, from, to, today, onPick }) => {
 
 export { default as SearchBox } from 'components/ui/SearchBox';
 
-/** "Sort <b>Label</b> ▾" menu over `{ id: { label } }`. */
+/** "Sort: Label" BoardUI Select over `{ id: { label } }`. */
 export const SortMenu = ({ sorts, value, onChange, label = 'Sort' }) => (
-  <Menu title="Sort by" trigger={(open, toggle) => (
-    <Button variant="ghost" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-button-ghost-hover!' : ''}
-      trailingIcon={<Icon name="ChevronDown" className={`spa-transition-fast`} />}>
-      {label} <b className="text-body-medium text-text-primary">{localizeBranch(sorts[value].label)}</b>
-    </Button>)}>
-    {(close) => Object.entries(sorts).map(([id, s]) => (
-      <Button key={id} variant="ghost" size="small" role="menuitemradio" aria-checked={value === id} onClick={() => { onChange(id); close(); }} className="w-full justify-start">
-        {MENU_CHECK(value === id)}{localizeBranch(s.label)}
-      </Button>))}
-  </Menu>
+  <Select aria-label="Sort by" className="shrink-0" popoverClassName="min-w-40" selectedKey={value} renderValue={`${label}: ${localizeBranch(sorts[value].label)}`} onSelectionChange={(k) => onChange(String(k))}>
+    {Object.entries(sorts).map(([id, o]) => <SelectItem key={id} id={id} textValue={localizeBranch(o.label)}>{localizeBranch(o.label)}</SelectItem>)}
+  </Select>
 );
 
 /** A set filter that can only be removed ("Has due", a member from "See all"). */
@@ -285,19 +280,8 @@ export const pageWindow = (page, count) => {
   [...keep].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push('…'); out.push(n); });
   return out;
 };
-/** Previous · 1 2 3 … · Next (BoardUI data table footer). Hidden when there is one page. */
-export const PageNav = ({ page, pageCount, onPage }) => pageCount > 1 && (
-  <nav aria-label="Pagination" className="flex items-center gap-1">
-    <Button variant="secondary" size="sm" iconName="ArrowLeft" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page"><span className="hidden sm:inline">Previous</span></Button>
-    <span className="hidden sm:flex items-center gap-0.5 mx-1">
-      {pageWindow(page, pageCount).map((n, i) => (n === '…'
-        ? <span key={`g${i}`} className="w-8 text-center text-text-tertiary">…</span>
-        : <Button key={n} variant={n === page ? 'secondary' : 'ghost'} size="sm" aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`} onClick={() => onPage(n)} className="min-w-8 tabular-nums">{n}</Button>))}
-    </span>
-    <span className="sm:hidden px-2 text-caption-1-regular text-text-tertiary tabular-nums">{page} / {pageCount}</span>
-    <Button variant="secondary" size="sm" iconName="ArrowRight" iconPosition="right" disabled={page >= pageCount} onClick={() => onPage(page + 1)} aria-label="Next page"><span className="hidden sm:inline">Next</span></Button>
-  </nav>
-);
+/** BoardUI Pagination footer. Hidden when there is one page. */
+export const PageNav = ({ page, pageCount, onPage }) => pageCount > 1 && <Pagination page={page} totalPages={pageCount} onChange={onPage} />;
 export const thClass = (stuck) => `h-[34px] text-caption-1-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
 /** For a TableColumn of the BoardUI Table (it already paints bg, border and type); only the page-sticky part. Pair with style={{ top }} and containerClassName="overflow-visible". */
 /** Spread on a wrapper of buttons/switches inside a TableRow with onAction: the row is a react-aria press, so click-stopPropagation alone no longer keeps the row from opening. */

@@ -5,6 +5,7 @@ import Icon from '../AppIcon';
 import BottomSheet, { useMediaQuery } from './BottomSheet';
 import { CONTROL } from './control';
 import { MENU_ITEM } from './SideMenu';
+import { Select, SelectItem } from 'components/base/select/select';
 
 // Shared by the list pages' toolbars (Customers, Bookings): outside-click/Esc dismissal, the dashed "+ Filter" chip and a small menu.
 
@@ -54,6 +55,17 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   const search = options.length > SEARCH_FROM && (
     <SearchBox autoFocus={!phone} value={q} onChange={setQ} placeholder={`Search ${String(label).toLowerCase()}`} ariaLabel={`Search ${label}`} className="shrink-0 w-full" />
   );
+  // Desktop, short list: the BoardUI Select (Customers data-table header). Long lists keep the searchable menu; phone keeps the bottom sheet.
+  if (!phone && options.length > 0 && options.length <= SEARCH_FROM) {
+    const ALL = '__all';
+    return (
+      <Select aria-label={String(label)} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
+        onSelectionChange={(k) => onChange(k === ALL ? '' : options.find((o) => String(o.id) === String(k))?.id)}>
+        <SelectItem id={ALL} textValue={`All ${label}`}>{`All ${String(label).toLowerCase()}`}</SelectItem>
+        {options.map((o) => <SelectItem key={o.id} id={String(o.id)} textValue={String(o.label)}>{o.label}</SelectItem>)}
+      </Select>
+    );
+  }
   const empty = options.length === 0 ? 'Nothing to filter by yet' : shown.length === 0 ? 'No match' : null;
   const rows = shown.map((o) => (
     <Button key={o.id} variant="ghost" size="sm" role="option" aria-selected={value === o.id} onClick={() => pick(o.id)} className="w-full justify-start shrink-0">

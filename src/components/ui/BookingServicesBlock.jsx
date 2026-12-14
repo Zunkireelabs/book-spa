@@ -5,6 +5,7 @@ import { formatClockTime, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
 import SideMenu, { MENU_DIVIDER } from './SideMenu';
+import { Checkbox as BoardCheckbox } from 'components/base/checkbox/checkbox';
 import Button from './Button';
 
 // ZNLY-402 piece 4 / ZNLY-435: the constant "This booking" card of the booking panel: every booking, every org (1 service = a card with 1 row).
@@ -37,6 +38,9 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
   // `own`: 2+ services, each carries its own start–end and length (the card header then shows the date only).
   const ownTime = own && time ? `${time}${r.minutes ? ` · ${r.minutes} min` : ''}` : '';
   const staffName = r.staff.length ? r.staff.join(', ') : '';
+  const wordChip = showWord && (
+    <span className={`inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-full text-caption-2-medium ${r.paymentStatus === 'paid' ? 'bg-success/10 text-success' : (CHIP[r.status] || [])[1] || 'bg-background text-text-secondary'}`} data-row-locked={lock === word ? true : undefined}>{lock === word && <Icon name="Lock" size={11} />}{word}</span>
+  );
   return (
   <div className="flex-1 min-w-0">
     {time && compact && <p className="text-caption-1-medium text-text-secondary truncate tabular-nums">{time}{r.minutes ? ` · ${r.minutes} min` : ''}</p>}
@@ -46,6 +50,7 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
         <span className="shrink-0">{ownTime}</span>
         {staffName && <span className="inline-flex items-center gap-1 min-w-0 font-semibold"><StaffIcon size={16} /><span className="truncate">{staffName}</span></span>}
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
+        {wordChip}
         {tail}
       </p>
     ) : (staffName || r.room) && (
@@ -54,9 +59,7 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
       </p>
     )}
-    {showWord && (
-      <span className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-caption-2-medium ${r.paymentStatus === 'paid' ? 'bg-success/10 text-success' : (CHIP[r.status] || [])[1] || 'bg-background text-text-secondary'}`} data-row-locked={lock === word ? true : undefined}>{lock === word && <Icon name="Lock" size={11} />}{word}</span>
-    )}
+    {!ownTime && showWord && <div className="mt-1">{wordChip}</div>}
   </div>
   );
 };
@@ -69,10 +72,17 @@ const lockTail = (r, acts, showWord) => {
 };
 
 // The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
+const STEP_COL = 'shrink-0 w-9 sm:w-[88px] flex justify-end'; // one fixed column so the buttons and prices line up on every row
 const RowStep = ({ acts, busy, name }) => {
   const step = acts?.confirm ? ['Confirm', acts.confirm, 'Check'] : acts?.start ? ['Start', acts.start, 'Play'] : acts?.done ? ['Done', acts.done, 'CheckCircle'] : null;
-  if (!step) return null;
-  return <Tooltip label={step[1].reason || undefined} className="contents"><Button variant="secondary" size="sm" disabled={step[1].disabled || busy} iconName={step[2]} onClick={step[1].run} aria-label={`${step[0]} ${name}`} className="shrink-0">{step[0]}</Button></Tooltip>;
+  if (!step) return <span className="w-9 shrink-0" aria-hidden />; // keeps the price column in line on rows with no step
+  return (
+    <span className="w-9 shrink-0 flex justify-center">
+      <Tooltip label={step[1].reason || `${step[0]} service`} className="contents">
+        <Button variant="ghost" size="sm" iconOnly iconName={step[2]} disabled={step[1].disabled || busy} onClick={step[1].run} aria-label={`${step[0]} ${name}`} />
+      </Tooltip>
+    </span>
+  );
 };
 
 // The ⋮ on a service row: one white popover with every action for THAT service (start / confirm / done, Edit, length, remove). Edit opens the form for this service only. Discount is checkout-only.
@@ -161,6 +171,8 @@ export const BookingMoney = ({ block, paidState, canViewPrices = true, earlier =
 
 const BookingServicesBlock = ({
   block,            // buildBookingBlock() result
+  picked = null,    // Set of ticked service ids (the bulk button then acts on those only); with onPick = the tick boxes show on rows that have a next step
+  onPick,
   alsoRows = null,  // display rows of the client's OTHER visits that day (any staff): listed under the table, clickable, never in the total
   mode = 'full',
   paidState,        // e.g. { label: 'Not paid yet', tone: 'warning' }: the same word the panel uses for money state
@@ -212,13 +224,15 @@ const BookingServicesBlock = ({
     );
   }
   const collapsed = false;
+  // Tick boxes only where there is a choice: 2+ services that each have a next step.
+  const tickable = mode === 'full' && !!onPick && block.rows.filter((x) => { const a = rowAction?.(x); return a && (a.confirm || a.start || a.done); }).length >= 2;
   return (
     <section className="space-y-3 mb-5" data-booking-block data-mode={mode} aria-label="This booking">
       {/* The next step for every service: a quiet line + a secondary button (Checkout is the view's one primary). No button = nothing to do here. */}
       {bulk?.run && (
         <div className="flex items-center gap-3" data-block-bulk data-tone={bulk.tone}>
           <span className="flex-1 min-w-0 text-body-regular text-text-secondary">{bulk.text}</span>
-          <Tooltip label={bulk.reason || undefined} className="contents"><Button variant="secondary" size="sm" disabled={bulk.disabled} onClick={bulk.run} className="shrink-0 max-lg:h-11">{bulk.label}</Button></Tooltip>
+          <Tooltip label={bulk.reason || undefined} className="contents"><Button variant="secondary" size="small" iconName={bulk.label.startsWith('Confirm') ? 'Check' : bulk.label.startsWith('Start') ? 'Play' : 'CheckCircle'} disabled={bulk.disabled} onClick={bulk.run} className="shrink-0">{bulk.label}</Button></Tooltip>
         </div>
       )}
       {!collapsed && (
@@ -243,15 +257,18 @@ const BookingServicesBlock = ({
             return (
               <li key={r.id} data-block-row={r.id} data-open={here ? 'true' : undefined} className={here && block.rows.length > 1 ? 'bg-accent-50 shadow-[inset_3px_0_0_var(--color-accent-500)]' : ''}>
                 <div className="flex items-center gap-2 px-3 py-2.5">
+                  {tickable && (acts?.confirm || acts?.start || acts?.done
+                    ? <BoardCheckbox size="md" aria-label={`Select ${r.name}`} isSelected={picked?.has(r.id) || false} onChange={() => onPick(r.id)} />
+                    : <span className="w-4 shrink-0" aria-hidden />)}
                   <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
                     aria-current={here ? 'true' : undefined}
                     className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
                     <RowMain r={r} compact={mode === 'strip'} use24h={use24h} showWord={showWord} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
                   </button>
                   <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
-                  {canViewPrices && <span className={`text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  {canViewPrices && <span className={`w-24 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
                   {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
-                  {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len) && <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} />}
+                  {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}
                 </div>
                 {editNode?.(r)}
               </li>
@@ -260,8 +277,10 @@ const BookingServicesBlock = ({
           {mode === 'full' && alsoRows?.map((r) => (
             <li key={r.id} data-block-row={r.id} data-also-today>
               <button type="button" disabled={!onSelect} onClick={() => onSelect?.(r.id)} className="flex items-center gap-2 w-full px-3 py-2.5 text-left cursor-pointer hover:opacity-80">
+                {tickable && <span className="w-4 shrink-0" aria-hidden />}
                 <RowMain r={r} use24h={use24h} own />
-                {canViewPrices && <span className="text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
+                <span className="w-9 shrink-0" aria-hidden />
+                {canViewPrices && <span className="w-24 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
                 <span className="w-9 shrink-0" aria-hidden />
               </button>
             </li>

@@ -63,7 +63,7 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
   const bg = selected ? 'bg-[#F2F6F0]' : unread ? 'bg-[#F7FAF6] hover:bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9]';
   // Phone (no `sm` column set): the row stacks name, phone, service and status, so it gets real vertical padding and a 64px floor
   // (the status chip used to touch the divider / next row at the fixed 56px). From sm the columns are single-line: unchanged.
-  const rowH = bp.sm ? 'h-14' : 'h-16';
+  const rowH = bp.sm ? 'h-11' : 'h-14';
   return (
     <TableRow id={b.bookingId} data-booking-id={b.bookingId} data-unread={unread || undefined} data-dim={dim || undefined} aria-selected={selected || undefined}
       onAction={onOpen} onFocus={onFocusRow}

@@ -110,7 +110,7 @@ const CustomerList = ({ kind, customers, ready = true, branchId = null, title, s
     return recentIds.map((id) => byId.get(id)).filter(Boolean);
   }, [searching, customers, recentIds]);
   return (
-    <div>
+    <div className="pb-2">
       <div className="px-4 pt-4 pb-3 pr-14 md:hidden">
         <h3 className="font-heading text-headline-medium text-text-primary">{title}</h3>
         {sub && <p className="text-body-regular text-text-secondary">{sub}</p>}

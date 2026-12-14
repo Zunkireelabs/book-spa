@@ -577,25 +577,29 @@ const BookingsViewPanel = ({ branchId }) => {
   const setFilter = (k) => (v) => patch({ [k]: v });
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone, booking" ariaLabel="Search bookings" />;
-  // BoardUI Select dropdowns (the Customers data-table header): "" (no filter) <-> the 'all' key.
-  const pick = (label, allLabel, opts, value, key) => (
-    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-40" selectedKey={value || 'all'} onSelectionChange={(k) => setFilter(key)(k === 'all' ? '' : String(k))}>
-      <SelectItem id="all" textValue={allLabel}>{allLabel}</SelectItem>
-      {opts.map((o) => <SelectItem key={o.id} id={String(o.id)} textValue={o.label}>{o.label}</SelectItem>)}
+  const statusSelect = (
+    <Select aria-label="Status" className="shrink-0" popoverClassName="min-w-52" selectedKey={viewChip} onSelectionChange={(k) => patch({ bv: k === 'all' ? '' : String(k) })}
+      renderValue={<span className="inline-flex items-center gap-1.5">{VIEWS.find((v) => v.id === viewChip)?.color && <i className="size-1.5 rounded-full" style={{ background: VIEWS.find((v) => v.id === viewChip).color }} />}{viewChip === 'all' ? 'All statuses' : VIEWS.find((v) => v.id === viewChip).label}<span className="tabular-nums text-text-tertiary" data-count={viewChip}>{hasData ? counts[viewChip] : null}</span></span>}>
+      {VIEWS.map((v) => (
+        <SelectItem key={v.id} id={v.id} textValue={v.label}>
+          <span className="flex w-full items-center gap-2">
+            {v.color ? <i className="size-1.5 rounded-full" style={{ background: v.color }} /> : <i className="size-1.5" />}
+            <span className="flex-1">{v.label}</span>
+            <span className="tabular-nums text-text-tertiary">{hasData ? counts[v.id] : null}</span>
+          </span>
+        </SelectItem>
+      ))}
     </Select>
   );
   const chips = (
     <>
-      {pick(teamMemberWord(), `All ${teamMemberLower()}s`, therapistOptions, filters.therapist, 'th')}
-      {pick('Service', 'All services', serviceOptions, filters.service, 'sv')}
-      {enableRooms && pick(locationLabel, `All ${locationLabel.toLowerCase()}s`, roomOptions, filters.room, 'rm')}
+      {statusSelect}
+      <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('th')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
+      <FilterChip label="Service" value={filters.service} options={serviceOptions} onChange={setFilter('sv')} selectedLabel={serviceOptions.find((o) => o.id === filters.service)?.label} />
+      {enableRooms && <FilterChip label={locationLabel} value={filters.room} options={roomOptions} onChange={setFilter('rm')} selectedLabel={roomOptions.find((o) => o.id === filters.room)?.label} />}
     </>
   );
-  const sortCols = (
-    <div className="flex items-center gap-2.5">
-      <Select aria-label="Sort by" className="shrink-0" popoverClassName="min-w-40" selectedKey={sort} renderValue={`Sort: ${SORTS[sort].label}`} onSelectionChange={(k) => patch({ sort: k === 'time' ? '' : String(k) })}>
-        {Object.entries(SORTS).map(([id, o]) => <SelectItem key={id} id={id} textValue={o.label}>{o.label}</SelectItem>)}
-      </Select>
+  const columnsMenu = (
       <Menu title="Columns" trigger={(open, toggle) => (
         <Button variant="secondary" iconOnly icon={<Icon name="Columns" />} onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-background-primary-hover!' : ''} />)}>
         {() => COLUMN_DEFS.map((c) => (
@@ -603,6 +607,12 @@ const BookingsViewPanel = ({ branchId }) => {
             <input type="checkbox" className={MENU_BOX} checked={columns[c.id]} onChange={() => setColumns((s) => ({ ...s, [c.id]: !s[c.id] }))} />{c.label}
           </label>))}
       </Menu>
+  );
+  const sortCols = (
+    <div className="flex items-center gap-2.5">
+      <Select aria-label="Sort by" className="shrink-0" popoverClassName="min-w-40" selectedKey={sort} renderValue={`Sort: ${SORTS[sort].label}`} onSelectionChange={(k) => patch({ sort: k === 'time' ? '' : String(k) })}>
+        {Object.entries(SORTS).map(([id, o]) => <SelectItem key={id} id={id} textValue={o.label}>{o.label}</SelectItem>)}
+      </Select>
     </div>
   );
 
@@ -684,8 +694,7 @@ const BookingsViewPanel = ({ branchId }) => {
     </div>
   );
   const viewRow = (
-    <div className="flex items-center -ml-2.5">
-      {viewTabs}
+    <div className="flex items-center justify-end">
       {isTodayView && availability && therapists.length > 0 && (
         <FreeNowChip availability={availability} nowLabel={clockLabel(nowHM)} serviceNamesFor={serviceNamesFor} onBook={readOnly ? undefined : bookTherapist} />
       )}
@@ -759,17 +768,18 @@ const BookingsViewPanel = ({ branchId }) => {
       {needsLine}
       <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        <div className="pt-3 pb-3">{viewRow}</div>
+        {isTodayView && availability && therapists.length > 0 && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
         <div className={`flex items-center gap-2 pt-3 pb-3 flex-wrap ${CARD_TOP}`}>
           {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
           {dateNav}
           <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
             {isMd && <>{chips}{sortCols}</>}
             {searchBox}
+            {columnsMenu}
           </div>
         </div>
       </div>
-      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}</ScrollRow>}
+      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}{columnsMenu}</ScrollRow>}
       <div data-bookings-root className={`sm:border-x sm:border-border ${!loading && showList && visible.length > 0 ? '' : 'sm:border-b sm:rounded-b-2xl'}`}>
         {error && <ErrorBlock error={error} onRetry={() => load()} />}
         {showList && (
