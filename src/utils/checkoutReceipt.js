@@ -37,6 +37,9 @@ export function quickCashOptions(cashAmount) {
  * amount is not the balance (the price may have moved). `dues` null/missing = the read failed: the receipt then says the balance could not be checked
  * and adds nothing to what is still to pay. `unallocated` = entered money no payment request received (more tenders than the bookings it could pay whole): not paid, so it leaves `total` and is still to pay.
  */
+/** The one sentence for a membership payment whose outcome could not be confirmed (ZNLY-691). */
+export const UNCONFIRMED_MEMBERSHIP_TEXT = "We couldn't confirm the membership payment. Check payment history before collecting again.";
+
 export function withNotRecorded(r, notRecorded = [], dues = null, shortfalls = {}, unallocated = 0) {
   const un = Math.max(0, Number(unallocated) || 0);
   const missed = round2(notRecorded.reduce((n, f) => n + (Number(f.amount) || 0), 0));
@@ -44,15 +47,21 @@ export function withNotRecorded(r, notRecorded = [], dues = null, shortfalls = {
   const owed = known ? round2(notRecorded.reduce((n, f) => n + Number(dues[f.bookingId]), 0)) : 0;
   // `r.leftover` already holds the shortfall each unsaved booking had before the submit (`shortfalls`); its current balance REPLACES that, never adds to it
   const counted = known ? round2(notRecorded.reduce((n, f) => n + (Number(shortfalls?.[f.bookingId]) || 0), 0)) : 0;
-  return { ...r, notRecorded, notRecordedAmount: missed, balanceUnknown: !known, tenders: [], total: round2(r.total - missed - un), leftover: round2(Math.max(0, (r.leftover || 0) - counted) + owed + un) };
+  return { ...r, ...(notRecorded.some((f) => f.unconfirmed) ? { walletAfter: [] } : {}), notRecorded, notRecordedAmount: missed, balanceUnknown: !known, tenders: [], total: round2(r.total - missed - un), leftover: round2(Math.max(0, (r.leftover || 0) - counted) + owed + un) };
 }
 
 /** The success line under the amount. `leftover` is everything still to pay on the booking (this checkout's shortfall + services left unticked), never a waiting-for-confirmation one. */
 export function receiptStatus(r) {
   // `waiting` = NPR of services of this booking still waiting for confirmation: never say "fully paid" while one is open.
   if (r.notRecorded?.length) {
-    const names = r.notRecorded.map((f) => `${f.bookingNumber}${f.reason ? ` (${String(f.reason).replace(/[.\s]+$/, '')})` : ''}`).join('; ');
-    const tail = r.balanceUnknown ? `NPR ${fmtNum(r.notRecordedAmount)} not recorded, current balance could not be checked${r.leftover > 0 ? `; NPR ${fmtNum(r.leftover)} still to pay on this booking` : ''}` : `NPR ${fmtNum(r.leftover)} still to pay`;
+    // ZNLY-691: a membership payment whose answer was lost is NOT "not recorded" (it may be stored): say so, and send staff to the history before collecting again.
+    const unc = r.notRecorded.filter((f) => f.unconfirmed);
+    const rec = r.notRecorded.filter((f) => !f.unconfirmed);
+    const names = rec.map((f) => `${f.bookingNumber}${f.reason ? ` (${String(f.reason).replace(/[.\s]+$/, '')})` : ''}`).join('; ');
+    const tail = r.balanceUnknown ? `NPR ${fmtNum(rec.reduce((n, f) => n + (Number(f.amount) || 0), 0))} not recorded, current balance could not be checked${r.leftover > 0 ? `; NPR ${fmtNum(r.leftover)} still to pay on this booking` : ''}` : `NPR ${fmtNum(r.leftover)} still to pay`;
+    const uncText = `NPR ${fmtNum(unc.reduce((n, f) => n + (Number(f.amount) || 0), 0))} membership payment not confirmed. ${UNCONFIRMED_MEMBERSHIP_TEXT}`;
+    const paid = r.total > 0 ? `Paid NPR ${fmtNum(r.total)}. ` : '';
+    if (unc.length) return { due: true, text: `${paid}${rec.length ? `Not recorded: ${names}. ` : ''}${uncText}` }; // the balance is not quoted: the unconfirmed amount may already be taken from it
     return { due: true, text: `Paid NPR ${fmtNum(r.total)}. Not recorded: ${names}. ${tail}` };
   }
   const waiting = r.waiting > 0 ? ` · NPR ${fmtNum(r.waiting)} waiting for confirmation` : '';

@@ -1009,10 +1009,12 @@ const PaymentModal = ({
       if (stock) { cp.markBusy(stock.variantId, stock.left, stock.message); setError(null); return; }
       console.error('[Checkout] payment failed:', result.error);
       const savedPart = Number(result.error.saved) || 0;
-      if (savedPart > 0) { // ZNLY-691: some tenders were recorded before one was refused: say so, with what was NOT recorded and the balance now
+      const unconfirmedPart = Number(result.error.unconfirmed) || 0; // ZNLY-691: a membership debit whose answer was lost: shown as unconfirmed, never as "not recorded"
+      if (savedPart > 0 || unconfirmedPart > 0) { // ZNLY-691: some tenders were recorded before one was refused: say so, with what was NOT recorded and the balance now
         const asked = round2(primaryTenders.reduce((n, t) => n + t.amount, 0));
         const notRecorded = [
-          { bookingId: mainBookingId, bookingNumber, reason: friendlyCheckoutError(result.error, { refreshes: !!onStale }).message, amount: Math.max(0, round2(asked - savedPart)) },
+          ...(round2(asked - savedPart - unconfirmedPart) > 0 ? [{ bookingId: mainBookingId, bookingNumber, reason: friendlyCheckoutError(result.error, { refreshes: !!onStale }).message, amount: round2(asked - savedPart - unconfirmedPart) }] : []),
+          ...(unconfirmedPart > 0 ? [{ bookingId: mainBookingId, bookingNumber, unconfirmed: true, amount: unconfirmedPart }] : []),
           ...additionalAllocations.map((a) => ({ bookingId: a.bookingId, bookingNumber: a.bookingNumber || a.bookingId, reason: 'not attempted', amount: round2(a.tenders.reduce((n, t) => n + t.amount, 0)) })),
         ];
         let dues = null;

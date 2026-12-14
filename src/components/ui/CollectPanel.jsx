@@ -46,11 +46,12 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
     const tipNote = await recordTips({ bookingId: paying.primary.bookingId, tipSplits });
     // Every bundled booking is its own payment: check each one and name any that was NOT recorded (never swallow a failure).
     const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: paying.others, expectedFinals });
-    const failures = notRecorded.map((f) => f.text);
+    const failures = notRecorded.filter((f) => !f.unconfirmed).map((f) => f.text);
+    const unconfirmed = notRecorded.filter((f) => f.unconfirmed).map((f) => f.text); // ZNLY-691: may already be stored: never worded as "NOT recorded"
     const primaryNumber = paying.primary.bookingNumber;
     setPaySubmitting(false);
     // Checkout stays open on its success state; onClose (Done) returns to the caller's main view.
-    onNotice?.(failures.length ? `Payment recorded for ${primaryNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : `Payment recorded for ${customer.fullName}.`);
+    onNotice?.(failures.length || unconfirmed.length ? `Payment recorded for ${primaryNumber}${failures.length ? `, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : '.'}${unconfirmed.length ? ` Not confirmed: ${unconfirmed.join('; ')}` : ''}` : `Payment recorded for ${customer.fullName}.`);
     onChanged?.();
     return { error: null, tipNote, notRecorded };
   };
