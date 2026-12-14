@@ -28,7 +28,7 @@ const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary
 import BillActions from './Bill/BillActions';
 import { deleteBlockers } from '../../utils/deleteBlockers';
 import { getBookingPanel, extendBooking } from '../../services/api';
-import { buildBookingBlock } from '../../utils/bookingBlock';
+import { buildBookingBlock, toBlockRow } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
 import CreateBookingHost from '../../pages/branch-manager-dashboard/components/calendar/CreateBookingHost';
@@ -349,6 +349,7 @@ const BookingActionModal = ({
   onEditForm,
   // ZNLY-435: the calendar's day rows (raw `bookings` shape) so the card is drawn on first paint; every other host leaves it out and gets the placeholder.
   instantRows = null,
+  clientDayRows = null, // the same client's other-visit services that day (raw rows, any staff): listed under "Also today", never in the total
 }) => {
   const [use24hPref] = useUse24h();
   const use24h = use24hProp ?? use24hPref;
@@ -2077,6 +2078,7 @@ const BookingActionModal = ({
             {!(isEditing && activeTab === 'details') && (blockReady ? (
               <BookingServicesBlock
                 block={block}
+                alsoRows={activeTab === 'details' && isPanel && clientDayRows ? clientDayRows.map(toBlockRow).sort((a, b) => (a.start || '').localeCompare(b.start || '')) : null}
                 mode={activeTab === 'details' ? 'full' : 'strip'}
                 canViewPrices={canViewPrices}
                 paidState={blockPaid}

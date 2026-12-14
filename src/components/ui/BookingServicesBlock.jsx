@@ -148,6 +148,7 @@ export const BookingMoney = ({ block, paidState, canViewPrices = true, earlier =
 
 const BookingServicesBlock = ({
   block,            // buildBookingBlock() result
+  alsoRows = null,  // display rows of the client's OTHER visits that day (any staff): listed under the table, clickable, never in the total
   mode = 'full',
   paidState,        // e.g. { label: 'Not paid yet', tone: 'warning' }: the same word the panel uses for money state
   canViewPrices = true,
@@ -244,6 +245,21 @@ const BookingServicesBlock = ({
             );
           })}
         </ul>
+        {mode === 'full' && alsoRows?.length > 0 && (
+          <>
+            <div className="flex items-center h-9 px-3 bg-background-secondary-default border-y border-separator-border text-caption-1-medium text-text-tertiary" data-also-today-head>Also today · other bookings of this client</div>
+            <ul className="divide-y divide-border">
+              {alsoRows.map((r) => (
+                <li key={r.id} data-block-row={r.id} data-also-today>
+                  <button type="button" disabled={!onSelect} onClick={() => onSelect?.(r.id)} className="flex items-center gap-2 w-full px-3 py-2.5 text-left cursor-pointer hover:bg-background-secondary-default">
+                    <RowMain r={r} use24h={use24h} own />
+                    {canViewPrices && <span className="text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         </div>
       )}
       {mode === 'full' && addingNode}

@@ -47,6 +47,8 @@ import ScrollRow from '../../../components/ui/ScrollRow';
 import { ErrorBlock, SearchBox, CARD_TOP } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
 import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
+import { Pagination } from 'components/base/pagination/pagination';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import { recordTips } from '../../../services/recordTips';
 
@@ -309,7 +311,12 @@ const BookingsViewPanel = ({ branchId }) => {
   const showList = !error || hasData;
 
   const visible = useMemo(() => sortBookings(base.filter((b) => inView(b, viewChip, ctx)), sort, ctx), [base, viewChip, sort, ctx]);
-  const groups = useMemo(() => groupByDay(visible), [visible]);
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages); // a refresh that shrinks the list never strands us past the last page
+  useEffect(() => { setPage(1); }, [viewChip, sort, range.from, range.to]);
+  const pageRows = useMemo(() => visible.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE), [visible, curPage]);
+  const groups = useMemo(() => groupByDay(pageRows), [pageRows]);
   const sel = useRowSelection(useMemo(() => visible.map((b) => String(b.bookingId)), [visible]));
   const multiDay = range.from !== range.to;
   const showNow = !multiDay && range.from === today && sort === 'time';
@@ -709,7 +716,7 @@ const BookingsViewPanel = ({ branchId }) => {
   let body;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <TableRow key={`sk${i}`} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>
+      <TableRow key={`sk${i}`} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
     ));
   } else {
     const lineAt = showNow ? nowLineIndex(groups[0]?.rows || [], nowHM) : -1;
@@ -791,7 +798,9 @@ const BookingsViewPanel = ({ branchId }) => {
         )}
       </div>
       {!loading && showList && visible.length > 0 && (
-        <div className="flex items-center h-[52px] text-caption-1-regular text-text-tertiary px-4 border-t border-border sm:border sm:rounded-b-2xl tabular-nums">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</div>
+        <div className="flex items-center h-[52px] text-caption-1-regular text-text-tertiary px-4 border-t border-border sm:border sm:rounded-b-2xl tabular-nums"><span className="flex-1">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</span>
+          {totalPages > 1 && <Pagination page={curPage} totalPages={totalPages} onChange={setPage} />}
+        </div>
       )}
 
       <BookingActionModal
@@ -844,5 +853,6 @@ const NowLine = ({ label, colSpan }) => (
 );
 
 const EMPTY_LIST = [];
+const PAGE_SIZE = 25;
 
 export default BookingsViewPanel;

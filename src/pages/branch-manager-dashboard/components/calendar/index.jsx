@@ -401,6 +401,15 @@ const OperationalCalendar = ({ branchId }) => {
     const rows = calendarData.bookings.filter((b) => visitKey(b) === key && (!selectedBooking.customerId || !b.customer_id || b.customer_id === selectedBooking.customerId) && !seen.has(b.id) && seen.add(b.id));
     return rows.length ? rows : null;
   }, [calendarData?.bookings, selectedBooking]);
+  // The same client's services that day in OTHER visits (any staff), for the panel list's "Also today" group. Not part of this booking's total.
+  const clientDayRows = useMemo(() => {
+    const sb = selectedBooking;
+    if (!sb?.customerId || !calendarData?.bookings) return null;
+    const own = visitKey(sb);
+    const seen = new Set();
+    const rows = calendarData.bookings.filter((b) => b.customer_id === sb.customerId && b.date === sb.date && visitKey(b) !== own && !['cancelled', 'no show'].includes(String(b.status || '').toLowerCase()) && !seen.has(b.id) && seen.add(b.id));
+    return rows.length ? rows : null;
+  }, [calendarData?.bookings, selectedBooking]);
   // People who are off / on leave on the shown day (the Staff picker lists them under "Off today", not selectable). Day view only:
   // the attendance + shift data is for one day, so other views keep the old rule of hiding them.
   const offStaff = useMemo(
@@ -735,6 +744,7 @@ const OperationalCalendar = ({ branchId }) => {
         booking={selectedBooking}
         clientDay={selectedClientDay}
         instantRows={instantRows}
+        clientDayRows={clientDayRows}
         therapists={therapistsForModal}
         dayBookings={viewMode === 'day' ? (calendarData?.bookings || []) : null}
         offStaff={offStaff}
