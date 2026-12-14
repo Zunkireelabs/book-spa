@@ -31,7 +31,7 @@ const Chip = ({ status }) => {
 };
 
 // Row text, top to bottom: the service time, the service name, then the staff name (+ room, + status word on a 2+ service booking).
-const RowMain = ({ r, compact, use24h, showWord, lock, own }) => {
+const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
   const word = r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0];
   const time = r.start ? (compact ? formatClockTime(r.start, use24h) : formatClockRange(r.start, r.end, use24h)) : '';
   // `own`: 2+ services, each carries its own start–end and length (the card header then shows the date only).
@@ -46,6 +46,7 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own }) => {
         <span className="shrink-0">{ownTime}</span>
         {staffName && <span className="inline-flex items-center gap-1 min-w-0 font-semibold"><StaffIcon size={16} /><span className="truncate">{staffName}</span></span>}
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
+        {tail}
       </p>
     ) : (staffName || r.room) && (
       <p className="mt-0.5 flex items-center gap-1.5 text-body-medium font-semibold text-text-secondary min-w-0">
@@ -60,11 +61,18 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own }) => {
   );
 };
 
+// "Done" / "Paid" / the lock reason: one small chip on the staff-name line (not under the row). Hidden when the status word already says it.
+const lockTail = (r, acts, showWord) => {
+  if (!acts?.lock || (showWord && acts.lock === (r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0]))) return null;
+  const paid = acts.lock === 'Paid';
+  return <span className={`inline-flex items-center gap-1 shrink-0 text-caption-1-medium ${paid ? 'rounded-full bg-success/10 text-success px-2 py-0.5' : 'text-text-secondary'}`} data-row-locked><Icon name={paid ? 'CheckCircle' : 'Lock'} size={12} />{acts.lock}</span>;
+};
+
 // The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
 const RowStep = ({ acts, busy, name }) => {
-  const step = acts?.confirm ? ['Confirm', acts.confirm] : acts?.start ? ['Start', acts.start] : acts?.done ? ['Done', acts.done] : null;
+  const step = acts?.confirm ? ['Confirm', acts.confirm, 'Check'] : acts?.start ? ['Start', acts.start, 'Play'] : acts?.done ? ['Done', acts.done, 'CheckCircle'] : null;
   if (!step) return null;
-  return <Tooltip label={step[1].reason || undefined} className="contents"><Button variant="secondary" size="sm" disabled={step[1].disabled || busy} onClick={step[1].run} aria-label={`${step[0]} ${name}`} className="shrink-0">{step[0]}</Button></Tooltip>;
+  return <Tooltip label={step[1].reason || undefined} className="contents"><Button variant="secondary" size="sm" disabled={step[1].disabled || busy} iconName={step[2]} onClick={step[1].run} aria-label={`${step[0]} ${name}`} className="shrink-0">{step[0]}</Button></Tooltip>;
 };
 
 // The ⋮ on a service row: one white popover with every action for THAT service (start / confirm / done, Edit, length, remove). Edit opens the form for this service only. Discount is checkout-only.
@@ -238,15 +246,14 @@ const BookingServicesBlock = ({
                   <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
                     aria-current={here ? 'true' : undefined}
                     className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
-                    <RowMain r={r} compact={mode === 'strip'} use24h={use24h} showWord={showWord} lock={acts?.lock} own={mode === 'full'} />
-                    {canViewPrices && <span className={`text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
-                    {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
+                    <RowMain r={r} compact={mode === 'strip'} use24h={use24h} showWord={showWord} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
                   </button>
                   <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
+                  {canViewPrices && <span className={`text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
                   {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len) && <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} />}
                 </div>
                 {editNode?.(r)}
-                {acts?.lock && !(showWord && acts.lock === (r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0])) && <div className="px-3 pb-2.5 -mt-1"><span className={`inline-flex items-center gap-1 text-caption-1-medium ${acts.lock === 'Paid' ? 'rounded-full bg-success/10 text-success px-2 py-0.5' : 'text-text-secondary'}`} data-row-locked><Icon name={acts.lock === 'Paid' ? 'CheckCircle' : 'Lock'} size={12} />{acts.lock}</span></div>}
               </li>
             );
           })}
