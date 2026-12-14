@@ -13,7 +13,7 @@ import { buildWhatsAppUrl } from '../../../../utils/checkoutReceipt';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, StatusPill,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, StatusSelect, SearchBox, SortMenu, ClearableChip, Avatar, StatusPill,
   longDate, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom, ListTotal, usePaged, ListFooter,
 } from '../Area/listKit';
 import { TierPill } from './memberBits';
@@ -172,8 +172,10 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
   const tableRef = useRef(null);
   const loading = !members && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
+  const statusSelect = <StatusSelect segments={SEGMENTS} stats={stats} selected={seg} loading={loading} label="Membership status" onPick={(id, on) => patch({ seg: on ? 'all' : (id === 'active' ? '' : id), bday: '' }, { push: true })} />;
   const chips = (
     <>
+      {statusSelect}
       <FilterChip label="Tier" value={filters.tier} options={options.tier} onChange={(v) => patch({ tier: v })} selectedLabel={chipValue('tier')} />
       <FilterChip label={`Home ${wordBranch()}`} value={filters.home} options={options.home} onChange={(v) => patch({ hb: v })} selectedLabel={chipValue('home')} />
       {bday
@@ -280,8 +282,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
 
   return (
     <div>
-      <LifecycleStrip segments={SEGMENTS} stats={stats} selected={seg} loading={loading} ariaLabel="Membership lifecycle"
-        onPick={(id, on) => patch({ seg: on ? 'all' : (id === 'active' ? '' : id), bday: '' }, { push: true })} />
+      
       {!loading && !error && needs.length > 0 && (
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}

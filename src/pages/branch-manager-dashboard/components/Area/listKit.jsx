@@ -280,6 +280,25 @@ export const pageWindow = (page, count) => {
   [...keep].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push('…'); out.push(n); });
   return out;
 };
+/** A LifecycleStrip's segments as one BoardUI Select ("All" + each segment with its colour dot and count): the status filter of a list toolbar.
+ * Same props as LifecycleStrip (`segments`, `stats`, `selected`, `onPick(id, wasOn)`). Picking "All" clears the current segment. */
+export const StatusSelect = ({ segments, stats = {}, selected, onPick, loading, label = 'Status', allLabel = 'All' }) => {
+  const cur = segments.find((s) => s.id === selected);
+  const count = (id) => (loading ? null : stats[id]?.count);
+  const dot = (c) => (c ? <i className="size-1.5 shrink-0 rounded-full" style={{ background: c }} /> : <i className="size-1.5 shrink-0" />);
+  return (
+    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-52" selectedKey={cur ? cur.id : '__all'}
+      onSelectionChange={(k) => { if (k === '__all') { if (cur) onPick(cur.id, true); } else if (!cur || cur.id !== k) onPick(String(k), false); }}
+      renderValue={<span className="inline-flex items-center gap-1.5">{cur && dot(cur.color)}{cur ? cur.label : allLabel}{cur && <span className="tabular-nums text-text-tertiary" data-count={cur.id}>{count(cur.id)}</span>}</span>}>
+      <SelectItem id="__all" textValue={allLabel}><span className="flex w-full items-center gap-2">{dot(null)}<span className="flex-1">{allLabel}</span></span></SelectItem>
+      {segments.map((s) => (
+        <SelectItem key={s.id} id={s.id} textValue={s.label}>
+          <span className="flex w-full items-center gap-2">{dot(s.color)}<span className="flex-1">{s.label}</span><span className="tabular-nums text-text-tertiary">{count(s.id)}</span></span>
+        </SelectItem>
+      ))}
+    </Select>
+  );
+};
 /** "Total Results / N things": the left block of a list's toolbar (the BoardUI Customers data-table header). `count` null = still loading. */
 export const ListTotal = ({ count, noun, className = '' }) => (
   <div className={`mr-2 shrink-0 ${className}`}>

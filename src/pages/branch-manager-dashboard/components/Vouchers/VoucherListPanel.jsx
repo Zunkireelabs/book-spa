@@ -11,7 +11,7 @@ import {
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, ListTotal, ListFooter, usePaged,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, StatusSelect, SearchBox, SortMenu, ClearableChip, StatusPill, ListTotal, ListFooter, usePaged,
   CARD_TOP, CARD_BODY, CardBottom, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock,
 } from '../Area/listKit';
 import { KindTag, voucherTag, VoucherMeter } from './voucherBits';
@@ -181,8 +181,10 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
   // ── Render ───────────────────────────────────────────────────────────────────────────────────────
   const loading = !vouchers && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
+  const statusSelect = <StatusSelect segments={segments} stats={stats} selected={seg} loading={loading} label="Voucher status" onPick={(id, on) => patch({ seg: on ? '' : id, need: '' }, { push: true })} />;
   const chips = (
     <>
+      {statusSelect}
       <FilterChip label="Type" value={filters.type} options={options.type} onChange={(v) => patch({ type: v })} selectedLabel={chipValue('type')} />
       <FilterChip label="Sold or free" value={filters.kind} options={options.kind} onChange={(v) => patch({ kind: v })} selectedLabel={chipValue('kind')} />
       <FilterChip label="Sold at" value={filters.at} options={options.at} onChange={(v) => patch({ at: v })} selectedLabel={chipValue('at')} />
@@ -307,8 +309,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
 
   return (
     <div>
-      <LifecycleStrip segments={segments} stats={stats} selected={seg} loading={loading} ariaLabel="Voucher lifecycle"
-        onPick={(id, on) => patch({ seg: on ? '' : id, need: '' }, { push: true })} />
+      
       {!loading && !error && needs.length > 0 && (
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}

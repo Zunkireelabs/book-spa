@@ -7,7 +7,7 @@ import {
 } from '../../../../services/productsView';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, csvDownload,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, StatusSelect, SearchBox, SortMenu, ClearableChip, StatusPill, csvDownload,
   EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom, ListTotal, usePaged, ListFooter,
 } from '../Area/listKit';
 import { ProductThumb, Tag, StockMeter } from './productBits';
@@ -142,8 +142,10 @@ const ProductListPanel = ({
   const tableRef = useRef(null);
   const loading = !rows && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
+  const statusSelect = <StatusSelect segments={SEGMENTS} stats={stats} selected={seg} loading={loading} label="Stock status" onPick={(id, on) => patch({ seg: on ? '' : id, need: '' }, { push: true })} />;
   const chips = (
     <>
+      {statusSelect}
       <FilterChip label="Category" value={filters.category} options={options.category} onChange={(v) => patch({ category: v })} selectedLabel={chipValue('category')} />
       {canCost && <FilterChip label="Supplier" value={filters.supplier} options={options.supplier} onChange={(v) => patch({ supplier: v })} selectedLabel={chipValue('supplier')} />}
       <FilterChip label="Brand" value={filters.brand} options={options.brand} onChange={(v) => patch({ brand: v })} selectedLabel={chipValue('brand')} />
@@ -246,8 +248,7 @@ const ProductListPanel = ({
 
   return (
     <div>
-      <LifecycleStrip segments={SEGMENTS} stats={stats} selected={seg} loading={loading} ariaLabel="Stock status"
-        onPick={(id, on) => patch({ seg: on ? '' : id, need: '' }, { push: true })} />
+      
       {!loading && !error && !isOverall && needs.length > 0 && (
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needsActive} onPick={onNeed} tailText="Everything else is stocked" emptyText="Everything is stocked" /></div>
       )}

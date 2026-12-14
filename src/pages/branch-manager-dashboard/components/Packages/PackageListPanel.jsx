@@ -11,7 +11,7 @@ import NeedsYouNow from '../Bookings/NeedsYouNow';
 import PackageDetailPanel from './PackageDetailPanel';
 import { StatusPill, SessionMeter, relativeUntil, phoneOf, phoneLabel } from './packageBits';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, ListTotal, ListFooter, usePaged,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, StatusSelect, SearchBox, SortMenu, ClearableChip, Avatar, ListTotal, ListFooter, usePaged,
   CARD_TOP, CARD_BODY, CardBottom, longDate, shortDate, npr, csvDownload, EmptyBlock, ErrorBlock,
 } from '../Area/listKit';
 import { wordBranchCap } from '../../../../utils/industryTerms';
@@ -159,14 +159,11 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   const sel = useRowSelection(useMemo(() => paged.pageRows.map((p) => String(p.id)), [paged.pageRows]));
   const tableRef = useRef(null);
   const loading = !packages && !error;
-  const strip = (
-    <LifecycleStrip segments={SEGMENTS} stats={stats} selected={seg} loading={loading} ariaLabel="Package lifecycle"
-      onPick={(id, on) => patch({ seg: on ? 'all' : (id === 'active' ? '' : id) }, { push: true })} />
-  );
-
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
+  const statusSelect = <StatusSelect segments={SEGMENTS} stats={stats} selected={seg} loading={loading} label="Package status" onPick={(id, on) => patch({ seg: on ? 'all' : (id === 'active' ? '' : id) }, { push: true })} />;
   const chips = (
     <>
+      {statusSelect}
       <FilterChip label="Package type" value={filters.type} options={options.type} onChange={(v) => patch({ pt: v })} selectedLabel={chipValue('type')} />
       <FilterChip label="Service" value={filters.service} options={options.service} onChange={(v) => patch({ sv: v })} selectedLabel={chipValue('service')} />
       <FilterChip label="Sold by" value={filters.seller} options={options.seller} onChange={(v) => patch({ by: v })} selectedLabel={chipValue('seller')} />
@@ -281,7 +278,6 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
 
   return (
     <div>
-      {strip}
       {!loading && !error && needs.length > 0 && (
         <div className="mt-3 -mb-3"><NeedsYouNow items={needs} active={needActive} onPick={onNeed} quietTail /></div>
       )}
