@@ -12,6 +12,7 @@ import {
   statusForBookingResult,
   toVisitRows,
   validateCreateVisitBody,
+  isRealDate,
   type CreateVisitBody,
 } from '../_shared/marketplace.ts';
 
@@ -47,6 +48,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const problem = validateCreateVisitBody(body);
   if (problem) {
     return json({ success: false, error_code: 'MISSING_FIELD', message: problem }, 400);
+  }
+
+  if (!isRealDate(body.date)) {
+    return json({ success: false, error_code: 'INVALID_DATE', message: 'date is not a real calendar day' }, 400);
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');

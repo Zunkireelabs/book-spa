@@ -11,17 +11,24 @@
 --                                                  {success:false, error_code, message, row_index}. Success sets ONE visit_id on all rows.
 --   Changed: _public_check_therapist_bookings_range_impl, branch c) 'unassigned' only: its WHERE is now _booking_is_unassigned + not Cancelled/No Show (drops created_by IS NULL so
 --     desk-made unassigned bookings count; drops junction bookings, already listed per person in branch b). Rest of the body = migration 483, signature and grants kept.
---   B2 (rule for an "Any" row, inside the lock, before that row's insert): refuse ANY_CAPACITY_FULL unless
---        free eligible staff > unassigned bookings overlapping the span.
---        eligible = public_get_bookable_therapists(.., p_for_group_booking => true) (show_online staff only);
---        free     = check_therapist_booking_guards passes for the span (overlap, leave, shift, break, absence);
---        unassigned = _booking_is_unassigned, at the branch, not Cancelled / No Show, overlapping (includes rows inserted earlier in this call).
+--   B2 / ZNLY-757 (the rule for "Any" rows): ONE exact assignment search (section 4): accept iff every unassigned booking of the day (a couple = 2) plus this visit's Any rows can be given a
+--        real person: bookable for that unit's service (show_online), matching its gender preference, free for its WHOLE span in exact minutes. Per-cluster backtracking, cap 5000 tries
+--        (hit -> ANY_CHECK_LIMIT, refuse). Create runs it once for the whole visit before writing (row_index = the first Any row that cannot be served); public_get_open_any_times runs
+--        the SAME helper for every grid start of a day; _online_any_slot_open is a one-row wrapper. Codes: ANY_CAPACITY_FULL, ANY_CHECK_LIMIT, INVALID_DATE (not a real date).
+--   New: public_get_open_any_times(slug, branch, date, rows) anon read (see its comment). Changed: _online_visit_plan(+ p_read), _online_busy_day (unassigned rows carry service, couple, gender).
 --   Error row_index: 0-based index of the failing row; null for whole-visit refusals (NO_SERVICES, MULTI_SERVICE_OFF, TOO_MANY_SERVICES, ORG_NOT_ENABLED, INVALID_BRANCH...).
 --   Changed: update_org_profile_settings (body = migration 442): +'max_online_services', refused unless a JSON whole number 2..10.
 --   Changed: public_get_bookable_services (+ last column is_couple; DROP + CREATE, grants kept); public_get_marketplace_studio (alias list gets is_couple, body = m475).
 --   Not touched: marketplace-create-booking, visit_create, the single online path's rules (the B2 rule is NOT added to public_create_booking: follow-up).
 -- g2-ok: update_org_profile_settings keeps migration 442's settings (plpgsql, no plan_cache_mode; a one-row admin write). The new jsonb functions are plpgsql + force_custom_plan.
--- Idempotent (CREATE OR REPLACE throughout). Rollback (manual): re-run _public_check_therapist_bookings_range_impl from migration 483, DROP the new functions.
+-- Idempotent (CREATE OR REPLACE throughout; the one DROP + CREATE is _online_visit_plan, a service_role-only helper, and public_get_bookable_services, grants re-applied below).
+-- Rollback (manual), EVERY function this migration creates or replaces:
+--   re-run from their previous migration: _public_check_therapist_bookings_range_impl (483), update_org_profile_settings (442), public_get_bookable_services (489, DROP + CREATE),
+--   public_get_marketplace_studio (475);
+--   DROP: _online_row_price(uuid,uuid), _booking_is_unassigned(uuid,uuid), _online_max_services(boolean,jsonb), _online_busy_day(text,uuid,date), _online_any_elig(...), _online_any_search(...),
+--   _online_any_eval(text,uuid,date,jsonb,int[],boolean,jsonb), _online_any_slot_open(text,uuid,uuid,date,time,time,jsonb), _online_visit_plan(text,uuid,date,time,jsonb,boolean),
+--   _online_visit_result(uuid), public_get_online_booking_settings(text), public_quote_visit(text,uuid,date,time,jsonb), public_get_open_any_times(text,uuid,date,jsonb),
+--   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid).  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
 
 BEGIN;
 
@@ -253,49 +260,226 @@ BEGIN
 END;
 $function$;
 
--- ── 4. B2: can one more "Any" row fit in this span? free eligible staff > unassigned bookings overlapping ─────────────────
--- ONE source: _public_check_therapist_bookings_range_impl, the same read the marketplace and the customer flow use (so we cannot drift from them).
---   a person is NOT free iff the impl returns ANY non-'unassigned' row for them overlapping [start, end): bookings + junction rows, manual blocks,
---   absence / check-out always; shift, break, half-day leave, other-branch window only when the org enforces staff availability (the impl applies that itself).
---   unassigned = the impl's 'unassigned' rows overlapping the span (therapist_id NULL, no junction row, any source, not Cancelled/No Show).
---   eligible = public_get_bookable_therapists(.., p_for_group_booking => true) (show_online staff only).
+-- ── 4. The "Any" rule (ZNLY-757): one exact assignment search, used by create, by the day read and by the one-slot wrapper ───────────────
+-- Can every unassigned booking of the day, plus the Any rows of this visit, still be given a real person?  Accept iff an assignment exists.
+--   Units    = the day's unassigned bookings at the branch (a couple booking = 2 units) + this visit's Any rows (new units).
+--   Eligible = bookable for the unit's service (public_get_bookable_therapists, show_online), matching the unit's gender preference,
+--              and free for the unit's WHOLE span in exact minutes (no non-unassigned busy row of theirs overlaps it).
+--   Cluster  = units connected to a new unit through chains of overlaps; each cluster is searched on its own (backtracking, most constrained first).
+--   A pre-existing unassigned booking nobody can serve is a desk problem: it is left out, so it cannot block the afternoon (the new units still must fit).
+--   Cap      = 5000 tries per call; over it -> ANY_CHECK_LIMIT (refuse, never double-book).
+-- Busy source = _public_check_therapist_bookings_range_impl (the same read the marketplace and the customer flow use), via _online_busy_day.
 -- check_therapist_booking_guards is NOT used: with enforce OFF it skips overlap, so a booked person would count as free (PE review B1).
+-- Named rows of a visit are not units: a named person is chained, so never busy for the same visit's Any rows.
 DROP FUNCTION IF EXISTS public._online_any_slot_open(text, uuid, uuid, date, time, time);
 
 -- The day's busy list, read ONCE per visit: [{t, src, s, e}] with s/e in minutes of the day.
+-- Person rows come from the shared range read. Unassigned rows are read here (second query) because the search needs more than the range read returns:
+-- sv = service (nil uuid when none), c = couple service, g = the booking's gender preference. The range read's own 'unassigned' rows are not used.
 CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id uuid, p_date date)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 BEGIN
   RETURN COALESCE((
-    SELECT jsonb_agg(jsonb_build_object('t', r.therapist_id, 'src', r.source,
-             's', (extract(epoch FROM r.start_time) / 60)::int, 'e', (extract(epoch FROM r.start_time) / 60)::int + r.duration_minutes))
-    FROM public._public_check_therapist_bookings_range_impl(p_org_slug, p_branch_id, p_date, p_date) r), '[]'::jsonb);
+    SELECT jsonb_agg(q.x) FROM (
+      SELECT jsonb_build_object('t', r.therapist_id, 'src', r.source,
+               's', (extract(epoch FROM r.start_time) / 60)::int, 'e', (extract(epoch FROM r.start_time) / 60)::int + r.duration_minutes) AS x
+      FROM public._public_check_therapist_bookings_range_impl(p_org_slug, p_branch_id, p_date, p_date) r
+      WHERE r.source <> 'unassigned'
+      UNION ALL
+      SELECT jsonb_build_object('t', NULL, 'src', 'unassigned',
+               's', (extract(epoch FROM b.start_time) / 60)::int,
+               'e', (extract(epoch FROM b.start_time) / 60)::int + GREATEST(1, (extract(epoch FROM (b.end_time - b.start_time)) / 60)::int),
+               'sv', COALESCE(b.service_id, '00000000-0000-0000-0000-000000000000'::uuid), 'c', COALESCE(sv.is_couple, false), 'g', b.gender_preference)
+      FROM public.bookings b
+      JOIN public.branches br ON br.id = b.branch_id
+      JOIN public.organizations o ON o.id = br.org_id AND o.slug = p_org_slug
+      LEFT JOIN public.services sv ON sv.id = b.service_id
+      WHERE b.branch_id = p_branch_id AND b.date = p_date
+        AND public._booking_is_unassigned(b.id, b.therapist_id)
+        AND b.status NOT IN ('Cancelled', 'No Show')
+    ) q), '[]'::jsonb);
 END $$;
 
-CREATE OR REPLACE FUNCTION public._online_any_slot_open(p_org_slug text, p_branch_id uuid, p_service_id uuid, p_date date, p_start time, p_end time, p_busy jsonb DEFAULT NULL)
- RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+-- The people of a unit: candidate person numbers p_cand (1-based, into the people list), kept when the gender matches ('male' / 'female'; anything else = no
+-- preference) and no busy interval [bs,be) of theirs overlaps [p_s,p_e). A person's busy intervals are bs/be[bo+1 .. bo+bn].
+CREATE OR REPLACE FUNCTION public._online_any_elig(p_cand int[], p_gender text, p_tg text[], p_bo int[], p_bn int[], p_bs int[], p_be int[], p_s int, p_e int)
+ RETURNS int[] LANGUAGE plpgsql IMMUTABLE SET search_path TO 'public'
+AS $$
+DECLARE v_out int[] := '{}'; c int; j int; v_ok boolean;
+BEGIN
+  FOREACH c IN ARRAY COALESCE(p_cand, '{}') LOOP
+    IF p_gender IN ('male', 'female') AND lower(COALESCE(p_tg[c], '')) <> p_gender THEN CONTINUE; END IF;
+    v_ok := true;
+    FOR j IN p_bo[c] + 1 .. p_bo[c] + p_bn[c] LOOP
+      IF p_bs[j] < p_e AND p_be[j] > p_s THEN v_ok := false; EXIT; END IF;
+    END LOOP;
+    IF v_ok THEN v_out := v_out || c; END IF;
+  END LOOP;
+  RETURN v_out;
+END $$;
+
+-- The search. Unit i spans [p_s[i], p_e[i]); p_new[i] = it is one of this visit's rows; its people are p_flat[p_off[i]+1 .. p_off[i]+p_len[i]].
+-- Returns 1 = an assignment exists, 0 = none (some new unit, or its cluster, cannot be served), -1 = the cap was hit.
+CREATE OR REPLACE FUNCTION public._online_any_search(p_s int[], p_e int[], p_new boolean[], p_off int[], p_len int[], p_flat int[], p_cap int DEFAULT 5000)
+ RETURNS int LANGUAGE plpgsql IMMUTABLE SET search_path TO 'public'
 AS $$
 DECLARE
-  v_busy jsonb := COALESCE(p_busy, public._online_busy_day(p_org_slug, p_branch_id, p_date));
-  v_s int := (extract(epoch FROM p_start) / 60)::int;
-  v_e int := (extract(epoch FROM p_end) / 60)::int;
-  v_unassigned int; v_free int;
+  n int := COALESCE(cardinality(p_s), 0);
+  comp int[]; ord int[]; pos int[]; asg int[];
+  nc int := 0; c int; a int; b int; m int; k int; u int; pp int; steps int := 0; v_changed boolean; v_found boolean; v_clash boolean;
 BEGIN
-  SELECT count(*) INTO v_unassigned
-  FROM jsonb_to_recordset(v_busy) AS x(t uuid, src text, s int, e int)
-  WHERE x.src = 'unassigned' AND x.s < v_e AND x.e > v_s;
+  IF n = 0 THEN RETURN 1; END IF;
+  comp := array_fill(0, ARRAY[n]);
+  FOR a IN 1..n LOOP
+    IF p_new[a] AND p_len[a] = 0 THEN RETURN 0; END IF;   -- a row of this visit nobody can do
+  END LOOP;
+  -- clusters: start from each new unit, add every servable unit that overlaps one already in it, until nothing changes
+  FOR a IN 1..n LOOP
+    IF p_new[a] AND comp[a] = 0 THEN
+      nc := nc + 1; comp[a] := nc; v_changed := true;
+      WHILE v_changed LOOP
+        v_changed := false;
+        FOR u IN 1..n LOOP
+          IF comp[u] = nc THEN
+            FOR b IN 1..n LOOP
+              IF comp[b] = 0 AND p_len[b] > 0 AND p_s[b] < p_e[u] AND p_e[b] > p_s[u] THEN comp[b] := nc; v_changed := true; END IF;
+            END LOOP;
+          END IF;
+        END LOOP;
+      END LOOP;
+    END IF;
+  END LOOP;
 
-  SELECT count(*) INTO v_free
-  FROM public.public_get_bookable_therapists(p_org_slug, p_branch_id, ARRAY[p_service_id], true) el
-  WHERE NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(v_busy) AS x(t uuid, src text, s int, e int)
-                     WHERE x.t = el.id AND x.src <> 'unassigned' AND x.s < v_e AND x.e > v_s);
-  RETURN v_free > v_unassigned;
+  FOR c IN 1..nc LOOP
+    ord := '{}';
+    FOR a IN 1..n LOOP IF comp[a] = c THEN ord := ord || a; END IF; END LOOP;
+    m := cardinality(ord);
+    -- fewest people first, then earliest start (insertion sort: m is small)
+    FOR a IN 2..m LOOP
+      u := ord[a]; b := a - 1;
+      WHILE b >= 1 AND (p_len[ord[b]] > p_len[u] OR (p_len[ord[b]] = p_len[u] AND p_s[ord[b]] > p_s[u])) LOOP
+        ord[b + 1] := ord[b]; b := b - 1;
+      END LOOP;
+      ord[b + 1] := u;
+    END LOOP;
+    pos := array_fill(0, ARRAY[m]); asg := array_fill(0, ARRAY[m]);
+    k := 1;
+    WHILE k >= 1 AND k <= m LOOP
+      u := ord[k]; v_found := false;
+      WHILE pos[k] < p_len[u] LOOP
+        pos[k] := pos[k] + 1; steps := steps + 1;
+        IF steps > p_cap THEN RETURN -1; END IF;
+        pp := p_flat[p_off[u] + pos[k]]; v_clash := false;
+        FOR b IN 1..k - 1 LOOP
+          IF asg[b] = pp AND p_s[ord[b]] < p_e[u] AND p_e[ord[b]] > p_s[u] THEN v_clash := true; EXIT; END IF;
+        END LOOP;
+        IF NOT v_clash THEN asg[k] := pp; v_found := true; EXIT; END IF;
+      END LOOP;
+      IF v_found THEN
+        k := k + 1;
+        IF k <= m THEN pos[k] := 0; END IF;
+      ELSE
+        asg[k] := 0; k := k - 1;
+      END IF;
+    END LOOP;
+    IF k < 1 THEN RETURN 0; END IF;
+  END LOOP;
+  RETURN 1;
 END $$;
+
+-- The engine. p_units = this visit's Any rows, in order: [{row_index, sv, g, off, dur}] (off = minutes after the visit start, g = 'male' | 'female' | null).
+-- p_starts = candidate visit starts (minutes of the day). Everything is read ONCE (busy, unassigned units, who does which service), then each start is a search in memory.
+-- Returns {"c": [1|0|-1 per start], "i": [row_index of the first row that cannot be served, or null]}. i is computed only when p_detail (rows are tried one by one, so it is exact).
+CREATE OR REPLACE FUNCTION public._online_any_eval(p_org_slug text, p_branch_id uuid, p_date date, p_units jsonb, p_starts int[], p_detail boolean DEFAULT false, p_busy jsonb DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE
+  v_nil constant uuid := '00000000-0000-0000-0000-000000000000';
+  v_busy jsonb := COALESCE(p_busy, public._online_busy_day(p_org_slug, p_branch_id, p_date));
+  x record; i int; j int; v_si int; v_last int;
+  u_s int[] := '{}'; u_e int[] := '{}'; u_sv uuid[] := '{}'; u_g text[] := '{}';
+  n_row int[] := '{}'; n_sv uuid[] := '{}'; n_g text[] := '{}'; n_off int[] := '{}'; n_dur int[] := '{}'; n_si int[] := '{}';
+  svs uuid[]; sid uuid; v_map jsonb := '{}'::jsonb; v_ids uuid[]; svo int[] := '{}'; svn int[] := '{}'; svf int[] := '{}';
+  tids uuid[]; tg text[]; bo int[]; bn int[]; bs int[] := '{}'; be int[] := '{}';
+  pe_s int[] := '{}'; pe_e int[] := '{}'; pe_off int[] := '{}'; pe_len int[] := '{}'; pe_flat int[] := '{}'; el int[];
+  a_s int[]; a_e int[]; a_new boolean[]; a_off int[]; a_len int[]; a_flat int[];
+  v_c int[] := '{}'; v_i int[] := '{}'; v_res int; v_fail int; v_st int; ss int;
+BEGIN
+  FOR x IN SELECT * FROM jsonb_to_recordset(p_units) AS u(row_index int, sv uuid, g text, off int, dur int) ORDER BY u.row_index LOOP
+    n_row := n_row || x.row_index; n_sv := n_sv || COALESCE(x.sv, v_nil); n_g := n_g || COALESCE(x.g, ''); n_off := n_off || x.off; n_dur := n_dur || x.dur;
+  END LOOP;
+  -- unassigned units (a couple booking is two)
+  FOR x IN SELECT * FROM jsonb_to_recordset(v_busy) AS b(src text, s int, e int, sv uuid, c boolean, g text) WHERE b.src = 'unassigned' LOOP
+    FOR j IN 1..CASE WHEN x.c THEN 2 ELSE 1 END LOOP
+      u_s := u_s || x.s; u_e := u_e || x.e; u_sv := u_sv || COALESCE(x.sv, v_nil); u_g := u_g || COALESCE(x.g, '');
+    END LOOP;
+  END LOOP;
+  -- who does which service (nil uuid = a booking with no service: any bookable person)
+  svs := ARRAY(SELECT DISTINCT s FROM unnest(u_sv || n_sv) s ORDER BY 1);
+  FOREACH sid IN ARRAY svs LOOP
+    v_ids := ARRAY(SELECT el2.id FROM public.public_get_bookable_therapists(p_org_slug, p_branch_id, CASE WHEN sid = v_nil THEN NULL ELSE ARRAY[sid] END, true) el2);
+    v_map := v_map || jsonb_build_object(sid::text, to_jsonb(v_ids));
+  END LOOP;
+  tids := ARRAY(SELECT DISTINCT e::uuid FROM jsonb_each(v_map) m, jsonb_array_elements_text(m.value) e ORDER BY 1);
+  tg := ARRAY(SELECT t.gender FROM unnest(tids) WITH ORDINALITY k(id, o) LEFT JOIN public.therapists t ON t.id = k.id ORDER BY k.o);
+  FOREACH sid IN ARRAY svs LOOP
+    v_ids := ARRAY(SELECT jsonb_array_elements_text(v_map -> sid::text)::uuid);
+    svo := svo || cardinality(svf); svn := svn || cardinality(v_ids);
+    svf := svf || ARRAY(SELECT array_position(tids, id) FROM unnest(v_ids) id);
+  END LOOP;
+  -- each person's busy intervals, grouped by person
+  bo := array_fill(0, ARRAY[COALESCE(cardinality(tids), 0)]); bn := array_fill(0, ARRAY[COALESCE(cardinality(tids), 0)]);
+  v_last := 0;
+  FOR x IN SELECT array_position(tids, b.t) AS pn, b.s, b.e FROM jsonb_to_recordset(v_busy) AS b(t uuid, src text, s int, e int)
+           WHERE b.src <> 'unassigned' AND b.t = ANY (tids) ORDER BY 1, 2 LOOP
+    IF x.pn <> v_last THEN bo[x.pn] := cardinality(bs); v_last := x.pn; END IF;
+    bs := bs || x.s; be := be || x.e; bn[x.pn] := bn[x.pn] + 1;
+  END LOOP;
+  -- the existing unassigned units: their people never depend on the candidate start
+  FOR i IN 1..COALESCE(cardinality(u_s), 0) LOOP
+    v_si := array_position(svs, u_sv[i]);
+    el := public._online_any_elig(svf[svo[v_si] + 1 : svo[v_si] + svn[v_si]], u_g[i], tg, bo, bn, bs, be, u_s[i], u_e[i]);
+    IF cardinality(el) = 0 THEN CONTINUE; END IF;   -- nobody can serve it: a desk problem, left out
+    pe_s := pe_s || u_s[i]; pe_e := pe_e || u_e[i]; pe_off := pe_off || cardinality(pe_flat); pe_len := pe_len || cardinality(el); pe_flat := pe_flat || el;
+  END LOOP;
+  FOR i IN 1..COALESCE(cardinality(n_sv), 0) LOOP n_si := n_si || array_position(svs, n_sv[i]); END LOOP;
+
+  FOREACH v_st IN ARRAY COALESCE(p_starts, '{}') LOOP
+    a_s := pe_s; a_e := pe_e; a_off := pe_off; a_len := pe_len; a_flat := pe_flat;
+    a_new := array_fill(false, ARRAY[COALESCE(cardinality(pe_s), 0)]);
+    v_res := 1; v_fail := NULL;
+    FOR i IN 1..COALESCE(cardinality(n_row), 0) LOOP
+      ss := v_st + n_off[i]; v_si := n_si[i];
+      el := public._online_any_elig(svf[svo[v_si] + 1 : svo[v_si] + svn[v_si]], n_g[i], tg, bo, bn, bs, be, ss, ss + n_dur[i]);
+      a_s := a_s || ss; a_e := a_e || (ss + n_dur[i]); a_new := a_new || true;
+      a_off := a_off || cardinality(a_flat); a_len := a_len || cardinality(el); a_flat := a_flat || el;
+      IF p_detail OR i = cardinality(n_row) THEN
+        v_res := public._online_any_search(a_s, a_e, a_new, a_off, a_len, a_flat);
+        IF v_res <> 1 THEN v_fail := n_row[i]; EXIT; END IF;
+      END IF;
+    END LOOP;
+    v_c := v_c || v_res; v_i := v_i || v_fail;
+  END LOOP;
+  RETURN jsonb_build_object('c', to_jsonb(v_c), 'i', to_jsonb(v_i));
+END $$;
+
+-- One Any row on one span: the same search, for callers that ask about a single slot (and for the tests).
+CREATE OR REPLACE FUNCTION public._online_any_slot_open(p_org_slug text, p_branch_id uuid, p_service_id uuid, p_date date, p_start time, p_end time, p_busy jsonb DEFAULT NULL)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+  SELECT (public._online_any_eval(p_org_slug, p_branch_id, p_date,
+            jsonb_build_array(jsonb_build_object('row_index', 0, 'sv', p_service_id, 'g', NULL, 'off', (extract(epoch FROM p_start) / 60)::int,
+                                                 'dur', ((extract(epoch FROM p_end) - extract(epoch FROM p_start)) / 60)::int)),
+            ARRAY[0], false, p_busy) -> 'c' ->> 0)::int = 1;
+$$;
 
 -- ── 5. the plan: settings rules + chained times + prices. Shared by quote and create so they cannot drift. ──────────────
 -- Returns {success:true, org_id, total, rows:[...]} or {success:false, error_code, message, row_index}.
-CREATE OR REPLACE FUNCTION public._online_visit_plan(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb)
+-- p_read = the Any day read (public_get_open_any_times) asks for the same rows + chain: it also serves orgs that are not marketplace-enabled (bookX's own booking page)
+-- and a single service, so it skips the marketplace and multi-service switches and allows up to 10 rows.
+DROP FUNCTION IF EXISTS public._online_visit_plan(text, uuid, date, time, jsonb);
+CREATE OR REPLACE FUNCTION public._online_visit_plan(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb, p_read boolean DEFAULT false)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 DECLARE
@@ -306,7 +490,7 @@ DECLARE
   v_row jsonb;
 BEGIN
   SELECT o.id, COALESCE(o.multi_service_bookings, false), COALESCE(o.settings, '{}'::jsonb) INTO v_org, v_multi, v_settings
-  FROM public.organizations o WHERE o.slug = p_org_slug AND o.is_active = true AND o.marketplace_booking_enabled = true;
+  FROM public.organizations o WHERE o.slug = p_org_slug AND o.is_active = true AND (p_read OR o.marketplace_booking_enabled = true);
   IF v_org IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'ORG_NOT_ENABLED', 'message', 'This business is not accepting marketplace bookings.', 'row_index', NULL);
   END IF;
@@ -317,6 +501,9 @@ BEGIN
   IF v_branch.is_active IS NOT TRUE THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'LOCATION_INACTIVE', 'message', 'This location is not taking new appointments.', 'row_index', NULL);
   END IF;
+  IF p_date IS NOT NULL AND NOT isfinite(p_date) THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_DATE', 'message', 'Choose a real date.', 'row_index', NULL);
+  END IF;
   IF p_date IS NULL OR p_start_time IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_TIME', 'message', 'Choose a date and a start time.', 'row_index', NULL);
   END IF;
@@ -325,8 +512,8 @@ BEGIN
   IF v_n = 0 THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'NO_SERVICES', 'message', 'Select at least one service.', 'row_index', NULL);
   END IF;
-  v_max := public._online_max_services(v_multi, v_settings);
-  IF v_n > 1 AND NOT v_multi THEN
+  v_max := CASE WHEN p_read THEN 10 ELSE public._online_max_services(v_multi, v_settings) END;
+  IF v_n > 1 AND NOT v_multi AND NOT p_read THEN
     RETURN jsonb_build_object('success', false, 'error_code', 'MULTI_SERVICE_OFF', 'message', 'This business takes one service per online booking.', 'row_index', NULL);
   END IF;
   IF v_n > v_max THEN
@@ -402,6 +589,65 @@ BEGIN
   RETURN v_plan - 'org_id';
 END $$;
 
+-- The Any day read: which start times of ONE day can take this whole visit (all rows, chained back to back) with the Any rows given a real person?
+-- p_rows = [{service_id, therapist_id?, gender_preference?}] (the same rows as the quote; a row with a therapist_id is a named person and is not searched).
+-- Times = the 30-minute grid from opening time (the weekday row of branch_working_hours, else branches.open_time/close_time: create's rule), where the visit ends by
+-- closing time, is not in the past, and is inside the advance-booking window, on a day that is not a closed date; AND the SAME search as create says yes (_online_any_eval).
+-- Rooms and the other booking rules are not part of it (create keeps those). Anon read; reads the day once and searches in memory.
+-- Returns {success: true, times: ["10:00", "10:30", ...]} or {success: false, error_code, message}. A cap hit on a start leaves that start out (create would answer ANY_CHECK_LIMIT).
+CREATE OR REPLACE FUNCTION public.public_get_open_any_times(p_org_slug text, p_branch_id uuid, p_date date, p_rows jsonb)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE
+  v_plan jsonb; v_branch record; v_wh record; v_open time; v_close time; v_open_min int; v_close_min int; v_dur int; v_t int;
+  v_starts int[] := '{}'; v_units jsonb; v_chk jsonb; v_times jsonb := '[]'::jsonb; i int; v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date;
+BEGIN
+  IF p_date IS NULL OR NOT isfinite(p_date) THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_DATE', 'message', 'Choose a real date.');
+  END IF;
+  v_plan := public._online_visit_plan(p_org_slug, p_branch_id, p_date, '00:00'::time, p_rows, true);
+  IF NOT (v_plan->>'success')::boolean THEN RETURN v_plan - 'org_id'; END IF;
+
+  SELECT br.open_time, br.close_time, br.advance_booking_days INTO v_branch FROM public.branches br WHERE br.id = p_branch_id;
+  IF p_date > v_today + COALESCE(v_branch.advance_booking_days, 30) OR p_date < v_today
+     OR EXISTS (SELECT 1 FROM public._closed_online_dates(p_branch_id, p_date, p_date)) THEN
+    RETURN jsonb_build_object('success', true, 'times', '[]'::jsonb);
+  END IF;
+  SELECT * INTO v_wh FROM public.branch_working_hours WHERE branch_id = p_branch_id AND day_of_week = (extract(isodow FROM p_date)::int - 1)::smallint;
+  IF FOUND THEN
+    IF v_wh.is_day_off OR v_wh.start_time IS NULL OR v_wh.end_time IS NULL THEN RETURN jsonb_build_object('success', true, 'times', '[]'::jsonb); END IF;
+    v_open := v_wh.start_time; v_close := v_wh.end_time;
+  ELSE
+    v_open := v_branch.open_time; v_close := v_branch.close_time;
+  END IF;
+  IF v_open IS NULL OR v_close IS NULL THEN RETURN jsonb_build_object('success', true, 'times', '[]'::jsonb); END IF;
+  v_open_min := (extract(epoch FROM v_open) / 60)::int; v_close_min := (extract(epoch FROM v_close) / 60)::int;
+  -- the plan chained the rows from 00:00: the last row's end is the visit's length
+  v_dur := (extract(epoch FROM (v_plan->'rows'->(jsonb_array_length(v_plan->'rows') - 1)->>'end_time')::time) / 60)::int;
+
+  v_t := v_open_min;
+  WHILE v_t + v_dur <= v_close_min AND v_t + v_dur < 1440 LOOP
+    IF ((p_date + make_interval(mins => v_t)) AT TIME ZONE 'Asia/Kathmandu') >= now() THEN v_starts := v_starts || v_t; END IF;
+    v_t := v_t + 30;
+  END LOOP;
+  IF cardinality(v_starts) = 0 THEN RETURN jsonb_build_object('success', true, 'times', '[]'::jsonb); END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('row_index', (r.value->>'row_index')::int, 'sv', r.value->>'service_id',
+           'g', CASE lower(btrim(COALESCE(p_rows->((r.value->>'row_index')::int)->>'gender_preference', ''))) WHEN 'male' THEN 'male' WHEN 'female' THEN 'female' END,
+           'off', (extract(epoch FROM (r.value->>'start_time')::time) / 60)::int,
+           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int) ORDER BY r.ord), '[]'::jsonb)
+    INTO v_units
+  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord) WHERE NULLIF(r.value->>'therapist_id', '') IS NULL;
+
+  v_chk := public._online_any_eval(p_org_slug, p_branch_id, p_date, v_units, v_starts, false, NULL);
+  FOR i IN 1..cardinality(v_starts) LOOP
+    IF (v_chk->'c'->>(i - 1))::int = 1 THEN
+      v_times := v_times || to_jsonb(to_char(make_time(v_starts[i] / 60, v_starts[i] % 60, 0), 'HH24:MI'));
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('success', true, 'times', v_times);
+END $$;
+
 CREATE OR REPLACE FUNCTION public.public_create_visit(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb, p_customer jsonb,
                                                       p_special_requests text, p_gender_preference text, p_idempotency_key uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
@@ -410,7 +656,7 @@ DECLARE
   v_plan jsonb; v_org uuid; v_row jsonb; v_res jsonb; v_idx int := 0; v_ids uuid[] := '{}'; v_visit uuid;
   v_first record; v_out jsonb;
   v_c jsonb := COALESCE(p_customer, '{}'::jsonb);
-  v_err text; v_full boolean; v_busy jsonb;
+  v_err text; v_full boolean; v_busy jsonb; v_gp text; v_units jsonb; v_chk jsonb; v_fail_idx int; v_fail_code text;
 BEGIN
   -- 1. the lock first: same key as check_branch_online_capacity (m159), so visits queue behind each other; single bookings only when unassigned at a capped branch (ZNLY-749).
   IF p_branch_id IS NOT NULL AND p_date IS NOT NULL THEN
@@ -440,15 +686,22 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error_code', 'NO_CONTACT_INFO', 'message', 'A phone number or an email is required.', 'row_index', NULL);
   END IF;
 
-  -- 4. rows in order; any refusal raises P0901 so the whole call (bookings, customer) rolls back
-  -- The day's busy list is read once (inside the lock). Rows added earlier in this call are back to back with the next one, so they never overlap a later span.
+  -- 4. The Any rule, once for the whole visit, before any row is written (the day's busy list is read inside the lock): the same search the day read uses.
+  -- Rows are then written in order; any refusal raises P0901 so the whole call (bookings, customer) rolls back.
+  v_gp := CASE lower(btrim(COALESCE(p_gender_preference, ''))) WHEN 'male' THEN 'male' WHEN 'female' THEN 'female' ELSE NULL END;
   v_busy := public._online_busy_day(p_org_slug, p_branch_id, p_date);
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('row_index', (r.value->>'row_index')::int, 'sv', r.value->>'service_id', 'g', v_gp,
+           'off', (extract(epoch FROM (r.value->>'start_time')::time) / 60)::int,
+           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int) ORDER BY r.ord), '[]'::jsonb)
+    INTO v_units
+  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord) WHERE NULLIF(r.value->>'therapist_id', '') IS NULL;
+  v_chk := public._online_any_eval(p_org_slug, p_branch_id, p_date, v_units, ARRAY[0], true, v_busy);
+  v_fail_idx := (v_chk->'i'->>0)::int;
+  v_fail_code := CASE (v_chk->'c'->>0)::int WHEN -1 THEN 'ANY_CHECK_LIMIT' ELSE 'ANY_CAPACITY_FULL' END;
   BEGIN
     FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan->'rows') LOOP
       v_idx := (v_row->>'row_index')::int;
-      v_full := NULLIF(v_row->>'therapist_id', '') IS NULL
-                AND NOT public._online_any_slot_open(p_org_slug, p_branch_id, (v_row->>'service_id')::uuid, p_date,
-                                                     (v_row->>'start_time')::time, (v_row->>'end_time')::time, v_busy);
+      v_full := v_fail_idx IS NOT NULL AND v_idx = v_fail_idx;
 
       v_res := public.public_create_booking(
         p_org_slug, p_branch_id, (v_row->>'service_id')::uuid, p_date, (v_row->>'start_time')::time,
@@ -458,8 +711,9 @@ BEGIN
       -- B2 refuses only if the row would otherwise be accepted: the booking rules (hours, closed day, rooms, ...) keep their own error codes.
       -- Either way a refusal rolls the whole call back, so the insert above never survives it.
       IF v_full AND COALESCE((v_res->>'success')::boolean, false) THEN
-        RAISE EXCEPTION '%', jsonb_build_object('success', false, 'error_code', 'ANY_CAPACITY_FULL',
-          'message', 'No staff are free for that time. Please choose another time or pick a person.', 'row_index', v_idx)::text USING ERRCODE = 'P0901';
+        RAISE EXCEPTION '%', jsonb_build_object('success', false, 'error_code', v_fail_code,
+          'message', CASE v_fail_code WHEN 'ANY_CHECK_LIMIT' THEN 'We could not check that time right now. Please choose another time or pick a person.'
+                                      ELSE 'No staff are free for that time. Please choose another time or pick a person.' END, 'row_index', v_idx)::text USING ERRCODE = 'P0901';
       END IF;
       IF NOT COALESCE((v_res->>'success')::boolean, false) THEN
         RAISE EXCEPTION '%', (v_res || jsonb_build_object('row_index', v_idx))::text USING ERRCODE = 'P0901';
@@ -687,12 +941,15 @@ END $function$;
 
 -- ── 7. grants: the helpers and create are server-side only; quote + settings are public reads ──────────────────────────
 REVOKE ALL ON FUNCTION public._online_row_price(uuid, uuid), public._booking_is_unassigned(uuid, uuid), public._online_max_services(boolean, jsonb),
-  public._online_busy_day(text, uuid, date), public._online_any_slot_open(text, uuid, uuid, date, time, time, jsonb), public._online_visit_plan(text, uuid, date, time, jsonb),
-  public._online_visit_result(uuid) FROM PUBLIC, anon, authenticated;
+  public._online_busy_day(text, uuid, date), public._online_any_slot_open(text, uuid, uuid, date, time, time, jsonb), public._online_visit_plan(text, uuid, date, time, jsonb, boolean),
+  public._online_any_elig(int[], text, text[], int[], int[], int[], int[], int, int), public._online_any_search(int[], int[], boolean[], int[], int[], int[], int),
+  public._online_any_eval(text, uuid, date, jsonb, int[], boolean, jsonb), public._online_visit_result(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb, jsonb, text, text, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb, jsonb, text, text, uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.public_get_open_any_times(text, uuid, date, jsonb) TO anon, authenticated, service_role;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('514', 'public-visit') ON CONFLICT (version) DO NOTHING;
 

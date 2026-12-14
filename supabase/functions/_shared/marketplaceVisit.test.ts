@@ -86,10 +86,26 @@ describe('marketplace-create-visit handler', () => {
     expect((await call(undefined, 'Bearer s3cret', 'GET')).status).toBe(405);
     const bad = await handler(new Request('http://x', { method: 'POST', headers: { Authorization: 'Bearer s3cret' }, body: '{' }));
     expect(bad.status).toBe(400);
+    const empty = await call({});
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error_code).toBe('MISSING_FIELD');
     const r = await call({ ...good(), rows: [] });
     expect(r.status).toBe(400);
     expect((await r.json()).error_code).toBe('MISSING_FIELD');
     expect(rpc).not.toHaveBeenCalled();
+  });
+  it('757: an impossible date (30 Feb) is 400 INVALID_DATE, never a 500, and the RPC is not called; ANY_CHECK_LIMIT passes through as a 200 refusal', async () => {
+    for (const date of ['2026-02-30', '2027-02-29', '2026-13-01', '2026-04-31']) {
+      const r = await call({ ...good(), date });
+      expect(r.status).toBe(400);
+      expect((await r.json()).error_code).toBe('INVALID_DATE');
+    }
+    expect(rpc).not.toHaveBeenCalled();
+    const limit = { success: false, error_code: 'ANY_CHECK_LIMIT', message: 'x', row_index: 0 };
+    rpc.mockResolvedValueOnce({ data: limit, error: null });
+    const ok = await call({ ...good(), date: '2028-02-29' });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual(limit);
   });
   it('calls public_create_visit with the contract params and passes the result through unchanged', async () => {
     const result = { success: true, visit_id: U(7), total: 3000, status: 'Pending', rows: [{ row_index: 0 }] };

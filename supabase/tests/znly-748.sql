@@ -359,18 +359,213 @@ BEGIN
     ASSERT NOT has_function_privilege(sp, 'public.public_create_visit(text,uuid,date,time without time zone,jsonb,jsonb,text,text,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute public_create_visit';
     ASSERT NOT has_function_privilege(sp, 'public._online_row_price(uuid,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_row_price';
     ASSERT NOT has_function_privilege(sp, 'public._online_any_slot_open(text,uuid,uuid,date,time without time zone,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_any_slot_open';
-    ASSERT NOT has_function_privilege(sp, 'public._online_visit_plan(text,uuid,date,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_visit_plan';
+    ASSERT NOT has_function_privilege(sp, 'public._online_visit_plan(text,uuid,date,time without time zone,jsonb,boolean)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_visit_plan';
+    ASSERT NOT has_function_privilege(sp, 'public._online_any_eval(text,uuid,date,jsonb,integer[],boolean,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_any_eval';
+    ASSERT NOT has_function_privilege(sp, 'public._online_any_search(integer[],integer[],boolean[],integer[],integer[],integer[],integer)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_any_search';
+    ASSERT NOT has_function_privilege(sp, 'public._online_busy_day(text,uuid,date)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_busy_day';
     ASSERT NOT has_function_privilege(sp, 'public._booking_is_unassigned(uuid,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _booking_is_unassigned';
   END LOOP;
   ASSERT has_function_privilege('service_role', 'public.public_create_visit(text,uuid,date,time without time zone,jsonb,jsonb,text,text,uuid)', 'EXECUTE'), 'AC8 service_role executes public_create_visit';
   FOREACH sp IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
     ASSERT has_function_privilege(sp, 'public.public_quote_visit(text,uuid,date,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' executes the quote';
     ASSERT has_function_privilege(sp, 'public.public_get_online_booking_settings(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes the settings read';
+    ASSERT has_function_privilege(sp, 'public.public_get_open_any_times(text,uuid,date,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' executes the Any day read';
     ASSERT has_function_privilege(sp, 'public.public_get_bookable_services(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes public_get_bookable_services';
     ASSERT has_function_privilege(sp, 'public.public_check_therapist_bookings_range(text,uuid,date,date)', 'EXECUTE'), 'AC8 ' || sp || ' executes the therapist range read';
   END LOOP;
   -- quote + settings are STABLE (cannot write); the quote of a fresh slot left no rows behind
-  ASSERT (SELECT bool_and(provolatile = 's') FROM pg_proc WHERE proname IN ('public_quote_visit', 'public_get_online_booking_settings')), 'AC8 quote/settings are STABLE';
+  ASSERT (SELECT bool_and(provolatile = 's') FROM pg_proc WHERE proname IN ('public_quote_visit', 'public_get_online_booking_settings', 'public_get_open_any_times')), 'AC8 quote/settings are STABLE';
+END $$;
+
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- ZNLY-757: the exact "Any" rule. One search (_online_any_eval) behind create, the day read public_get_open_any_times and _online_any_slot_open.
+-- Same transaction as above (the smoke org is already enabled for marketplace + multi-service); rolled back at the end.
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+CREATE FUNCTION pg_temp.nbr(p_org uuid, p_genders text[]) RETURNS uuid[] LANGUAGE plpgsql AS $f$
+DECLARE v_br uuid; v_out uuid[]; i int; v_t uuid;
+BEGIN
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), p_org, 'ZZ757 b', 365) RETURNING id INTO v_br;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT v_br, 'ZZ757 room ' || g, 1 FROM generate_series(1, 8) g;
+  v_out := ARRAY[v_br];                                  -- [1] = the branch, [2..] = the people, in order
+  FOR i IN 1..cardinality(p_genders) LOOP
+    v_t := gen_random_uuid();
+    INSERT INTO therapists (id, org_id, branch_id, name, gender, show_online) VALUES (v_t, p_org, v_br, 'ZZ757 t' || i, p_genders[i], true);
+    v_out := v_out || v_t;
+  END LOOP;
+  RETURN v_out;
+END $f$;
+-- a booking of exact length (the insert sets the end from the service; the real end is written after, like the desk does for an extended booking)
+CREATE FUNCTION pg_temp.bk(p_br uuid, p_svc uuid, p_t uuid, p_d date, p_s time, p_e time, p_pref text DEFAULT NULL, p_status text DEFAULT 'Confirmed') RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_id uuid;
+BEGIN
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, gender_preference)
+  VALUES (p_br, p_svc, p_t, 'ZZ757 bk', '9800075700', p_d, p_s, p_e, (p_d + p_s) AT TIME ZONE 'Asia/Kathmandu', (p_d + p_e) AT TIME ZONE 'Asia/Kathmandu', p_status::booking_status, 1000, 1000, p_pref)
+  RETURNING id INTO v_id;
+  UPDATE bookings SET end_time = p_e, end_datetime = (p_d + p_e) AT TIME ZONE 'Asia/Kathmandu' WHERE id = v_id;
+END $f$;
+CREATE FUNCTION pg_temp.try_create(p_slug text, p_br uuid, p_d date, p_t time, p_rows jsonb, p_gp text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE res jsonb;
+BEGIN
+  BEGIN
+    res := public.public_create_visit(p_slug, p_br, p_d, p_t, p_rows, jsonb_build_object('full_name', 'ZZ757 guest', 'email', 'zz757@example.com', 'phone', '9800075701', 'gender', 'Female'),
+                                      NULL, p_gp, gen_random_uuid());
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0902';      -- the visit is written, read back, and undone: the next probe sees the same day
+  EXCEPTION WHEN SQLSTATE 'P0902' THEN NULL;
+  END;
+  RETURN res;
+END $f$;
+CREATE FUNCTION pg_temp.times(p_slug text, p_br uuid, p_d date, p_rows jsonb) RETURNS text[] LANGUAGE sql AS $f$
+  SELECT COALESCE(array_agg(t), '{}') FROM jsonb_array_elements_text(public.public_get_open_any_times(p_slug, p_br, p_d, p_rows)->'times') t;
+$f$;
+DO $$
+DECLARE
+  v_org uuid; v_slug text; d date := current_date + 60; x uuid[]; br uuid;
+  sA uuid := gen_random_uuid(); sB uuid := gen_random_uuid(); sC uuid := gen_random_uuid(); sX uuid := gen_random_uuid(); sY uuid := gen_random_uuid(); sK uuid := gen_random_uuid();
+  res jsonb; rows1 jsonb; rows3 jsonb; v_t time; ok_create boolean; in_read boolean; n_yes int; n_no int; i int; tt text[]; k int;
+BEGIN
+  SELECT u.org_id INTO v_org FROM users u WHERE u.email = 'admin@smoke.test';
+  SELECT slug INTO v_slug FROM organizations WHERE id = v_org;
+  UPDATE organizations SET marketplace_booking_enabled = true, multi_service_bookings = true, is_active = true, enforce_staff_availability = false WHERE id = v_org;
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr) VALUES
+    (sA, v_org, 'ZZ757 A60', 60, 1000), (sB, v_org, 'ZZ757 B30', 30, 800), (sC, v_org, 'ZZ757 C45', 45, 600), (sX, v_org, 'ZZ757 X60', 60, 900), (sY, v_org, 'ZZ757 Y60', 60, 900);
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_couple) VALUES (sK, v_org, 'ZZ757 couple', 60, 3000, true);
+  rows1 := jsonb_build_array(jsonb_build_object('service_id', sA));
+
+  -------------------------------------------------------------- QE case A: 2 free, unassigned 10:00-10:30 and 10:30-11:00, new 60 at 10:00 -> ACCEPTED (p1 takes the new row, p2 takes both small ones)
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sB, NULL, d, '10:00', '10:30'); PERFORM pg_temp.bk(br, sB, NULL, d, '10:30', '11:00');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT (res->>'success')::boolean, '757 QE-A create accepted: ' || res::text;
+  ASSERT '10:00' = ANY (pg_temp.times(v_slug, br, d, rows1)), '757 QE-A the day read offers 10:00';
+  -- the old rule's way of wrongly refusing: 3 unassigned (10:00-10:30, 10:30-11:00, and a third 30 at 10:00) -> p2 takes the first and p1 ... new 60 needs a whole hour: refuse
+  PERFORM pg_temp.bk(br, sB, NULL, d, '10:00', '10:30');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL' AND (res->>'row_index')::int = 0, '757 QE-A+ third small booking: refused: ' || res::text;
+
+  -------------------------------------------------------------- QE case B: p1 busy 10:00-10:30, p2 busy 10:30-11:00 (named), new 60 at 10:00 -> REFUSED (nobody is free for the whole hour)
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sB, x[2], d, '10:00', '10:30'); PERFORM pg_temp.bk(br, sB, x[3], d, '10:30', '11:00');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 QE-B refused: ' || res::text;
+  ASSERT NOT ('10:00' = ANY (pg_temp.times(v_slug, br, d, rows1))), '757 QE-B the day read hides 10:00';
+  ASSERT '11:00' = ANY (pg_temp.times(v_slug, br, d, rows1)), '757 QE-B control: 11:00 is open';
+
+  -------------------------------------------------------------- PE wrong-accept: p1 free 10-11, p2 free only 10:00-10:30, p3 free only 10:30-11:00, U unassigned 10-11, new 60 at 10:00 -> REFUSED
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sB, x[3], d, '10:30', '11:00');    -- p2 busy in the second half
+  PERFORM pg_temp.bk(br, sB, x[4], d, '10:00', '10:30');    -- p3 busy in the first half
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00');     -- U
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 PE wrong-accept (per-step counting would accept): ' || res::text;
+  ASSERT NOT ('10:00' = ANY (pg_temp.times(v_slug, br, d, rows1))), '757 PE wrong-accept: the read hides 10:00';
+
+  -------------------------------------------------------------- PE wrong-refuse: p1 only does X, p2 only Y, U (unassigned, Y) at 10:00 -> new X at 10:00 ACCEPTED; new Y at 10:00 REFUSED
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female']); br := x[1];
+  INSERT INTO service_therapists (service_id, therapist_id) VALUES (sX, x[2]), (sY, x[3]);
+  PERFORM pg_temp.bk(br, sY, NULL, d, '10:00', '11:00');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sX)));
+  ASSERT (res->>'success')::boolean, '757 PE wrong-refuse: X accepted: ' || res::text;
+  res := pg_temp.try_create(v_slug, br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sY)));
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 PE wrong-refuse: Y refused (U needs the same person): ' || res::text;
+  ASSERT '10:00' = ANY (pg_temp.times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sX)))), '757 PE wrong-refuse: the read offers X at 10:00';
+  ASSERT NOT ('10:00' = ANY (pg_temp.times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sY))))), '757 PE wrong-refuse: the read hides Y at 10:00';
+
+  -------------------------------------------------------------- exact minutes: a 10:15 desk booking and a 45-minute service (a 30-minute grid cannot see these)
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sB, x[2], d, '10:00', '10:30');       -- p1 busy 10:00-10:30
+  PERFORM pg_temp.bk(br, sC, NULL, d, '10:15', '11:00');       -- U 10:15-11:00 (45): p1 is busy at 10:15, so U needs p2
+  res := pg_temp.try_create(v_slug, br, d, '10:30', jsonb_build_array(jsonb_build_object('service_id', sB)));
+  ASSERT (res->>'success')::boolean, '757 exact minutes: 30 at 10:30 goes to p1: ' || res::text;
+  res := pg_temp.try_create(v_slug, br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sB)));
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 exact minutes: 30 at 10:00 needs p2 and U needs p2: ' || res::text;
+
+  -------------------------------------------------------------- couple: an unassigned couple booking is 2 people
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sK, NULL, d, '10:00', '11:00');                    -- couple: 2 units
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT (res->>'success')::boolean, '757 couple: 3 people, couple (2) + new (1) fits: ' || res::text;
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00');                    -- one more plain unassigned: 4 units, 3 people
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 couple counted once would accept this: ' || res::text;
+
+  -------------------------------------------------------------- gender: one man (p3). U is an unassigned booking that asked for a man.
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female', 'Male']); br := x[1];
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00', 'male');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1, 'male');
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 gender: the only man is taken by U: ' || res::text;
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1, 'female');
+  ASSERT (res->>'success')::boolean, '757 gender: a woman is free: ' || res::text;
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1, 'no-preference');
+  ASSERT (res->>'success')::boolean, '757 gender: no preference is free: ' || res::text;
+  ASSERT NOT ('10:00' = ANY (pg_temp.times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sA, 'gender_preference', 'male'))))), '757 gender: the read hides the man''s hour';
+  ASSERT '10:00' = ANY (pg_temp.times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sA, 'gender_preference', 'female')))), '757 gender: the read offers the women''s hour';
+  -- two women asked for, one free woman and U asked for a woman too
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Male', 'Male']); br := x[1];
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00', 'female');
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1, 'female');
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', '757 gender: one woman, two requests for a woman: ' || res::text;
+
+  -------------------------------------------------------------- the cap: 11 people, 11 overlapping unassigned bookings + the new row = 12 units for 11 people. Nobody can serve all; the search gives up -> ANY_CHECK_LIMIT
+  x := pg_temp.nbr(v_org, ARRAY['Female','Female','Female','Female','Female','Female','Female','Female','Female','Female','Female']); br := x[1];
+  FOR i IN 1..11 LOOP PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00'); END LOOP;
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT res->>'error_code' = 'ANY_CHECK_LIMIT' AND (res->>'row_index')::int = 0, '757 cap: ' || res::text;
+  ASSERT NOT ('10:00' = ANY (pg_temp.times(v_slug, br, d, rows1))), '757 cap: the read leaves that time out';
+  ASSERT public._online_any_search(ARRAY[600,600], ARRAY[660,660], ARRAY[true,true], ARRAY[0,1], ARRAY[1,1], ARRAY[1,2], 1) = -1, '757 cap: tiny cap returns -1';
+
+  -------------------------------------------------------------- an unassigned booking nobody can do is left out (a desk problem), the new row is still judged on its own
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female']); br := x[1];
+  INSERT INTO service_therapists (service_id, therapist_id) VALUES (sX, x[2]);          -- only p1 does X; hide p1 from Y? Y is unrestricted here
+  UPDATE therapists SET show_online = false WHERE id IN (x[2], x[3]);
+  INSERT INTO therapists (id, org_id, branch_id, name, gender, show_online) VALUES (gen_random_uuid(), v_org, br, 'ZZ757 shown', 'Female', true);
+  PERFORM pg_temp.bk(br, sX, NULL, d, '10:00', '11:00');                                 -- X is allow-listed to hidden p1: nobody online can do it
+  res := pg_temp.try_create(v_slug, br, d, '10:00', rows1);
+  ASSERT (res->>'success')::boolean, '757 impossible desk row does not block the online row: ' || res::text;
+
+  -------------------------------------------------------------- INVALID_DATE and the open read's shape
+  res := public.public_get_open_any_times(v_slug, br, 'infinity'::date, rows1);
+  ASSERT res->>'error_code' = 'INVALID_DATE' AND NOT (res->>'success')::boolean, '757 read: infinity -> INVALID_DATE: ' || res::text;
+  res := public.public_create_visit(v_slug, br, 'infinity'::date, '10:00', rows1, '{"full_name":"x","phone":"9800075702"}', NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'INVALID_DATE', '757 create: infinity -> INVALID_DATE: ' || res::text;
+  res := public.public_get_open_any_times(v_slug, br, d, '[]'::jsonb);
+  ASSERT res->>'error_code' = 'NO_SERVICES', '757 read: no rows: ' || res::text;
+  res := public.public_get_open_any_times('no-such-org', br, d, rows1);
+  ASSERT res->>'error_code' = 'ORG_NOT_ENABLED', '757 read: unknown org: ' || res::text;
+  res := public.public_get_open_any_times(v_slug, br, d, jsonb_build_array(jsonb_build_object('service_id', sK)));
+  ASSERT res->>'error_code' = 'COUPLE_NOT_ALONE', '757 read: couple service refused: ' || res::text;
+  -- yesterday and a closed weekday return no times, not an error
+  ASSERT pg_temp.times(v_slug, br, current_date - 1, rows1) = '{}', '757 read: a past day has no times';
+  -- anon can call the read (a definer function), nothing else
+  EXECUTE 'set local role anon';
+  res := public.public_get_open_any_times(v_slug, br, d, rows1);
+  EXECUTE 'reset role';
+  ASSERT (res->>'success')::boolean AND jsonb_array_length(res->'times') > 0, '757 anon read works: ' || res::text;
+
+  -------------------------------------------------------------- screen == create at EVERY grid time, for a 1-row and a 3-row visit, on a busy day with every kind of row
+  x := pg_temp.nbr(v_org, ARRAY['Female', 'Female', 'Male', 'Female']); br := x[1];
+  PERFORM pg_temp.bk(br, sA, x[2], d, '10:00', '12:00');            -- p1 named 10-12
+  PERFORM pg_temp.bk(br, sA, x[3], d, '11:00', '13:00');            -- p2 named 11-13
+  PERFORM pg_temp.bk(br, sB, x[3], d, '15:00', '16:00');            -- p2 named 15-16
+  PERFORM pg_temp.bk(br, sC, x[4], d, '13:30', '14:15');            -- p3 (the man) named 13:30-14:15
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:00', '11:00');            -- U1
+  PERFORM pg_temp.bk(br, sC, NULL, d, '12:00', '12:45');            -- U2 (45)
+  PERFORM pg_temp.bk(br, sB, NULL, d, '14:00', '14:30', 'male');    -- U3 asked for a man
+  PERFORM pg_temp.bk(br, sA, NULL, d, '10:15', '11:15');            -- U4 desk-made at :15
+  PERFORM pg_temp.bk(br, sK, NULL, d, '17:00', '18:00');            -- couple
+  PERFORM pg_temp.bk(br, sA, NULL, d, '17:30', '18:30');
+  rows3 := jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB), jsonb_build_object('service_id', sC));
+  FOR k IN 1..2 LOOP
+    n_yes := 0; n_no := 0;
+    tt := pg_temp.times(v_slug, br, d, CASE k WHEN 1 THEN rows1 ELSE rows3 END);
+    FOR v_t IN SELECT g::time FROM generate_series(timestamp '2000-01-01 09:00', timestamp '2000-01-01 21:00', interval '30 minutes') g(g) LOOP
+      res := pg_temp.try_create(v_slug, br, d, v_t, CASE k WHEN 1 THEN rows1 ELSE rows3 END);
+      ok_create := COALESCE((res->>'success')::boolean, false);
+      in_read := to_char(v_t, 'HH24:MI') = ANY (tt);
+      ASSERT ok_create = in_read, format('757 AC1 %s-row visit at %s: create=%s read=%s (%s)', CASE k WHEN 1 THEN 1 ELSE 3 END, v_t, ok_create, in_read, res::text);
+      IF ok_create THEN n_yes := n_yes + 1; ELSE n_no := n_no + 1; END IF;
+    END LOOP;
+    ASSERT n_yes > 0 AND n_no > 0, format('757 AC1 fixture must have both open and closed times: yes=%s no=%s', n_yes, n_no);
+  END LOOP;
 END $$;
 ROLLBACK;
 SELECT '748 PASSED' AS result;

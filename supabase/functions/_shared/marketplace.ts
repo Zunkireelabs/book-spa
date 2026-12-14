@@ -145,6 +145,15 @@ export function validateCreateVisitBody(body: unknown): string | null {
   return null;
 }
 
+/** True for a real calendar day (2026-02-30 matches DATE_RE but is not one: Postgres would raise 22008 and the caller would see a 500). */
+export function isRealDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 /** The RPC's p_rows: only the two known keys, in pick order; a missing therapist_id means "any" (null). */
 export function toVisitRows(rows: VisitRow[]): Array<{ service_id: string; therapist_id: string | null }> {
   return rows.map((r) => ({ service_id: r.service_id, therapist_id: r.therapist_id ?? null }));
