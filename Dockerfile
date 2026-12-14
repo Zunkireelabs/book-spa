@@ -14,6 +14,8 @@ ARG BUILD_MODE=production
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Set from the GitHub environment variable for one release only (1 = "Important update" banner); off by default.
+ARG VERSION_IMPORTANT=0
 RUN npx vite build --mode ${BUILD_MODE}
 
 # Stage 2: Serve

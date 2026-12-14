@@ -26,8 +26,9 @@ import {
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
 
-function timeAgo(date) {
+export function timeAgo(date) {
   const diff = Date.now() - new Date(date).getTime();
+  if (!date || Number.isNaN(diff)) return ''; // ZNLY-555: no valid time, no text (never "NaN days ago")
   const m = Math.floor(diff / 60000);
   if (m < 1) return 'Just now';
   if (m === 1) return '1 min ago';

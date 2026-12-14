@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   DndContext,
   closestCenter,
-  PointerSensor,
+  TouchSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
@@ -14,6 +14,7 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from '../calendar/touchAwareSensor';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import SidePanel from '../../../../components/ui/SidePanel';
@@ -95,7 +96,7 @@ const PriceTiersPanel = ({ readOnly = false }) => {
   const [confirmDelete, setConfirmDelete] = useState(null); // { tier, staffCount, servicePriceCount }
   const [deleting, setDeleting] = useState(false);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT })); // ZNLY-666: a swipe scrolls; a finger holds, then drags
 
   const load = useCallback(async () => {
     setLoading(true);

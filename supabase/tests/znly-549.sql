@@ -7,7 +7,7 @@
 \pset format unaligned
 \pset tuples_only on
 BEGIN;
-\ir fixtures/znly-549-old-range.sql
+\ir old-bodies/znly-549-old-range.sql
 
 CREATE TEMP TABLE res (n text, what text, ok boolean, evidence text);
 CREATE FUNCTION pg_temp.rec(p_n text, p_what text, p_ok boolean, p_ev text) RETURNS void LANGUAGE plpgsql AS

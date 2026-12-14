@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { friendlyError, GENERIC_SAVE_ERROR_COPY, isNetworkError, NETWORK_ERROR_COPY, NETWORK_CHECK_CALENDAR_COPY } from './friendlyError';
 
+describe('friendlyError: server discount limit (ZNLY-622)', () => {
+  it('shows the trigger refusal as a plain sentence, no code or SQL', () => {
+    expect(friendlyError({ code: 'P0001', message: 'DISCOUNT_LIMIT_EXCEEDED: Discount cannot exceed 50%.' })).toBe('Discount cannot exceed 50%.');
+  });
+});
+
 describe('friendlyError: booking refusals (ZNLY-266)', () => {
   it('ROOM_AT_CAPACITY → plain sentence', () => {
     expect(friendlyError({ message: 'ROOM_AT_CAPACITY: Room is fully booked for this time range.' })).toBe('That room is fully booked at this time. Choose another time or room.');
@@ -143,5 +149,38 @@ describe('friendlyError: statement timeout (ZNLY-545)', () => {
     const err = { code: '57014', message: 'canceling statement due to statement timeout' };
     expect(friendlyError(err, "Couldn't load bookings.")).toBe('The server took too long to answer. Please try again.');
     expect(isNetworkError(err)).toBe(true); // retry / "check the calendar" paths still treat it as a lost answer
+  });
+});
+
+describe('friendlyError: payment above the price (ZNLY-615)', () => {
+  it('the trigger / payment RPC refusals say the price changed, with no amounts or function names', () => {
+    const copy = 'The price changed. Reopen checkout to see the new amount.';
+    expect(friendlyError({ message: 'OVERPAYMENT_PRICE_CHANGED: The price changed. Reopen checkout to see the new amount.' })).toBe(copy);
+    expect(friendlyError({ message: 'record_group_payment: booking 1 — payment (NPR 1500) exceeds remaining balance (NPR 1000)' })).toBe(copy);
+  });
+});
+
+describe('friendlyError: role refusals (ZNLY-703)', () => {
+  it('a view-only refusal is one plain line, from either source', () => {
+    const line = "View-only account: you can't change this.";
+    expect(friendlyError({ message: 'staff_update_customer_contact: staff, manager, or admin role required' })).toBe(line);
+    expect(friendlyError({ message: 'VIEW_ONLY: View-only account: you cannot make changes' })).toBe(line);
+  });
+  it('a manager-only refusal never tells a staff login it is view-only', () => {
+    for (const message of ['some_fn: manager or admin role required', 'fetch_duplicate_candidates: requires manager or admin role', 'some_fn: admin only', 'manager or admin only']) {
+      expect(friendlyError({ message })).toBe("Your account isn't allowed to do this.");
+    }
+    expect(friendlyError({ message: 'only admin can backdate activation' })).toBe('Only admin can backdate activation');
+  });
+});
+
+describe('friendlyError: reschedule keeps every person (ZNLY-706)', () => {
+  it('ALREADY_ON_BOOKING → the plain sentence, no code', () => {
+    expect(friendlyError({ code: 'P0707', message: 'ALREADY_ON_BOOKING: Maya is already on this booking. Pick another person, or swap them first.' }))
+      .toBe('Maya is already on this booking. Pick another person, or swap them first.');
+  });
+  it('SLICE_PAST_MIDNIGHT → the plain sentence, no code', () => {
+    expect(friendlyError({ code: 'P0706', message: 'SLICE_PAST_MIDNIGHT: Maya would start before midnight or run past it at that time. Choose an earlier or later start time.' }))
+      .toBe('Maya would start before midnight or run past it at that time. Choose an earlier or later start time.');
   });
 });

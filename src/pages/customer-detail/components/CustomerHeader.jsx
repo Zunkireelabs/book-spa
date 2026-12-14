@@ -4,6 +4,7 @@ import Button from 'components/ui/Button';
 import HeaderSlot from '../../../components/ui/HeaderSlot';
 import React, { useState, useEffect, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
+import { useViewOnly } from '../../../contexts/AuthContext';
 import { fetchCustomerPhotos } from '../../../services/api';
 import { formatPhoneGrouped } from '../../../utils/phone';
 import { initials, LIFECYCLE } from '../../../utils/customerDirectory';
@@ -38,6 +39,7 @@ const Item = ({ onClick, danger, phoneOnly, children }) => (
 // B9-1 header: back link + actions, then avatar / name / segment / contact / tags.
 const CustomerHeader = ({ loading, data, readOnly, isAdmin, showMessages, onBack, onNewBooking, onEdit, onSendMessage, onSentMessages, onMerge, onBlock, onDelete }) => {
   const c = data?.customer;
+  const viewOnly = useViewOnly(); // ZNLY-703: no customer write controls
   // The first photo on file becomes the round picture (B9-2 #5).
   const [photoUrl, setPhotoUrl] = useState(null);
   useEffect(() => {
@@ -53,24 +55,26 @@ const CustomerHeader = ({ loading, data, readOnly, isAdmin, showMessages, onBack
         <LinkButton type="button" onClick={onBack} variant="secondary" size="small">← Customers</LinkButton>
         <div className="flex items-center gap-2">
           {!readOnly && <Button iconName="Plus" className="hidden sm:inline-flex" onClick={onNewBooking} disabled={!c}>New booking</Button>}
-          <Button variant="secondary" className="hidden sm:inline-flex" onClick={onEdit} disabled={!c}>Edit</Button>
+          {!viewOnly && <Button variant="secondary" className="hidden sm:inline-flex" onClick={onEdit} disabled={!c}>Edit</Button>}
           {showMessages && (
             <span className="hidden sm:block">
               <Dropdown trigger={<Button variant="secondary" trailingIcon={<Icon name="ChevronDown" size={14} />} disabled={!c}>Messages</Button>}>
-                <Item onClick={onSendMessage}>Send a message</Item>
+                {!viewOnly && <Item onClick={onSendMessage}>Send a message</Item>}
                 <Item onClick={onSentMessages}>View sent messages</Item>
               </Dropdown>
             </span>
           )}
           {/* On a phone, Edit and Messages move in here (B9-4). */}
-          <Dropdown trigger={<Button variant="secondary" iconOnly iconName="MoreVertical" disabled={!c} aria-label="More" />}>
-            <Item phoneOnly onClick={onEdit}>Edit</Item>
-            {showMessages && <Item phoneOnly onClick={onSendMessage}>Send a message</Item>}
-            {showMessages && <Item phoneOnly onClick={onSentMessages}>View sent messages</Item>}
-            <Item onClick={onMerge}>Merge</Item>
-            <Item onClick={onBlock}>{c?.isActive === false ? 'Unblock' : 'Block'}</Item>
-            {isAdmin && <Item danger onClick={onDelete}>Delete</Item>}
-          </Dropdown>
+          {(!viewOnly || showMessages) && <div className={viewOnly ? 'sm:hidden' : ''}>
+            <Dropdown trigger={<Button variant="secondary" iconOnly iconName="MoreVertical" disabled={!c} aria-label="More" />}>
+              {!viewOnly && <Item phoneOnly onClick={onEdit}>Edit</Item>}
+              {showMessages && !viewOnly && <Item phoneOnly onClick={onSendMessage}>Send a message</Item>}
+              {showMessages && <Item phoneOnly onClick={onSentMessages}>View sent messages</Item>}
+              {!viewOnly && <Item onClick={onMerge}>Merge</Item>}
+              {!viewOnly && <Item onClick={onBlock}>{c?.isActive === false ? 'Unblock' : 'Block'}</Item>}
+              {isAdmin && !viewOnly && <Item danger onClick={onDelete}>Delete</Item>}
+            </Dropdown>
+          </div>}
         </div>
       </div></HeaderSlot>
       {!readOnly && <Button fullWidth iconName="Plus" className="sm:hidden" onClick={onNewBooking} disabled={!c}>New booking</Button>}

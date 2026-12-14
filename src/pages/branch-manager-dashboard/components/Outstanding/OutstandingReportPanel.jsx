@@ -503,6 +503,7 @@ const OutstandingReportPanel = ({ branchId }) => {
 
       {payingRow && (
         <PaymentModal
+          lineEdit={{ onSaved: () => load() }}
           booking={{
             bookingId: payingRow.bookingId,
             booking_number: payingRow.bookingNumber,

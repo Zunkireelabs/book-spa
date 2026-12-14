@@ -10,8 +10,9 @@ export const capacityOf = (room) => room?.capacity ?? 1;
 // The server's check counts every status except Cancelled and No Show (a Completed booking still holds its room).
 const IDLE = new Set(['cancelled', 'no show']);
 
-// Windows per room on `date`, the same union the server counts (api.js room check / migration-171): a booking's own room_id, plus each
-// companion's own room (booking_therapists.room_id) using that row's times, else the booking's. Raw calendar bookings: snake_case, HH:MM:SS.
+// Windows per room on `date`, the same rule the server counts (_room_places_used, migration 484): a booking's own room_id, plus each
+// companion's own room (booking_therapists.room_id) using that row's times, else the booking's; a combo line holds its room for its own
+// window, and a booking with lines in a room counts through them instead of its own row there. Raw calendar bookings: snake_case, HH:MM:SS.
 const roomWindows = (bookings, date) => {
   const byRoom = new Map();
   const add = (room, s, e) => { if (!byRoom.has(room)) byRoom.set(room, []); byRoom.get(room).push([s, e]); };
@@ -20,7 +21,9 @@ const roomWindows = (bookings, date) => {
     const s = toMin(b.start_time);
     if (s == null) continue;
     const e = toMin(b.end_time) ?? s + 60;
-    if (b.room_id) add(b.room_id, s, e);
+    const lines = (b.booking_combo_items || []).filter((l) => l.room_id && toMin(l.start_time) != null);
+    if (b.room_id && !lines.some((l) => l.room_id === b.room_id)) add(b.room_id, s, e);
+    for (const l of lines) add(l.room_id, toMin(l.start_time), toMin(l.end_time) ?? e);
     for (const bt of b.booking_therapists || []) {
       if (!bt.room_id) continue;
       const bs = toMin(bt.start_time) ?? s;

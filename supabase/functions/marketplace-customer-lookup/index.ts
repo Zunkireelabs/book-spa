@@ -10,6 +10,7 @@
 // the only thing standing between "the marketplace asking about a user it verified" and
 // "anyone who knows an email reading that person's membership balance."
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getServiceKey } from '../_shared/serviceKey.ts';
 import { isAuthorized } from '../_shared/marketplace.ts';
 
 interface LookupRequest {
@@ -58,7 +59,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const serviceKey = getServiceKey();
   if (!supabaseUrl || !serviceKey) {
     console.error('Missing Supabase configuration');
     return json({ found: false, error_code: 'SERVER_MISCONFIGURED', message: 'Server misconfigured' }, 500);

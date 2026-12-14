@@ -1,6 +1,6 @@
 // ZNLY-546: the dropped / resized card is kept until the save is confirmed, and returns on a refusal or failure.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch } from './heldBookings';
+import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking, slotMainPerson } from './heldBookings';
 
 const data = () => ({
   rooms: [],
@@ -68,5 +68,62 @@ describe('held bookings: made longer by its end (ZNLY-407 drag)', () => {
     const s = extendPatch({ deltaMinutes: 30 })(find(data(), 's'));
     expect([s.end_time, ...s.booking_therapists.map((bt) => bt.end_time)]).toEqual(['11:30', '11:30', '11:30']);
     expect(extendPatch({ deltaMinutes: -15 })(find(data(), 'a')).end_time).toBe('14:15');
+  });
+});
+
+describe('shared move held card (ZNLY-666 R6b: people AND time)', () => {
+  it('reassign then move: the new person and the new time, every row shifted by the same minutes', () => {
+    const b = { date: '2026-12-13', start_time: '12:00:00', end_time: '13:00:00', booking_therapists: [{ therapist_id: 'a', start_time: '12:00:00', end_time: '13:00:00' }, { therapist_id: 'b', start_time: '12:15:00', end_time: '12:45:00' }] };
+    const out = movePatch({ date: '2026-12-13', start: '14:00', end: '15:00' })(reassignPatch({ from: 'a', to: 'c' })(b));
+    expect(out.start_time).toBe('14:00');
+    expect(out.booking_therapists.map((x) => x.therapist_id)).toEqual(['c', 'b']);
+    expect(out.booking_therapists[1].start_time.slice(0, 5)).toBe('14:15');
+  });
+});
+
+describe('heldPatchFor (ZNLY-708: a held swap never moves anyone\'s time)', () => {
+  const shared = () => ({ date: '2026-12-13', start_time: '13:00', end_time: '15:00', therapist_id: 'a', booking_therapists: [{ therapist_id: 'a', start_time: '13:00', end_time: '15:00' }, { therapist_id: 'b', start_time: '14:00', end_time: '15:00' }] });
+  const rows = (o) => o.booking_therapists.map((x) => [x.therapist_id, x.start_time, x.end_time]);
+  const pending = (card, from, to) => { const [s, e] = swapSlice(card); return { isSharedReassign: true, newDate: '2026-12-13', newStartTime: s, newEndTime: e, sourceColId: from, targetColId: to, type: 'therapist' }; };
+
+  it('second person B -> C: A stays 13-15, C takes B\'s 14-15, booking stays 13-15', () => {
+    const out = heldPatchFor(pending({ _isMainCard: false, startTime: '14:00:00', endTime: '15:00:00' }, 'b', 'c'))(shared());
+    expect(rows(out)).toEqual([['a', '13:00', '15:00'], ['c', '14:00', '15:00']]);
+    expect([out.start_time, out.end_time]).toEqual(['13:00', '15:00']);
+  });
+  it('main person A -> C: C takes the booking time, B stays 14-15', () => {
+    const out = heldPatchFor(pending({ _isMainCard: true, _bookingStartTime: '13:00:00', _bookingEndTime: '15:00:00', startTime: '13:00:00', endTime: '15:00:00' }, 'a', 'c'))(shared());
+    expect(rows(out)).toEqual([['c', '13:00', '15:00'], ['b', '14:00', '15:00']]);
+    expect([out.start_time, out.end_time]).toEqual(['13:00', '15:00']);
+  });
+  it('non-shared move is unchanged: new time and column', () => {
+    const b = { date: '2026-12-13', start_time: '10:00', end_time: '11:00', therapist_id: 'a' };
+    const out = heldPatchFor({ newDate: '2026-12-14', newStartTime: '12:00', newEndTime: '13:00', targetColId: 'c', type: 'therapist' })(b);
+    expect(out).toMatchObject({ date: '2026-12-14', start_time: '12:00', end_time: '13:00', therapist_id: 'c' });
+    expect(heldPatchFor({ newDate: '2026-12-13', newStartTime: '12:00', newEndTime: '13:00', timeOnly: true, type: 'therapist', targetColId: 'a' })(b).therapist_id).toBe('a');
+  });
+});
+
+describe('ZNLY-707: who gets the end grip', () => {
+  const sh = (over) => ({ isShared: true, startTime: '13:00:00', endTime: '15:00:00', _bookingStartTime: '13:00:00', _bookingEndTime: '15:00:00', ...over });
+  it('a single-person card has it', () => expect(spansBooking({ startTime: '09:00', endTime: '09:45' })).toBe(true));
+  it('a shared card whose own slice is the booking time has it', () => expect(spansBooking(sh({ startTime: '13:00', endTime: '15:00:00' }))).toBe(true));
+  it('a staggered shared main card does not', () => expect(spansBooking(sh({ _isMainCard: true, endTime: '14:00:00' }))).toBe(false));
+  it('a staggered shared non-main card does not', () => expect(spansBooking(sh({ startTime: '14:00:00' }))).toBe(false));
+});
+
+// ZNLY-726: a room column never chooses the people.
+describe('slotMainPerson', () => {
+  // real shape of a calendar booking (transformBooking): the main person is `therapist`; `therapists` lists the extras too, not main-first
+  const resched = { isReschedule: true, booking: { therapist: { id: 'tA' }, therapists: [{ id: 'tB' }, { id: 'tA' }] } };
+  it('reschedule from a room column keeps the booking\'s main person', () => {
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, resched)).toBe('tA');
+  });
+  it('a therapist column still chooses the main person', () => {
+    expect(slotMainPerson({ colType: 'therapist', colId: 'tB' }, resched)).toBe('tB');
+  });
+  it('a rebook from a room column has no person; a booking with none stays none', () => {
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { booking: { therapist: { id: 'tA' } } })).toBeNull();
+    expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { isReschedule: true, booking: {} })).toBeNull();
   });
 });

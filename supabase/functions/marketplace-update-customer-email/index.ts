@@ -18,6 +18,7 @@
 // can collide with another client or silently repoint whose bookings attach where. See
 // migration-339's header.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getServiceKey } from '../_shared/serviceKey.ts';
 import { isAuthorized } from '../_shared/marketplace.ts';
 
 interface UpdateRequest {
@@ -63,9 +64,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const serviceKey = getServiceKey();
   if (!supabaseUrl || !serviceKey) {
-    console.error('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not configured');
+    console.error('SUPABASE_URL or the service key is not configured');
     return json({ updated: false, error_code: 'SERVER_MISCONFIGURED', message: 'Server misconfigured' }, 500);
   }
 

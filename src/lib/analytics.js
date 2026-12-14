@@ -5,6 +5,33 @@ let _started = false;
 const _queue = [];
 const run = (fn) => { if (posthog) fn(posthog); else if (_started) _queue.push(fn); };
 
+// ZNLY-617 privacy: a URL sent to PostHog keeps its origin, org slug and route words only.
+// Query and hash go (?open=<customer id>), and an id-like segment becomes ':id': a uuid, a pure number,
+// or a long token with a digit (the public bill link /:orgSlug/bill/:token: that token IS the key to a customer's bill).
+const URL_ID_SEGMENT = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+|(?=[\w-]*\d)[\w-]{16,})$/i;
+export function scrubUrl(url) {
+  if (typeof url !== 'string') return url;
+  const [, origin = '', path] = url.split(/[?#]/)[0].match(/^([a-z][a-z\d+.-]*:\/\/[^/]*)?(.*)$/is);
+  // The first segment is always the org slug or a route word (Routes.jsx), so it is never redacted: a slug may hold digits.
+  return origin + path.split('/').map((seg, i) => (i > 1 && URL_ID_SEGMENT.test(seg) ? ':id' : seg)).join('/');
+}
+
+// $current_url, $referrer, $pathname and their $initial_* / $session_entry_* / $prev_pageview_* forms, at any depth
+// (web vitals nest a $current_url, a plain navigationURL and an attribution.url inside each metric), in properties, $set and $set_once.
+const URL_KEY = /^\$.*(?:url|referrer|pathname)$|^(?:url|navigationURL)$/;
+function scrubDeep(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 3) return;
+  for (const k of Object.keys(obj)) {
+    if (typeof obj[k] === 'string') { if (URL_KEY.test(k)) obj[k] = scrubUrl(obj[k]); }
+    else scrubDeep(obj[k], depth + 1);
+  }
+}
+// Runs on EVERY event PostHog sends (its own $pageleave, $web_vitals, $identify too), not only ours.
+export function scrubEvent(event) {
+  try { scrubDeep(event?.properties); scrubDeep(event?.$set); scrubDeep(event?.$set_once); } catch { /* analytics must never break the app */ }
+  return event;
+}
+
 export function init() {
   const key = import.meta.env.VITE_POSTHOG_KEY;
   if (!key || _started) return;
@@ -25,7 +52,12 @@ export function init() {
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: '[data-ph-mask]',
+      // ZNLY-617: recorded network requests (Supabase urls carry filters like ?customer_phone=eq.…) and the initial page entry keep only the scrubbed url.
+      // The recording's own page href (rrweb meta event) has no hook in posthog-js 1.453: only its hash can be dropped (disable_capture_url_hashes).
+      maskCapturedNetworkRequestFn: (req) => { try { return { ...req, name: scrubUrl(req.name) }; } catch { return null; } },
     },
+    before_send: scrubEvent,
+    disable_capture_url_hashes: true,
     // Honour browser Do-Not-Track
     respect_dnt: true,
     // Capture page-views ourselves where needed
@@ -63,9 +95,16 @@ export function capture(event, properties = {}) {
 // `recovered: true` means the retry worked and the user saw nothing. That is the
 // early-warning signal: it says the problem is happening while it is still
 // invisible. `recovered: false` means the user saw an error.
+//
+// ZNLY-617: business refusals the app expects and shows the user a plain message for: tagged `expected: true`, still counted.
+// P0002 extend_booking refused (EXTEND_REFUSED, arrives as HTTP 500), P0008 punch_in with a shift already open (PUNCH_OPEN_EXISTS),
+// PT409 bookings PATCH conflict (409). Without the tag they read as outages.
+export const EXPECTED_API_CODES = new Set(['P0002', 'P0008', 'PT409']);
 export function captureApiError(payload = {}) {
   const { code, status, table, method, attempts, recovered } = payload;
-  run((ph) => ph.capture('api_error', { code, status, table, method, attempts, recovered }));
+  const props = { code, status, table, method, attempts, recovered };
+  if (EXPECTED_API_CODES.has(code)) props.expected = true;
+  run((ph) => ph.capture('api_error', props));
 }
 
 export function setGroup(groupType, groupKey, groupProperties = {}) {

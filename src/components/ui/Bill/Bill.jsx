@@ -90,7 +90,7 @@ export const Bill = ({ bill, layout = 'a4' }) => {
 
       <div className="tot">
         <div className="row"><span>Subtotal</span><span>{formatNPR(bill.subtotal)}</span></div>
-        {bill.discount && <div className="row"><span>Discount{bill.discount.pct ? ` ${bill.discount.pct}%` : ''}</span><span>− {formatNPR(bill.discount.amount)}</span></div>}
+        {bill.discount && <div className="row"><span>{bill.discount.label || `Discount${bill.discount.pct ? ` ${bill.discount.pct}%` : ''}`}</span><span>− {formatNPR(bill.discount.amount)}</span></div>}
         {bill.tax && <div className="row"><span>Taxable</span><span>{formatNPR(bill.tax.taxable)}</span></div>}
         {bill.tax && <div className="row"><span>VAT {bill.tax.rate}%</span><span>{formatNPR(bill.tax.vat)}</span></div>}
         <div className="row grand"><span>Total</span><span>{formatNPR(bill.total)}</span></div>

@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../services/api', () => ({
   createBooking: vi.fn(async () => ({ data: { id: 'new', booking_number: 'BK-1' }, error: null })),
   createBookingGroup: vi.fn(async () => ({ data: { bookings: [{ id: 'a', booking_number: 'BK-1' }, { id: 'b' }] }, error: null })),
-  createComboBookingItems: vi.fn(),
   joinVisitOfBooking: vi.fn(),
   updateCustomerProfileDetails: vi.fn(async () => ({ data: {}, error: null })),
   fillCustomerDateOfBirth: vi.fn(async () => ({ data: null, error: null })),
@@ -162,5 +161,29 @@ describe('group booking: Together / One by one, several services per guest', () 
     createBooking.mockClear();
     await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A' }, { serviceId: 's', customerName: 'C' }]), branchId: 'br', guard });
     expect(createBooking.mock.calls.map((c) => c[0].customerName)).toEqual(['A', 'C']);
+  });
+});
+
+describe('combo save is one request (ZNLY-590)', () => {
+  const comboForm = { ...form, comboAssignments: [
+    { serviceId: 's1', componentId: 'c1', defaultTiming: 'sequential', therapistId: 't1', roomId: null, durationMinutes: 60 },
+    { serviceId: 's2', componentId: 'c2', defaultTiming: 'sequential', therapistId: 't2', roomId: 'r2', durationMinutes: 30 },
+  ], roomId: 'r1' };
+  it('sends the lines with the booking (offsets from comboLineItems) and writes nothing else', async () => {
+    const r = await submitQuickCreate({ formData: comboForm, branchId: 'br', guard });
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    const items = createBooking.mock.calls[0][0].comboItems;
+    expect(items.map((i) => [i.service_id, i.room_id, i.start_time, i.display_order])).toEqual([['s1', 'r1', '10:00:00', 0], ['s2', 'r2', '11:00:00', 1]]);
+    expect(r.toast.msg).toBe('Booking created successfully');
+  });
+  it('a refused save returns the error (form stays filled) and no "booking created" toast', async () => {
+    createBooking.mockResolvedValueOnce({ data: null, error: { code: 'COMBO_ROOM_FULL', message: 'Steps of this combo run at the same time and the room has too few places.' } });
+    const r = await submitQuickCreate({ formData: comboForm, branchId: 'br', guard });
+    expect(r.toast).toBeUndefined();
+    expect(r.error).toMatch(/too few places/);
+  });
+  it('a plain booking sends no lines', async () => {
+    await submitQuickCreate({ formData: form, branchId: 'br', guard });
+    expect(createBooking.mock.calls[0][0].comboItems).toBeUndefined();
   });
 });

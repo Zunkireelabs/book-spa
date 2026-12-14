@@ -339,8 +339,9 @@ BEGIN
     (SELECT bool_and(has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')) FROM pg_proc p WHERE p.proname IN
       ('visit_create','visit_update','visit_set_status','visit_remove_service','visit_reschedule','visit_apply_discount','visit_set_staff')),
     (SELECT count(*) FROM pg_proc p WHERE p.proname LIKE 'visit\_%')::text || ' functions');
+  -- 496: the invoker discount trigger calls these two (constants only), so authenticated/anon need EXECUTE; every other _visit_* stays closed
   PERFORM pg_temp.rec('S5-10b', 'helpers _visit_* are not callable by authenticated/anon',
-    (SELECT bool_and(NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')) FROM pg_proc p WHERE p.proname LIKE '\_visit\_%'), '');
+    (SELECT bool_and(NOT has_function_privilege('authenticated', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')) FROM pg_proc p WHERE p.proname LIKE '\_visit\_%' AND p.proname NOT IN ('_visit_discount_limit','_visit_discount_ceiling')), '');
   -- OFF org: the booking is the single row (visit_id NULL), the same calls work
   PERFORM pg_temp.as_user('admin@smoke.test');
   SELECT id INTO vk FROM bookings WHERE customer_name = 'Test S5 Solo';

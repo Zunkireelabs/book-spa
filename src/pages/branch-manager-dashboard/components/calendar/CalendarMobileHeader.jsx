@@ -21,6 +21,7 @@ function Icon({ name, size = 16, ...props }) {
 }
 import BottomSheet, { SheetSection, SheetRow } from '../../../../components/ui/BottomSheet';
 import CalendarDatePicker from './CalendarDatePicker';
+import { formatRangeTitle } from './calendarDates';
 import { horizontalSwipe } from '../../../../utils/gestures';
 import { staffInitials, toggleStaff, isLastTicked, isTeamFilterActive } from './calendarFilter';
 import Tooltip from 'components/ui/Tooltip';
@@ -40,17 +41,6 @@ const VIEW_TILES = [
   { key: 'month', label: 'Month', icon: 'LayoutGrid' },
 ];
 
-export function formatPhoneTitle(dateStr, viewMode) {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (viewMode === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (viewMode === '4day' || viewMode === 'week') {
-    const end = new Date(d);
-    end.setDate(end.getDate() + (viewMode === 'week' ? 6 : 3));
-    return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
-  }
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
-}
-
 // Never ellipsizes: day view is a two-line stack (weekday small above, "19 Nov" below); ranges wrap to two lines.
 const PhoneTitle = ({ dateStr, viewMode }) => {
   const d = new Date(dateStr + 'T00:00:00');
@@ -62,7 +52,7 @@ const PhoneTitle = ({ dateStr, viewMode }) => {
       </span>
     );
   }
-  return <span className="leading-tight text-[15px] whitespace-normal">{formatPhoneTitle(dateStr, viewMode)}</span>;
+  return <span className="leading-tight text-[15px] whitespace-normal">{formatRangeTitle(dateStr, viewMode, { withYear: false })}</span>;
 };
 
 const Switch = ({ checked, onChange, label }) => (
@@ -113,7 +103,7 @@ const CalendarMobileHeader = ({
         onPointerCancel={() => { swipe.current = null; }}
         style={{ touchAction: 'none' }} /* header never scrolls; 'none' keeps every pointermove (pan-y got a pointercancel in headless touch) */
         aria-haspopup="dialog"
-        aria-label={`${formatPhoneTitle(currentDate, viewMode)}, choose date`}
+        aria-label={`${formatRangeTitle(currentDate, viewMode, { withYear: false })}, choose date`}
         className="flex-1 min-w-0 h-11 flex items-center gap-1 px-1 text-left text-headline-medium text-text-primary"
       >
         <PhoneTitle dateStr={currentDate} viewMode={viewMode} />
@@ -265,7 +255,6 @@ const CalendarMobileHeader = ({
         <SheetSection title="Gestures">
           <ul className="text-body-regular text-text-secondary space-y-2">
             <li>Swipe left or right on the date at the top to change day (or 4 days, week, month).</li>
-            <li>Pinch the grid to zoom the time scale.</li>
             <li>Scroll sideways to see more {(staffLabel || 'staff').toLowerCase()}; the Unassigned strip stays pinned on the left.</li>
             <li>Drag a booking to reschedule it (Pending, or before its start time; not paid, in progress or closed). Drag on an empty column to start a new booking.</li>
           </ul>

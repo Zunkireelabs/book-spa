@@ -44,6 +44,18 @@ const availabilityFailure = (err) => {
   const mapped = parseAvailabilityError(err);
   return mapped ? { data: null, error: mapped } : null;
 };
+// ZNLY-582 (migration 482): a combo whose steps the one chosen professional can't all take. Plain words, never the raw text.
+// ZNLY-583 (migration 484): steps running together need more places than their room has.
+const COMBO_STAFF_MESSAGES = {
+  COMBO_STAFF_CLASH: 'That time needs a second staff member. Choose another time.',
+  COMBO_STAFF_NOT_ELIGIBLE: "This professional doesn't do every step of this combo. Choose another professional.",
+  COMBO_ROOM_FULL: 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.',
+  COMBO_PRICE_MISSING: 'A step in this combo has no price set. Set the service price first.', // ZNLY-590 (migration 487)
+};
+const comboStaffFailure = (err) => {
+  const code = Object.keys(COMBO_STAFF_MESSAGES).find((c) => err?.message?.startsWith(`${c}:`));
+  return code ? { data: null, error: { code, message: COMBO_STAFF_MESSAGES[code] } } : null;
+};
 const staffAvailabilityCache = createEnforcementCache(async (branchId) => {
   const { data, error } = await supabase.from('branches').select('organizations(enforce_staff_availability)').eq('id', branchId).maybeSingle();
   if (error) throw error;
@@ -131,6 +143,7 @@ import { staffWord, staffWordPlural, wordBranch, wordBranches } from '../utils/i
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 import { buildTherapistsOverview, addDaysStr, weekDatesOf } from './therapistsOverview';
 import { isClosedDate } from '../utils/todayStatusLine';
+import { comboLineItems } from '../utils/comboLines';
 
 // Read-only enrichment queries share these (see services/queryHelpers.js): id lists go out in chunks, optional
 // lookups fail open after a timeout, and PostgREST caps a response at 1000 rows so paged reads use this page size.
@@ -839,6 +852,7 @@ export function bookingPanelParts(raw, booking) {
     hasInvoice: !!raw.has_invoice,
     customerDob: raw.customer_dob || '', // ZNLY-530 (migration 468): the birthday chip's date, so it is not read again
     history: raw.history || [],
+    lineEdits: raw.line_edits || [], // ZNLY-615: who changed a service's price / staff, when, why
   };
 }
 /** The calendar's open: the booking row (what fetchBookingById returned) from the panel's one read, so the modal that opens next shares it. Falls back to fetchBookingById. */
@@ -3531,245 +3545,118 @@ async function tieredBaseAmountFor(serviceId, therapistId) {
   return amount;
 }
 
-export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason }) {
+// ZNLY-618 (migration 493): the whole change (main + extra staff, rooms, companion, re-price, junction rows) is ONE all-or-nothing database call.
+// The database applies the lifecycle / access / availability rules and every guard; a refusal changes nothing. Messages come back in plain words.
+export async function assignTherapist({ bookingId, therapistIds = [], roomId, therapistRoomOverrides, companionName, companionPhone, overrideReason, seen }) {
   try {
-    const availabilityOverride = overrideReasonOf(overrideReason);
     // Support legacy single therapistId param
     const ids = Array.isArray(therapistIds) ? therapistIds.filter(Boolean) : (therapistIds ? [therapistIds] : []);
-
-    // 1. Fetch booking (include room_id + date for attendance check)
-    const { data: booking, error: fetchError } = await supabase
-      .from('bookings')
-      .select('id, status, is_locked, branch_id, room_id, date, start_time, service_id')
-      .eq('id', bookingId)
-      .single();
-
-    if (fetchError) {
-      if (fetchError.code === 'PGRST116') {
-        return { data: null, error: { code: 'BOOKING_NOT_FOUND', message: 'Booking not found.' } };
-      }
-      throw fetchError;
-    }
-
-    // 2. Lifecycle checks
-    const mutationError = validateBookingMutation(booking);
-    if (mutationError) return { data: null, error: mutationError };
-
-    // 3. Auth
-    const { user, error: authError } = await getAuthenticatedUser();
+    const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    // 4. Validate all therapists are active
-    const primaryId = ids[0] || null;
-    let therapistNameSnapshot = null;
-
-    if (ids.length > 0) {
-      const { data: therapistsData } = await supabase
-        .from('therapists')
-        .select('id, name, is_active, branch_id')
-        .in('id', ids);
-
-      const inactive = (therapistsData || []).find(t => !t.is_active);
-      if (inactive) {
-        return { data: null, error: { code: 'THERAPIST_INACTIVE', message: `Cannot assign inactive ${staffWord()}: ${inactive.name}` } };
-      }
-
-      // A therapist's live branch_id only reflects the CURRENT moment (flipped by the
-      // apply/revert cron) — it's the wrong thing to check against a booking on a
-      // different date. Reconstruct their expected branch AT THE BOOKING'S DATE/TIME
-      // from the full staff_transfers window history instead (see
-      // therapistBranchWindow.js) so scheduled-but-not-yet-applied and
-      // already-reverted transfer windows are both handled correctly.
-      const atDate = toKathmanduDate(booking.date, booking.start_time);
-      const { data: transferRows } = await supabase
-        .from('staff_transfers')
-        .select('therapist_id, from_branch_id, to_branch_id, is_permanent, effective_date, start_time, revert_at, transferred_at')
-        .in('therapist_id', ids);
-
-      const transfersByTherapist = {};
-      (transferRows || []).forEach(t => {
-        (transfersByTherapist[t.therapist_id] ||= []).push(t);
-      });
-
-      const guardOwnsAvailability = await staffAvailabilityEnforced(booking.branch_id);
-      const wrongBranch = guardOwnsAvailability ? null : (therapistsData || []).find(t =>
-        computeTherapistBranchAt(transfersByTherapist[t.id] || [], t.branch_id, atDate) !== booking.branch_id
-      );
-      if (wrongBranch) {
-        return { data: null, error: { code: 'INVALID_THERAPIST', message: `${wrongBranch.name} is not available in this ${wordBranch()} at this time (transferred elsewhere for this date).` } };
-      }
-
-      if (booking.date) {
-        const { data: attendanceRecords } = await supabase
-          .from('therapist_attendance')
-          .select('therapist_id, status, check_out_time')
-          .in('therapist_id', ids)
-          .eq('date', booking.date);
-
-        const absent = guardOwnsAvailability ? null : (attendanceRecords || []).find(a =>
-          a.status === 'Absent' || LEAVE_LIKE_ATTENDANCE_STATUSES.includes(a.status)
-        );
-        if (absent) {
-          const absentTherapist = (therapistsData || []).find(t => t.id === absent.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_ABSENT', message: `Cannot assign ${absentTherapist?.name || staffWord()}: marked as ${absent.status} for this date.` } };
-        }
-
-        const checkedOut = (attendanceRecords || []).find(a =>
-          isAfterCheckout(a.check_out_time, booking.date, booking.start_time)
-        );
-        if (checkedOut) {
-          const checkedOutTherapist = (therapistsData || []).find(t => t.id === checkedOut.therapist_id);
-          return { data: null, error: { code: 'THERAPIST_CHECKED_OUT', message: `Cannot assign ${checkedOutTherapist?.name || staffWord()}: already checked out for this date.` } };
-        }
-      }
-
-      const primary = (therapistsData || []).find(t => t.id === primaryId);
-      therapistNameSnapshot = primary?.name || null;
-    }
-
-    // 5. Build update payload (primary therapist on bookings table)
-    const updatePayload = {
-      therapist_id: primaryId,
-      therapist_name_snapshot: therapistNameSnapshot,
-    };
-    if (companionName !== undefined) updatePayload.companion_name = companionName?.trim() || null;
-    if (companionPhone !== undefined) updatePayload.companion_phone = companionPhone ? toE164(companionPhone) : null;
-    if (availabilityOverride) updatePayload.availability_override_reason = availabilityOverride;
-
-    // Tiered pricing: the charge follows whoever actually delivers, not who
-    // was originally quoted (migration-319's standing decision) — reassigning
-    // the primary therapist here recomputes the price right now, through the
-    // same DB function the booking and payment screens use, so none of the
-    // three can disagree about what this person costs. final_amount recomputes
-    // itself from base_amount via the existing compute_final_amount trigger.
-    if (booking.service_id) {
-      const newBaseAmount = await tieredBaseAmountFor(booking.service_id, primaryId);
-      if (newBaseAmount !== null) {
-        updatePayload.base_amount = newBaseAmount;
-      }
-    }
-
-    // 6. Room assignment (if roomId provided)
-    if (roomId !== undefined) {
-      if (roomId === null) {
-        updatePayload.room_id = null;
-        updatePayload.room_name_snapshot = null;
-      } else {
-        const { data: room } = await supabase
-          .from('rooms')
-          .select('name')
-          .eq('id', roomId)
-          .single();
-        updatePayload.room_id = roomId;
-        updatePayload.room_name_snapshot = room?.name || null;
-      }
-    } else {
-      if (booking.room_id) {
-        const { data: room } = await supabase
-          .from('rooms')
-          .select('name')
-          .eq('id', booking.room_id)
-          .single();
-        updatePayload.room_name_snapshot = room?.name || null;
-      }
-    }
-
-    // 7. Update primary therapist on bookings table
-    const { data: updated, error: updateError } = await supabase
-      .from('bookings')
-      .update(updatePayload)
-      .eq('id', bookingId)
-      .select('id, therapist_id, room_id')
-      .single();
-
-    if (updateError) {
-      const availabilityErr = availabilityFailure(updateError);
+    const { data, error } = await supabase.rpc('assign_booking_staff', {
+      p_booking_id: bookingId,
+      p_therapist_ids: ids,
+      p_set_room: roomId !== undefined,
+      p_room_id: roomId ?? null,
+      p_room_overrides: therapistRoomOverrides || null,
+      p_set_companion_name: companionName !== undefined,
+      p_companion_name: companionName?.trim() || null,
+      p_set_companion_phone: companionPhone !== undefined,
+      p_companion_phone: companionPhone ? toE164(companionPhone) : null,
+      p_override_reason: overrideReasonOf(overrideReason),
+      p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
+    });
+    if (error) {
+      if (bookingChangedError(error)) return { data: null, error: BOOKING_CHANGED };
+      const availabilityErr = availabilityFailure(error);
       if (availabilityErr) return availabilityErr;
-      if (updateError.code === '23P01') {
+      if (error.code === '23P01') {
         return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
       }
-      throw updateError;
+      // Authored refusals start with their code ("DAY_LOCKED: ..."): callers read error.code, so hand it back as the code.
+      const code = /^\s*([A-Z][A-Z0-9_]{2,}):/.exec(error.message || '')?.[1];
+      return { data: null, error: plainError(code ? { ...error, code } : error) };
     }
-
-    // 7a. Validate + capacity-check any per-therapist room overrides (couple bookings
-    // with each person in a separate room) before touching the junction table, so a
-    // full override room fails fast rather than after the primary update already committed.
-    const overrideEntries = therapistRoomOverrides
-      ? Object.entries(therapistRoomOverrides).filter(([tid, rid]) => rid && ids.includes(tid))
-      : [];
-    if (overrideEntries.length > 0) {
-      const { rooms: overrideRooms, error: overrideRoomError } = await validateRoomsForBranch(
-        overrideEntries.map(([, rid]) => rid),
-        booking.branch_id
-      );
-      if (overrideRoomError) return { data: null, error: overrideRoomError };
-
-      const { data: bkForCapacity } = await supabase.from('bookings').select('date, start_time, end_time').eq('id', bookingId).single();
-      for (const [, overrideRoomId] of overrideEntries) {
-        const capacityError = await checkOverrideRoomCapacity({
-          room: overrideRooms.get(overrideRoomId),
-          branchId: booking.branch_id,
-          date: bkForCapacity?.date,
-          startTime: bkForCapacity?.start_time,
-          endTime: bkForCapacity?.end_time,
-          excludeBookingId: bookingId,
-        });
-        if (capacityError) return { data: null, error: capacityError };
-      }
-    }
-
-    // 8. Sync junction table: preserve per-therapist times AND room overrides where possible —
-    // this delete+reinsert cycle previously dropped room_id silently on every reassignment.
-    const { data: existingBt } = await supabase.from('booking_therapists').select('therapist_id, start_time, end_time, room_id').eq('booking_id', bookingId);
-    const existingTimeMap = {};
-    (existingBt || []).forEach(bt => { existingTimeMap[bt.therapist_id] = { start_time: bt.start_time, end_time: bt.end_time, room_id: bt.room_id }; });
-
-    await supabase.from('booking_therapists').delete().eq('booking_id', bookingId);
-
-    if (ids.length > 0) {
-      // Fetch booking times for default
-      const { data: bk } = await supabase.from('bookings').select('start_time, end_time').eq('id', bookingId).single();
-      const rows = ids.map((tid, index) => ({
-        booking_id: bookingId,
-        therapist_id: tid,
-        start_time: existingTimeMap[tid]?.start_time || bk?.start_time || null,
-        end_time: existingTimeMap[tid]?.end_time || bk?.end_time || null,
-        room_id: resolveJunctionRoomId({
-          index,
-          therapistId: tid,
-          overridesMap: therapistRoomOverrides,
-          existingRoomId: existingTimeMap[tid]?.room_id,
-        }),
-        ...(availabilityOverride && tid !== primaryId ? { availability_override_reason: availabilityOverride } : {}),
-      }));
-      const { error: junctionError } = await supabase.from('booking_therapists').insert(rows);
-      const junctionAvailability = junctionError && availabilityFailure(junctionError);
-      if (junctionAvailability) {
-        // A companion is off shift / on break: the rows were just deleted, so put the previous ones back before
-        // reporting, instead of leaving the booking with no therapist rows.
-        const restore = (existingBt || []).map((bt) => ({ booking_id: bookingId, ...bt }));
-        if (restore.length > 0) await supabase.from('booking_therapists').insert(restore);
-        return junctionAvailability;
-      }
-      if (junctionError) {
-        // Non-fatal: the primary therapist/room update on `bookings` above already
-        // committed. But since migration-171 added a trigger that can reject this
-        // insert for a real reason (room-capacity conflict), staying silent here would
-        // leave the booking with ZERO therapist rows while reporting success -- surface
-        // it as a warning so the caller can tell staff, instead of only console.warn.
-        console.warn('[API] booking_therapists insert warning:', junctionError.message);
-        return {
-          data: { success: true, bookingId, therapistIds: ids, roomId: updated.room_id, warning: junctionError.message },
-          error: null,
-        };
-      }
-    }
-
-    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
-    return { data: { success: true, bookingId, therapistIds: ids, roomId: updated.room_id }, error: null };
+    return { data, error: null };
   } catch (error) {
     console.error('[API] assignTherapist error:', error.message);
     return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-615 (migration 492): change one checkout line's team member and/or price in ONE all-or-nothing call. The database decides (limits, paid floor,
+// availability, who may do it); the messages come back in plain words. A busy / on-leave person is refused with the guard's own message.
+export async function editCheckoutLine({ bookingId, therapistIds = null, price = null, reason = null, overrideReason = null }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const { data, error } = await supabase.rpc('edit_checkout_line', {
+      p_booking_id: bookingId, p_therapist_ids: therapistIds, p_price: price, p_reason: reason, p_override_reason: overrideReason,
+    });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      throw error;
+    }
+    capture('checkout_line_edited', { booking_id: bookingId, changed: data?.changed !== false });
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] editCheckoutLine error:', error.message);
+    return { data: null, error: plainError(error, "Couldn't save. Nothing changed. Try again.") };
+  }
+}
+
+// Everything the edit sheet needs about one booking in ONE call (migration 495, get_line_edit_context): the booking row (service, staff, money, payments),
+// its last edit / package shares, whether the service is tiered, and the login of each team member. One shared read per booking (10 s): the checkout warms it in
+// idle time (prefetchLineEditContext), so a tap on the pencil reads it from memory. ANY real write (the save itself, a payment...) drops them all (writeBus),
+// so the sheet never opens on stale money. A failed or not-found read is never kept.
+const lineCtxReads = new Map();
+onDataWrite(() => lineCtxReads.clear());
+const lineCtxRead = (bookingId) => {
+  let read = lineCtxReads.get(bookingId);
+  if (!read) {
+    if (lineCtxReads.size >= 30) lineCtxReads.delete(lineCtxReads.keys().next().value);
+    read = createSharedRead(async () => {
+      const { error: authError } = await getAuthenticatedUser();
+      if (authError) throw authError;
+      const { data, error } = await supabase.rpc('get_line_edit_context', { p_booking_id: bookingId });
+      if (error) throw error;
+      if (!data?.found) throw Object.assign(new Error('Could not open this service. Try again.'), { plain: true });
+      return data;
+    }, 10000);
+    lineCtxReads.set(bookingId, read);
+  }
+  return read;
+};
+export async function fetchLineEditContext(bookingId) {
+  try {
+    const { found, ...ctx } = await lineCtxRead(bookingId)();
+    return { data: { ...ctx, lastEdit: ctx.lastEdit || null, comboItems: ctx.comboItems || [], userIdOf: ctx.userIdOf || {} }, error: null };
+  } catch (error) {
+    console.error('[API] fetchLineEditContext error:', error.message);
+    return { data: null, error: plainError(error, 'Could not open this service. Try again.') };
+  }
+}
+/** Read-only warm-up for the checkout's pencil. Never throws, never writes. */
+export const prefetchLineEditContext = (bookingId) => (bookingId ? lineCtxRead(bookingId)().catch(() => {}) : Promise.resolve());
+
+// The login (users.id) of a team member, if they have one: the tip step's "who got this tip" list is made of logins.
+export async function fetchTherapistUserId(therapistId) {
+  const { data } = await supabase.from('therapists').select('user_id').eq('id', therapistId).maybeSingle();
+  return data?.user_id || null;
+}
+
+// The edit history shown on the staff booking view (who changed the price / the staff, when, why). One read per booking, newest first.
+export async function fetchLineEdits(bookingId) {
+  try {
+    const { data, error } = await supabase.from('booking_line_edits')
+      .select('id, edited_by_name, edited_at, old_base, new_base, old_discount, new_discount, old_staff_names, new_staff_names, booked_price, reason')
+      .eq('booking_id', bookingId).order('edited_at', { ascending: false });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    return { data: [], error: plainError(error) };
   }
 }
 
@@ -5101,7 +4988,22 @@ export async function saveNotificationSettings(patch) {
  * Optionally reassign to a different therapist or room (cross-column drag).
  * Validates lifecycle, checks room/therapist availability, and updates the booking.
  */
-export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason }) {
+// ZNLY-666 (C16): the values a drag/confirm SAW, turned into conditions of the update itself, so a colleague's change in between is never
+// overwritten (0 rows = refused). Columns: date, start_time, end_time, therapist_id, room_id, status, payment_status; null matches null.
+export const SEEN_COLUMNS = ['date', 'start_time', 'end_time', 'therapist_id', 'room_id', 'status', 'payment_status'];
+export const BOOKING_CHANGED = { code: 'BOOKING_CHANGED', message: 'This booking just changed. Move it again.' };
+// The database's own refusal of a stale write (migration 504) reads "BOOKING_CHANGED: ...": it maps to the same friendly error as the 0-rows case.
+export const bookingChangedError = (error) => /^\s*BOOKING_CHANGED:/.test(error?.message || '');
+export function applySeen(query, seen) {
+  if (!seen) return query;
+  return SEEN_COLUMNS.reduce((q, col) => {
+    const v = seen[col];
+    if (v === undefined) return q;
+    return v === null ? q.is(col, null) : q.eq(col, v);
+  }, query);
+}
+
+export async function rescheduleBooking({ bookingId, newDate, newStartTime, newTherapistId, newRoomId, overrideReason, seen }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
     // 1. Fetch booking with service duration, room, therapist, and branch
@@ -5303,14 +5205,15 @@ export async function rescheduleBooking({ bookingId, newDate, newStartTime, newT
     }
 
     // 8. Update the booking
-    const { data: updated, error: updateError } = await supabase
+    const { data: updated, error: updateError } = await applySeen(supabase
       .from('bookings')
       .update(updatePayload)
-      .eq('id', bookingId)
+      .eq('id', bookingId), seen)
       .select('id, date, start_time, end_time, therapist_id, room_id')
       .single();
 
     if (updateError) {
+      if (seen && updateError.code === 'PGRST116') return { data: null, error: BOOKING_CHANGED }; // 0 rows matched: someone changed it first
       const availabilityErr = availabilityFailure(updateError);
       if (availabilityErr) return availabilityErr;
       // GIST exclusion: therapist double-booking
@@ -6885,7 +6788,8 @@ export async function searchBookings(branchId, query) {
         *,
         service:services(id, name, duration_minutes),
         therapist:therapists(id, name, gender),
-        room:rooms(id, name)
+        room:rooms(id, name),
+        branch:branches(id, name)
       `)
       .eq('branch_id', resolvedBranchId)
       .order('date', { ascending: false })
@@ -7773,6 +7677,9 @@ export async function createBooking({
   // customer_id stays NULL and the row is flagged so counts, reminders and campaigns can leave it out. Never combined with knownCustomerId.
   isWalkIn = false,
   walkInLabel = null,
+  // ZNLY-570 / ZNLY-590: a combo's lines (comboLineItems rows), online and staff alike. They ride on the INSERT as bookings.combo_items_request and the
+  // DB writes and prices them in the same statement (migrations 481, 487), so a refused line refuses the whole booking: never a booking without its lines.
+  comboItems = null,
 }) {
   try {
     const availabilityOverride = overrideReasonOf(overrideReason);
@@ -8254,6 +8161,7 @@ export async function createBooking({
       referral_source: referralSource || null,
       referral_source_detail: referralSourceDetail || null,
       client_request_id: clientRequestId,
+      ...(comboItems?.length ? { combo_items_request: comboItems } : {}),
       // Phase 9A: Snapshot fields — preserve original values at booking time
       service_name_snapshot: service.name,
       service_duration_snapshot: service.duration_minutes,
@@ -8280,6 +8188,8 @@ export async function createBooking({
     }
 
     if (insertError) {
+      const comboErr = comboStaffFailure(insertError);
+      if (comboErr) return comboErr;
       const availabilityErr = availabilityFailure(insertError);
       if (availabilityErr) return availabilityErr;
       if (insertError.code === '23P01') {
@@ -8287,6 +8197,10 @@ export async function createBooking({
       }
       if (insertError.code === 'P0003') {
         return { data: null, error: { code: 'ROOMS_FULL', message: 'Scheduling conflict. Please try a different time or room.' } };
+      }
+      // A staff member hidden from online booking (migration 476), raised by a combo line (migration 481). Customers only learn the time is gone.
+      if (insertError.message?.startsWith('THERAPIST_NOT_ONLINE')) {
+        return { data: null, error: { code: 'THERAPIST_NOT_ONLINE', message: 'Sorry, that time is no longer available. Please choose another time.' } };
       }
       if (insertError.message?.includes('BRANCH_CLOSED_ONLINE')) {
         return { data: null, error: { code: 'BRANCH_CLOSED', message: 'We are closed on that date. Please choose another day.' } };
@@ -8320,6 +8234,13 @@ export async function createBooking({
       booking = safeRow;
     }
 
+    // ZNLY-590: a combo's total is written by the DB after the insert (sum of its lines), so the row RETURNING gave back still shows the
+    // combo's own price. One small read gives the real amounts (combo only).
+    if (!orgSlug && comboItems?.length && booking?.id) {
+      const { data: totals } = await supabase.from('bookings').select('base_amount, final_amount').eq('id', booking.id).maybeSingle();
+      if (totals) Object.assign(booking, totals);
+    }
+
     if (orgSlug) {
       // Read the just-inserted row back via the narrow SECURITY DEFINER RPC —
       // see the clientRequestId comment above for why a plain .select() can't do this.
@@ -8336,7 +8257,7 @@ export async function createBooking({
           data: null,
           error: {
             code: 'BOOKING_CONFIRMATION_UNAVAILABLE',
-            message: `Your booking was placed, but we could not load the confirmation details. Please check your email/SMS, or contact the ${wordBranch()} to confirm, before trying to book again.`,
+            message: `Your booking was placed, but we could not load the confirmation details. Please contact the ${wordBranch()} to confirm, before trying to book again.`,
           },
         };
       }
@@ -8600,40 +8521,36 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     };
   };
 
-  // ZNLY-182: if this person picked a combo service, wire up its per-component
-  // booking_combo_items rows the same way the solo path (BookingConfirmation.jsx)
-  // does — non-blocking, since the person's booking itself already succeeded by
-  // the time this runs; a combo-items failure here must not trigger the group's
-  // own rollback-on-booking-failure compensation logic below, which exists for
-  // booking creation failing, not a secondary metadata write failing afterward.
-  const createGroupComboItems = async (person, data) => {
-    if (!person.service?.is_combo || !data?.id) return;
-    const { data: components } = await fetchServiceComboComponents(person.service.id);
-    if (!components?.length) return;
-    const comboComponents = components.map((c) => ({
-      serviceId: c.serviceId,
-      componentId: c.componentId,
-      defaultTiming: c.defaultTiming,
-      therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
-    }));
-    const { error: comboError } = await createComboBookingItems({
-      bookingId: data.id,
-      branchId,
-      date,
-      startTime,
-      roomId: null,
-      components: comboComponents,
-      orgSlug,
-    });
-    if (comboError) {
-      console.error('[API] submitGroupBooking createComboBookingItems failed:', comboError.message);
-    }
+  // ZNLY-182 / ZNLY-582: a person who picked a combo books one line per bundled service. The lines ride on that person's INSERT
+  // (createBooking comboItems -> migration 481), exactly like the solo path (BookingConfirmation.jsx), so a refused line refuses that
+  // person's booking and the group's own rollback below releases the rest. Never a booking left without its lines. Computed for every
+  // person before anything is written.
+  const comboItemsFor = async (person) => {
+    if (!person.service?.is_combo) return { items: null, error: null };
+    const { data: components, error } = await fetchServiceComboComponents(person.service.id);
+    if (error) return { items: null, error };
+    return {
+      items: comboLineItems({
+        date,
+        startTime,
+        components: (components || []).map((c) => ({
+          serviceId: c.serviceId,
+          componentId: c.componentId,
+          defaultTiming: c.defaultTiming,
+          durationMinutes: c.service?.durationMinutes,
+          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+        })),
+      }),
+      error: null,
+    };
   };
+  const comboByPerson = await Promise.all(people.map(comboItemsFor));
+  const comboLoadError = comboByPerson.find((r) => r.error)?.error;
+  if (comboLoadError) return { data: null, error: plainError(comboLoadError, 'Could not load the combo. Please try again.') };
 
   // Single person: no group, no compensation path — behave exactly like a plain booking.
   if (people.length === 1) {
-    const { data, error } = await createBookingFn(rowArgs(people[0]));
-    if (!error && data) await createGroupComboItems(people[0], data);
+    const { data, error } = await createBookingFn({ ...rowArgs(people[0]), comboItems: comboByPerson[0].items });
     return { data: data ? { bookings: [data] } : null, error };
   }
 
@@ -8642,9 +8559,9 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
     : `grp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const created = [];
-  for (const person of people) {
+  for (const [i, person] of people.entries()) {
     // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId });
+    const { data, error } = await createBookingFn({ ...rowArgs(person), bookingGroupId, comboItems: comboByPerson[i].items });
 
     if (error) {
       if (created.length > 0) {
@@ -8703,8 +8620,6 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
       };
     }
     created.push(data);
-    // eslint-disable-next-line no-await-in-loop
-    await createGroupComboItems(person, data);
   }
 
   return { data: { bookings: created }, error: null };
@@ -11551,141 +11466,6 @@ export async function fetchServiceComboComponents(serviceId) {
   }
 }
 
-// Creates the per-component booking_combo_items rows for a combo booking, once the
-// parent `bookings` row already exists (createBooking is used unmodified for that —
-// the combo service's own flat duration_minutes/price still covers the whole slot;
-// this just records which staff/time each bundled service actually gets, matching
-// migration-288's schema). Computes each component's start offset anchored at the
-// booking's own startTime, using the identical "concurrent starts alongside the
-// previous component, sequential starts once everything so far has finished" rule
-// the Service Detail page previews (see service-detail/index.jsx's schedule calc) —
-// keep both in sync if that algorithm ever changes.
-// components: [{ serviceId, componentId, defaultTiming, therapistId }] — therapistId
-// already resolved by the caller (same as the booking's primary therapist, or a
-// staff-picked override for a "different staff" component).
-//
-// orgSlug: pass this when calling from the anon/online booking flow (same convention
-// as createBooking's own orgSlug param) — an anonymous customer has no `users` row,
-// so getAuthenticatedUser() would always fail for them, and booking_combo_items has
-// no anon INSERT policy anyway (migration-288 only grants staff org-scoped access).
-// The orgSlug branch skips the staff-auth check and routes the actual insert through
-// public_create_combo_booking_items (migration-310), a narrow SECURITY DEFINER RPC
-// scoped to bookings created anonymously — everything else (offset/duration
-// computation) is identical between the two paths.
-export async function createComboBookingItems({ bookingId, branchId, date, startTime, roomId, components, overrideReason, orgSlug }) {
-  try {
-    const availabilityOverride = overrideReasonOf(overrideReason);
-    if (!orgSlug) {
-      const { error: authError } = await getAuthenticatedUser();
-      if (authError) return { data: null, error: authError };
-    }
-
-    if (!bookingId) return { data: null, error: { code: 'INVALID_INPUT', message: 'bookingId is required.' } };
-    if (!components || components.length === 0) return { data: [], error: null };
-
-    const resolvedBranchId = resolveBranchId(branchId);
-
-    // Need each component service's duration to compute offsets.
-    const serviceIds = components.map((c) => c.serviceId);
-    const { data: serviceRows, error: serviceError } = await supabase
-      .from('services')
-      .select('id, duration_minutes')
-      .in('id', serviceIds);
-    if (serviceError) throw serviceError;
-    const durationById = {};
-    (serviceRows || []).forEach((s) => { durationById[s.id] = s.duration_minutes; });
-
-    const [startH, startM] = startTime.split(':').map(Number);
-    let cursor = 0;
-    let previousStart = 0;
-    const rows = components.map((c, index) => {
-      const duration = durationById[c.serviceId] || 0;
-      const offset = c.defaultTiming === 'concurrent' ? previousStart : cursor;
-      const end = offset + duration;
-      cursor = Math.max(cursor, end);
-      previousStart = offset;
-
-      const totalMinutes = startH * 60 + startM + offset;
-      const compStartTime = `${String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}:00`;
-
-      return {
-        booking_id: bookingId,
-        component_id: c.componentId || null,
-        service_id: c.serviceId,
-        therapist_id: c.therapistId || null,
-        room_id: c.roomId || roomId || null,
-        display_order: index,
-        date,
-        start_time: compStartTime,
-        commission_weight: 1,
-        ...(availabilityOverride ? { availability_override_reason: availabilityOverride } : {}),
-      };
-    });
-
-    if (orgSlug) {
-      // The anon RPC prices each line itself (service_price_for_therapist,
-      // migration-326) rather than trusting a client-supplied amount — an
-      // anonymous insert is not a session worth trusting with its own price.
-      const { data, error } = await supabase.rpc('public_create_combo_booking_items', {
-        p_booking_id: bookingId,
-        p_items: rows.map((r) => ({
-          component_id: r.component_id,
-          service_id: r.service_id,
-          therapist_id: r.therapist_id,
-          room_id: r.room_id,
-          display_order: r.display_order,
-          date: r.date,
-          start_time: r.start_time,
-        })),
-      });
-      if (error) throw error;
-      return { data, error: null };
-    }
-
-    // Each line prices as its own service — the component's own price_type,
-    // never the parent combo's (decided 2026-11-15: a combo line is a service
-    // delivered by a therapist, exactly like a standalone booking of that same
-    // service, so there is one pricing rule, not a parent rule and a child
-    // rule that could disagree). service_price_for_therapist already resolves
-    // tier price / Unassigned-rate fallback / plain fixed price / free's and
-    // no_default's own price_npr (forced to 0 at the DB level for those two
-    // types) in one COALESCE — no price_type branching needed here.
-    const linePrices = await Promise.all(rows.map(async (r) => {
-      const { data: price, error: priceErr } = await fetchServicePriceForTherapist(r.service_id, r.therapist_id);
-      if (priceErr) throw priceErr;
-      return price ?? 0;
-    }));
-    const pricedRows = rows.map((r, i) => ({ ...r, base_share_amount: linePrices[i] }));
-
-    const { data, error } = await supabase
-      .from('booking_combo_items')
-      .insert(pricedRows)
-      .select('id, service_id, therapist_id, room_id, start_time, end_time, base_share_amount');
-    if (error) {
-      const availabilityErr = availabilityFailure(error);
-      if (availabilityErr) return availabilityErr;
-      throw error;
-    }
-    if (availabilityOverride) await clearAvailabilityOverride(bookingId);
-
-    // The combo's base_amount is the sum of its lines, full stop — the parent
-    // combo service's own price_type no longer drives the total (same decision
-    // as above). final_amount recomputes itself via the existing
-    // compute_final_amount trigger once base_amount is written.
-    const comboTotal = linePrices.reduce((sum, p) => sum + p, 0);
-    const { error: totalErr } = await supabase
-      .from('bookings')
-      .update({ base_amount: comboTotal })
-      .eq('id', bookingId);
-    if (totalErr) throw totalErr;
-
-    return { data, error: null };
-  } catch (error) {
-    console.error('[API] createComboBookingItems error:', error.message);
-    return { data: null, error };
-  }
-}
-
 // Atomic replace of a combo service's component list. Delegates to
 // set_service_combo_components (migration-289), mirroring setServiceTherapists.
 // components: [{ serviceId, displayOrder, defaultTiming, defaultSameStaff, defaultSameRoom }]
@@ -12721,7 +12501,7 @@ export async function updateCustomerContact(customerId, { email = null, phone = 
     if (error.code === '23505') {
       return { data: null, error: { code: 'DUPLICATE_PHONE', message: 'This phone number is already in use by another customer.' } };
     }
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -12841,7 +12621,7 @@ export async function updateCustomerProfileDetails(customerId, {
     return { data, error: null };
   } catch (error) {
     console.error('[API] updateCustomerProfileDetails error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -14541,6 +14321,21 @@ export async function fetchBranchesByOrgId(orgId) {
 }
 
 /**
+ * Active branches of one org for the public booking pages (anon-safe): the public_branches RPC
+ * (migration 490), by org slug, booking-page columns only. Optional branchId = just that branch.
+ */
+export async function fetchPublicBranches(orgSlug, branchId = null) {
+  try {
+    const { data, error } = await supabase.rpc('public_branches', { p_org_slug: orgSlug, p_branch_id: branchId });
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] fetchPublicBranches error:', error.message);
+    return { data: null, error };
+  }
+}
+
+/**
  * Per-branch cap on concurrent anonymous online bookings
  * (branches.online_booking_capacity, migration-138; enforced by the
  * check_branch_online_capacity() trigger). null = no cap.
@@ -14730,17 +14525,14 @@ export async function updateBranchDetails({ branchId, name, address, phone, maps
  * concept — branch_working_hours has no sibling breaks table.
  */
 // Raw hours for the customer slot grid (ZNLY-222): the weekly rows exactly as stored (a weekday with no row is NOT a day off here;
-// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair. Both are anon-readable (RLS "Public can read ...").
-export async function fetchBranchSlotHours(branchId) {
+// slotRangeForDate falls back to branches.open_time/close_time) plus that fallback pair (from the branch object passed in). The weekly rows are anon-readable (RLS "Public can read ...").
+export async function fetchBranchSlotHours(branch) {
   try {
-    const id = resolveBranchId(branchId);
-    const [weekly, branch] = await Promise.all([
-      supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id),
-      supabase.from('branches').select('open_time, close_time').eq('id', id).maybeSingle(),
-    ]);
+    const id = resolveBranchId(branch.id);
+    // open/close come from the branch the page already holds (public_branches, migration 490): no second read of the branches table.
+    const weekly = await supabase.from('branch_working_hours').select('day_of_week, start_time, end_time, is_day_off').eq('branch_id', id);
     if (weekly.error) throw weekly.error;
-    if (branch.error) throw branch.error;
-    return { data: { weekly: weekly.data || [], openTime: branch.data?.open_time || null, closeTime: branch.data?.close_time || null }, error: null };
+    return { data: { weekly: weekly.data || [], openTime: branch.open_time || null, closeTime: branch.close_time || null }, error: null };
   } catch (error) {
     console.error('[API] fetchBranchSlotHours error:', error.message);
     return { data: null, error };
@@ -14885,12 +14677,8 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
     }));
 
     if (branchId) {
-      const { data: branch } = await supabase
-        .from('branches')
-        .select('excluded_service_categories')
-        .eq('id', branchId)
-        .single();
-      const excluded = branch?.excluded_service_categories;
+      const { data: branches } = await fetchPublicBranches(orgSlug, branchId);
+      const excluded = branches?.[0]?.excluded_service_categories;
       if (excluded?.length > 0) {
         filtered = filtered.filter((s) => !excluded.includes(s.category));
       }
@@ -21252,6 +21040,36 @@ export async function fetchServiceBookingCounts(branchId) {
   }
 }
 
+/** ZNLY-611 (migration 489): { [comboId]: { step_count, missing_steps, min_total, max_total } } for the caller's org: what each combo costs = the sum of its
+ *  steps. A combo with no steps has no entry. Empty for a login that may not see prices. */
+export async function fetchServiceComboPrices() {
+  try {
+    const { data, error } = await supabase.rpc('service_combo_prices');
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total) }; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServiceComboPrices:', error?.message);
+    return { data: null, error };
+  }
+}
+
+/** ZNLY-611: the exact price per (service, staff) pair, the same number a booking charges for that line. pairs: [{ serviceId, therapistId|null }].
+ *  Returns { 'serviceId|therapistId': { price, hasTiers } }. */
+export async function fetchServicePricesForStaff(pairs) {
+  try {
+    const { data, error } = await supabase.rpc('service_prices_for_staff', { p_pairs: (pairs || []).map((p) => ({ service_id: p.serviceId, therapist_id: p.therapistId || null })) });
+    if (error) throw error;
+    const out = {};
+    (data || []).forEach((r) => { out[`${r.service_id}|${r.therapist_id || ''}`] = { price: Number(r.price_npr), hasTiers: !!r.has_tiers }; });
+    return { data: out, error: null };
+  } catch (error) {
+    console.warn('[API] fetchServicePricesForStaff:', error?.message);
+    return { data: null, error };
+  }
+}
+
 /** ZNLY-320: { [serviceId]: [lowest tier price] } for every tiered service in the org; readable by any login that may see prices. */
 export async function fetchServiceMinTierPrices() {
   try {
@@ -21409,7 +21227,7 @@ export async function fetchServicePriceForTherapist(serviceId, therapistId) {
 // Waitlist (migration-327): customers waiting for a slot, modelled on
 // Timely's. Deliberately not a booking with a special status — see the
 // migration's own comment. Booking someone in reuses the normal booking
-// flow entirely (createBooking/createComboBookingItems); this module only
+// flow entirely (createBooking, with its comboItems); this module only
 // tracks the queue itself and flips an entry to 'booked' once that other
 // flow actually succeeds.
 // ============================================================
@@ -21474,7 +21292,7 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
     }
 
     const resolvedBranchId = resolveBranchId(branchId);
-    const { data, error } = await supabase
+    const insert = supabase
       .from('waitlist_entries')
       .insert({
         org_id: profile.org_id,
@@ -21488,15 +21306,27 @@ export async function addToWaitlist({ branchId, customerId, customerName, custom
         preferred_therapist_id: preferredTherapistId || null,
         notes: notes || null,
         created_by: profile.id,
-      })
-      .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
-      .single();
+      });
+    // ZNLY-512: a restricted login cannot read the base row back (INSERT ... RETURNING needs SELECT visibility), so it inserts bare.
+    const { data, error } = isReadingViaSafeViews()
+      ? await insert
+      : await insert
+        .select('id, customer_id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, created_at')
+        .single();
     if (error) throw error;
     return { data, error: null };
   } catch (error) {
     console.error('[API] addToWaitlist error:', error.message);
     return { data: null, error: plainError(error) };
   }
+}
+
+// ZNLY-512: a restricted login cannot see the base row, so UPDATE ... WHERE finds nothing; it writes through the definer RPC
+// (migration 491), which also keeps the real name/phone/notes when the caller sends back the masked ones it was shown.
+// "Not found" maps to PGRST116 so callers keep one NOT_FOUND branch.
+async function restrictedWaitlistUpdate(id, patch) {
+  const { data, error } = await supabase.rpc('restricted_update_waitlist_entry', { p_id: id, p_patch: patch });
+  return { data, error: error?.code === 'P0002' ? { ...error, code: 'PGRST116' } : error };
 }
 
 // Covers both "Edit" (any field) and the convert-to-booking flip
@@ -21534,12 +21364,14 @@ export async function updateWaitlistEntry({ id, customerId, customerName, custom
       return { data: null, error: { code: 'NO_CHANGES', message: 'No fields to update.' } };
     }
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update(updatePayload)
-      .eq('id', id)
-      .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, updatePayload)
+      : await supabase
+        .from('waitlist_entries')
+        .update(updatePayload)
+        .eq('id', id)
+        .select('id, customer_name, customer_phone, service_id, preferred_date, preferred_time, preferred_therapist_id, notes, status, booking_id')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
@@ -21561,12 +21393,14 @@ export async function removeFromWaitlist(id) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
 
-    const { data, error } = await supabase
-      .from('waitlist_entries')
-      .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
-      .eq('id', id)
-      .select('id, status')
-      .single();
+    const { data, error } = isReadingViaSafeViews()
+      ? await restrictedWaitlistUpdate(id, { status: 'removed' })  // the RPC stamps removed_at / removed_by
+      : await supabase
+        .from('waitlist_entries')
+        .update({ status: 'removed', removed_at: new Date().toISOString(), removed_by: profile.id })
+        .eq('id', id)
+        .select('id, status')
+        .single();
     if (error) {
       if (error.code === 'PGRST116') {
         return { data: null, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
@@ -21734,13 +21568,13 @@ export async function recordInvoicePrint({ invoiceId, printType }) {
 // ───────────────────────── ZNLY-410: bills (one bill = a visit, or one booking) ─────────────────────────
 // A bill is built live from booking rows + payments (nothing stored but its number, migration 435). These return raw rows in the shape
 // utils/buildBill.js wants; the drawing never touches the database.
-const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
+const BILL_SELECT = 'id, booking_number, visit_id, customer_id, customer_name, customer_phone, branch_id, date, start_time, end_time, status, base_amount, discount_amount, discount_reason, final_amount, service_name_snapshot, therapist_name_snapshot, service:services(name), therapist:therapists(name), payments(amount, payment_mode, created_at), payment_refunds(amount, created_at), booking_tips(amount)';
 const shortStaff = (n) => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : (w[0] || ''); };
 const toBillRow = (b) => ({
   id: b.id, visitId: b.visit_id, bookingNumber: b.booking_number, date: b.date, startTime: b.start_time, endTime: b.end_time, status: b.status,
   customerName: b.customer_name, customerPhone: b.customer_phone, branchId: b.branch_id,
   service: b.service?.name || b.service_name_snapshot || 'Service', staff: shortStaff(b.therapist?.name || b.therapist_name_snapshot),
-  base: Number(b.base_amount || 0), discount: Number(b.discount_amount || 0), final: Number(b.final_amount || 0),
+  base: Number(b.base_amount || 0), discount: Number(b.discount_amount || 0), discountReason: b.discount_reason || '', final: Number(b.final_amount || 0),
   payments: (b.payments || []).map((p) => ({ amount: Number(p.amount || 0), mode: p.payment_mode, at: p.created_at })),
   refunds: (b.payment_refunds || []).map((x) => ({ amount: Number(x.amount || 0), at: x.created_at })),
   tip: (b.booking_tips || []).reduce((s, t) => s + Number(t.amount || 0), 0),

@@ -10,6 +10,7 @@
 // leaked secret here lets a caller occupy real room/therapist capacity, not just read
 // data -- rotate this secret on any suspected leak, don't treat it as a someday task.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getServiceKey } from '../_shared/serviceKey.ts';
 import {
   collapseTherapistIds,
   isAuthorized,
@@ -53,7 +54,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const serviceKey = getServiceKey();
   if (!supabaseUrl || !serviceKey) {
     console.error('Missing Supabase configuration');
     return json({ success: false, error_code: 'SERVER_MISCONFIGURED', message: 'Server misconfigured' }, 500);

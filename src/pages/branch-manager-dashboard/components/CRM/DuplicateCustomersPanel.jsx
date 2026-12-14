@@ -4,6 +4,7 @@ import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import { useToast } from '../Area/listKit';
 import { fetchDuplicateCandidates, mergeCustomers, dismissDuplicateCandidate } from '../../../../services/api';
+import { useViewOnly } from '../../../../contexts/AuthContext';
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -13,12 +14,14 @@ function formatDate(iso) {
 // One side of a candidate pair, shown so a manager/admin can compare before picking which
 // survives as canonical — a human reviewing side-by-side may judge better than a fixed
 // oldest-wins rule (unlike migration-034/035's one-off destructive merge).
-const CandidateSide = ({ label, name, phone, email, branchId, createdAt, isCanonical, onPick }) => (
-  <button
-    type="button"
-    onClick={onPick}
+// No onPick (a view-only admin) → a plain card: nothing to choose, no "keep this one".
+const CandidateSide = ({ label, name, phone, email, branchId, createdAt, isCanonical, onPick }) => {
+  const Tag = onPick ? 'button' : 'div';
+  return (
+  <Tag
+    {...(onPick ? { type: 'button', onClick: onPick } : {})}
     className={`flex-1 text-left rounded-spa border-2 p-3 spa-transition-fast ${
-      isCanonical ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
+      isCanonical ? 'border-primary bg-primary/5' : `border-border${onPick ? ' hover:border-primary/40' : ''}`
     }`}
   >
     <p className="font-caption font-caption-normal text-[10px] text-text-tertiary uppercase tracking-wide mb-1">
@@ -30,10 +33,12 @@ const CandidateSide = ({ label, name, phone, email, branchId, createdAt, isCanon
     <p className="font-caption font-caption-normal text-[10px] text-text-tertiary mt-1">
       Since {formatDate(createdAt)} · branch {branchId ? branchId.slice(0, 8) : '—'}
     </p>
-  </button>
-);
+  </Tag>
+  );
+};
 
 const DuplicateCustomersPanel = ({ orgId }) => {
+  const viewOnly = useViewOnly(); // ZNLY-703: sees the pairs, no Merge / Not a duplicate
   const [candidates, setCandidates] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -128,7 +133,7 @@ const DuplicateCustomersPanel = ({ orgId }) => {
     <div className="space-y-3">
       {toastNode}
       <p className="font-caption font-caption-normal text-xs text-text-tertiary">
-        {visible.length} potential duplicate pair{visible.length !== 1 ? 's' : ''} — merging is irreversible.
+        {visible.length} potential duplicate pair{visible.length !== 1 ? 's' : ''}{viewOnly ? '' : ' — merging is irreversible.'}
       </p>
       {visible.map((c) => {
         const key = pairKey(c);
@@ -144,8 +149,8 @@ const DuplicateCustomersPanel = ({ orgId }) => {
                 email={c.email_a}
                 branchId={c.branch_id_a}
                 createdAt={c.created_at_a}
-                isCanonical={pick === 'a'}
-                onPick={() => setCanonicalPick(prev => ({ ...prev, [key]: 'a' }))}
+                isCanonical={!viewOnly && pick === 'a'}
+                onPick={viewOnly ? undefined : () => setCanonicalPick(prev => ({ ...prev, [key]: 'a' }))}
               />
               <CandidateSide
                 label="Record B"
@@ -154,14 +159,14 @@ const DuplicateCustomersPanel = ({ orgId }) => {
                 email={c.email_b}
                 branchId={c.branch_id_b}
                 createdAt={c.created_at_b}
-                isCanonical={pick === 'b'}
-                onPick={() => setCanonicalPick(prev => ({ ...prev, [key]: 'b' }))}
+                isCanonical={!viewOnly && pick === 'b'}
+                onPick={viewOnly ? undefined : () => setCanonicalPick(prev => ({ ...prev, [key]: 'b' }))}
               />
             </div>
-            <div className="flex items-center justify-end gap-3 mt-3">
+            {!viewOnly && <div className="flex items-center justify-end gap-3 mt-3">
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => handleDismiss(c)}>Not a duplicate</Button>
               <Button variant="secondary" size="sm" iconName="GitMerge" disabled={busy} onClick={() => handleMerge(c)}>{busy ? 'Merging…' : `Merge into ${pick === 'a' ? 'Record A' : 'Record B'}`}</Button>
-            </div>
+            </div>}
           </div>
         );
       })}

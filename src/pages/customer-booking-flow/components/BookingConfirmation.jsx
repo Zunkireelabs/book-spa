@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { AVAILABILITY_CODES } from '../../../services/availability';
+import { bookingErrorMessage } from '../bookingErrorMessage';
+import { comboLineItems } from '../../../utils/comboLines';
 import Button from '../../../components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import Image from '../../../components/AppImage';
-import { createBooking, createBookingGroup, lookupReferrerByPhone, fetchServiceComboComponents, createComboBookingItems } from '../../../services/api';
+import { createBooking, createBookingGroup, lookupReferrerByPhone, fetchServiceComboComponents } from '../../../services/api';
 import { toE164 } from '../../../utils/phone';
 import { useResolvedServicePricing } from '../../../hooks/useCustomerServicePricing';
+import { formatNPR } from '../../../services/bookingTransformers';
 
 const BookingConfirmation = ({
   orgSlug,
@@ -112,90 +114,44 @@ const BookingConfirmation = ({
       // the original path untouched, so every other tenant's flow is unaffected.
       const isGroup = Array.isArray(additionalServices) && additionalServices.length > 1;
 
+      // ZNLY-182 / ZNLY-570: a combo service books one line per bundled service. The lines are computed here and sent WITH the
+      // booking (createBooking comboItems -> migration 481), so a refused line refuses the whole booking: the customer gets the
+      // house message and no booking is left without its lines. Not the group path: that is several distinct services back to back.
+      // Online customers never get a per-component staff picker: a component flagged default_same_staff inherits the one chosen
+      // professional (or stays unassigned when none was chosen); default_same_staff: false stays unassigned for staff to pick later.
+      let comboItems = null;
+      if (!isGroup && selectedService?.is_combo) {
+        const { data: components, error: componentsError } = await fetchServiceComboComponents(selectedService.id);
+        if (componentsError) {
+          console.error('[BookingConfirmation] fetchServiceComboComponents failed:', componentsError.message);
+          setBookingError(bookingErrorMessage(null));
+          return;
+        }
+        comboItems = comboLineItems({
+          date: commonFields.date,
+          startTime: commonFields.startTime,
+          components: (components || []).map((c) => ({
+            serviceId: c.serviceId,
+            componentId: c.componentId,
+            defaultTiming: c.defaultTiming,
+            durationMinutes: c.service?.durationMinutes,
+            therapistId: c.defaultSameStaff ? (therapistId || null) : null,
+          })),
+        });
+      }
+
       const { data, error } = isGroup
         ? await createBookingGroup({ ...commonFields, services: additionalServices })
             .then(({ data: groupData, error: groupError }) => ({
               data: groupData ? groupData.bookings[0] : null,
               error: groupError,
             }))
-        : await createBooking({ ...commonFields, serviceId: selectedService?.id });
+        : await createBooking({ ...commonFields, serviceId: selectedService?.id, comboItems });
 
       if (error) {
         console.error('[BookingConfirmation] createBooking failed:', error.code, error.message);
-        // Keep this list in sync with the error codes createBooking() (services/api.js) can return —
-        // each already carries a customer-safe message; only truly unrecognized/raw errors fall through.
-        const KNOWN_BOOKING_ERROR_CODES = [
-          'COUPLE_SERVICE_NOT_ALLOWED_IN_GROUP',
-          'ROOMS_FULL',
-          'ROOM_FULL',
-          'INVALID_ROOM',
-          'ROOM_INACTIVE',
-          'INVALID_THERAPIST',
-          'THERAPIST_INACTIVE',
-          'THERAPIST_ABSENT',
-          'THERAPIST_CHECKED_OUT',
-          'THERAPIST_NOT_ELIGIBLE',
-          'BOOKING_GROUP_PARTIAL',
-          'NO_SERVICES',
-          'THERAPIST_CONFLICT',
-          'BRANCH_ONLINE_CAPACITY',
-          'BRANCH_CLOSED',
-          'BOOKING_CROSSES_MIDNIGHT',
-          'BOOKING_CONFIRMATION_UNAVAILABLE',
-        ];
-        // Staff-availability rule: customers never see the reason (break, leave, other branch...), only that the time is gone.
-        if (AVAILABILITY_CODES.includes(error.code)) {
-          setBookingError('Sorry, that time is no longer available. Please choose another time.');
-          return;
-        }
-        setBookingError(
-          KNOWN_BOOKING_ERROR_CODES.includes(error.code) && error.message
-            ? error.message
-            : 'Something went wrong while confirming your booking. Please try again.'
-        );
+        setBookingError(bookingErrorMessage(error));
         return;
-      }
-      // ZNLY-182: a combo service (e.g. "Bold transformation") previously landed as
-      // ONE flat-duration booking row with no way to assign each sub-service to a
-      // different staff member — the per-component booking_combo_items table and
-      // CalendarGrid's split-card rendering already existed (staff Quick Create uses
-      // them), this was simply never wired up for the online flow. Not the group
-      // (isGroup/createBookingGroup) path above — that's a different, unrelated
-      // feature (several distinct services back-to-back). `data` here is the raw
-      // row createBooking() returns (NOT run through transformBooking), so the real
-      // booking id is `data.id`, not `data.bookingId`.
-      if (!isGroup && selectedService?.is_combo) {
-        const { data: components } = await fetchServiceComboComponents(selectedService.id);
-        if (components?.length > 0) {
-          const comboComponents = components.map((c) => ({
-            serviceId: c.serviceId,
-            componentId: c.componentId,
-            defaultTiming: c.defaultTiming,
-            // Online customers never get a per-component staff picker — they either
-            // see no picker (gender-preference-only) or pick ONE overall professional,
-            // which becomes the booking's single therapistId. A component flagged
-            // default_same_staff inherits that same person (or stays unassigned if
-            // the booking itself has none); default_same_staff: false always stays
-            // unassigned for staff to pick later, exactly like a Quick Create combo
-            // booking where a component was explicitly left unassigned.
-            therapistId: c.defaultSameStaff ? (therapistId || null) : null,
-          }));
-          const { error: comboError } = await createComboBookingItems({
-            bookingId: data.id,
-            branchId: commonFields.branchId,
-            date: commonFields.date,
-            startTime: commonFields.startTime,
-            roomId: null,
-            components: comboComponents,
-            orgSlug,
-          });
-          // Non-blocking — the booking itself already succeeded; mirror the Quick
-          // Create flow's own pattern (calendar/index.jsx) of surfacing a warning
-          // without failing the confirmation screen.
-          if (comboError) {
-            console.error('[BookingConfirmation] createComboBookingItems failed:', comboError.message);
-          }
-        }
       }
 
       onConfirmBooking({ bookingId: data.booking_number });
@@ -215,6 +171,7 @@ const BookingConfirmation = ({
   const pricingItems = servicesToShow.map((s, i) => ({ key: s?.id ?? i, service: s, therapistId }));
   const { perItem: pricedServices, totalLabel } = useResolvedServicePricing(pricingItems);
   const labelFor = (s, i) => pricedServices.find((p) => p.key === (s?.id ?? i))?.label ?? null;
+  const stepsFor = (s, i) => pricedServices.find((p) => p.key === (s?.id ?? i))?.steps ?? []; // ZNLY-611: a combo shows one line per step
   const heroService = servicesToShow[0];
 
   return (
@@ -242,9 +199,17 @@ const BookingConfirmation = ({
               <div className="flex justify-between text-sm"><span className="text-text-secondary">With</span><span className="font-medium">{therapistName}</span></div>
             )}
             {servicesToShow.map((s, i) => (
-              <div key={s?.id ?? i} className="flex justify-between text-sm">
-                <span className="text-text-secondary">{s?.name}</span>
-                {labelFor(s, i) != null && <span className="font-medium">{labelFor(s, i)}</span>}
+              <div key={s?.id ?? i} className="space-y-1">
+                <div className="flex justify-between text-sm">
+                  <span className="text-text-secondary">{s?.name}</span>
+                  {labelFor(s, i) != null && <span className="font-medium">{labelFor(s, i)}</span>}
+                </div>
+                {stepsFor(s, i).map((st) => (
+                  <div key={st.key} className="flex justify-between text-xs pl-3">
+                    <span className="text-text-tertiary">{st.name}</span>
+                    <span className="text-text-secondary">{formatNPR(st.amount)}</span>
+                  </div>
+                ))}
               </div>
             ))}
             <div className="flex justify-between text-sm pt-2 border-t border-border">
@@ -258,7 +223,7 @@ const BookingConfirmation = ({
           <h3 className="font-heading font-semibold text-text-primary">Your details</h3>
           <div className="space-y-3">
             <div className="flex justify-between text-sm"><span className="text-text-secondary">Name</span><span className="font-medium">{customerInfo.firstName} {customerInfo.lastName}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>
+            {customerInfo.phone && <div className="flex justify-between text-sm"><span className="text-text-secondary">Phone</span><span className="font-medium">{customerInfo.phoneCountryCode || '+977'} {customerInfo.phone}</span></div>}
             {referralSummary() && (
               <div className="flex justify-between text-sm gap-3">
                 <span className="text-text-secondary shrink-0">

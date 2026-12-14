@@ -1,6 +1,8 @@
 import React from 'react';
 import Button from 'components/ui/Button';
+import { useContext } from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { MoveModeContext } from './moveMode';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
 import { formatClockTime } from './timeFormat';
@@ -12,11 +14,12 @@ import Tooltip from 'components/ui/Tooltip';
 // `pointerdown` propagation because dnd-kit's drag activation listens on it specifically.
 // Own component (not inline in a .map()) because useDraggable is a hook.
 function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onResizeStart, onClick, passThrough = false, use24h = false }) {
+  const { pickedKey } = useContext(MoveModeContext);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     // colId disambiguates a whole-branch block, which renders one instance per column.
     id: `manual-block-${range.blockId}-${range.day}-${range.colId}`,
     data: { type: 'manual-block', block: range },
-    disabled: !range.blockId,
+    disabled: !range.blockId || pickedKey != null, // a card move is pending (picked / draft): nothing else can start a drag or save at once
   });
 
   // Hide the original while dragging — the DragOverlay renders the floating copy.
@@ -34,8 +37,9 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
       {...listeners}
       {...attributes}
       data-block-overlay="true"
+      data-hold-drag="true"
       onClick={(e) => { e.stopPropagation(); if (range.blockId) onClick?.(); }}
-      className={`group absolute inset-x-0.5 ${passThrough ? 'pointer-events-none' : ''} rounded-spa border border-border overflow-hidden px-2 py-1 ${range.blockId ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      className={`group absolute inset-x-0.5 ${passThrough ? 'pointer-events-none' : ''} rounded-spa border border-border overflow-hidden px-2 py-1 ${range.blockId && onDeleteClick ? 'cursor-grab active:cursor-grabbing' : ''}`}
       style={{
         top: blockTop,
         height: blockHeight,
@@ -53,19 +57,21 @@ function ManualBlockOverlay({ range, blockTop, blockHeight, onDeleteClick, onRes
         </div>
       )}
 
-      {range.blockId && (
+      {range.blockId && onDeleteClick && (
         <Tooltip label="Remove block" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="X"
           onClick={onDeleteClick}
           onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           className="absolute top-1 right-1 opacity-0 group-hover:opacity-100"
           aria-label="Remove block"
         /></Tooltip>
       )}
 
-      {range.blockId && (
+      {range.blockId && onResizeStart && (
         <Tooltip label="Drag to resize" className="contents"><div
           onMouseDown={onResizeStart}
           onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           className="absolute bottom-0 inset-x-0 h-1.5 cursor-row-resize opacity-0 group-hover:opacity-100 bg-text-tertiary/30"
         /></Tooltip>

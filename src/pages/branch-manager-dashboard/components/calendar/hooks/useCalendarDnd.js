@@ -1,24 +1,28 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { refreshLight } from '../refreshLight';
-import { MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { grabOffset, timeFromPointerY } from '../calendarLayout';
+import { edgeSpeed, edgeAcceleration } from '../scrollAxisLock';
+import { useSensor, useSensors } from '@dnd-kit/core';
+import { MouseOnlyPointerSensor, FingerSensor } from '../touchAwareSensor';
 import {
   updateBlock,
   rescheduleBooking,
+  SEEN_COLUMNS,
   assignTherapist,
-  updateTherapistTime,
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
 import { formatTimeFromSlot, calculateEndTime, bookingLengthMinutes, dropColumnId } from '../calendarDates';
+import { movedCardKey } from '../moveMode';
 import { isCheckedOutBlockedSlot } from '../calendarSlots';
 import { useAvailabilityGuard } from '../../../../../contexts/AvailabilityOverrideContext';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { CAL_STEP_MIN } from '../../../../../utils/calendarStep';
-import { movePatch, reassignPatch, resizePatch } from '../heldBookings';
+import { heldPatchFor, peopleMainFirst, swapSlice } from '../heldBookings';
 
 // Drag-and-drop for the calendar grid: sensors, pointer tracking, drag start/move/over/end, block drag, the
 // cross-column confirm state and its execution.
-export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef }) {
+export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef }) {
   // A refused move: the ✦ guidance card (or the calm system card). Falls back to a toast when no card host is wired.
   const failWith = (error, fallback) => (showGuide ? showGuide(error, {}, 'calendar-move') : showToast(error?.message || fallback, 'error'));
   const { guard } = useAvailabilityGuard();
@@ -39,39 +43,76 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
   const setPendingReassign = useCallback((p) => {
     if (pendingRef.current?.release && pendingRef.current !== p) pendingRef.current.release(false);
     let next = p;
+    const seen = p ? (p.seen || (pickedRef.current?.bookingId === p.bookingId ? pickedRef.current.seen : null) || seenRow(p.bookingId)) : null; // what the user saw, for the write's conditions (C16)
     if (p && holdBooking) {
-      const patch = p.isSharedReassign
-        ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
-        : movePatch({
-          date: p.newDate, start: p.newStartTime, end: p.newEndTime,
-          ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
-          ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
-        });
+      // what the held card shows while the dialog waits (a shared drag changes people only: migration 507)
+      const patch = heldPatchFor(p);
       // the people on the booking BEFORE the hold changes what the grid shows (the confirm computes the new list from these)
-      const therapistIdsBefore = (dataRef.current?.bookings?.find((b) => b.id === p.bookingId)?.booking_therapists || []).map((bt) => bt.therapist_id);
-      next = { ...p, therapistIdsBefore, release: holdBooking(p.bookingId, patch) };
-    }
+      const therapistIdsBefore = p.therapistIdsBefore || peopleMainFirst(dataRef.current?.bookings?.find((b) => b.id === p.bookingId));
+      next = { ...p, seen, therapistIdsBefore, release: holdBooking(p.bookingId, patch) };
+    } else if (p) next = { ...p, seen };
     pendingRef.current = next;
     setPendingReassignState(next);
   }, [holdBooking]);
+  // the booking row as the server last told us (no holds): only the columns the write is conditioned on
+  const seenRow = (id) => { const b = rawRef.current?.bookings?.find((x) => x.id === id); return b ? Object.fromEntries(SEEN_COLUMNS.map((c) => [c, b[c] ?? null])) : undefined; };
   const takePending = () => { const p = pendingRef.current; pendingRef.current = null; setPendingReassignState(null); return p; };
 
   const [activeDragBlock, setActiveDragBlock] = useState(null);
 
-  // Configure drag sensors with activation constraints
+  // ZNLY-666: mouse / pen = 5 px as always; a finger holds 250 ms to pick + drag in one movement, the picked card then drags after 5 px.
   const sensors = useSensors(
-    // Mouse only: a finger swipe on a phone or tablet must always scroll, never move a booking.
-    // On touch a booking is moved from its pop-up (Reschedule / click-to-place), not by dragging.
-    useSensor(MouseSensor, {
-      activationConstraint: {
-        // 5px of movement before a drag starts, so a plain click still opens the booking
-        distance: 5,
-      },
-    })
+    useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(FingerSensor),
   );
+
+  // ── Touch move mode (ZNLY-666) ────────────────────────────
+  // picked = { cardKey, bookingId, origin: { booking, therapistIds }, sig }: the card a finger long-pressed. A drop while picked is a DRAFT
+  // (pendingReassign.draft: held at the new spot, no dialog) that always reads "from" the origin; the bar's Confirm opens the usual dialog.
+  const [picked, setPicked] = useState(null);
+  const pickedRef = useRef(null);
+  pickedRef.current = picked;
+  const [touchDrag, setTouchDrag] = useState(false);
+  const sigOf = (b) => JSON.stringify(b ? [b.date, b.start_time, b.end_time, b.therapist_id, b.room_id, b.status, b.payment_status, b.is_locked, (b.booking_therapists || []).map((x) => [x.therapist_id, x.start_time, x.end_time]).sort((x, y) => String(x[0]).localeCompare(String(y[0])))] : null); // rows sorted: the server's row order never counts as a change
+  const cancelMove = useCallback(() => { setPendingReassign(null); setPicked(null); }, [setPendingReassign]);
+  const pickBooking = useCallback((booking, cardKey) => {
+    if (pendingRef.current && !pendingRef.current.draft) return; // a confirm is open
+    const bookingId = booking.bookingId || booking.id;
+    const raw = rawRef.current?.bookings?.find((b) => b.id === bookingId); // data without holds: what the server has
+    setPendingReassign(null); // a previous pick's draft goes home first
+    setPicked({ cardKey, bookingId, origin: { booking, therapistIds: peopleMainFirst(raw) }, sig: sigOf(raw), seen: seenRow(bookingId) });
+  }, [setPendingReassign]);
+  // is this drag the PICKED card (or the picked card drawn in its new column)? By card, never by booking: another card of the same booking is its own pick.
+  const isPickedCard = (id) => {
+    const pk = pickedRef.current; if (!pk) return false;
+    if (id === pk.cardKey) return true;
+    const pd = pendingRef.current;
+    return !!pd && !pd.timeOnly && id === movedCardKey(pk.cardKey, pd.bookingId, pd.targetColId);
+  };
+  const dragFromPickRef = useRef(false); // this drag began on a picked card
+  const confirmMove = useCallback(() => { const p = pendingRef.current; if (p?.draft) setPendingReassign({ ...p, draft: false }); }, [setPendingReassign]);
+  const backToDraft = useCallback(() => { const p = pendingRef.current; if (p) setPendingReassign({ ...p, draft: true }); }, [setPendingReassign]);
+  // sig is read from the data without holds (our own hold must not look like someone else's change)
+  const rawRef = useRef(rawCalendarData);
+  rawRef.current = rawCalendarData;
+  useEffect(() => {
+    if (!picked) return;
+    const raw = rawCalendarData?.bookings?.find((b) => b.id === picked.bookingId);
+    if (!raw || sigOf(raw) !== picked.sig) { cancelMove(); showToast('This booking just changed. Move it again.', 'info'); }
+  }, [rawCalendarData]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!picked) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape' && !(pendingRef.current && !pendingRef.current.draft)) cancelMove(); };
+    const onHide = () => { if (document.hidden && !(pendingRef.current && !pendingRef.current.draft)) cancelMove(); }; // an open confirm keeps its typed reason (the write is compared, so a late Confirm is safe)
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onHide); };
+  }, [!!picked, cancelMove]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ref to track current pointer Y position during drag (synchronous updates)
   const pointerYRef = useRef(null);
+  const pointerXRef = useRef(null);
+  const fingerIdRef = useRef(null); // identifier of the touch that started the current drag
 
   // Track pointer position during drag
   useEffect(() => {
@@ -80,13 +121,41 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
       return;
     }
 
-    const handlePointerMove = (e) => {
-      pointerYRef.current = e.clientY;
+    // a mouse / pen follows its pointer; a finger drag follows ONLY the finger that started it (a second finger never steers it)
+    const onPointer = (e) => { if (e.pointerType !== 'touch') pointerYRef.current = e.clientY; };
+    const onTouch = (e) => {
+      const t = [...(e.touches || [])].find((x) => x.identifier === fingerIdRef.current);
+      if (t) { pointerYRef.current = t.clientY; pointerXRef.current = t.clientX; }
     };
-
-    document.addEventListener('pointermove', handlePointerMove);
-    return () => document.removeEventListener('pointermove', handlePointerMove);
+    document.addEventListener('pointermove', onPointer);
+    document.addEventListener('touchmove', onTouch, { passive: true });
+    return () => { document.removeEventListener('pointermove', onPointer); document.removeEventListener('touchmove', onTouch); };
   }, [activeDragId]);
+
+  // ZNLY-666 R6: a finger near an edge of the VISIBLE times / staff area scrolls the grid (strips a true 48 px: below the sticky header, right of the
+  // sticky time gutter), faster nearer the edge, never more than one staff column per 400 ms, and it stops the moment the finger leaves.
+  useEffect(() => {
+    if (!activeDragId || !touchDrag) return undefined;
+    const sc = gridRef.current?.closest?.('.calendar-grid-scroll');
+    if (!sc) return undefined;
+    // ZNLY-696: touch screens have two scrollers (sideways = sc, up/down = .cal-vscroll); a mouse screen has one (sc). Column snap is switched off while a card is carried by CalendarGrid (scroll-snap-type follows `cardActive`).
+    const vs = sc.querySelector('.cal-vscroll') || sc;
+    let raf = null; let last = null;
+    const tick = (now) => {
+      raf = requestAnimationFrame(tick);
+      const dt = last == null ? 0 : Math.min(50, now - last); last = now;
+      const r = sc.getBoundingClientRect();
+      const lo = { x: r.left + (Number(sc.dataset.stickyLeft) || 0), y: r.top + (sc.querySelector('.sticky.top-0')?.getBoundingClientRect().height || 0) };
+      const colW = sc.querySelector('[data-col-id]')?.getBoundingClientRect().width || 0;
+      const accel = edgeAcceleration(colW);
+      const sx = edgeSpeed(pointerXRef.current, lo.x, r.right, accel);
+      const sy = edgeSpeed(pointerYRef.current, lo.y, r.bottom, accel);
+      if (sx) sc.scrollLeft += sx * dt;
+      if (sy) vs.scrollTop += sy * dt;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [activeDragId, touchDrag, gridRef]);
 
   // Calculate time slot from pointer Y position
   const calculateTimeFromPointer = useCallback((overData) => {
@@ -97,24 +166,10 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
     const { day, colId, openHour } = overData;
     const gridRect = gridRef.current.getBoundingClientRect();
 
-    // Get cursor position relative to the grid body element
-    // Subtract dragGrabOffset so the card's TOP edge aligns with the time slot
-    // (not the cursor position which could be anywhere on the card)
-    const relativeY = pointerYRef.current - gridRect.top - dragGrabOffset;
-
-    // Calculate hour and minute from Y position — read the live (possibly
-    // pinch-zoomed) effective hour height off the grid DOM rather than the
-    // static constant, so drag-drop stays accurate at any zoom level.
+    // The card's TOP edge (pointer minus where it was grabbed) decides the slot, to the nearest 5 minutes (matches click + hover label). The live
+    // effective hour height is read off the grid DOM, so drag-drop stays accurate at any zoom level.
     const effectiveHourHeight = parseFloat(gridRef.current.dataset.hourHeight) || HOUR_HEIGHT;
-    const minutesFromTop = (relativeY / effectiveHourHeight) * 60;
-    const hour = Math.floor(minutesFromTop / 60) + openHour;
-    const rawMinute = minutesFromTop % 60;
-    const minute = Math.floor(rawMinute / CAL_STEP_MIN) * CAL_STEP_MIN; // Snap to 5-minute intervals (matches click + hover label)
-
-    // Clamp to valid hours
-    if (hour < openHour || minute < 0) {
-      return { day, colId, hour: openHour, minute: 0 };
-    }
+    const { hour, minute } = timeFromPointerY({ pointerY: pointerYRef.current, gridTop: gridRect.top, grabOffset: dragGrabOffset, hourHeight: effectiveHourHeight, openHour, step: CAL_STEP_MIN });
 
     return { day, colId, hour, minute };
   }, [dragGrabOffset]);
@@ -124,6 +179,22 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
   const handleDragStart = useCallback((event) => {
     const { active, activatorEvent } = event;
     setActiveDragId(active.id);
+    const finger = activatorEvent?.type === 'touchstart';
+    setTouchDrag(finger);
+    const startY = activatorEvent?.clientY ?? activatorEvent?.touches?.[0]?.clientY;
+    fingerIdRef.current = finger ? activatorEvent.touches?.[0]?.identifier ?? null : null;
+    pointerYRef.current = startY ?? null;
+    pointerXRef.current = activatorEvent?.clientX ?? activatorEvent?.touches?.[0]?.clientX ?? null;
+    // a finger's hold on a booking card picks it (move mode) and the same movement carries on dragging it
+    const heldBooking = active.data.current?.booking;
+    // one move at a time: a hold on ANOTHER card first sends the picked one home, then picks this one (no dialog for either)
+    // (a card or an overflow "+N" row that holds a booking: both are picked the same way)
+    const startsPick = !!(finger && heldBooking && activatorEvent.target?.closest?.('[data-booking-card],[data-hold-drag]'));
+    if (startsPick && !isPickedCard(active.id)) {
+      navigator.vibrate?.(10);
+      pickBooking(active.data.current.booking, active.id);
+    }
+    dragFromPickRef.current = startsPick;
 
     if (active.data.current?.type === 'manual-block') {
       setActiveDragBlock(active.data.current.block);
@@ -136,7 +207,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
         const hourHeight = parseFloat(gridRef.current.dataset?.hourHeight || '72');
         const [bh, bm] = blk.fromTime.split(':').map(Number);
         const expectedTop = gridRect.top + (((bh - openHour) * 60 + bm) / 60) * hourHeight;
-        setDragGrabOffset((activatorEvent?.clientY ?? expectedTop) - expectedTop);
+        setDragGrabOffset((startY ?? expectedTop) - expectedTop);
       } else {
         setDragGrabOffset(0);
       }
@@ -150,25 +221,17 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
 
     // Calculate how far down the card the user grabbed
     // This offset is used to align the card's TOP edge with the time slot
-    const cursorY = activatorEvent?.clientY ?? 0;
+    const cursorY = startY ?? 0;
 
     // Calculate expected card top position based on booking's start time
     // This is more reliable than trying to get the DOM element's position
     if (booking?.startTime && gridRef.current) {
-      const gridRect = gridRef.current.getBoundingClientRect();
-      const openHour = parseInt(gridRef.current.dataset?.openHour || '9', 10);
-      const hourHeight = parseInt(gridRef.current.dataset?.hourHeight || '120', 10);
-
-      const [bookingHour, bookingMinute] = booking.startTime.split(':').map(Number);
-      const minutesFromOpen = (bookingHour - openHour) * 60 + bookingMinute;
-      const expectedCardTop = gridRect.top + (minutesFromOpen / 60) * hourHeight;
-
-      const grabOffset = cursorY - expectedCardTop;
-      setDragGrabOffset(grabOffset);
+      const ds = gridRef.current.dataset;
+      setDragGrabOffset(grabOffset({ cursorY, gridTop: gridRef.current.getBoundingClientRect().top, openHour: parseInt(ds?.openHour || '9', 10), hourHeight: ds?.hourHeight || '120', startTime: booking.startTime }));
     } else {
       setDragGrabOffset(0);
     }
-  }, []);
+  }, [pickBooking]);
 
   // Called on every mouse move during drag - calculates time from position
   const handleDragMove = useCallback((event) => {
@@ -234,6 +297,11 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
 
   const handleDragEnd = useCallback((event) => {
     const { active, over } = event;
+    // a finger that drifted < 8 px between hold and lift is a hold, not a move (no draft, no saved block)
+    if (event.activatorEvent?.type === 'touchstart' && Math.hypot(event.delta?.x || 0, event.delta?.y || 0) < 8) {
+      setActiveDragId(null); setActiveDragBooking(null); setActiveDragBlock(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      return;
+    }
 
     if (active.data.current?.type === 'manual-block') {
       const finalTimeData = over?.data?.current
@@ -272,7 +340,15 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
       return;
     }
 
-    const booking = active.data.current.booking;
+    // ZNLY-666: a picked card's later drags still read "from" where it started (its card is drawn at the held spot)
+    const pk = pickedRef.current && isPickedCard(active.id) ? pickedRef.current : null; // by card (its key follows its column once it is held there)
+    if (!pk && dragFromPickRef.current) { // the pick was cancelled while the finger was down (the booking changed): this drop stages nothing
+      dragFromPickRef.current = false;
+      setActiveDragId(null); setActiveDragBooking(null); setOverSlotData(null); setDragGrabOffset(0); setTouchDrag(false);
+      return;
+    }
+    const booking = pk ? pk.origin.booking : active.data.current.booking;
+    const stage = (p) => setPendingReassign(pk ? { ...p, draft: true, therapistIdsBefore: pk.origin.therapistIds } : p);
     const { day: newDate, colId: targetColId, hour, minute } = finalTimeData;
 
     if (hour === undefined || minute === undefined) {
@@ -303,6 +379,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
       setActiveDragBooking(null);
       setOverSlotData(null);
       setDragGrabOffset(0);
+      if (pk && pendingRef.current?.draft) setPendingReassign(null); // dropped back on the start: nothing to confirm
       return; // No change
     }
 
@@ -315,6 +392,13 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
     setActiveDragBooking(null);
     setOverSlotData(null);
     setDragGrabOffset(0);
+
+    // A booking with 2+ staff only changes PEOPLE by drag: the time never moves (change it from the booking panel). Its card carries the person's own slice,
+    // so the dialog shows that slice: the person it moves to takes it (migration 507). The date is the booking's own; no time is sent.
+    const sharedPeopleOnly = columnMode === 'therapist' && !!booking.isShared && !!booking._colTherapistId;
+    const stageDate = sharedPeopleOnly ? booking.date : newDate;
+    const stageStart = sharedPeopleOnly ? swapSlice(booking)[0] : newStartTime;
+    const stageEnd = sharedPeopleOnly ? swapSlice(booking)[1] : newEndTime;
 
     if (columnMode === 'therapist' && isCrossColumn) {
       if (isCheckedOutBlockedSlot(calendarData?.checkedOutByTherapistAndDate, effectiveTargetColId, newDate, hour, minute)) {
@@ -337,76 +421,28 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
 
     if (isCrossColumn) {
       // Cross-column drop → show confirmation dialog
-      setPendingReassign({
+      stage({
         booking,
         bookingId,
-        newDate,
-        newStartTime,
-        newEndTime,
+        newDate: stageDate,
+        newStartTime: stageStart,
+        newEndTime: stageEnd,
         durationMinutes,
         targetColId: effectiveTargetColId,
         sourceColId,
         targetColName: colNameMap[effectiveTargetColId] || effectiveTargetColId,
         sourceColName: colNameMap[sourceColId] || sourceColId,
         type: columnMode,
-        timeChanged: oldTime !== newStartTime || oldDate !== newDate,
+        timeChanged: !sharedPeopleOnly && (oldTime !== newStartTime || oldDate !== newDate),
         isSharedReassign: booking.isShared && columnMode === 'therapist',
       });
     } else if (booking.isShared && booking._colTherapistId) {
-      // Shared booking, same column — default: move ALL therapists together (reschedule whole booking)
-      // Cmd/Ctrl selected = move only selected ones independently
-      const selectedBookings = getSelectedBookingsRef.current();
-      const draggedKey = `${booking.id}__${booking._colTherapistId}`;
-      const isPartOfSelection = selectedBookings.length > 0 && selectedBookings.some(b => `${b.id}__${b._colTherapistId}` === draggedKey);
-
-      if (isPartOfSelection) {
-        // Cmd/Ctrl selected: move only selected cards independently
-        const [oldH, oldM] = (booking.startTime || '').split(':').map(Number);
-        const [newH, newM] = newStartTime.split(':').map(Number);
-        const deltaMins = (newH * 60 + newM) - (oldH * 60 + oldM);
-
-        const hhmm = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-        const updates = selectedBookings.map(b => {
-          const [sh, sm] = (b.startTime || '').split(':').map(Number);
-          const [eh, em] = (b.endTime || '').split(':').map(Number);
-          const startTime = hhmm(sh * 60 + sm + deltaMins);
-          const endTime = hhmm(eh * 60 + em + deltaMins);
-          // ZNLY-546: each selected card stays where it was dropped until its own save answers
-          const release = holdBooking ? holdBooking(b.bookingId || b.id, resizePatch({ start: startTime, end: endTime, therapistId: b._colTherapistId })) : () => {};
-          return { release, run: () => guard((overrideReason) => updateTherapistTime({ bookingId: b.bookingId || b.id, therapistId: b._colTherapistId, startTime, endTime, overrideReason })) };
-        });
-        // one at a time: a "Book anyway" prompt may open for any of them
-        (async () => {
-          const results = [];
-          for (const u of updates) { const r = await u.run(); u.release(!r.error); results.push(r); }
-          const failed = results.find(r => r.error);
-          if (failed) failWith(failed.error, 'Failed to update.');
-          else showToast(`Moved ${selectedBookings.length} selected`, 'success');
-          refreshLight(refreshCalendar);
-        })();
-      } else {
-        // Default: show confirmation dialog to reschedule entire booking (moves all therapists)
-        setPendingReassign({
-          booking,
-          bookingId,
-          newDate,
-          newStartTime,
-          newEndTime,
-          durationMinutes,
-          targetColId: effectiveTargetColId,
-          sourceColId,
-          targetColName: colNameMap[effectiveTargetColId] || effectiveTargetColId,
-          sourceColName: colNameMap[sourceColId] || sourceColId,
-          type: columnMode,
-          timeChanged: true,
-          timeOnly: true,
-          isSharedReschedule: true,
-        });
-      }
+      // A shared booking's time is not moved by dragging, Ctrl-selected cards included (ZNLY-707): people only. Same column = nothing to change (a held draft stays as it is).
+      showToast("A booking with more than one staff member can't change time by dragging yet.", 'info');
       return;
     } else {
       // Same column — time-only reschedule, show confirmation dialog
-      setPendingReassign({
+      stage({
         booking,
         bookingId,
         newDate,
@@ -430,31 +466,23 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
     // ZNLY-418: a reason typed in the dialog (someone not on the service's staff list) goes out with the FIRST write, so no second prompt appears
     const go = (run) => guard((overrideReason) => run(overrideReason ?? presetReason));
 
-    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isSharedReschedule, therapistIdsBefore, release = () => {} } = takePending();
+    setPicked(null); // the move is being saved: move mode ends
+    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, therapistIdsBefore, seen, release = () => {} } = takePending();
     setIsRescheduling(true);
     let saved = false;
 
     try {
-      if (isSharedReschedule) {
-        // Shared booking time-only reschedule: moves all therapists together
-        const result = await go((overrideReason) => rescheduleBooking({ bookingId, newDate, newStartTime, overrideReason }));
-        if (result.error) {
-          failWith(result.error, 'Failed to reschedule.');
-        } else {
-          saved = true;
-          showToast(`Rescheduled to ${newStartTime}`, 'success');
-        }
-      } else if (isSharedReassign) {
+      if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
         // Get current therapist IDs from the booking_therapists
-        const currentTherapistIds = therapistIdsBefore || (calendarData?.bookings?.find(b => b.id === bookingId)?.booking_therapists || []).map(bt => bt.therapist_id);
+        const currentTherapistIds = therapistIdsBefore || peopleMainFirst(calendarData?.bookings?.find(b => b.id === bookingId));
 
         if (currentTherapistIds.includes(targetColId) && targetColId !== sourceColId) {
           // Dragged to a therapist who already has this booking → consolidate (remove source)
           const newIds = currentTherapistIds.filter(id => id !== sourceColId);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
-            failWith(result.error, 'Failed to consolidate assignment.');
+            if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to consolidate assignment.');
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
@@ -464,9 +492,9 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
         } else {
           // Dragged to a new therapist → replace source with target
           const newIds = currentTherapistIds.map(id => id === sourceColId ? targetColId : id);
-          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason }));
+          const result = await go((overrideReason) => assignTherapist({ bookingId, therapistIds: newIds, overrideReason, seen }));
           if (result.error) {
-            failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
+            if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, `Failed to reassign ${teamMemberLower()}.`);
           } else if (result.data?.warning) {
             showToast(`Assignment partially saved: ${result.data.warning}`, 'error');
           } else {
@@ -483,9 +511,9 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
         }
 
         // The card already shows here (the hold made at the drop); no separate optimistic write (ZNLY-546).
-        const result = await go((overrideReason) => rescheduleBooking({ ...apiParams, overrideReason }));
+        const result = await go((overrideReason) => rescheduleBooking({ ...apiParams, overrideReason, seen }));
         if (result.error) {
-          failWith(result.error, 'Failed to reassign booking.');
+          if (result.error.code === 'BOOKING_CHANGED') showToast(result.error.message, 'info'); else failWith(result.error, 'Failed to reassign booking.');
         } else {
           saved = true;
           showToast(timeOnly ? `Rescheduled to ${newStartTime}` : `Reassigned to ${targetColName}`, 'success');
@@ -501,6 +529,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
   }, [pendingReassign, refreshCalendar, calendarData, colNameMap, guard]);
 
   const handleDragCancel = useCallback(() => {
+    setTouchDrag(false);
     setActiveDragId(null);
     setActiveDragBooking(null);
     setActiveDragBlock(null);
@@ -511,6 +540,7 @@ export function useCalendarDnd({ calendarData, setCalendarData, holdBooking, col
 
   return {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
   };
 }

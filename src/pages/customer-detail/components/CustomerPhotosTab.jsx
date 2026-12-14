@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
+import { useViewOnly } from '../../../contexts/AuthContext';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerPhotos, uploadCustomerPhoto, deleteCustomerPhoto } from '../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
@@ -9,6 +10,7 @@ import Tooltip from 'components/ui/Tooltip';
 // keeps the dashed-tile-in-grid pattern). The default (full Photos tab)
 // shows Timely's bigger "Let's add some photos" empty state instead.
 const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
+  const viewOnly = useViewOnly();
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -71,6 +73,8 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     />
   );
 
+  if (viewOnly && photos.length === 0) return <p className="py-8 text-center font-body text-sm text-text-tertiary">No photos yet</p>;
+
   if (!compact && photos.length === 0) {
     return (
       <div className="space-y-3">
@@ -107,19 +111,21 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
         {photos.map((p) => (
           <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
             <img src={p.photo_url} alt="" className="w-full h-full object-cover" />
-            <Tooltip label="Remove photo" className="contents"><Button variant="secondary" size="xs" iconOnly iconName="Trash2" aria-label="Remove photo"
+            {!viewOnly && <Tooltip label="Remove photo" className="contents"><Button variant="secondary" size="xs" iconOnly iconName="Trash2" aria-label="Remove photo"
               onClick={() => setConfirmId(p.id)}
               disabled={deletingId === p.id}
               className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100"
-            /></Tooltip>
+            /></Tooltip>}
           </div>
         ))}
 
-        <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
-          <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
-          <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleUpload} disabled={uploading} className="hidden" />
-        </label>
+        {!viewOnly && (
+          <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
+            <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
+            <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleUpload} disabled={uploading} className="hidden" />
+          </label>
+        )}
       </div>
       {confirmId && (
         <ConfirmDialog

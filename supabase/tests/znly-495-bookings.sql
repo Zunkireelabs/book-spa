@@ -81,6 +81,23 @@ DO $$ DECLARE a jsonb; own jsonb; nodet jsonb; nopr jsonb; f uuid := (SELECT smo
   PERFORM pg_temp.rec('T495b-2c', 'no-prices login: no amount on any row, unpaid card is 0',
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(nopr->'rows') x WHERE x->'final_amount' <> 'null'::jsonb OR x->'base_amount' <> 'null'::jsonb OR x->'discount_amount' <> 'null'::jsonb)
     AND (nopr->'counts'->>'unpaid')::int = 0 AND (a->'counts'->>'unpaid')::int > 0, 'unpaid ' || (nopr->'counts'->>'unpaid') || ' (admin ' || (a->'counts'->>'unpaid') || ')');
+  -- ZNLY-569 (migration 477): the payment / refund embeds come from the masked views for a restricted login
+  PERFORM pg_temp.rec('T495b-2d', 'no-prices login: payment and refund embeds carry no amount (admin''s do)',
+    NOT EXISTS (SELECT 1 FROM jsonb_array_elements(nopr->'rows') x, jsonb_array_elements(x->'payments' || x->'payment_refunds') e WHERE e->'amount' <> 'null'::jsonb)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(nopr->'rows') x WHERE jsonb_array_length(x->'payments') > 0)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(a->'rows') x, jsonb_array_elements(x->'payments') e WHERE e->'amount' <> 'null'::jsonb), '');
+END $$;
+
+-- T495b-10 (ZNLY-569, migration 477): one get_bookings_screen call evaluates _screen_restricted() at most twice (its own + _screen_bookings'), was 10
+DO $$ DECLARE n0 bigint; n1 bigint; BEGIN
+  EXECUTE 'RESET ROLE';
+  SET LOCAL track_functions = 'all';
+  n0 := coalesce(pg_stat_get_xact_function_calls('public._screen_restricted'::regproc), 0);
+  PERFORM pg_temp.as_user('restricted@smoke.test');
+  PERFORM public.get_bookings_screen((SELECT smoke FROM fx), '2020-01-01', '2030-12-31');
+  EXECUTE 'RESET ROLE';
+  n1 := coalesce(pg_stat_get_xact_function_calls('public._screen_restricted'::regproc), 0);
+  PERFORM pg_temp.rec('T495b-10', '_screen_restricted() runs at most twice per get_bookings_screen call', n1 - n0 BETWEEN 1 AND 2, (n1 - n0) || ' calls');
 END $$;
 
 -- T495b-3 no leak: a restricted login's rows never carry a column the masked view hides (customer_email for no-details), and nothing reads waitlist / combo shares / product_sale_payments

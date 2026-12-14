@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../../components/ui/Button';
 import Icon from '../../../components/AppIcon';
+import { wordBranch } from '../../../utils/industryTerms';
 import { useTenant } from '../../../contexts/TenantContext';
 import { useResolvedServicePricing } from '../../../hooks/useCustomerServicePricing';
+import { formatNPR } from '../../../services/bookingTransformers';
 
 const BookingSuccess = ({ bookingData, orgSlug, onBookAnother }) => {
   const navigate = useNavigate();
@@ -136,9 +138,12 @@ const BookingSuccess = ({ bookingData, orgSlug, onBookAnother }) => {
                   {services.length > 1 ? 'Services' : 'Service'}
                 </span>
                 {services.map((s, i) => (
-                  <p key={`${s?.id ?? 'svc'}-${i}`} className="font-body font-body-normal text-sm text-text-primary">
-                    {s?.name}
-                  </p>
+                  <div key={`${s?.id ?? 'svc'}-${i}`}>
+                    <p className="font-body font-body-normal text-sm text-text-primary">{s?.name}</p>
+                    {(pricedServices.find((p) => p.key === (s?.id ?? i))?.steps ?? []).map((st) => (
+                      <p key={st.key} className="font-body text-xs text-text-secondary pl-3">{st.name} · {formatNPR(st.amount)}</p>
+                    ))}
+                  </div>
                 ))}
               </div>
             </div>
@@ -186,32 +191,11 @@ const BookingSuccess = ({ bookingData, orgSlug, onBookAnother }) => {
         </div>
 
         <div className="space-y-4">
-          {bookingData?.customerInfo?.email && (
-            <div className="flex items-center space-x-3 p-3 bg-success/10 rounded-spa">
-              <Icon name="Mail" size={16} className="text-success" />
-              <div className="flex-1">
-                <span className="font-body font-body-medium text-sm text-text-primary">
-                  Email confirmation sent
-                </span>
-                <p className="font-caption font-caption-normal text-xs text-text-secondary">
-                  Check your inbox at {bookingData.customerInfo.email}
-                </p>
-              </div>
-              <Icon name="CheckCircle" size={16} className="text-success" />
-            </div>
-          )}
-
           <div className="flex items-center space-x-3 p-3 bg-success/10 rounded-spa">
-            <Icon name="MessageSquare" size={16} className="text-success" />
-            <div className="flex-1">
-              <span className="font-body font-body-medium text-sm text-text-primary">
-                SMS confirmation sent
-              </span>
-              <p className="font-caption font-caption-normal text-xs text-text-secondary">
-                Message sent to {bookingData?.customerInfo?.phoneCountryCode || '+977'} {bookingData?.customerInfo?.phone}
-              </p>
-            </div>
             <Icon name="CheckCircle" size={16} className="text-success" />
+            <p className="flex-1 font-body font-body-medium text-sm text-text-primary">
+              Save your booking number. The {wordBranch()} will contact you if anything changes.
+            </p>
           </div>
         </div>
 

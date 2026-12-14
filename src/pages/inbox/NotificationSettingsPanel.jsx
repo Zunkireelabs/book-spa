@@ -155,7 +155,7 @@ const NotificationSettingsContent = () => {
             <Tooltip label="Preview sound" className="contents"><Button variant="secondary" iconOnly iconName="Play" aria-label="Preview sound" onClick={() => playSound(settings.sound_choice, 'bookings')} /></Tooltip>
           </div>
         </Row>
-        <Row icon="Moon" title="Quiet outside opening hours" desc={`No pop-ups or sound when your ${wordBranch()} is closed`}
+        <Row icon="Moon" title="Quiet outside opening hours" desc={`No pop-ups or sound outside the opening hours set in Locations`}
           toggle={<Switch on={settings.quiet_outside_hours} label="Quiet outside opening hours" onChange={(v) => setSetting({ quiet_outside_hours: v })} />} />
         <Row
           icon="Monitor"

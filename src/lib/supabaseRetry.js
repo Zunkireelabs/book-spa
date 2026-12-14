@@ -191,6 +191,9 @@ export function createRetryingFetch({
     const method = init?.method ?? 'GET';
     let lastCode = null;
     let lastStatus = null;
+    // A network throw on a read is re-issued once (ZNLY-616). Writes never: one may have landed.
+    const isRead = /^(GET|HEAD)$/i.test(method);
+    let netRetried = false;
 
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       // A throw here is a network failure: propagate it untouched, exactly as an
@@ -204,25 +207,31 @@ export function createRetryingFetch({
       try {
         response = await fetchImpl(input, init);
       } catch (err) {
+        if (isRead && !netRetried && err?.name !== 'AbortError' && !init?.signal?.aborted) {
+          netRetried = true;
+          await sleep(BASE_DELAY_MS + Math.floor(random() * JITTER_MS));
+          attempt -= 1; // the re-issue does not use up a 25P02 retry
+          continue;
+        }
         report({
           code: lastCode,
           status: 0,
           table: extractTable(input),
           method,
-          attempts: attempt + 1,
+          attempts: attempt + 1 + (netRetried ? 1 : 0),
           recovered: false,
         });
         throw err;
       }
 
       if (response.ok) {
-        if (lastCode) {
+        if (lastCode || netRetried) {
           report({
             code: lastCode,
-            status: lastStatus,
+            status: lastStatus ?? 0,
             table: extractTable(input),
             method,
-            attempts: attempt + 1,
+            attempts: attempt + 1 + (netRetried ? 1 : 0),
             recovered: true,
           });
         }

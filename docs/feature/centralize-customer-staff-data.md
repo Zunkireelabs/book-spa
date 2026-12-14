@@ -34,7 +34,7 @@ These came up in discussion and decide how we protect the data:
    SQL. Reverting `main` rolls back the *app*, never the *database*. Schema/row changes are applied
    directly to each Supabase DB by running SQL.
 2. **There are two separate databases.** Staging (`snzcckzfmpboeqkktmwy`, reachable via MCP) and
-   Production (`pmbvogiphelmpjdalmtv`, dashboard SQL only). They share **no data**. Every DB change
+   Production (`ampkexqlefnjujvczldb`, dashboard SQL only). They share **no data**. Every DB change
    runs on **both**, production manually.
 3. **Staging is a rehearsal, not a backup of production.** It proves the migration *logic*. Because
    prod data differs, the destructive merge is **re-dry-run and re-reviewed on prod** — staging's

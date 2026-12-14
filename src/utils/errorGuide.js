@@ -90,6 +90,11 @@ export const ERROR_CATALOG = {
     how: 'A team member who has checked out cannot take new bookings that day.',
     actions: [...altStaff(c), pickStaff],
   }), 'staff'),
+  THERAPIST_NOT_ONLINE: fix((c) => ({
+    lead: `${who(c)} is not available for online booking.`,
+    how: 'Only team members shown online can be booked from the online page.',
+    actions: [...altStaff(c), pickStaff],
+  }), 'staff'),
   THERAPIST_INACTIVE: fix((c) => ({
     lead: `${who(c)} is no longer active.`,
     how: 'Inactive team members cannot take bookings.',
@@ -122,6 +127,11 @@ export const ERROR_CATALOG = {
     how: 'Choose another time or room.',
     actions: [pickRoom],
   }), 'room'),
+  COMBO_ROOM_FULL: fix(() => ({ // ZNLY-583 (migration 484)
+    lead: 'Steps of this combo run at the same time and the room has too few places.',
+    how: 'Give a step its own room, or choose another time.',
+    actions: [pickRoom],
+  }), 'room'),
   ROOM_INACTIVE: fix((c) => ({ lead: `${c.roomName || 'That room'} is not in use.`, how: 'Pick another room.', actions: [pickRoom] }), 'room'),
   INVALID_ROOM: fix(() => ({ lead: "That room isn't at this branch.", how: 'Pick a room from the list.', actions: [pickRoom] }), 'room'),
   // ---- customer ----
@@ -151,6 +161,9 @@ export const ERROR_CATALOG = {
     // The server's own sentence already says "Move it to today …": don't say it twice.
     return { lead: m || 'This booking is for another day.', how: /move it to today/i.test(m) ? '' : 'Move it to today to start or complete it.', actions: [] };
   }),
+  // Reschedule refusals (migration 508): the server's own sentence names the person; no retry can fix them, and the reschedule card has no fix buttons.
+  ALREADY_ON_BOOKING: fix((c, e) => ({ lead: endStop(safeMsg(e)) || `${who(c)} is already on this booking.`, how: '', actions: [] }), 'staff'),
+  SLICE_PAST_MIDNIGHT: fix((c, e) => ({ lead: endStop(safeMsg(e)) || `${who(c)} would run past midnight at that time.`, how: '', actions: [] }), 'time'),
   REASON_REQUIRED: fix(() => ({ lead: 'Add a reason first.', how: 'Cancelling or marking a no-show needs a short reason.', actions: [] })),
   SCHEDULING_CONFLICT: fix((c) => ({ lead: `That time clashes with another booking ${when(c)}.`, how: c.hasRooms ? 'Pick another time, person or room.' : 'Pick another time or person.', actions: [...timeActions(c), pickStaff] }), 'time'),
   COUPLE_SERVICE_NOT_ALLOWED_IN_GROUP: fix((c) => ({

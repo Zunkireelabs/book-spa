@@ -25,29 +25,12 @@ function Icon({ name, size = 16, ...props }) {
 }
 import { SearchField } from 'components/base/search-field/search-field';
 import CalendarDatePicker from './CalendarDatePicker';
+import { formatRangeTitle } from './calendarDates';
 import CalendarMobileHeader from './CalendarMobileHeader';
 import { teamFilterLabel, isTeamFilterActive, teamAllLabel, staffInitials, toggleStaff, isLastTicked } from './calendarFilter';
 import Tooltip from 'components/ui/Tooltip';
 import { useAIAssistant } from 'contexts/AIAssistantContext';
 import { avatarColor } from './phoneCalendarLayout';
-
-function formatDateTitle(dateStr, viewMode) {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (viewMode === 'month') return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  if (viewMode === '4day' || viewMode === 'week') {
-    const end = new Date(d);
-    end.setDate(end.getDate() + (viewMode === 'week' ? 6 : 3));
-    const startStr = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    const endStr = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    return `${startStr} – ${endStr}`;
-  }
-  return d.toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).replace(',', '');
-}
 
 const STEP_NOUN = { day: 'day', '4day': '4 days', week: 'week', month: 'month' };
 
@@ -147,7 +130,7 @@ const CalendarToolbar = ({
           <Button variant="ghost" onClick={() => toggle('date')} aria-haspopup="dialog" aria-expanded={open === 'date'}
             trailingIcon={<Icon name="ChevronDown" size={14} className={`text-text-secondary spa-transition-fast`} />}
             className={open === 'date' ? 'bg-button-ghost-hover!' : ''}>
-            <span className="text-headline-medium">{formatDateTitle(currentDate, viewMode)}</span>
+            <span className="text-headline-medium">{formatRangeTitle(currentDate, viewMode)}</span>
           </Button>
           {open === 'date' && (
             <div className="absolute left-0 top-full mt-1.5 z-dropdown">

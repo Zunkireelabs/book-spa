@@ -71,7 +71,7 @@ docker build --build-arg VITE_SUPABASE_URL=... --build-arg VITE_SUPABASE_ANON_KE
 
 **`npm test` (vitest) runs the test suite** — a small but growing set of unit tests for pure logic modules (`src/services/*.test.js`). **No linter is configured.** Use `npm run build` as the primary validation gate for anything not covered by a unit test.
 
-**Feature flags (`VITE_ENABLE_*`) live in `.env.staging` / `.env.production` — never in the Dockerfile or a workflow's `build-args`.** Vite loads the matching file automatically via `--mode staging`/`--mode production` (the Dockerfile's `BUILD_MODE` build-arg controls this; defaults to `production`). This replaced an earlier pattern (an `ARG`/build-arg pair per flag, duplicated across `Dockerfile` and both `deploy*.yml` workflows) after it silently shipped two features dark on staging in a row — a flag added to one file but not the other fails silently rather than erroring, since Docker just drops an undeclared build-arg. To add a new flag: add one line to `.env.staging` (and later, once verified, move it into `.env.production` to promote) — nothing else to touch. Real secrets (Supabase URL/key, PostHog) still go through GitHub Environment secrets → Docker build-args, since those can't be committed.
+**Feature flags (`VITE_ENABLE_*`) live in `.env.staging` / `.env.production` — never in the Dockerfile or a workflow's `build-args`.** Vite loads the matching file automatically via `--mode staging`/`--mode production` (the Dockerfile's `BUILD_MODE` build-arg controls this; defaults to `production`). This replaced an earlier pattern (an `ARG`/build-arg pair per flag, duplicated across `Dockerfile` and both `deploy*.yml` workflows) after it silently shipped two features dark on staging in a row — a flag added to one file but not the other fails silently rather than erroring, since Docker just drops an undeclared build-arg. To add a new flag: add one line to `.env.staging` (and later, once verified, move it into `.env.production` to promote) — nothing else to touch. Real secrets (Supabase URL/key, PostHog) still go through GitHub Environment secrets → Docker build-args, since those can't be committed. `VERSION_IMPORTANT` is the one deliberate exception: a per-release GitHub environment variable (set it to `1` before the merge, delete it after), not a feature flag, so it is never committed "on".
 
 ---
 
@@ -82,14 +82,16 @@ Two Supabase projects exist — **staging** (default for local dev) and **produc
 | Env | Supabase Project | Domain |
 |-----|-----------------|--------|
 | Staging | `snzcckzfmpboeqkktmwy` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| Production | `pmbvogiphelmpjdalmtv` | `app.zennly.io` / `zenly.zunkireelabs.com` |
+| Production | `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is retired: DB read-only and API off since 11 Dec 2026 (ZNLY-652), final dump restore-tested; not a rollback target; delete decision in ZNLY-630. | `app.zennly.io` |
+
+Production moved from Seoul to Mumbai (`ampkexqlefnjujvczldb`) on 10 Dec 2026 22:21 NPT. Code rollback = an older Mumbai-built image (`rollback.yml`); migrations stay.
 
 **These are two completely separate databases — they share no data.** Git branch → database:
 
 | Git branch(es) | Supabase database |
 |----------------|-------------------|
 | `feature/*`, `stage` | Staging (`snzcckzfmpboeqkktmwy`) |
-| `main` (production) | Production (`pmbvogiphelmpjdalmtv`) |
+| `main` (production) | Production: `ampkexqlefnjujvczldb` (Mumbai, since 10 Dec 2026). Seoul `pmbvogiphelmpjdalmtv` is retired: DB read-only and API off since 11 Dec 2026 (ZNLY-652), final dump restore-tested; not a rollback target; delete decision in ZNLY-630. |
 
 Deploys ship **frontend code only** — they do **NOT** copy rows between the two databases.
 Any data created in staging (branches/outlets, rooms, staff, services, logins, exclusions,
@@ -151,6 +153,7 @@ book-spa/
 │   ├── styles/             # Tailwind CSS entry
 │   └── utils/              # periodPresets.js (date-range presets for reports)
 ├── supabase/               # Migrations and seed data
+│   └── functions/          # Edge functions (pin-login, send-message, marketplace-*)
 ├── scripts/                # onboard-tenant.sql (tenant bootstrap) + migrate-*.sh, check-migrations.sh (CI migration automation)
 ├── .claude/skills/         # Claude Code skills
 ├── Dockerfile              # Multi-stage Docker build (node → nginx), built by CI and pushed to GHCR
@@ -256,10 +259,9 @@ Frontend → POST /functions/v1/pin-login (email, pin, org_slug)
          ← { email_otp } → supabase.auth.verifyOtp() → session
 ```
 
-> **Note:** the `pin-login` Edge Function's source is **not tracked in this repo** (there is no
-> `supabase/functions/` directory). It's deployed/managed directly in the Supabase dashboard, per
-> project. Don't search the repo for it — edit it in the dashboard, and remember it must be
-> deployed to **both** the staging and production projects separately.
+> **Note:** the Edge Function source (`pin-login`, `send-message`, `marketplace-*`) lives in
+> `supabase/functions/`. Deploy to the staging and production projects separately:
+> `supabase functions deploy <name> --project-ref <ref>`.
 
 ### Service Enrichment (`services/serviceEnrichment.js`)
 
@@ -365,7 +367,7 @@ Tokens live in the `@theme` block (Tailwind 4, no tailwind.config.js); z-index t
 |----------|---------|--------|
 | `ci.yml` | PR checks | Lint + build validation |
 | `deploy-staging.yml` | Push to `stage` | `dev-app.zennly.io` / `dev-zenly.zunkireelabs.com` |
-| `deploy.yml` | Push to `main` | `app.zennly.io` / `zenly.zunkireelabs.com` (production) |
+| `deploy.yml` | Push to `main` | `app.zennly.io` (production) |
 | `rollback.yml` | Manual | Rollback production |
 
 Deploy process: CI builds the Docker image and pushes it to GHCR

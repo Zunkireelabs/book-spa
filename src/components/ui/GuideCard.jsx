@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LinkButton } from 'components/base/buttons/link-button';
+import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
 import { reportSystemError } from '../../utils/errorGuide';
 import Button from 'components/ui/Button';
@@ -94,12 +95,14 @@ export const InlineError = ({ error, onAction, area, className = '' }) => {
 export const GuideNotice = ({ notice, onClose, onAction, can }) => {
   if (!notice) return null;
   const card = { ...notice.card, actions: (notice.card.actions || []).filter((a) => !can || can.has(a.intent)) };
-  return (
+  // Portalled: inside the app frame (overflow-clip) the fixed card was cropped at the top edge, hiding its first line.
+  return createPortal(
     <div className="fixed toast-top right-4 sm:right-6 z-toast w-[min(440px,calc(100vw-32px))] shadow-spa-elevated rounded-[8px] bg-surface" data-guide-notice>
       <div className="relative">
         <ErrorGuide card={card} onAction={onAction} area={notice.area} />
         <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} className="absolute right-1 top-1" />
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

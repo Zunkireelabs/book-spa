@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import Icon from '../../../components/AppIcon';
+import { useViewOnly } from '../../../contexts/AuthContext';
 import Button from '../../../components/ui/Button';
 import { updateCustomerProfileDetails } from '../../../services/api';
 
 import { Textarea } from 'components/base/textarea/textarea';
 const CustomerNotesTab = ({ customer, onSaved }) => {
+  const viewOnly = useViewOnly();
   const [notes, setNotes] = useState(customer.notes || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -34,13 +36,15 @@ const CustomerNotesTab = ({ customer, onSaved }) => {
           <span>{error}</span>
         </div>
       )}
-      <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} placeholder="Add a note about this customer..." rows={6} />
-      <div className="flex items-center gap-3">
-        <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>
-          Save
-        </Button>
-        {saved && <span className="font-caption text-xs text-success">Saved</span>}
-      </div>
+      <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} isReadOnly={viewOnly} placeholder={viewOnly ? 'No notes yet' : 'Add a note about this customer...'} rows={6} />
+      {!viewOnly && (
+        <div className="flex items-center gap-3">
+          <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>
+            Save
+          </Button>
+          {saved && <span className="font-caption text-xs text-success">Saved</span>}
+        </div>
+      )}
     </div>
   );
 };

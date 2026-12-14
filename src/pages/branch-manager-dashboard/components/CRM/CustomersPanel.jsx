@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useAuth, useViewOnly } from '../../../../contexts/AuthContext';
 import Button from 'components/ui/Button';
 import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import CustomersList from './CustomersList';
@@ -10,6 +10,7 @@ import ManualMergeCustomersPanel from './ManualMergeCustomersPanel';
 // Customers: the list (V11), plus "possible duplicates" / "manual merge" reached from the list's duplicates link
 // (`?view=customers&segment=duplicates[&dup=manual]`).
 const CustomersPanel = ({ branchId, readOnly = false }) => {
+  const viewOnly = useViewOnly(); // ZNLY-703: no Manual Merge tab
   const navigate = useNavigate();
   const { orgSlug } = useParams();
   const { profile } = useAuth();
@@ -32,11 +33,11 @@ const CustomersPanel = ({ branchId, readOnly = false }) => {
           <Tabs selectedKey={dup} onSelectionChange={(k) => setView({ dup: k === 'manual' ? 'manual' : '' })} aria-label="Duplicate customers" className="-ml-2.5 w-auto flex-1">
             <TabList>
               <Tab id="candidates">Potential Duplicates</Tab>
-              <Tab id="manual">Manual Merge</Tab>
+              {!viewOnly && <Tab id="manual">Manual Merge</Tab>}
             </TabList>
           </Tabs>
         </div>
-        {dup === 'manual'
+        {dup === 'manual' && !viewOnly
           ? <ManualMergeCustomersPanel branchId={profile?.branch_id || branchId} isOverall={readOnly} />
           : <DuplicateCustomersPanel orgId={profile?.org_id} role={profile?.role} branchId={profile?.branch_id} />}
       </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
+import { useViewOnly } from '../../../contexts/AuthContext';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerDocuments, uploadCustomerDocument, deleteCustomerDocument } from '../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
@@ -10,6 +11,7 @@ function formatDate(d) {
 }
 
 const CustomerDocumentsTab = ({ customerId, branchId }) => {
+  const viewOnly = useViewOnly();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -69,17 +71,19 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
         </div>
       )}
 
-      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-background hover:bg-background/80 spa-transition-fast text-sm text-text-secondary">
-        <Icon name="Upload" size={14} />
-        {uploading ? 'Uploading...' : 'Upload document'}
-        <input
-          type="file"
-          accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp"
-          onChange={handleUpload}
-          disabled={uploading}
-          className="hidden"
-        />
-      </label>
+      {!viewOnly && (
+        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-background hover:bg-background/80 spa-transition-fast text-sm text-text-secondary">
+          <Icon name="Upload" size={14} />
+          {uploading ? 'Uploading...' : 'Upload document'}
+          <input
+            type="file"
+            accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp"
+            onChange={handleUpload}
+            disabled={uploading}
+            className="hidden"
+          />
+        </label>
+      )}
 
       {documents.length === 0 ? (
         <div className="text-center py-8">
@@ -101,7 +105,7 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
               </a>
               <div className="flex items-center gap-3 shrink-0">
                 <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
-                <Tooltip label="Remove document" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Trash2" aria-label="Remove document" onClick={() => setConfirmId(d.id)} disabled={deletingId === d.id} /></Tooltip>
+                {!viewOnly && <Tooltip label="Remove document" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Trash2" aria-label="Remove document" onClick={() => setConfirmId(d.id)} disabled={deletingId === d.id} /></Tooltip>}
               </div>
             </div>
           ))}

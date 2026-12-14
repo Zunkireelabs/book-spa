@@ -10,6 +10,7 @@ const SAFE_VIEWS = {
   booking_tips: 'booking_tips_safe',
   product_sales: 'product_sales_safe',
   notifications: 'notifications_safe',
+  waitlist_entries: 'waitlist_entries_safe', // ZNLY-512 (migration 491)
 };
 
 let restricted = false;

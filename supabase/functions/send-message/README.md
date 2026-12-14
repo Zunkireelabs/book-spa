@@ -8,7 +8,7 @@ Deploy the following environment variables to **both** the staging and productio
 
 - `CRON_BEARER_TOKEN` — Bearer token for authenticating outreach drain calls (same token used by the cron scan)
 - `SUPABASE_URL` — Supabase project URL
-- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (never expose to the browser)
+- `SUPABASE_SECRET_KEYS` (JSON, `default` used; falls back to legacy `SUPABASE_SERVICE_ROLE_KEY`) — Supabase service key (never expose to the browser)
 - `RESEND_API_KEY` — Resend email API key
 - `RESEND_FROM_ADDRESS` — Default "from" email address for Resend
 

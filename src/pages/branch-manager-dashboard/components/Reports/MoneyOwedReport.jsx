@@ -307,9 +307,9 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
         <TableColumn id="balance" className="text-end">Balance</TableColumn>
       </TableHeader>
       <TableBody>
-        {data.by_staff.map((s) => (
-          <TableRow key={s.name} id={s.name}>
-            {selectCell(s.name)}
+        {data.by_staff.map((s, i) => (
+          <TableRow key={`${s.name}-${i}`} id={`${s.name}-${i}`}>
+            {selectCell(`${s.name}-${i}`)}
             <TableCell>{s.name}</TableCell>
             <TableCell className="text-end tabular-nums">{s.count}</TableCell>
             <TableCell className="text-end tabular-nums font-semibold">{num(s.amount)}</TableCell>
@@ -374,6 +374,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
       </ReportFrame>
       {paying && (
         <PaymentModal
+          lineEdit={{ onSaved: () => load() }}
           booking={{ bookingId: paying.id, booking_number: paying.ref, branchId: paying.branch_id, finalAmount: paying.total, amountPaid: paying.paid, service: paying.service, dueHolderName: paying.responsible || '' }}
           additionalBookings={others}
           dueHolderSuggestions={suggestions}

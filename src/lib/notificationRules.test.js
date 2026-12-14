@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  categoryOf, groupNotifications, groupUnread, badgeText, isWithinOpeningHours, canPlaySound, evaluateLiveEvent,
+  newBookingBellItem, categoryOf, groupNotifications, groupUnread, badgeText, isWithinOpeningHours, canPlaySound, evaluateLiveEvent,
   isBurst, categoriesForRole, DEFAULT_PREFS, heardBranch, buildInboxFilter, escapeSearch, dayGroupLabel, groupByDayLabel, inboxHeadline,
 } from './notificationRules';
 
@@ -53,6 +53,29 @@ describe('opening hours (Nepal time)', () => {
     expect(isWithinOpeningHours(br, new Date('2026-10-28T17:00:00Z'))).toBe(false); // 22:45 NPT
   });
   it('unknown branch is open', () => expect(isWithinOpeningHours(null)).toBe(true));
+  it('no rows + no open_time is open', () => expect(isWithinOpeningHours({ timezone: 'Asia/Kathmandu' }, new Date(), [])).toBe(true));
+  it('no rows falls back to open_time', () => expect(isWithinOpeningHours(br, new Date('2026-10-28T17:00:00Z'), [])).toBe(false));
+  it('overnight hours', () => {
+    const rows = [{ day_of_week: 2, start_time: '18:00:00', end_time: '02:00:00', is_day_off: false }]; // Wed
+    expect(isWithinOpeningHours({}, new Date('2026-10-28T17:00:00Z'), rows)).toBe(true); // Wed 22:45 NPT
+    expect(isWithinOpeningHours({}, new Date('2026-10-28T06:00:00Z'), rows)).toBe(false); // Wed 11:45 NPT
+  });
+  it('Nepal weekday at 23:30 UTC is the next day', () => {
+    const rows = [{ day_of_week: 3, start_time: '00:00:00', end_time: '23:59:00', is_day_off: false }, { day_of_week: 2, is_day_off: true }];
+    expect(isWithinOpeningHours({}, new Date('2026-10-28T23:30:00Z'), rows)).toBe(true); // Wed UTC = Thu 05:15 NPT
+  });
+  it('day off is closed; a day with no row among others is closed', () => {
+    const rows = [{ day_of_week: 2, start_time: null, end_time: null, is_day_off: true }];
+    expect(isWithinOpeningHours({}, new Date('2026-10-28T06:00:00Z'), rows)).toBe(false);
+    expect(isWithinOpeningHours({}, new Date('2026-10-29T06:00:00Z'), rows)).toBe(false);
+  });
+  it('Nuad: open_time 09-21 but Thursday row 10-19', () => {
+    const nuad = { open_time: '09:00:00', close_time: '21:00:00' };
+    const rows = [{ day_of_week: 3, start_time: '10:00:00', end_time: '19:00:00', is_day_off: false }];
+    expect(isWithinOpeningHours(nuad, new Date('2026-10-29T13:45:00Z'), rows)).toBe(false); // Thu 19:30 NPT
+    expect(isWithinOpeningHours(nuad, new Date('2026-10-29T03:45:00Z'), rows)).toBe(false); // Thu 09:30 NPT
+    expect(isWithinOpeningHours(nuad, new Date('2026-10-29T06:00:00Z'), rows)).toBe(true); // Thu 11:45 NPT
+  });
 });
 
 describe('evaluateLiveEvent gate', () => {
@@ -172,5 +195,19 @@ describe('inbox day groups + headline', () => {
     expect(inboxHeadline(12, 2, true)).toBe('12 unread · 2 need your approval');
     expect(inboxHeadline(12, 2, false)).toBe('12 unread');
     expect(inboxHeadline(0, 0, true)).toBe('0 unread');
+  });
+});
+
+describe('newBookingBellItem (ZNLY-572)', () => {
+  it('gives the bell a title, body and time', () => {
+    const now = new Date('2026-12-08T10:00:00Z');
+    const n = newBookingBellItem({ id: 'b1', branch_id: 'br1', booking_number: 'BK-0042', customer_name: 'Asha Rai', date: '2026-12-10' }, now);
+    expect(n).toMatchObject({ id: 'b1', branchId: 'br1', title: 'New booking', body: 'Asha Rai · BK-0042 · Thu 10 Dec', createdAt: now, read: false });
+  });
+  it('never leaves the title or body blank when fields are missing', () => {
+    const n = newBookingBellItem({ id: 'b2' });
+    expect(n.title).toBe('New booking');
+    expect(n.body).toBe('Guest');
+    expect(n.createdAt).toBeInstanceOf(Date);
   });
 });

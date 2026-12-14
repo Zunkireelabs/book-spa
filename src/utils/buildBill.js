@@ -63,6 +63,8 @@ export function buildBill(src) {
   const total = r2(serviceFinal + productTotal);
   // A % only when every discounted line shares it; otherwise the amount alone (mixed discounts must not read as one number).
   const pcts = new Set(active.filter((r) => Number(r.discount) > 0).map((r) => Math.round((Number(r.discount) / (Number(r.base) || (Number(r.final) + Number(r.discount)))) * 1000) / 10));
+  // ZNLY-615: every discounted line is a price edit made at checkout -> the bill names it (staff-set discounts keep the plain word).
+  const priceEditedOnly = active.filter((r) => Number(r.discount) > 0).length > 0 && active.filter((r) => Number(r.discount) > 0).every((r) => r.discountReason === 'Price edited');
   const discountPct = pcts.size === 1 && active.filter((r) => Number(r.discount) > 0).length === active.length ? [...pcts][0] : null;
 
   const paidList = [
@@ -92,7 +94,7 @@ export function buildBill(src) {
     lines: [...lines, ...products],
     serviceCount: active.length,
     subtotal: inv ? r2(inv.subtotal) : subtotal,
-    discount: inv ? (r2(inv.discountAmount) > 0 ? { amount: r2(inv.discountAmount), pct: null } : null) : discount > 0 ? { amount: discount, pct: discountPct } : null,
+    discount: inv ? (r2(inv.discountAmount) > 0 ? { amount: r2(inv.discountAmount), pct: null } : null) : discount > 0 ? { amount: discount, pct: discountPct, ...(priceEditedOnly ? { label: 'Discount · Price edited' } : {}) } : null,
     tax: inv && inv.taxMode !== 'none' ? { taxable: r2(inv.taxableAmount), vat: r2(inv.vatAmount), rate: inv.vatRate, mode: inv.taxMode } : null,
     total: inv ? r2(inv.totalAmount) : total,
     paid: paidList, paidTotal: paid, refunded, stillToPay, tip, status,

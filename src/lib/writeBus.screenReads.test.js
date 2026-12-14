@@ -17,5 +17,13 @@ describe('onDataWrite', () => {
     expect(fn).toHaveBeenCalledTimes(3);
     off?.();
   });
+  it('a Storage signed-link request (a POST that changes no data) is not a write (ZNLY-637)', () => {
+    const fn = vi.fn(); const off = onDataWrite(fn);
+    emitWrite('http://x/storage/v1/object/sign/payment-qr', 'POST');
+    expect(fn).not.toHaveBeenCalled();
+    emitWrite('http://x/storage/v1/object/payment-qr/a.png', 'POST'); // an upload is a real write
+    expect(fn).toHaveBeenCalledTimes(1);
+    off?.();
+  });
   it('isReadRpc is false for a table URL', () => { expect(isReadRpc('http://x/rest/v1/bookings')).toBe(false); expect(isReadRpc(rpc('confirm_booking'))).toBe(false); });
 });

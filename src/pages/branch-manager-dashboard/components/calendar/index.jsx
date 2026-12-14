@@ -23,6 +23,9 @@ import CalendarToolbar from './CalendarToolbar';
 import DragPreviewOverlay from './DragPreviewOverlay';
 import { useUse24h } from '../../../../hooks/useUse24h';
 import ReassignConfirmDialog from './ReassignConfirmDialog';
+import { MoveModeContext, movedCardKey } from './moveMode';
+import { canReorderColumns } from './calendarLayout';
+import { MoveTopBar, MoveBottomBar } from './MoveBars';
 import QuickCreatePanel from './QuickCreatePanel';
 import MoveBookingDialog from '../../../../components/ui/MoveBookingDialog';
 import { GuideNotice } from '../../../../components/ui/GuideCard';
@@ -60,6 +63,9 @@ import { ErrorBlock } from '../Area/listKit';
 import useScreenReady from 'hooks/useScreenReady';
 
 // ── Component ────────────────────────────────────────────────
+
+// ZNLY-666 (C13c, R6): a finger drag auto-scrolls through our own loop (hooks/useCalendarDnd.js, edgeSpeed), not dnd-kit's: dnd-kit measures the
+// scroller box (the top 48 px are the sticky header) and the card's edge, not the finger over the visible times.
 
 const OperationalCalendar = ({ branchId }) => {
   const { profile } = useAuth();
@@ -190,7 +196,7 @@ const OperationalCalendar = ({ branchId }) => {
   };
 
   const {
-    calendarData, setCalendarData, holdBooking, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
+    calendarData, rawCalendarData, setCalendarData, holdBooking, rangeLoading, error, attendanceMap, attendanceByTherapist, shiftsByTherapist, blocksAvailable, transfersAvailable,
     fetchData, refreshCalendar, handleTherapistReorder, handleRoomReorder, lastFetchStartedAtRef,
   } = useCalendarData({ branchId, currentDate, viewMode });
   useScreenReady('calendar', { data: calendarData, error }); // ZNLY-515: the grid is drawn with the day's bookings (or the error)
@@ -251,8 +257,30 @@ const OperationalCalendar = ({ branchId }) => {
 
   const {
     sensors, activeDragId, activeDragBooking, activeDragBlock, overSlotData, isRescheduling, pendingReassign, setPendingReassign,
+    picked, pickBooking, cancelMove, confirmMove, backToDraft, touchDrag,
     handleDragStart, handleDragMove, handleDragOver, handleDragEnd, handleDragCancel, handleConfirmReassign,
-  } = useCalendarDnd({ calendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef, getSelectedBookingsRef });
+  } = useCalendarDnd({ calendarData, rawCalendarData, setCalendarData, holdBooking, columnMode, refreshCalendar, showToast, showGuide, gridRef });
+  // ZNLY-666: touch move mode + the faded copy at a booking's original spot while its move waits for a Confirm (desktop and touch)
+  const pendingBooking = pendingReassign?.booking;
+  const moveCtx = useMemo(() => ({
+    pickedKey: picked?.cardKey ?? null,
+    heldKey: picked && pendingReassign && !pendingReassign.timeOnly ? movedCardKey(picked.cardKey, pendingReassign.bookingId, pendingReassign.targetColId) : null, // the picked card, now drawn in its new column
+    ghost: pendingBooking ? { date: pendingBooking.date, colId: pendingReassign.sourceColId, booking: pendingBooking } : null,
+    hasDraft: !!pendingReassign?.draft,
+    notify: (msg) => showToast(msg, 'error'),
+  }), [picked?.cardKey, pendingBooking, pendingReassign?.sourceColId, pendingReassign?.draft, pendingReassign?.targetColId, pendingReassign?.timeOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the floating phone nav / FAB would cover the Cancel / Confirm bar (same rule the booking panel uses)
+  useEffect(() => {
+    if (!picked) return undefined;
+    const cls = document.body.classList;
+    cls.add('mobile-panel-open');
+    // another panel closing removes the shared class: put it back while a move is on
+    const mo = new MutationObserver(() => { if (!cls.contains('mobile-panel-open')) cls.add('mobile-panel-open'); });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => { mo.disconnect(); cls.remove('mobile-panel-open'); };
+  }, [!!picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // another day, view, branch or grouping: the move is over
+  useEffect(() => { cancelMove(); }, [currentDate, viewMode, branchId, columnMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const {
     selectedBooking, setSelectedBooking, modalOpen, previewBooking, quickGuardRef, bookingGuardRef, blockGuardRef,
@@ -282,10 +310,13 @@ const OperationalCalendar = ({ branchId }) => {
   // (the tab-hidden skip lives in the hook). fetchData swaps calendarData in place,
   // so scroll position, popovers and the hover label are untouched.
   const autoRefreshPaused = modalOpen || blockPanelOpen || !!activeDragId || isRescheduling || !!quickCreateSlot
-    || !!pendingReassign || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
+    || (!!pendingReassign && !pendingReassign.draft) || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
   useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
-  useAutoRefresh(refreshCalendar, { intervalMs: 60000, enabled: !!branchId && !autoRefreshPaused });
+  // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
+  // (attendance, blocks, transfers, team, a missed event): every 5 min. Without the channel (not joined, error, Overall) it stays every 60 s.
+  const [realtimeLive, setRealtimeLive] = useState(false);
+  useAutoRefresh(refreshCalendar, { intervalMs: realtimeLive ? 300000 : 60000, enabled: !!branchId && !autoRefreshPaused });
 
   // A booking changed on another device (or by a colleague): refresh the bookings only, debounced to one request per burst. While a
   // modal, panel or drag is open the refresh waits and runs once it closes (same rule as the auto-refresh above).
@@ -301,6 +332,7 @@ const OperationalCalendar = ({ branchId }) => {
     if (!branchId || isOverallBranch(branchId)) return undefined;
     let timer = null;
     let burstStart = null;
+    let joinedOnce = false;
     const channel = supabase
       .channel(`calendar-bookings-${branchId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings', filter: `branch_id=eq.${branchId}` }, () => {
@@ -314,8 +346,14 @@ const OperationalCalendar = ({ branchId }) => {
           else refreshLight(refreshCalendarRef.current);
         }, 1000);
       })
-      .subscribe();
-    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
+      .subscribe((status) => {
+        const live = status === 'SUBSCRIBED';
+        // a re-join after a drop: catch up on the booking changes missed while the channel was down (the first join rides on the screen's own load)
+        if (live && joinedOnce) { if (realtimePausedRef.current) realtimeDirtyRef.current = true; else refreshLight(refreshCalendarRef.current); }
+        if (live) joinedOnce = true;
+        setRealtimeLive(live);
+      });
+    return () => { clearTimeout(timer); setRealtimeLive(false); supabase.removeChannel(channel); };
   }, [branchId]);
 
   // ── Navigation ─────────────────────────────────────────────
@@ -326,12 +364,13 @@ const OperationalCalendar = ({ branchId }) => {
   const goNext = () => setCurrentDate(viewMode === 'month' ? addMonths(currentDate, 1) : addDays(currentDate, getStepDays(viewMode)));
 
   useGoTodaySignal(goToday);
-  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking, setTipOpen });
+  const viewOnly = userRole === 'admin_viewer'; // ZNLY-697: no drag, create, extend or block actions
+  useCalendarShortcuts({ goToday, goPrev, goNext, setViewMode, handleNewBooking: viewOnly ? () => {} : handleNewBooking, setTipOpen, disabled: !!picked }); // no panel opens under a move
 
   // ── Therapist/room column reorder ────────────────────────────
   // Gates both onTherapistReorder and onRoomReorder below. Branch-scoped:
   // staff can rearrange columns for their own branch only.
-  const canReorderTherapists = ['staff', 'manager', 'admin'].includes(profile?.role);
+  const canReorderTherapists = canReorderColumns(profile?.role); // not a view-only login: no header grip, no hold-drag
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 
@@ -450,9 +489,11 @@ const OperationalCalendar = ({ branchId }) => {
   return (
     <>
       <UnlinkedLoginNotice />
+      <MoveModeContext.Provider value={moveCtx}>
       <DndContext
-        sensors={sensors}
+        sensors={viewOnly ? [] : sensors}
         collisionDetection={pointerWithin}
+        autoScroll={!touchDrag}
         onDragStart={handleDragStart}
         onDragMove={handleDragMove}
         onDragOver={handleDragOver}
@@ -466,6 +507,9 @@ const OperationalCalendar = ({ branchId }) => {
               <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={handleRebookCancel} aria-label="Stop moving this booking" />
             </div>
           )}
+          {picked ? (
+            <MoveTopBar booking={picked.origin.booking} draft={pendingReassign || null} use24h={use24h} hideSensitive={hideSensitive} onCancel={cancelMove} />
+          ) : (
           <CalendarToolbar
             staffLabel={staffLabel}
             staffLabelPlural={staffLabelPlural}
@@ -494,7 +538,7 @@ const OperationalCalendar = ({ branchId }) => {
             hiddenStaffIds={hiddenStaffIds}
             setHiddenStaffIds={setHiddenStaffIds}
             calendarPositionOptions={calendarPositionOptions}
-            onNewBooking={isOverallBranch(branchId) ? undefined : handleNewBooking}
+            onNewBooking={isOverallBranch(branchId) || viewOnly ? undefined : handleNewBooking}
             // lg+: the toolbar's Waitlist button shows / hides the docked panel; narrower: the sheet
             onOpenWaitlist={() => (window.matchMedia('(min-width: 1024px)').matches ? setWaitlistCollapsed((v) => !v) : setWaitlistSheetOpen(true))}
             waitlistOpen={!waitlistCollapsed}
@@ -503,7 +547,7 @@ const OperationalCalendar = ({ branchId }) => {
             userRole={userRole}
             onPrint={() => setPrintReportOpen(true)}
             onEditRoster={isOverallBranch(branchId) || !canOpenView('roster') ? undefined : () => navigate(`/${orgSlug}/dashboard?view=roster`)}
-            onBlockWholeCalendar={isOverallBranch(branchId) ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
+            onBlockWholeCalendar={isOverallBranch(branchId) || viewOnly ? undefined : () => setAddBlockSlot({ day: currentDate, colType: 'location', colId: null, colName: 'Whole location' })}
             onCalendarSettings={() => navigate(`/${orgSlug}/dashboard?view=calendar-settings`)}
             onClosedDates={() => navigate(`/${orgSlug}/dashboard?view=closed-dates`)}
             zoomScale={zoomScale}
@@ -515,6 +559,7 @@ const OperationalCalendar = ({ branchId }) => {
             hideSensitive={hideSensitive}
             setHideSensitive={setHideSensitive}
           />
+          )}
 
           {focusTherapistId && (
             <div className="flex items-center gap-2 px-4 py-1.5 text-[13px] bg-background border-b border-border" data-calendar-focus>
@@ -534,7 +579,16 @@ const OperationalCalendar = ({ branchId }) => {
           {/* Main content area: Grid */}
           <div className="flex flex-1 min-h-0 overflow-clip">
             {/* Calendar grid */}
-            <div className="flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+            <div className="relative flex-1 min-w-0 overflow-x-auto md:overflow-clip">
+              {/* ZNLY-553: another range is loading (old cards already gone). Fades in after 150 ms, so a cached or fast range never flashes it. */}
+              {rangeLoading && calendarData && (
+                <div className="absolute inset-0 z-header flex items-center justify-center pointer-events-none animate-[fadeIn_200ms_ease-out_150ms_both]" role="status">
+                  <div className="text-center bg-surface/90 rounded-spa-lg px-6 py-4 shadow-spa-resting">
+                    <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-3" />
+                    <p className="font-body text-sm text-text-secondary">Loading calendar...</p>
+                  </div>
+                </div>
+              )}
               {calendarData ? (
                 viewMode === 'month' ? (
                   <MonthGridView
@@ -550,6 +604,7 @@ const OperationalCalendar = ({ branchId }) => {
                 ) : (
                 <CalendarGrid
                   loadFailed={!!error}
+                  loading={rangeLoading}
                   therapists={filteredTherapists}
                   rooms={calendarData.rooms || []}
                   bookings={calendarData.bookings}
@@ -560,12 +615,13 @@ const OperationalCalendar = ({ branchId }) => {
                   checkedOutByTherapistAndDate={calendarData.checkedOutByTherapistAndDate}
                   onBookingClick={handleBookingClick}
                   hoverCard={{ branchId, use24h, hideSensitive, canViewCustomerDetails, onOpen: (tab, b) => { setOpenTab(tab); handleBookingClick(b); } }}
-                  onBookingResize={handleBookingResize}
-                  canExtend={canExtend}
+                  onBookingResize={viewOnly ? undefined : handleBookingResize}
+                  canExtend={canExtend && !viewOnly}
                   onExtendBooking={handleExtendBooking}
                   onMultiDrag={(getter) => { getSelectedBookingsRef.current = getter; }}
                   // Phones (ZNLY-285): with the booking sheet open, a tap on the empty grid only closes the sheet (through its dirty guard).
-                  onEmptySlotClick={(slot) => {
+                  onEmptySlotClick={viewOnly ? undefined : (slot) => {
+                    if (picked) return; // moving a booking: a tap on the empty grid starts nothing
                     if (modalOpen && window.innerWidth < 768) { runThroughPanelGuard(handleModalClose); return; }
                     handleEmptySlotClick(slot);
                   }}
@@ -581,14 +637,14 @@ const OperationalCalendar = ({ branchId }) => {
                   onRoomReorder={canReorderTherapists ? handleRoomReorder : undefined}
                   blockOccurrences={calendarData.blockOccurrences}
                   overlapOccurrences={overlapOccurrences}
-                  onDragCreate={handleDragCreate}
-                  onDeleteManualBlock={setBlockDeleteRequest}
-                  onResizeManualBlock={handleResizeManualBlock}
+                  onDragCreate={viewOnly ? undefined : handleDragCreate}
+                  onDeleteManualBlock={viewOnly ? undefined : setBlockDeleteRequest}
+                  onResizeManualBlock={viewOnly ? undefined : handleResizeManualBlock}
                   draftGhost={(quickCreateSlot || blockPanelOpen) && !draftGhost?.hidden ? draftGhost : null}
                   selectedBookingId={modalOpen ? (selectedBooking?.bookingId || previewBooking?.bookingId || previewBooking?.id || null) : null}
                   pickMode={!!rebookSource}
-                  onEditManualBlock={(range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
-                  onEditTransfer={transfersAvailable ? (col) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingTransferTherapist({ id: col.id, name: col.name }))) : undefined}
+                  onEditManualBlock={viewOnly ? undefined : (range) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingBlock({ blockId: range.blockId, day: range.day })))}
+                  onEditTransfer={transfersAvailable && !viewOnly ? (col) => runThroughPanelGuard(() => openOnlyPanel(() => setEditingTransferTherapist({ id: col.id, name: col.name }))) : undefined}
                   staffDayActions={['manager', 'admin'].includes(userRole) && !isOverallBranch(branchId) ? {
                     changeHours: openDayHours,
                     usualHours: (col) => navigate(`/${orgSlug}/staff/${col.id}#working-hours`),
@@ -654,12 +710,14 @@ const OperationalCalendar = ({ branchId }) => {
             />
           </div>
           {!isPhoneView && <CategoryColorLegend />}
+          {picked && <MoveBottomBar phone={isPhoneView} hasDraft={!!pendingReassign?.draft} onCancel={cancelMove} onConfirm={confirmMove} />}
         </div>
 
         <DragPreviewOverlay
           activeDragBlock={activeDragBlock}
           activeDragBooking={activeDragBooking}
           overSlotData={overSlotData}
+          touchDrag={touchDrag}
           columnMode={columnMode}
           shiftsByTherapist={shiftsByTherapist}
           therapists={calendarData?.therapists}
@@ -667,6 +725,7 @@ const OperationalCalendar = ({ branchId }) => {
           canOverride={['manager', 'admin'].includes(profile?.role)}
         />
       </DndContext>
+      </MoveModeContext.Provider>
 
       {visitMove && (
         <MoveBookingDialog
@@ -739,6 +798,7 @@ const OperationalCalendar = ({ branchId }) => {
         isOpen={modalOpen}
         previewBooking={previewBooking}
         onRefreshBooking={refreshOpenBooking}
+        hasDragLength
         guardRef={bookingGuardRef}
         onClose={handleModalClose}
         booking={selectedBooking}
@@ -932,13 +992,14 @@ const OperationalCalendar = ({ branchId }) => {
         />
       )}
 
-      {pendingReassign && (
+      {pendingReassign && !pendingReassign.draft && (
         <ReassignConfirmDialog
           pendingReassign={pendingReassign}
-          calendarData={calendarData}
+          calendarData={rawCalendarData || calendarData} // the server's rows, not the card held at its new spot: the wording must describe the save
           staffLabel={staffLabel}
           locationLabel={locationLabel}
-          onCancel={() => setPendingReassign(null)}
+          sheet={isPhoneView}
+          onCancel={() => (picked ? backToDraft() : setPendingReassign(null))}
           onConfirm={handleConfirmReassign}
         />
       )}

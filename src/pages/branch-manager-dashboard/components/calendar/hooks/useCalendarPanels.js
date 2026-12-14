@@ -20,6 +20,7 @@ import { friendlyError, isNetworkError, NETWORK_CHECK_CALENDAR_COPY } from '../.
 import { submitQuickCreate } from '../quickCreateSubmit';
 import { buildEditSlot } from '../editBookingSlot';
 import { buildAddServiceSlot } from '../addServiceSlot';
+import { slotMainPerson } from '../heldBookings';
 import { isCheckedOutBlockedSlot, DEFAULT_SLOT_MINUTES } from '../calendarSlots';
 import { teamMemberLower } from '../../../../../utils/industryTerms';
 import { useOrg } from '../../../../../contexts/OrgContext';
@@ -266,7 +267,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     if (rebookSource) {
       const source = rebookSource;
       const startTime = `${String(slotInfo.hour).padStart(2, '0')}:${String(slotInfo.minute).padStart(2, '0')}`;
-      const therapistId = slotInfo.colType === 'therapist' ? slotInfo.colId : null;
+      const therapistId = slotMainPerson(slotInfo, source);
       const roomId = slotInfo.colType === 'room' ? slotInfo.colId : null;
 
       if (source.isReschedule && source.visit) {

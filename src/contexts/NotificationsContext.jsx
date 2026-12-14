@@ -19,12 +19,16 @@ import { useOrg } from './OrgContext';
 import {
   categoryOf, evaluateLiveEvent, isBurst, canPlaySound, isSticky, POPUP_VISIBLE_MAX, DEFAULT_SETTINGS, prefFor,
 } from '../lib/notificationRules';
+import { createSharedRead } from '../lib/sharedRead';
+import { onWrite } from '../lib/writeBus';
 import { playSound, installSoundUnlock, isSoundUnlocked, onSoundUnlock } from '../lib/notificationSound';
 
 // One Realtime channel per user for the whole staff app: feed (bell), live pop-up cards, chime, tab title.
 const NotificationsContext = createContext(null);
 
 const FEED_LIMIT = 50;
+const HOURS_TTL_MS = 10 * 60 * 1000;
+const HOURS_WRITE = /branch_working_hours/;
 const SOUND_PILL_KEY = 'zennly.notif.soundPillShown';
 const DESKTOP_DECLINED_KEY = 'zennly.notif.desktopDeclined';
 
@@ -68,6 +72,7 @@ export const NotificationsProvider = ({ children }) => {
   const itemsRef = useRef([]);
   const seen = useRef(new Set());
   const prefsRef = useRef({ prefs, settings, branches });
+  const hoursRef = useRef(null); // { [branchId]: branch_working_hours rows }; null = not read (treated as open)
   const lastSoundAt = useRef(0);
   const reloadTimer = useRef(null);
   const arrivals = useRef([]);
@@ -97,6 +102,25 @@ export const NotificationsProvider = ({ children }) => {
     });
   }, [userId]);
 
+  // Opening hours per branch: read once (shared, 10 min), re-read only when Locations writes them. Never on the live-event path.
+  const branchIds = useMemo(() => branches.map((b) => b.id).filter(Boolean).sort().join(','), [branches]);
+  useEffect(() => {
+    if (!userId || !branchIds) return undefined;
+    const read = createSharedRead(async () => {
+      const { data, error } = await supabase.from('branch_working_hours').select('branch_id, day_of_week, start_time, end_time, is_day_off').in('branch_id', branchIds.split(','));
+      if (error) throw error;
+      const by = Object.fromEntries(branchIds.split(',').map((id) => [id, []]));
+      data.forEach((r) => by[r.branch_id]?.push(r));
+      return by;
+    }, HOURS_TTL_MS);
+    let warned = false;
+    const refresh = () => read().then((by) => { hoursRef.current = by; }).catch((e) => { if (!warned) { warned = true; console.error('[Notifications] opening hours read failed:', e.message); } });
+    refresh();
+    const timer = setInterval(refresh, HOURS_TTL_MS);
+    const off = onWrite((url) => { if (HOURS_WRITE.test(url)) setTimeout(() => { read.invalidate(); refresh(); }, 500); });
+    return () => { clearInterval(timer); off(); };
+  }, [userId, branchIds]);
+
   useEffect(() => installSoundUnlock(), []);
   useEffect(() => onSoundUnlock(() => setSoundPill(false)), []);
 
@@ -108,7 +132,7 @@ export const NotificationsProvider = ({ children }) => {
     const n = normalize(row);
     const { prefs: pf, settings: st, branches: brs } = prefsRef.current;
     const branch = brs.find((b) => b.id === n.branchId) || null;
-    const verdict = evaluateLiveEvent({ row: n, userId, prefs: pf, settings: st, branch });
+    const verdict = evaluateLiveEvent({ row: n, userId, prefs: pf, settings: st, branch, hours: hoursRef.current?.[n.branchId] });
 
     if (verdict.popup) {
       setFirstPopupSeen(true);
@@ -119,18 +143,18 @@ export const NotificationsProvider = ({ children }) => {
           note.onclick = () => { window.focus(); note.close(); openItemRef.current?.(n); };
         } catch { /* some browsers only allow notifications from a service worker */ }
       }
+      // The burst decision is made once here, not inside the updater: React may re-run an updater (StrictMode in dev, rebased updates), so the count must not depend on how often it runs.
+      let burst = 0;
+      if (n.type === 'new_online_booking') {
+        const now = Date.now();
+        arrivals.current = [...arrivals.current.filter((t) => now - t <= 60000), now];
+        if (isBurst(arrivals.current, now)) burst = arrivals.current.length;
+      }
       setPopups((prev) => {
-        let next = prev;
-        if (n.type === 'new_online_booking') {
-          const now = Date.now();
-          arrivals.current = [...arrivals.current.filter((t) => now - t <= 60000), now];
-          if (isBurst(arrivals.current, now)) {
-            const count = arrivals.current.length;
-            next = prev.filter((x) => x.type !== 'new_online_booking');
-            return [{ key: 'burst', burst: count, type: 'new_online_booking', category: n.category, sticky: false }, ...next];
-          }
+        if (burst) {
+          return [{ key: 'burst', burst, type: 'new_online_booking', category: n.category, sticky: false }, ...prev.filter((x) => x.type !== 'new_online_booking')];
         }
-        return [{ key: n.id, item: n, type: n.type, category: n.category, sticky: isSticky(n.category) }, ...next.filter((x) => x.key !== 'burst' || n.type !== 'new_online_booking')];
+        return [{ key: n.id, item: n, type: n.type, category: n.category, sticky: isSticky(n.category) }, ...prev.filter((x) => x.key !== 'burst' || n.type !== 'new_online_booking')];
       });
     }
 

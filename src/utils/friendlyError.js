@@ -13,7 +13,11 @@ export const NETWORK_ERROR_COPY = "Couldn't reach the server. Check your connect
 // For non-idempotent writes (reschedule, rebook) whose request may have committed before the connection dropped.
 export const NETWORK_CHECK_CALENDAR_COPY = 'Connection lost. The booking may have saved. Check the calendar before trying again.';
 
-export const isNetworkError = (err) => NETWORK.test((typeof err === 'string' ? err : err?.message) || '');
+// The server's own text of an error. plainError (api.js) moves it to rawMessage and puts screen copy in message, so a parser that
+// matches server wording ("<function>: …", "has already been paid") reads this, never message alone. Works on wrapped, raw and string errors.
+export const serverErrorText = (err) => String((typeof err === 'string' ? err : (err?.rawMessage ?? err?.message)) || '');
+
+export const isNetworkError = (err) =>NETWORK.test((typeof err === 'string' ? err : err?.message) || '');
 
 // Generic copy for anything that reads like database/engine text (snake_case identifiers, constraint / schema /
 // permission wording, PostgREST codes). The technical detail goes to the console only, never on screen.
@@ -27,8 +31,17 @@ const TECHNICAL = new RegExp([
   'cannot read prop|undefined is not|is not a function|unexpected token',
 ].join('|'), 'i');
 
+const VIEW_ONLY_COPY = "View-only account: you can't change this.";
+
 // Known booking / customer failures that reach the screen as raw Postgres text, mapped to the sentence staff need.
 const KNOWN = [
+  // ZNLY-697: a view-only admin's write, refused by the database (migration 505).
+  [/VIEW_ONLY/, () => VIEW_ONLY_COPY],
+  // ZNLY-703: the RPCs' own role checks. A refusal that allows staff can only be a view-only account; a manager / admin one may be a staff login.
+  [/staff, manager, or admin role required|manager, admin, or staff role required/i, () => VIEW_ONLY_COPY],
+  [/role required|requires manager or admin role|(?:^|: )(?:manager or admin|managers and admins|admins?) only\b/i, () => "Your account isn't allowed to do this."],
+  // ZNLY-706 (migration 508): reschedule_booking refusals. The server sentence is already plain; show it without the code prefix.
+  [/ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT/, (raw) => String(raw).replace(/^[\s\S]*?(?:ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT):\s*/, '')],
   // ZNLY-545: Postgres cancelled a slow query (57014). The server was reached, so not the network copy; the statement rolled back.
   [/statement timeout/i, () => 'The server took too long to answer. Please try again.'],
   [/P0275|FUTURE_BOOKING/, (raw) => String(raw).replace(/^[\s\S]*?(This booking is for [^.]+\. Move it to today to [^.]+\.)[\s\S]*$/, '$1')],
@@ -36,6 +49,10 @@ const KNOWN = [
     () => localizeTerms('This therapist already has a booking at that time. Pick another time or person.')],
   // ZNLY-266: a staff Confirm / Start / Complete refused because the room is full (the DB guard's CODE: text).
   [/ROOM_AT_CAPACITY/, () => 'That room is fully booked at this time. Choose another time or room.'],
+  // ZNLY-615: a payment above the price (the price was edited on another device, or the screen is old). Raised by the payment trigger and the payment RPCs.
+  [/OVERPAYMENT_PRICE_CHANGED|exceeds remaining balance/i, () => 'The price changed. Reopen checkout to see the new amount.'],
+  [/COMBO_PRICE_MISSING/, () => 'A step in this combo has no price set. Set the service price first.'], // ZNLY-590
+  [/COMBO_ROOM_FULL/, () => 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.'], // ZNLY-583
   // set_user_pin (migration-416): a refused PIN save, in plain words.
   [/set_user_pin: (?:not allowed|no such user)/i, () => "You can't set this person's PIN. Ask an admin."],
   [/PIN must be exactly 4 digits/i, () => 'PIN must be 4 digits.'],

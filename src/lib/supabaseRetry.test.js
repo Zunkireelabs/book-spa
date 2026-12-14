@@ -159,11 +159,44 @@ describe('createRetryingFetch', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('propagates a network-level throw without retrying', async () => {
+  it('retries a GET once after a network throw and reports recovered=true (ZNLY-616)', async () => {
+    const onError = vi.fn();
+    const fetchImpl = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(200, []));
+    const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep, onError });
+
+    const res = await wrapped('https://x.supabase.co/rest/v1/bookings', {});
+    expect(res.status).toBe(200);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 0, recovered: true, attempts: 2 }));
+  });
+
+  it('re-throws the original error when the GET retry also throws', async () => {
+    const err = new TypeError('Failed to fetch');
+    const onError = vi.fn();
+    const fetchImpl = vi.fn().mockRejectedValue(err);
+    const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep, onError });
+
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toBe(err);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 0, recovered: false, attempts: 2 }));
+  });
+
+  it('never retries a POST after a network throw', async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep });
 
-    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toThrow('Failed to fetch');
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', { method: 'POST', body: '{}' })).rejects.toThrow('Failed to fetch');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('never retries an aborted GET', async () => {
+    const err = new DOMException('aborted', 'AbortError');
+    const fetchImpl = vi.fn().mockRejectedValue(err);
+    const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep });
+
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toBe(err);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -430,7 +463,7 @@ describe('createRetryingFetch', () => {
     const fetchImpl = vi.fn().mockRejectedValue(err);
     const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep });
 
-    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toBe(err);
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', { method: 'POST', body: '{}' })).rejects.toBe(err);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -440,7 +473,7 @@ describe('createRetryingFetch', () => {
     const fetchImpl = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep, onError });
 
-    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toThrow('Failed to fetch');
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', { method: 'POST', body: '{}' })).rejects.toThrow('Failed to fetch');
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith(
@@ -457,7 +490,7 @@ describe('createRetryingFetch', () => {
       .mockRejectedValueOnce(err);
     const wrapped = createRetryingFetch({ fetchImpl, sleep: noSleep, onError });
 
-    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', {})).rejects.toBe(err);
+    await expect(wrapped('https://x.supabase.co/rest/v1/bookings', { method: 'POST', body: '{}' })).rejects.toBe(err);
 
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ code: '25P02', status: 0, recovered: false, attempts: 2 })

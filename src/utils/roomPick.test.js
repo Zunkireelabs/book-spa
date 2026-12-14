@@ -35,6 +35,23 @@ describe('roomStates agrees with the server room check', () => {
     const gone = { ...ok, status: 'Cancelled' };
     expect(by(roomStates({ ...args, bookings: [gone] })).hh.state).toBe('free');
   });
+  // ZNLY-583 (migration 484, same cases as supabase/tests/znly-583.sql R3/R5/R7)
+  const line = (room_id, start_time, end_time) => ({ room_id, start_time, end_time });
+  it('a combo counts through its lines: two concurrent lines in a 2-place room fill it', () => {
+    const c = bk('fm', '12:00:00', '13:30:00', { booking_combo_items: [line('fm', '12:00:00', '13:00:00'), line('fm', '12:00:00', '12:30:00')] });
+    const st = by(roomStates({ ...args, durationMin: 30, bookings: [c] }));
+    expect(st.fm).toMatchObject({ state: 'full', freeFrom: '12:30' });
+  });
+  it("a combo's row does not count where its lines are: one line in a 2-place room leaves a place, even while the row runs on", () => {
+    const c = bk('fm', '12:00:00', '14:00:00', { booking_combo_items: [line('fm', '12:00:00', '13:00:00'), line('fm', '13:00:00', '14:00:00')] });
+    expect(by(roomStates({ ...args, durationMin: 30, bookings: [c] })).fm).toMatchObject({ state: 'few', remaining: 1 });
+  });
+  it("a line in another room than its parent holds that room for the line's own window", () => {
+    const c = bk(null, '12:00:00', '13:30:00', { booking_combo_items: [line('hh', '12:00:00', '12:30:00'), line(null, '12:30:00', '13:30:00')] });
+    const st = by(roomStates({ ...args, durationMin: 30, bookings: [c] }));
+    expect(st.hh).toMatchObject({ state: 'full', freeFrom: '12:30' });
+    expect(by(roomStates({ ...args, startTime: '12:30', durationMin: 30, bookings: [c] })).hh.state).toBe('free');
+  });
 });
 
 describe('roomStates', () => {

@@ -11,6 +11,9 @@ import BlockOverlapWarning from '../../../../components/ui/BlockOverlapWarning';
 import AvailabilityNotice from '../../../../components/ui/AvailabilityNotice';
 import { useAvailabilityPrecheck } from '../../../../hooks/useAvailabilityPrecheck';
 import { useIndustry } from '../../../../hooks/useIndustry';
+import useServicePickerData from '../../../../hooks/useServicePickerData';
+import { comboPriceText } from '../../../../utils/serviceCatalog';
+import { formatNPR } from '../../../../services/bookingTransformers';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import CustomerPickRow from '../../../../components/ui/CustomerPickRow';
@@ -20,13 +23,13 @@ import RoomPickRow from '../../../../components/ui/RoomPickRow';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import ErrorGuide from '../../../../components/ui/GuideCard';
 import { describeError, makeRef } from '../../../../utils/errorGuide';
-import { roomStates } from '../../../../utils/roomPick';
+import { roomStates, capacityOf } from '../../../../utils/roomPick';
 import { parsePhone } from '../../../../components/ui/CountryCodeSelect'
 import PhoneField, { usePhoneState } from '../../../../components/ui/PhoneField';
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
 import { useDayBlocks } from '../../../../hooks/useBlockOverlap';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../utils/blockOverlap';
-import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
+import { getCustomerOutstandingBalance, fetchCustomerName, fetchServiceComboComponents, fetchServicePricesForStaff, fetchServices, fetchServiceEligibilityForBranch } from '../../../../services/api';
 import { homeServiceNameSet, servicesBookableHere } from '../../../../utils/visitorServices';
 import { CUSTOMER_REFERRALS_ENABLED } from '../../../../lib/featureFlags';
 import StaffPicker, { useServiceEligibility } from '../../../../components/ui/StaffPicker';
@@ -37,7 +40,8 @@ import { ExistingCustomerTag, EarlierBalanceNotice } from '../../../../component
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
-import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, customerOverlap, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin } from '../../../../utils/staffFit';
+import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, customerOverlap, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin, eligibleFor } from '../../../../utils/staffFit';
+import { comboInheritProblems, comboRoomPlan } from '../../../../utils/comboLines';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
@@ -50,9 +54,7 @@ import Tooltip from '../../../../components/ui/Tooltip';
 import BirthdayChip from '../../../../components/ui/BirthdayChip';
 import { DOB_CHIP } from '../../../../components/ui/DobFields';
 import ExistingBirthdayChip from '../../../../components/ui/ExistingBirthdayChip';
-import { formatNPR } from '../../../../services/bookingTransformers';
 import { displayPrice } from '../../../../utils/serviceCatalog';
-import useServicePickerData from '../../../../hooks/useServicePickerData';
 import { LinkButton } from 'components/base/buttons/link-button';
 import { useClock, useUse24h } from '../../../../hooks/useUse24h';
 import { formatClockRange } from '../../../../utils/clockTime';
@@ -566,7 +568,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   };
   const contactFirst = (people[0]?.name || '').trim().split(/\s+/)[0] || 'the contact';
   const staffNameOf = (id) => pickerPeople.find((t) => t.id === id)?.name || '';
-  // ZNLY-310: combo steps. Each step has its own window (same offset rule as createComboBookingItems), its own staff pick, and the
+  // ZNLY-310: combo steps. Each step has its own window (same offset rule as comboLineItems), its own staff pick, and the
   // shared staff list/row. A person picked on an overlapping step is held ("With step N") by the same rule as group guests.
   const comboSchedule = useMemo(() => {
     let cursor = 0; let previousStart = 0;
@@ -581,15 +583,78 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       return { ...c, duration, start, end, base };
     });
   }, [comboComponents, bookingTime]);
+  // ZNLY-582: a "same staff" step can't copy the booking's staff onto a step that overlaps another step they're on, or a step they don't
+  // do (the shared comboInheritProblems rule, the same one the DB applies online). Such a step gets its own staff pick instead.
+  const comboEligibility = useServiceEligibility(isComboService);
+  const comboInherit = useMemo(() => comboInheritProblems(comboSchedule.map((c) => ({
+    serviceId: c.serviceId, defaultTiming: c.defaultTiming, durationMinutes: c.duration, inherited: c.defaultSameStaff,
+    therapistId: c.defaultSameStaff ? (selectedTherapistIds[0] || null) : (comboTherapistOverrides[c.serviceId] || null),
+  })), {
+    allowOverlap: allowStaffOverlap,
+    eligibleFor: comboEligibility ? (therapistId, sid) => eligibleFor(comboEligibility, { serviceId: sid, therapistId, branchId }).ok : null,
+  }), [comboSchedule, selectedTherapistIds, comboTherapistOverrides, allowStaffOverlap, comboEligibility, branchId]);
+  const comboOwnPick = (i) => !comboSchedule[i]?.defaultSameStaff || !!comboInherit[i];
+  const comboStaffOf = (c, i) => (comboOwnPick(i) ? (comboTherapistOverrides[c.serviceId] || '') : (selectedTherapistIds[0] || ''));
   const comboSlots = useMemo(() => comboSchedule.map((c, i) => ({
-    idx: i, serviceId: c.serviceId, start: c.base + c.start, end: c.base + c.end,
-    staffId: c.defaultSameStaff ? (selectedTherapistIds[0] || '') : (comboTherapistOverrides[c.serviceId] || ''),
-  })), [comboSchedule, selectedTherapistIds, comboTherapistOverrides]);
+    idx: i, serviceId: c.serviceId, start: c.base + c.start, end: c.base + c.end, staffId: comboStaffOf(c, i),
+  })), [comboSchedule, selectedTherapistIds, comboTherapistOverrides, comboInherit]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ZNLY-611: a combo costs the sum of its steps, each priced for the staff doing it (the same number the booking charges). Re-read when a step's staff changes,
+  // never on open; the combo's summed range comes from the preloaded picker store.
+  const { combos: comboSums } = useServicePickerData(branchId);
+  const [stepPrices, setStepPrices] = useState({}); // 'serviceId|staffId' -> { price, hasTiers }
+  const stepPairsKey = comboSlots.map((g) => `${g.serviceId}|${g.staffId}`).join(',');
+  useEffect(() => {
+    if (!isComboService || !canViewPrices || comboSlots.length === 0) { setStepPrices({}); return undefined; }
+    let live = true;
+    fetchServicePricesForStaff(comboSlots.map((g) => ({ serviceId: g.serviceId, therapistId: g.staffId }))).then(({ data }) => { if (live) setStepPrices(data || {}); });
+    return () => { live = false; };
+  }, [stepPairsKey, isComboService, canViewPrices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stepPriceOf = (g) => stepPrices[`${g.serviceId}|${g.staffId || ''}`] || null;
+  // exact only when every step is final: it has no tier prices, or its staff is chosen. Otherwise the picker's "from" figure stands.
+  const comboTotalText = (() => {
+    const sum = comboSums?.[serviceId];
+    if (!comboSums || !sum || sum.missing_steps > 0) return comboPriceText(sum);
+    const rows = comboSlots.map((g) => ({ g, r: stepPriceOf(g) }));
+    if (rows.length && rows.every(({ g, r }) => r && (!r.hasTiers || g.staffId))) return formatNPR(rows.reduce((n, { r }) => n + r.price, 0));
+    return comboPriceText(sum);
+  })();
   const comboHeld = useMemo(() => staffHeldByOthers(comboSlots, { allowOverlap: allowStaffOverlap }), [comboSlots, allowStaffOverlap]);
   const comboRanges = useMemo(() => (comboComponents.length && bookingDate && dayBookings ? staffDayRanges(dayBookings, { date: bookingDate }) : {}), [comboComponents, bookingDate, dayBookings]);
   const comboOff = dayOff;
   const comboProblems = useMemo(() => pickProblems(comboSlots, { rangesById: comboRanges, offById: comboOff, allowOverlap: allowStaffOverlap }), [comboSlots, comboRanges, comboOff, allowStaffOverlap]);
+  // A step that just lost the copied staff is filled once with a free person who does it (fillFreeStaff); "assign later" ('') is kept.
+  const comboLostKey = comboInherit.map((p, i) => (p && comboTherapistOverrides[comboSchedule[i]?.serviceId] === undefined ? i : '')).join(',');
+  useEffect(() => {
+    if (!comboLostKey.replace(/,/g, '') || !dayBookings) return;
+    const empty = comboSlots.map((g, i) => (comboInherit[i] && comboTherapistOverrides[g.serviceId] === undefined ? { ...g, staffId: '' } : g));
+    const { picks } = fillFreeStaff(empty, { people: pickerPeople, rangesById: comboRanges, offById: comboOff, eligibility: comboEligibility, branchId });
+    setComboTherapistOverrides((prev) => {
+      const next = { ...prev };
+      empty.forEach((g, i) => { if (comboInherit[i] && next[g.serviceId] === undefined) next[g.serviceId] = picks[i] || ''; });
+      return next;
+    });
+  }, [comboLostKey, dayBookings]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Create waits while a step's staff is on another overlapping step or busy then (the DB would refuse it). Off-shift stays overridable.
+  const comboBlockIdx = isComboService ? Object.keys(comboProblems).map(Number).find((i) => comboProblems[i].kind === 'clash' || (comboProblems[i].kind === 'busy' && comboOwnPick(i))) : undefined;
   const minToHHMM = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  // ZNLY-583: each step's room by the server's room rule (comboRoomPlan): a "same room" step that doesn't fit gets its own room pick, and
+  // Create waits while a step has no room left. Other bookings per step window come from roomStates, the same count the room picker shows.
+  const comboStepUsed = useMemo(() => (isComboService && rooms?.length && bookingDate
+    ? comboSchedule.map((c) => Object.fromEntries(roomStates({ rooms, bookings, date: bookingDate, startTime: minToHHMM(c.base + c.start), durationMin: c.duration })
+      .map((x) => [x.room.id, x.used])))
+    : []), [isComboService, rooms, bookings, bookingDate, comboSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comboRooms = useMemo(() => (isComboService ? comboRoomPlan(
+    comboSchedule.map((c) => ({ key: c.serviceId, start: c.base + c.start, end: c.base + c.end, sameRoom: c.defaultSameRoom !== false })),
+    { sharedRoomId: roomId && roomId !== 'none' ? roomId : null, overrides: comboRoomOverrides,
+      othersUsed: (r, i) => comboStepUsed[i]?.[r] || 0, capacityOf: (r) => capacityOf((rooms || []).find((x) => x.id === r)) },
+  ) : []), [isComboService, comboSchedule, roomId, comboRoomOverrides, comboStepUsed, rooms]);
+  const comboRoomBlockIdx = ((i) => (i < 0 ? undefined : i))(comboRooms.findIndex((x) => x.problem));
+  // A step's room list also counts the earlier steps of this draft (they hold their rooms too), so it shows what comboRoomPlan judges.
+  const comboStepBookings = (i) => [...(bookings || []), ...comboSchedule.slice(0, i).map((c, j) => ({
+    id: `draft-step-${j}`, date: bookingDate, status: 'Confirmed', room_id: comboRooms[j]?.roomId || null,
+    start_time: minToHHMM(c.base + c.start), end_time: minToHHMM(c.base + c.end),
+  }))];
+  const comboRoomText = (i) => (comboRooms[i]?.problem === 'lost' ? 'needs a room: the booking\'s room has no place left for it' : 'needs another room: that room is full then');
   const comboPick = (i) => {
     const g = comboSlots[i];
     if (!g?.staffId) return { name: '', statusLine: '', pill: null, problem: '' };
@@ -600,7 +665,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const comboProblemText = (i) => {
     const own = comboPick(i).problem; if (own) return own;
     const pr = comboProblems[i];
-    return pr?.kind === 'clash' ? `${staffNameOf(pr.staffId)} is already on step ${pr.withIdx + 1} at this time` : '';
+    const stepName = (k) => comboSchedule[k]?.service?.name || `step ${k + 1}`;
+    return pr?.kind === 'clash' ? `Runs at the same time as ${stepName(pr.withIdx)}: choose a different ${staffLabel.toLowerCase()}` : '';
   };
   const guestLabel = (idx) => (people[idx]?.name?.trim() || (idx === 0 ? 'the booking contact' : `Person ${idx + 1}`));
   const problemText = (idx) => {
@@ -792,12 +858,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
           companionPhone: isCoupleBooking ? (companionPhone.value || null) : undefined,
           // Combo bundle: each component's own service/timing/staff, so the caller can insert booking_combo_items.
           comboAssignments: isComboService && comboComponents.length > 0
-            ? comboComponents.map((c) => ({
+            ? comboComponents.map((c, i) => ({
                 serviceId: c.serviceId,
                 componentId: c.componentId,
                 defaultTiming: c.defaultTiming,
-                therapistId: c.defaultSameStaff ? (selectedTherapistIds[0] || null) : (comboTherapistOverrides[c.serviceId] || null),
-                roomId: c.defaultSameRoom !== false ? (roomId && roomId !== 'none' ? roomId : null) : (comboRoomOverrides[c.serviceId] || null),
+                therapistId: comboStaffOf(c, i) || null,
+                roomId: comboRooms[i]?.roomId || null,
+                durationMinutes: c.service?.durationMinutes,
               }))
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
@@ -1044,8 +1111,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     ? (/^Overlaps '(Transferred|Visiting)/.test(blockOverlapMsg) ? `${staffLabel} unavailable` : 'Overlaps a block')
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
-      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
-  const createDisabled = submitting || (edit && !isDirty) || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
+      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboBlockIdx != null ? `Step ${comboBlockIdx + 1} ${(comboProblemText(comboBlockIdx) || `has a ${staffLabel.toLowerCase()} who is busy then`).replace(/^R/, 'r')}` : comboRoomBlockIdx != null ? `Step ${comboRoomBlockIdx + 1} ${comboRoomText(comboRoomBlockIdx)}` : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
+  const createDisabled = submitting || (edit && !isDirty) || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboBlockIdx != null || comboRoomBlockIdx != null)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
        confirm.slot.day,
@@ -1180,8 +1247,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Before Review the footer holds only Confirm (and an error): with neither, the panel has no footer bar at all.
   const wizCheckout = !!serviceId && !(step === 1 && !newReady);
+  // Combo / couple services draw no card (useCard false), so their Confirm stays in the footer.
   // No warning: Confirm sits on the last service card beside the price (like a row's step button), not in the footer.
-  const inlineConfirm = wizard && step < 3 && wizCheckout && !(precheck.warn || anyRowOverride);
+  const inlineConfirm = wizard && step < 3 && wizCheckout && useCard && !(precheck.warn || anyRowOverride);
   const confirmBtn = inlineConfirm ? <Tooltip label="Confirm booking" className="contents"><Button key="create" variant="ghost" size="sm" type="submit" form="quick-create-form" iconOnly iconName="CheckCircle" className="text-primary" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip> : null;
   const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
@@ -1607,7 +1675,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
 
-            {/* Combo schedule & staff: when each component runs (same offset algorithm as createComboBookingItems) and who does it */}
+            {/* Combo schedule & staff: when each component runs (same offset algorithm as comboLineItems) and who does it */}
             {isComboService && (
               <div className="rounded-xl border border-border bg-surface shadow-spa-resting">
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border rounded-t-spa-lg">
@@ -1640,15 +1708,27 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                 <div className="min-w-0">
                                   <p className="font-body font-body-medium text-body-medium text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
                                   <p className="font-data text-caption-1-medium text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
+                                  {canViewPrices && stepPriceOf(comboSlots[index]) && (
+                                    <p className="font-data text-caption-1-medium text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
+                                      {stepPriceOf(comboSlots[index]).hasTiers && !comboSlots[index].staffId ? 'price depends on who does it' : formatNPR(stepPriceOf(comboSlots[index]).price)}
+                                    </p>
+                                  )}
                                 </div>
-                                {c.defaultSameStaff && (
+                                {c.defaultSameStaff && !comboInherit[index] && (
                                   <span className="shrink-0 inline-flex items-center gap-1 text-caption-1-medium text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
                                     <Icon name="Link" size={10} />
                                     Same staff
                                   </span>
                                 )}
                               </div>
-                              {!c.defaultSameStaff && (
+                              {comboInherit[index] && (
+                                <p className="mt-1 text-xs text-text-secondary">
+                                  {comboInherit[index] === 'clash'
+                                    ? `Runs alongside another step, so it needs its own ${staffLabel.toLowerCase()}.`
+                                    : `${staffNameOf(selectedTherapistIds[0]) || 'The booking\'s ' + staffLabel.toLowerCase()} doesn't do ${c.service?.name || 'this step'}, so pick who does.`}
+                                </p>
+                              )}
+                              {comboOwnPick(index) && (
                                 <div className="mt-2">
                                   <StaffPickRow
  inline
@@ -1679,18 +1759,34 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                                   />
                                 </div>
                               )}
-                              {c.defaultSameRoom === false && (
+                              {comboRooms[index]?.own && c.defaultSameRoom !== false && (
+                                <p className="mt-1 text-xs text-text-secondary">
+                                  {`Runs alongside another step and ${(rooms || []).find((r) => r.id === roomId)?.name || 'the booking\'s room'} has no place left for it, so pick a room.`}
+                                </p>
+                              )}
+                              {comboRooms[index]?.own && (
                                 <div className="mt-2">
-                                  <RoomPickRow rooms={rooms} bookings={bookings} date={bookingDate} startTime=""
+                                  <RoomPickRow rooms={rooms} bookings={comboStepBookings(index)} date={bookingDate} startTime={minToHHMM(c.base + c.start)} durationMin={c.duration}
+                                    serviceName={c.service?.name}
                                     value={comboRoomOverrides[c.serviceId] || ''}
+                                    invalid={!!comboRooms[index]?.problem}
                                     onChange={(val) => setComboRoomOverrides(prev => ({ ...prev, [c.serviceId]: val }))}
-                                    anyLabel="Select room" anyHint="Pick the room for this part" title="Room for this part" />
+                                    anyLabel="Select room" anyHint="Pick the room for this part" title={`Room for step ${index + 1}`} />
+                                  {comboRooms[index]?.problem === 'full' && (
+                                    <p className="mt-1 text-xs text-error">That room is full at this time. Pick another room.</p>
+                                  )}
                                 </div>
                               )}
                             </div>
                           </div>
                         );
                       })}
+                      {canViewPrices && (
+                        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-border" data-testid="combo-total">
+                          <span className="font-body font-body-medium text-[13px] text-text-primary">Combo total</span>
+                          <span className="font-data text-[13px] text-text-primary">{comboTotalText}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

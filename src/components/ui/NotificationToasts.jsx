@@ -10,7 +10,7 @@ import { Notification, NotificationViewport } from 'components/base/notification
 const VISIBLE_MS = 8000;
 
 // One popup = the BoardUI Notification (title, body, the booking's action, the branch as the small grey text).
-const Card = ({ p, onOpen, onClose, branchName, words, desktop }) => {
+export const Card = ({ p, onOpen, onClose, branchName, words, desktop }) => {
   const navigate = useNavigate();
   const n = p.item;
   const isBurst = !!p.burst;
@@ -44,7 +44,7 @@ const Card = ({ p, onOpen, onClose, branchName, words, desktop }) => {
   );
 };
 
-const NotificationToasts = () => {
+const ToastStack = () => {
   const { popups, soundPill, visibleCount, openItem, closePopup, inboxPath, branches, askDesktop, allowDesktop, declineDesktop } = useNotifications();
   const industry = useIndustry();
   const words = bookingWords(industry);
@@ -63,8 +63,8 @@ const NotificationToasts = () => {
           </Link>
         )}
         {shown.map((p, i) => (
+          <ToastBoundary key={p.key} onError={() => closePopup(p.key)}>
           <Card
-            key={p.key}
             p={{ ...p, inboxPath }}
             desktop={i === 0 && askDesktop ? { allow: allowDesktop, decline: declineDesktop } : null}
             words={words}
@@ -72,6 +72,7 @@ const NotificationToasts = () => {
             onOpen={(n) => openItem(n)}
             onClose={() => closePopup(p.key)}
           />
+          </ToastBoundary>
         ))}
       </NotificationViewport>
       {soundPill && !pillDismissed && (
@@ -83,5 +84,16 @@ const NotificationToasts = () => {
     </>
   );
 };
+
+// A pop-up must never take the staff app down. Around one card: only that card goes, and onError removes it from the list (its own
+// auto-close timer died with it). Around the whole stack: the last resort (the inbox still has every item).
+export class ToastBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error, info) { window.__COMPONENT_ERROR__?.(error, info); this.props.onError?.(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+const NotificationToasts = () => <ToastBoundary><ToastStack /></ToastBoundary>;
 
 export default NotificationToasts;

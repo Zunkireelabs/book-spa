@@ -29,6 +29,7 @@ export const CollectHost = ({ booking, branchId, onClose, onPaid }) => {
 
   return (
     <PaymentModal
+          lineEdit={{ onSaved: () => onPaid?.() }}
       booking={{
         bookingId: booking.id, booking_number: booking.booking_number, branchId: booking.branch_id || branchId,
         finalAmount: Number(booking.final_amount) || 0, amountPaid: Number(booking.amount_paid) || 0, service: booking.service_name_snapshot, dueHolderName: '',

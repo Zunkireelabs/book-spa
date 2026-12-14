@@ -41,10 +41,13 @@ export function toKathmanduParts(isoString) {
   };
 }
 
-// Sunday-first week start for a date, as a local-date string.
+// First day of the week (0 = Sunday, Nepal's week). The grid and the mini month picker both read this so they never drift.
+export const WEEK_START = 0;
+
+// Week start for a date, as a local-date string.
 export function startOfWeek(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
-  return addDays(dateStr, -d.getDay());
+  return addDays(dateStr, -((d.getDay() - WEEK_START + 7) % 7));
 }
 
 // First/last of the month, padded out to full Sunday-start weeks so a month grid never shows a partial row.
@@ -65,6 +68,19 @@ export function getDateRange(dateStr, viewMode) {
   }
   if (viewMode === 'month') return getMonthGridRange(dateStr);
   return { start: dateStr, end: dateStr };
+}
+
+// ZNLY-554: the one range title for both calendar headers, built from getDateRange so it always names the first and last column.
+// withYear: the desktop toolbar adds the year; the phone header leaves it off to fit one row.
+export function formatRangeTitle(dateStr, viewMode, { withYear = true } = {}) {
+  const fmt = (s, opts) => new Date(s + 'T00:00:00').toLocaleDateString('en-GB', opts);
+  const year = withYear ? 'numeric' : undefined;
+  if (viewMode === 'month') return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  if (viewMode === '4day' || viewMode === 'week') {
+    const { start, end } = getDateRange(dateStr, viewMode);
+    return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short', year })}`;
+  }
+  return fmt(dateStr, { weekday: 'short', day: 'numeric', month: 'short', year }).replace(',', '');
 }
 
 export function getStepDays(viewMode) {

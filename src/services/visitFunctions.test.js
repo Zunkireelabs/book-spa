@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DISCOUNT_LIMITS } from './discountLimits';
 
 // ZNLY-402 piece 5: the api.js wrappers over migration 430 (visit_* functions).
@@ -79,9 +79,13 @@ describe('combo / multi-staff: routed to today\'s single edit, never a dead end'
 });
 
 describe('discount limits: SQL and JS cannot drift', () => {
-  const sql = readFileSync(new URL('../../supabase/migration-430-visit-functions.sql', import.meta.url), 'utf8');
+  // ZNLY-622: the server trigger (migration 496) reads these two functions, so the LATEST migration that defines them is the truth.
+  const dir = new URL('../../supabase/', import.meta.url);
+  const migrations = readdirSync(dir).filter((f) => /^migration-\d+-.*\.sql$/.test(f)).sort((a, b) => parseInt(a.split('-')[1], 10) - parseInt(b.split('-')[1], 10));
+  const latest = (name) => readFileSync(new URL(migrations.filter((f) => readFileSync(new URL(f, dir), 'utf8').includes(`CREATE OR REPLACE FUNCTION public.${name}(`)).pop(), dir), 'utf8');
   const fn = (name) => {
-    const body = sql.slice(sql.indexOf(`FUNCTION public.${name}`));
+    const sql = latest(name);
+    const body = sql.slice(sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`));
     const m = {};
     for (const role of ['staff', 'manager', 'admin']) m[role] = Number(new RegExp(`WHEN '${role}' THEN ([0-9.]+)`).exec(body.slice(0, 600))[1]);
     return m;

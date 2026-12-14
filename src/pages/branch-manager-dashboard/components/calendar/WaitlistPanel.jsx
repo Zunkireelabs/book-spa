@@ -16,7 +16,7 @@ import SidePanel from '../../../../components/ui/SidePanel';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
-import { useAuth } from '../../../../contexts/AuthContext';
+import { useAuth, useViewOnly } from '../../../../contexts/AuthContext';
 import { viewerAccess } from '../../../../services/dataMasking';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
@@ -244,7 +244,7 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
   const added = formatDistanceToNow(new Date(entry.created_at), { addSuffix: true });
   const bookHint = overall ? 'Pick a specific location to book this person in' : undefined;
 
-  const bookBtn = canBook && (
+  const bookBtn = canBook && onBookIn && (
     <Tooltip label={bookHint} className="contents"><Button size="small" onClick={() => !overall && onBookIn(entry)} disabled={overall} className="flex-1 max-lg:h-11">Book in</Button></Tooltip>
   );
   const callBtn = phone && (
@@ -267,13 +267,13 @@ const WaitlistCard = ({ entry, therapistName, staffLabel, overall, canBook, phon
       {/* Desktop: Book in + icon buttons. Phone: Book in, Call, and a "⋯" that opens Edit / Remove, every target 44 px. */}
       <div className="flex gap-1.5 pt-0.5 max-lg:hidden">
         {bookBtn}{callBtn}
-        <Button variant="secondary" size="small" iconOnly iconName="Pencil" onClick={() => onEdit(entry)} aria-label="Edit" />
-        <Button variant="secondary" size="small" iconOnly iconName="XCircle" onClick={() => onRemove(entry)} aria-label="Remove" />
+        {onEdit && <Button variant="secondary" size="small" iconOnly iconName="Pencil" onClick={() => onEdit(entry)} aria-label="Edit" />}
+        {onRemove && <Button variant="secondary" size="small" iconOnly iconName="XCircle" onClick={() => onRemove(entry)} aria-label="Remove" />}
       </div>
       <div className="lg:hidden pt-1 space-y-2">
         <div className="flex gap-2">
           {bookBtn}{callBtn}
-          <Button variant="secondary" iconOnly iconName="MoreHorizontal" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className="max-lg:size-11" />
+          {onEdit && <Button variant="secondary" iconOnly iconName="MoreHorizontal" onClick={() => setMore((v) => !v)} aria-label="More" aria-expanded={more} className="max-lg:size-11" />}
         </div>
         {more && (
           <div className="flex gap-2">
@@ -292,7 +292,9 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
   return (
     <>
       <div className="px-3.5 pb-3 space-y-2 border-b border-border">
-        <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><Button variant="secondary" fullWidth iconName="Plus" onClick={() => !overall && onAdd()} disabled={overall} className="max-lg:h-11">Add to waitlist</Button></Tooltip>
+        {onAdd && (
+          <Tooltip label={overall ? `Pick a specific ${locationLabel.toLowerCase()} to add someone to the waitlist` : undefined} className="contents"><Button variant="secondary" fullWidth iconName="Plus" onClick={() => !overall && onAdd()} disabled={overall} className="max-lg:h-11">Add to waitlist</Button></Tooltip>
+        )}
         {overall && <p className="text-caption-1-medium text-text-secondary">Pick a specific {locationLabel.toLowerCase()} to add someone to the waitlist</p>}
         <CustomSelect value={sort} onChange={setSort} options={SORT_OPTIONS} size="sm" />
       </div>
@@ -335,6 +337,7 @@ const WaitlistList = ({ wl, branchId, therapistName, staffLabel, locationLabel, 
 // full-width sheet from the calendar header's Waitlist button (`sheetOpen` / `onCloseSheet`).
 const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed, onToggleCollapse, onBookIn, canViewCustomerDetails = true, sheetOpen = false, onCloseSheet }) => {
   const { staffLabel, locationLabel } = useIndustry();
+  const viewOnly = useViewOnly();
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
@@ -379,6 +382,8 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
     onAdd: () => { setEditingEntry(null); setFormOpen(true); },
     onEdit: (entry) => { setEditingEntry(entry); setFormOpen(true); },
     onRemove: setConfirmRemove,
+    // ZNLY-697: view-only reads the list, no add / book / edit / remove
+    ...(viewOnly && { onAdd: undefined, onBookIn: undefined, onEdit: undefined, onRemove: undefined }),
   };
 
   const overlays = (
