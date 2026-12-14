@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus } from './checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus, withNotRecorded, notRecordedNotice } from './checkoutReceipt';
 
 describe('receiptStatus', () => {
   const r = { total: 3000, leftover: 0, bookingNumber: 'BK-1', extraCount: 0 };
@@ -88,5 +88,77 @@ describe('receipt with products (V26)', () => {
   });
   it('no products: unchanged', () => {
     expect(buildReceiptText({ ...base, products: null })).not.toContain('Products:');
+  });
+});
+
+describe('withNotRecorded (ZNLY-691)', () => {
+  const base = { total: 150, leftover: 0, bookingNumber: 'BK-1', extraCount: 1 };
+  const missed = [{ bookingId: 'b2', bookingNumber: 'BK-2', amount: 50, reason: 'wallet short' }];
+  it('quotes the CURRENT balance of the unsaved booking, not the refused amount', () => {
+    const r = withNotRecorded(base, [{ ...missed[0], amount: 500 }], { b2: 700 });
+    expect(r.leftover).toBe(700);
+    expect(receiptStatus(r).text).toMatch(/NPR 700 still to pay/);
+  });
+  it('a failed balance read says so and adds nothing to what is still to pay', () => {
+    const r = withNotRecorded(base, missed, null);
+    expect(r.leftover).toBe(0);
+    const t = receiptStatus(r).text;
+    expect(t).toMatch(/NPR 50 not recorded, current balance could not be checked/);
+    expect(t).not.toMatch(/still to pay/);
+    expect(buildReceiptText(r)).toMatch(/Not recorded: BK-2 NPR 50/);
+    expect(buildReceiptText(r)).toMatch(/Current balance not checked/);
+  });
+  it('the shared text names the refused booking even when the balance WAS read (no balance warning then)', () => {
+    const t = buildReceiptText(withNotRecorded(base, missed, { b2: 50 }));
+    expect(t).toMatch(/Not recorded: BK-2 NPR 50/);
+    expect(t).not.toMatch(/balance not checked/);
+    expect(buildReceiptText(base)).not.toMatch(/Not recorded/);
+  });
+  it('an unsaved booking\'s pre-submit shortfall is replaced by its current balance, not added to it (owes 100: Cash 40 saved, Membership 10 refused, 50 left)', () => {
+    const r = withNotRecorded({ ...base, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 10 }], { b1: 60 }, { b1: 50 });
+    expect(r.leftover).toBe(60);
+    expect(receiptStatus(r).text).toMatch(/NPR 60 still to pay/);
+    expect(withNotRecorded({ ...base, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 10 }], { b1: 60 }).leftover).toBe(110); // no shortfalls given: the old sum
+  });
+  it('money entered but never allocated is not paid and is still to pay (2 x 100: Cash 60 + Membership 90, Cash saves, Membership 40 refused)', () => {
+    // entered 150 of 200 -> base leftover 50; the main booking got Cash 60 + Membership 40 (asked 100, saved 60), the extra booking got nothing; Membership 50 was never sent
+    const r = withNotRecorded({ ...base, total: 150, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 40 }], { b1: 40 }, { b1: 0 }, 50);
+    expect(r.total).toBe(60);
+    expect(r.leftover).toBe(140);
+    expect(receiptStatus(r).text).toMatch(/Paid NPR 60\./);
+    expect(receiptStatus(r).text).toMatch(/NPR 140 still to pay/);
+  });
+  it('a booking missing from the balance read counts as unknown', () => {
+    expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);
+  });
+});
+
+describe('unconfirmed membership payment (ZNLY-691)', () => {
+  const base = { total: 3000, leftover: 500, bookingNumber: 'BK-1' };
+  const fail = { bookingNumber: 'BK-2', amount: 700, text: 'BK-2 (NPR 700)' };
+  const unc = { bookingNumber: 'BK-3', amount: 900, unconfirmed: true, text: 'Membership NPR 900' };
+  it('receipt: definite failure only is unchanged', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [fail] });
+    expect(t).toContain('Still to pay: NPR 500');
+    expect(t).toContain('Not recorded: BK-2 NPR 700');
+  });
+  it('receipt: unconfirmed only never says unpaid', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [unc] });
+    expect(t).not.toContain('Not recorded');
+    expect(t).not.toContain('Still to pay');
+    expect(t).toContain("Membership payment NPR 900: not yet confirmed. We'll confirm it with you.");
+  });
+  it('receipt: both', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [fail, unc] });
+    expect(t).toContain('Not recorded: BK-2 NPR 700');
+    expect(t).toContain('not yet confirmed');
+    expect(t).not.toContain('Still to pay');
+  });
+  it('notice: none, failure, unconfirmed, both', () => {
+    expect(notRecordedNotice([])).toBeNull();
+    expect(notRecordedNotice([fail])).toBe(', but NOT recorded for: BK-2 (NPR 700). Those bookings still show as owed.');
+    expect(notRecordedNotice([fail], 'Those')).toBe(', but NOT recorded for: BK-2 (NPR 700). Those still show as owed.');
+    expect(notRecordedNotice([unc])).toBe('. Not confirmed: Membership NPR 900');
+    expect(notRecordedNotice([fail, unc])).toBe(', but NOT recorded for: BK-2 (NPR 700). Those bookings still show as owed. Not confirmed: Membership NPR 900');
   });
 });

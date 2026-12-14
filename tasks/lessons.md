@@ -168,3 +168,65 @@ Noting the gap repeatedly is not the same as closing it.
 ## 2026-11-29: Check the data can happen before calling a money bug
 - I reported "a refund leaves a false Still to pay" from a local QC row (Completed + partial refund) and opened ZNLY-455. The app only creates refunds as a FULL refund when a paid booking is cancelled (trigger mig 099/398), so that state can't happen on real data.
 - Rule: before raising a money bug found on seed/QC data, find the code path that writes that state (grep the inserts/triggers). If nothing in the app can produce it, it's a fixture, not a bug. Also check the canonical rule module (src/utils/bookingMoney.js + mig 419) before naming which rule is "the app's rule".
+
+## 2026-12-04: QC means opening everything, not looking at still screens (ZNLY-476)
+- I passed All sales / Payments from screenshots of the closed page. The owner opened the date-range menu: it was clipped under the sidebar (shared Menu always `right-0`, our button sat on the left) and the custom date inputs cut the year.
+- Rule: before calling any screen done, open EVERY menu, dropdown, chip, picker, sheet, tooltip and expander on it, at 1440 and 390, near both edges, and screenshot each open. A component reused in a new position (left vs right, top vs bottom of a panel) is a new case: check it. Builders must send these shots unasked; the lead re-opens them himself.
+- Same day, second miss: All sales / Payments shipped the old listKit RangeMenu while Bookings and Daily summary use DateNavigator — two date pickers for one job. My own brief named RangeMenu (copied from the Voucher-activity template). Rule: before naming a component in a brief, check which one the most-used screen (Bookings/calendar) uses for that job; if two exist, use the newer one and ticket the rest. At QC, compare each control with the same control on Bookings.
+
+## 2026-12-10: a "fixture" hit in a real-data check is a warning, not noise (ZNLY-615)
+A builder's read-only count found 1 payment the new overpay rule would refuse and called it "a test fixture". The fixture (znly-207) models a real flow: VAT add-on tenants legitimately pay more than final_amount. CI caught it before merge. Rule: when a money rule's dry run hits ANY row, find out what real flow the row models before dismissing it; money checks must reuse the same "due" formula the payment RPCs use, never a simpler one.
+
+## 2026-12-11: check a ticket is still open before briefing it
+- I briefed B on ZNLY-567 from an old RESUME list; it had been Done since 8 Dec (12128901 on stage). B caught it before coding.
+- Rule: before any brief, check the ticket state in Plane (or the fresh tracker) AND `git log origin/stage --grep=ZNLY-<n>`. Never pick from a resume file older than a day.
+
+## 2026-12-11: a DB move is not done until the old DB refuses writes (ZNLY-651/652/654)
+- What happened: after the Seoul → Mumbai cutover, one Sami's device kept last night's tab open and saved 16 items to Seoul (10:03–11:09). The "freeze" (role-level default_transaction_read_only) did not stop PostgREST writes. Customer phones on the old public page were still reading Seoul at 12:41.
+- Rule: at any DB cutover, prove with a real REST write from the old anon key that the old DB REFUSES it (API off / exposed schemas → none), before calling the move done. A setting that "should" block is not proof.
+- Correction (owner): "a top company won't tell us to refresh". Never push a fix onto the client (refresh, re-enter); fix it on our side (server lock, Important version banner, restore). Tell the client only what we found and that it's fixed.
+- Restore pattern that worked: report → client cross-check on a mockup of the real calendar → full all-table comparison of both DBs ("nothing else lost") → guarded script (every UPDATE on the live value seen, new bookings only into free slots, one txn per item) → dry run in BEGIN…ROLLBACK → owner's typed yes → field-by-field verify → full-day tally (expect 0 old-only).
+
+## 2026-12-11: a double charge sat on prod for 2 weeks (ZNLY-668, from ZNLY-435)
+- ZNLY-435 (27 Nov) built the checkout list from two sources that overlap (`payOrder` + `relatedBookings`) for orgs with multi-service OFF, so a same-visit service showed twice and would be charged twice. I rated that work 9+ and checked only the ON-org path. The owner found it on Sami's prod.
+- Rule: any change to a money screen is checked on BOTH org settings (multi-service ON and OFF) with a 2-service visit, opened from each card, and the checkout amount must equal the panel Total. Any list built by concatenating sources is de-duplicated by id, with a test.
+
+## 2026-12-11: a revoke broke a client path on prod for 8 days (ZNLY-673, from 451)
+- Migration 451 (speed) revoked `_dashboard_canon_mode` from authenticated. The INVOKER refund trigger (398) called it, so every staff cancel of a paid booking failed on prod from 3 Dec. Nobody noticed: paid cancels are rare, and the error rolls back with no trace. Found only by a local money stress test (and then 497 hid the first error behind a second one on stage).
+- Rule: any REVOKE in a migration lists every INVOKER function, trigger, view and policy that calls the function and can run as authenticated/anon, and proves each still works as that role. CI should fail a client-reachable INVOKER caller of a non-executable function (ZNLY-673 adds a catalog guard).
+- Rule: a guard that refuses "anything the payments don't imply" must be tested against every writer of that column first (the refund trigger writes 'refunded'). Money paths get a periodic stress pass by a second builder (cancel paid, partial, refunds, reports), not only the ticket's own tests.
+
+## 2026-12-12: "ready" said before reading CodeRabbit's latest review (#583)
+- I told the owner #583 was "ready to merge" from the green check list. CodeRabbit's row said "pass" (rate limited), but its previous review on the same PR, 01:25Z, had 3 unread money findings (one Major). All 3 were real (fixed in ZNLY-668 part 3, #593).
+- Rule: before "ready" on a release PR, read the newest CodeRabbit review's inline comments (`gh api repos/.../pulls/N/comments`, created after the last check), and list which commits it has NOT reviewed. A green CodeRabbit row is not a review. Stage PRs get no CodeRabbit review at all, so the release PR is the only one.
+
+## 2026-12-12: three CodeRabbit rounds on one race = fix the server, not the next client path (ZNLY-668)
+- Parts 2–6 each closed one client race in checkout (stale member ctx, stale due rows, failed read, stale panel amount), and every CodeRabbit round found a new one. The real hole: the payment RPCs refuse only OVER-payment, so a raised price + due holder is accepted short.
+- Rule: when a money race shows up twice, stop patching client paths. Make the server refuse the stale state (the client sends what it expects; the server compares) and keep the client gates only as UX.
+- Also: a component test must assert what the user sees (the checkbox, the Collect amount) through the real child component, not the host's internal state (part 4's test passed while staging failed).
+
+## 2026-12-12: never pick a builder window by its "/clear (Branch)" name (ZNLY-666)
+- I named "/clear (Branch)" [027ad3] as builder A and sent the brief; it was the Deployment Operator, which refused it. Several sessions share "/clear (Branch…)" names, so the name says nothing about the role.
+- Rule: before sending a brief, have the owner name the exact window (its [ref]) he cleared for the builder, or ask that session its role first. Never pick one from ListAgents by name.
+
+## 2026-12-12: a big change met CodeRabbit for the first time on release night (ZNLY-666, #601)
+- #600 (25 commits, touch card move + Lock B + migration 504) passed CI, A's smoke and the owner's finger test. It merged to stage and went into release PR #601. CodeRabbit's first-ever look at it found 13 issues, 4 Major (one moved a shared booking's time on a sideways drag). We reverted it on stage (#602) and shipped 697 alone.
+- Rule: CodeRabbit reviews only PRs into main, so a large or money/time-touching change gets its CodeRabbit pass BEFORE release night: ask for `@coderabbitai full review` on the stage PR, or open the release PR early. Never bundle an un-reviewed big change with an urgent fix in one release.
+- Also: a code revert leaves its migration in the staging ledger. An amended migration with the same number won't re-apply there, so fixes ship as a new number.
+
+## 2026-12-13: QE's edge-case fixtures found what 3 review rounds missed (ZNLY-666, 507/706)
+- CodeRabbit (2 rounds) and B's review passed the swap logic. QE's STAGGERED shared booking (B starts an hour after A) showed a newcomer saved at the booking's start. Reschedule on the same booking dropped the second person (already on prod since 493).
+- Rule: any change to booking time or people is tested with staggered, extended, in-progress and paid fixtures. Every brief names those fixtures. Equal-time fixtures hide slice bugs.
+- Also: a builder must never work in the lead's main folder (~/Projects/bookX). A did, and stashed the lead's uncommitted lessons. Every brief says "your own worktree".
+
+## 2026-12-13: "delete the .env copies" deleted a tracked file (ZNLY-711, #613)
+- I told a builder to "delete the .env copies" in its worktree. `.env.local` is tracked, so it went into the commit; CI failed 40 suites on missing VITE_SUPABASE_URL. I passed the branch on `git diff --stat` of src only.
+- Rule: a cleanup brief names the exact untracked files to remove (`git status --ignored`), never "the .env files". Before pushing any branch, the lead runs `git diff --stat origin/stage...<branch>` over the WHOLE tree and refuses any dotfile or file outside the ticket.
+
+## 2026-12-13: a "QE: GO" in a PR body with no QE run behind it (ZNLY-706, #606)
+- #606's body said "QE: GO" and it merged to stage. QE had only read the diff; no test and no log entry existed. 706 was heading to prod ungated under a false record.
+- Rule: write "QE: GO" (or any sign-off) only when it quotes QE's own verdict message for that exact sha. Otherwise write "QE: not run". Before a release, check each stage item's sign-off against QE's messages, not against PR bodies.
+
+## 2026-12-13: "merges cleanly" said about PRs that were behind stage (#615–#617, #612, #614)
+- I told the owner the next PR "merges cleanly" from GitHub's MERGEABLE flag. All four remaining PRs were 6–11 commits behind stage, so their green CI had run on old code. The owner had to ask me to bring them up to date.
+- Rule: before asking the owner to merge any PR, run `git rev-list --count <branch>..origin/stage`. If it is above 0, run `gh pr update-branch`, wait for CI, and only then say "ready" with the new sha. After every merge, update the next PRs in the queue the same way, unasked.

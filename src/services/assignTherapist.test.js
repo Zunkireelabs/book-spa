@@ -59,6 +59,14 @@ describe('assignTherapist (ZNLY-618)', () => {
     expect(calls[1].args.p_expected).toEqual({ date: '2026-12-12', start_time: '09:00:00', therapist_id: null });
   });
 
+  it('ZNLY-704 (migration 509): staff_ids rides along in p_expected when the client knows the people; absent otherwise', async () => {
+    rpcResult = { data: { success: true }, error: null };
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1', 't3'], seen: { date: '2026-12-12', staff_ids: ['t1', 't2'] } });
+    expect(calls[0].args.p_expected).toEqual({ date: '2026-12-12', staff_ids: ['t1', 't2'] });
+    await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], seen: { date: '2026-12-12' } });
+    expect(calls[1].args.p_expected).toEqual({ date: '2026-12-12' });
+  });
+
   it('ZNLY-666: a stale booking is refused with the same friendly error as the other move paths (no raw text)', async () => {
     rpcResult = { data: null, error: { code: 'P0001', message: 'BOOKING_CHANGED: This booking just changed. Move it again.' } };
     const r = await assignTherapist({ bookingId: 'b1', therapistIds: ['t1'], seen: { date: '2026-12-12' } });

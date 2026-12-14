@@ -165,13 +165,20 @@ function Avatars({ names }) {
   );
 }
 
+// One entry per staff id: one person on two steps shows once, two different people with the same name stay two (ZNLY-723).
+export function hoverStaffNames(booking) {
+  if (!booking.therapists) return [...new Set((booking.therapistName || '').split(/,\s*/).filter(Boolean))];
+  const seen = new Set();
+  return booking.therapists.filter(t => !seen.has(t.id) && seen.add(t.id)).map(t => t.name);
+}
+
 export function BookingHoverContent({ booking, draggable }) {
   const [use24h] = useUse24h();
   const colors = getBookingStatusColors(isNoShow(booking) ? 'No Show' : booking.status); // the pill names the status, so it stays a status colour
   const { flagOn: byCategory, categories } = useCategoryColors();
   const catFill = byCategory ? categoryFill(findCategory(categories, booking.serviceCategory)?.color) : null;
   const range = compactRange(booking.startTime, booking.endTime, use24h);
-  const names = [...new Set((booking.therapistName || '').split(/,\s*/).filter(Boolean))]; // one person on two steps shows once
+  const names = hoverStaffNames(booking);
   const shownNames = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
   const amount = booking.finalAmount ?? booking.baseAmount;
   const phone = formatPhone(booking.customerPhone);

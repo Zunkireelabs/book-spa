@@ -24,6 +24,7 @@ import {
   fetchMemberDiscountContext,
   applyMemberDiscount,
   prefetchLineEditContext,
+  fetchPayMoney,
 } from '../../services/api';
 import { memberDiscountFor, effectOf, defaultOn } from '../../services/memberDiscount';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -33,11 +34,11 @@ import { useOrg } from '../../contexts/OrgContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { pendingQrRows, qrSignature, isQrConfirmed } from '../../utils/paymentQr';
 import BillActions, { BillInDialog } from './Bill/BillActions';
-import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl } from '../../utils/checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl, withNotRecorded, fmtNum } from '../../utils/checkoutReceipt';
 import { useAuth } from '../../contexts/AuthContext';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import {
-  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError, UPDATED_NOTE, REOPEN_NOTE,
+  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError, splitReferralVoucherId, UPDATED_NOTE, REOPEN_NOTE,
 } from '../../services/checkoutAllocation';
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
 import Tooltip from 'components/ui/Tooltip';
@@ -64,6 +65,9 @@ function formatNPR(amount) {
 }
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
+// ZNLY-691: entered money NO booking can take (the pool minus what the primary and the whole-or-nothing extra bookings were given). ONE formula: it gates Collect and corrects the partial-error receipt.
+const sumAmt = (ts) => ts.reduce((n, t) => n + t.amount, 0);
+const unallocatedOf = (pool, a) => Math.max(0, round2(sumAmt(pool) - sumAmt(a.primaryTenders) - a.additionalAllocations.reduce((n, x) => n + sumAmt(x.tenders), 0)));
 
 // Credit-type tender modes: they draw on a wallet/voucher/package rather than being
 // a payment method staff pick from the org's configured list.
@@ -271,9 +275,16 @@ const PaymentModal = ({
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
   const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
-  const hostReadSeqRef = useRef(hostReadSeq);
-  hostReadSeqRef.current = hostReadSeq;
-  const hostBehind = staleSeq !== null && hostReadSeq === staleSeq;
+  // ZNLY-691: only the booking panel passes hostReadSeq. Every other host re-reads inside onStale (an async function), so for them the modal counts that read
+  // itself: it moves when onStale settles. Same behaviour for every host: Collect waits for the re-read, and a saved line-edit overlay is dropped after it.
+  const [ownReadSeq, setOwnReadSeq] = useState(0);
+  const [ownReadFailed, setOwnReadFailed] = useState(false); // the host's own re-read rejected: its amounts are NOT fresh, so the counter does not move and Collect stays off (Retry)
+  const readSeq = hostReadSeq !== undefined ? hostReadSeq : (onStale ? ownReadSeq : undefined);
+  const hostReadSeqRef = useRef(readSeq);
+  hostReadSeqRef.current = readSeq;
+  const hostBehind = staleSeq !== null && readSeq === staleSeq;
+  // ZNLY-691: once the host has finished its re-read after a refusal, its amounts win: a saved line-edit overlay must not bring the old price back.
+  useEffect(() => { if (staleSeq !== null && readSeq !== staleSeq) setLineOverlay({}); }, [readSeq, staleSeq]);
   const [memberStale, setMemberStale] = useState(null); // ZNLY-668 part 4: 'loading' / 'failed' after a refusal for out-of-date data, until the member context is read again
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -796,11 +807,16 @@ const PaymentModal = ({
 
   // Live preview so staff see which bundled bookings would be left unpaid
   // BEFORE submitting, instead of finding out after the fact.
-  const skippedBookingsPreview = useMemo(
-    () => allocateTenders(cleanedTendersPreview).skippedBookings,
+  const allocationPreview = useMemo(
+    () => { const a = allocateTenders(allocateProductsFirst(cleanedTendersPreview, productsTotal).treatment); return { skipped: a.skippedBookings, unallocated: unallocatedOf(allocateProductsFirst(cleanedTendersPreview, productsTotal).treatment, a) }; },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cleanedTendersPreview, remaining, additionalBookings]
+    [cleanedTendersPreview, remaining, additionalBookings, productsTotal]
   );
+  const skippedBookingsPreview = allocationPreview.skipped;
+  const unallocatedPreview = allocationPreview.unallocated;
+  const unallocatedNote = unallocatedPreview > 0.001
+    ? `NPR ${fmtNum(unallocatedPreview)} can't go on ${skippedBookingsPreview.length ? skippedBookingsPreview.map((x) => x.bookingNumber || x.bookingId).join(', ') : 'any booking'} (a bundled booking can't be part-paid). Lower the amounts by NPR ${fmtNum(unallocatedPreview)}, or enter the full NPR ${fmtNum(grandTotal)}.`
+    : '';
 
   // Member discount (V22): the changes still to save at Collect, and saving them (then re-checking the amounts against what
   // this screen shows). Returns an error message, or null when everything matches.
@@ -813,6 +829,7 @@ const PaymentModal = ({
   // The member saving shown here was worked out against old amounts, so forget it (and which bookings were saved), read it again, and ask the host to re-read;
   // Collect stays off until both are fresh.
   const refreshStale = () => {
+    attemptKeyRef.current = null; // ZNLY-691: the price moved, so the next Pay is a NEW attempt (new keys) against the stored balance, which already holds whatever was saved; an old key would be a replay of an old price
     memberSavedRef.current.clear();
     if (hostReadSeqRef.current !== undefined) setStaleSeq(hostReadSeqRef.current); // the latest value, not this render's (a read may have finished while the submit ran)
     if (MEMBERSHIP_ENABLED && memberIds.length) {
@@ -820,17 +837,27 @@ const PaymentModal = ({
       setMemberStale('loading');
       setMemberTick((n) => n + 1);
     }
-    onStale?.();
+    // The service line shows base/discount from the booking row read once for the header: read it again so the line shows the new price too (one read, the main booking).
+    if (bookingId) fetchBookingById(bookingId).then(({ data }) => { if (data) setBookingRowInfo(data); }).catch(() => {});
+    if (hostReadSeq !== undefined) onStale?.();
+    else if (onStale) { // a host re-read counts only when it SUCCEEDED (it rejects when the read failed or a booking is missing): never advance on stale data or drop the saved line edit
+      Promise.resolve().then(() => onStale()).then(() => { setOwnReadFailed(false); setOwnReadSeq((n) => n + 1); }, () => setOwnReadFailed(true));
+    }
   };
+  // Returns { error, finals }: `error` is a message or null; `finals` = the server's final_amount, ONLY for the bookings whose member discount was saved
+  // in this call (ZNLY-691). Every other booking keeps the price staff SAW as its expected_final: a re-read price is not one they saw. Returned (not kept
+  // in a ref), so no early return can leave a snapshot behind for the next attempt.
   const saveMemberChanges = async () => {
-    if (!memberPendingChanges.length) return null;
+    if (!memberPendingChanges.length) return { error: null, finals: {} };
+    const savedNow = new Set(memberPendingChanges.map((c) => c.id));
     for (const c of memberPendingChanges) {
       const { error: mdError } = await applyMemberDiscount({ bookingId: c.id, remove: c.action === 'remove' });
-      if (mdError) return `Member discount not saved: ${mdError.message}. Nothing was paid.`;
+      if (mdError) return { error: `Member discount not saved: ${mdError.message}. Nothing was paid.`, finals: {} };
       memberSavedRef.current.add(c.id);
     }
     const { data: fresh, error: freshError } = await fetchMemberDiscountContext(includedMemberIds);
-    if (freshError || !fresh) return 'Could not re-check the amounts after the member discount. Nothing was paid; close checkout and open it again.';
+    if (freshError || !fresh) return { error: 'Could not re-check the amounts after the member discount. Nothing was paid; close checkout and open it again.', finals: {} };
+    const finals = Object.fromEntries(Object.entries(fresh).filter(([id, v]) => savedNow.has(id) && v?.booking?.finalAmount != null).map(([id, v]) => [id, round2(Number(v.booking.finalAmount))]));
     const expected = [[mainBookingId, remaining], ...additionalBookings.map((b) => [b.bookingId, bookingDue(b)])];
     const off = expected.filter(([id, due]) => {
       const f = fresh[id]?.booking;
@@ -839,12 +866,12 @@ const PaymentModal = ({
     if (off.length) {
       refreshStale(); // the amounts below re-read now
     }
-    return off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null;
+    return { error: off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null, finals };
   };
 
   const handleSubmit = async () => {
     if (memberOnly) {
-      const memberError = await saveMemberChanges();
+      const { error: memberError } = await saveMemberChanges();
       if (memberError) { setError(memberError); return; }
       setReceipt({ ...buildReceipt([], 0, []), tenders: [], total: 0, leftover: 0, walletAfter: [], memberOnly: true });
       return;
@@ -930,9 +957,17 @@ const PaymentModal = ({
       refreshStale();
       return;
     }
+    if (splitReferralVoucherId([primaryTenders, ...additionalAllocations.map((a) => a.tenders)])) { // ZNLY-691: a voucher is redeemed whole on one booking; never start a payment that would only half go through
+      setError('A referral voucher pays one booking in full and cannot be split across two. Pay the other booking with another method. Nothing was paid.');
+      return;
+    }
     // Safety net: nothing should be left unallocated when the staff entered
     // the full amount due. If it happens anyway (stale balance, rounding),
     // block rather than silently drop a bundled booking's payment.
+    if (unallocatedOf(productSplit.treatment, { primaryTenders, additionalAllocations }) > 0.001) { // the same gate as Collect's: money no booking can take is never collected
+      setError(unallocatedNote || 'Part of the entered amount cannot go on any booking. Lower the amounts and try again.');
+      return;
+    }
     if (skippedBookings.length > 0 && leftover <= 0.001) {
       setError(`Could not allocate payment to: ${skippedBookings.map(s => s.bookingNumber || s.bookingId).join(', ')}. Please re-check the entered amounts and try again.`);
       return;
@@ -944,12 +979,20 @@ const PaymentModal = ({
 
     // Member discount (V22): save each booking's member change first, then re-read the amounts and make sure they are what
     // this screen shows. If either step fails, nothing is paid.
-    const memberError = await saveMemberChanges();
+    const { error: memberError, finals: memberFinals } = await saveMemberChanges();
     if (memberError) { setError(memberError); return; }
 
+    // ZNLY-691: the price this screen last had from the server (the member save's answer, else the host's read / the line edit's answer), per booking
+    // being paid. The server refuses the payment if the booking's final_amount is now different (PRICE_CHANGED, nothing written).
+    const shownFinal = (b) => { const f = b?.final_amount ?? b?.finalAmount; return f == null || f === '' || !Number.isFinite(Number(f)) ? undefined : round2(Number(f)); };
+    const expectedFinals = {};
+    paidIds.forEach((id) => { const f = memberFinals[id] ?? shownFinal(id === mainBookingId ? booking : additionalBookings.find((b) => b.bookingId === id)); if (f !== undefined) expectedFinals[id] = f; });
     if (!attemptKeyRef.current) attemptKeyRef.current = crypto.randomUUID();
+    // what the receipt's `leftover` already counts as still to pay on the main booking, so a booking that was NOT saved is not counted twice (its current balance replaces it)
+    const shortfalls = { [mainBookingId]: Math.max(0, round2(remaining - primaryTenders.reduce((n, t) => n + t.amount, 0))) };
     const result = await onConfirm({
       idempotencyKey: attemptKeyRef.current,
+      expectedFinals,
       tenders: primaryTenders,
       additionalAllocations,
       dueHolderName: leftover > 0 ? dueHolderName.trim() : '',
@@ -965,6 +1008,23 @@ const PaymentModal = ({
       const stock = parseStockError(result.error);
       if (stock) { cp.markBusy(stock.variantId, stock.left, stock.message); setError(null); return; }
       console.error('[Checkout] payment failed:', result.error);
+      const savedPart = Number(result.error.saved) || 0;
+      const unconfirmedPart = Number(result.error.unconfirmed) || 0; // ZNLY-691: a membership debit whose answer was lost: shown as unconfirmed, never as "not recorded"
+      if (savedPart > 0 || unconfirmedPart > 0) { // ZNLY-691: some tenders were recorded before one was refused: say so, with what was NOT recorded and the balance now
+        const asked = round2(primaryTenders.reduce((n, t) => n + t.amount, 0));
+        const notRecorded = [
+          ...(round2(asked - savedPart - unconfirmedPart) > 0 ? [{ bookingId: mainBookingId, bookingNumber, reason: friendlyCheckoutError(result.error, { refreshes: !!onStale }).message, amount: round2(asked - savedPart - unconfirmedPart) }] : []),
+          ...(unconfirmedPart > 0 ? [{ bookingId: mainBookingId, bookingNumber, unconfirmed: true, amount: unconfirmedPart }] : []),
+          ...additionalAllocations.map((a) => ({ bookingId: a.bookingId, bookingNumber: a.bookingNumber || a.bookingId, reason: 'not attempted', amount: round2(a.tenders.reduce((n, t) => n + t.amount, 0)) })),
+        ];
+        let dues = null;
+        try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; }
+        const unallocated = unallocatedOf(productSplit.treatment, { primaryTenders, additionalAllocations }); // never counted as paid, still to pay
+        // the tip was NOT written (the payment failed before it): say so instead of "recorded separately"
+        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: tipAmount > 0 ? 'Tip not recorded. Add it again once the payment is complete.' : null }, notRecorded, dues, shortfalls, unallocated));
+        refreshStale();
+        return;
+      }
       const friendly = friendlyCheckoutError(result.error, { refreshes: !!onStale });
       setError(friendly.message);
       if (friendly.alreadyPaid) setPaidElsewhere(true);
@@ -972,7 +1032,12 @@ const PaymentModal = ({
       return;
     }
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
-    setReceipt({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null });
+    const notRecorded = Array.isArray(result?.notRecorded) ? result.notRecorded : []; // ZNLY-691: bundled bookings that were NOT saved; the screen must say so
+    const built = { ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null };
+    // The balance quoted for the bookings NOT saved is read now (their price may have moved: the refused amount is not the balance). A failed read says so.
+    let dues = null;
+    if (notRecorded.length) { try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; } }
+    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded, dues, shortfalls) : built);
   };
 
   // ───────────────────────── Checkout UI state (no money logic below this line) ─────────────────────────
@@ -1285,7 +1350,7 @@ const PaymentModal = ({
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
     if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
-    if (readFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
+    if (readFailed || ownReadFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
     if (hostReading) return 'Reading the latest amounts…';
     if (memberStale || hostBehind) return memberStale === 'failed' ? 'Could not read the latest amounts' : 'Reading the latest amounts…';
     if (memberOnly) return '';
@@ -1296,6 +1361,7 @@ const PaymentModal = ({
     if (tenders.some((t) => !t.paymentMode)) return 'Choose a method for the new row';
     if (entered <= 0 && leftover <= 0) return 'Enter an amount';
     if (entered > grandTotal) return `Over the total by NPR ${fmt(round2(entered - grandTotal))}`;
+    if (unallocatedPreview > 0.001) return `Lower the amounts by NPR ${fmt(unallocatedPreview)}`;
     if (walletOver) return 'A wallet or voucher amount exceeds its balance';
     if (productDue.belowProducts) return `Products need NPR ${fmt(productDue.shortBy)} more from a money method`;
     if (treatmentOnlyOverflow(tenders.filter((t) => t.paymentMode && Number(t.amount) > 0), treatmentDue) > 0.001) return `Vouchers and packages pay the ${treatmentWordLower} only`;
@@ -1520,7 +1586,7 @@ const PaymentModal = ({
   );
 
   const dialog = receipt ? (
-    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Payment collected"
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={receipt.notRecorded?.length ? 'Payment only partly collected' : 'Payment collected'}
       className="checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in">
       {viewingBill ? (<>
         <div className="h-14 px-3 border-b border-[#E7E8E6] flex items-center gap-2 flex-none">
@@ -1530,8 +1596,8 @@ const PaymentModal = ({
         <div className="overflow-y-auto flex-1 min-h-0"><BillInDialog bookingId={multiServiceBookings ? mainBookingId : (receipt.billIds?.[0] || mainBookingId)} extraIds={multiServiceBookings ? [] : (receipt.billIds || []).slice(1)} /></div>
       </>) : (
       <div className="px-7 py-7 text-center overflow-y-auto flex-1 min-h-0"><div className="min-h-full flex flex-col justify-center">
-        <div className="w-10 h-10 rounded-full bg-[#EEF3EC] text-primary grid place-items-center mx-auto"><Icon name="Check" size={20} strokeWidth={2.2} /></div>
-        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : 'Payment collected'}</div>
+        <div className={`w-10 h-10 rounded-full grid place-items-center mx-auto ${receipt.notRecorded?.length ? 'bg-warning/10 text-warning' : 'bg-[#EEF3EC] text-primary'}`}><Icon name={receipt.notRecorded?.length ? 'AlertTriangle' : 'Check'} size={20} strokeWidth={2.2} /></div>
+        <div className="mt-3.5 text-[12.5px] text-text-tertiary">{receipt.memberOnly ? 'Member discount saved · nothing left to pay' : receipt.notRecorded?.length ? 'Payment only partly collected' : 'Payment collected'}</div>
         <div className="text-[30px] font-semibold tracking-[-1px] mt-0.5 tabular-nums"><span className="text-[15px] font-medium text-text-tertiary mr-1.5 tracking-normal">NPR</span>{fmt(receipt.total)}</div>
         <div className="text-[13px] text-[#515152] mt-0.5">
           {receipt.guestName && <>{receipt.guestName} · </>}
@@ -1644,10 +1710,10 @@ const PaymentModal = ({
                 lineEdit.onSaved?.();
               }} />
           )}
-          {(readFailed || memberStale === 'failed') && !editLineId && (
+          {(readFailed || ownReadFailed || memberStale === 'failed') && !editLineId && (
             <div role="alert" data-testid="read-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
               <span className="flex-1">Could not read the latest services and amounts. Collect stays off until they are read.</span>
-              <button type="button" className="font-medium underline underline-offset-2" onClick={() => { if (memberStale === 'failed') { setMemberStale('loading'); setMemberTick((n) => n + 1); } if (readFailed) onRetryRead?.(); }}>Retry</button>
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => { if (memberStale === 'failed') { setMemberStale('loading'); setMemberTick((n) => n + 1); } if (readFailed) onRetryRead?.(); if (ownReadFailed) refreshStale(); }}>Retry</button>
             </div>
           )}
           {Object.values(lineStale).includes('failed') && !editLineId && (
@@ -1750,10 +1816,10 @@ const PaymentModal = ({
             </div>
           )}
 
-          {skippedBookingsPreview.length > 0 && (
-            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[#FEF7E8] border border-[#F3E2B8] text-[12px] text-[#92600A]">
+          {(skippedBookingsPreview.length > 0 || unallocatedNote) && (
+            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[#FEF7E8] border border-[#F3E2B8] text-[12px] text-[#92600A]" data-testid="checkout-unallocated">
               <Icon name="AlertTriangle" size={13} className="mt-0.5 flex-none" />
-              <span>Entered amount won't cover {skippedBookingsPreview.map((s) => s.bookingNumber || s.bookingId).join(', ')}. {skippedBookingsPreview.length > 1 ? 'These stay' : 'This stays'} unpaid.</span>
+              <span>{unallocatedNote || <>Entered amount won't cover {skippedBookingsPreview.map((s) => s.bookingNumber || s.bookingId).join(', ')}. {skippedBookingsPreview.length > 1 ? 'These stay' : 'This stays'} unpaid.</>}</span>
             </div>
           )}
 

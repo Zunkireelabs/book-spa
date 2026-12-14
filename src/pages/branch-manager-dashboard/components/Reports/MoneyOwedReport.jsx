@@ -1,4 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
+import { notRecordedNotice } from '../../../../utils/checkoutReceipt';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from 'components/AppIcon';
@@ -8,7 +9,7 @@ import { useAuth } from 'contexts/AuthContext';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { downloadCsv } from 'utils/csvExport';
-import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocations } from 'services/api';
+import { fetchMoneyOwed, fetchDueHolderNames, setDueHolder, recordPayment, getCustomerOutstandingBalance, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from 'services/api';
 import { moneyOwedInsights, reminderText, reminderAllText } from 'lib/reportInsights';
 import ReportFrame, { InsightList } from './ReportFrame';
 import SettledDueHistoryPanel from '../Outstanding/SettledDueHistoryPanel';
@@ -118,17 +119,29 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   };
   // ZNLY-233: every checkout goes through the one shared submit, so products on the bill are saved (never dropped); no products => the treatment-only path below.
   const handleRecordPayment = (payload) => submitCheckout({ bookingId: paying?.id, payload, treatment: recordTreatmentOnly, onSaved: () => load() });
-  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits }) => {
+  // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the list.
+  const refreshPaying = async () => {
+    if (!paying) return;
+    const fresh = await fetchPayMoney([paying.id, ...others.map((o) => o.bookingId)], { strict: true });
+    const f = fresh[paying.id];
+    if (f) setPaying((r) => (r ? { ...r, total: f.finalAmount, paid: f.amountPaid } : r));
+    setOthers((list) => list.map((o) => withFreshMoney(o, fresh)));
+    load();
+  };
+  const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {
     if (!paying) return { error: { message: 'No booking selected.' } };
+    const stale = await assertPricesCurrent(expectedFinals);
+    if (stale) return stale;
     setSubmitting(true);
-    const result = await recordPayment({ bookingId: paying.id, tenders, dueHolderName, notes });
+    const result = await recordPayment({ bookingId: paying.id, tenders, dueHolderName, notes, expectedFinal: expectedFinals[paying.id] });
     if (result.error) { setSubmitting(false); return { error: result.error }; }
     const tipNote = await recordTips({ bookingId: paying.id, tipSplits });
-    const failures = await recordBundledAllocations({ allocations: additionalAllocations, notes, bookings: others });
+    const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: others, expectedFinals });
+    const tail = notRecordedNotice(notRecorded, 'Those');
     setSubmitting(false);
     await load(); // refresh after payment
-    if (failures.length) flash(`Payment recorded for ${paying.ref}, but NOT recorded for: ${failures.join('; ')}. Those still show as owed.`);
-    return { error: null, tipNote };
+    if (tail) flash(`Payment recorded for ${paying.ref}${tail}`);
+    return { error: null, tipNote, notRecorded };
   };
 
   const insightList = (
@@ -307,6 +320,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
           lineEdit={{ onSaved: () => load() }}
           booking={{ bookingId: paying.id, booking_number: paying.ref, branchId: paying.branch_id, finalAmount: paying.total, amountPaid: paying.paid, service: paying.service, dueHolderName: paying.responsible || '' }}
           additionalBookings={others}
+          onStale={refreshPaying}
           dueHolderSuggestions={suggestions}
           onConfirm={handleRecordPayment}
           savesProducts
