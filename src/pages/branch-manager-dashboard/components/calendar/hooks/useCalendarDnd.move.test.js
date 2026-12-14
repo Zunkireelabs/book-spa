@@ -167,6 +167,20 @@ describe('touch move mode', () => {
     expect(showToast).toHaveBeenCalledWith("A booking with more than one staff member can't change time by dragging yet.", 'info');
   });
 
+  it('ZNLY-707: a mouse drag of a Ctrl-selected shared card in its own column writes nothing and says where to change the time', async () => {
+    const api = await import('../../../../../services/api');
+    const shared = { isShared: true, _colTherapistId: 'tA' };
+    const { hook, props, booking, showToast } = setup([raw({ booking_therapists: [{ therapist_id: 'tA' }, { therapist_id: 'tC' }] })], shared);
+    hook.rerender({ ...props, getSelectedBookingsRef: { current: () => [{ ...booking, _colTherapistId: 'tA' }, { ...booking, _colTherapistId: 'tC' }] } });
+    const active = { id: 'b1__tA', data: { current: { booking, type: 'booking' } } };
+    const activatorEvent = { clientY: 0, type: 'pointerdown', target: { closest: () => ({ getBoundingClientRect: () => ({ top: 0 }) }) } };
+    act(() => hook.result.current.handleDragStart({ active, activatorEvent }));
+    act(() => { const ev = new Event('pointermove'); ev.pointerType = 'mouse'; ev.clientY = 144; document.dispatchEvent(ev); }); // the mouse is two hours below the card's top
+    act(() => hook.result.current.handleDragEnd({ active, activatorEvent, delta: { x: 0, y: 144 }, over: { data: { current: { day: '2026-12-12', colId: 'tA', openHour: 9 } } } }));
+    expect(api.updateTherapistTime).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith("A booking with more than one staff member can't change time by dragging yet.", 'info');
+  });
+
   it('A4: the page going hidden cancels a draft but not an open confirm', () => {
     const { hook, booking } = setup();
     act(() => hook.result.current.pickBooking(booking, 'b1__tA'));

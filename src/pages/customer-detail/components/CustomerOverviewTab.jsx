@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { fetchCustomerPhotos, fetchCustomerDocuments } from '../../../services/api';
 import { Card, VisitRow, visitMoney, npr, dayDate, longDate, clock } from './CustomerVisitRow';
 import { shortDate } from '../../../utils/customerDirectory';
+import { useViewOnly } from '../../../contexts/AuthContext';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { MEMBERSHIP_ENABLED, VOUCHER_ENABLED } from '../../../lib/featureFlags';
 
 const CustomerOverviewTab = ({ data, detail, onOpenBooking, onNavigateTab, onEdit, onNewBooking, readOnly }) => {
   const { staffLabel } = useIndustry();
   const c = data.customer;
+  const viewOnly = useViewOnly();
   const staffWord = String(staffLabel || 'therapist').toLowerCase();
   const [files, setFiles] = useState(null);
   useEffect(() => {
@@ -60,7 +62,7 @@ const CustomerOverviewTab = ({ data, detail, onOpenBooking, onNavigateTab, onEdi
       </div>
 
       <div className="flex flex-col gap-4 min-w-0">
-        <Card title="About" link="Edit" onLink={onEdit}>
+        <Card title="About" link={viewOnly ? undefined : 'Edit'} onLink={onEdit}>
           <div className="px-4 pt-1 pb-2">
             {about.length === 0 ? <p className="py-3 text-[13px] text-text-secondary">Nothing added yet.</p> : about.map(([k, v]) => (
               <div key={k} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2.5 py-2 border-b border-border last:border-b-0 text-[13px]"><span className="text-text-secondary">{k}</span><span>{v}</span></div>

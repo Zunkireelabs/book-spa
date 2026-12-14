@@ -160,6 +160,20 @@ describe('friendlyError: payment above the price (ZNLY-615)', () => {
   });
 });
 
+describe('friendlyError: role refusals (ZNLY-703)', () => {
+  it('a view-only refusal is one plain line, from either source', () => {
+    const line = "View-only account: you can't change this.";
+    expect(friendlyError({ message: 'staff_update_customer_contact: staff, manager, or admin role required' })).toBe(line);
+    expect(friendlyError({ message: 'VIEW_ONLY: View-only account: you cannot make changes' })).toBe(line);
+  });
+  it('a manager-only refusal never tells a staff login it is view-only', () => {
+    for (const message of ['some_fn: manager or admin role required', 'fetch_duplicate_candidates: requires manager or admin role', 'some_fn: admin only', 'manager or admin only']) {
+      expect(friendlyError({ message })).toBe("Your account isn't allowed to do this.");
+    }
+    expect(friendlyError({ message: 'only admin can backdate activation' })).toBe('Only admin can backdate activation');
+  });
+});
+
 describe('friendlyError: reschedule keeps every person (ZNLY-706)', () => {
   it('ALREADY_ON_BOOKING → the plain sentence, no code', () => {
     expect(friendlyError({ code: 'P0707', message: 'ALREADY_ON_BOOKING: Maya is already on this booking. Pick another person, or swap them first.' }))

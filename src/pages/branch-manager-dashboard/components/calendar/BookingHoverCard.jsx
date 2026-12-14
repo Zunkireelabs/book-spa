@@ -158,11 +158,18 @@ export function AlertsBlock({ customerNotes, specialRequests, className = '' }) 
 function Avatars({ names }) {
   return (
     <span className="flex -space-x-1.5 shrink-0">
-      {names.slice(0, 3).map((n) => (
-        <span key={n} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">{initialsOf(n)}</span>
+      {names.slice(0, 3).map((n, i) => (
+        <span key={`${n}-${i}`} className="w-5 h-5 rounded-full bg-gray-100 text-gray-700 ring-2 ring-surface flex items-center justify-center text-[9px] font-medium">{initialsOf(n)}</span>
       ))}
     </span>
   );
+}
+
+// One entry per staff id: one person on two steps shows once, two different people with the same name stay two (ZNLY-723).
+export function hoverStaffNames(booking) {
+  if (!booking.therapists) return [...new Set((booking.therapistName || '').split(/,\s*/).filter(Boolean))];
+  const seen = new Set();
+  return booking.therapists.filter(t => !seen.has(t.id) && seen.add(t.id)).map(t => t.name);
 }
 
 export function BookingHoverContent({ booking, draggable }) {
@@ -171,7 +178,7 @@ export function BookingHoverContent({ booking, draggable }) {
   const { flagOn: byCategory, categories } = useCategoryColors();
   const catFill = byCategory ? categoryFill(findCategory(categories, booking.serviceCategory)?.color) : null;
   const range = compactRange(booking.startTime, booking.endTime, use24h);
-  const names = (booking.therapistName || '').split(/,\s*/).filter(Boolean);
+  const names = hoverStaffNames(booking);
   const shownNames = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
   const amount = booking.finalAmount ?? booking.baseAmount;
   const phone = formatPhone(booking.customerPhone);

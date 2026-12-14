@@ -1,5 +1,6 @@
 import { useBookingPanelPrefetch } from '../../../../hooks/useBookingPanelPrefetch';
 import { createRefuseHold } from './refuseHold';
+import { spansBooking } from './heldBookings';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import React, { useState, useRef, useEffect, useCallback, useId, useLayoutEffect, useContext } from 'react';
 import { MoveModeContext, showEndGrip } from './moveMode';
@@ -40,6 +41,16 @@ function isTimeLocked(booking) {
   return getNepalNow() >= start;
 }
 
+// What a finger held on a card that cannot be moved is told (the card and its row in the "+N" list share it).
+export const refuseText = (booking, ownOnly) => (ownOnly
+  ? 'Ask a manager to move this booking.'
+  : `${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`);
+
+// One id per drawn card: the draggable's id and the key of its row in the "+N" list. Combo parts can share a column, so each carries its index (ZNLY-707).
+export const cardDragId = (booking) => ((booking._colTherapistId || booking._colRoomId)
+  ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}`
+  : (booking.bookingId || booking.id));
+
 // Check if booking can be dragged
 export function canDragBooking(booking, viewOnly = false, ownOnly = false) {
   if (viewOnly || ownOnly) return false; // ZNLY-697 view-only; ZNLY-701 own-bookings-only (cannot read the moved row back)
@@ -79,14 +90,12 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const lenNow = toMinutes(booking.endTime) != null && toMinutes(booking.startTime) != null ? toMinutes(booking.endTime) - toMinutes(booking.startTime) : null;
   const baseLen = booking.serviceMinutes ?? booking.serviceDuration; // the calendar's rows carry serviceDuration, the panel's carry serviceMinutes
   // ZNLY-666: a finger hold picks the card (touch move mode; see useCalendarDnd). Only the picked card shows its end grip on a touch screen, so a scroll can't catch it.
-  const dragId = (booking._colTherapistId || booking._colRoomId)
-    ? `${booking.bookingId || booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` // combo parts can share a column
-    : (booking.bookingId || booking.id);
+  const dragId = cardDragId(booking);
   const { pickedKey, heldKey, hasDraft, notify } = useContext(MoveModeContext);
   const isPicked = pickedKey != null && (pickedKey === dragId || heldKey === dragId);
   const coarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   const canExtendThis = showEndGrip({ extendEnabled, isPicked, hasDraft, phone, coarse }) && !!onExtend && baseLen > 0 && lenNow > 0 && ['pending', 'confirmed', 'in-progress'].includes(String(booking.status || '').toLowerCase())
-    && !booking.isLocked && !booking.isCombo && !booking.isRoomShared;
+    && !booking.isLocked && !booking.isCombo && !booking.isRoomShared && spansBooking(booking);
   const startExtend = (e) => {
     if (e.button != null && e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
@@ -160,7 +169,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const refuseHandlers = !isDraggable && !viewOnly && notify ? { // a view-only login is simply not given a move: no "can't be moved" hint either
     onPointerDown: (e) => {
       if (e.pointerType !== 'touch') return;
-      refuseHold.current.start(e.clientX, e.clientY, () => notify(ownOnly ? 'Ask a manager to move this booking.' : `${lockReason(booking, getNepalNow()) || 'This booking can\'t be moved by dragging'}. Open it to change the time or staff.`));
+      refuseHold.current.start(e.clientX, e.clientY, () => notify(refuseText(booking, ownOnly)));
     },
     onPointerMove: (e) => refuseHold.current.move(e.clientX, e.clientY),
     onPointerUp: () => refuseHold.current.cancel(),

@@ -183,8 +183,8 @@ const OverviewSection = ({ data, loading, error, onRetry, today, nowTime, isServ
           <p className="text-sm font-medium text-text-primary">Most booked · {monthName}</p>
           {top.length === 0 ? <p className="mt-3 text-sm text-text-secondary">No bookings yet this month.</p> : (
             <ul className="mt-2">
-              {top.map((s) => (
-                <li key={s.name} className="flex items-center gap-3 h-[30px] text-sm">
+              {top.map((s, i) => (
+                <li key={`${s.name}-${i}`} className="flex items-center gap-3 h-[30px] text-sm">
                   <span className="w-36 truncate text-text-primary">{s.name}</span>
                   <span className="flex-1 h-1 rounded-full bg-[#EFEFED] overflow-hidden"><span className="block h-full rounded-full bg-[#7FA877]" style={{ width: `${(s.count / topMax) * 100}%` }} /></span>
                   <span className="w-6 text-right tabular-nums text-text-secondary">{s.count}</span>

@@ -161,6 +161,9 @@ export const ERROR_CATALOG = {
     // The server's own sentence already says "Move it to today …": don't say it twice.
     return { lead: m || 'This booking is for another day.', how: /move it to today/i.test(m) ? '' : 'Move it to today to start or complete it.', actions: [] };
   }),
+  // Reschedule refusals (migration 508): the server's own sentence names the person; no retry can fix them, and the reschedule card has no fix buttons.
+  ALREADY_ON_BOOKING: fix((c, e) => ({ lead: endStop(safeMsg(e)) || `${who(c)} is already on this booking.`, how: '', actions: [] }), 'staff'),
+  SLICE_PAST_MIDNIGHT: fix((c, e) => ({ lead: endStop(safeMsg(e)) || `${who(c)} would run past midnight at that time.`, how: '', actions: [] }), 'time'),
   REASON_REQUIRED: fix(() => ({ lead: 'Add a reason first.', how: 'Cancelling or marking a no-show needs a short reason.', actions: [] })),
   SCHEDULING_CONFLICT: fix((c) => ({ lead: `That time clashes with another booking ${when(c)}.`, how: c.hasRooms ? 'Pick another time, person or room.' : 'Pick another time or person.', actions: [...timeActions(c), pickStaff] }), 'time'),
   COUPLE_SERVICE_NOT_ALLOWED_IN_GROUP: fix((c) => ({
