@@ -1019,6 +1019,7 @@ CREATE OR REPLACE FUNCTION public.redeem_package_session(p_package_id uuid, p_bo
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 DECLARE
   v_role          user_role := get_user_role();
