@@ -54,8 +54,7 @@ describe('booking panel layout', () => {
     expect(before(screen.getByText('More details'), total)).toBe(true);
     expect(before(total, checkout)).toBe(true);
     expect(before(screen.getByText('Svc uuid-1'), screen.getByText('More details'))).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Svc uuid-1' }));
-    expect(screen.getByText('Start this service')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start Svc uuid-1' })).toBeTruthy(); // the row's own next-step button
     expect(screen.queryByText('Change staff')).toBeNull();
   });
 

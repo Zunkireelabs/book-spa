@@ -62,8 +62,7 @@ describe('BookingActionModal guidance cards', () => {
     const onClose = vi.fn();
     render(<Modal {...base} initialTab={null} onUpdateStatus={onUpdateStatus} onClose={onClose} />);
     await screen.findAllByRole('button');
-    fireEvent.click(screen.getByRole('button', { name: /^Actions for/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /^start/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Start / }));
     await waitFor(() => expect(document.querySelector('[data-guide-card="REASON_REQUIRED"]')).toBeTruthy());
     expect(onClose).not.toHaveBeenCalled();
   });

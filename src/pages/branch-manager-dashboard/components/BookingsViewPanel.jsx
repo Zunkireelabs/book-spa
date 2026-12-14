@@ -47,6 +47,7 @@ import ScrollRow from '../../../components/ui/ScrollRow';
 import { ErrorBlock, SearchBox, CARD_TOP } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
 import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
+import { Select, SelectItem } from 'components/base/select/select';
 import { Pagination } from 'components/base/pagination/pagination';
 import { Skeleton } from 'components/base/skeleton/skeleton';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
@@ -576,25 +577,25 @@ const BookingsViewPanel = ({ branchId }) => {
   const setFilter = (k) => (v) => patch({ [k]: v });
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone, booking" ariaLabel="Search bookings" />;
+  // BoardUI Select dropdowns (the Customers data-table header): "" (no filter) <-> the 'all' key.
+  const pick = (label, allLabel, opts, value, key) => (
+    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-40" selectedKey={value || 'all'} onSelectionChange={(k) => setFilter(key)(k === 'all' ? '' : String(k))}>
+      <SelectItem id="all" textValue={allLabel}>{allLabel}</SelectItem>
+      {opts.map((o) => <SelectItem key={o.id} id={String(o.id)} textValue={o.label}>{o.label}</SelectItem>)}
+    </Select>
+  );
   const chips = (
     <>
-      <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('th')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
-      <FilterChip label="Service" value={filters.service} options={serviceOptions} onChange={setFilter('sv')} selectedLabel={serviceOptions.find((o) => o.id === filters.service)?.label} />
-      {enableRooms && <FilterChip label={locationLabel} value={filters.room} options={roomOptions} onChange={setFilter('rm')} selectedLabel={roomOptions.find((o) => o.id === filters.room)?.label} />}
+      {pick(teamMemberWord(), `All ${teamMemberLower()}s`, therapistOptions, filters.therapist, 'th')}
+      {pick('Service', 'All services', serviceOptions, filters.service, 'sv')}
+      {enableRooms && pick(locationLabel, `All ${locationLabel.toLowerCase()}s`, roomOptions, filters.room, 'rm')}
     </>
   );
   const sortCols = (
-    <div className="flex items-center gap-2 sm:ml-auto">
-      <Menu title="Sort by" trigger={(open, toggle) => (
-        <Button variant="ghost" onClick={toggle} aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-button-ghost-hover!' : ''}
-          trailingIcon={<Icon name="ChevronDown" className={`spa-transition-fast`} />}>
-          Sort <b className="text-body-medium text-text-primary">{SORTS[sort].label}</b>
-        </Button>)}>
-        {(close) => Object.entries(SORTS).map(([id, s]) => (
-          <Button key={id} variant="ghost" size="small" role="menuitemradio" aria-checked={sort === id} onClick={() => { patch({ sort: id === 'time' ? '' : id }); close(); }} className="w-full justify-start">
-            {MENU_CHECK(sort === id)}{s.label}
-          </Button>))}
-      </Menu>
+    <div className="flex items-center gap-2.5">
+      <Select aria-label="Sort by" className="shrink-0" popoverClassName="min-w-40" selectedKey={sort} renderValue={`Sort: ${SORTS[sort].label}`} onSelectionChange={(k) => patch({ sort: k === 'time' ? '' : String(k) })}>
+        {Object.entries(SORTS).map(([id, o]) => <SelectItem key={id} id={id} textValue={o.label}>{o.label}</SelectItem>)}
+      </Select>
       <Menu title="Columns" trigger={(open, toggle) => (
         <Button variant="secondary" iconOnly icon={<Icon name="Columns" />} onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-background-primary-hover!' : ''} />)}>
         {() => COLUMN_DEFS.map((c) => (
@@ -760,9 +761,12 @@ const BookingsViewPanel = ({ branchId }) => {
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
         <div className="pt-3 pb-3">{viewRow}</div>
         <div className={`flex items-center gap-2 pt-3 pb-3 flex-wrap ${CARD_TOP}`}>
-          {dateNav}{searchBox}
-          {isMd && <>{chips}</>}
-          {isMd && sortCols}
+          {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
+          {dateNav}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            {isMd && <>{chips}{sortCols}</>}
+            {searchBox}
+          </div>
         </div>
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}</ScrollRow>}

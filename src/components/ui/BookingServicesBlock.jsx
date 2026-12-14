@@ -60,15 +60,20 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own }) => {
   );
 };
 
+// The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
+const RowStep = ({ acts, busy, name }) => {
+  const step = acts?.confirm ? ['Confirm', acts.confirm] : acts?.start ? ['Start', acts.start] : acts?.done ? ['Done', acts.done] : null;
+  if (!step) return null;
+  return <Tooltip label={step[1].reason || undefined} className="contents"><Button variant="secondary" size="sm" disabled={step[1].disabled || busy} onClick={step[1].run} aria-label={`${step[0]} ${name}`} className="shrink-0">{step[0]}</Button></Tooltip>;
+};
+
 // The ⋮ on a service row: one white popover with every action for THAT service (start / confirm / done, Edit, length, remove). Edit opens the form for this service only. Discount is checkout-only.
 const RowMenu = ({ r, acts, len, busy }) => {
-  const main = acts.start ? ['Start this service', 'Play', acts.start] : acts.done ? ['Mark as done', 'CheckCircle', acts.done] : acts.confirm ? ['Confirm this service', 'Check', acts.confirm] : null;
   return (
     <SideMenu label={`Actions for ${r.name}`}>{(close) => {
       const run = (fn) => () => { close(); fn(); };
       return (<>
           {acts.lock && <p className="flex items-center gap-2 px-2 py-1.5 text-caption-1-medium text-text-secondary" data-row-locked><Icon name="Lock" size={12} />{acts.lock}</p>}
-          {main && <Tooltip label={main[2].reason || undefined} className="contents"><Button variant="ghost" size="sm" fullWidth role="menuitem" disabled={main[2].disabled || busy} onClick={run(main[2].run)} className="justify-start gap-2"><Icon name={main[1]} size={18} />{main[0]}</Button></Tooltip>}
           {acts.edit && <Button variant="ghost" size="sm" fullWidth role="menuitem" onClick={run(acts.edit.run)} className="justify-start gap-2"><Icon name="Pencil" size={18} />Edit</Button>}
           {len && (
             <div className="flex items-center gap-2 px-2 py-1" data-length-controls>
@@ -237,6 +242,7 @@ const BookingServicesBlock = ({
                     {canViewPrices && <span className={`text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
                     {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
                   </button>
+                  <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
                   {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len) && <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} />}
                 </div>
                 {editNode?.(r)}
