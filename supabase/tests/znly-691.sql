@@ -305,17 +305,160 @@ BEGIN
   RAISE NOTICE 'ZNLY-691 wallet / package server-check cases PASSED';
 END $$;
 
+-- ZNLY-691 CodeRabbit round 2: the voucher / referral tenders are checked by the server too (stale -> refused and untouched, fresh -> pays,
+-- the old-arity call still resolves), and the package redemption + its payment row are ONE transaction.
+SELECT set_config('request.jwt.claims', '{"sub":"69100000-0000-0000-0000-000000000101","role":"authenticated"}', true);
+DO $$
+DECLARE
+  ORG constant uuid := '69100000-0000-0000-0000-00000000000a'; BR constant uuid := '69100000-0000-0000-0000-0000000000a1';
+  RM constant uuid := '69100000-0000-0000-0000-0000000e0001'; SV constant uuid := '69100000-0000-0000-0000-0000000f0001';
+  CU constant uuid := '69100000-0000-0000-0000-0000000c0001'; ST constant uuid := '69100000-0000-0000-0000-000000000101';
+  CU2 constant uuid := '69100000-0000-0000-0000-0000000c0002'; CU3 constant uuid := '69100000-0000-0000-0000-0000000c0003';
+  CU4 constant uuid := '69100000-0000-0000-0000-0000000c0004';
+  V1 constant uuid := '69100000-0000-0000-0000-0000000d00c1'; VT constant uuid := '69100000-0000-0000-0000-0000000d00c0';
+  R1 constant uuid := '69100000-0000-0000-0000-0000000d00e1'; R2 constant uuid := '69100000-0000-0000-0000-0000000d00e2'; R3 constant uuid := '69100000-0000-0000-0000-0000000d00e3';
+  PK constant uuid := '69100000-0000-0000-0000-0000000d00b2'; PK2 constant uuid := '69100000-0000-0000-0000-0000000d00b3';
+  bk uuid; k int := 0; n int; n0 int; msg text; flag boolean; red package_redemptions; red2 package_redemptions; key uuid;
+BEGIN
+  EXECUTE 'RESET ROLE';
+  INSERT INTO customers (id, org_id, branch_id, full_name, phone) VALUES
+    (CU2, ORG, BR, 'ZZ691 Ref 2', '9800006912'), (CU3, ORG, BR, 'ZZ691 Ref 3', '9800006913'), (CU4, ORG, BR, 'ZZ691 Ref 4', '9800006914');
+  INSERT INTO voucher_types (id, org_id, name, code_prefix, standard_price) VALUES (VT, ORG, 'ZZ691 VT', 'ZV', 100);
+  INSERT INTO vouchers (id, org_id, branch_id, voucher_type_id, voucher_code, issued_date, expiry_date, guest_name, actual_price, total_amount_issued, amount_paid, customer_id)
+    VALUES (V1, ORG, BR, VT, 'ZV-691-1', current_date, current_date + 300, 'ZZ691 Member', 20000, 20000, 20000, CU);
+  -- a wallet referral reward worth 5000 for CU (credited), and two voucher rewards worth 300 each
+  INSERT INTO customer_referrals (id, org_id, referring_customer_id, referred_customer_id, booking_id, reward_status, reward_type, reward_amount, requested_reward_amount)
+    VALUES (R1, ORG, CU, CU2, '69100000-0000-0000-0000-0000000b0001', 'credited', 'wallet', 5000, 5000),
+           (R2, ORG, CU, CU3, '69100000-0000-0000-0000-0000000b0002', 'credited', 'voucher', NULL, 300),
+           (R3, ORG, CU, CU4, '69100000-0000-0000-0000-0000000b0003', 'credited', 'voucher', NULL, 300);
+  INSERT INTO customer_referral_credits (org_id, referral_id, customer_id, amount) VALUES (ORG, R1, CU, 5000);
+
+  -- one fresh 1000 booking per case; the price is raised to 1500 on "another device" before the stale call
+  FOR k IN 1..8 LOOP
+    INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+    VALUES (('69100000-0000-0000-0000-0000000b02' || lpad(k::text, 2, '0'))::uuid, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', current_date + 200 + k, '11:00', '12:00',
+            ((current_date + 200 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 200 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
+  END LOOP;
+  UPDATE bookings SET base_amount = 1500, final_amount = 1500 WHERE id::text LIKE '69100000-0000-0000-0000-0000000b02%' AND right(id::text, 2) IN ('01','02','03','04');
+
+  -- referral wallet (booking 1)
+  bk := '69100000-0000-0000-0000-0000000b0201';
+  SELECT count(*) INTO n0 FROM customer_referral_debits WHERE customer_id = CU;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN PERFORM record_referral_wallet_payment(bk, 1000, NULL, 1000); ASSERT false, 'F1 stale price must be refused';
+  EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'F1 wrong error: ' || msg; END;
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM customer_referral_debits WHERE customer_id = CU; ASSERT n = n0, 'F1 referral wallet untouched';
+  SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'F1 no payment row';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM record_referral_wallet_payment(bk, 1500, NULL, 1500);
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM customer_referral_debits WHERE customer_id = CU; ASSERT n = n0 + 1, 'F2 fresh price debits the referral wallet';
+
+  -- voucher by id (booking 2)
+  bk := '69100000-0000-0000-0000-0000000b0202';
+  SELECT count(*) INTO n0 FROM voucher_claims WHERE voucher_id = V1;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN PERFORM record_voucher_wallet_payment(bk, V1, 1000, NULL, 1000); ASSERT false, 'V1 stale price must be refused';
+  EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'V1 wrong error: ' || msg; END;
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM voucher_claims WHERE voucher_id = V1; ASSERT n = n0, 'V1 voucher untouched';
+  SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'V1 no payment row';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM record_voucher_wallet_payment(bk, V1, 1500, NULL, 1500);
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM voucher_claims WHERE voucher_id = V1; ASSERT n = n0 + 1, 'V2 fresh price claims the voucher';
+
+  -- pooled voucher draw (booking 3)
+  bk := '69100000-0000-0000-0000-0000000b0203';
+  SELECT count(*) INTO n0 FROM voucher_claims WHERE voucher_id = V1;
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN PERFORM record_voucher_wallet_payment_pooled(bk, 1000, NULL, 1000); ASSERT false, 'P1 stale price must be refused';
+  EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'P1 wrong error: ' || msg; END;
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM voucher_claims WHERE voucher_id = V1; ASSERT n = n0, 'P1 pool untouched';
+  SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'P1 no payment row';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM record_voucher_wallet_payment_pooled(bk, 1500, NULL, 1500);
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM voucher_claims WHERE voucher_id = V1; ASSERT n = n0 + 1, 'P2 fresh price draws from the pool';
+
+  -- referral voucher (booking 4, reward R2): stale -> not redeemed
+  bk := '69100000-0000-0000-0000-0000000b0204';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  BEGIN PERFORM redeem_referral_voucher(R2, bk, 1000); ASSERT false, 'RV1 stale price must be refused';
+  EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'RV1 wrong error: ' || msg; END;
+  EXECUTE 'RESET ROLE';
+  ASSERT (SELECT redeemed_at FROM customer_referrals WHERE id = R2) IS NULL, 'RV1 reward not redeemed';
+  SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'RV1 no payment row';
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM redeem_referral_voucher(R2, bk, 1500);
+  EXECUTE 'RESET ROLE';
+  ASSERT (SELECT redeemed_at FROM customer_referrals WHERE id = R2) IS NOT NULL, 'RV2 fresh price redeems';
+
+  -- the old-arity calls still resolve (record_group_payment and older clients)
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  PERFORM record_referral_wallet_payment('69100000-0000-0000-0000-0000000b0205', 100);
+  PERFORM record_voucher_wallet_payment('69100000-0000-0000-0000-0000000b0206', V1, 100);
+  PERFORM record_voucher_wallet_payment_pooled('69100000-0000-0000-0000-0000000b0207', 100);
+  PERFORM redeem_referral_voucher(R3, '69100000-0000-0000-0000-0000000b0208');
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM payments WHERE booking_id::text LIKE '69100000-0000-0000-0000-0000000b020%' AND right(booking_id::text, 2) IN ('05','06','07','08'); ASSERT n = 4, 'O1 the old-arity calls still pay, got ' || n;
+
+  -- package session + its payment in ONE transaction
+  INSERT INTO packages (id, org_id, branch_id, package_type_id, issued_date, expiry_date, paid_amount, sessions_total) VALUES (PK2, ORG, BR, '69100000-0000-0000-0000-0000000d00b1', current_date, current_date + 200, 3000, 3);
+  FOREACH flag IN ARRAY ARRAY[false, true] LOOP
+    UPDATE organizations SET multi_service_bookings = flag WHERE id = ORG;
+    k := k + 1; bk := ('69100000-0000-0000-0000-0000000b03' || lpad(k::text, 2, '0'))::uuid; key := gen_random_uuid();
+    INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+    VALUES (bk, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', current_date + 300 + k, '11:00', '12:00',
+            ((current_date + 300 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 300 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
+    SELECT count(*) INTO n0 FROM package_redemptions WHERE package_id = PK2;
+    -- the price changes between the screen and the call: nothing consumed, nothing written
+    UPDATE bookings SET base_amount = 1200, final_amount = 1200 WHERE id = bk;
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1000, 1000, key, NULL); ASSERT false, 'S1 stale price must be refused';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S1 wrong error: ' || msg; END;
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0, 'S1 session not consumed';
+    SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'S1 no payment row';
+    -- the PAYMENT is refused after the redemption row was written (amount above the balance): both roll back together
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 5000, key, NULL); ASSERT false, 'S2 an over-payment must be refused';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'OVERPAYMENT:%', 'S2 wrong error: ' || msg; END;
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0, 'S2 the redemption rolled back with the refused payment, got ' || n;
+    SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'S2 no payment row';
+    -- fresh price: one session AND one SessionPackage row of the amount
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    red := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0 + 1, 'S3 exactly one session consumed';
+    ASSERT (SELECT count(*) FROM payments WHERE booking_id = bk AND payment_mode = 'SessionPackage' AND amount = 1200) = 1, 'S3 one SessionPackage payment of 1200';
+    ASSERT (SELECT payment_status FROM bookings WHERE id = bk) = 'paid', 'S3 the booking is paid';
+    -- a retry of the same attempt (same key): the first redemption comes back, no second session, no second payment
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
+    EXECUTE 'RESET ROLE';
+    ASSERT red2.id = red.id, 'S4 the retry returns the first redemption';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0 + 1, 'S4 no second session on a retry';
+    SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 1, 'S4 no second payment on a retry';
+    DELETE FROM package_redemptions WHERE package_id = PK2 AND booking_id = bk;
+  END LOOP;
+  RAISE NOTICE 'ZNLY-691 voucher / referral / atomic package cases PASSED';
+END $$;
+
 DO $$
 DECLARE f text; n int;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['public.record_booking_payment(uuid,jsonb,uuid,text,numeric)', 'public.checkout_booking_with_products(uuid,jsonb,jsonb,text,text,jsonb,numeric)', 'public.record_group_payment(jsonb)', 'public.record_membership_payment(uuid,numeric,text,numeric)', 'public.redeem_package_session(uuid,uuid,uuid,text,text,numeric)'] LOOP
+  FOREACH f IN ARRAY ARRAY['public.record_booking_payment(uuid,jsonb,uuid,text,numeric)', 'public.checkout_booking_with_products(uuid,jsonb,jsonb,text,text,jsonb,numeric)', 'public.record_group_payment(jsonb)', 'public.record_membership_payment(uuid,numeric,text,numeric)', 'public.redeem_package_session(uuid,uuid,uuid,text,text,numeric,numeric,uuid,text)', 'public.record_referral_wallet_payment(uuid,numeric,text,numeric)', 'public.redeem_referral_voucher(uuid,uuid,numeric)', 'public.record_voucher_wallet_payment(uuid,uuid,numeric,text,numeric)', 'public.record_voucher_wallet_payment_pooled(uuid,numeric,text,numeric)'] LOOP
     ASSERT NOT has_function_privilege('anon', f, 'EXECUTE'), 'G1 anon must not execute ' || f;
     ASSERT NOT has_function_privilege('public', f, 'EXECUTE'), 'G1 PUBLIC must not execute ' || f;
     ASSERT has_function_privilege('authenticated', f, 'EXECUTE'), 'G2 authenticated can execute ' || f;
     ASSERT has_function_privilege('service_role', f, 'EXECUTE'), 'G2 service_role can execute ' || f;
   END LOOP;
-  SELECT count(*) INTO n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('record_booking_payment', 'checkout_booking_with_products', 'record_group_payment', 'record_membership_payment', 'redeem_package_session');
-  ASSERT n = 5, 'G3 exactly one overload of each, got ' || n;
+  SELECT count(*) INTO n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('record_booking_payment', 'checkout_booking_with_products', 'record_group_payment', 'record_membership_payment', 'redeem_package_session', 'record_referral_wallet_payment', 'redeem_referral_voucher', 'record_voucher_wallet_payment', 'record_voucher_wallet_payment_pooled');
+  ASSERT n = 9, 'G3 exactly one overload of each, got ' || n;
 END $$;
 SELECT 'ZNLY-691 ALL PASSED' AS result;
 ROLLBACK;
