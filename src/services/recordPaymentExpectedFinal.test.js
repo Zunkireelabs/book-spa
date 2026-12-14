@@ -121,4 +121,26 @@ describe('recordPayment expectedFinal', () => {
     expect(f).toHaveLength(1);
     expect(f[0].amount).toBe(50);
   });
+  it('package session: ONE call redeems AND records the payment (no separate payment write), with the key and amount', async () => {
+    const pt = [{ amount: 1000, paymentMode: 'SessionPackage', packageId: 'pk1' }];
+    const r = await recordPayment({ bookingId: 'bk1', tenders: pt, expectedFinal: 1000, idempotencyKey: '11111111-1111-4111-8111-111111111111' });
+    expect(r.error).toBeNull();
+    const call = rpcMock.mock.calls.find(([fn]) => fn === 'redeem_package_session')[1];
+    expect(call).toMatchObject({ p_package_id: 'pk1', p_payment_amount: 1000, p_expected_final: 1000 });
+    expect(call.p_idempotency_key).toBeTruthy();
+    expect(paymentCalls()).toHaveLength(0);
+  });
+  it.each([
+    ['ReferralWallet', {}, 'record_referral_wallet_payment'],
+    ['ReferralVoucher', { referralId: 'rf1' }, 'redeem_referral_voucher'],
+    ['VoucherWallet', { voucherId: 'v1' }, 'record_voucher_wallet_payment'],
+    ['VoucherWallet', {}, 'record_voucher_wallet_payment_pooled'],
+  ])('%s tender: p_expected_final goes to %s%s and its refusal keeps the PRICE_CHANGED code', async (mode, extra, fn) => {
+    const tt = [{ amount: 1000, paymentMode: mode, ...extra }];
+    await recordPayment({ bookingId: 'bk1', tenders: tt, expectedFinal: 1000 });
+    expect(rpcMock.mock.calls.find(([name]) => name === fn)[1].p_expected_final).toBe(1000);
+    rpcMock.mockImplementation(async (name) => (name === fn ? { data: null, error: { message: 'PRICE_CHANGED: The price changed while you were paying.' } } : { data: { payment_ids: [] }, error: null }));
+    const r = await recordPayment({ bookingId: 'bk1', tenders: tt, expectedFinal: 1000 });
+    expect(r.error.code).toBe('PRICE_CHANGED');
+  });
 });

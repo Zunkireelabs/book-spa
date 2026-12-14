@@ -77,4 +77,27 @@ describe('PaymentModal after a line edit', () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm.mock.calls[0][0].expectedFinals.bk1).toBe(80);
   });
+
+  it('ZNLY-691: a host with no hostReadSeq: after a PRICE_CHANGED refusal and its re-read, the saved line-edit overlay does not bring the old 80 back (price restored to 100 elsewhere)', async () => {
+    api.savedFinal = 80;
+    api.fetchBookingById.mockResolvedValue({ data: { id: 'bk1', base_amount: 80, discount_amount: 0, final_amount: 80, discount_reason: null, payments: [] } });
+    const { plainError } = await import('../../services/api');
+    const onConfirm = vi.fn()
+      .mockResolvedValueOnce({ error: plainError({ code: 'P0001', message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' }) })
+      .mockResolvedValue({ data: {}, error: null });
+    let finishRead; const onStale = vi.fn(() => new Promise((r) => { finishRead = r; })); // the host's own async re-read, finished by the test: it hands back 100 (the same price the edit started from)
+    render(React.createElement(PaymentModal, { booking: { ...booking, base_amount: 100, final_amount: 100, amountDue: 100 }, lineEdit: {}, onConfirm, onStale, onClose: () => {} }));
+    fireEvent.click(pencil());
+    await act(async () => { fireEvent.click(await screen.findByText('save-edit')); });
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(collect() && collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Reading the latest amounts/)); // (i) Collect waits for the host's re-read, like the booking panel
+    expect(collect().disabled).toBe(true);
+    await act(async () => { finishRead(); });
+    await waitFor(() => expect(document.body.textContent).not.toMatch(/Reading the latest amounts/)); // ... and is back once it has finished
+    expect(document.body.textContent).toMatch(/Amount due\s*NPR\s*100/); // (ii) the amount due is the re-read 100, not the overlay's 80
+  });
 });

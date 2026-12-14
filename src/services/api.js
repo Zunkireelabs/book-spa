@@ -1819,6 +1819,13 @@ async function writeBookingPayment(bookingId, rows, key, notes, expectedFinal = 
 const asPriceChanged = (error) => (/^PRICE_CHANGED:/.test(error?.message || '')
   ? Object.assign(new Error(error.message.replace(/^PRICE_CHANGED:\s*/, '')), { code: 'PRICE_CHANGED' }) : error);
 
+// redeem_package_session now also records the payment (record_booking_payment inside it): its refusals arrive with the same code prefixes as writeBookingPayment's.
+const asPackageError = (error) => {
+  const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED):\s*(.*)$/s.exec(error?.message || '');
+  if (!m) return error;
+  return Object.assign(new Error(m[2] || m[1]), { code: m[1] });
+};
+
 // Record one or more payment tenders against a booking. Supports split payments
 // (e.g. part cash + part card) and leaving a remaining balance as a due, which is
 // attributed to a free-typed responsible person (dueHolderName).
@@ -2055,8 +2062,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: referralWalletTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
       saved += referralWalletTotal;
     }
@@ -2065,8 +2073,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       const { data: paymentId, error: rpcError } = await supabase.rpc('redeem_referral_voucher', {
         p_referral_id: t.referralId,
         p_booking_id: bookingId,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
       saved += t.amount;
     }
@@ -2080,8 +2089,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_voucher_id: t.voucherId,
         p_amount: t.amount,
         p_notes: notes || null,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
       saved += t.amount;
     }
@@ -2102,21 +2112,17 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: voucherPoolTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
       saved += voucherPoolTotal;
     }
 
-    // SessionPackage tenders: each redeems one session against a distinct
-    // package (not poolable, like ReferralVoucher/VoucherWallet-by-id above),
-    // so it's one redeem_package_session() call per tender. redeem_package_session()
-    // itself has no amount param and only appends a package_redemptions row —
-    // it does NOT insert a payments row (unlike record_voucher_wallet_payment),
-    // so a payment row is inserted per tender here using the residual amount
-    // computed above (sessionPackageAmounts), NOT $0 — see the settlement
-    // comment above for why a non-zero payments.amount is required for
-    // update_booking_payment_status() to ever mark the booking 'paid'.
+    // SessionPackage tenders: each redeems one session against a distinct package (not poolable), so one redeem_package_session() call per tender.
+    // ZNLY-691: the call also writes that tender's SessionPackage payment row (the residual amount computed above, NOT $0: update_booking_payment_status()
+    // needs a non-zero row to ever mark the booking 'paid'), in the SAME transaction, through record_booking_payment's checks (lock, price, overpayment,
+    // idempotency key per tender). A refusal of the price or the payment leaves the session unconsumed; a retry with the same key never burns a second one.
     if (sessionPackageTenders.length > 0) {
       const priorTendersExist = otherTenders.length > 0 || membershipTenders.length > 0
         || referralWalletTenders.length > 0 || referralVoucherTenders.length > 0
@@ -2127,14 +2133,12 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
           p_package_id: t.packageId,
           p_booking_id: bookingId,
           p_branch_claimed_id: booking.branch_id,
-          ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: a refused price must not burn the session
+          p_payment_amount: sessionPackageAmounts[i],
+          p_idempotency_key: subKey(attemptKey, i + 1),
+          p_payment_notes: (!priorTendersExist && i === 0) ? (notes || null) : null,
+          ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}),
         });
-        if (redeemError) throw asPriceChanged(redeemError);
-
-        const ids = await writeBookingPayment(
-          bookingId, [{ amount: sessionPackageAmounts[i], payment_mode: 'SessionPackage' }], subKey(attemptKey, i + 1),
-          (!priorTendersExist && i === 0) ? notes : null, expectedFinal);
-        insertedIds.push(...ids);
+        if (redeemError) throw asPackageError(redeemError);
         saved += sessionPackageAmounts[i];
       }
     }

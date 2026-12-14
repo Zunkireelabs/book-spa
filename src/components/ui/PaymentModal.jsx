@@ -272,11 +272,15 @@ const PaymentModal = ({
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
   const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
-  const hostReadSeqRef = useRef(hostReadSeq);
-  hostReadSeqRef.current = hostReadSeq;
-  const hostBehind = staleSeq !== null && hostReadSeq === staleSeq;
+  // ZNLY-691: only the booking panel passes hostReadSeq. Every other host re-reads inside onStale (an async function), so for them the modal counts that read
+  // itself: it moves when onStale settles. Same behaviour for every host: Collect waits for the re-read, and a saved line-edit overlay is dropped after it.
+  const [ownReadSeq, setOwnReadSeq] = useState(0);
+  const readSeq = hostReadSeq !== undefined ? hostReadSeq : (onStale ? ownReadSeq : undefined);
+  const hostReadSeqRef = useRef(readSeq);
+  hostReadSeqRef.current = readSeq;
+  const hostBehind = staleSeq !== null && readSeq === staleSeq;
   // ZNLY-691: once the host has finished its re-read after a refusal, its amounts win: a saved line-edit overlay must not bring the old price back.
-  useEffect(() => { if (staleSeq !== null && hostReadSeq !== staleSeq) setLineOverlay({}); }, [hostReadSeq, staleSeq]);
+  useEffect(() => { if (staleSeq !== null && readSeq !== staleSeq) setLineOverlay({}); }, [readSeq, staleSeq]);
   const [memberStale, setMemberStale] = useState(null); // ZNLY-668 part 4: 'loading' / 'failed' after a refusal for out-of-date data, until the member context is read again
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -825,7 +829,8 @@ const PaymentModal = ({
     }
     // The service line shows base/discount from the booking row read once for the header: read it again so the line shows the new price too (one read, the main booking).
     if (bookingId) fetchBookingById(bookingId).then(({ data }) => { if (data) setBookingRowInfo(data); }).catch(() => {});
-    onStale?.();
+    if (hostReadSeq !== undefined) onStale?.();
+    else if (onStale) { const done = () => setOwnReadSeq((n) => n + 1); Promise.resolve().then(() => onStale()).then(done, done); } // the host's own read finished (or failed): its amounts are as fresh as they get
   };
   // Returns { error, finals }: `error` is a message or null; `finals` = the server's final_amount, ONLY for the bookings whose member discount was saved
   // in this call (ZNLY-691). Every other booking keeps the price staff SAW as its expected_final: a re-read price is not one they saw. Returned (not kept
