@@ -104,7 +104,7 @@ describe('marketplace-create-visit handler', () => {
       p_special_requests: null, p_gender_preference: null, p_idempotency_key: U(9),
     });
   });
-  it('business refusals stay 200 (ORG_NOT_ENABLED 404); deadlock/serialization is 503 RETRY; any other RPC or transport error is the create-booking 500 shape', async () => {
+  it('business refusals stay 200 (ORG_NOT_ENABLED 404); deadlock/serialization/unique race is 503 RETRY; any other RPC or transport error is the create-booking 500 shape', async () => {
     const refusal = { success: false, error_code: 'ANY_CAPACITY_FULL', message: 'Full', row_index: 1 };
     rpc.mockResolvedValueOnce({ data: refusal, error: null });
     let r = await call(good());
@@ -115,12 +115,12 @@ describe('marketplace-create-visit handler', () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
     r = await call(good());
     expect([r.status, await r.json()]).toEqual([500, unexpected]);
-    for (const code of ['40P01', '40001']) {
+    for (const code of ['40P01', '40001', '23505']) {
       rpc.mockResolvedValueOnce({ data: null, error: { code, message: 'deadlock detected' } });
       r = await call(good());
       expect([r.status, await r.json()]).toEqual([503, { success: false, error_code: 'RETRY', message: 'Busy, please try again.' }]);
     }
-    rpc.mockResolvedValueOnce({ data: null, error: { code: '23505', message: 'dup' } });
+    rpc.mockResolvedValueOnce({ data: null, error: { code: 'XX000', message: 'internal' } });
     expect((await call(good())).status).toBe(500);
     rpc.mockRejectedValueOnce(new Error('network'));
     r = await call(good());
