@@ -207,17 +207,115 @@ BEGIN
 END $$;
 
 -- grants: nobody but signed-in users and the service can run the three functions (anon and PUBLIC cannot), and no stale overload is left
+-- ZNLY-691 CodeRabbit round: the wallet and the package session are refused by the SERVER on a stale price (booking lock), before anything is written.
+-- Run for multi-service OFF and ON, on single / in-progress / extended / staggered-shared bookings, and on a paid one.
+SELECT set_config('request.jwt.claims', '{"sub":"69100000-0000-0000-0000-000000000101","role":"authenticated"}', true);
+SELECT set_config('app.extra_ok', 'on', true);
+DO $$
+DECLARE
+  ORG constant uuid := '69100000-0000-0000-0000-00000000000a'; BR constant uuid := '69100000-0000-0000-0000-0000000000a1';
+  RM constant uuid := '69100000-0000-0000-0000-0000000e0001'; SV constant uuid := '69100000-0000-0000-0000-0000000f0001';
+  CU constant uuid := '69100000-0000-0000-0000-0000000c0001'; MS constant uuid := '69100000-0000-0000-0000-0000000a00a1';
+  ST constant uuid := '69100000-0000-0000-0000-000000000101';
+  flag boolean; kind text; d date; bk uuid; pk uuid; k int := 0; n int; msg text; bal numeric; bal0 numeric; sess int; tx int; pid uuid;
+  ther1 constant uuid := '69100000-0000-0000-0000-0000000f0a01'; ther2 constant uuid := '69100000-0000-0000-0000-0000000f0a02';
+BEGIN
+  EXECUTE 'RESET ROLE';
+  INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active) VALUES (ther1, BR, 'ZZ691 T1', 'Female', ORG, true), (ther2, BR, 'ZZ691 T2', 'Female', ORG, true);
+  INSERT INTO membership_transactions (membership_id, org_id, kind, amount, payment_mode) VALUES (MS, ORG, 'deposit', 20000, 'Cash');   -- enough for 8 wallet payments
+  INSERT INTO package_types (id, org_id, name) VALUES ('69100000-0000-0000-0000-0000000d00b1', ORG, 'ZZ691 Pack');
+  FOREACH flag IN ARRAY ARRAY[false, true] LOOP
+    UPDATE organizations SET multi_service_bookings = flag WHERE id = ORG;
+    FOREACH kind IN ARRAY ARRAY['single', 'in_progress', 'extended', 'staggered'] LOOP
+      k := k + 1; bk := ('69100000-0000-0000-0000-0000000b01' || lpad(k::text, 2, '0'))::uuid;
+      d := CASE WHEN kind = 'in_progress' THEN (now() AT TIME ZONE 'Asia/Kathmandu')::date ELSE current_date + 100 + k END;   -- only today may be started
+      INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status, extra_minutes)
+      VALUES (bk, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', d, '11:00', '12:00',
+              (d + time '11:00') AT TIME ZONE 'Asia/Kathmandu', (d + time '12:00') AT TIME ZONE 'Asia/Kathmandu',
+              1000, 1000, ST, 'Confirmed', CASE WHEN kind = 'extended' THEN 30 ELSE 0 END);
+      IF kind = 'staggered' THEN   -- two people, the second starts one hour after the first
+        INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time, room_id) VALUES (bk, ther1, '11:00', '12:00', RM), (bk, ther2, '12:00', '13:00', RM)
+          ON CONFLICT (booking_id, therapist_id) DO NOTHING;
+      END IF;
+      IF kind = 'in_progress' THEN UPDATE bookings SET therapist_id = CASE WHEN flag THEN ther2 ELSE ther1 END, status = 'In-Progress' WHERE id = bk; END IF;
+
+      -- wallet: stale refused, wallet untouched
+      SELECT balance INTO bal0 FROM memberships WHERE id = MS;
+      SELECT count(*) INTO tx FROM membership_transactions WHERE membership_id = MS;
+      UPDATE bookings SET base_amount = 1400, final_amount = 1400 WHERE id = bk;   -- another device raised the price
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      BEGIN
+        PERFORM record_membership_payment(bk, 1000, NULL, 1000);
+        ASSERT false, 'M1 [' || flag || ',' || kind || '] stale wallet payment must be refused';
+      EXCEPTION WHEN raise_exception THEN
+        GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'M1 wrong error: ' || msg;
+        ASSERT msg !~ '[0-9]', 'M1 the refusal carries no amounts: ' || msg;
+      END;
+      EXECUTE 'RESET ROLE';
+      SELECT balance INTO bal FROM memberships WHERE id = MS; ASSERT bal = bal0, 'M2 [' || kind || '] wallet untouched, got ' || bal;
+      SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 0, 'M2 [' || kind || '] no payment row';
+      SELECT count(*) INTO n FROM membership_transactions WHERE membership_id = MS; ASSERT n = tx, 'M2 [' || kind || '] no wallet transaction';
+      -- the fresh price pays and debits the wallet
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      PERFORM record_membership_payment(bk, 1400, NULL, 1400);
+      EXECUTE 'RESET ROLE';
+      SELECT balance INTO bal FROM memberships WHERE id = MS; ASSERT bal = bal0 - 1400, 'M3 [' || kind || '] wallet down by 1400, got ' || bal;
+      -- a paid booking is still refused as before (and the old 2-arg call still resolves)
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      BEGIN
+        PERFORM record_membership_payment(bk, 100);
+        ASSERT false, 'M4 a paid booking takes no more wallet money';
+      EXCEPTION WHEN raise_exception THEN NULL; END;
+      EXECUTE 'RESET ROLE';
+      SELECT balance INTO bal FROM memberships WHERE id = MS; ASSERT bal = bal0 - 1400, 'M4 wallet unchanged after the refused extra payment';
+    END LOOP;
+  END LOOP;
+
+  -- package session: a stale price is refused BEFORE the session is consumed; the fresh price redeems it
+  pk := '69100000-0000-0000-0000-0000000d00b2';
+  INSERT INTO packages (id, org_id, branch_id, package_type_id, issued_date, expiry_date, paid_amount, sessions_total) VALUES (pk, ORG, BR, '69100000-0000-0000-0000-0000000d00b1', current_date, current_date + 200, 3000, 3);
+  FOREACH flag IN ARRAY ARRAY[false, true] LOOP
+    UPDATE organizations SET multi_service_bookings = flag WHERE id = ORG;
+    k := k + 1; bk := ('69100000-0000-0000-0000-0000000b01' || lpad(k::text, 2, '0'))::uuid;
+    INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+    VALUES (bk, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', current_date + 100 + k, '11:00', '12:00',
+            ((current_date + 100 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 100 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
+    SELECT count(*) INTO sess FROM package_redemptions WHERE package_id = pk;
+    UPDATE bookings SET base_amount = 1100, final_amount = 1100 WHERE id = bk;
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    BEGIN
+      PERFORM redeem_package_session(pk, bk, BR, NULL, NULL, 1000);
+      ASSERT false, 'P1 [' || flag || '] a stale price must refuse the redemption';
+    EXCEPTION WHEN raise_exception THEN
+      GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'P1 wrong error: ' || msg;
+    END;
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = pk; ASSERT n = sess, 'P2 the session is NOT consumed by a refused price, got ' || n || ' vs ' || sess;
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    PERFORM redeem_package_session(pk, bk, BR, NULL, NULL, 1100);
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = pk; ASSERT n = sess + 1, 'P3 the fresh price consumes exactly one session, got ' || n;
+    -- no expected price (an older caller): redeems as before
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    PERFORM redeem_package_session(pk, bk, BR, NULL, NULL);
+    EXECUTE 'RESET ROLE';
+    SELECT count(*) INTO n FROM package_redemptions WHERE package_id = pk; ASSERT n = sess + 2, 'P4 the 5-arg call still redeems, got ' || n;
+    DELETE FROM package_redemptions WHERE package_id = pk AND booking_id = bk;
+  END LOOP;
+  RAISE NOTICE 'ZNLY-691 wallet / package server-check cases PASSED';
+END $$;
+
 DO $$
 DECLARE f text; n int;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['public.record_booking_payment(uuid,jsonb,uuid,text,numeric)', 'public.checkout_booking_with_products(uuid,jsonb,jsonb,text,text,jsonb,numeric)', 'public.record_group_payment(jsonb)'] LOOP
+  FOREACH f IN ARRAY ARRAY['public.record_booking_payment(uuid,jsonb,uuid,text,numeric)', 'public.checkout_booking_with_products(uuid,jsonb,jsonb,text,text,jsonb,numeric)', 'public.record_group_payment(jsonb)', 'public.record_membership_payment(uuid,numeric,text,numeric)', 'public.redeem_package_session(uuid,uuid,uuid,text,text,numeric)'] LOOP
     ASSERT NOT has_function_privilege('anon', f, 'EXECUTE'), 'G1 anon must not execute ' || f;
     ASSERT NOT has_function_privilege('public', f, 'EXECUTE'), 'G1 PUBLIC must not execute ' || f;
     ASSERT has_function_privilege('authenticated', f, 'EXECUTE'), 'G2 authenticated can execute ' || f;
     ASSERT has_function_privilege('service_role', f, 'EXECUTE'), 'G2 service_role can execute ' || f;
   END LOOP;
-  SELECT count(*) INTO n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('record_booking_payment', 'checkout_booking_with_products', 'record_group_payment');
-  ASSERT n = 3, 'G3 exactly one overload of each, got ' || n;
+  SELECT count(*) INTO n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('record_booking_payment', 'checkout_booking_with_products', 'record_group_payment', 'record_membership_payment', 'redeem_package_session');
+  ASSERT n = 5, 'G3 exactly one overload of each, got ' || n;
 END $$;
 SELECT 'ZNLY-691 ALL PASSED' AS result;
 ROLLBACK;

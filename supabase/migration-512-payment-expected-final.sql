@@ -6,7 +6,8 @@
 -- changed yet: checked as before. The check lives in ONE place per booking: record_group_payment (per entry, so a stale 2nd booking refuses the
 -- whole group); checkout_booking_with_products passes its own p_expected_final into the first entry (additional entries carry expected_final in their
 -- JSON), and a RAISE rolls back products and stock too. record_booking_payment (single booking, slice 2 callers) gets the same optional argument.
--- New signatures: record_booking_payment 4 -> 5 args, checkout_booking_with_products 6 -> 7, record_group_payment unchanged (the field is in its JSON).
+-- New signatures: record_booking_payment 4 -> 5 args, checkout_booking_with_products 6 -> 7, record_membership_payment 3 -> 4, redeem_package_session 5 -> 6,
+-- record_group_payment unchanged (the field is in its JSON).
 -- Order matters (PE review): DROP the old overload, CREATE the new one, REVOKE from PUBLIC/anon, GRANT to authenticated/service_role, reload PostgREST.
 -- DEPLOY: this migration must reach prod BEFORE the app (deploy.yml: deploy needs migrate): a new app on the old database is PGRST202 on every payment.
 -- Bodies are the live ones (record_group_payment 392, record_booking_payment 380, checkout 392:592 chain) plus plan_cache_mode (CI rule G2 for jsonb functions).
@@ -14,6 +15,8 @@ BEGIN;
 
 DROP FUNCTION IF EXISTS public.record_booking_payment(uuid, jsonb, uuid, text);
 DROP FUNCTION IF EXISTS public.checkout_booking_with_products(uuid, jsonb, jsonb, text, text, jsonb);
+DROP FUNCTION IF EXISTS public.record_membership_payment(uuid, numeric, text);
+DROP FUNCTION IF EXISTS public.redeem_package_session(uuid, uuid, uuid, text, text);
 
 CREATE OR REPLACE FUNCTION public.record_booking_payment(p_booking_id uuid, p_rows jsonb, p_idempotency_key uuid, p_notes text DEFAULT NULL::text, p_expected_final numeric DEFAULT NULL::numeric)
  RETURNS jsonb
@@ -505,10 +508,207 @@ BEGIN
 END;
 $function$;
 
+-- ZNLY-691 (CodeRabbit round): the wallet and the package session are checked by the SERVER too, under the booking lock, before anything is written.
+--   record_membership_payment 3 -> 4 args (p_expected_final, checked before the wallet is touched; record_group_payment's 3-arg call and
+--   supabase/tests/znly-618-pay.sql still resolve to it through the default). redeem_package_session 5 -> 6 args (a refused price never burns a session).
+CREATE OR REPLACE FUNCTION public.record_membership_payment(p_booking_id uuid, p_amount numeric, p_notes text DEFAULT NULL::text, p_expected_final numeric DEFAULT NULL::numeric)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
+AS $function$
+DECLARE
+  v_caller_org    uuid := get_user_org_id();
+  v_actor         uuid := auth.uid();
+  v_customer_id   uuid;
+  v_booking_org   uuid;
+  v_booking_branch uuid;
+  v_final         numeric(10,2);
+  v_membership_id uuid;
+  v_balance       numeric(12,2);
+  v_payment_id    uuid;
+BEGIN
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'record_membership_payment: must be signed in';
+  END IF;
+
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'record_membership_payment: amount must be positive';
+  END IF;
+
+  -- Resolve the booking → customer → org. Walk-ins (NULL customer_id) cannot
+  -- use a wallet because there's nothing to bill against.
+  -- ZNLY-691: the booking row is locked FIRST (same order as record_group_payment: booking, then wallet), so the price check below and the
+  -- wallet debit see one price.
+  SELECT b.customer_id, br.org_id, b.branch_id, b.final_amount
+    INTO v_customer_id, v_booking_org, v_booking_branch, v_final
+  FROM public.bookings b
+  JOIN public.branches br ON br.id = b.branch_id
+  WHERE b.id = p_booking_id
+  FOR UPDATE OF b;
+
+  IF v_booking_org IS NULL THEN
+    RAISE EXCEPTION 'record_membership_payment: booking % not found', p_booking_id;
+  END IF;
+
+  IF v_booking_org IS DISTINCT FROM v_caller_org THEN
+    RAISE EXCEPTION 'record_membership_payment: booking is not in your organization';
+  END IF;
+
+  -- ZNLY-691: the price the client showed (final_amount, never the balance). A different price refuses the call BEFORE the wallet is touched,
+  -- nothing written. NULL = an older caller / record_group_payment, which already checked it under this same lock.
+  IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_final, 2) THEN
+    RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
+  END IF;
+
+  IF v_customer_id IS NULL THEN
+    RAISE EXCEPTION 'record_membership_payment: booking has no linked customer (walk-in cannot use a wallet)';
+  END IF;
+
+  -- Find the most recent membership for this customer in the org and lock it.
+  -- (One non-depleted membership per customer is enforced by the partial unique
+  -- index in migration-045, so this is unambiguous in practice.)
+  SELECT id, balance
+    INTO v_membership_id, v_balance
+  FROM public.memberships
+  WHERE org_id = v_caller_org AND customer_id = v_customer_id
+  ORDER BY created_at DESC
+  LIMIT 1
+  FOR UPDATE;
+
+  IF v_membership_id IS NULL THEN
+    RAISE EXCEPTION 'record_membership_payment: customer has no membership';
+  END IF;
+
+  IF v_balance < p_amount THEN
+    RAISE EXCEPTION 'record_membership_payment: insufficient wallet balance (have %, need %)',
+      v_balance, p_amount;
+  END IF;
+
+  -- Atomic pair: payments INSERT first so we can link the deduction back to it.
+  PERFORM public._assert_payment_within_due(p_booking_id, p_amount);   -- ZNLY-615/618: never past the price
+  INSERT INTO public.payments (booking_id, amount, payment_mode, recorded_by, notes)
+  VALUES (p_booking_id, p_amount, 'Membership', v_actor, p_notes)
+  RETURNING id INTO v_payment_id;
+
+  INSERT INTO public.membership_transactions
+    (membership_id, org_id, kind, amount, payment_mode, booking_id, payment_id, performed_by, notes, branch_id)
+  VALUES
+    (v_membership_id, v_caller_org, 'deduction', -p_amount, NULL, p_booking_id, v_payment_id, v_actor,
+     COALESCE(p_notes, 'Booking checkout'), v_booking_branch);
+
+  RETURN v_payment_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.redeem_package_session(p_package_id uuid, p_booking_id uuid DEFAULT NULL::uuid, p_branch_claimed_id uuid DEFAULT NULL::uuid, p_guest_name_used_by text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_expected_final numeric DEFAULT NULL::numeric)
+ RETURNS package_redemptions
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_role          user_role := get_user_role();
+  v_org           uuid      := get_user_org_id();
+  v_package_org   uuid;
+  v_package_service uuid;
+  v_sessions_total int;
+  v_expiry_date   date;
+  v_branch_org    uuid;
+  v_booking_org   uuid;
+  v_booking_service uuid;
+  v_booking_final numeric(10,2);
+  v_sessions_used int;
+  v_row           public.package_redemptions;
+BEGIN
+  IF v_role NOT IN ('staff','manager','admin') THEN
+    RAISE EXCEPTION 'redeem_package_session: staff, manager, or admin role required';
+  END IF;
+
+  IF p_branch_claimed_id IS NULL THEN
+    RAISE EXCEPTION 'redeem_package_session: branch_claimed_id is required';
+  END IF;
+
+  SELECT org_id INTO v_branch_org FROM public.branches WHERE id = p_branch_claimed_id;
+  IF v_branch_org IS NULL OR v_branch_org IS DISTINCT FROM v_org THEN
+    RAISE EXCEPTION 'redeem_package_session: redeeming branch is not in your organization';
+  END IF;
+
+  IF p_booking_id IS NOT NULL THEN
+    -- bookings has no org_id column (only branch_id) so org_id is resolved
+    -- via branches, same as migration-108.
+    SELECT br.org_id, b.service_id, b.final_amount INTO v_booking_org, v_booking_service, v_booking_final
+    FROM public.bookings b
+    JOIN public.branches br ON br.id = b.branch_id
+    WHERE b.id = p_booking_id
+    FOR UPDATE OF b;   -- ZNLY-691: lock the booking (then the package, below) so the price check and the redemption see one price
+    IF v_booking_org IS NULL OR v_booking_org IS DISTINCT FROM v_org THEN
+      RAISE EXCEPTION 'redeem_package_session: booking is not in your organization';
+    END IF;
+    -- ZNLY-691: a session is only consumed at the price the client showed (final_amount, never the balance). A different price refuses the call
+    -- BEFORE the redemption is written, so a refused payment never burns a session. NULL = an older caller: checked as before.
+    IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_booking_final, 2) THEN
+      RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
+    END IF;
+  END IF;
+
+  -- Lock the package row so a concurrent redemption can't race the
+  -- sessions-remaining check.
+  SELECT org_id, service_id, sessions_total, expiry_date
+  INTO v_package_org, v_package_service, v_sessions_total, v_expiry_date
+  FROM public.packages
+  WHERE id = p_package_id
+  FOR UPDATE;
+
+  IF v_package_org IS NULL THEN
+    RAISE EXCEPTION 'redeem_package_session: package % not found', p_package_id;
+  END IF;
+  IF v_package_org IS DISTINCT FROM v_org THEN
+    RAISE EXCEPTION 'redeem_package_session: package is not in your organization';
+  END IF;
+
+  -- A package only covers the one service it was issued for — a booking for
+  -- a different service must not silently burn a session against it.
+  IF p_booking_id IS NOT NULL AND v_package_service IS NOT NULL
+     AND v_booking_service IS DISTINCT FROM v_package_service THEN
+    RAISE EXCEPTION 'redeem_package_session: booking service does not match this package''s service';
+  END IF;
+
+  SELECT COUNT(*) INTO v_sessions_used
+  FROM public.package_redemptions
+  WHERE package_id = p_package_id;
+
+  IF v_expiry_date < ((now() AT TIME ZONE 'Asia/Kathmandu')::date) THEN
+    RAISE EXCEPTION 'redeem_package_session: package expired on %', v_expiry_date;
+  END IF;
+
+  IF v_sessions_used >= v_sessions_total THEN
+    RAISE EXCEPTION 'redeem_package_session: no sessions remaining on this package';
+  END IF;
+
+  INSERT INTO public.package_redemptions (
+    package_id, org_id, redeemed_date, branch_id, booking_id,
+    guest_name_used_by, notes, performed_by
+  )
+  VALUES (
+    p_package_id, v_org, (now() AT TIME ZONE 'Asia/Kathmandu')::date, p_branch_claimed_id,
+    p_booking_id, p_guest_name_used_by, p_notes, auth.uid()
+  )
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$function$;
+
 REVOKE ALL ON FUNCTION public.record_booking_payment(uuid, jsonb, uuid, text, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.record_booking_payment(uuid, jsonb, uuid, text, numeric) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.checkout_booking_with_products(uuid, jsonb, jsonb, text, text, jsonb, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.checkout_booking_with_products(uuid, jsonb, jsonb, text, text, jsonb, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.record_membership_payment(uuid, numeric, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.record_membership_payment(uuid, numeric, text, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.redeem_package_session(uuid, uuid, uuid, text, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.redeem_package_session(uuid, uuid, uuid, text, text, numeric) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.record_group_payment(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.record_group_payment(jsonb) TO authenticated, service_role;
 
