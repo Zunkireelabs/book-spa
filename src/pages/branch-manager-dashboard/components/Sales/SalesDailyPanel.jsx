@@ -97,7 +97,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
   }, [registerExport, data, day, nothing]);
 
   return (
-    <div id="sales-daily-print" className="pt-[18px]">
+    <div id="sales-daily-print">
       <style>{'@media print { body * { visibility: hidden !important; } #sales-daily-print, #sales-daily-print * { visibility: visible !important; } #sales-daily-print { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding-top: 0 !important; } .no-print { display: none !important; } }'}</style>
       <div className="hidden print:block mb-4" data-print-title>
         <h1 className="text-[18px] font-semibold">Daily summary · {longDate(day)}</h1>

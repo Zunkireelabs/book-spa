@@ -145,7 +145,8 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
           })}
         </div>
       </div>
-      {children(tabsH)}
+      {/* One 16px gap under the tab strip on every tab; the first block's own top margin is dropped so no tab adds to it. */}
+      <div className="pt-4 [&>:first-child]:mt-0! [&>:first-child>:first-child]:mt-0! [&>:first-child>:first-child>:first-child]:mt-0!">{children(tabsH)}</div>
     </div>
   );
 };

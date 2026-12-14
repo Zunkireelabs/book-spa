@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
 import NotificationBell from './NotificationBell';
 import RealtimeStatus from './RealtimeStatus';
@@ -21,10 +22,31 @@ const AppHeader = ({
   unreadCount,
   onMarkAllRead,
   onItemClick,
+  crumbTo, // link of that sidebar item
   crumb, // label of the current sidebar item; AppShell passes it
 }) => {
   const { orgName } = useOrg();
+  const { orgSlug } = useParams();
   const ctx = useNotifications();
+  // A page title that repeats the breadcrumb ("Sales" > "Sales") is hidden in the header slot, for every page; the lead / actions beside it stay.
+  // An area sub-page title (Settings > Services) moves into the breadcrumb instead of repeating under it.
+  const [sub, setSub] = useState('');
+  useEffect(() => {
+    const slot = document.getElementById('app-header-slot');
+    if (!slot || !crumb) return undefined;
+    const sync = () => slot.querySelectorAll('h1').forEach((h) => {
+      const t = Array.from(h.childNodes).find((n) => n.nodeType === 3)?.textContent.trim() ?? h.textContent.trim();
+      const asSub = h.hasAttribute('data-page-title') && t !== crumb;
+      setSub(asSub ? t : '');
+      h.hidden = t === crumb || asSub;
+      const chip = h.nextElementSibling; // a bare count chip beside the title ("10") goes with it
+      if (chip && /^\d+$/.test(chip.textContent.trim())) chip.hidden = h.hidden;
+    });
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(slot, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, [crumb]);
   const feed = notifications || ctx.items;
   const unread = notifications ? unreadCount : ctx.unreadCount;
   return (
@@ -39,12 +61,13 @@ const AppHeader = ({
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
           <nav aria-label="Breadcrumb" className="crumb-default hidden lg:flex items-center gap-2 min-w-0 text-body-medium text-text-tertiary">
-            {orgName && <><span aria-hidden className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center">{orgName.trim().charAt(0).toUpperCase()}</span><span className="truncate">{orgName}</span><Icon name="ChevronRight" size={14} className="shrink-0" /></>}
-            <span className="text-text-secondary truncate">{crumb}</span>
+            {orgName && <><span aria-hidden className="shrink-0 w-6 h-6 rounded-full bg-primary/15 text-primary text-caption-1-medium flex items-center justify-center">{orgName.trim().charAt(0).toUpperCase()}</span><Link to={`/${orgSlug}/dashboard`} className="truncate hover:text-text-primary hover:underline underline-offset-4">{orgName}</Link><Icon name="ChevronRight" size={14} className="shrink-0" /></>}
+            {crumbTo ? <Link to={crumbTo} className={`${sub ? 'text-text-tertiary hover:text-text-primary' : 'text-text-secondary'} truncate hover:underline underline-offset-4`}>{crumb}</Link> : <span className={`${sub ? 'text-text-tertiary' : 'text-text-secondary'} truncate`}>{crumb}</span>}
+            {sub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{sub}</span></>}
           </nav>
         )}
       </div>
-      <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
+      <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
         <RealtimeStatus status={realtimeStatus} />
         {(

@@ -94,7 +94,7 @@ const ProductCategories = ({ onCategoriesChanged, readOnly = false, starters = [
   };
 
   return (
-    <div className="px-5 py-5 space-y-4">
+    <div className="px-5 pt-0 pb-5 space-y-4">
       <InlineError message={error} />
 
       {!readOnly && <div>

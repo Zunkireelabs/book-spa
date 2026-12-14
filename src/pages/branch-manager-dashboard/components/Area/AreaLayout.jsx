@@ -67,7 +67,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const titleRow = (
     <div className="flex items-center max-md:items-start gap-2 min-w-0">
       {reopen}
-      <h1 className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
+      <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
       {titleExtra}
       {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
       {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}

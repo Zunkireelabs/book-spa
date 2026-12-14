@@ -102,8 +102,10 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const onDashboard = location.pathname === basePath;
   const active = resolveActiveNav({ pathname: location.pathname, view: onDashboard ? new URLSearchParams(location.search).get('view') : null, role: userRole, items: flatItems, primaryIds: [] });
 
-  const activeLabel = [...flatItems].find((i) => i.id === active.itemId)?.label;
-  useEffect(() => { onActiveLabel?.(activeLabel || null); }, [activeLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const activeItem = [...flatItems].find((i) => i.id === active.itemId);
+  const activeLabel = activeItem?.label;
+  const activePath = activeItem?.path;
+  useEffect(() => { onActiveLabel?.(activeLabel || null, activePath); }, [activeLabel, activePath]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A registry item as a BoardUI row: the icon by name, the router path, a count badge (inbox unread, pending approvals).
   const toBoardItem = (item) => {

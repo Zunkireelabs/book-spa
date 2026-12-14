@@ -18,6 +18,8 @@ import { localizeBranch, wordBranch, wordBranches } from '../../utils/industryTe
 import ScrollRow from '../../components/ui/ScrollRow';
 import useScreenReady from 'hooks/useScreenReady';
 import HeaderSlot from 'components/ui/HeaderSlot';
+import BranchSwitcher from 'components/ui/BranchSwitcher';
+import { useMediaQuery } from 'components/ui/BottomSheet';
 
 const PHASES = [
   { key: 'prep', label: 'Prep', icon: 'Sun' },
@@ -150,35 +152,45 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
   const showPhases = view === 'branch' || view === 'business';
   const scope = isOverall ? `${branches.length} ${(branches.length === 1 ? wordBranch() : wordBranches())}` : branchName;
 
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const wide = useMediaQuery('(min-width: 1280px)'); // from here the header row alone carries the date, so no empty header block is left to add a gap
+  const viewSwitch = views.length > 1 && (
+    <SegmentedControl aria-label="Dashboard view" className="self-center" selectedKeys={[view]} onSelectionChange={(k) => { const v = [...k][0]; if (v) pickView(v); }}>
+      {views.map((v) => <SegmentedControlItem key={v} id={v}>{localizeBranch(VIEWS[v])}</SegmentedControlItem>)}
+    </SegmentedControl>
+  );
+  const phaseSwitch = showPhases && (
+    <SegmentedControl aria-label="Part of the day" selectedKeys={[phase]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setManualPhase(String(v)); }}>
+      {PHASES.map((p) => (
+        <SegmentedControlItem key={p.key} id={p.key}><span className="inline-flex items-center gap-1.5"><Icon name={p.icon} size={15} />{p.label}{phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}</span></SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+
+  const slotRow = (
+  <HeaderSlot>
+    <div className="flex items-center! gap-3 min-w-0">
+      <h1 className="text-title-2-medium text-text-primary shrink-0">
+        {greetingFor(now.hm)}{firstName ? `, ${firstName}` : ''}
+      </h1>
+      <span className="hidden xl:flex items-center min-w-0 text-body-regular text-text-secondary"><span className="shrink-0">{dateLine(now.today)} ·&nbsp;</span><BranchSwitcher /></span>
+      {desktop && <div className="ml-auto flex items-center gap-3 shrink-0">{viewSwitch}{phaseSwitch}</div>}
+    </div>
+  </HeaderSlot>
+  );
+
   return (
     <div className="space-y-3 sm:space-y-4">
+      {wide ? slotRow : (
       <header className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div>
-          <HeaderSlot>
-            <div className="flex items-center gap-3 min-w-0">
-              <h1 className="text-title-2-medium text-text-primary shrink-0">
-                {greetingFor(now.hm)}{firstName ? `, ${firstName}` : ''}
-              </h1>
-              <span className="hidden xl:block truncate text-body-regular text-text-secondary">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</span>
-            </div>
-          </HeaderSlot>
+          {slotRow}
           <p className="text-body-regular text-text-secondary xl:hidden">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</p>
         </div>
-        {views.length > 1 && (
-          <SegmentedControl aria-label="Dashboard view" className="self-center" selectedKeys={[view]} onSelectionChange={(k) => { const v = [...k][0]; if (v) pickView(v); }}>
-            {views.map((v) => <SegmentedControlItem key={v} id={v}>{localizeBranch(VIEWS[v])}</SegmentedControlItem>)}
-          </SegmentedControl>
-        )}
-        {showPhases && (
-          <ScrollRow gap="gap-4" wrapperClassName="sm:ml-auto self-center">
-            <SegmentedControl aria-label="Part of the day" selectedKeys={[phase]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setManualPhase(String(v)); }}>
-              {PHASES.map((p) => (
-                <SegmentedControlItem key={p.key} id={p.key}><span className="inline-flex items-center gap-1.5"><Icon name={p.icon} size={15} />{p.label}{phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}</span></SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </ScrollRow>
-        )}
+        {!desktop && viewSwitch}
+        {!desktop && showPhases && <ScrollRow gap="gap-4" wrapperClassName="sm:ml-auto self-center">{phaseSwitch}</ScrollRow>}
       </header>
+      )}
 
       {dashLoading ? (
         <div className="space-y-3 sm:space-y-4" aria-busy="true">

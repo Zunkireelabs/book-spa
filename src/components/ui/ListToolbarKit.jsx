@@ -32,6 +32,13 @@ export const MENU_BOX = 'w-4 h-4 rounded-[5px] border-border-button-default text
 // A list longer than this gets a search box on top (the calendar's team filter does the same).
 const SEARCH_FROM = 8;
 
+// A yes/no filter in the same dashed look as FilterChip ("+ Birthday this week"); once on, the caller shows a ClearableChip.
+export const ToggleChip = ({ label, onClick }) => (
+  <span className="h-9 max-md:h-11 rounded-full inline-flex items-center text-body-medium border border-dashed border-border-button-hover text-text-secondary hover:bg-background-primary-hover">
+    <Button variant="ghost" size="sm" onClick={onClick} className="h-full rounded-full"><Icon name="Plus" size={16} />{label}</Button>
+  </span>
+);
+
 // Dashed filter chip: "+ Therapist"; once set it turns solid with the value and an × to clear.
 export const FilterChip = ({ label, value, options, onChange, selectedLabel }) => {
   const [open, setOpen] = useState(false);

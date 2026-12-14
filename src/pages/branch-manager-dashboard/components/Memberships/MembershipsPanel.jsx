@@ -3,7 +3,7 @@ import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
-import { FilterChip } from '../../../../components/ui/ListToolbarKit';
+import { FilterChip, ToggleChip } from '../../../../components/ui/ListToolbarKit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import {
   SEGMENTS, SORTS, DISPLAY_STATUS, BIRTHDAY_FILTER, segmentById, displayStatus, stripStats, needsItems, sortMembers, matchesMemberSearch, reminderText,
@@ -176,9 +176,7 @@ const MembershipsPanel = ({ members, tiers, today, error, onRetry, readOnly, isO
       {bday
         ? <ClearableChip label={BIRTHDAY_FILTER.label} onClear={() => patch({ bday: '' })} />
         : (
-          <Button variant="secondary" size="sm" onClick={() => patch({ bday: '1', seg: 'all' }, { push: true })} icon={<Icon name="Plus" />}>
-            {BIRTHDAY_FILTER.label}
-          </Button>
+          <ToggleChip label={BIRTHDAY_FILTER.label} onClick={() => patch({ bday: '1', seg: 'all' }, { push: true })} />
         )}
     </>
   );

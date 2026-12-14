@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Bookings table on the BoardUI Data Table</title>
+<!-- Mockup only: served by the dev server so it uses the app's real tokens and the .bui-table styles. Nothing here is wired into the app. -->
+<link rel="stylesheet" href="/src/styles/tailwind.css">
+<style>
+body{background:#fff}
+/* The app's theme has no values yet for BoardUI's status / avatar tokens (see the note at the bottom), so the mockup paints them directly. */
+.chip-yellow{background:#FEF3C7;color:#92400E}
+.avatar-n{background:#E7E7E7;color:#52525B}
+.late{color:#C2410C}
+</style>
+</head>
+<body class="bg-white text-text-primary font-sans antialiased">
+<div class="mx-auto max-w-[1180px] px-8 py-8">
+
+  <p class="text-caption-1-medium text-text-tertiary">MOCKUP · for approval · nothing is changed in the app</p>
+  <h1 class="mt-1 text-title-2-medium">Bookings table → BoardUI Data Table</h1>
+  <p class="mt-1 text-body-regular text-text-secondary max-w-3xl">Same columns and data as <code>/samis-qc/dashboard?view=bookings</code>, drawn with the installed BoardUI data-table parts: bordered rounded card, grey header row with hairlines, 64px rows (Normal) or 48px (Compact), Chip statuses, Avatar, icon buttons, Pagination footer and the Normal / Compact switch.</p>
+
+  <h2 class="mt-8 mb-3 text-headline-medium">1 · Normal density</h2>
+  <div id="normal"></div>
+
+  <h2 class="mt-10 mb-3 text-headline-medium">2 · Compact density (same data)</h2>
+  <div id="compact"></div>
+
+  <h2 class="mt-10 mb-3 text-headline-medium">What changes vs today</h2>
+  <ul class="list-disc pl-5 text-body-regular text-text-secondary space-y-1">
+    <li>One shared table look (card border, header band, row hairlines, hover and selected tint) instead of the hand-built <code>thClass</code> tables.</li>
+    <li>Header sort arrows (BoardUI chevron) on Time, Customer, Late and Amount; Service / Details / Staff / Status are not sortable.</li>
+    <li>Selection checkbox in the first column, with select-all in the header; two rows are shown selected.</li>
+    <li>Status = Chip, Amount = subtle Chip, Staff = Avatar + name, row actions = small secondary icon buttons.</li>
+    <li>The “Now · 3:22pm” marker stays as a thin red line between rows.</li>
+    <li>Heads-up for the real build: this repo's theme has no value yet for BoardUI's <code>status-*</code> and <code>avatar-neutral</code> colour tokens, so Chip statuses and Avatars would render uncoloured. They need adding to <code>theme.css</code> first (the mockup paints them directly).</li>
+    <li>Footer = BoardUI Pagination (25 rows a page); hidden when everything fits on one page.</li>
+  </ul>
+</div>
+
+<script>
+const I = {
+  search:'<svg viewBox="0 0 24 24" class="size-5 shrink-0" fill="currentColor"><path d="M18.031 16.617l4.283 4.282-1.415 1.415-4.282-4.283A8.96 8.96 0 0 1 11 20c-4.968 0-9-4.032-9-9s4.032-9 9-9 9 4.032 9 9a8.96 8.96 0 0 1-1.969 5.617zm-2.006-.742A6.977 6.977 0 0 0 18 11c0-3.868-3.133-7-7-7-3.868 0-7 3.132-7 7 0 3.867 3.132 7 7 7a6.977 6.977 0 0 0 4.875-1.975l.15-.15z"/></svg>',
+  edit:'<svg viewBox="0 0 24 24" class="size-[18px] shrink-0" fill="currentColor"><path d="M15.728 9.686l-1.414-1.414L5 17.586V19h1.414l9.314-9.314zm1.414-1.414l1.414-1.414-1.414-1.414-1.414 1.414 1.414 1.414zM7.242 21H3v-4.243L16.435 3.322a1 1 0 0 1 1.414 0l2.829 2.829a1 1 0 0 1 0 1.414L7.243 21z"/></svg>',
+  more:'<svg viewBox="0 0 24 24" class="size-[18px] shrink-0" fill="currentColor"><path d="M12 3c-.825 0-1.5.675-1.5 1.5S11.175 6 12 6s1.5-.675 1.5-1.5S12.825 3 12 3zm0 15c-.825 0-1.5.675-1.5 1.5S11.175 21 12 21s1.5-.675 1.5-1.5S12.825 18 12 18zm0-7.5c-.825 0-1.5.675-1.5 1.5s.675 1.5 1.5 1.5 1.5-.675 1.5-1.5-.675-1.5-1.5-1.5z"/></svg>',
+  down:'<svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="currentColor"><path d="M12 15l-4.243-4.243 1.415-1.414L12 12.172l2.828-2.829 1.415 1.414z"/></svg>',
+  left:'<svg viewBox="0 0 24 24" class="size-5 shrink-0" fill="currentColor"><path d="M10.828 12l4.95 4.95-1.414 1.414L8 12l6.364-6.364 1.414 1.414z"/></svg>',
+  right:'<svg viewBox="0 0 24 24" class="size-5 shrink-0" fill="currentColor"><path d="M13.172 12l-4.95-4.95 1.414-1.414L16 12l-6.364 6.364-1.414-1.414z"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" class="size-4 shrink-0" fill="currentColor"><path d="M11 11V5h2v6h6v2h-6v6h-2v-6H5v-2z"/></svg>',
+  cal:'<svg viewBox="0 0 24 24" class="size-5 shrink-0" fill="currentColor"><path d="M9 1v2h6V1h2v2h4a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4V1zm11 10H4v8h16zM7 5H4v4h16V5h-3v2h-2V5H9v2H7z"/></svg>',
+  check:'<svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  dash:'<svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M6 12h12"/></svg>',
+  sort:'<svg viewBox="0 0 24 24" class="size-6 shrink-0 text-text-tertiary" fill="currentColor"><path d="M12 15l-4.243-4.243 1.415-1.414L12 12.172l2.828-2.829 1.415 1.414z"/></svg>',
+  sortUp:'<svg viewBox="0 0 24 24" class="size-6 shrink-0 text-text-secondary rotate-180" fill="currentColor"><path d="M12 15l-4.243-4.243 1.415-1.414L12 12.172l2.828-2.829 1.415 1.414z"/></svg>',
+};
+const initials = n => n.split(' ').slice(0,2).map(p=>p[0]).join('').toUpperCase();
+const rows = [
+  ['9:35am','10m','Qc Scenario','+977 984-100-0777','Brow Tint','','QC Demo Asha','Pending','5h 47m','NPR 300'],
+  ['10:00am','20m','Qc Scenario','+977 984-100-0777','Brow Threading','','Sami Rai','Pending','5h 22m','NPR 500'],
+  ['11:00am','10m','Qc Scenario','+977 984-100-0777','Brow Tint','','Sami Rai','Pending','4h 22m','NPR 300'],
+  ['2:00pm','20m','Qc Scenario','+977 984-100-0777','Brow Threading','','Sami Rai','Pending','1h 22m','NPR 500'],
+  ['2:00pm','10m','Qc Scenario','+977 984-100-0777','Brow Tint','','Tara Gurung','Pending','1h 22m','NPR 300'],
+  ['3:00pm','20m','Qc Scenario','+977 984-100-0777','Brow Threading','2 services','Sami Rai','Pending','22m','NPR 500'],
+  ['3:20pm','10m','Qc Scenario','+977 984-100-0777','Brow Tint','2 services','Tara Gurung','Pending','2m','NPR 300'],
+  ['NOW'],
+  ['4:30pm','20m','Qc Scenario','+977 984-100-0777','Brow Threading','2 services','Sami Rai','Pending','—','NPR 500'],
+  ['4:30pm','10m','Qc Scenario','+977 984-100-0777','Brow Tint','2 services','Tara Gurung','Pending','—','NPR 300'],
+];
+const selected = new Set([1,4]);
+const widths = {c:'w-[48px]',time:'w-[120px]',cust:'w-[230px]',svc:'w-[170px]',det:'w-[120px]',staff:'w-[170px]',stat:'w-[110px]',late:'w-[90px]',amt:'w-[120px]',act:'w-[100px]'};
+
+const box = (on, mixed) => `<span class="inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] ${on||mixed?'bg-accent-500 shadow-xs':'border border-border-button-default bg-background-primary-default shadow-xs'}">${mixed?I.dash:on?I.check:''}</span>`;
+const sortBtn = (t, st) => `<span class="inline-flex items-center gap-0.5">${t}${st==='asc'?I.sortUp:I.sort}</span>`;
+const iconBtn = (svg, label) => `<span title="${label}" class="inline-flex size-8 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-primary shadow-xs hover:border-border-button-hover hover:bg-background-primary-hover">${svg}</span>`;
+const chip = (t, color, v='bold', extra='') => `<span class="inline-flex items-center justify-center rounded-md px-1.5 whitespace-nowrap ${v==='caption'?'py-1 text-caption-1-medium':v==='subtle'?'py-1 text-body-medium':'py-0.5 text-body-medium'} ${color} ${extra}">${t}</span>`;
+const avatar = (n, sm) => `<span class="inline-flex ${sm?'size-5 text-[10px] leading-[15px]':'size-6 text-caption-1-semibold'} shrink-0 items-center justify-center rounded-full avatar-n font-semibold">${initials(n)}</span>`;
+
+function toolbar(count){
+  const chipBtn = t => `<span class="inline-flex h-9 items-center gap-1 rounded-full border border-dashed border-border-button-hover px-3 text-body-medium text-text-secondary hover:bg-background-primary-hover">${I.plus}${t}</span>`;
+  return `
+  <div class="flex w-full flex-wrap items-center gap-3 px-3 py-1">
+    <div class="flex items-center gap-2">
+      <span class="inline-flex size-9 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default shadow-xs">${I.left}</span>
+      <span class="inline-flex h-9 items-center gap-2 rounded-lg border border-border-button-default bg-background-primary-default px-2.5 text-body-medium shadow-xs">${I.cal}Today · Mon 14 Dec${I.down}</span>
+      <span class="inline-flex size-9 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default shadow-xs">${I.right}</span>
+    </div>
+    <div class="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-full bg-background-secondary-default px-3 text-body-medium text-text-tertiary sm:max-w-[300px]">${I.search}<span>Search name, phone, booking</span><kbd class="ml-auto rounded border border-border-button-default bg-white px-1.5 text-caption-1-medium text-text-tertiary">/</kbd></div>
+    ${chipBtn('Staff')}${chipBtn('Service')}
+    <div class="ml-auto flex items-center gap-3">
+      <span class="text-body-medium text-text-tertiary">${count} bookings</span>
+      <span class="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-body-medium text-text-secondary">Sort <b class="text-text-primary">Time</b>${I.down}</span>
+    </div>
+  </div>`;
+}
+
+function table(sz){
+  const sm = sz==='sm';
+  const real = rows.filter(r=>r[0]!=='NOW');
+  const allSel = selected.size===real.length, some = selected.size>0 && !allSel;
+  const th = (inner, w, cls='') => `<th class="${w} ${cls}">${inner}</th>`;
+  let i=-1;
+  const body = rows.map(r=>{
+    if(r[0]==='NOW') return `<tr class="!border-0"><td colspan="10" class="!p-0"><div class="relative h-0 border-t border-error"><span class="absolute -top-2.5 left-3 rounded-full bg-error px-2 py-0.5 text-caption-2-semibold text-white">Now · 3:22pm</span></div></td></tr>`;
+    i++;
+    const [t,d,c,ph,svc,det,staff,st,late,amt]=r;
+    const on = selected.has(i);
+    return `<tr class="${on?'bg-background-secondary-default':'hover:bg-background-primary-hover'}">
+      <td>${box(on)}</td>
+      <td class="whitespace-nowrap"><b class="font-medium">${t}</b> <span class="text-text-tertiary">${d}</span></td>
+      <td><div class="flex min-w-0 items-center gap-2">${avatar(c,sm)}<div class="min-w-0 leading-tight"><div class="truncate text-body-medium text-text-primary">${c}</div><div class="truncate ${sm?'hidden':''} text-caption-1-regular text-text-tertiary">${ph}</div></div></div></td>
+      <td class="text-text-primary">${svc}</td>
+      <td class="text-text-secondary">${det||'—'}</td>
+      <td><div class="flex items-center gap-2">${avatar(staff,true)}<span class="truncate">${staff}</span></div></td>
+      <td>${chip(st,'chip-yellow',sm?'caption':'bold')}</td>
+      <td class="${late==='—'?'text-text-tertiary':'late'} whitespace-nowrap">${late}</td>
+      <td>${chip(amt,'bg-background-secondary-default text-text-primary',sm?'caption':'subtle')}</td>
+      <td><div class="flex items-center justify-end gap-2">${iconBtn(I.edit,'Edit')}${iconBtn(I.more,'More')}</div></td>
+    </tr>`;
+  }).join('');
+  return `
+  <section class="flex w-full flex-col rounded-2xl border border-border-table pt-2 pb-3">
+    ${toolbar(real.length)}
+    <div class="mt-2 overflow-x-auto">
+      <table class="bui-table ${sm?'bui-table-sm':''} min-w-[1000px]">
+        <thead><tr>
+          <th class="${widths.c}">${box(false,some)}</th>
+          ${th(sortBtn('Time','asc'),widths.time)}
+          ${th(sortBtn('Customer'),widths.cust)}
+          ${th('Service',widths.svc)}
+          ${th('Details',widths.det)}
+          ${th('Staff',widths.staff)}
+          ${th('Status',widths.stat)}
+          ${th(sortBtn('Late'),widths.late)}
+          ${th(sortBtn('Amount'),widths.amt)}
+          ${th('Actions',widths.act,'text-end')}
+        </tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+    <div class="border-t border-separator-border px-3 pt-3">
+      <div class="flex items-center justify-between text-body-medium">
+        <span class="text-text-tertiary">${real.length} of 31 · 2 selected</span>
+        <div class="flex items-center gap-1">
+          <span class="inline-flex h-8 items-center gap-1 rounded-lg border border-border-button-default px-2 text-text-tertiary shadow-xs">${I.left}Previous</span>
+          <span class="inline-flex size-8 items-center justify-center rounded-lg bg-background-secondary-default text-text-primary">1</span>
+          <span class="inline-flex size-8 items-center justify-center rounded-lg text-text-secondary">2</span>
+          <span class="inline-flex size-8 items-center justify-center rounded-lg text-text-secondary">…</span>
+          <span class="inline-flex size-8 items-center justify-center rounded-lg text-text-secondary">4</span>
+          <span class="inline-flex h-8 items-center gap-1 rounded-lg border border-border-button-default px-2 text-text-primary shadow-xs">Next${I.right}</span>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+document.getElementById('normal').innerHTML = table('md');
+document.getElementById('compact').innerHTML = table('sm');
+</script>
+</body>
+</html>

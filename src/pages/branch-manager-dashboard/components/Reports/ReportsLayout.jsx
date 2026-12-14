@@ -170,10 +170,11 @@ const ReportsLayout = ({ view, renderReport }) => {
               {reopen}
               <h1 className="text-title-2-medium text-text-primary">{tab === 'favourites' ? 'Favourites' : 'Reports'}</h1>
               <span className="px-2 py-0.5 rounded-full bg-black/5 text-caption-2-medium text-text-secondary tabular-nums">{base.length}</span>
+              <span className="hidden xl:block truncate text-body-regular text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</span>
               {needsHealth && <div className="ml-auto">{PeriodPick}</div>}
             </div>
           </HeaderSlot>
-          <p className="mt-1 text-body-2-regular text-text-secondary">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
+          <p className="mt-1 text-body-2-regular text-text-secondary xl:hidden">{tab === 'favourites' ? 'Your starred reports.' : `How ${isOverall ? 'the business is' : `${scope} is`} doing, and where to look next.`}</p>
           <SearchBox value={query} onChange={setQuery} placeholder="Search reports" className="mt-4 w-full max-w-md" />
         </div>
         <div className="content-scroll flex-1 min-h-0 overflow-y-auto py-5">

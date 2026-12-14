@@ -10,7 +10,7 @@ import Tooltip from 'components/ui/Tooltip';
 
 // `inline` renders the editor as the page's Positions tab (V28); otherwise it is the right-hand panel it used to be.
 const Wrap = ({ inline, onClose, children }) => (inline
-  ? <div className="max-w-[640px] pt-4 space-y-4">{children}</div>
+  ? <div className="max-w-[640px] space-y-4">{children}</div>
   : <PanelShell variant="panel" title="Manage positions" onClose={onClose} hideFooter><FormBody>{children}</FormBody></PanelShell>);
 
 const parts = (position) => (position ? position.split('/').map((p) => p.trim()) : []);

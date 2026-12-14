@@ -1,5 +1,6 @@
 import Toast from 'components/ui/Toast';
 import { tabItemClass, tabLabelClass, tabCountClass, tabUnderlineClass } from 'components/base/tabs/tabs';
+import { ChevronSortDown } from 'components/foundations/icons/chevrons';
 import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import { CreateBookingHost } from '../../dashboard-home/DashboardPanels';
@@ -697,6 +698,12 @@ const BookingsViewPanel = ({ branchId }) => {
     scrollMargin: stickyTop + blockH + headH + (multiDay ? 36 : 6),
     onRebook: canCreate ? () => openCreate({ fullName: b.customerName, phone: b.customerPhone }) : null,
   });
+  // Column heads that sort: the same four orders as the Sort menu (one direction each), shown with BoardUI's sort chevron.
+  const sortHead = (id, label) => (
+    <button type="button" onClick={() => patch({ sort: id === 'time' ? '' : id })} className="inline-flex cursor-pointer items-center gap-0.5" aria-label={`Sort by ${label}`}>
+      {label}<ChevronSortDown className={`size-6 shrink-0 transition-colors ${sort === id ? 'rotate-180 text-text-secondary' : 'text-text-tertiary'}`} />
+    </button>
+  );
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const COL_STICKY = `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
   let body;
@@ -760,14 +767,14 @@ const BookingsViewPanel = ({ branchId }) => {
             <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Bookings" size="sm" containerClassName="overflow-visible">
               <TableHeader>
                 {selectColumn(`${COL_STICKY} top-[var(--bk-th)]`)}
-                <TableColumn id="time" isRowHeader className={`${COL_STICKY} `} style={thTop}>Time</TableColumn>
-                <TableColumn id="customer" className={COL_STICKY} style={thTop}>Customer</TableColumn>
+                <TableColumn id="time" isRowHeader className={`${COL_STICKY} `} style={thTop}>{sortHead('time', 'Time')}</TableColumn>
+                <TableColumn id="customer" className={COL_STICKY} style={thTop}>{sortHead('customer', 'Customer')}</TableColumn>
                 {isMd && columns.service && <TableColumn id="service" className={`${COL_STICKY}`} style={thTop}>Service</TableColumn>}
                 {isLg && columns.details && <TableColumn id="details" className={`${COL_STICKY}`} style={thTop}>Details</TableColumn>}
-                {isLg && columns.therapist && <TableColumn id="therapist" className={`${COL_STICKY}`} style={thTop}>{teamMemberWord()}</TableColumn>}
+                {isLg && columns.therapist && <TableColumn id="therapist" className={`${COL_STICKY}`} style={thTop}>{sortHead('therapist', teamMemberWord())}</TableColumn>}
                 {isSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
                 {isSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
-                {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>Amount</TableColumn>}
+                {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>{sortHead('amount', 'Amount')}</TableColumn>}
                 {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, 2)}
               </TableHeader>
               <TableBody>{body}</TableBody>

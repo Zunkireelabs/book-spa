@@ -2,6 +2,8 @@ import React from 'react';
 import { nameForList } from '../../../../services/dataMasking';
 import Icon from '../../../../components/AppIcon';
 import { getBookingStatusColors } from '../../../../utils/bookingStatusColors';
+import { Chip } from 'components/base/badges/chip';
+import { Avatar } from 'components/base/avatar/avatar';
 import { isNoShow, toDbStatus } from '../../../../services/bookingTransformers';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { initials } from '../../../../utils/customerDirectory';
@@ -27,23 +29,24 @@ const minutesOf = (b) => {
   return m ? Number(m[1]) : null;
 };
 
+// Booking status -> the BoardUI Chip colour whose tokens carry our status palette (styles/theme.css).
+const STATUS_CHIP = { pending: 'yellow', confirmed: 'blue', 'in-progress': 'purple', completed: 'lime', cancelled: 'rose', 'no show': 'neutral' };
+
 export const StatusPill = ({ b }) => {
   const noShow = isNoShow(b);
-  const key = noShow ? 'No Show' : toDbStatus(b.status);
-  const c = getBookingStatusColors(key);
   return (
-    <span className="h-[22px] rounded-md px-2 text-[12px] font-medium inline-flex items-center whitespace-nowrap" style={{ background: c.fill, color: c.text }}>
+    <Chip variant="caption" color={noShow ? 'neutral' : STATUS_CHIP[b.status] || 'yellow'}>
       {noShow ? 'No show' : STATUS_LABEL[b.status] || b.status}
-    </span>
+    </Chip>
   );
 };
 
 const AmountCell = ({ a }) => {
-  if (a.tone === 'paid') return <span className="text-[12.5px] font-medium text-[#15803D]">Paid</span>;
-  if (a.tone === 'due') return <span className="inline-flex items-center rounded-md bg-background-secondary-default text-text-primary px-2 py-0.5 text-[12.5px] font-medium tabular-nums">{npr(a.amount)}</span>;
-  if (a.tone === 'deposit') return <span className="text-[12.5px] tabular-nums text-[#515152]">{npr(a.amount)} deposit</span>;
-  if (a.tone === 'price') return <span className="inline-flex items-center rounded-md bg-background-secondary-default px-2 py-0.5 text-[12.5px] font-medium tabular-nums text-text-secondary">{npr(a.amount)}</span>;
-  return <span className="text-[#B4B4BA]">—</span>;
+  if (a.tone === 'paid') return <Chip variant="caption" color="lime">Paid</Chip>;
+  if (a.tone === 'due') return <Chip variant="caption" color="gray" className="tabular-nums">{npr(a.amount)}</Chip>;
+  if (a.tone === 'deposit') return <span className="text-caption-1-medium tabular-nums text-text-secondary">{npr(a.amount)} deposit</span>;
+  if (a.tone === 'price') return <Chip variant="caption" color="soft" className="tabular-nums">{npr(a.amount)}</Chip>;
+  return <span className="text-text-tertiary">—</span>;
 };
 
 const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, action, busy, suggestion, onSuggest, bp, onOpen, onAction, onFocusRow, scrollMargin, onRebook }) => {
@@ -99,7 +102,7 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
             </>
           ) : (
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-[10px] font-semibold grid place-items-center shrink-0">{initials(people[0].name)}</span>
+              <Avatar size="xs" color="neutral" initials={initials(people[0].name)} />
               <Tooltip label={people.map((t) => t.name).join(' + ')} className="contents"><span className="text-[13px] truncate">{people.map((t) => t.name).join(' + ')}</span></Tooltip>
             </div>
           )}

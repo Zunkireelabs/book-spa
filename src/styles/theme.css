@@ -282,6 +282,15 @@
   --color-switch-off-chip-end:   var(--color-neutral-100);
   --color-switch-on-chip-start:  var(--color-accent-400);
   --color-switch-on-chip-end:    var(--color-accent-600);
+  /* Chip / Avatar colours BoardUI maps but this repo never defined (the Chip rendered with no fill). Values are Zennly's own booking-status palette (utils/bookingStatusColors.js), so a Chip reads like the calendar cards. */
+  --color-status-yellow-background: #fef3c7; --color-status-yellow-text: #92400e; /* Pending */
+  --color-status-blue-background:   #dbeafe; --color-status-blue-text:   #1e40af; /* Confirmed */
+  --color-status-purple-background: #fae8ff; --color-status-purple-text: #86198f; /* In progress */
+  --color-status-lime-background:   #dcfce7; --color-status-lime-text:   #166534; /* Completed */
+  --color-status-rose-background:   #fee2e2; --color-status-rose-text:   #991b1b; /* Cancelled */
+  --color-status-orange-background: #ffedd5; --color-status-orange-text: #b45309; /* Late */
+  --color-status-cyan-background:   #cffafe; --color-status-cyan-text:   #155e75;
+  --color-avatar-neutral-background: #f1f1ef;
 }
 
 

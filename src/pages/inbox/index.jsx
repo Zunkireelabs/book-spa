@@ -317,7 +317,7 @@ const InboxBody = () => {
 
   // Fixed above the scroller, so it stays put and nothing shows through it; the hairline spans the pane.
   const toolbar = (
-    <div className="pt-3 pb-3 border-b border-border shrink-0 flex flex-wrap items-center gap-2">
+    <div className="pt-3 pb-3 shrink-0 flex flex-wrap items-center gap-2">
       <SearchBox value={searchText} onChange={setSearchText} placeholder="Search guest, #, staff" className="w-64 sm:w-[300px]" />
       <SegmentedControl aria-label="Show" selectedKeys={[unreadOnly ? 'unread' : 'all']} onSelectionChange={(k) => { const v = [...k][0]; if (v) setUnreadOnly(v === 'unread'); }}>
         <SegmentedControlItem id="unread">Unread</SegmentedControlItem>

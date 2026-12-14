@@ -26,6 +26,7 @@ export const useAppScroller = () => useContext(ScrollerContext);
 //        asideOpen (adds the gap while it is open; the Assistant's open state by default).
 const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asideOpen, variant = 'page', children }) => {
   const assistant = useAIAssistant();
+  const [crumbTo, setCrumbTo] = useState(null); // where the current sidebar item's breadcrumb links
   const [crumb, setCrumb] = useState(null); // current sidebar item, shown as the header breadcrumb
   const [menuOpen, setMenuOpen] = useState(false); // the phone drawer: ☰ in the header opens it
   if (aside === undefined) { aside = <AIAssistantPanel />; asideOpen = assistant.isOpen; }
@@ -53,14 +54,14 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
   }, []);
 
   const desktop = useMediaQuery('(min-width: 1024px)'); // lg+: the header bar sits inside the page box (mockup 2A), phone keeps it on top
-  const headerBar = <AppHeader {...header} crumb={crumb} inFrame={desktop} onOpenMenu={() => setMenuOpen(true)} />;
+  const headerBar = <AppHeader {...header} crumb={crumb} crumbTo={crumbTo} inFrame={desktop} onOpenMenu={() => setMenuOpen(true)} />;
   const fill = variant === 'fill';
   const padded = variant === 'page';
 
   return (
     <CommandPaletteProvider>
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-dim lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
-      <StaffSidebar {...sidebar} onActiveLabel={setCrumb} mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
+      <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
 
       <div className={`app-shell-main ${collapsed ? 'lg:ml-[84px]' : 'lg:ml-[284px]'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         {!desktop && headerBar}
@@ -74,9 +75,9 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
               <div
                 ref={scrollerRef}
                 className={fill
-                  ? 'flex-1 min-h-0 overflow-hidden'
+                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1'
                   // pb-20: the floating Assistant button never covers the last row. pt-4 = the 16px the pages' sticky blocks cancel with top:-16px (more leaves a see-through gap).
-                  : `content-scroll flex-1 min-h-0 lg:overflow-y-auto pb-20 lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))] ${padded ? 'pt-4' : ''}`}
+                  : `content-scroll flex-1 min-h-0 lg:overflow-y-auto pb-20 lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))] ${padded ? 'pt-4' : ''}`}
               >
                 {children}
               </div>
