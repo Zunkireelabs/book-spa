@@ -22,9 +22,9 @@ INSERT INTO products (id, org_id, name, price_npr, track_stock) VALUES ('6910000
 INSERT INTO product_variants (id, org_id, product_id, retail_price) VALUES ('69100000-0000-0000-0000-0000000d0002', '69100000-0000-0000-0000-00000000000a', '69100000-0000-0000-0000-0000000d0001', 100);
 INSERT INTO product_branch_stock (product_id, branch_id, variant_id, quantity) VALUES ('69100000-0000-0000-0000-0000000d0001', '69100000-0000-0000-0000-0000000000a1', '69100000-0000-0000-0000-0000000d0002', 5);
 
--- the price moves on "another device": a base-price change, done as the table owner (the trigger keeps final_amount = base - discount)
+-- the price moves on "another device": a base-price change only, done as the table owner; the trigger computes final_amount, so the test proves that path too
 CREATE FUNCTION pg_temp.reprice(b int, price numeric) RETURNS void LANGUAGE sql AS $$
-  UPDATE bookings SET base_amount = price, final_amount = price WHERE id = ('69100000-0000-0000-0000-0000000b000' || b)::uuid $$;
+  UPDATE bookings SET base_amount = price WHERE id = ('69100000-0000-0000-0000-0000000b000' || b)::uuid $$;
 
 SELECT set_config('request.jwt.claims', '{"sub":"69100000-0000-0000-0000-000000000101","role":"authenticated"}', true);
 DO $$
@@ -307,6 +307,10 @@ END $$;
 
 -- ZNLY-691 CodeRabbit round 2: the voucher / referral tenders are checked by the server too (stale -> refused and untouched, fresh -> pays,
 -- the old-arity call still resolves), and the package redemption + its payment row are ONE transaction.
+CREATE FUNCTION pg_temp.mkbk(bk uuid, day int) RETURNS void LANGUAGE sql AS $f$
+  INSERT INTO bookings (id, branch_id, room_id, service_id, service_name_snapshot, service_duration_snapshot, service_price_snapshot, customer_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, base_amount, final_amount, created_by, status)
+  VALUES (bk, '69100000-0000-0000-0000-0000000000a1', '69100000-0000-0000-0000-0000000e0001', '69100000-0000-0000-0000-0000000f0001', 'ZZ691 Service', 60, 1000, '69100000-0000-0000-0000-0000000c0001', 'ZZ691 Member', '9800006910', current_date + day, '11:00', '12:00',
+          ((current_date + day) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + day) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, '69100000-0000-0000-0000-000000000101', 'Confirmed') $f$;
 SELECT set_config('request.jwt.claims', '{"sub":"69100000-0000-0000-0000-000000000101","role":"authenticated"}', true);
 DO $$
 DECLARE
@@ -415,7 +419,7 @@ BEGIN
             ((current_date + 300 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 300 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
     SELECT count(*) INTO n0 FROM package_redemptions WHERE package_id = PK2;
     -- the price changes between the screen and the call: nothing consumed, nothing written
-    UPDATE bookings SET base_amount = 1200, final_amount = 1200 WHERE id = bk;
+    UPDATE bookings SET base_amount = 1200 WHERE id = bk;
     EXECUTE 'SET LOCAL ROLE authenticated';
     BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1000, 1000, key, NULL); ASSERT false, 'S1 stale price must be refused';
     EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S1 wrong error: ' || msg; END;
@@ -443,6 +447,45 @@ BEGIN
     ASSERT red2.id = red.id, 'S4 the retry returns the first redemption';
     SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0 + 1, 'S4 no second session on a retry';
     SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 1, 'S4 no second payment on a retry';
+    -- S5: the response was lost and the price moved since: the retry of a COMMITTED payment returns the original, not PRICE_CHANGED
+    EXECUTE 'RESET ROLE'; UPDATE bookings SET base_amount = 1500 WHERE id = bk; EXECUTE 'SET LOCAL ROLE authenticated';
+    red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
+    ASSERT red2.id = red.id, 'S5 the retry after a price change returns the original redemption';
+    -- ... while a NEW key at the old price is still refused
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 100, gen_random_uuid(), NULL); ASSERT false, 'S5 a new request at a stale price must be refused';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S5 wrong error: ' || msg; END;
+    EXECUTE 'RESET ROLE';
+    -- S6: two payments of one booking made with two keys: each retry returns ITS redemption
+    DECLARE bk2 uuid := ('69100000-0000-0000-0000-0000000b04' || lpad(k::text, 2, '0'))::uuid; ka uuid := gen_random_uuid(); kb uuid := gen_random_uuid(); ra package_redemptions; rb package_redemptions; ra2 package_redemptions;
+    BEGIN
+      PERFORM pg_temp.mkbk(bk2, 400 + k);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      ra := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, ka, NULL);
+      rb := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, kb, NULL);
+      ra2 := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, ka, NULL);
+      ASSERT ra.id <> rb.id AND ra2.id = ra.id, 'S6 a retry of key A returns redemption A, not B';
+      -- S7: a key of ANOTHER booking's payment is refused, nothing consumed
+      BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1500, 100, ka, NULL); ASSERT false, 'S7 a key of another payment must be refused';
+      EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE '%another payment%', 'S7 wrong error: ' || msg; END;
+      EXECUTE 'RESET ROLE';
+      SELECT count(*) INTO n FROM package_redemptions WHERE booking_id = bk2; ASSERT n = 2, 'S6 two sessions, no third, got ' || n;
+      SELECT count(*) INTO n FROM package_redemptions WHERE booking_id = bk; ASSERT n = 1, 'S7 no session consumed by the foreign key, got ' || n;
+      DELETE FROM package_redemptions WHERE booking_id = bk2;
+    END;
+    -- S8: the key of a STANDARD payment on a booking is refused (it used to burn a session with no package payment); S9: a zero package payment too
+    DECLARE bk3 uuid := ('69100000-0000-0000-0000-0000000b05' || lpad(k::text, 2, '0'))::uuid; kc uuid := gen_random_uuid();
+    BEGIN
+      PERFORM pg_temp.mkbk(bk3, 450 + k);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      PERFORM record_booking_payment(bk3, '[{"amount":100,"payment_mode":"Cash"}]'::jsonb, kc, NULL, 1000);
+      SELECT count(*) INTO n0 FROM package_redemptions WHERE package_id = PK2;
+      BEGIN PERFORM redeem_package_session(PK2, bk3, BR, NULL, NULL, 1000, 100, kc, NULL); ASSERT false, 'S8 a standard payment key must be refused';
+      EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE '%another payment%', 'S8 wrong error: ' || msg; END;
+      BEGIN PERFORM redeem_package_session(PK2, bk3, BR, NULL, NULL, 1000, 0, gen_random_uuid(), NULL); ASSERT false, 'S9 zero must be refused';
+      EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE '%more than zero%', 'S9 wrong error: ' || msg; END;
+      EXECUTE 'RESET ROLE';
+      SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0, 'S8/S9 no session consumed, got ' || n || ' vs ' || n0;
+    END;
     DELETE FROM package_redemptions WHERE package_id = PK2 AND booking_id = bk;
   END LOOP;
   RAISE NOTICE 'ZNLY-691 voucher / referral / atomic package cases PASSED';

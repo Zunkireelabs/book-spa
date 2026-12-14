@@ -1008,6 +1008,11 @@ BEGIN
 END;
 $function$;
 
+-- ZNLY-691: the redemption remembers the key of the payment that made it, so a retry gets back exactly ITS redemption (not another one of the same
+-- package and booking) and a key that belongs to some other payment is refused instead of burning a session.
+ALTER TABLE public.package_redemptions ADD COLUMN IF NOT EXISTS idempotency_key uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS package_redemptions_idempotency_key_uniq ON public.package_redemptions (idempotency_key) WHERE idempotency_key IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION public.redeem_package_session(p_package_id uuid, p_booking_id uuid DEFAULT NULL::uuid, p_branch_claimed_id uuid DEFAULT NULL::uuid, p_guest_name_used_by text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_expected_final numeric DEFAULT NULL::numeric, p_payment_amount numeric DEFAULT NULL::numeric, p_idempotency_key uuid DEFAULT NULL::uuid, p_payment_notes text DEFAULT NULL::text)
  RETURNS package_redemptions
  LANGUAGE plpgsql
@@ -1027,6 +1032,7 @@ DECLARE
   v_booking_final numeric(10,2);
   v_sessions_used int;
   v_row           public.package_redemptions;
+  v_key           uuid;
 BEGIN
   IF v_role NOT IN ('staff','manager','admin') THEN
     RAISE EXCEPTION 'redeem_package_session: staff, manager, or admin role required';
@@ -1038,6 +1044,10 @@ BEGIN
   IF p_payment_amount IS NOT NULL AND p_booking_id IS NULL THEN
     RAISE EXCEPTION 'redeem_package_session: a payment needs a booking';
   END IF;
+  IF p_payment_amount IS NOT NULL AND round(p_payment_amount, 2) <= 0 THEN
+    RAISE EXCEPTION 'redeem_package_session: the payment amount must be more than zero';   -- a zero payment records nothing but would still burn a session
+  END IF;
+  v_key := CASE WHEN p_payment_amount IS NOT NULL THEN COALESCE(p_idempotency_key, gen_random_uuid()) END;
 
   IF p_branch_claimed_id IS NULL THEN
     RAISE EXCEPTION 'redeem_package_session: branch_claimed_id is required';
@@ -1059,18 +1069,25 @@ BEGIN
     IF v_booking_org IS NULL OR v_booking_org IS DISTINCT FROM v_org THEN
       RAISE EXCEPTION 'redeem_package_session: booking is not in your organization';
     END IF;
+    -- a retry of a committed payment is answered BEFORE the price check (the first attempt already won; a price that moved since is not an error for it).
+    -- The key must belong to a redemption of this very package and booking; a key of any other payment is refused, nothing written.
+    IF v_key IS NOT NULL THEN
+      SELECT * INTO v_row FROM public.package_redemptions WHERE idempotency_key = v_key;
+      IF v_row.id IS NOT NULL THEN
+        IF v_row.org_id IS DISTINCT FROM v_org OR v_row.package_id IS DISTINCT FROM p_package_id OR v_row.booking_id IS DISTINCT FROM p_booking_id THEN
+          RAISE EXCEPTION 'redeem_package_session: this key was used for another payment';
+        END IF;
+        RETURN v_row;
+      END IF;
+      IF EXISTS (SELECT 1 FROM public.payment_requests WHERE idempotency_key = v_key) THEN
+        RAISE EXCEPTION 'redeem_package_session: this key was used for another payment';
+      END IF;
+    END IF;
     -- ZNLY-691: a session is only consumed at the price the client showed (final_amount, never the balance). A different price refuses the call
     -- BEFORE the redemption is written, so a refused payment never burns a session. NULL = an older caller: checked as before.
     IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_booking_final, 2) THEN
       RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
     END IF;
-  END IF;
-
-  -- a retry of the same checkout attempt (its payment is already recorded): hand back the redemption it made, never consume a second session
-  IF p_payment_amount IS NOT NULL AND p_idempotency_key IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.payment_requests WHERE idempotency_key = p_idempotency_key AND booking_id = p_booking_id) THEN
-    SELECT * INTO v_row FROM public.package_redemptions WHERE package_id = p_package_id AND booking_id = p_booking_id ORDER BY created_at DESC LIMIT 1;
-    IF v_row.id IS NOT NULL THEN RETURN v_row; END IF;
   END IF;
 
   -- Lock the package row so a concurrent redemption can't race the
@@ -1109,18 +1126,18 @@ BEGIN
 
   INSERT INTO public.package_redemptions (
     package_id, org_id, redeemed_date, branch_id, booking_id,
-    guest_name_used_by, notes, performed_by
+    guest_name_used_by, notes, performed_by, idempotency_key
   )
   VALUES (
     p_package_id, v_org, (now() AT TIME ZONE 'Asia/Kathmandu')::date, p_branch_claimed_id,
-    p_booking_id, p_guest_name_used_by, p_notes, auth.uid()
+    p_booking_id, p_guest_name_used_by, p_notes, auth.uid(), v_key
   )
   RETURNING * INTO v_row;
 
   IF p_payment_amount IS NOT NULL THEN
     PERFORM public.record_booking_payment(p_booking_id,
       jsonb_build_array(jsonb_build_object('amount', p_payment_amount, 'payment_mode', 'SessionPackage')),
-      COALESCE(p_idempotency_key, gen_random_uuid()), p_payment_notes, p_expected_final);
+      v_key, p_payment_notes, p_expected_final);
   END IF;
 
   RETURN v_row;
