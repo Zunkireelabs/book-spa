@@ -309,7 +309,7 @@ const OperationalCalendar = ({ branchId }) => {
   const autoRefreshPaused = modalOpen || blockPanelOpen || !!activeDragId || isRescheduling || !!quickCreateSlot
     || (!!pendingReassign && !pendingReassign.draft) || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
-  useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
+  useEffect(() => { if (!modalOpen) setOpenTab(null); else setGuideNotice(null); }, [modalOpen]); // ZNLY-722: the refusal notice would cover the phone sheet's close / expand controls
   // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
   // (attendance, blocks, transfers, team, a missed event): every 5 min. Without the channel (not joined, error, Overall) it stays every 60 s.
   const [realtimeLive, setRealtimeLive] = useState(false);
