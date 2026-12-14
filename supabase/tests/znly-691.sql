@@ -150,7 +150,7 @@ BEGIN
   VALUES (w, '69100000-0000-0000-0000-0000000000a1', '69100000-0000-0000-0000-0000000e0001', '69100000-0000-0000-0000-0000000f0001', 'ZZ691 Service', 60, 1000, '69100000-0000-0000-0000-0000000c0001', 'ZZ691 Member', '9800006910',
           current_date + 90, '11:00', '12:00', ((current_date + 90) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 90) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, '69100000-0000-0000-0000-000000000101', 'Confirmed');
   SELECT balance INTO bal FROM memberships WHERE id = '69100000-0000-0000-0000-0000000a00a1'; ASSERT bal = 9000, 'W0 wallet starts at 9000, got ' || bal;
-  UPDATE bookings SET base_amount = 1300, final_amount = 1300 WHERE id = w;   -- another device raised the price
+  UPDATE bookings SET base_amount = 1300 WHERE id = w;   -- another device raised the price
   EXECUTE 'SET LOCAL ROLE authenticated';
   BEGIN
     PERFORM record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', w, 'expected_final', 1000, 'tenders', '[{"amount":1000,"payment_mode":"Membership"}]'::jsonb)));
@@ -242,7 +242,7 @@ BEGIN
       -- wallet: stale refused, wallet untouched
       SELECT balance INTO bal0 FROM memberships WHERE id = MS;
       SELECT count(*) INTO tx FROM membership_transactions WHERE membership_id = MS;
-      UPDATE bookings SET base_amount = 1400, final_amount = 1400 WHERE id = bk;   -- another device raised the price
+      UPDATE bookings SET base_amount = 1400 WHERE id = bk;   -- another device raised the price
       EXECUTE 'SET LOCAL ROLE authenticated';
       BEGIN
         PERFORM record_membership_payment(bk, 1000, NULL, 1000);
@@ -281,7 +281,7 @@ BEGIN
     VALUES (bk, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', current_date + 100 + k, '11:00', '12:00',
             ((current_date + 100 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 100 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
     SELECT count(*) INTO sess FROM package_redemptions WHERE package_id = pk;
-    UPDATE bookings SET base_amount = 1100, final_amount = 1100 WHERE id = bk;
+    UPDATE bookings SET base_amount = 1100 WHERE id = bk;
     EXECUTE 'SET LOCAL ROLE authenticated';
     BEGIN
       PERFORM redeem_package_session(pk, bk, BR, NULL, NULL, 1000);
@@ -322,7 +322,7 @@ DECLARE
   V1 constant uuid := '69100000-0000-0000-0000-0000000d00c1'; VT constant uuid := '69100000-0000-0000-0000-0000000d00c0';
   R1 constant uuid := '69100000-0000-0000-0000-0000000d00e1'; R2 constant uuid := '69100000-0000-0000-0000-0000000d00e2'; R3 constant uuid := '69100000-0000-0000-0000-0000000d00e3';
   PK constant uuid := '69100000-0000-0000-0000-0000000d00b2'; PK2 constant uuid := '69100000-0000-0000-0000-0000000d00b3';
-  bk uuid; k int := 0; n int; n0 int; msg text; flag boolean; red package_redemptions; red2 package_redemptions; key uuid;
+  bk uuid; k int := 0; n int; n0 int; msg text; flag boolean; red jsonb; red2 jsonb; key uuid;
 BEGIN
   EXECUTE 'RESET ROLE';
   INSERT INTO customers (id, org_id, branch_id, full_name, phone) VALUES
@@ -343,7 +343,7 @@ BEGIN
     VALUES (('69100000-0000-0000-0000-0000000b02' || lpad(k::text, 2, '0'))::uuid, BR, RM, SV, 'ZZ691 Service', 60, 1000, CU, 'ZZ691 Member', '9800006910', current_date + 200 + k, '11:00', '12:00',
             ((current_date + 200 + k) + time '11:00') AT TIME ZONE 'Asia/Kathmandu', ((current_date + 200 + k) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', 1000, 1000, ST, 'Confirmed');
   END LOOP;
-  UPDATE bookings SET base_amount = 1500, final_amount = 1500 WHERE id::text LIKE '69100000-0000-0000-0000-0000000b02%' AND right(id::text, 2) IN ('01','02','03','04');
+  UPDATE bookings SET base_amount = 1500 WHERE id::text LIKE '69100000-0000-0000-0000-0000000b02%' AND right(id::text, 2) IN ('01','02','03','04');
 
   -- referral wallet (booking 1)
   bk := '69100000-0000-0000-0000-0000000b0201';
@@ -444,26 +444,33 @@ BEGIN
     EXECUTE 'SET LOCAL ROLE authenticated';
     red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
     EXECUTE 'RESET ROLE';
-    ASSERT red2.id = red.id, 'S4 the retry returns the first redemption';
+    ASSERT red2->>'id' = red->>'id', 'S4 the retry returns the first redemption';
     SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0 + 1, 'S4 no second session on a retry';
     SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 1, 'S4 no second payment on a retry';
     -- S5: the response was lost and the price moved since: the retry of a COMMITTED payment returns the original, not PRICE_CHANGED
     EXECUTE 'RESET ROLE'; UPDATE bookings SET base_amount = 1500 WHERE id = bk; EXECUTE 'SET LOCAL ROLE authenticated';
     red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
-    ASSERT red2.id = red.id, 'S5 the retry after a price change returns the original redemption';
+    ASSERT red2->>'id' = red->>'id', 'S5 the retry after a price change returns the original redemption';
     -- ... while a NEW key at the old price is still refused
     BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 100, gen_random_uuid(), NULL); ASSERT false, 'S5 a new request at a stale price must be refused';
     EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S5 wrong error: ' || msg; END;
     EXECUTE 'RESET ROLE';
+    -- S10: the same key with ANOTHER amount is not a replay: refused (nothing written), even before the price is looked at
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 600, key, NULL); ASSERT false, 'S10 a different amount under the same key must be refused';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'REPLAY_AMOUNT_MISMATCH:%', 'S10 wrong error: ' || msg; END;
+    -- the call returns the payment ids (first call and replay alike)
+    EXECUTE 'RESET ROLE';
+    ASSERT jsonb_array_length(red->'payment_ids') = 1 AND red->'payment_ids' = red2->'payment_ids'
+       AND (red->'payment_ids'->>0)::uuid = (SELECT id FROM payments WHERE booking_id = bk AND payment_mode = 'SessionPackage'), 'S10 the payment id comes back';
     -- S6: two payments of one booking made with two keys: each retry returns ITS redemption
-    DECLARE bk2 uuid := ('69100000-0000-0000-0000-0000000b04' || lpad(k::text, 2, '0'))::uuid; ka uuid := gen_random_uuid(); kb uuid := gen_random_uuid(); ra package_redemptions; rb package_redemptions; ra2 package_redemptions;
+    DECLARE bk2 uuid := ('69100000-0000-0000-0000-0000000b04' || lpad(k::text, 2, '0'))::uuid; ka uuid := gen_random_uuid(); kb uuid := gen_random_uuid(); ra jsonb; rb jsonb; ra2 jsonb;
     BEGIN
       PERFORM pg_temp.mkbk(bk2, 400 + k);
       EXECUTE 'SET LOCAL ROLE authenticated';
       ra := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, ka, NULL);
       rb := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, kb, NULL);
       ra2 := redeem_package_session(PK2, bk2, BR, NULL, NULL, 1000, 300, ka, NULL);
-      ASSERT ra.id <> rb.id AND ra2.id = ra.id, 'S6 a retry of key A returns redemption A, not B';
+      ASSERT ra->>'id' <> rb->>'id' AND ra2->>'id' = ra->>'id', 'S6 a retry of key A returns redemption A, not B';
       -- S7: a key of ANOTHER booking's payment is refused, nothing consumed
       BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1500, 100, ka, NULL); ASSERT false, 'S7 a key of another payment must be refused';
       EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE '%another payment%', 'S7 wrong error: ' || msg; END;
@@ -471,6 +478,21 @@ BEGIN
       SELECT count(*) INTO n FROM package_redemptions WHERE booking_id = bk2; ASSERT n = 2, 'S6 two sessions, no third, got ' || n;
       SELECT count(*) INTO n FROM package_redemptions WHERE booking_id = bk; ASSERT n = 1, 'S7 no session consumed by the foreign key, got ' || n;
       DELETE FROM package_redemptions WHERE booking_id = bk2;
+    END;
+    -- S11: a booking repriced AND paid elsewhere answers PRICE_CHANGED from the group payment (not "already paid")
+    DECLARE bk4 uuid := ('69100000-0000-0000-0000-0000000b06' || lpad(k::text, 2, '0'))::uuid;
+    BEGIN
+      PERFORM pg_temp.mkbk(bk4, 500 + k);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      PERFORM record_booking_payment(bk4, '[{"amount":1000,"payment_mode":"Cash"}]'::jsonb, gen_random_uuid(), NULL, 1000);
+      EXECUTE 'RESET ROLE';
+      UPDATE bookings SET base_amount = 1300 WHERE id = bk4;
+      ASSERT (SELECT payment_status FROM bookings WHERE id = bk4) = 'paid', 'S11 fixture: the booking is paid and repriced';
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      BEGIN PERFORM record_group_payment(jsonb_build_array(jsonb_build_object('booking_id', bk4, 'expected_final', 1000, 'tenders', jsonb_build_array(jsonb_build_object('amount', 100, 'payment_mode', 'Cash')))));
+        ASSERT false, 'S11 must be refused';
+      EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S11 wrong error: ' || msg; END;
+      EXECUTE 'RESET ROLE';
     END;
     -- S8: the key of a STANDARD payment on a booking is refused (it used to burn a session with no package payment); S9: a zero package payment too
     DECLARE bk3 uuid := ('69100000-0000-0000-0000-0000000b05' || lpad(k::text, 2, '0'))::uuid; kc uuid := gen_random_uuid();

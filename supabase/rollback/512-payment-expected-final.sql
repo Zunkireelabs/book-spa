@@ -15,8 +15,8 @@ DROP FUNCTION IF EXISTS public.record_booking_payment(uuid, jsonb, uuid, text, n
 DROP FUNCTION IF EXISTS public.checkout_booking_with_products(uuid, jsonb, jsonb, text, text, jsonb, numeric);
 DROP FUNCTION IF EXISTS public.record_membership_payment(uuid, numeric, text, numeric);
 DROP FUNCTION IF EXISTS public.redeem_package_session(uuid, uuid, uuid, text, text, numeric, numeric, uuid, text);
-DROP INDEX IF EXISTS public.package_redemptions_idempotency_key_uniq;
-ALTER TABLE public.package_redemptions DROP COLUMN IF EXISTS idempotency_key;   -- only the retry keys of package payments are lost
+-- package_redemptions.idempotency_key and its unique index STAY: only the functions roll back. The column is the binding between a committed package payment's key and its
+-- redemption; dropping it would make an exact retry after a rollback + re-apply look like "a key of another payment". It is nullable and unused by the old functions.
 DROP FUNCTION IF EXISTS public.record_referral_wallet_payment(uuid, numeric, text, numeric);
 DROP FUNCTION IF EXISTS public.redeem_referral_voucher(uuid, uuid, numeric);
 DROP FUNCTION IF EXISTS public.record_voucher_wallet_payment(uuid, uuid, numeric, text, numeric);

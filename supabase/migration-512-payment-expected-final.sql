@@ -291,19 +291,19 @@ BEGIN
 
     -- ZNLY-234: a closed day no longer blocks a payment on its booking (it lands today; the closed report never changes).
 
+    -- ZNLY-691: the client names the price it showed (final_amount, not the balance: a part payment elsewhere is not a price change).
+    -- Checked BEFORE "already paid": a booking repriced and paid elsewhere answers PRICE_CHANGED (the screen re-reads), not a Close-only refusal. A different price refuses the whole call (nothing written); no expected_final = an older client, checked as before.
+    IF NULLIF(v_entry->>'expected_final', '') IS NOT NULL
+       AND round((v_entry->>'expected_final')::numeric, 2) IS DISTINCT FROM round(v_booking.final_amount::numeric, 2) THEN
+      RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';   -- no amounts: price-restricted staff
+    END IF;
+
     IF v_booking.payment_status = 'paid' THEN
       RAISE EXCEPTION 'record_group_payment: booking % has already been paid', v_booking_id;
     END IF;
 
     IF v_booking.status NOT IN ('Confirmed','In-Progress','Completed') THEN
       RAISE EXCEPTION 'record_group_payment: booking % is not in a payable state (%)', v_booking_id, v_booking.status;
-    END IF;
-
-    -- ZNLY-691: the client names the price it showed (final_amount, not the balance: a part payment elsewhere is not a price change).
-    -- A different price refuses the whole call (nothing written); no expected_final = an older client, checked as before.
-    IF NULLIF(v_entry->>'expected_final', '') IS NOT NULL
-       AND round((v_entry->>'expected_final')::numeric, 2) IS DISTINCT FROM round(v_booking.final_amount::numeric, 2) THEN
-      RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';   -- no amounts: price-restricted staff
     END IF;
 
     SELECT COALESCE(SUM(amount), 0) INTO v_collected
@@ -1013,8 +1013,9 @@ $function$;
 ALTER TABLE public.package_redemptions ADD COLUMN IF NOT EXISTS idempotency_key uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS package_redemptions_idempotency_key_uniq ON public.package_redemptions (idempotency_key) WHERE idempotency_key IS NOT NULL;
 
+DROP FUNCTION IF EXISTS public.redeem_package_session(uuid, uuid, uuid, text, text, numeric, numeric, uuid, text);   -- the return type changes (row -> jsonb)
 CREATE OR REPLACE FUNCTION public.redeem_package_session(p_package_id uuid, p_booking_id uuid DEFAULT NULL::uuid, p_branch_claimed_id uuid DEFAULT NULL::uuid, p_guest_name_used_by text DEFAULT NULL::text, p_notes text DEFAULT NULL::text, p_expected_final numeric DEFAULT NULL::numeric, p_payment_amount numeric DEFAULT NULL::numeric, p_idempotency_key uuid DEFAULT NULL::uuid, p_payment_notes text DEFAULT NULL::text)
- RETURNS package_redemptions
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
@@ -1033,6 +1034,8 @@ DECLARE
   v_sessions_used int;
   v_row           public.package_redemptions;
   v_key           uuid;
+  v_ids           uuid[];
+  v_pay           jsonb;
 BEGIN
   IF v_role NOT IN ('staff','manager','admin') THEN
     RAISE EXCEPTION 'redeem_package_session: staff, manager, or admin role required';
@@ -1077,7 +1080,12 @@ BEGIN
         IF v_row.org_id IS DISTINCT FROM v_org OR v_row.package_id IS DISTINCT FROM p_package_id OR v_row.booking_id IS DISTINCT FROM p_booking_id THEN
           RAISE EXCEPTION 'redeem_package_session: this key was used for another payment';
         END IF;
-        RETURN v_row;
+        -- an exact replay only: the same key with another amount is NOT the same request (the caller recomputed its shares), so it must not look like success
+        SELECT payment_ids INTO v_ids FROM public.payment_requests WHERE idempotency_key = v_key;
+        IF COALESCE((SELECT SUM(amount) FROM public.payments WHERE id = ANY (v_ids)), 0) <> round(p_payment_amount, 2) THEN
+          RAISE EXCEPTION 'REPLAY_AMOUNT_MISMATCH: This payment was already recorded with a different amount. Reopen checkout to see the current balance.';
+        END IF;
+        RETURN to_jsonb(v_row) || jsonb_build_object('payment_ids', to_jsonb(COALESCE(v_ids, '{}'::uuid[])), 'replayed', true);
       END IF;
       IF EXISTS (SELECT 1 FROM public.payment_requests WHERE idempotency_key = v_key) THEN
         RAISE EXCEPTION 'redeem_package_session: this key was used for another payment';
@@ -1135,12 +1143,12 @@ BEGIN
   RETURNING * INTO v_row;
 
   IF p_payment_amount IS NOT NULL THEN
-    PERFORM public.record_booking_payment(p_booking_id,
+    v_pay := public.record_booking_payment(p_booking_id,
       jsonb_build_array(jsonb_build_object('amount', p_payment_amount, 'payment_mode', 'SessionPackage')),
       v_key, p_payment_notes, p_expected_final);
   END IF;
 
-  RETURN v_row;
+  RETURN to_jsonb(v_row) || jsonb_build_object('payment_ids', COALESCE(v_pay->'payment_ids', '[]'::jsonb), 'replayed', false);
 END;
 $function$;
 
