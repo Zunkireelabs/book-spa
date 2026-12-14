@@ -44,7 +44,7 @@ import BookingRow, { COLUMN_DEFS } from './Bookings/BookingRow';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
-import { ErrorBlock, SearchBox, CARD_TOP } from './Area/listKit';
+import { ErrorBlock, SearchBox, CARD_TOP, DensityToggle } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
 import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
 import { Select, SelectItem } from 'components/base/select/select';
@@ -813,6 +813,7 @@ const BookingsViewPanel = ({ branchId }) => {
       </div>
       {!loading && showList && visible.length > 0 && (
         <div className="flex items-center h-[52px] text-caption-1-regular text-text-tertiary px-4 border-t border-border sm:border sm:rounded-b-2xl tabular-nums"><span className="flex-1">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</span>
+          <span className="hidden sm:inline-flex"><DensityToggle /></span>
           {totalPages > 1 && <Pagination page={curPage} totalPages={totalPages} onChange={setPage} />}
         </div>
       )}

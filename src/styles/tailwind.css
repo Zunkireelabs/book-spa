@@ -980,6 +980,10 @@ html[data-app-banner] body::before {
 .bui-table.bui-table-sm td {
   @apply px-2.5 py-1.5 text-body-2-medium;
 }
+/* Table density switch (DensityToggle in listKit): "Normal" gives every table, and the rows that pin h-11, the roomier height. */
+html[data-density="normal"] .bui-table.bui-table-sm th,
+html[data-density="normal"] .bui-table.bui-table-sm td { @apply py-2.5; }
+html[data-density="normal"] .bui-table tbody tr.h-11 { height: 3.5rem; }
 /* The table's scroll container hides the native scrollbar: Table draws an
  * overlay thumb instead (transparent track, no reserved gutter, visible only
  * while the table scrolls sideways). While the

@@ -1,5 +1,5 @@
 import Toast from 'components/ui/Toast';
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { CONTROL } from '../../../../components/ui/control';
 import { useMediaQuery } from 'components/ui/BottomSheet';
@@ -15,6 +15,7 @@ import Button from '../../../../components/ui/Button';
 import { Switch } from 'components/base/switch/switch';
 import { Select, SelectItem } from 'components/base/select/select';
 import { Pagination } from 'components/base/pagination/pagination';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useBranch } from '../../../../contexts/BranchContext';
 import { getAreaForView, getVisibleTabs } from './areaTabsRegistry';
@@ -317,10 +318,28 @@ export const usePaged = (rows, resetKey = '', size = 25) => {
 };
 /** BoardUI Pagination footer. Hidden when there is one page. */
 export const PageNav = ({ page, pageCount, onPage }) => pageCount > 1 && <Pagination page={page} totalPages={pageCount} onChange={onPage} />;
+// Table density: one setting for every table, kept in localStorage and mirrored on <html data-density> for the CSS in tailwind.css.
+const DENSITY_KEY = 'table-density';
+const densitySubs = new Set();
+const readDensity = () => { try { return localStorage.getItem(DENSITY_KEY) === 'normal' ? 'normal' : 'compact'; } catch { return 'compact'; } };
+if (typeof document !== 'undefined') document.documentElement.dataset.density = readDensity();
+const setDensity = (v) => { try { localStorage.setItem(DENSITY_KEY, v); } catch { /* private mode: lasts until reload */ } document.documentElement.dataset.density = v; densitySubs.forEach((f) => f()); };
+export const useDensity = () => [useSyncExternalStore((f) => { densitySubs.add(f); return () => densitySubs.delete(f); }, readDensity, () => 'compact'), setDensity];
+/** Normal / Compact table density switch (BoardUI SegmentedControl). Lives in a list footer; applies to every table. */
+export const DensityToggle = () => {
+  const [d, set] = useDensity();
+  return (
+    <SegmentedControl aria-label="Table density" selectedKeys={new Set([d])} onSelectionChange={(k) => { const n = [...k][0]; if (n) set(String(n)); }}>
+      <SegmentedControlItem id="normal">Normal</SegmentedControlItem>
+      <SegmentedControlItem id="compact">Compact</SegmentedControlItem>
+    </SegmentedControl>
+  );
+};
 /** The list card's footer: a count line on the left, the BoardUI page control on the right (only with 2+ pages). */
 export const ListFooter = ({ children, page, pageCount, onPage }) => (
   <div className={`flex items-center gap-3 min-h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
     <span className="flex-1">{children}</span>
+    <span className="hidden sm:inline-flex"><DensityToggle /></span>
     <PageNav page={page} pageCount={pageCount} onPage={onPage} />
   </div>
 );
