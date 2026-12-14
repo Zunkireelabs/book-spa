@@ -244,7 +244,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
     <table className="w-full border-collapse">
       <thead><tr><th className={`${th} text-left`}>{staffLabel}</th><th className={`${th} text-right`}>Bookings</th><th className={`${th} text-right`}>Balance</th></tr></thead>
       <tbody>
-        {data.by_staff.map((s) => (<tr key={s.name}><td className={td}>{s.name}</td><td className={numTd}>{s.count}</td><td className={`${numTd} font-semibold`}>{num(s.amount)}</td></tr>))}
+        {data.by_staff.map((s, i) => (<tr key={`${s.name}-${i}`}><td className={td}>{s.name}</td><td className={numTd}>{s.count}</td><td className={`${numTd} font-semibold`}>{num(s.amount)}</td></tr>))}
       </tbody>
     </table>
   );

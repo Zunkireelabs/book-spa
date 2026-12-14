@@ -31,10 +31,17 @@ const TECHNICAL = new RegExp([
   'cannot read prop|undefined is not|is not a function|unexpected token',
 ].join('|'), 'i');
 
+const VIEW_ONLY_COPY = "View-only account: you can't change this.";
+
 // Known booking / customer failures that reach the screen as raw Postgres text, mapped to the sentence staff need.
 const KNOWN = [
   // ZNLY-697: a view-only admin's write, refused by the database (migration 505).
-  [/VIEW_ONLY/, () => "View-only account: you can't change this."],
+  [/VIEW_ONLY/, () => VIEW_ONLY_COPY],
+  // ZNLY-703: the RPCs' own role checks. A refusal that allows staff can only be a view-only account; a manager / admin one may be a staff login.
+  [/staff, manager, or admin role required|manager, admin, or staff role required/i, () => VIEW_ONLY_COPY],
+  [/role required|requires manager or admin role|(?:^|: )(?:manager or admin|managers and admins|admins?) only\b/i, () => "Your account isn't allowed to do this."],
+  // ZNLY-706 (migration 508): reschedule_booking refusals. The server sentence is already plain; show it without the code prefix.
+  [/ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT/, (raw) => String(raw).replace(/^[\s\S]*?(?:ALREADY_ON_BOOKING|SLICE_PAST_MIDNIGHT):\s*/, '')],
   // ZNLY-545: Postgres cancelled a slow query (57014). The server was reached, so not the network copy; the statement rolled back.
   [/statement timeout/i, () => 'The server took too long to answer. Please try again.'],
   [/P0275|FUTURE_BOOKING/, (raw) => String(raw).replace(/^[\s\S]*?(This booking is for [^.]+\. Move it to today to [^.]+\.)[\s\S]*$/, '$1')],

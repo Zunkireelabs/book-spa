@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { HOLD_CONSTRAINT } from '../calendar/touchAwareSensor';
+import { DndContext, closestCenter, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from '../calendar/touchAwareSensor';
 import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import Icon from '../../../../components/AppIcon';
@@ -221,7 +221,7 @@ const TherapistManagementPanel = ({
   const [transferFor, setTransferFor] = useState(null);
   const [returnFor, setReturnFor] = useState(null); // admin: end a visitor's stay early (the same panel the profile uses)
   const [rowError, setRowError] = useState(null);
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT })); // ZNLY-666: a swipe scrolls; a finger holds, then drags
+  const sensors = useSensors(useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT })); // ZNLY-666: a swipe scrolls; a finger holds, then drags
 
   const doToggle = async (t, isActive) => {
     setBusy(true);

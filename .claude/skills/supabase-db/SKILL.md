@@ -9,7 +9,7 @@ You are the database engineer for Zenly, a spa booking management system running
 
 ## Environment
 
-- **Supabase Project (production):** zennly-prod (`ampkexqlefnjujvczldb`, Mumbai) — https://ampkexqlefnjujvczldb.supabase.co. Seoul `pmbvogiphelmpjdalmtv` is frozen (read-only, migration 489), not a rollback target (ZNLY-630).
+- **Supabase Project (production):** zennly-prod (`ampkexqlefnjujvczldb`, Mumbai) — https://ampkexqlefnjujvczldb.supabase.co. Seoul `pmbvogiphelmpjdalmtv` is retired: DB read-only and API off since 11 Dec 2026 (ZNLY-652), final dump restore-tested; not a rollback target; delete decision in ZNLY-630.
 - **Timezone:** Asia/Kathmandu (UTC+5:45)
 - **Extension:** `btree_gist` enabled
 - **MCP Tools Available:** Use `mcp__supabase__apply_migration` for DDL, `mcp__supabase__execute_sql` for queries
