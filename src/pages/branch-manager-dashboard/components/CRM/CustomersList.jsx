@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams, useLocation, useNavigationType
 import { useAppScroller } from '../../../../components/ui/AppShell';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
-import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
+import { Select, SelectItem } from 'components/base/select/select';
 import { getCustomerDirectoryPage, getCustomerDirectoryScreen, fetchDuplicateCandidates } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
@@ -395,17 +395,6 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
 
   const views = (
     <div className="flex items-center gap-[22px] overflow-x-auto overflow-y-hidden lg:overflow-visible mb-3">
-      <Tabs selectedKey={tab} onSelectionChange={(k) => patchParams({ tab: String(k), page: 1 }, { push: true })} aria-label="Customer views" className="-ml-2.5 gap-0">
-        <TabList>
-          {TAB_DEFS.map((v) => (
-            <Tab key={v.id} id={v.id} count={counts ? counts[v.id] : undefined}>
-              {v.dot && <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5]" />}
-              {v.star && <StarIcon size={12} />}
-              {v.label}
-            </Tab>
-          ))}
-        </TabList>
-      </Tabs>
       {isMgrUp && dupCount > 0 && (
         <Button variant="ghost" size="sm" iconName="GitMerge" onClick={onShowDuplicates} className="ml-auto whitespace-nowrap">{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}</Button>
       )}
@@ -429,8 +418,24 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         </label>))}
     </Menu>
   );
+  const tabDef = TAB_DEFS.find((v) => v.id === tab) || TAB_DEFS[0];
+  const statusSelect = (
+    <Select aria-label="Customer status" className="shrink-0" popoverClassName="min-w-52" selectedKey={tab} onSelectionChange={(k) => patchParams({ tab: String(k), page: 1 }, { push: true })}
+      renderValue={<span className="inline-flex items-center gap-1.5">{tabDef.dot && <span className="size-1.5 rounded-full bg-[#4F46E5]" />}{tabDef.star && <StarIcon size={12} />}{tabDef.id === 'all' ? 'All customers' : tabDef.label}<span className="tabular-nums text-text-tertiary" data-count={tabDef.id}>{counts ? counts[tabDef.id] : null}</span></span>}>
+      {TAB_DEFS.map((v) => (
+        <SelectItem key={v.id} id={v.id} textValue={v.label}>
+          <span className="flex w-full items-center gap-2">
+            {v.dot ? <span className="size-1.5 rounded-full bg-[#4F46E5]" /> : v.star ? <StarIcon size={12} /> : <i className="size-1.5" />}
+            <span className="flex-1">{v.label}</span>
+            <span className="tabular-nums text-text-tertiary">{counts ? counts[v.id] : null}</span>
+          </span>
+        </SelectItem>
+      ))}
+    </Select>
+  );
   const chips = (
     <>
+      {statusSelect}
       <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('therapist')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
       <FilterChip label="Service" value={filters.service} options={serviceOptions} onChange={setFilter('service')} selectedLabel={filters.service} />
       {noMember && (
@@ -522,7 +527,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       {strip}
       <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
       <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        {views}
+        {isMgrUp && dupCount > 0 && views}
         {toolbar}
       </div>
       {chipsRow}
