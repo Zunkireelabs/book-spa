@@ -3,10 +3,11 @@ import React, { useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import { useOrg } from '../../../../contexts/OrgContext';
 import Button from '../../../../components/ui/Button';
+import Input from '../../../../components/ui/Input';
 import ModalShell from '../../../../components/ui/ModalShell';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { DB_DOW_LABELS } from '../../../../utils/staffDay';
-import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag } from '../../../../services/api';
+import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag, updateOrgProfileSetting } from '../../../../services/api';
 import { localizeBranch } from '../../../../utils/industryTerms';
 import SettingsSectionHeading from '../../../../components/ui/SettingsSectionHeading';
 
@@ -103,10 +104,23 @@ const RolloutCheck = ({ check, staffLabel, staffLabelPlural, branchWord = 'branc
 
 const BookingSettingsPanel = () => {
   const org = useOrg();
-  const { refreshOrg, orgId, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
+  const { refreshOrg, orgId, orgSettings, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
   const { staffLabel, staffLabelPlural, branchWord } = useIndustry();
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
+  // ZNLY-748: how many services one online booking may hold (settings.max_online_services, 2..10, shown as 3 until set; the server clamps the same range).
+  const savedMax = Number.isInteger(orgSettings?.max_online_services) ? orgSettings.max_online_services : 3;
+  const [maxDraft, setMaxDraft] = useState(null);   // null = showing the saved value
+  const maxText = maxDraft ?? String(savedMax);
+  const maxNum = /^\d+$/.test(maxText.trim()) ? Number(maxText) : NaN;
+  const maxValid = maxNum >= 2 && maxNum <= 10;
+  const saveMax = async () => {
+    setError(null);
+    setSaving('max_online_services');
+    const r = await updateOrgProfileSetting('max_online_services', maxNum);
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else { await refreshOrg(); setMaxDraft(null); }
+    setSaving(null);
+  };
   const [rollout, setRollout] = useState(null);   // the rollout check shown before switching ON
 
   // OFF needs no check. ON shows what it would change first, then saves on confirm.
@@ -262,6 +276,21 @@ const BookingSettingsPanel = () => {
             }`} />
           </button>
         </label>
+        {multiServiceBookings && (
+          <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid="max-online-services-row">
+            <div className="pr-4">
+              <label htmlFor="max-online-services" className="font-body font-body-medium text-sm text-text-primary">Max services per online booking</label>
+              <p className="font-caption text-xs text-text-secondary">How many services a customer can book together online.</p>
+              {!maxValid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 2 to 10.</p>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-20">
+                <Input id="max-online-services" type="number" inputMode="numeric" min={2} max={10} step={1} value={maxText} onChange={(e) => setMaxDraft(e.target.value)} disabled={saving === 'max_online_services'} aria-invalid={!maxValid} />
+              </div>
+              <Button variant="primary" onClick={saveMax} disabled={!maxValid || maxDraft === null || maxNum === savedMax || saving === 'max_online_services'}>Save</Button>
+            </div>
+          </div>
+        )}
         <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="extend-row">
           <div className="pr-4">
             <span className="font-body font-body-medium text-sm text-text-primary">Let staff make an appointment longer</span>
