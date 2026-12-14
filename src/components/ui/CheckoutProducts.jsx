@@ -5,10 +5,12 @@ import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
 import { fetchCheckoutProducts, fetchGuestProductHistory, fetchProductSellers } from '../../services/api';
 import { buildRows, matchesProductSearch, sizeCount } from '../../services/productsView';
-import { canAddOne, capQty, lineTotal, productsTotalOf, stockLeft } from '../../services/checkoutAllocation';
+import { canAddOne, capQty, lineTotal, netLineTotal, productsTotalOf, round2, stockLeft } from '../../services/checkoutAllocation';
 import { useIndustry } from '../../hooks/useIndustry';
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
+import NumberField from './NumberField';
+import { Checkbox as BoardCheckbox } from 'components/base/checkbox/checkbox';
 
 // The Products block of Checkout (V26): "Add a product" → picker (what this guest bought before, then matches; stock here; sizes as
 // chips; scan a barcode / type a SKU; out-of-stock greyed; items for sale only; never cost) → cart lines with a stepper capped at the
@@ -71,7 +73,28 @@ export function useCheckoutProducts({ enabled, branchId, customerId, defaultSell
   }, []);
   const setQty = useCallback((variantId, qty) => {
     setBusy((b) => { if (!b[variantId]) return b; const n = { ...b }; delete n[variantId]; return n; });
-    setLines((cur) => cur.map((l) => (l.variantId === variantId ? { ...l, qty: capQty(qty, l.stock) } : l)));
+    setLines((cur) => cur.map((l) => (l.variantId === variantId ? { ...l, qty: capQty(qty, l.stock), discount: 0 } : l))); // a new quantity restarts the discount
+  }, []);
+  // Discount in NPR for one whole line, kept under the line's list total (the server refuses a free line and anything over the role limit).
+  const setDiscount = useCallback((variantId, value) => {
+    setLines((cur) => cur.map((l) => {
+      if (l.variantId !== variantId) return l;
+      const gross = lineTotal(l.price, l.qty);
+      const n = Math.max(0, Math.min(round2(Number(value) || 0), round2(gross - 1)));
+      return { ...l, discount: n };
+    }));
+  }, []);
+  // One % for every line at once ("whole discount"); each line can still be changed afterwards.
+  const setAllDiscountPercent = useCallback((pct) => {
+    const p = Math.max(0, Math.min(Number(pct) || 0, 100));
+    setLines((cur) => cur.map((l) => {
+      if (l.picked === false) return l; // only the ticked lines
+      const gross = lineTotal(l.price, l.qty);
+      return { ...l, discount: Math.max(0, Math.min(round2(gross * p / 100), round2(gross - 1))) };
+    }));
+  }, []);
+  const togglePick = useCallback((variantId) => {
+    setLines((cur) => cur.map((l) => (l.variantId === variantId ? { ...l, picked: l.picked === false } : l)));
   }, []);
   const remove = useCallback((variantId) => {
     setLines((cur) => cur.filter((l) => l.variantId !== variantId));
@@ -101,10 +124,10 @@ export function useCheckoutProducts({ enabled, branchId, customerId, defaultSell
 
   const total = productsTotalOf(lines);
   const sellerOf = (l) => (l.soldBy !== undefined ? l.soldBy : seller);
-  const payloadLines = lines.map((l) => ({ variantId: l.variantId, qty: l.qty, soldByTherapistId: sellerOf(l) || null }));
+  const payloadLines = lines.map((l) => ({ variantId: l.variantId, qty: l.qty, soldByTherapistId: sellerOf(l) || null, discount: Number(l.discount) || 0 }));
   return {
     available, rows, sellable, variantIndex, history, sellers, lines, seller, total, count: lines.length, busy, hasBusy: Object.keys(busy).length > 0,
-    add, setQty, remove, setItemSeller, chooseSeller, markBusy, resolveBusy, sellerOf, payloadLines,
+    add, setQty, setDiscount, setAllDiscountPercent, togglePick, remove, setItemSeller, chooseSeller, markBusy, resolveBusy, sellerOf, payloadLines,
     sellerName: (id) => sellers.find((s) => s.id === id)?.name || '',
     reset: () => { setLines([]); setBusy({}); },
   };
@@ -275,8 +298,9 @@ const Picker = ({ rect, cp, guestName, onClose, returnFocus }) => {
         {matches.map((p, j) => <Row key={p.id} p={p} i={bought.length + j} />)}
         {empty && <div className="px-3 py-6 text-center text-text-tertiary" role="status">{cp.rows ? (ql ? `Nothing for “${q.trim()}”` : 'No products are for sale here yet') : 'Loading…'}</div>}
       </div>
-      <div className="px-3 h-9 flex items-center justify-between text-caption-2-regular text-text-tertiary border-t border-separator-border">
-        <span>↑↓ move · ↵ add · scan or type a SKU</span><span>Items for sale only</span>
+      <div className="px-3 h-11 flex items-center justify-between text-caption-2-regular text-text-tertiary border-t border-separator-border">
+        <span>↑↓ move · ↵ add · scan or type a SKU</span>
+        <Button variant="secondary" size="xs" onClick={() => { onClose(); setTimeout(() => returnFocus?.focus?.(), 0); }} data-picker-cancel>Cancel</Button>
       </div>
     </Floating>
   );
@@ -330,6 +354,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
         const overridden = l.soldBy !== undefined && l.soldBy !== cp.seller;
         return (
           <div key={l.variantId} data-line={l.variantId} className={`flex items-start gap-2 py-2 border-b border-separator-border last:border-b-0 ${busy ? 'bg-warning/10 -mx-2 px-2 rounded-lg border-b-0' : ''}`}>
+            <span className="pt-1.5 flex-none"><BoardCheckbox size="md" aria-label={`Include ${l.name} in the discount`} isSelected={l.picked !== false} isDisabled={disabled} onChange={() => cp.togglePick(l.variantId)} /></span>
             <Thumb image={l.image} name={l.name} />
             <div className="min-w-0 flex-1">
               <Tooltip label={`${l.name}${l.size ? ` · ${l.size}` : ''}`} className="contents"><div className="font-medium truncate">{l.name}{l.size ? ` · ${l.size}` : ''}</div></Tooltip>
@@ -349,18 +374,20 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
               </div>
             </div>
             <div className="flex items-center h-8 border border-separator-border rounded-[7px] bg-background-primary-default flex-none" role="group" aria-label={`Quantity of ${l.name}`}>
-              <Button variant="ghost" size="xs" iconOnly iconName="Minus" aria-label="One fewer" disabled={disabled || l.qty <= 1} onClick={() => cp.setQty(l.variantId, l.qty - 1)} />
+              <Button variant="ghost" size="xs" iconOnly iconName="Minus" aria-label="One fewer" className="disabled:bg-transparent!" disabled={disabled || l.qty <= 1} onClick={() => cp.setQty(l.variantId, l.qty - 1)} />
               <span className="w-5 text-center tabular-nums font-medium" aria-live="polite">{l.qty}</span>
-              <Button variant="ghost" size="xs" iconOnly iconName="Plus" aria-label={canAddOne(l.qty, l.stock) ? 'One more' : `No more in stock (${l.stock} left)`} disabled={disabled || !canAddOne(l.qty, l.stock)} onClick={() => cp.setQty(l.variantId, l.qty + 1)} />
+              <Button variant="ghost" size="xs" iconOnly iconName="Plus" className="disabled:bg-transparent!" aria-label={canAddOne(l.qty, l.stock) ? 'One more' : `No more in stock (${l.stock} left)`} disabled={disabled || !canAddOne(l.qty, l.stock)} onClick={() => cp.setQty(l.variantId, l.qty + 1)} />
             </div>
             <div className="w-[58px] text-right flex-none">
-              <div className="font-medium tabular-nums">{fmt(lineTotal(l.price, l.qty))}</div>
-              {l.qty > 1 && <div className="text-caption-2-regular text-text-tertiary tabular-nums">{fmt(l.price)} each</div>}
+              <div className="font-medium tabular-nums">{fmt(netLineTotal(l))}</div>
+              {l.discount > 0 && <div className="text-caption-2-regular text-text-tertiary tabular-nums line-through">{fmt(lineTotal(l.price, l.qty))}</div>}
+              {!(l.discount > 0) && l.qty > 1 && <div className="text-caption-2-regular text-text-tertiary tabular-nums">{fmt(l.price)} each</div>}
             </div>
             <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${l.name}`} disabled={disabled} onClick={() => cp.remove(l.variantId)} />
           </div>
         );
       })}
+      {cp.lines.length > 0 && <AllDiscount cp={cp} disabled={disabled} />}
 
       <Button ref={addRef} variant={hasLines ? 'ghost' : 'secondary'} size="sm" iconName="Plus" data-floating-trigger data-add-product aria-haspopup="listbox" aria-expanded={!!picker} disabled={disabled} onClick={openPicker} className={hasLines ? 'mt-2' : undefined}>Add a product{!hasLines && <kbd className="ml-1 max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-separator-border rounded-sm px-1.5 py-px bg-white font-sans">P</kbd>}</Button>
 
@@ -373,6 +400,20 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
           onPick={(id) => { if (sellerMenu.variantId == null) cp.chooseSeller(id); else cp.setItemSeller(sellerMenu.variantId, id); setSellerMenu(null); }}
           onClose={() => setSellerMenu(null)} />
       )}
+    </div>
+  );
+};
+
+/** "Discount all": one % applied to every product line (each line can be changed after). */
+const AllDiscount = ({ cp, disabled }) => {
+  const [pct, setPct] = useState('');
+  return (
+    <div className="flex items-center gap-2 py-2 border-b border-separator-border text-caption-1-regular text-text-secondary" data-all-discount>
+      <span className="flex-1 min-w-0 truncate">Discount on ticked products</span>
+      <span className="w-16"><NumberField hideSteppers min="0" max="100" value={pct} placeholder="0" disabled={disabled} aria-label="Discount for the ticked products in percent" onChange={(e) => setPct(e.target.value)} /></span>
+      <span>%</span>
+      <Button variant="outline" size="xs" onClick={() => setPct('')} disabled={disabled}>Cancel</Button>
+      <Button size="xs" disabled={disabled} onClick={() => Number(pct) > 0 && cp.setAllDiscountPercent(pct)}>Apply</Button>
     </div>
   );
 };

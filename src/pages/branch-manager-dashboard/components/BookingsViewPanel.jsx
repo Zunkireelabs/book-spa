@@ -44,7 +44,7 @@ import BookingRow, { COLUMN_DEFS } from './Bookings/BookingRow';
 import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
-import { ErrorBlock, SearchBox, CARD_TOP, DensityToggle } from './Area/listKit';
+import { ErrorBlock, SearchBox, CARD_TOP, ListFooter } from './Area/listKit';
 import Tooltip from 'components/ui/Tooltip';
 import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
 import { Select, SelectItem } from 'components/base/select/select';
@@ -576,7 +576,7 @@ const BookingsViewPanel = ({ branchId }) => {
   // ── Render ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   const setFilter = (k) => (v) => patch({ [k]: v });
   const dateNav = <DateNavigator range={range} today={today} onChange={setRange} />;
-  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone, booking" ariaLabel="Search bookings" />;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search bookings" ariaLabel="Search bookings" className="w-full sm:w-[240px]" />;
   const statusSelect = (
     <Select aria-label="Status" className="shrink-0" popoverClassName="min-w-52" selectedKey={viewChip} onSelectionChange={(k) => patch({ bv: k === 'all' ? '' : String(k) })}
       renderValue={<span className="inline-flex items-center gap-1.5">{VIEWS.find((v) => v.id === viewChip)?.color && <i className="size-1.5 rounded-full" style={{ background: VIEWS.find((v) => v.id === viewChip).color }} />}{viewChip === 'all' ? 'All statuses' : VIEWS.find((v) => v.id === viewChip).label}<span className="tabular-nums text-text-tertiary" data-count={viewChip}>{hasData ? counts[viewChip] : null}</span></span>}>
@@ -693,11 +693,12 @@ const BookingsViewPanel = ({ branchId }) => {
       </div>
     </div>
   );
+  const freeNow = isTodayView && availability && therapists.length > 0 && (
+    <FreeNowChip availability={availability} nowLabel={clockLabel(nowHM)} serviceNamesFor={serviceNamesFor} onBook={readOnly ? undefined : bookTherapist} />
+  );
   const viewRow = (
     <div className="flex items-center justify-end">
-      {isTodayView && availability && therapists.length > 0 && (
-        <FreeNowChip availability={availability} nowLabel={clockLabel(nowHM)} serviceNamesFor={serviceNamesFor} onBook={readOnly ? undefined : bookTherapist} />
-      )}
+      {!isMd && freeNow}
     </div>
   );
   const needsLine = needsItems && <NeedsYouNow items={needsItems} active={need} onPick={(id) => patch({ nf: id })} />;
@@ -765,17 +766,21 @@ const BookingsViewPanel = ({ branchId }) => {
       {toast && (
         <Toast tone={toast.type === 'error' ? 'error' : 'success'} title={toast.msg} action={toast.action && { label: toast.action.label, onClick: () => { toast.action.run(); setToast(null); } }} onClose={() => setToast(null)} />
       )}
-      {needsLine}
+      {needsLine && <div className="-mt-0.5">{needsLine}</div>}
       <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
-        {isTodayView && availability && therapists.length > 0 && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
-        <div className={`flex items-center gap-2 pt-3 pb-3 flex-wrap ${CARD_TOP}`}>
-          {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
-          {dateNav}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-            {isMd && <>{chips}{sortCols}</>}
-            {searchBox}
-            {isMd && columnsMenu}
+      <div ref={blockRef} className="sticky z-sticky-filter bg-white -mt-3 pt-3" style={{ top: stickyTop }}>
+        {!isMd && freeNow && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
+        <div className={`flex flex-col gap-3 pt-3 pb-3 ${CARD_TOP}`}>
+          {/* "Free now" has its own row inside the card; everything else stays on one row. */}
+          {isMd && freeNow && <div className="flex justify-end">{freeNow}</div>}
+          <div className="flex flex-wrap items-center gap-2">
+            {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
+            {dateNav}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+              {isMd && <>{chips}{sortCols}</>}
+              {searchBox}
+              {isMd && columnsMenu}
+            </div>
           </div>
         </div>
       </div>
@@ -812,10 +817,7 @@ const BookingsViewPanel = ({ branchId }) => {
         )}
       </div>
       {!loading && showList && visible.length > 0 && (
-        <div className="flex items-center h-[52px] text-caption-1-regular text-text-tertiary px-4 border-t border-border sm:border sm:rounded-b-2xl tabular-nums"><span className="flex-1">{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : `${visible.length} booking${visible.length === 1 ? '' : 's'}`}</span>
-          <span className="hidden sm:inline-flex"><DensityToggle /></span>
-          {totalPages > 1 && <Pagination page={curPage} totalPages={totalPages} onChange={setPage} />}
-        </div>
+        <ListFooter page={curPage} pageCount={totalPages} onPage={setPage}>{truncated ? `Showing ${rows.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} bookings in this range. Search, filter or narrow the dates to see the rest.` : null}</ListFooter>
       )}
 
       <BookingActionModal

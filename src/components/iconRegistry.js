@@ -2,9 +2,9 @@
 // Regenerate with: node scripts/gen-icon-registry.mjs
 //
 // Explicit allowlist of the lucide-react icons this app uses, so the bundler can
-// tree-shake the other 5,085 exports away. See the script header for why.
+// tree-shake the other 5,081 exports away. See the script header for why.
 //
-// 208 icons of 5,293 lucide exports.
+// 212 icons of 5,293 lucide exports.
 import {
   Activity,
   AlarmClock,
@@ -21,6 +21,7 @@ import {
   ArrowUpFromLine,
   ArrowUpRight,
   Award,
+  Backpack,
   Ban,
   Banknote,
   BarChart3,
@@ -92,6 +93,7 @@ import {
   Group,
   HandCoins,
   Hash,
+  Headphones,
   Heart,
   HelpCircle,
   History,
@@ -150,6 +152,7 @@ import {
   PlayCircle,
   Plus,
   PlusCircle,
+  Power,
   Printer,
   QrCode,
   Receipt,
@@ -175,6 +178,7 @@ import {
   Smartphone,
   Sparkles,
   Split,
+  Square,
   Star,
   StickyNote,
   Sun,
@@ -232,6 +236,7 @@ const iconRegistry = {
   ArrowUpFromLine,
   ArrowUpRight,
   Award,
+  Backpack,
   Ban,
   Banknote,
   BarChart3,
@@ -303,6 +308,7 @@ const iconRegistry = {
   Group,
   HandCoins,
   Hash,
+  Headphones,
   Heart,
   HelpCircle,
   History,
@@ -361,6 +367,7 @@ const iconRegistry = {
   PlayCircle,
   Plus,
   PlusCircle,
+  Power,
   Printer,
   QrCode,
   Receipt,
@@ -386,6 +393,7 @@ const iconRegistry = {
   Smartphone,
   Sparkles,
   Split,
+  Square,
   Star,
   StickyNote,
   Sun,

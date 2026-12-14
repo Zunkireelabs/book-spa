@@ -174,7 +174,8 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
         {greetingFor(now.hm)}{firstName ? `, ${firstName}` : ''}
       </h1>
       <span className="hidden xl:flex items-center min-w-0 text-body-regular text-text-secondary"><span className="shrink-0">{dateLine(now.today)} ·&nbsp;</span><BranchSwitcher /></span>
-      {desktop && <div className="ml-auto flex items-center gap-3 shrink-0">{viewSwitch}{phaseSwitch}</div>}
+      {desktop && <div className="ml-3 shrink-0">{viewSwitch}</div>}
+      {desktop && <div className="ml-auto flex items-center gap-3 shrink-0">{phaseSwitch}</div>}
     </div>
   </HeaderSlot>
   );

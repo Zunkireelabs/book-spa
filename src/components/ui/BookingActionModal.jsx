@@ -27,7 +27,7 @@ import { paymentStatusLabel } from '../../utils/paymentStatusLabel';
 const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary', warning: 'text-warning' })[paymentStatusLabel(b).tone];
 import BillActions from './Bill/BillActions';
 import { deleteBlockers } from '../../utils/deleteBlockers';
-import { getBookingPanel, extendBooking } from '../../services/api';
+import { getBookingPanel, extendBooking, setBookingPrice } from '../../services/api';
 import { buildBookingBlock, toBlockRow } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
@@ -40,6 +40,7 @@ import { CloseButton } from 'components/base/buttons/close-button';
 import BookingServicesBlock, { BookingMoney, WaitingNote, waitingNote } from './BookingServicesBlock';
 import BookingStaffRows, { rowIds, rowRoom, rowChanged } from './BookingStaffRows';
 import BookingDiscountLines from './BookingDiscountLines';
+import NumberField from './NumberField';
 import { planBookingDiscount } from '../../utils/bookingDiscount';
 import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDueHolderNames, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, fetchBookingPackageUseCount, staffCanRequestDiscountApproval } from '../../services/api';
 import { excludeRelatedFromPreviousDue, toDbStatus } from '../../services/bookingTransformers';
@@ -450,6 +451,7 @@ const BookingActionModal = ({
 
   // Discount state
   const discountCloseRef = useRef(null); // set by Checkout: hides its discount form
+  const [checkoutTicked, setCheckoutTicked] = useState(null); // ids ticked in Checkout (null until it reports)
   const [discountHost, setDiscountHost] = useState(null); // the div inside Checkout where the Discount form shows (null = Checkout's discount is closed)
   const inDiscountHost = (node) => (discountHost ? createPortal(node, discountHost) : node);
   const [discountType, setDiscountType] = useState('percentage');
@@ -854,6 +856,22 @@ const BookingActionModal = ({
   // The "This booking" card: a row can be made longer when it is still open (not done / cancelled), the setting is on and the day is not closed.
   const rowLength = (r) => (canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
     ? { minutes: r.minutes, extra: Math.max(0, r.minutes - r.baseMinutes), busy: lengthBusy, error: lengthError?.id === r.id ? lengthError.text : '', change: (d) => changeLengthOf(r.id, Math.max(0, r.minutes - r.baseMinutes), d) }
+    : null);
+
+  // Hand-set price for one service (staff, until it is paid). Replaces its base price; the discount stays on top.
+  const [discountOff, setDiscountOff] = useState(() => new Set()); // services un-ticked on the Discount tab: they get no discount
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceError, setPriceError] = useState(null); // { id, text }
+  const savePriceOf = async (bookingId, value) => {
+    if (priceBusy) return;
+    setPriceBusy(true); setPriceError(null);
+    const r = await setBookingPrice({ bookingId, price: value });
+    if (r?.error) setPriceError({ id: bookingId, text: r.error.message });
+    else { setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }
+    setPriceBusy(false);
+  };
+  const rowPrice = (r) => (canViewPrices && onRefreshBooking && userRole !== 'admin_viewer' && !r.dead && !r.locked && r.paymentStatus !== 'paid' && !booking?.isCombo
+    ? { value: r.base, busy: priceBusy, error: priceError?.id === r.id ? priceError.text : '', save: (v) => savePriceOf(r.id, v) }
     : null);
 
   const handleExtendService = async (option) => {
@@ -1533,8 +1551,12 @@ const BookingActionModal = ({
   // booking's own base already sums to that % of the combined total.
   // ZNLY-402 piece 4 (v3), setting ON + 2+ services: the lines come from the whole-rupee plan (utils/bookingDiscount.js); only lines with a
   // discount are applied, the open service LAST (the calendar re-opens the panel on the last row it saved).
-  const mvRows = block.rows.filter((r) => !r.dead && (!discountFocusId || r.id === discountFocusId));
-  const mvEligible = mvRows.filter((r) => r.paymentStatus !== 'paid');
+  // Whole-booking discount inside Checkout: the ticked "Earlier balance" bookings are listed (and discounted) with this booking's services.
+  const earlierRows = discountHost && !discountFocusId && checkoutTicked
+    ? previousDueBookings.filter((pb) => checkoutTicked.has(pb.bookingId)).map((pb) => ({ id: pb.bookingId, name: `Earlier balance · ${pb.serviceName}`, base: pb.finalAmount, final: pb.finalAmount, discount: 0, paymentStatus: pb.paymentStatus, start: '', minutes: 0 }))
+    : [];
+  const mvRows = [...block.rows.filter((r) => !r.dead && (!discountFocusId || r.id === discountFocusId)), ...earlierRows];
+  const mvEligible = mvRows.filter((r) => r.paymentStatus !== 'paid' && !discountOff.has(r.id));
   const planMV = planBookingDiscount({ rows: mvEligible.map((r) => ({ id: r.id, base: r.base })), type: discountType, value: discountValue, perLine: perService ? rowDiscountOverrides : null });
   const discountRowBase = (id) => id === booking.bookingId
     ? (booking.baseAmount || 0)
@@ -1715,11 +1737,6 @@ const BookingActionModal = ({
     : <BookingCustomerLine booking={booking} knownDob={panelDob} restricted={restricted} canEdit={false} openSignal={dobSignal} onSaved={() => onRefreshBooking?.(booking.bookingId)} />;
   const blockDateLabel = booking.date && !Number.isNaN(new Date(`${booking.date}T00:00:00`).getTime()) ? new Date(`${booking.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') : '';
   const dateChip = blockDateLabel ? <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-body-medium font-medium text-text-primary whitespace-nowrap" data-panel-date><Icon name="Calendar" size={16} className="text-text-secondary" />{blockDateLabel}</span> : null;
-  const statusPill = (
-    <span className="px-2 py-0.5 rounded-full text-caption-1-medium shrink-0 first-letter:uppercase" style={{ backgroundColor: statusColors.fill, color: statusColors.text }}>
-      {booking.status.replace('-', ' ')}
-    </span>
-  );
   // Desktop: the pencil and the add-birthday cake float outside the drawer's left edge, under the × (SidePanel `sideActions`).
   const sideActions = (canEditDetails || !restricted || (panelDob === '' && !restricted && !isViewer && booking.customerId && !walkInNoClient)) ? (
     <>
@@ -1734,7 +1751,6 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="text-headline-medium text-text-primary min-w-0 flex items-center gap-2">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {statusPill}
           {walkInTag}
         </h3>
         {dateChip}
@@ -1755,7 +1771,6 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {statusPill}
           {walkInTag}
         </h3>
         {dateChip}
@@ -1800,7 +1815,7 @@ const BookingActionModal = ({
     if (!acts || !(panelReading || isLoading || rowBusy)) return acts;
     // ZNLY-531: a status write (any row's) or the rows' re-read is in flight: the buttons stay in place but wait
     const wait = (a) => a && { ...a, disabled: true, reason: 'Updating…' };
-    return { ...acts, start: wait(acts.start), done: wait(acts.done), confirm: wait(acts.confirm), remove: wait(acts.remove) };
+    return { ...acts, start: wait(acts.start), done: wait(acts.done), stop: wait(acts.stop), confirm: wait(acts.confirm), remove: wait(acts.remove) };
   };
   const blockRowActionBase = (r) => {
     if (isViewer || isLocked || !onUpdateStatus || r.dead) return null;
@@ -1811,8 +1826,10 @@ const BookingActionModal = ({
     const onlyOne = block.live.length === 1 && r.id === booking.bookingId;
     const remove = restricted ? undefined : lock ? undefined : { run: () => (onlyOne ? setPendingStatus('cancelled') : setRemoveRow(r)) };
     const lockChip = lock ? lock.replace(' – can\'t change', '') : undefined;
-    if (r.status === 'confirmed') { const why = futureBookingMessage(r.date, 'start'); return { start: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'in-progress') }, remove, lock: lockChip }; }
-    if (r.status === 'in-progress') { const why = futureBookingMessage(r.date, 'complete'); return { done: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'completed') }, remove, lock: lockChip }; }
+    if (r.status === 'confirmed') { const why = futureBookingMessage(r.date, 'start'); const whyDone = futureBookingMessage(r.date, 'complete'); return { start: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'in-progress') },
+      // Mark completed straight from Booked: start it, then complete it (the state machine still goes through In-Progress).
+      done: { disabled: !!whyDone, reason: whyDone, run: async () => { if ((await runRowStatus(r.id, 'in-progress')) === false) return false; return runRowStatus(r.id, 'completed'); } }, remove, lock: lockChip }; }
+    if (r.status === 'in-progress') { const why = futureBookingMessage(r.date, 'complete'); return { done: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'completed') }, stop: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip }; }
     if (r.status === 'pending') return { confirm: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip };
     return lock ? { lock: lockChip } : null;
   };
@@ -1853,7 +1870,9 @@ const BookingActionModal = ({
   // Opening Checkout never changes the booking by itself: with services still waiting it ASKS first (the footer confirm below), and only
   // "Confirm & checkout" confirms them. The button shows what will be due once they are confirmed, not the NPR 0 payable before.
   const openCheckout = () => { setActiveTab('payment'); setShowPaymentModal(true); };
-  const checkoutDue = confirmFirst ? Math.max(block.total - block.paid, 0) : block.toPay;
+  // The ticked "Other unpaid bookings" are paid in the same Checkout, so the button counts them too.
+  const tickedEarlierDue = previousDueFor === booking.bookingId ? previousDueBookings.filter((pb) => selectedPreviousDueIds.has(pb.bookingId)).reduce((sm, pb) => sm + Number(pb.amountDue || 0), 0) : 0;
+  const checkoutDue = (confirmFirst ? Math.max(block.total - block.paid, 0) : block.toPay) + tickedEarlierDue;
   const blockCollect = canViewPrices && !isViewer && (block.toPay > 0 || block.waiting > 0) ? { disabled: !canPay && !confirmFirst, reason: canPay || confirmFirst ? null : (bulk?.reason || 'Confirm or complete this service first.'), run: () => (confirmFirst && !useConfirmationStep ? bulk.run() : confirmFirst ? setPanelConfirm({ type: 'checkout', action: async () => { if ((await bulk.run()) !== false) openCheckout(); } }) : openCheckout()) } : null;
   // Panel Details: Total + Checkout sit under More details (BookingMoney), so the footer drops its Checkout there.
   const moneyBelow = isPanel && activeTab === 'details';
@@ -1928,7 +1947,7 @@ const BookingActionModal = ({
   ) : (
     <div key="actions" className="space-y-3">
       {moneyBelow && !isEditing && blockReady && (
-        <BookingMoney compact plain hideWaiting block={block} paidState={blockPaid} canViewPrices={canViewPrices} earlier={canViewPrices ? earlierBalance : 0} earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []} onViewEarlier={onViewBooking} collect={null} />
+        <BookingMoney compact plain hideWaiting block={block} paidState={blockPaid} canViewPrices={canViewPrices} earlier={canViewPrices ? earlierBalance : 0} earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []} onViewEarlier={onViewBooking} collect={null} allDue={canViewPrices ? checkoutDue : 0} />
       )}
       <div ref={footerRef} className="flex items-center gap-2 flex-nowrap whitespace-nowrap">
       {isEditing && activeTab === 'details' ? (
@@ -2090,14 +2109,16 @@ const BookingActionModal = ({
                 paidState={blockPaid}
                 moneyBelow={moneyBelow}
                 collect={null} /* Checkout is in the footer, or under the total when moneyBelow */
-                bulk={activeTab === 'details' && isPanel && (useConfirmationStep || bulk?.tone !== 'pending') && !(bulk?.tone === 'confirmed' && block.live.length < 2) ? bulk : null}
+                bulk={activeTab === 'details' && isPanel && (useConfirmationStep || bulk?.tone !== 'pending' || pickedIds.size > 0) && !(bulk?.tone === 'confirmed' && block.live.length < 2) ? bulk : null}
                 dateLine="" /* the date sits in the panel header now */
                 timeLine={activeTab === 'details' && isPanel ? (() => { const l = block.live.filter((r) => r.start); if (!l.length) return ''; const mins = l.reduce((t, r) => t + (Number(r.minutes) || 0), 0); return [formatClockRange(l[0].start, l[l.length - 1].end || l[l.length - 1].start, use24h), mins ? `${mins} min` : ''].filter(Boolean).join(' · '); })() : ''}
                 editNode={(r) => (editingRowId === r.id ? <InlineEditService booking={booking} row={r} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} onCancel={() => setEditingRowId(null)} onSaved={async () => { setEditingRowId(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null)}
                 addingNode={addingInline ? <InlineAddService booking={booking} rows={block.rows} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} use24h={use24h} onCancel={() => setAddingInline(false)} onAdded={async () => { setAddingInline(false); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null}
                 onAddService={activeTab === 'details' && isPanel && !isViewer && onAddServiceStart && !isEditing ? () => (multiServiceBookings ? setAddingInline(true) : onAddServiceStart(booking, 'add-service', block.rows)) : undefined}
                 lengthAction={activeTab === 'details' ? rowLength : undefined}
+                priceAction={activeTab === 'details' ? rowPrice : undefined}
                 earlier={canViewPrices ? earlierBalance : 0}
+                allDue={canViewPrices ? checkoutDue : 0}
                 earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []}
                 onViewEarlier={onViewBooking}
                 use24h={use24h}
@@ -2825,7 +2846,7 @@ const BookingActionModal = ({
 
             {/* Discount Tab */}
             {(activeTab === 'discount' || discountHost) && inDiscountHost(
-              <div className="space-y-4 sm:space-y-6">
+              <div className={discountHost ? 'space-y-2' : 'space-y-3'}>
                 {!memberCardOn && !discountHost && (
                   <h3 className="text-headline-medium text-text-primary">
                     Apply discount
@@ -2989,6 +3010,9 @@ const BookingActionModal = ({
                         existingTotal={mvRows.reduce((sm, r) => sm + r.discount, 0)}
                         onRemove={handleRemoveAllDiscounts}
                         removing={isLoading}
+                        hosted={!!discountHost && mvRows.length > 1}
+                        off={discountOff}
+                        onToggle={(id) => setDiscountOff((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                       />
                     ) : (<>
                     {/* All bookings pricing summary */}
@@ -3202,9 +3226,9 @@ const BookingActionModal = ({
                     {legacyGroups && <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />}
 
                     {/* Discount value */}
-                    <div className="space-y-1.5 sm:space-y-2">
+                    <div className={discountHost ? 'space-y-1' : 'space-y-1.5 sm:space-y-2'}>
                       {!perService && (<>
-                      <label className="block text-body-medium text-text-primary">
+                      <label className={`block text-text-primary ${discountHost ? 'text-caption-1-medium' : 'text-body-medium'}`}>
                         {discountType === 'percentage' ? 'Discount (%)' : 'Discount (NPR)'}
                         {relatedBookings.length > 0 && legacyGroups && (
                           <span className="font-body font-body-normal text-text-secondary"> (shared default — override any service above for its own rate)</span>
@@ -3249,11 +3273,11 @@ const BookingActionModal = ({
                     </div>
 
                     {/* Reason / Remarks */}
-                    <div className="space-y-1.5 sm:space-y-2">
-                      <label className="block text-body-medium text-text-primary">
+                    <div className={discountHost ? 'space-y-1' : 'space-y-1.5 sm:space-y-2'}>
+                      <label className={`block text-text-primary ${discountHost ? 'text-caption-1-medium' : 'text-body-medium'}`}>
                         {discountExceedsLimit ? 'Remarks' : 'Reason'} <span className="text-error">*</span>
                       </label>
-                      <Textarea value={discountReason} onChange={(v) => setDiscountReason(v)} placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why is this discount being applied?'} rows={2} />
+                      <Textarea value={discountReason} onChange={(v) => setDiscountReason(v)} placeholder={discountExceedsLimit ? 'Add remarks for the approver…' : 'Why is this discount being applied?'} rows={discountHost ? 1 : 2} />
                     </div>
 
                     {/* Role limit */}
@@ -3336,8 +3360,8 @@ const BookingActionModal = ({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="secondary" onClick={() => (discountHost ? discountCloseRef.current?.() : goTab('details'))} disabled={isLoading} className="w-full sm:w-auto min-h-touch" data-discount-cancel>Cancel</Button>
+                    <div className="flex items-center gap-2">
+                    <Button variant="secondary" onClick={() => (discountHost ? discountCloseRef.current?.() : goTab('details'))} disabled={isLoading} data-discount-cancel>Cancel</Button>
                     <Button
                       variant="primary"
                       onClick={handleApplyDiscount}
@@ -3349,9 +3373,7 @@ const BookingActionModal = ({
                         discountExceedsCap ||
                         (discountExceedsLimit && !selectedApprover)
                       }
-                      iconName={discountExceedsLimit ? 'Send' : 'Percent'}
-                      iconPosition="left"
-                      className="w-full sm:w-auto min-h-touch"
+                      className="flex-1"
                     >
                       {discountExceedsLimit
                         ? 'Send Discount Request'
@@ -3432,6 +3454,16 @@ const BookingActionModal = ({
                         <span className={`px-2 py-0.5 rounded-full text-caption-1-medium font-medium ${blockPaid.cls}`}>{blockPaid.label}</span>
                       </span>
                     </div>
+                    {previousDueTotal > 0 && (<>
+                      <div className="flex items-center justify-between" data-invoice-earlier>
+                        <span className="text-caption-1-medium text-text-secondary">Other unpaid bookings ({selectedPreviousDue.length})</span>
+                        <span className="font-data text-sm text-warning tabular-nums">NPR {previousDueTotal.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-border pt-2">
+                        <span className="text-caption-1-medium font-medium text-text-primary">All to pay now</span>
+                        <span className="font-data text-sm font-medium text-text-primary tabular-nums" data-invoice-all>NPR {(block.toPay + previousDueTotal).toLocaleString('en-IN')}</span>
+                      </div>
+                    </>)}
                   </div>
                 )}
 
@@ -3939,7 +3971,30 @@ const BookingActionModal = ({
         <PaymentModal
           key={payMainId}
           discountHostRef={canDiscount ? setDiscountHost : null}
+          onTickedChange={setCheckoutTicked}
+          priceEdit={(id) => {
+            const r = block?.rows?.find((x) => x.id === id);
+            if (r) return rowPrice(r);
+            // an earlier visit's balance: its panel row has no base price, so the field starts from what is owed in full (final price)
+            const pb = previousDueBookings.find((x) => x.bookingId === id);
+            return pb && canViewPrices && onRefreshBooking && userRole !== 'admin_viewer' && pb.paymentStatus !== 'paid' && !pb.isLocked
+              ? { value: pb.finalAmount, busy: priceBusy, error: priceError?.id === id ? priceError.text : '', save: (v) => savePriceOf(id, v) }
+              : null;
+          }}
           discountCloseRef={discountCloseRef}
+          discountRowField={(id) => {
+            const r = mvEligible.find((x) => x.id === id);
+            if (!perService || !r) return null;
+            const l = planMV.lines.find((x) => x.id === id);
+            return (
+              <div className="ml-6 mb-2 flex items-center gap-2" data-discount-row-field={id}>
+                <span className="text-caption-1-medium text-text-secondary whitespace-nowrap">Discount</span>
+                <NumberField min="0" hideSteppers value={rowDiscountOverrides[id] ?? ''} onChange={(e) => { setRowOverride(id, e.target.value); setDiscountError(null); }} placeholder="0" aria-label={`Discount for ${r.name}`} className="w-24!" />
+                <span className="text-caption-1-medium text-text-secondary">{discountType === 'percentage' ? '%' : 'NPR'}</span>
+                {l && l.amount > 0 && <span className="ml-auto tabular-nums text-caption-1-medium text-warning">− {Math.round(l.amount).toLocaleString('en-IN')}</span>}
+              </div>
+            );
+          }}
           onDiscountRow={(id) => { setDiscountFocusId(id || null); setPerService(true); setDiscountError(null); }}
           onDiscountAll={() => { setDiscountFocusId(null); setPerService(false); setDiscountError(null); }}
           showBill={canViewCustomerDetails}

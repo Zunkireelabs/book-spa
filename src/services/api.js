@@ -299,7 +299,7 @@ function addMinutesToTime(timeStr, minutes) {
 const VALID_TRANSITIONS = {
   'Pending':      ['Confirmed', 'Cancelled', 'No Show'],
   'Confirmed':    ['In-Progress', 'Cancelled', 'No Show'],
-  'In-Progress':  ['Completed'],
+  'In-Progress':  ['Completed', 'Confirmed'],   // Confirmed = Stop: the service was started by mistake / is not running (DB booking_status_transition_ok must allow it too)
   'Completed':    [],
   'Cancelled':    [],
   'No Show':      [],
@@ -4302,6 +4302,46 @@ export async function updateBookingDetails({ bookingId, customerName, customerPh
   }
 }
 
+// Staff desk: hand-set price for one booked service (checkout, or any time before it is paid). Replaces base_amount; the existing
+// compute_final_amount trigger keeps final_amount = base_amount - discount_amount. Same lifecycle checks as applyDiscount.
+export async function setBookingPrice({ bookingId, price }) {
+  try {
+    const next = Number(price);
+    if (price === '' || price == null || !Number.isFinite(next) || next < 0) {
+      return { data: null, error: { code: 'INVALID_PRICE', message: 'Enter a price of 0 or more.' } };
+    }
+    const { data: booking, error: fetchError } = await supabase
+      .from('bookings')
+      .select('id, status, is_locked, payment_status, base_amount, discount_amount')
+      .eq('id', bookingId)
+      .single();
+    if (fetchError) {
+      if (fetchError.code === 'PGRST116') return { data: null, error: { code: 'BOOKING_NOT_FOUND', message: 'Booking not found.' } };
+      throw fetchError;
+    }
+    // Like applyDiscount: a completed-but-unpaid booking can still be re-priced at checkout; closed days, cancelled / no-show and paid ones cannot.
+    if (booking.is_locked) return { data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed. No further modifications allowed.' } };
+    if (['Cancelled', 'No Show'].includes(booking.status)) return { data: null, error: { code: 'BOOKING_IMMUTABLE', message: `${booking.status} bookings cannot be modified.` } };
+    if (booking.payment_status === 'paid') {
+      return { data: null, error: { code: 'BOOKING_IMMUTABLE', message: 'Cannot change the price of a paid booking.' } };
+    }
+    if (next < Number(booking.discount_amount || 0)) {
+      return { data: null, error: { code: 'DISCOUNT_ABOVE_PRICE', message: `The discount (NPR ${Number(booking.discount_amount)}) is more than this price. Lower the discount first.` } };
+    }
+    const { data, error } = await supabase
+      .from('bookings')
+      .update({ base_amount: next })
+      .eq('id', bookingId)
+      .select('id, base_amount, discount_amount, final_amount')
+      .single();
+    if (error) throw error;
+    return { data, error: null };
+  } catch (error) {
+    console.error('[API] setBookingPrice error:', error.message);
+    return { data: null, error: plainError(error, "Couldn't change the price. Nothing was changed.") };
+  }
+}
+
 export async function applyDiscount({ bookingId, discountType, discountValue, discountReason, requestedTo }) {
   try {
     // 1. Fetch booking
@@ -7720,6 +7760,7 @@ export async function createBooking({
   referralSourceDetail,
   customerAccountId,
   overrideReason,
+  priceOverride,   // staff desk: a hand-set price for this service (replaces the list price as base_amount); undefined = the list price
   // Set only when the caller already knows the real customer record — e.g.
   // converting a waitlist entry (see migration-327 / WaitlistPanel). Bypasses
   // the phone/name lookup-and-rename below entirely: customerName/customerPhone
@@ -8185,6 +8226,7 @@ export async function createBooking({
       if (tierPriceError) throw tierPriceError;
       if (tierPrice != null) resolvedBaseAmount = tierPrice;
     }
+    if (priceOverride != null && priceOverride !== '' && Number.isFinite(Number(priceOverride)) && Number(priceOverride) >= 0) resolvedBaseAmount = Number(priceOverride);
 
     const insertPayload = {
       branch_id: resolvedBranchId,
@@ -8416,6 +8458,7 @@ export async function createBookingGroup({ services, date, startTime, therapistI
       date,
       startTime,
       therapistId,
+      priceOverride: services[0].priceOverride,
     });
     return { data: data ? { bookings: [data], bookingGroupId: null } : null, error };
   }
@@ -8444,6 +8487,7 @@ export async function createBookingGroup({ services, date, startTime, therapistI
       startTime: slotStart,
       therapistId: service.therapistIds ? undefined : therapistId,
       therapistIds: service.therapistIds || undefined,
+      priceOverride: service.priceOverride,
       overrideReason: service.overrideReason,   // only the rows that needed it (staff multi-service); the online flow passes none
       // ZNLY-402 (A5): the desk's one-person visit on an ON org carries ONLY visit_id. booking_group_id means a party of several people.
       // The online flow keeps it: its rollback RPC (public_cancel_booking_group) finds the rows by it.
@@ -19233,7 +19277,7 @@ export async function checkoutWithProducts({ bookingId, tenders, products, dueHo
     const { data, error } = await supabase.rpc('checkout_booking_with_products', {
       p_booking_id: bookingId,
       p_tenders: (tenders || []).map(mapTender),
-      p_products: (products || []).map((l) => ({ variant_id: l.variantId, qty: l.qty, sold_by_therapist_id: l.soldByTherapistId || null })),
+      p_products: (products || []).map((l) => ({ variant_id: l.variantId, qty: l.qty, sold_by_therapist_id: l.soldByTherapistId || null, discount: Number(l.discount) || 0 })),
       p_notes: notes || null,
       p_due_holder_name: dueHolderName || null,
       p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null })),

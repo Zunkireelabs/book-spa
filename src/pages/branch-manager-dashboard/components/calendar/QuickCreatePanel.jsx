@@ -133,6 +133,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const [serviceId, setServiceId] = useState('');
   // ZNLY-402 piece 3b: extra services of the same booking (only when the org setting is ON; [] otherwise and the panel is exactly as before).
   const [extraRows, setExtraRows] = useState([]);
+  const [firstPrice, setFirstPrice] = useState('');   // staff-typed price for Service 1 ('' = the list price)
   const [errorRow, setErrorRow] = useState(null);   // which service (1 = the second) the refused save was about
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -359,7 +360,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       checkPreviousDue(`${slotInfo.defaultCustomerCountryCode || '+977'}${slotInfo.defaultCustomerPhone}`);
     }
     setConfirm(null);
-    setExtraRows([]); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
+    setExtraRows([]); setFirstPrice(""); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
     if (slotInfo?.edit) {
       const e = slotInfo.edit; const [f, ...rest] = e.rows;
       const xr = rest.map((r) => ({ key: `e${r.bookingId}`, bookingId: r.bookingId, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId, start: r.start, locked: r.locked, name: r.name }));
@@ -778,6 +779,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
         }
       : {
           serviceId,
+          priceOverride: firstPrice !== '' ? Number(firstPrice) : undefined,
           ...customerSavePayload(customerFields),
           dateOfBirth: customerKind === 'new' && newDob ? newDob : undefined,
           specialRequests: specialRequests.trim() || null,
@@ -800,7 +802,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
           multiServices: activeRows.length > 0
-            ? toGroupServices({ first: selectedService, firstStart: bookingTime, firstTherapistIds: selectedTherapistIds, rows: activeRows, services, freeFrom, overrides: [!!precheck.warn, ...rowOverrides], overrideNotes: [precheck.verdict?.message, ...activeRows.map((r) => rowProblems[r.key]?.text)] })
+            ? toGroupServices({ first: selectedService, firstStart: bookingTime, firstTherapistIds: selectedTherapistIds, firstPrice, rows: activeRows, services, freeFrom, overrides: [!!precheck.warn, ...rowOverrides], overrideNotes: [precheck.verdict?.message, ...activeRows.map((r) => rowProblems[r.key]?.text)] })
             : undefined,
           bookingDate,
           bookingTime,
@@ -1111,7 +1113,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setPeople([contact, guest]); setGroupServiceId(serviceId); setServiceMode('same'); setGroupType('separate'); setSeparateCount(2); setCountText('2'); setBookingMode('group');
   };
   const { tiers: svcTiers } = useServicePickerData(branchId);
-  const wizTotal = bookingTotal(selectedService, activeRows, services, svcTiers);
+  const wizTotal = bookingTotal(selectedService, activeRows, services, svcTiers, firstPrice);
   const priceNote = (t) => (canViewPrices && t.known ? ` · ${t.approx ? 'from ' : ''}${formatNPR(t.total)}` : '');
   const svcPrice = (sv) => { const p = displayPrice(sv, svcTiers[sv?.id]); return canViewPrices && p ? `${p.from ? 'from ' : ''}${formatNPR(p.amount)}` : ''; };
   // Step 3 (Review): one line per service, from the same rows and times the cards use.
@@ -1178,9 +1180,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Before Review the footer holds only Confirm (and an error): with neither, the panel has no footer bar at all.
   const wizCheckout = !!serviceId && !(step === 1 && !newReady);
-  // One service, no warning: Confirm sits in the service card beside the price (like a row's step button), not in the footer.
-  const inlineConfirm = wizard && step < 3 && wizCheckout && activeRows.length === 0 && !(precheck.warn || anyRowOverride);
-  const confirmBtn = inlineConfirm ? <Tooltip label="Confirm booking" className="contents"><Button key="create" type="submit" form="quick-create-form" iconOnly iconName="Check" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip> : null;
+  // No warning: Confirm sits on the last service card beside the price (like a row's step button), not in the footer.
+  const inlineConfirm = wizard && step < 3 && wizCheckout && !(precheck.warn || anyRowOverride);
+  const confirmBtn = inlineConfirm ? <Tooltip label="Confirm booking" className="contents"><Button key="create" variant="ghost" size="sm" type="submit" form="quick-create-form" iconOnly iconName="CheckCircle" className="text-primary" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip> : null;
   const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
@@ -1544,13 +1546,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {useCard && (
               <div className={wizard && !serviceId ? 'hidden' : undefined}>
               <ExtraServiceRows
-                offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard}
+                offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard} hideTotal={wizard}
                 firstCard={{
-                  confirm: confirmBtn,
+                  confirm: confirmBtn, price: firstPrice, onPrice: setFirstPrice,
                   locked: firstEdit?.locked || '',
                   serviceId, therapistId: selectedTherapistIds[0] || '', start: bookingTime, flash: flashSvc === 'service' && !serviceId,
                   firstServices: pickerServices, loading: servicesLoading, openSignal: wizard && !serviceId ? 0 : openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
-                  onService: setServiceId, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
+                  onService: (v) => { setServiceId(v); setFirstPrice(''); }, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
                   onRemove: removeFirstService,
                 }}
@@ -1565,6 +1567,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             {addingService && pickBlock}
             {wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId)) && (
               <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} onClick={() => setAddingService(true)} data-add-service>Add service</Button>
+            )}
+            {wizard && wizTotal.count > 1 && (
+              <div className="flex items-baseline justify-between rounded-xl bg-accent-50 px-3 py-2 text-body-medium font-medium text-text-primary" data-booking-total>
+                {addMode ? <span>Adding {wizTotal.count} services{canViewPrices && wizTotal.known ? ` · ${wizTotal.approx ? 'from ' : ''}${formatNPR(wizTotal.total)}` : ''}</span> : <span>{wizTotal.count} services</span>}
+                {canViewPrices && wizTotal.known && (addMode ? slotInfo.visit?.total != null && <span>New booking total {formatNPR(slotInfo.visit.total + wizTotal.total)}</span> : <span>Total {wizTotal.approx ? 'from ' : ''}{formatNPR(wizTotal.total)}</span>)}
+              </div>
             )}
             {useCard && visitorTherapist && visitorServiceNames && (
               <p className="-mt-1 text-caption-1-medium text-text-secondary" data-visitor-services-help>

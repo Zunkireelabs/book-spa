@@ -520,7 +520,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       {spotlight}
       {strip}
       <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
-      <div ref={blockRef} className="sticky z-sticky-filter bg-white" style={{ top: stickyTop }}>
+      <div ref={blockRef} className="sticky z-sticky-filter bg-white -mt-3 pt-3" style={{ top: stickyTop }}>
         {isMgrUp && dupCount > 0 && views}
         {toolbar}
       </div>

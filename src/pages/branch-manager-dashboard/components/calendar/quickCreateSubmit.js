@@ -159,6 +159,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     knownCustomerId: formData.knownCustomerId || undefined,
     isWalkIn: formData.isWalkIn || undefined, // ZNLY-327: no customer profile
     walkInLabel: formData.walkInLabel || undefined,
+    priceOverride: formData.priceOverride,
     overrideReason,
   }));
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };

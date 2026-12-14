@@ -41,10 +41,10 @@ const BranchSwitcher = () => {
         <span className="truncate">{selectedName}</span>
         <Icon name="ChevronDown" size={14} className="text-text-tertiary shrink-0" />
       </DropdownTrigger>
-      <DropdownPopover aria-label={`Switch ${wordBranch()}`} placement="bottom start" variant="compact" className="min-w-[240px]">
+      <DropdownPopover aria-label={`Switch ${wordBranch()}`} placement="bottom start" variant="compact" className="w-auto min-w-[200px]">
         {withOverall && (
           <>
-            <DropdownItem selected={isOverall} onSelect={() => choose(OVERALL_BRANCH_ID)}>
+            <DropdownItem className="text-body-medium" selected={isOverall} onSelect={() => choose(OVERALL_BRANCH_ID)}>
               <Icon name="Globe" size={16} className="text-text-tertiary shrink-0" />
               <span className="flex-1 min-w-0">
                 <span className="block">Overall</span>
@@ -56,7 +56,7 @@ const BranchSwitcher = () => {
         )}
         <DropdownGroup label={wordBranchesCap()}>
           {branches.map((b) => (
-            <DropdownItem key={b.id} selected={!isOverall && branchId === b.id} onSelect={() => choose(b.id)}>
+            <DropdownItem key={b.id} className="text-body-medium" selected={!isOverall && branchId === b.id} onSelect={() => choose(b.id)}>
               <span className={`flex-1 min-w-0 truncate ${b.is_active ? '' : 'text-text-tertiary'}`}>{b.name}</span>
               {!b.is_active && <span className="text-caption-2-regular px-1.5 py-0.5 rounded-sm bg-black/5 text-text-tertiary shrink-0">Inactive</span>}
             </DropdownItem>

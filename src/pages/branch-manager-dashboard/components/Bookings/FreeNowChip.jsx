@@ -30,7 +30,7 @@ const FreeNowChip = ({ availability, nowLabel, serviceNamesFor, onBook }) => {
         className={open ? 'bg-background-primary-hover!' : ''}>
         <span className="inline-flex items-center gap-2">
           <i className="w-[7px] h-[7px] rounded-full bg-success" />Free now{onToday && <span className="hidden sm:inline">&nbsp;(on today)</span>} <b className="font-semibold tabular-nums">{free.length}</b>
-          <span className="hidden sm:flex">
+          <span className="hidden 2xl:flex">
             {free.slice(0, 4).map((f) => <i key={f.therapist.id} className="w-[22px] h-[22px] rounded-full bg-accent-50 text-accent-700 border-2 border-background-primary-default text-[9px] not-italic font-semibold grid place-items-center -ml-1.5 first:ml-0">{initials(f.therapist.name)}</i>)}
           </span>
         </span>

@@ -74,7 +74,9 @@ export const capQty = (qty, stock) => {
 export const canAddOne = (qty, stock) => stock == null || Number(qty) < Number(stock);
 
 export const lineTotal = (price, qty) => round2(Number(price) * Number(qty));
-export const productsTotalOf = (lines) => round2((lines || []).reduce((s, l) => s + lineTotal(l.price, l.qty), 0));
+/** What a line is paid: list price x qty minus its discount (whole NPR for the line). */
+export const netLineTotal = (l) => round2(lineTotal(l.price, l.qty) - (Number(l.discount) || 0));
+export const productsTotalOf = (lines) => round2((lines || []).reduce((s, l) => s + netLineTotal(l), 0));
 
 /**
  * The state of the payment against the bill:

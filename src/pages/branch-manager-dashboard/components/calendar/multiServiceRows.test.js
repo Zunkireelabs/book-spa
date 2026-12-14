@@ -77,3 +77,17 @@ describe('ZNLY-436 numbering offset', () => {
     expect(ownOverlaps(slots, () => 'Rupa', 2)[1]).toBe('Rupa is already in service 3 at this time. Pick another time or someone else.');
   });
 });
+
+describe('hand-set prices', () => {
+  const a = { id: 'a', name: 'A', duration_minutes: 10, effective_price_npr: 300 };
+  const b = { id: 'b', name: 'B', duration_minutes: 20, effective_price_npr: 500 };
+  it('bookingTotal uses a typed price over the list price, for the first service and for extra rows', () => {
+    expect(bookingTotal(a, [{ serviceId: 'b', price: '450' }], [a, b], {}, '350').total).toBe(800);
+    expect(bookingTotal(a, [{ serviceId: 'b', price: '' }], [a, b], {}, '').total).toBe(800);
+  });
+  it('toGroupServices carries a typed price as priceOverride, and nothing when it is empty', () => {
+    const out = toGroupServices({ first: a, firstStart: '10:00', firstTherapistIds: [], firstPrice: '350', rows: [{ serviceId: 'b', therapistId: '', price: '' }], services: [a, b] });
+    expect(out[0].priceOverride).toBe(350);
+    expect(out[1].priceOverride).toBeUndefined();
+  });
+});

@@ -820,8 +820,8 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
 
 /* ── Calendar grid scroller — thicker horizontal bar, always visible ── */
 .calendar-grid-scroll {
-  scrollbar-width: auto;
-  scrollbar-color: #666666 var(--color-background);
+  scrollbar-width: thin;   /* the fat bar sat on the table's right edge and cut the header row short */
+  scrollbar-color: rgba(14, 13, 12, 0.35) transparent;
 }
 
 .calendar-grid-scroll::-webkit-scrollbar {
@@ -980,10 +980,6 @@ html[data-app-banner] body::before {
 .bui-table.bui-table-sm td {
   @apply px-2.5 py-1.5 text-body-2-medium;
 }
-/* Table density switch (DensityToggle in listKit): "Normal" gives every table, and the rows that pin h-11, the roomier height. */
-html[data-density="normal"] .bui-table.bui-table-sm th,
-html[data-density="normal"] .bui-table.bui-table-sm td { @apply py-2.5; }
-html[data-density="normal"] .bui-table tbody tr.h-11 { height: 3.5rem; }
 /* The table's scroll container hides the native scrollbar: Table draws an
  * overlay thumb instead (transparent track, no reserved gutter, visible only
  * while the table scrolls sideways). While the

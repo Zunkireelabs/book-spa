@@ -25,11 +25,12 @@ export function rowTimes(rows, services, firstStart, firstDuration, freeFrom) {
 }
 
 /** The booking total over the first service and the extra rows. `approx` = a tiered service is in it (its price depends on who does it). */
-export function bookingTotal(first, rows, services, tiers = {}) {
+export function bookingTotal(first, rows, services, tiers = {}, firstPrice = '') {
   const byId = new Map((services || []).map((s) => [s.id, s]));
-  const all = [first, ...(rows || []).map((r) => byId.get(r.serviceId))].filter(Boolean);
+  const all = [[first, firstPrice], ...(rows || []).map((r) => [byId.get(r.serviceId), r.price])].filter(([sv]) => sv);
   let total = 0; let approx = false; let known = true;
-  for (const s of all) {
+  for (const [s, typed] of all) {
+    if (typed !== '' && typed != null && Number.isFinite(Number(typed))) { total += Number(typed); continue; }
     const p = displayPrice(s, tiers[s.id]);
     if (!p) { known = false; continue; }
     total += p.amount;
@@ -45,14 +46,14 @@ export const rowsIncompleteReason = (rows, offset = 0) => {
 };
 
 /** The `services` list createBookingGroup takes: the first service, then each extra row, with its own start and staff. */
-export function toGroupServices({ first, firstStart, firstTherapistIds, rows, services, overrides = [], overrideNotes = [], freeFrom }) {
+export function toGroupServices({ first, firstStart, firstTherapistIds, firstPrice = '', rows, services, overrides = [], overrideNotes = [], freeFrom }) {
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const times = rowTimes(rows, services, firstStart, first?.duration_minutes, freeFrom);
   return [
-    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
+    { id: first.id, name: first.name, duration_minutes: first.duration_minutes, startTime: firstStart, therapistIds: firstTherapistIds?.length ? firstTherapistIds : null, ...(firstPrice !== '' ? { priceOverride: Number(firstPrice) } : {}), ...(overrides[0] ? { overrideNeeded: true, overrideNote: overrideNotes[0] } : {}) },
     ...rows.map((r, i) => {
       const s = byId.get(r.serviceId);
-      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
+      return { id: s.id, name: s.name, duration_minutes: s.duration_minutes, startTime: times[i].start, therapistIds: r.therapistId ? [r.therapistId] : null, ...(r.price ? { priceOverride: Number(r.price) } : {}), ...(overrides[i + 1] ? { overrideNeeded: true, overrideNote: overrideNotes[i + 1] } : {}) };
     }),
   ];
 }

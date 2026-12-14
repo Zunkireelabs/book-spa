@@ -19,8 +19,8 @@ import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 
 // Sales > Daily summary: one day, one RPC (get_sales_day). Left = what was sold (earned, = Business health); right = how it was paid (money in, = the Close card).
 // The day lives in the URL (?d=), never in the future. The previous day is fetched in idle time so the ‹ arrow is instant.
 const Box = ({ title, aside, children }) => (
-  <section className="border border-border rounded-xl overflow-hidden">
-    <h3 className="text-body-semibold px-4 py-3 border-b border-[#EEF0F1] flex items-center justify-between gap-2">{title}{aside}</h3>
+  <section className="border border-border rounded-xl overflow-hidden [&_tbody_tr]:h-9">
+    <h3 className="text-body-semibold px-4 h-[52px] border-b border-[#EEF0F1] flex items-center justify-between gap-2">{title}{aside}</h3>
     {children}
   </section>
 );
@@ -132,7 +132,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
           {nothing && <EmptyBlock icon="Receipt" title={`Nothing sold on ${longDate(day)}`} hint="No sales, payments or refunds were recorded." action={day !== today ? { label: 'Go to today', run: () => setDay(today) } : null} />}
           {!nothing && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
-              <Box title="What you sold" aside={sold.hidden > 0 || showEmpty ? <Button variant="ghost" size="xs" onClick={() => setShowEmpty((v) => !v)} className="no-print">{showEmpty ? 'Hide empty lines' : `Show empty lines (${sold.hidden})`}</Button> : null}>
+              <Box title="What you sold" aside={sold.hidden > 0 || showEmpty ? <Button variant="ghost" size="xs" onClick={() => setShowEmpty((v) => !v)} className="no-print text-caption-1-medium! text-text-secondary!">{showEmpty ? 'Hide empty lines' : `Show empty lines (${sold.hidden})`}</Button> : null}>
                 {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
                   <div className="px-4 pb-1" data-phone-sold>
                     {sold.rows.map((l) => <PLine key={l.key} label={`${l.label} · ${l.qty}`} value={amt(l.gross)} tone={l.empty ? 'text-[#B4B4BA]' : ''} />)}
@@ -174,7 +174,7 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
                 )}
               </Box>
 
-              <Box title="How it was paid" aside={<span className="text-caption-1-regular text-text-tertiary">by method</span>}>
+              <Box title="How it was paid" aside={<span className="text-caption-1-medium text-text-secondary">by method</span>}>
                 {loading ? <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" />)}</div> : !isSm ? (
                   <div className="px-4 pb-1" data-phone-paid>
                     {methods.rows.length === 0 && <PLine label="No money taken." value="" />}

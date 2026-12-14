@@ -4,6 +4,8 @@ import { StaffIcon } from '../GenderAvatars';
 import { formatClockTime, formatClockRange } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
+import NumberField from './NumberField';
+import { getBookingStatusColors } from '../../utils/bookingStatusColors';
 import SideMenu, { MENU_DIVIDER } from './SideMenu';
 import { Checkbox as BoardCheckbox } from 'components/base/checkbox/checkbox';
 import Button from './Button';
@@ -19,38 +21,48 @@ const CHIP = {
   pending: ['Waiting', 'bg-warning/10 text-warning'],
   confirmed: ['Booked', 'bg-success/10 text-success'],
   'in-progress': ['Started', 'bg-primary/10 text-primary'],
-  completed: ['Done', 'bg-background-secondary-default text-text-tertiary'],
+  completed: ['Completed', 'bg-background-secondary-default text-text-tertiary'],
   cancelled: ['Cancelled', 'bg-error/10 text-error'],
   'no show': ['No show', 'bg-background-secondary-default text-text-tertiary'],
 };
+// The status chip uses the calendar's own status colours (utils/bookingStatusColors): Waiting amber, Booked blue, Started pink, Completed green.
+const STATUS_KEY = { pending: 'Pending', confirmed: 'Confirmed', 'in-progress': 'In-Progress', completed: 'Completed', cancelled: 'Cancelled', 'no show': 'No Show' };
+const chipStyle = (status) => { const c = getBookingStatusColors(STATUS_KEY[status]); return { backgroundColor: c.fill, color: c.text }; };
 
 export const waitingNote = (n) => `${n} service${n === 1 ? ' is' : 's are'} waiting for confirmation: confirm ${n === 1 ? 'it' : 'them'} to include ${n === 1 ? 'it' : 'them'} in the payment.`;
 
 const Chip = ({ status }) => {
-  const [label, cls] = CHIP[status] || [status, 'bg-background-secondary-default text-text-tertiary'];
-  return <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-caption-2-medium shrink-0 ${cls}`}>{label}</span>;
+  const [label] = CHIP[status] || [status];
+  return <span style={chipStyle(status)} className="inline-flex items-center px-2 py-0.5 rounded-full text-caption-2-medium shrink-0">{label}</span>;
+};
+
+// One status chip per service, in its own fixed column so every row lines up.
+const wordChipOf = (r, lock) => {
+  const word = r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0];
+  return (
+    <span style={r.paymentStatus === 'paid' ? undefined : chipStyle(r.status)} className={`inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-full text-caption-2-medium ${r.paymentStatus === 'paid' ? 'bg-success/10 text-success' : ''}`} data-row-locked={lock === word ? true : undefined}>{lock === word && <Icon name="Lock" size={11} />}{word}</span>
+  );
 };
 
 // Row text, top to bottom: the service time, the service name, then the staff name (+ room, + status word on a 2+ service booking).
-const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
+const RowMain = ({ r, compact, use24h, chip, lock, own, tail }) => {
   const word = r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0];
   const time = r.start ? (compact ? formatClockTime(r.start, use24h) : formatClockRange(r.start, r.end, use24h)) : '';
   // `own`: 2+ services, each carries its own start–end and length (the card header then shows the date only).
   const ownTime = own && time ? `${time}${r.minutes ? ` · ${r.minutes} min` : ''}` : '';
   const staffName = r.staff.length ? r.staff.join(', ') : '';
-  const wordChip = showWord && (
-    <span className={`inline-flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-full text-caption-2-medium ${r.paymentStatus === 'paid' ? 'bg-success/10 text-success' : (CHIP[r.status] || [])[1] || 'bg-background text-text-secondary'}`} data-row-locked={lock === word ? true : undefined}>{lock === word && <Icon name="Lock" size={11} />}{word}</span>
-  );
   return (
   <div className="flex-1 min-w-0">
     {time && compact && <p className="text-caption-1-medium text-text-secondary truncate tabular-nums">{time}{r.minutes ? ` · ${r.minutes} min` : ''}</p>}
-    <p className={`text-body-medium font-medium truncate ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
+    <div className="flex items-center gap-2 min-w-0">
+      <p className={`text-body-medium font-medium truncate ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
+      {chip}
+    </div>
     {ownTime ? (
       <p className="flex items-center gap-2 min-w-0 text-caption-1-medium text-text-secondary tabular-nums">
         <span className="shrink-0">{ownTime}</span>
         {staffName && <span className="inline-flex items-center gap-1 min-w-0 font-semibold"><StaffIcon size={16} /><span className="truncate">{staffName}</span></span>}
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
-        {wordChip}
         {tail}
       </p>
     ) : (staffName || r.room) && (
@@ -59,34 +71,59 @@ const RowMain = ({ r, compact, use24h, showWord, lock, own, tail }) => {
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
       </p>
     )}
-    {!ownTime && showWord && <div className="mt-1">{wordChip}</div>}
   </div>
   );
 };
 
 // "Done" / "Paid" / the lock reason: one small chip on the staff-name line (not under the row). Hidden when the status word already says it.
 const lockTail = (r, acts, showWord) => {
-  if (!acts?.lock || (showWord && acts.lock === (r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0]))) return null;
+  if (!acts?.lock || (showWord && /^(Done|Paid|Started|Completed)$/.test(acts.lock))) return null; // the status chip already says it
   const paid = acts.lock === 'Paid';
   return <span className={`inline-flex items-center gap-1 shrink-0 text-caption-1-medium ${paid ? 'rounded-full bg-success/10 text-success px-2 py-0.5' : 'text-text-secondary'}`} data-row-locked><Icon name={paid ? 'CheckCircle' : 'Lock'} size={12} />{acts.lock}</span>;
 };
 
 // The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
 const STEP_COL = 'shrink-0 w-9 sm:w-[88px] flex justify-end'; // one fixed column so the buttons and prices line up on every row
+// Two fixed slots so every row lines up: [Confirm | Start | Stop] then [Mark completed]. Mark completed is greyed until the service is started.
+const STEP_W = 'w-[76px]';
 const RowStep = ({ acts, busy, name }) => {
-  const step = acts?.confirm ? ['Confirm', acts.confirm, 'Check'] : acts?.start ? ['Start', acts.start, 'Play'] : acts?.done ? ['Done', acts.done, 'CheckCircle'] : null;
-  if (!step) return <span className="w-9 shrink-0" aria-hidden />; // keeps the price column in line on rows with no step
+  const first = acts?.confirm ? ['Confirm', acts.confirm, 'Check']
+    : acts?.start ? ['Start', acts.start, 'Play']
+    : acts?.done && acts?.stop ? ['Stop', acts.stop, 'Square']
+    : null;
+  const finish = acts?.done || null;
+  if (!first && !finish) return <span className={`${STEP_W} shrink-0`} aria-hidden />; // keeps the price column in line on rows with no step
+  const btn = ([label, a, icon]) => (
+    <Tooltip label={a.reason || (label === 'Stop' ? 'Stop (back to Booked)' : label === 'Done' ? 'Mark completed' : `${label} service`)} className="contents">
+      <Button variant="ghost" size="sm" iconOnly iconName={icon} disabled={a.disabled || busy} onClick={a.run} aria-label={`${label === 'Done' ? 'Mark completed' : label} ${name}`} />
+    </Tooltip>
+  );
   return (
-    <span className="w-9 shrink-0 flex justify-center">
-      <Tooltip label={step[1].reason || `${step[0]} service`} className="contents">
-        <Button variant="ghost" size="sm" iconOnly iconName={step[2]} disabled={step[1].disabled || busy} onClick={step[1].run} aria-label={`${step[0]} ${name}`} />
-      </Tooltip>
+    <span className={`${STEP_W} shrink-0 flex items-center justify-between`}>
+      <span className="w-9 flex justify-center">{first && btn(first)}</span>
+      <span className="w-9 flex justify-center">{finish && btn(['Done', finish, 'CheckCircle'])}</span>
     </span>
   );
 };
 
 // The ⋮ on a service row: one white popover with every action for THAT service (start / confirm / done, Edit, length, remove). Edit opens the form for this service only. Discount is checkout-only.
-const RowMenu = ({ r, acts, len, busy }) => {
+// Price on a row's ⋮: type the new price, Save. Replaces the service's price for this booking (the discount stays on top).
+const PriceEdit = ({ r, price }) => {
+  const [v, setV] = React.useState(String(price.value ?? ''));
+  return (
+    <div className="px-2 py-1 space-y-1" data-price-controls>
+      <div className="flex items-center gap-2">
+        <Icon name="Banknote" size={18} className="text-text-tertiary shrink-0" />
+        <span className="text-body-medium font-medium text-text-primary">Price</span>
+        <div className="w-28 ml-auto"><NumberField min="0" step="50" value={v} onChange={(e) => setV(e.target.value)} aria-label={`Price of ${r.name} in NPR`} /></div>
+        <Button size="sm" disabled={price.busy || v === ''} loading={price.busy} onClick={() => price.save(v)} aria-label={`Save price of ${r.name}`}>Save</Button>
+      </div>
+      {price.error && <p role="alert" className="text-caption-1-medium text-error">{price.error}</p>}
+    </div>
+  );
+};
+
+const RowMenu = ({ r, acts, len, busy, price }) => {
   return (
     <SideMenu label={`Actions for ${r.name}`}>{(close) => {
       const run = (fn) => () => { close(); fn(); };
@@ -101,6 +138,7 @@ const RowMenu = ({ r, acts, len, busy }) => {
               <Button variant="secondary" size="sm" disabled={len.busy} onClick={() => len.change(5)} aria-label={`5 minutes longer for ${r.name}`} className="min-w-10">+5</Button>
             </div>
           )}
+          {price && <PriceEdit r={r} price={price} />}
           {len?.error && <p role="alert" className="px-3 pb-1 text-caption-1-medium text-error">{len.error}</p>}
           {acts.remove && <>{MENU_DIVIDER}<Tooltip label={acts.remove.reason || undefined} className="contents"><Button variant="ghost" size="sm" fullWidth role="menuitem" disabled={acts.remove.disabled} onClick={run(acts.remove.run)} className="justify-start gap-2"><Icon name="Trash2" size={18} className="text-error" /><span className="text-error">Remove service</span></Button></Tooltip></>}
       </>);
@@ -126,7 +164,7 @@ const BlockSkeleton = ({ dateLabel }) => (
 
 // Total, paid so far, to pay now, then the ONE Checkout button on its own line. Drawn under the list, or by the panel below More details (moneyBelow).
 export const WaitingNote = ({ n }) => <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-2.5 py-2 text-caption-1-medium text-warning" data-block-waiting><Icon name="Clock" size={14} className="mt-px shrink-0" /><span>{waitingNote(n)}</span></p>;
-export const BookingMoney = ({ block, paidState, canViewPrices = true, earlier = 0, earlierRows = [], onViewEarlier, collect, compact = false, plain = false, hideWaiting = false }) => {
+export const BookingMoney = ({ block, paidState, canViewPrices = true, earlier = 0, earlierRows = [], onViewEarlier, collect, compact = false, plain = false, hideWaiting = false, allDue = 0 }) => {
   const [showEarlier, setShowEarlier] = React.useState(false);
   if (!canViewPrices) return null;
   return (
@@ -158,6 +196,7 @@ export const BookingMoney = ({ block, paidState, canViewPrices = true, earlier =
           )}
         </>
       )}
+      {allDue > block.toPay && <div className="flex justify-between text-body-medium font-semibold text-text-primary" data-block-all-due><span>All to pay now</span><span className="tabular-nums">{npr(allDue)}</span></div>}
       {block.waiting > 0 && !hideWaiting && <WaitingNote n={block.waiting} />}
       {collect && (
         <div className="pt-2">
@@ -178,6 +217,7 @@ const BookingServicesBlock = ({
   paidState,        // e.g. { label: 'Not paid yet', tone: 'warning' }: the same word the panel uses for money state
   canViewPrices = true,
   onSelect,         // (bookingId) => switch the panel to that service; undefined = rows are not clickable
+  priceAction,      // (row) => null | { value, busy, error, save(newPrice) }: the Price field on a row's ⋮
   lengthAction,     // (row) => null | { minutes, extra, busy, error, change(delta) }: the −5 / +5 on a row (ZNLY-407; length only, the price stays)
   rowAction,        // (row) => { start?: {disabled, reason, run}, done?: {...}, remove?: {...} } for the full mode
   editNode,         // (row) => node | null: the inline edit form shown under that row
@@ -195,6 +235,7 @@ const BookingServicesBlock = ({
   note,             // small hint under the list (Staff tab)
   earlierRows = [], // the unpaid earlier bookings behind `earlier`: tap the line to list them (ZNLY-403)
   onViewEarlier,
+  allDue = 0,       // this booking's to-pay + the ticked earlier bookings (the Checkout button's number)
   earlier = 0,      // the client's balance from earlier bookings: shown under To pay, never added to it
   loading = false,  // rows not loaded yet: the pulse placeholder (never another layout)
 }) => {
@@ -226,6 +267,47 @@ const BookingServicesBlock = ({
   const collapsed = false;
   // Tick boxes only where there is a choice: 2+ services that each have a next step.
   const tickable = mode === 'full' && !!onPick && block.rows.filter((x) => { const a = rowAction?.(x); return a && (a.confirm || a.start || a.done); }).length >= 2;
+  // One list in time order: this booking's services and the client's other visits that day sit where they belong (the opened one is highlighted in place, it never jumps to the top).
+  const listed = [...block.rows.map((r) => ({ r, own: true })), ...(mode === 'full' ? (alsoRows || []).map((r) => ({ r, own: false })) : [])]
+    .sort((x, y) => (x.r.start || '').localeCompare(y.r.start || '') || (y.own - x.own));
+  const renderOwn = (r) => {
+            const here = r.id === block.openId;
+            const acts = mode === 'full' && rowAction ? rowAction(r) : null;
+            const len = mode === 'full' && lengthAction ? lengthAction(r) : null;
+            const price = mode === 'full' && priceAction ? priceAction(r) : null;
+            const clickable = !!onSelect && !here;
+            const showWord = mode === 'full' && !r.dead; // each service says its own status beside it (the panel header no longer does)
+            return (
+              <li key={r.id} data-block-row={r.id} data-open={here ? 'true' : undefined} className={here && (block.rows.length > 1 || alsoRows?.length) ? 'bg-accent-50 shadow-[inset_3px_0_0_var(--color-accent-500)]' : ''}>
+                <div className="flex items-center gap-2 px-3 py-2.5">
+                  {tickable && (acts?.confirm || acts?.start || acts?.done
+                    ? <BoardCheckbox size="md" aria-label={`Select ${r.name}`} isSelected={picked?.has(r.id) || false} onChange={() => onPick(r.id)} />
+                    : <span className="w-4 shrink-0" aria-hidden />)}
+                  <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
+                    aria-current={here ? 'true' : undefined}
+                    className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
+                    <RowMain r={r} compact={mode === 'strip'} use24h={use24h} chip={showWord ? wordChipOf(r, acts?.lock) : null} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
+                  </button>
+                  <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
+                  {canViewPrices && <span className={`w-24 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
+                  {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len || price) ? <RowMenu r={r} acts={acts || {}} len={len} price={price} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}
+                </div>
+                {editNode?.(r)}
+              </li>
+            );
+            };
+  const renderAlso = (r) => (
+            <li key={r.id} data-block-row={r.id} data-also-today>
+              <button type="button" disabled={!onSelect} onClick={() => onSelect?.(r.id)} className="flex items-center gap-2 w-full px-3 py-2.5 text-left cursor-pointer hover:opacity-80">
+                {tickable && <span className="w-4 shrink-0" aria-hidden />}
+                <RowMain r={r} use24h={use24h} own chip={r.dead ? null : wordChipOf(r)} />
+                <span className={`${STEP_W} shrink-0`} aria-hidden />
+                {canViewPrices && <span className="w-24 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
+                <span className="w-9 shrink-0" aria-hidden />
+              </button>
+            </li>
+  );
   return (
     <section className="space-y-3 mb-5" data-booking-block data-mode={mode} aria-label="This booking">
       {/* The next step for every service: a quiet line + a secondary button (Checkout is the view's one primary). No button = nothing to do here. */}
@@ -248,43 +330,7 @@ const BookingServicesBlock = ({
           <span className="flex-1">Service</span>{canViewPrices && <span className="pr-[44px]">Price</span>}
         </div>
         <ul className="divide-y divide-border">
-          {block.rows.map((r) => {
-            const here = r.id === block.openId;
-            const acts = mode === 'full' && rowAction ? rowAction(r) : null;
-            const len = mode === 'full' && lengthAction ? lengthAction(r) : null;
-            const clickable = !!onSelect && !here;
-            const showWord = mode === 'full' && !r.dead && block.rows.length > 1 && (r.paymentStatus === 'paid' || block.rows.some((x) => !x.dead && x.status !== r.status));
-            return (
-              <li key={r.id} data-block-row={r.id} data-open={here ? 'true' : undefined} className={here && block.rows.length > 1 ? 'bg-accent-50 shadow-[inset_3px_0_0_var(--color-accent-500)]' : ''}>
-                <div className="flex items-center gap-2 px-3 py-2.5">
-                  {tickable && (acts?.confirm || acts?.start || acts?.done
-                    ? <BoardCheckbox size="md" aria-label={`Select ${r.name}`} isSelected={picked?.has(r.id) || false} onChange={() => onPick(r.id)} />
-                    : <span className="w-4 shrink-0" aria-hidden />)}
-                  <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
-                    aria-current={here ? 'true' : undefined}
-                    className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
-                    <RowMain r={r} compact={mode === 'strip'} use24h={use24h} showWord={showWord} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
-                  </button>
-                  <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
-                  {canViewPrices && <span className={`w-24 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
-                  {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
-                  {((acts && (acts.start || acts.done || acts.confirm || acts.remove)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}
-                </div>
-                {editNode?.(r)}
-              </li>
-            );
-          })}
-          {mode === 'full' && alsoRows?.map((r) => (
-            <li key={r.id} data-block-row={r.id} data-also-today>
-              <button type="button" disabled={!onSelect} onClick={() => onSelect?.(r.id)} className="flex items-center gap-2 w-full px-3 py-2.5 text-left cursor-pointer hover:opacity-80">
-                {tickable && <span className="w-4 shrink-0" aria-hidden />}
-                <RowMain r={r} use24h={use24h} own />
-                <span className="w-9 shrink-0" aria-hidden />
-                {canViewPrices && <span className="w-24 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
-                <span className="w-9 shrink-0" aria-hidden />
-              </button>
-            </li>
-          ))}
+          {listed.map(({ r, own }) => (own ? renderOwn(r) : renderAlso(r)))}
         </ul>
         </div>
       )}
@@ -292,7 +338,7 @@ const BookingServicesBlock = ({
       {mode === 'full' && onAddService && !addingNode && (
         <Button variant="ghost" size="sm" iconName="Plus" onClick={onAddService} className="self-start">Add service</Button>
       )}
-      {mode === 'full' && !moneyBelow && <BookingMoney block={block} paidState={paidState} canViewPrices={canViewPrices} earlier={earlier} earlierRows={earlierRows} onViewEarlier={onViewEarlier} collect={collect} />}
+      {mode === 'full' && !moneyBelow && <BookingMoney block={block} paidState={paidState} canViewPrices={canViewPrices} earlier={earlier} earlierRows={earlierRows} onViewEarlier={onViewEarlier} collect={collect} allDue={allDue} />}
     </section>
   );
 };

@@ -104,7 +104,7 @@ export function Pagination({
 }: PaginationProps) {
   const localize = useTemplateCopy();
   const [navRef, isCompact] = useIsCompact();
-  if (totalPages <= 1) return null;
+  if (totalPages < 1) return null; // one page still shows (Previous / 1 / Next, both disabled): the footer looks the same on every list
   const pages = paginationRange(page, totalPages, isCompact ? 0 : siblingCount);
 
   return localize((
