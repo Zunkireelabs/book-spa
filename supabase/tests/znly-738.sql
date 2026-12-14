@@ -142,6 +142,36 @@ DO $$ DECLARE f fx; e text; c uuid := (SELECT id FROM c2); BEGIN
   PERFORM pg_temp.rec('T738-9f', 'desk edit: main = the booking''s own step-2 person is not a self-conflict', e IS NULL, e);
 END $$;
 
+-- T16: a plain booking that ALREADY overlaps a combo step (saved while the bug was live) must stay usable: check-in, complete, pay, edit.
+-- Only moving the person or the time into a step is refused. Built with the trigger off, like the live data.
+DO $$ DECLARE f fx; e text; cb uuid; cb2 uuid; lg uuid := gen_random_uuid(); mv uuid := gen_random_uuid(); BEGIN
+  SELECT * INTO f FROM fx;
+  cb := pg_temp.combo(f.cara, f.bina, '06:00');   -- Bina step 2 = 07:00-08:00
+  cb2 := pg_temp.combo(f.cara, f.asha, '03:00');   -- Asha step 2 = 04:00-05:00 (a second legacy row for the move steps: one person cannot hold two overlapping rows)
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, start_datetime, end_datetime)
+  SELECT x, smoke, svc, t, 'Zz 738 Legacy', '+9779800073802', 'BK-ZZ-738-' || x, d, s, s + interval '1 hour', 'Confirmed', 'unpaid', 1000, 0, 1000, 'Zz 738', 60, 1000, (d + s) AT TIME ZONE 'Asia/Kathmandu', (d + s + interval '1 hour') AT TIME ZONE 'Asia/Kathmandu' FROM fx, LATERAL (VALUES (lg, fx.bina, time '07:00'), (mv, fx.asha, time '04:00')) v(x, t, s);   -- lg: status / pay / edit steps, mv: move steps
+  SET LOCAL session_replication_role = origin;
+  -- the fixture day is in the future, where In-Progress / Completed are refused: switch that one rule off for the status steps (the overlap trigger stays ON)
+  ALTER TABLE public.bookings DISABLE TRIGGER trg_bookings_no_future_status;
+  e := pg_temp.err(format($q$UPDATE public.bookings SET special_requests = 'edited' WHERE id = %L$q$, lg));
+  PERFORM pg_temp.rec('T738-16a', 'legacy overlap: a notes edit succeeds', e IS NULL, e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET payment_status = 'paid' WHERE id = %L$q$, lg));
+  PERFORM pg_temp.rec('T738-16b', 'legacy overlap: mark paid succeeds', e IS NULL, e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'In-Progress' WHERE id = %L$q$, lg));
+  PERFORM pg_temp.rec('T738-16c', 'legacy overlap: check-in (In-Progress) succeeds', e IS NULL, e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'Completed' WHERE id = %L$q$, lg));
+  PERFORM pg_temp.rec('T738-16d', 'legacy overlap: complete succeeds', e IS NULL, e);
+  ALTER TABLE public.bookings ENABLE TRIGGER trg_bookings_no_future_status;
+  e := pg_temp.err(format($q$UPDATE public.bookings SET start_time = '04:15', end_time = '05:15' WHERE id = %L$q$, mv));
+  PERFORM pg_temp.rec('T738-16e', 'legacy overlap: moving its time (still inside the step) is refused', pg_temp.conflict(e), e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET therapist_id = %L WHERE id = %L$q$, f.bina, mv));
+  PERFORM pg_temp.rec('T738-16f', 'legacy overlap: moving it to another free person works (control)', e IS NULL, e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET therapist_id = %L WHERE id = %L$q$, f.asha, mv));
+  PERFORM pg_temp.rec('T738-16g', 'legacy overlap: moving the person back into the step is refused', pg_temp.conflict(e), e);
+END $$;
+
 -- T10..: the online range read
 CREATE TEMP TABLE rng AS SELECT r.* FROM fx, public._public_check_therapist_bookings_range_impl(fx.slug, fx.smoke, fx.d, fx.d) r;
 DO $$ DECLARE f fx; BEGIN

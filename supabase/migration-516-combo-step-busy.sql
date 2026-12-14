@@ -55,8 +55,10 @@ BEGIN
       RAISE EXCEPTION 'THERAPIST_CONFLICT: This therapist already has a booking at that time. Pick another time or person.'
         USING ERRCODE = '23P01', CONSTRAINT = 'excl_therapist_overlap';
     END IF;
-    -- ZNLY-738: a combo's second-step person is busy for their own step window (never against the booking's own lines)
-    IF EXISTS (
+    -- ZNLY-738: a combo's second-step person is busy for their own step window (never against the booking's own lines).
+    -- Only when the person or the window moves: a status / payment / notes update of a booking saved before this check must not be blocked.
+    IF (TG_OP = 'INSERT' OR NEW.therapist_id IS DISTINCT FROM OLD.therapist_id OR NEW.date IS DISTINCT FROM OLD.date
+        OR NEW.start_time IS DISTINCT FROM OLD.start_time OR NEW.end_time IS DISTINCT FROM OLD.end_time) AND EXISTS (
       SELECT 1 FROM public.booking_combo_items bci
       WHERE bci.therapist_id = v_tid AND bci.booking_id <> v_bid AND bci.booking_active AND NOT bci.allows_overlap
         AND bci.start_datetime IS NOT NULL AND tstzrange(bci.start_datetime, bci.end_datetime) && tstzrange(v_start, v_end)
