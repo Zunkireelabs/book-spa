@@ -1815,6 +1815,16 @@ async function writeBookingPayment(bookingId, rows, key, notes, expectedFinal = 
   }
   return data?.payment_ids || [];
 }
+// ZNLY-691: the wallet and package-session functions refuse a stale price with the same "PRICE_CHANGED: ..." text; give it the same code as writeBookingPayment's.
+const asPriceChanged = (error) => (/^PRICE_CHANGED:/.test(error?.message || '')
+  ? Object.assign(new Error(error.message.replace(/^PRICE_CHANGED:\s*/, '')), { code: 'PRICE_CHANGED' }) : error);
+
+// redeem_package_session now also records the payment (record_booking_payment inside it): its refusals arrive with the same code prefixes as writeBookingPayment's.
+const asPackageError = (error) => {
+  const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED|REPLAY_AMOUNT_MISMATCH):\s*(.*)$/s.exec(error?.message || '');
+  if (!m) return error;
+  return Object.assign(new Error(m[2] || m[1]), { code: m[1] });
+};
 
 // Record one or more payment tenders against a booking. Supports split payments
 // (e.g. part cash + part card) and leaving a remaining balance as a due, which is
@@ -1825,6 +1835,7 @@ const WALK_IN_NEEDS_CLIENT_MSG = 'Packages, memberships, vouchers and wallets be
 const WALK_IN_PAY_IN_FULL_MSG = 'A walk-in with no client has to pay in full. Collect the whole amount, or add a client to leave a balance.';
 export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey, expectedFinal = null }) {
   const attemptKey = idempotencyKey || crypto.randomUUID();
+  let saved = 0; // ZNLY-691: money already written by this call, so a failure part-way can say what WAS saved (an error result carries it as `saved`)
   try {
     // 1. Fetch booking
     const { data: booking, error: fetchError } = await supabase
@@ -2021,6 +2032,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       const ids = await writeBookingPayment(
         bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes, expectedFinal);
       insertedIds.push(...ids);
+      saved += otherTenders.reduce((n, t) => n + t.amount, 0);
     }
 
     if (membershipTenders.length > 0) {
@@ -2032,9 +2044,11 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: membershipTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: the server refuses a stale price under the booking lock, before the wallet is touched
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += membershipTotal;
     }
 
     if (referralWalletTenders.length > 0) {
@@ -2048,18 +2062,22 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: referralWalletTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += referralWalletTotal;
     }
 
     for (const t of referralVoucherTenders) {
       const { data: paymentId, error: rpcError } = await supabase.rpc('redeem_referral_voucher', {
         p_referral_id: t.referralId,
         p_booking_id: bookingId,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += t.amount;
     }
 
     // Each VoucherWallet tender references a distinct voucher (unlike Membership/
@@ -2071,9 +2089,11 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_voucher_id: t.voucherId,
         p_amount: t.amount,
         p_notes: notes || null,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += t.amount;
     }
 
     // Pooled VoucherWallet tenders (no voucherId) draw from every voucher linked
@@ -2092,38 +2112,45 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: voucherPoolTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += voucherPoolTotal;
     }
 
-    // SessionPackage tenders: each redeems one session against a distinct
-    // package (not poolable, like ReferralVoucher/VoucherWallet-by-id above),
-    // so it's one redeem_package_session() call per tender. redeem_package_session()
-    // itself has no amount param and only appends a package_redemptions row —
-    // it does NOT insert a payments row (unlike record_voucher_wallet_payment),
-    // so a payment row is inserted per tender here using the residual amount
-    // computed above (sessionPackageAmounts), NOT $0 — see the settlement
-    // comment above for why a non-zero payments.amount is required for
-    // update_booking_payment_status() to ever mark the booking 'paid'.
+    // SessionPackage tenders: each redeems one session against a distinct package (not poolable), so one redeem_package_session() call per tender.
+    // ZNLY-691: the call also writes that tender's SessionPackage payment row (the residual amount computed above, NOT $0: update_booking_payment_status()
+    // needs a non-zero row to ever mark the booking 'paid'), in the SAME transaction, through record_booking_payment's checks (lock, price, overpayment,
+    // idempotency key per tender). A refusal of the price or the payment leaves the session unconsumed; a retry with the same key never burns a second one.
     if (sessionPackageTenders.length > 0) {
       const priorTendersExist = otherTenders.length > 0 || membershipTenders.length > 0
         || referralWalletTenders.length > 0 || referralVoucherTenders.length > 0
         || voucherWalletTenders.length > 0 || voucherWalletPooledTenders.length > 0;
       for (let i = 0; i < sessionPackageTenders.length; i++) {
         const t = sessionPackageTenders[i];
-        const { error: redeemError } = await supabase.rpc('redeem_package_session', {
+        if (!(sessionPackageAmounts[i] > 0)) continue; // nothing left for this package to settle: no session is used for a zero payment
+        const { data: redeemed, error: redeemError } = await supabase.rpc('redeem_package_session', {
           p_package_id: t.packageId,
           p_booking_id: bookingId,
           p_branch_claimed_id: booking.branch_id,
+          p_payment_amount: sessionPackageAmounts[i],
+          p_idempotency_key: subKey(attemptKey, i + 1),
+          p_payment_notes: (!priorTendersExist && i === 0) ? (notes || null) : null,
+          ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}),
         });
-        if (redeemError) throw redeemError;
-
-        const ids = await writeBookingPayment(
-          bookingId, [{ amount: sessionPackageAmounts[i], payment_mode: 'SessionPackage' }], subKey(attemptKey, i + 1),
-          (!priorTendersExist && i === 0) ? notes : null, expectedFinal);
-        insertedIds.push(...ids);
+        if (redeemError) throw asPackageError(redeemError);
+        if (Array.isArray(redeemed?.payment_ids)) insertedIds.push(...redeemed.payment_ids); // the redemption returns the payment it recorded in the same transaction
+        saved += sessionPackageAmounts[i];
       }
+    }
+
+    // ZNLY-691: what is still due, and `fullyPaid`, come from what is STORED (payments vs the booking's current final_amount), never from adding up this attempt's
+    // tenders: a replayed payment or a price that moved must not read as settled. One small read, only after something was written.
+    let settledLeft = leftover;
+    if (saved > 0 || insertedIds.length > 0) {
+      const { data: after, error: afterError } = await supabase.from('bookings').select('final_amount, payments(amount)').eq('id', bookingId).single();
+      if (!afterError && after) settledLeft = Math.max(0, Math.round((Number(after.final_amount) - (after.payments || []).reduce((n, x) => n + Number(x.amount), 0)) * 100) / 100);
     }
 
     // 10. If this payment just fully settled the balance and the booking is also
@@ -2132,7 +2159,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     // failure must never block payment recording. The RPC itself now checks both
     // status='Completed' AND payment_status='paid' before crediting (migration-077),
     // so calling it unconditionally here is safe even if status isn't Completed yet.
-    if (leftover === 0) {
+    if (settledLeft === 0) {
       try {
         const { error: creditError } = await supabase.rpc('credit_pending_referral_for_booking', {
           p_booking_id: bookingId,
@@ -2158,21 +2185,23 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     capture('staff_payment_recorded', {
       tender_modes: [...tenderList.map(t => t.paymentMode), ...sessionPackageTenders.map(() => 'SessionPackage')],
       total_amount: tenderTotal,
-      fully_paid: leftover === 0,
+      fully_paid: settledLeft === 0,
     });
     return {
       data: {
         success: true,
         paymentIds: insertedIds,
         bookingId,
-        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: leftover } : {}),
-        fullyPaid: leftover === 0,
+        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: settledLeft } : {}),
+        fullyPaid: settledLeft === 0,
       },
       error: null,
     };
   } catch (error) {
     console.error('[API] recordPayment error:', error.message);
-    return { data: null, error: plainError(error) };
+    // saved rides on the error too: every host hands `result.error` on, so the checkout can still report the tenders that were recorded (ZNLY-691)
+    const savedTotal = Math.round(saved * 100) / 100;
+    return { data: null, error: savedTotal > 0 ? { ...plainError(error), saved: savedTotal } : plainError(error), saved: savedTotal };
   }
 }
 
@@ -2447,7 +2476,9 @@ export async function recordBundledAllocationsDetailed({ allocations = [], notes
     if (res.error) {
       const row = bookings.find((o) => o.bookingId === alloc.bookingId);
       const number = row?.bookingNumber || alloc.bookingNumber || alloc.bookingId;
-      failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: Math.round((alloc.tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0) * 100) / 100, text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
+      // ZNLY-691: tenders saved before the failure stay saved, so only the UNSAVED part is "not recorded" (else the receipt shows it due and staff collect it twice).
+      const asked = (alloc.tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0);
+      failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: Math.max(0, Math.round((asked - (res.saved || 0)) * 100) / 100), text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
     }
   }
   return failures;
@@ -2457,8 +2488,13 @@ export async function recordBundledAllocationsDetailed({ allocations = [], notes
 export async function assertPricesCurrent(expectedFinals = {}) {
   const ids = Object.keys(expectedFinals).filter((id) => expectedFinals[id] != null);
   if (!ids.length) return null;
-  const fresh = await fetchPayMoney(ids);
-  const stale = ids.some((id) => fresh[id] && Math.round(Number(fresh[id].finalAmount) * 100) !== Math.round(Number(expectedFinals[id]) * 100));
+  // ZNLY-691: never fail open. A failed read, or a booking missing from it, means the price could not be checked: nothing is written.
+  let fresh;
+  try { fresh = await fetchPayMoney(ids, { strict: true }); } catch { fresh = null; }
+  if (!fresh || ids.some((id) => !fresh[id])) {
+    return { data: null, error: { code: 'PRICE_CHECK_FAILED', message: 'We could not check the current price. Nothing was charged. Try again.', plain: true } };
+  }
+  const stale = ids.some((id) => Math.round(Number(fresh[id].finalAmount) * 100) !== Math.round(Number(expectedFinals[id]) * 100));
   return stale ? { data: null, error: plainError(Object.assign(new Error('PRICE_CHANGED: the price changed since this screen was read'), { code: 'PRICE_CHANGED' })) } : null;
 }
 
@@ -2544,11 +2580,13 @@ export async function getCustomerOutstandingBalance({ customerPhone, customerId,
 // ZNLY-691: after the server refuses a payment because the price changed, the open checkout re-reads the money of the bookings it is paying
 // (ONE query for all of them) and shows the new amounts in place. Same rule as the due rows above: price - (payments - refunds).
 export const withFreshMoney = (row, fresh, idKey = 'bookingId') => (fresh[row[idKey]] ? { ...row, ...fresh[row[idKey]] } : row);
-export async function fetchPayMoney(bookingIds) {
+// `strict`: a failed read throws instead of returning {} (the price preflight must never read "no rows" as "all current"); other callers keep {}.
+export async function fetchPayMoney(bookingIds, { strict = false } = {}) {
   const ids = [...new Set((bookingIds || []).filter(Boolean))];
   if (!ids.length) return {};
   const { data, error } = await supabase.from('bookings').select(DUE_COLUMNS).in('id', ids);
-  if (error || !data) return {};
+  if (error || !data) { if (strict) throw error || new Error('price read failed'); return {}; }
+  if (strict && ids.some((id) => !data.some((b) => b.id === id))) throw new Error('price read incomplete'); // a missing booking is not fresh data either
   const today = nepalNow().today;
   return Object.fromEntries(data.map((b) => { const m = classifyBooking(b, { today }); return [b.id, { finalAmount: m.price, amountPaid: m.paid, amountDue: m.due }]; }));
 }
@@ -3498,7 +3536,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       p_set_companion_phone: companionPhone !== undefined,
       p_companion_phone: companionPhone ? toE164(companionPhone) : null,
       p_override_reason: overrideReasonOf(overrideReason),
-      p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
+      p_expected: seen ? { ...Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])), ...(Array.isArray(seen.staff_ids) ? { staff_ids: seen.staff_ids } : {}) } : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
     });
     if (error) {
       if (bookingChangedError(error)) return { data: null, error: BOOKING_CHANGED };

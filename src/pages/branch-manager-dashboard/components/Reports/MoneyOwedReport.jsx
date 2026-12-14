@@ -121,7 +121,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the list.
   const refreshPaying = async () => {
     if (!paying) return;
-    const fresh = await fetchPayMoney([paying.id, ...others.map((o) => o.bookingId)]);
+    const fresh = await fetchPayMoney([paying.id, ...others.map((o) => o.bookingId)], { strict: true });
     const f = fresh[paying.id];
     if (f) setPaying((r) => (r ? { ...r, total: f.finalAmount, paid: f.amountPaid } : r));
     setOthers((list) => list.map((o) => withFreshMoney(o, fresh)));

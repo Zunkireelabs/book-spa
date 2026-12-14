@@ -186,6 +186,23 @@ describe('One stale-refusal path (ZNLY-668 part 4)', () => {
     rerender(React.createElement(PaymentModal, props(1)));
     await waitFor(() => expect(collect().disabled).toBe(false));
   });
+  it('ZNLY-691: after PRICE_CHANGED the next Collect uses a NEW idempotency key (an old key would replay an old price)', async () => {
+    const api = await import('../../services/api');
+    api.fetchMemberDiscountContext.mockReset();
+    api.fetchMemberDiscountContext.mockResolvedValue({ data: {} });
+    const onConfirm = vi.fn(async () => ({ error: plainError({ code: 'P0001', message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' }) }));
+    const props = (seq) => ({ booking: lip, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale: vi.fn(), hostReadSeq: seq });
+    const { rerender } = render(React.createElement(PaymentModal, props(0)));
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    rerender(React.createElement(PaymentModal, props(1)));
+    await waitFor(() => expect(collect().disabled).toBe(false));
+    await act(async () => { fireEvent.click(collect()); });
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
+    expect(onConfirm.mock.calls[1][0].idempotencyKey).not.toBe(onConfirm.mock.calls[0][0].idempotencyKey);
+  });
   it('price RAISED elsewhere, member context lands first: Collect stays off until the host lands, then shows the higher due (115)', async () => {
     const api = await import('../../services/api');
     const ctx = (base, disc, memberDiscount) => ({ bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'partial', baseAmount: base, discountAmount: disc, memberDiscount, amountPaid: 20, finalAmount: base - disc, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 10 } } } });

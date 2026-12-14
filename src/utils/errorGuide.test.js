@@ -191,3 +191,18 @@ describe('api.js booking error codes all have a catalog entry', () => {
     expect(fnBody('createBooking')).not.toMatch(/error: \{ message: /);
   });
 });
+
+describe('reschedule refusals from migration 508 (ZNLY-719)', () => {
+  it.each([
+    ['P0707', 'ALREADY_ON_BOOKING', 'Maya is already on this booking. Pick another person, or swap them first.'],
+    ['P0706', 'SLICE_PAST_MIDNIGHT', 'Maya would start before midnight or run past it at that time. Choose an earlier or later start time.'],
+  ])('%s %s is a fix card led by the server sentence, no code, no retry', (pg, name, sentence) => {
+    const c = describeError({ code: pg, message: `${name}: ${sentence}` });
+    expect(c.kind).toBe('fix');
+    expect(c.code).toBe(name);
+    expect(c.lead).toBe(sentence);
+    expect(`${c.lead} ${c.how}`).not.toMatch(/P07|[A-Z]{4,}_[A-Z]/);
+    expect(c.canRetry).toBeUndefined();
+    expect(c.actions.some((a) => a.intent === 'retry')).toBe(false);
+  });
+});
