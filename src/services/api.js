@@ -2145,13 +2145,21 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       }
     }
 
+    // ZNLY-691: what is still due, and `fullyPaid`, come from what is STORED (payments vs the booking's current final_amount), never from adding up this attempt's
+    // tenders: a replayed payment or a price that moved must not read as settled. One small read, only after something was written.
+    let settledLeft = leftover;
+    if (saved > 0 || insertedIds.length > 0) {
+      const { data: after, error: afterError } = await supabase.from('bookings').select('final_amount, payments(amount)').eq('id', bookingId).single();
+      if (!afterError && after) settledLeft = Math.max(0, Math.round((Number(after.final_amount) - (after.payments || []).reduce((n, x) => n + Number(x.amount), 0)) * 100) / 100);
+    }
+
     // 10. If this payment just fully settled the balance and the booking is also
     // already Completed, credit any pending referral tied to it. Non-blocking —
     // same reasoning as updateBookingStatus()'s call to the same RPC: a crediting
     // failure must never block payment recording. The RPC itself now checks both
     // status='Completed' AND payment_status='paid' before crediting (migration-077),
     // so calling it unconditionally here is safe even if status isn't Completed yet.
-    if (leftover === 0) {
+    if (settledLeft === 0) {
       try {
         const { error: creditError } = await supabase.rpc('credit_pending_referral_for_booking', {
           p_booking_id: bookingId,
@@ -2177,15 +2185,15 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     capture('staff_payment_recorded', {
       tender_modes: [...tenderList.map(t => t.paymentMode), ...sessionPackageTenders.map(() => 'SessionPackage')],
       total_amount: tenderTotal,
-      fully_paid: leftover === 0,
+      fully_paid: settledLeft === 0,
     });
     return {
       data: {
         success: true,
         paymentIds: insertedIds,
         bookingId,
-        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: leftover } : {}),
-        fullyPaid: leftover === 0,
+        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: settledLeft } : {}),
+        fullyPaid: settledLeft === 0,
       },
       error: null,
     };

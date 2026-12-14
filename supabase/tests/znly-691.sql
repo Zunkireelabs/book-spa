@@ -447,16 +447,19 @@ BEGIN
     ASSERT red2->>'id' = red->>'id', 'S4 the retry returns the first redemption';
     SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0 + 1, 'S4 no second session on a retry';
     SELECT count(*) INTO n FROM payments WHERE booking_id = bk; ASSERT n = 1, 'S4 no second payment on a retry';
-    -- S5: the response was lost and the price moved since: the retry of a COMMITTED payment returns the original, not PRICE_CHANGED
+    -- S5: the response was lost and the price moved since: the replay at the OLD price is refused (checked BEFORE the replay), never counted
     EXECUTE 'RESET ROLE'; UPDATE bookings SET base_amount = 1500 WHERE id = bk; EXECUTE 'SET LOCAL ROLE authenticated';
-    red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note');
-    ASSERT red2->>'id' = red->>'id', 'S5 the retry after a price change returns the original redemption';
-    -- ... while a NEW key at the old price is still refused
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 1200, key, 'pkg note'); ASSERT false, 'S5 a replay at a stale price must be refused';
+    EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S5 wrong error: ' || msg; END;
+    -- ... a replay quoting the current price still returns the original (the client drops its key after PRICE_CHANGED, so it never does this)
+    red2 := redeem_package_session(PK2, bk, BR, NULL, NULL, 1500, 1200, key, 'pkg note');
+    ASSERT red2->>'id' = red->>'id', 'S5 a replay at the current price returns the original redemption';
+    -- ... and a NEW key at the old price is refused as before
     BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 100, gen_random_uuid(), NULL); ASSERT false, 'S5 a new request at a stale price must be refused';
     EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED:%', 'S5 wrong error: ' || msg; END;
     EXECUTE 'RESET ROLE';
-    -- S10: the same key with ANOTHER amount is not a replay: refused (nothing written), even before the price is looked at
-    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1200, 600, key, NULL); ASSERT false, 'S10 a different amount under the same key must be refused';
+    -- S10: the same key with ANOTHER amount is not a replay: refused (nothing written)
+    BEGIN PERFORM redeem_package_session(PK2, bk, BR, NULL, NULL, 1500, 600, key, NULL); ASSERT false, 'S10 a different amount under the same key must be refused';
     EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'REPLAY_AMOUNT_MISMATCH:%', 'S10 wrong error: ' || msg; END;
     -- the call returns the payment ids (first call and replay alike)
     EXECUTE 'RESET ROLE';
@@ -507,6 +510,22 @@ BEGIN
       EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE '%more than zero%', 'S9 wrong error: ' || msg; END;
       EXECUTE 'RESET ROLE';
       SELECT count(*) INTO n FROM package_redemptions WHERE package_id = PK2; ASSERT n = n0, 'S8/S9 no session consumed, got ' || n || ' vs ' || n0;
+    END;
+    -- S12 (CodeRabbit): a replay of a lost-response package payment AFTER the price rose is refused (PRICE_CHANGED), never counted; a fresh submit with new keys
+    -- then ends with the stored payments equal to final_amount
+    DECLARE bk4 uuid := ('69100000-0000-0000-0000-0000000b09' || lpad(k::text, 2, '0'))::uuid; kA uuid := gen_random_uuid(); kN uuid := gen_random_uuid(); tot numeric;
+    BEGIN
+      PERFORM pg_temp.mkbk(bk4, 500 + k);
+      EXECUTE 'SET LOCAL ROLE authenticated';
+      PERFORM redeem_package_session(PK2, bk4, BR, NULL, NULL, 1000, 500, kA, NULL);   -- A commits (its answer is "lost")
+      EXECUTE 'RESET ROLE'; UPDATE bookings SET base_amount = 1500 WHERE id = bk4; EXECUTE 'SET LOCAL ROLE authenticated';   -- the price rises on another device
+      BEGIN PERFORM redeem_package_session(PK2, bk4, BR, NULL, NULL, 1000, 500, kA, NULL); ASSERT false, 'S12 a replay at the old price must be refused';
+      EXCEPTION WHEN raise_exception THEN GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT; ASSERT msg LIKE 'PRICE_CHANGED%', 'S12 wrong error: ' || msg; END;
+      PERFORM redeem_package_session(PK2, bk4, BR, NULL, NULL, 1500, 1000, kN, NULL);   -- new key, the stored balance already holds A
+      EXECUTE 'RESET ROLE';
+      SELECT sum(amount) INTO tot FROM payments WHERE booking_id = bk4;
+      ASSERT tot = (SELECT final_amount FROM bookings WHERE id = bk4) AND tot = 1500, 'S12 stored payments must equal final_amount, got ' || tot;
+      DELETE FROM package_redemptions WHERE booking_id = bk4;
     END;
     DELETE FROM package_redemptions WHERE package_id = PK2 AND booking_id = bk;
   END LOOP;

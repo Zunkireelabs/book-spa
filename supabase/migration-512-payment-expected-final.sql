@@ -50,6 +50,10 @@ BEGIN
     RAISE EXCEPTION 'record_booking_payment: booking is not in your organization or branch';
   END IF;
 
+  -- ZNLY-691: checked BEFORE the replay below: a replay of a lost answer after the price moved is refused, never counted toward the new balance. The price the client showed (final_amount, not the balance); a different price refuses the call, nothing written. NULL = an older client.
+  IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_b.final_amount::numeric, 2) THEN
+    RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
+  END IF;
   -- a retry of the same checkout attempt: hand back the first result (checked after the lock, so a parallel twin waits for it)
   SELECT * INTO v_req FROM public.payment_requests WHERE idempotency_key = p_idempotency_key;
   IF FOUND THEN
@@ -70,10 +74,6 @@ BEGIN
     v_total := v_total + v_amt;
   END LOOP;
 
-  -- ZNLY-691: the price the client showed (final_amount, not the balance); a different price refuses the call, nothing written. NULL = an older client.
-  IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_b.final_amount::numeric, 2) THEN
-    RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
-  END IF;
 
   SELECT COALESCE(SUM(amount), 0) INTO v_collected FROM public.payments WHERE booking_id = p_booking_id;
   v_remaining := round(v_b.final_amount - v_collected, 2);
@@ -1073,7 +1073,12 @@ BEGIN
     IF v_booking_org IS NULL OR v_booking_org IS DISTINCT FROM v_org THEN
       RAISE EXCEPTION 'redeem_package_session: booking is not in your organization';
     END IF;
-    -- a retry of a committed payment is answered BEFORE the price check (the first attempt already won; a price that moved since is not an error for it).
+    -- ZNLY-691: a session is only consumed at the price the client showed (final_amount, never the balance). A different price refuses the call
+    -- (a replay of an earlier payment too: it is never counted toward a new price) BEFORE the redemption is written, so a refused payment never burns a session. NULL = an older caller: checked as before.
+    IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_booking_final, 2) THEN
+      RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
+    END IF;
+    -- a retry of a committed payment (price unchanged) is answered here, after the price check.
     -- The key must belong to a redemption of this very package and booking; a key of any other payment is refused, nothing written.
     IF v_key IS NOT NULL THEN
       SELECT * INTO v_row FROM public.package_redemptions WHERE idempotency_key = v_key;
@@ -1091,11 +1096,6 @@ BEGIN
       IF EXISTS (SELECT 1 FROM public.payment_requests WHERE idempotency_key = v_key) THEN
         RAISE EXCEPTION 'redeem_package_session: this key was used for another payment';
       END IF;
-    END IF;
-    -- ZNLY-691: a session is only consumed at the price the client showed (final_amount, never the balance). A different price refuses the call
-    -- BEFORE the redemption is written, so a refused payment never burns a session. NULL = an older caller: checked as before.
-    IF p_expected_final IS NOT NULL AND round(p_expected_final, 2) IS DISTINCT FROM round(v_booking_final, 2) THEN
-      RAISE EXCEPTION 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.';
     END IF;
   END IF;
 

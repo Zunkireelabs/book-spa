@@ -821,6 +821,7 @@ const PaymentModal = ({
   // The member saving shown here was worked out against old amounts, so forget it (and which bookings were saved), read it again, and ask the host to re-read;
   // Collect stays off until both are fresh.
   const refreshStale = () => {
+    attemptKeyRef.current = null; // ZNLY-691: the price moved, so the next Pay is a NEW attempt (new keys) against the stored balance, which already holds whatever was saved; an old key would be a replay of an old price
     memberSavedRef.current.clear();
     if (hostReadSeqRef.current !== undefined) setStaleSeq(hostReadSeqRef.current); // the latest value, not this render's (a read may have finished while the submit ran)
     if (MEMBERSHIP_ENABLED && memberIds.length) {
@@ -1004,8 +1005,11 @@ const PaymentModal = ({
         ];
         let dues = null;
         try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; }
+        // entered money that no payment request received (it did not cover a whole extra booking): never counted as paid, still to pay
+        const sumT = (ts) => ts.reduce((n, t) => n + t.amount, 0);
+        const unallocated = round2(sumT(productSplit.treatment) - sumT(primaryTenders) - additionalAllocations.reduce((n, a) => n + sumT(a.tenders), 0));
         // the tip was NOT written (the payment failed before it): say so instead of "recorded separately"
-        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: tipAmount > 0 ? 'Tip not recorded. Add it again once the payment is complete.' : null }, notRecorded, dues, shortfalls));
+        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: tipAmount > 0 ? 'Tip not recorded. Add it again once the payment is complete.' : null }, notRecorded, dues, shortfalls, unallocated));
         refreshStale();
         return;
       }

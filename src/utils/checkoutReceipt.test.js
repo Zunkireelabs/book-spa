@@ -120,6 +120,14 @@ describe('withNotRecorded (ZNLY-691)', () => {
     expect(receiptStatus(r).text).toMatch(/NPR 60 still to pay/);
     expect(withNotRecorded({ ...base, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 10 }], { b1: 60 }).leftover).toBe(110); // no shortfalls given: the old sum
   });
+  it('money entered but never allocated is not paid and is still to pay (2 x 100: Cash 60 + Membership 90, Cash saves, Membership 40 refused)', () => {
+    // entered 150 of 200 -> base leftover 50; the main booking got Cash 60 + Membership 40 (asked 100, saved 60), the extra booking got nothing; Membership 50 was never sent
+    const r = withNotRecorded({ ...base, total: 150, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 40 }], { b1: 40 }, { b1: 0 }, 50);
+    expect(r.total).toBe(60);
+    expect(r.leftover).toBe(140);
+    expect(receiptStatus(r).text).toMatch(/Paid NPR 60\./);
+    expect(receiptStatus(r).text).toMatch(/NPR 140 still to pay/);
+  });
   it('a booking missing from the balance read counts as unknown', () => {
     expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);
   });
