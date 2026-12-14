@@ -162,6 +162,51 @@ DO $$ DECLARE f fx; BEGIN
     AND NOT has_function_privilege('anon', 'public._public_check_therapist_bookings_range_impl(text,uuid,date,date)', 'EXECUTE'), 'has_function_privilege');
 END $$;
 
+-- T15: the "Any" search (ZNLY-748/757) sees the combo's second-step person as busy: the day read and create agree.
+-- Own branch, two people only (Asha, Bina), a marketplace-enabled org. Combo 10:00 = Asha main 10-12, step 1 Asha 10-11, step 2 Bina 11-12.
+-- A 60-min Any visit at 11:00 is open only if Asha is free (Bina is busy on step 2). Without b2 Bina looked free, so with Asha busy 11:00 was wrongly offered and booked.
+CREATE FUNCTION pg_temp.any_try(p_slug text, p_br uuid, p_d date, p_t time, p_rows jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE res jsonb;
+BEGIN
+  BEGIN
+    res := public.public_create_visit(p_slug, p_br, p_d, p_t, p_rows, jsonb_build_object('full_name', 'Zz 738 guest', 'email', 'zz738@example.com', 'phone', '9800073802', 'gender', 'Female'),
+                                      NULL, NULL, gen_random_uuid());
+    RAISE EXCEPTION 'undo' USING ERRCODE = 'P0902';   -- written, read back, undone: the next probe sees the same day
+  EXCEPTION WHEN SQLSTATE 'P0902' THEN NULL;
+  END;
+  RETURN res;
+END $f$;
+DO $$ DECLARE f fx; br uuid := gen_random_uuid(); a uuid := gen_random_uuid(); b uuid := gen_random_uuid(); c uuid := gen_random_uuid();
+  rows1 jsonb; times text[]; res jsonb; t text; offered boolean; created boolean; BEGIN
+  SELECT * INTO f FROM fx;
+  UPDATE public.organizations SET marketplace_booking_enabled = true, is_active = true WHERE id = f.org;
+  INSERT INTO public.branches (id, org_id, name, advance_booking_days) VALUES (br, f.org, 'Zz 738 any', 365);
+  INSERT INTO public.rooms (branch_id, name, capacity) SELECT br, 'Zz 738 room ' || g, 1 FROM generate_series(1, 4) g;
+  INSERT INTO public.therapists (id, org_id, branch_id, name, gender, show_online) VALUES (a, f.org, br, 'Zz 738 Asha2', 'Female', true), (b, f.org, br, 'Zz 738 Bina2', 'Female', true);
+  INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot)
+  VALUES (c, br, f.svc, a, 'Zz 738 Combo', '+9779800073801', 'BK-ZZ-738-' || c, f.d, '10:00', '12:00', 'Confirmed', 'unpaid', 2000, 0, 2000, 'Zz 738', 120, 2000);
+  INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
+  VALUES (c, f.svc, a, 0, f.d, '10:00', '11:00'), (c, f.svc, b, 1, f.d, '11:00', '12:00');
+  rows1 := jsonb_build_array(jsonb_build_object('service_id', f.svc));
+  times := COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(public.public_get_open_any_times(f.slug, br, f.d, rows1, 30)->'times') x), '{}');
+  FOREACH t IN ARRAY ARRAY['10:00', '11:00', '11:30', '12:00'] LOOP
+    res := pg_temp.any_try(f.slug, br, f.d, t::time, rows1);
+    offered := t = ANY (times); created := COALESCE((res->>'success')::boolean, false);
+    PERFORM pg_temp.rec('T738-15-' || t, 'Any: the day read and create agree at ' || t, offered = created, 'offered=' || offered || ' created=' || created || ' ' || COALESCE(res->>'error_code', ''));
+  END LOOP;
+  PERFORM pg_temp.rec('T738-15a', 'Any: 11:00 is open while Asha is free (Bina is busy on step 2, Asha takes it)', '11:00' = ANY (times), array_to_string(times, ','));
+  -- the insert trims a booking to its service length, so the combo's main row is 10-11 here; now Asha is also busy 11-12 (a plain booking): only Bina's step could still look free
+  INSERT INTO public.bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot)
+  VALUES (br, f.svc, a, 'Zz 738 Plain', '+9779800073801', 'BK-ZZ-738-P' || c, f.d, '11:00', '12:00', 'Confirmed', 'unpaid', 1000, 0, 1000, 'Zz 738', 60, 1000);
+  times := COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(public.public_get_open_any_times(f.slug, br, f.d, rows1, 30)->'times') x), '{}');
+  res := pg_temp.any_try(f.slug, br, f.d, '11:00', rows1);
+  PERFORM pg_temp.rec('T738-15c', 'Any: Asha busy 11-12, Bina busy on step 2 -> 11:00 hidden by the read AND refused by create',
+    NOT ('11:00' = ANY (times)) AND NOT COALESCE((res->>'success')::boolean, false) AND res->>'error_code' = 'ANY_CAPACITY_FULL', array_to_string(times, ',') || ' ' || COALESCE(res->>'error_code', 'created'));
+  PERFORM pg_temp.rec('T738-15b', 'Any: 10:00 (Bina free 10-11) and 12:00 (both free) stay open', '10:00' = ANY (times) AND '12:00' = ANY (times), array_to_string(times, ','));
+END $$;
+
 -- T14: with staff availability ON the repro is refused too (OVERLAP, by therapist_unavailable_ranges), so enforce_booking_therapist_guards needs no change
 UPDATE public.organizations SET enforce_staff_availability = true WHERE id = (SELECT org FROM fx);
 UPDATE public.bookings SET status = 'Confirmed' WHERE id = (SELECT id FROM c1);
