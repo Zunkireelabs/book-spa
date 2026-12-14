@@ -1,0 +1,654 @@
+-- Migration 514 (ZNLY-748): the marketplace books 1..N services for one person as ONE visit, back to back, all or nothing.
+--   New (all SECURITY DEFINER, search_path = public):
+--     _online_row_price(service, therapist)        the visit quote's price: MIRRORS public_create_booking step 5 (tiered + named therapist = service_price_for_therapist, else
+--                                                  effective_price_npr). public_create_booking is NOT redefined; the AC2 test (quote = written) guards the pair.
+--     _booking_is_unassigned(booking_id, therapist_id)  the ONE "unassigned" predicate (therapist_id NULL AND no booking_therapists row). Used by the
+--                                                  capacity rule below AND by the is_unassigned column of public_check_branch_bookings_range.
+--     public_get_online_booking_settings(org_slug) anon. {multi_service_bookings, max_online_services}; max = 1 when OFF, else settings.max_online_services clamped 2..10, default 3.
+--     public_quote_visit(...)                      anon, read only, no locks. Chained times + prices. Does NOT check staff/slot availability.
+--     public_create_visit(...)                     service_role ONLY. Lock first, then idempotency replay, then the settings rules, then per row: B2 (Any rows)
+--                                                  + public_create_booking. Any refusal rolls EVERYTHING back (no booking, no customer) and returns
+--                                                  {success:false, error_code, message, row_index}. Success sets ONE visit_id on all rows.
+--   Changed: _public_check_therapist_bookings_range_impl, branch c) 'unassigned' only: its WHERE is now _booking_is_unassigned + not Cancelled/No Show (drops created_by IS NULL so
+--     desk-made unassigned bookings count; drops junction bookings, already listed per person in branch b). Rest of the body = migration 483, signature and grants kept.
+--   B2 (rule for an "Any" row, inside the lock, before that row's insert): refuse ANY_CAPACITY_FULL unless
+--        free eligible staff > unassigned bookings overlapping the span.
+--        eligible = public_get_bookable_therapists(.., p_for_group_booking => true) (show_online staff only);
+--        free     = check_therapist_booking_guards passes for the span (overlap, leave, shift, break, absence);
+--        unassigned = _booking_is_unassigned, at the branch, not Cancelled / No Show, overlapping (includes rows inserted earlier in this call).
+--   Error row_index: 0-based index of the failing row; null for whole-visit refusals (NO_SERVICES, MULTI_SERVICE_OFF, TOO_MANY_SERVICES, ORG_NOT_ENABLED, INVALID_BRANCH...).
+--   Changed: update_org_profile_settings (body = migration 442): +'max_online_services', refused unless a JSON whole number 2..10.
+--   Changed: public_get_bookable_services (+ last column is_couple; DROP + CREATE, grants kept).
+--   Not touched: marketplace-create-booking, visit_create, the single online path's rules (the B2 rule is NOT added to public_create_booking: follow-up).
+-- g2-ok: update_org_profile_settings keeps migration 442's settings (plpgsql, no plan_cache_mode; a one-row admin write). The new jsonb functions are plpgsql + force_custom_plan.
+-- Idempotent (CREATE OR REPLACE throughout). Rollback (manual): re-run _public_check_therapist_bookings_range_impl from migration 483, DROP the new functions.
+
+BEGIN;
+
+-- ── 1. shared rules ────────────────────────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public._online_row_price(p_service_id uuid, p_therapist_id uuid)
+ RETURNS numeric LANGUAGE sql STABLE SET search_path TO 'public'
+AS $$
+  SELECT CASE WHEN s.price_type = 'tiered' AND p_therapist_id IS NOT NULL
+              THEN COALESCE(public.service_price_for_therapist(s.id, p_therapist_id), s.effective_price_npr)
+              ELSE s.effective_price_npr END
+  FROM public.services_with_offer_pricing s WHERE s.id = p_service_id;
+$$;
+
+CREATE OR REPLACE FUNCTION public._booking_is_unassigned(p_booking_id uuid, p_therapist_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $$
+  SELECT p_therapist_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = p_booking_id);
+$$;
+
+CREATE OR REPLACE FUNCTION public._online_max_services(p_multi boolean, p_settings jsonb)
+ RETURNS int LANGUAGE sql IMMUTABLE SET search_path TO 'public'
+AS $$
+  SELECT CASE WHEN NOT COALESCE(p_multi, false) THEN 1
+              WHEN COALESCE(p_settings->>'max_online_services', '') ~ '^[0-9]{1,4}$'
+                THEN GREATEST(2, LEAST(10, (p_settings->>'max_online_services')::int))
+              ELSE 3 END;
+$$;
+
+-- ── 2. pricing: public_create_booking keeps its inline price (migration 476, step 5). It is NOT redefined here (PE review M3);
+--      _online_row_price mirrors it for the quote, and the AC2 test (quote total = written total) is the guard. Each names the other: ──
+COMMENT ON FUNCTION public._online_row_price(uuid, uuid) IS 'ZNLY-748: online price of one row for the visit quote. MIRRORS public_create_booking step 5 (tiered + named therapist = service_price_for_therapist, else effective_price_npr). Change both together; supabase/tests/znly-748.sql AC2 compares them.';
+COMMENT ON FUNCTION public.public_create_booking(text, uuid, uuid, date, time without time zone, text, text, text, text, text, text, uuid[], uuid, jsonb, uuid) IS 'ZNLY-748: step 5 (price) is MIRRORED by _online_row_price, which the visit quote uses. Change both together; supabase/tests/znly-748.sql AC2 compares them.';
+
+-- ── 3. the "Any professional" read counts unassigned bookings by the same predicate (branch c only; rest of the body = migration 483) ──
+CREATE OR REPLACE FUNCTION public._public_check_therapist_bookings_range_impl(p_org_slug text, p_branch_id uuid, p_start_date date, p_end_date date)
+ RETURNS TABLE(therapist_id uuid, busy_date date, start_time time without time zone, duration_minutes integer, source text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF p_end_date - p_start_date > 90 THEN
+    RAISE EXCEPTION 'public_check_therapist_bookings_range: range may not exceed 90 days';
+  END IF;
+
+  RETURN QUERY
+  -- ZNLY-586: attendance rows of this org's people the grid lists for this branch (own staff, lent staff on their window days) plus
+  -- any row recorded at this branch (as before), wherever the row was recorded. One row per person per day (uq_therapist_attendance).
+  WITH att AS (
+    SELECT ta.therapist_id, ta.date, ta.status, ta.check_out_time
+    FROM public.branches br
+    JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+    JOIN public.therapists t ON t.org_id = br.org_id
+    JOIN public.therapist_attendance ta ON ta.therapist_id = t.id
+    WHERE br.id = p_branch_id
+      AND ta.date BETWEEN p_start_date AND p_end_date
+      AND (p_end_date - p_start_date) <= 90
+      AND (public._attendance_off_day(ta.status::text) OR ta.check_out_time IS NOT NULL)
+      AND (ta.branch_id = p_branch_id OR t.branch_id = p_branch_id
+           -- the window check only for people with a transfer into this branch (per row for everyone: 45 ms instead of 1 ms, 40 staff elsewhere)
+           OR (t.id IN (SELECT st.therapist_id FROM public.staff_transfers st WHERE st.to_branch_id = p_branch_id)
+               AND public._therapist_visits_branch_on(t.id, p_branch_id, ta.date)))
+  )
+  -- a) Directly-assigned bookings
+  SELECT
+    b.therapist_id,
+    b.date AS busy_date,
+    b.start_time,
+    GREATEST(1, (EXTRACT(EPOCH FROM (b.end_time - b.start_time)) / 60)::int) AS duration_minutes,
+    'booking'::text AS source
+  FROM public.bookings b
+  JOIN public.branches br ON br.id = p_branch_id
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+  WHERE b.branch_id = p_branch_id
+    AND b.therapist_id IS NOT NULL
+    AND b.date BETWEEN p_start_date AND p_end_date
+    AND (p_end_date - p_start_date) <= 90
+    AND b.status NOT IN ('Cancelled', 'No Show')
+
+  UNION ALL
+
+  -- b) booking_therapists junction rows (couple/companion assignments) — per-therapist
+  -- start/end within the booking window.
+  SELECT
+    bt.therapist_id,
+    b.date AS busy_date,
+    bt.start_time,
+    GREATEST(1, (EXTRACT(EPOCH FROM (bt.end_time - bt.start_time)) / 60)::int) AS duration_minutes,
+    'booking'::text AS source
+  FROM public.booking_therapists bt
+  JOIN public.bookings b ON b.id = bt.booking_id
+  JOIN public.branches br ON br.id = p_branch_id
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+  WHERE b.branch_id = p_branch_id
+    AND bt.start_time IS NOT NULL
+    AND bt.end_time IS NOT NULL
+    AND b.date BETWEEN p_start_date AND p_end_date
+    AND (p_end_date - p_start_date) <= 90
+    AND b.status NOT IN ('Cancelled', 'No Show')
+
+  UNION ALL
+
+  -- c) Unassigned online bookings — NULL therapist_id on purpose: this is what lets
+  -- "Any professional" see pending, not-yet-assigned demand instead of ignoring it.
+  SELECT
+    NULL::uuid AS therapist_id,
+    b.date AS busy_date,
+    b.start_time,
+    GREATEST(1, (EXTRACT(EPOCH FROM (b.end_time - b.start_time)) / 60)::int) AS duration_minutes,
+    'unassigned'::text AS source
+  FROM public.bookings b
+  JOIN public.branches br ON br.id = p_branch_id
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+  WHERE b.branch_id = p_branch_id
+    -- ZNLY-748: exactly the visit capacity rule's predicate (shared helper): no person, no junction row, any source (desk-made counts too).
+    AND public._booking_is_unassigned(b.id, b.therapist_id)
+    AND b.date BETWEEN p_start_date AND p_end_date
+    AND (p_end_date - p_start_date) <= 90
+    AND b.status NOT IN ('Cancelled', 'No Show')
+
+  UNION ALL
+
+  -- d) Therapist-scoped manual blocks (migration-212's recurrence expansion, reused —
+  -- migration-213 explicitly excludes these from the room-capacity RPC).
+  SELECT
+    mb.therapist_id,
+    occ.occ_date AS busy_date,
+    mb.start_time,
+    mb.duration_minutes,
+    'block'::text AS source
+  FROM public.manual_blocks mb
+  JOIN public.branches br ON br.id = p_branch_id
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+  CROSS JOIN LATERAL (
+    SELECT public.manual_block_occurrence_date(mb.block_date, mb.recurrence_freq, mb.recurrence_interval, n) AS occ_date
+    FROM generate_series(0, CASE WHEN mb.recurrence_freq IS NULL THEN 0 ELSE LEAST(COALESCE(mb.recurrence_count, 500) - 1, 500) END) AS n
+  ) occ
+  WHERE mb.branch_id = p_branch_id
+    AND mb.therapist_id IS NOT NULL
+    AND mb.prevent_online_booking = true
+    AND mb.is_cancelled = false
+    AND occ.occ_date BETWEEN p_start_date AND p_end_date
+    AND (p_end_date - p_start_date) <= 90
+    AND (mb.recurrence_end_date IS NULL OR occ.occ_date <= mb.recurrence_end_date)
+    AND NOT EXISTS (
+      SELECT 1 FROM public.manual_block_exceptions mbe
+      WHERE mbe.series_id = mb.series_id AND mbe.exception_date = occ.occ_date
+    )
+
+  UNION ALL
+
+  -- e) Whole-location blocks (no room, no therapist) fanned across every active
+  -- service-staff therapist at the branch — same mechanism as (d), different scope.
+  SELECT
+    t.id AS therapist_id,
+    occ.occ_date AS busy_date,
+    mb.start_time,
+    mb.duration_minutes,
+    'block'::text AS source
+  FROM public.manual_blocks mb
+  JOIN public.branches br ON br.id = p_branch_id
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug
+  JOIN public.therapists t
+    ON t.org_id = br.org_id AND t.is_active = true AND t.is_service_staff = true
+  CROSS JOIN LATERAL (
+    SELECT public.manual_block_occurrence_date(mb.block_date, mb.recurrence_freq, mb.recurrence_interval, n) AS occ_date
+    FROM generate_series(0, CASE WHEN mb.recurrence_freq IS NULL THEN 0 ELSE LEAST(COALESCE(mb.recurrence_count, 500) - 1, 500) END) AS n
+  ) occ
+  WHERE mb.branch_id = p_branch_id
+    AND (t.branch_id = mb.branch_id OR public._therapist_visits_branch_on(t.id, mb.branch_id, occ.occ_date))  -- ZNLY-113
+    AND mb.room_id IS NULL
+    AND mb.therapist_id IS NULL
+    AND mb.prevent_online_booking = true
+    AND mb.is_cancelled = false
+    AND occ.occ_date BETWEEN p_start_date AND p_end_date
+    AND (p_end_date - p_start_date) <= 90
+    AND (mb.recurrence_end_date IS NULL OR occ.occ_date <= mb.recurrence_end_date)
+    AND NOT EXISTS (
+      SELECT 1 FROM public.manual_block_exceptions mbe
+      WHERE mbe.series_id = mb.series_id AND mbe.exception_date = occ.occ_date
+    )
+
+  UNION ALL
+
+  -- f) Attendance (ZNLY-586: at ANY branch, like check_therapist_booking_guards): a leave-like status blocks the whole day
+  -- (half-day statuses deliberately not modeled).
+  SELECT att.therapist_id, att.date AS busy_date, '00:00'::time AS start_time, 1440 AS duration_minutes, 'absence'::text AS source
+  FROM att
+  WHERE public._attendance_off_day(att.status::text)
+
+  UNION ALL
+
+  -- f2) Checkout tail: from the moment they checked out to the end of that day (the guard refuses a start at or after check_out_time).
+  SELECT
+    att.therapist_id,
+    att.date AS busy_date,
+    (att.check_out_time AT TIME ZONE 'Asia/Kathmandu')::time AS start_time,
+    GREATEST(1, 1440 - (EXTRACT(HOUR FROM (att.check_out_time AT TIME ZONE 'Asia/Kathmandu')) * 60
+      + EXTRACT(MINUTE FROM (att.check_out_time AT TIME ZONE 'Asia/Kathmandu')))::int) AS duration_minutes,
+    'checkout'::text AS source
+  FROM att
+  WHERE att.check_out_time IS NOT NULL
+
+  UNION ALL
+
+  -- g) Staff availability (migration 353's rule), only for tenants with enforce_staff_availability on:
+  -- off shift / day off, breaks, half-day leave, other-branch transfer windows and every manual block.
+  -- Full-day leave stays on the 'absence' row above; booked time on the booking rows above.
+  SELECT
+    t.id AS therapist_id,
+    d.d::date AS busy_date,
+    make_time(u.start_min / 60, u.start_min % 60, 0) AS start_time,
+    GREATEST(1, u.end_min - u.start_min) AS duration_minutes,
+    CASE u.code WHEN 'OFF_SHIFT' THEN 'off' WHEN 'ON_BREAK' THEN 'break' WHEN 'ON_LEAVE' THEN 'leave'
+                WHEN 'OTHER_BRANCH' THEN 'other_branch' ELSE 'block' END AS source
+  FROM public.branches br
+  JOIN public.organizations org ON org.id = br.org_id AND org.slug = p_org_slug AND org.enforce_staff_availability
+  JOIN public.therapists t ON t.org_id = br.org_id AND t.is_active = true AND t.is_service_staff = true
+  CROSS JOIN generate_series(p_start_date::timestamp, p_end_date::timestamp, interval '1 day') AS d(d)
+  CROSS JOIN LATERAL public.therapist_unavailable_ranges(t.id, d.d::date, br.id) u
+  WHERE br.id = p_branch_id
+    AND (t.branch_id = br.id OR public._therapist_visits_branch_on(t.id, br.id, d.d::date))  -- ZNLY-113
+    AND (p_end_date - p_start_date) <= 90
+    AND u.code <> 'OVERLAP'
+    AND u.reason <> 'leave_full'
+    AND u.start_min < 1440;
+END;
+$function$;
+
+-- ── 4. B2: can one more "Any" row fit in this span? free eligible staff > unassigned bookings overlapping ─────────────────
+-- ONE source: _public_check_therapist_bookings_range_impl, the same read the marketplace and the customer flow use (so we cannot drift from them).
+--   a person is NOT free iff the impl returns ANY non-'unassigned' row for them overlapping [start, end): bookings + junction rows, manual blocks,
+--   absence / check-out always; shift, break, half-day leave, other-branch window only when the org enforces staff availability (the impl applies that itself).
+--   unassigned = the impl's 'unassigned' rows overlapping the span (therapist_id NULL, no junction row, any source, not Cancelled/No Show).
+--   eligible = public_get_bookable_therapists(.., p_for_group_booking => true) (show_online staff only).
+-- check_therapist_booking_guards is NOT used: with enforce OFF it skips overlap, so a booked person would count as free (PE review B1).
+DROP FUNCTION IF EXISTS public._online_any_slot_open(text, uuid, uuid, date, time, time);
+
+-- The day's busy list, read ONCE per visit: [{t, src, s, e}] with s/e in minutes of the day.
+CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id uuid, p_date date)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+BEGIN
+  RETURN COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('t', r.therapist_id, 'src', r.source,
+             's', (extract(epoch FROM r.start_time) / 60)::int, 'e', (extract(epoch FROM r.start_time) / 60)::int + r.duration_minutes))
+    FROM public._public_check_therapist_bookings_range_impl(p_org_slug, p_branch_id, p_date, p_date) r), '[]'::jsonb);
+END $$;
+
+CREATE OR REPLACE FUNCTION public._online_any_slot_open(p_org_slug text, p_branch_id uuid, p_service_id uuid, p_date date, p_start time, p_end time, p_busy jsonb DEFAULT NULL)
+ RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE
+  v_busy jsonb := COALESCE(p_busy, public._online_busy_day(p_org_slug, p_branch_id, p_date));
+  v_s int := (extract(epoch FROM p_start) / 60)::int;
+  v_e int := (extract(epoch FROM p_end) / 60)::int;
+  v_unassigned int; v_free int;
+BEGIN
+  SELECT count(*) INTO v_unassigned
+  FROM jsonb_to_recordset(v_busy) AS x(t uuid, src text, s int, e int)
+  WHERE x.src = 'unassigned' AND x.s < v_e AND x.e > v_s;
+
+  SELECT count(*) INTO v_free
+  FROM public.public_get_bookable_therapists(p_org_slug, p_branch_id, ARRAY[p_service_id], true) el
+  WHERE NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(v_busy) AS x(t uuid, src text, s int, e int)
+                     WHERE x.t = el.id AND x.src <> 'unassigned' AND x.s < v_e AND x.e > v_s);
+  RETURN v_free > v_unassigned;
+END $$;
+
+-- ── 5. the plan: settings rules + chained times + prices. Shared by quote and create so they cannot drift. ──────────────
+-- Returns {success:true, org_id, total, rows:[...]} or {success:false, error_code, message, row_index}.
+CREATE OR REPLACE FUNCTION public._online_visit_plan(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE
+  v_org uuid; v_multi boolean; v_settings jsonb; v_max int;
+  v_branch record; v_n int; v_i int := 0; r jsonb; s record;
+  v_sid uuid; v_tid uuid; v_min int; v_acc int; v_start time; v_end time; v_price numeric;
+  v_out jsonb := '[]'::jsonb; v_total numeric := 0;
+  v_row jsonb;
+BEGIN
+  SELECT o.id, COALESCE(o.multi_service_bookings, false), COALESCE(o.settings, '{}'::jsonb) INTO v_org, v_multi, v_settings
+  FROM public.organizations o WHERE o.slug = p_org_slug AND o.is_active = true AND o.marketplace_booking_enabled = true;
+  IF v_org IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'ORG_NOT_ENABLED', 'message', 'This business is not accepting marketplace bookings.', 'row_index', NULL);
+  END IF;
+  SELECT * INTO v_branch FROM public.branches WHERE id = p_branch_id AND org_id = v_org;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_BRANCH', 'message', 'Selected branch is not available for this business.', 'row_index', NULL);
+  END IF;
+  IF v_branch.is_active IS NOT TRUE THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'LOCATION_INACTIVE', 'message', 'This location is not taking new appointments.', 'row_index', NULL);
+  END IF;
+  IF p_date IS NULL OR p_start_time IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_TIME', 'message', 'Choose a date and a start time.', 'row_index', NULL);
+  END IF;
+
+  v_n := CASE WHEN jsonb_typeof(p_rows) = 'array' THEN jsonb_array_length(p_rows) ELSE 0 END;
+  IF v_n = 0 THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'NO_SERVICES', 'message', 'Select at least one service.', 'row_index', NULL);
+  END IF;
+  v_max := public._online_max_services(v_multi, v_settings);
+  IF v_n > 1 AND NOT v_multi THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'MULTI_SERVICE_OFF', 'message', 'This business takes one service per online booking.', 'row_index', NULL);
+  END IF;
+  IF v_n > v_max THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'TOO_MANY_SERVICES', 'message', format('You can book up to %s services at once.', v_max), 'row_index', NULL);
+  END IF;
+
+  v_acc := (extract(epoch FROM p_start_time) / 60)::int;
+  FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
+    BEGIN
+      v_sid := NULLIF(r->>'service_id', '')::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN v_sid := NULL;
+    END;
+    BEGIN
+      v_tid := NULLIF(r->>'therapist_id', '')::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_THERAPIST', 'message', 'One or more selected therapists are not available in this branch.', 'row_index', v_i);
+    END;
+
+    SELECT wp.id, wp.name, wp.duration_minutes, wp.category, wp.org_id, wp.is_active, wp.bookable_online, wp.is_combo, wp.is_couple INTO s
+    FROM public.services_with_offer_pricing wp WHERE wp.id = v_sid;
+    IF NOT FOUND OR s.org_id IS DISTINCT FROM v_org OR s.is_active IS NOT TRUE OR s.bookable_online IS FALSE THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_SERVICE', 'message', 'Selected service is not available for this business.', 'row_index', v_i);
+    END IF;
+    IF COALESCE(s.is_combo, false) THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'COMBO_NOT_ALONE', 'message', 'A combo package is booked on its own, not together with other services.', 'row_index', v_i);
+    END IF;
+    IF COALESCE(s.is_couple, false) THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'COUPLE_NOT_ALONE', 'message', 'A couple service is booked on its own, not together with other services.', 'row_index', v_i);
+    END IF;
+    IF (EXISTS (SELECT 1 FROM public.branch_service_links l WHERE l.service_id = s.id)
+        AND NOT EXISTS (SELECT 1 FROM public.branch_service_links l WHERE l.service_id = s.id AND l.branch_id = p_branch_id))
+       OR (s.category IS NOT NULL AND s.category = ANY (COALESCE(v_branch.excluded_service_categories, '{}'))) THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'SERVICE_NOT_AT_LOCATION',
+        'message', 'That service isn''t offered at this location. Please choose another location or service.', 'row_index', v_i);
+    END IF;
+
+    v_min := s.duration_minutes;
+    IF v_acc + v_min >= 1440 THEN
+      RETURN jsonb_build_object('success', false, 'error_code', 'BOOKING_CROSSES_MIDNIGHT',
+        'message', 'This time would extend past midnight — please choose an earlier start time.', 'row_index', v_i);
+    END IF;
+    v_start := make_time(v_acc / 60, v_acc % 60, 0);
+    v_end := make_time((v_acc + v_min) / 60, (v_acc + v_min) % 60, 0);
+    v_price := COALESCE(public._online_row_price(s.id, v_tid), 0);
+    v_total := v_total + v_price;
+    v_out := v_out || jsonb_build_object('row_index', v_i, 'service_id', s.id, 'service_name', s.name, 'therapist_id', v_tid,
+                                         'date', p_date, 'start_time', v_start, 'end_time', v_end, 'final_amount', v_price);
+    v_acc := v_acc + v_min;
+    v_i := v_i + 1;
+  END LOOP;
+  RETURN jsonb_build_object('success', true, 'org_id', v_org, 'total', v_total, 'rows', v_out);
+END $$;
+
+-- ── 6. public API ──────────────────────────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.public_get_online_booking_settings(p_org_slug text)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE v_multi boolean; v_settings jsonb; v_found boolean := false;
+BEGIN
+  SELECT true, COALESCE(o.multi_service_bookings, false), COALESCE(o.settings, '{}'::jsonb) INTO v_found, v_multi, v_settings
+  FROM public.organizations o WHERE o.slug = p_org_slug AND o.is_active = true AND o.marketplace_booking_enabled = true;
+  IF NOT COALESCE(v_found, false) OR NOT v_multi THEN
+    RETURN jsonb_build_object('multi_service_bookings', false, 'max_online_services', 1);
+  END IF;
+  RETURN jsonb_build_object('multi_service_bookings', true, 'max_online_services', public._online_max_services(true, v_settings));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.public_quote_visit(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE v_plan jsonb := public._online_visit_plan(p_org_slug, p_branch_id, p_date, p_start_time, p_rows);
+BEGIN
+  RETURN v_plan - 'org_id';
+END $$;
+
+CREATE OR REPLACE FUNCTION public.public_create_visit(p_org_slug text, p_branch_id uuid, p_date date, p_start_time time, p_rows jsonb, p_customer jsonb,
+                                                      p_special_requests text, p_gender_preference text, p_idempotency_key uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+DECLARE
+  v_plan jsonb; v_org uuid; v_row jsonb; v_res jsonb; v_idx int := 0; v_ids uuid[] := '{}'; v_visit uuid;
+  v_first record; v_out jsonb;
+  v_c jsonb := COALESCE(p_customer, '{}'::jsonb);
+  v_err text; v_full boolean; v_busy jsonb;
+BEGIN
+  -- 1. the lock first: same key as check_branch_online_capacity (m159), so single and multi online bookings queue behind each other.
+  IF p_branch_id IS NOT NULL AND p_date IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('online:' || p_branch_id::text || ':' || p_date::text));
+  END IF;
+
+  -- 2. idempotent replay (after the lock, so a double tap cannot make two visits). The key lives on row 0.
+  IF p_idempotency_key IS NOT NULL THEN
+    SELECT b.id, b.visit_id, br.org_id INTO v_first
+    FROM public.bookings b JOIN public.branches br ON br.id = b.branch_id
+    WHERE b.client_request_id = p_idempotency_key LIMIT 1;
+    IF FOUND THEN
+      IF v_first.visit_id IS NULL OR v_first.org_id IS DISTINCT FROM (SELECT o.id FROM public.organizations o WHERE o.slug = p_org_slug) THEN
+        RETURN jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
+          'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL);
+      END IF;
+      RETURN public._online_visit_result(v_first.visit_id);
+    END IF;
+  END IF;
+
+  -- 3. settings rules, chained times, prices
+  v_plan := public._online_visit_plan(p_org_slug, p_branch_id, p_date, p_start_time, p_rows);
+  IF NOT (v_plan->>'success')::boolean THEN RETURN v_plan - 'org_id'; END IF;
+
+  -- 4. rows in order; any refusal raises P0901 so the whole call (bookings, customer) rolls back
+  -- The day's busy list is read once (inside the lock). Rows added earlier in this call are back to back with the next one, so they never overlap a later span.
+  v_busy := public._online_busy_day(p_org_slug, p_branch_id, p_date);
+  BEGIN
+    FOR v_row IN SELECT * FROM jsonb_array_elements(v_plan->'rows') LOOP
+      v_idx := (v_row->>'row_index')::int;
+      v_full := NULLIF(v_row->>'therapist_id', '') IS NULL
+                AND NOT public._online_any_slot_open(p_org_slug, p_branch_id, (v_row->>'service_id')::uuid, p_date,
+                                                     (v_row->>'start_time')::time, (v_row->>'end_time')::time, v_busy);
+
+      v_res := public.public_create_booking(
+        p_org_slug, p_branch_id, (v_row->>'service_id')::uuid, p_date, (v_row->>'start_time')::time,
+        v_c->>'full_name', v_c->>'email', v_c->>'phone', v_c->>'gender', p_special_requests, p_gender_preference,
+        CASE WHEN NULLIF(v_row->>'therapist_id', '') IS NULL THEN NULL ELSE ARRAY[(v_row->>'therapist_id')::uuid] END,
+        NULL, NULL, CASE WHEN v_idx = 0 THEN p_idempotency_key ELSE NULL END);
+      -- B2 refuses only if the row would otherwise be accepted: the booking rules (hours, closed day, rooms, ...) keep their own error codes.
+      -- Either way a refusal rolls the whole call back, so the insert above never survives it.
+      IF v_full AND COALESCE((v_res->>'success')::boolean, false) THEN
+        RAISE EXCEPTION '%', jsonb_build_object('success', false, 'error_code', 'ANY_CAPACITY_FULL',
+          'message', 'No staff are free for that time. Please choose another time or pick a person.', 'row_index', v_idx)::text USING ERRCODE = 'P0901';
+      END IF;
+      IF NOT COALESCE((v_res->>'success')::boolean, false) THEN
+        RAISE EXCEPTION '%', (v_res || jsonb_build_object('row_index', v_idx))::text USING ERRCODE = 'P0901';
+      END IF;
+      v_ids := v_ids || (v_res->'booking'->>'id')::uuid;
+    END LOOP;
+
+    -- every row must belong to ONE customer (create_customer_for_booking finds by phone, then email); anything else is refused, nothing written
+    IF (SELECT count(DISTINCT customer_id) <> 1 OR bool_or(customer_id IS NULL) FROM public.bookings WHERE id = ANY (v_ids)) THEN
+      RAISE EXCEPTION '%', jsonb_build_object('success', false, 'error_code', 'CUSTOMER_MISMATCH',
+        'message', 'We could not link these services to one customer. Please try again.', 'row_index', NULL)::text USING ERRCODE = 'P0901';
+    END IF;
+
+    v_visit := gen_random_uuid();
+    -- Stamp the visit. app.copy_sync (migration 449's hatch) keeps this bookkeeping UPDATE out of the audit log, so a fresh visit shows no "edited" rows.
+    PERFORM set_config('app.copy_sync', 'on', true);
+    UPDATE public.bookings SET visit_id = v_visit WHERE id = ANY (v_ids);
+    PERFORM set_config('app.copy_sync', 'off', true);
+    RETURN public._online_visit_result(v_visit);
+  EXCEPTION WHEN SQLSTATE 'P0901' THEN
+    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+  END;
+  RETURN v_err::jsonb;
+END $$;
+
+-- The success shape, read back from the rows (also what a replay returns).
+CREATE OR REPLACE FUNCTION public._online_visit_result(p_visit_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+BEGIN
+  RETURN (
+    WITH r AS (
+      SELECT row_number() OVER (ORDER BY b.start_time, b.created_at) - 1 AS row_index, b.*
+      FROM public.bookings b WHERE b.visit_id = p_visit_id)
+    SELECT jsonb_build_object('success', true, 'visit_id', p_visit_id,
+             'total', COALESCE(sum(r.final_amount), 0),
+             'status', (array_agg(r.status ORDER BY r.row_index))[1],
+             'rows', jsonb_agg(jsonb_build_object('row_index', r.row_index, 'booking_number', r.booking_number, 'service_id', r.service_id,
+                       'service_name_snapshot', r.service_name_snapshot, 'therapist_id', r.therapist_id, 'date', r.date,
+                       'start_time', r.start_time, 'end_time', r.end_time, 'final_amount', r.final_amount) ORDER BY r.row_index))
+    FROM r);
+END $$;
+
+-- ── 6b. settings writer: allow max_online_services (body = migration 442 + the key and its check) ───────────────────────
+CREATE OR REPLACE FUNCTION public.update_org_profile_settings(p_key text, p_value jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_org_id   uuid := get_user_org_id();
+  v_role     text := get_user_role();
+  v_settings jsonb;
+BEGIN
+  IF v_role IS DISTINCT FROM 'admin' THEN
+    RAISE EXCEPTION 'update_org_profile_settings: admin only';
+  END IF;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'update_org_profile_settings: no organization context';
+  END IF;
+
+  IF p_key NOT IN (
+    'about', 'amenities', 'included_with_visit', 'optional_extras',
+    'cancellation_policy', 'use_provider_profile_layout',
+    'calendar_start_time', 'calendar_end_time', 'calendar_interval_minutes',
+    'calendar_show_full_day', 'cancellation_reasons',
+    'billing_legal_name', 'billing_pan', 'billing_address', 'billing_phone',
+    'billing_email', 'billing_tax_mode', 'billing_vat_rate',
+    'billing_invoice_prefix', 'billing_footer_text', 'billing_enabled',
+    'role_access', 'reports_pin_required', 'max_online_services'
+  ) THEN
+    RAISE EXCEPTION 'update_org_profile_settings: unknown setting key %', p_key;
+  END IF;
+
+  IF p_key = 'billing_tax_mode' AND p_value::text NOT IN ('"inclusive"', '"addon"', '"none"') THEN
+    RAISE EXCEPTION 'update_org_profile_settings: billing_tax_mode must be inclusive, addon, or none';
+  END IF;
+  IF p_key = 'billing_enabled' AND jsonb_typeof(p_value) <> 'boolean' THEN
+    RAISE EXCEPTION 'update_org_profile_settings: billing_enabled must be a boolean';
+  END IF;
+
+  -- ZNLY-411: role_access holds DENIALS only, e.g. {"manager":{"reports":false}}. Missing = allowed (today's default).
+  IF p_key = 'role_access' THEN
+    IF jsonb_typeof(p_value) <> 'object'
+       OR EXISTS (SELECT 1 FROM jsonb_each(p_value) r
+                  WHERE r.key NOT IN ('manager', 'admin_viewer')
+                     OR jsonb_typeof(r.value) <> 'object'
+                     OR EXISTS (SELECT 1 FROM jsonb_each(r.value) a
+                                WHERE a.key NOT IN ('staff', 'reports', 'settings', 'payroll') OR a.value <> 'false'::jsonb))
+    THEN
+      RAISE EXCEPTION 'update_org_profile_settings: role_access only takes away staff, reports, settings or payroll from manager or admin_viewer';
+    END IF;
+  END IF;
+  -- ZNLY-748: services per online booking, a whole number 2..10 (a JSON number: "3" as text is refused).
+  IF p_key = 'max_online_services'
+     AND NOT COALESCE(CASE WHEN jsonb_typeof(p_value) = 'number'
+                           THEN (p_value #>> '{}')::numeric BETWEEN 2 AND 10 AND (p_value #>> '{}')::numeric = trunc((p_value #>> '{}')::numeric) END, false) THEN
+    RAISE EXCEPTION 'update_org_profile_settings: max_online_services must be a whole number from 2 to 10';
+  END IF;
+  IF p_key = 'reports_pin_required' THEN
+    IF jsonb_typeof(p_value) <> 'boolean' THEN
+      RAISE EXCEPTION 'update_org_profile_settings: reports_pin_required must be a boolean';
+    END IF;
+    IF p_value = 'true'::jsonb AND NOT EXISTS (SELECT 1 FROM public.org_report_pins WHERE org_id = v_org_id) THEN
+      RAISE EXCEPTION 'update_org_profile_settings: set a Reports PIN first';
+    END IF;
+  END IF;
+
+  UPDATE public.organizations
+  SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), ARRAY[p_key], p_value, true)
+  WHERE id = v_org_id
+  RETURNING settings INTO v_settings;
+
+  IF v_settings IS NULL THEN
+    RAISE EXCEPTION 'update_org_profile_settings: organization % not found', v_org_id;
+  END IF;
+
+  RETURN v_settings;
+END;
+$function$;
+
+-- ── 6c. public_get_bookable_services: new LAST column is_couple (marketplace keeps couple services out of a multi-service visit) ──────────────
+-- Body = migration 489 + the column. bookX reads this RPC by column name (api.js), so a new last column changes nothing for it.
+DROP FUNCTION IF EXISTS public.public_get_bookable_services(text);
+CREATE FUNCTION public.public_get_bookable_services(p_org_slug text)
+ RETURNS TABLE(id uuid, name text, duration_minutes integer, price_npr numeric, description text, image_url text, category_name text, category_id uuid, category_display_order integer, effective_price_npr numeric, is_on_offer boolean, original_price_npr numeric, active_campaign_name text, is_combo boolean, price_type text, min_price numeric, max_price numeric, is_couple boolean)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  SELECT
+    s.id,
+    s.name,
+    s.duration_minutes,
+    CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN cs.min_total ELSE s.price_npr END AS price_npr,
+    s.description,
+    s.image_url,
+    s.category AS category_name,
+    sc.id      AS category_id,
+    COALESCE(sc.display_order, 2147483647) AS category_display_order,
+    CASE
+      WHEN s.price_type = 'calendar_only' THEN NULL
+      WHEN s.is_combo THEN cs.min_total
+      WHEN camp.discount_percent IS NOT NULL THEN ROUND(s.price_npr * (1 - camp.discount_percent / 100.0), 2)
+      ELSE p.effective_price_npr
+    END AS effective_price_npr,
+    (NOT s.is_combo AND (camp.discount_percent IS NOT NULL OR p.is_on_offer)) AS is_on_offer,
+    CASE
+      WHEN s.price_type = 'calendar_only' OR s.is_combo THEN NULL
+      WHEN camp.discount_percent IS NOT NULL THEN s.price_npr
+      ELSE p.original_price_npr
+    END AS original_price_npr,
+    CASE WHEN s.is_combo THEN NULL ELSE camp.campaign_name END AS active_campaign_name,
+    s.is_combo,
+    CASE WHEN s.is_combo AND s.price_type <> 'calendar_only' THEN (CASE WHEN cs.min_total IS DISTINCT FROM cs.max_total THEN 'tiered' ELSE 'fixed' END) ELSE s.price_type END AS price_type,
+    CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN cs.min_total ELSE range.min_price END AS min_price,
+    CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN cs.max_total ELSE range.max_price END AS max_price,
+    s.is_couple
+  FROM public.services s
+  JOIN public.organizations o ON o.id = s.org_id
+  LEFT JOIN public.service_categories sc
+    ON sc.org_id = s.org_id
+   AND sc.name = s.category
+  CROSS JOIN LATERAL public.compute_service_offer_pricing(
+    s.price_npr, s.offer_enabled, s.offer_type, s.offer_value,
+    COALESCE(sc.offer_enabled, false), sc.offer_percent
+  ) p
+  LEFT JOIN LATERAL public.get_active_campaign_discount_percent(s.id, sc.id, s.org_id) camp ON true
+  CROSS JOIN LATERAL public.service_price_range(s.id) range
+  -- one call for every combo of the org (uncorrelated: evaluated once), never one per row
+  LEFT JOIN public.combo_price_summary(
+    (SELECT array_agg(x.id) FROM public.services x WHERE x.org_id = o.id AND x.is_combo)
+  ) cs ON cs.combo_id = s.id AND s.is_combo
+  WHERE o.slug = p_org_slug
+    AND o.is_active = true
+    AND s.is_active = true
+    -- a combo with no steps, or a step with no price, is not offered online (the same rule the online writer enforces below)
+    AND (NOT s.is_combo OR (cs.combo_id IS NOT NULL AND cs.missing_steps = 0))
+  ORDER BY category_display_order, s.category, s.name;
+$function$;
+REVOKE ALL ON FUNCTION public.public_get_bookable_services(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.public_get_bookable_services(text) TO anon, authenticated, service_role;
+
+-- ── 7. grants: the helpers and create are server-side only; quote + settings are public reads ──────────────────────────
+REVOKE ALL ON FUNCTION public._online_row_price(uuid, uuid), public._booking_is_unassigned(uuid, uuid), public._online_max_services(boolean, jsonb),
+  public._online_busy_day(text, uuid, date), public._online_any_slot_open(text, uuid, uuid, date, time, time, jsonb), public._online_visit_plan(text, uuid, date, time, jsonb),
+  public._online_visit_result(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb, jsonb, text, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.public_create_visit(text, uuid, date, time, jsonb, jsonb, text, text, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.public_get_online_booking_settings(text), public.public_quote_visit(text, uuid, date, time, jsonb) TO anon, authenticated, service_role;
+
+INSERT INTO public.schema_migrations (version, name) VALUES ('514', 'public-visit') ON CONFLICT (version) DO NOTHING;
+
+NOTIFY pgrst, 'reload schema';
+
+COMMIT;

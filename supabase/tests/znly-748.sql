@@ -1,0 +1,365 @@
+-- ZNLY-748 (migration 514): public visit RPCs. AC1-AC8, AC5b, AC11 (+ the max_online_services settings writer). ROLLS BACK. Prints "748 PASSED".
+-- Needs the local smoke org (admin@smoke.test, org nuad-thai-spa) and migration 514 applied. Run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/tests/znly-748.sql
+-- AC6 concurrent (two sessions, same key) needs committed data: supabase/tests/znly-748-concurrent.sh.
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+DECLARE
+  v_uid uuid; v_org uuid; v_slug text; v_br uuid;
+  sA uuid := gen_random_uuid(); sB uuid := gen_random_uuid(); sC uuid := gen_random_uuid();
+  sT uuid := gen_random_uuid(); sO uuid := gen_random_uuid(); sK uuid := gen_random_uuid(); sX uuid := gen_random_uuid();
+  t1 uuid := gen_random_uuid(); t2 uuid := gen_random_uuid(); t3 uuid := gen_random_uuid(); t4 uuid := gen_random_uuid(); t5 uuid := gen_random_uuid();
+  tier uuid := gen_random_uuid();
+  d date := current_date + 30;
+  res jsonb; q jsonb; n0 int; n1 int; c0 int; c1 int; k uuid; vid uuid; n int; b uuid; ok boolean; i int;
+  cust jsonb := jsonb_build_object('full_name', 'ZZ748 guest', 'email', 'zz748@example.com', 'phone', '9800074801', 'gender', 'Female');
+  rowsA jsonb;
+  v_other_staff uuid; enf boolean; k2 uuid; sp text; r2 record; v_cnt int; cols_before text;
+BEGIN
+  SELECT u.id, u.org_id INTO v_uid, v_org FROM users u WHERE u.email = 'admin@smoke.test';
+  ASSERT v_uid IS NOT NULL, 'fixture: admin@smoke.test missing';
+  SELECT slug INTO v_slug FROM organizations WHERE id = v_org;
+  UPDATE organizations SET marketplace_booking_enabled = true, multi_service_bookings = true, is_active = true,
+         settings = settings - 'max_online_services' WHERE id = v_org;
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZ748 b', 365) RETURNING id INTO v_br;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT v_br, 'ZZ748 room ' || g, 1 FROM generate_series(1, 8) g;
+
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr) VALUES
+    (sA, v_org, 'ZZ748 A60', 60, 1000), (sB, v_org, 'ZZ748 B30', 30, 800), (sC, v_org, 'ZZ748 C45', 45, 600);
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr, price_type) VALUES (sT, v_org, 'ZZ748 tiered60', 60, 1000, 'tiered');
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr, offer_enabled, offer_type, offer_value) VALUES (sO, v_org, 'ZZ748 offer', 30, 1000, true, 'percent', 20);
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_combo) VALUES (sK, v_org, 'ZZ748 combo', 60, 2000, true);
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_couple) VALUES (sX, v_org, 'ZZ748 couple', 90, 3000, true);
+  INSERT INTO price_tiers (id, org_id, name) VALUES (tier, v_org, 'ZZ748 tier');
+  INSERT INTO service_tier_prices (service_id, price_tier_id, price_npr) VALUES (sT, tier, 1500);
+  INSERT INTO therapists (id, org_id, branch_id, name, gender, show_online) VALUES
+    (t1, v_org, v_br, 'ZZ748 t1', 'Female', true), (t2, v_org, v_br, 'ZZ748 t2', 'Female', true), (t3, v_org, v_br, 'ZZ748 t3', 'Female', true),
+    (t4, v_org, v_br, 'ZZ748 t4', 'Female', true), (t5, v_org, v_br, 'ZZ748 t5 hidden', 'Female', false);
+  UPDATE therapists SET price_tier_id = tier WHERE id = t1;
+
+  ------------------------------------------------------------------ AC1 settings read
+  UPDATE organizations SET multi_service_bookings = false WHERE id = v_org;
+  res := public_get_online_booking_settings(v_slug);
+  ASSERT res = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 OFF org: ' || res::text;
+  UPDATE organizations SET multi_service_bookings = true WHERE id = v_org;
+  res := public_get_online_booking_settings(v_slug);
+  ASSERT res = '{"multi_service_bookings":true,"max_online_services":3}'::jsonb, 'AC1 ON default 3: ' || res::text;
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 5, 'AC1 honours 5';
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '1') WHERE id = v_org;
+  ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 2, 'AC1 clamps 1 up to 2';
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '99') WHERE id = v_org;
+  ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 10, 'AC1 clamps 99 down to 10';
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '"abc"') WHERE id = v_org;
+  ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 3, 'AC1 junk -> default 3';
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  UPDATE organizations SET marketplace_booking_enabled = false WHERE id = v_org;
+  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 marketplace off -> OFF';
+  UPDATE organizations SET marketplace_booking_enabled = true, is_active = false WHERE id = v_org;
+  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 inactive -> OFF';
+  UPDATE organizations SET is_active = true WHERE id = v_org;
+  ASSERT public_get_online_booking_settings('no-such-org') = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 unknown org';
+  ASSERT (SELECT count(*) FROM jsonb_object_keys(public_get_online_booking_settings(v_slug))) = 2, 'AC1 leaks only two keys';
+
+  ------------------------------------------------------------------ AC2 quote: chain + prices == what create writes
+  rowsA := jsonb_build_array(jsonb_build_object('service_id', sT, 'therapist_id', t1), jsonb_build_object('service_id', sT, 'therapist_id', NULL),
+                             jsonb_build_object('service_id', sO), jsonb_build_object('service_id', sA));
+  SELECT count(*) INTO n0 FROM bookings; SELECT count(*) INTO c0 FROM customers;
+  q := public_quote_visit(v_slug, v_br, d, '10:00', rowsA);
+  ASSERT (q->>'success')::boolean, 'AC2 quote ok: ' || q::text;
+  ASSERT (SELECT count(*) FROM bookings) = n0 AND (SELECT count(*) FROM customers) = c0, 'AC8 quote wrote something';
+  ASSERT (q->'rows'->0->>'start_time') = '10:00:00' AND (q->'rows'->0->>'end_time') = '11:00:00'
+     AND (q->'rows'->1->>'start_time') = '11:00:00' AND (q->'rows'->2->>'start_time') = '12:00:00' AND (q->'rows'->2->>'end_time') = '12:30:00'
+     AND (q->'rows'->3->>'start_time') = '12:30:00' AND (q->'rows'->3->>'end_time') = '13:30:00', 'AC2 chain: ' || q::text;
+  ASSERT (q->'rows'->0->>'final_amount')::numeric = 1500 AND (q->'rows'->1->>'final_amount')::numeric = 1000
+     AND (q->'rows'->2->>'final_amount')::numeric = 800 AND (q->'rows'->3->>'final_amount')::numeric = 1000 AND (q->>'total')::numeric = 4300,
+     'AC2 prices tiered+named 1500, tiered+Any 1000, offer 800, plain 1000: ' || q::text;
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  k := gen_random_uuid();
+  res := public_create_visit(v_slug, v_br, d, '10:00', rowsA, cust, 'note', NULL, k);
+  ASSERT (res->>'success')::boolean, 'AC2 create ok: ' || res::text;
+  FOR i IN 0..3 LOOP
+    ASSERT (res->'rows'->i->>'final_amount')::numeric = (q->'rows'->i->>'final_amount')::numeric
+       AND (res->'rows'->i->>'start_time') = (q->'rows'->i->>'start_time') AND (res->'rows'->i->>'end_time') = (q->'rows'->i->>'end_time'),
+       'AC2 row ' || i || ' create <> quote: ' || (res->'rows'->i)::text || ' vs ' || (q->'rows'->i)::text;
+  END LOOP;
+  ASSERT (res->>'total')::numeric = (q->>'total')::numeric, 'AC2 total equal';
+  vid := (res->>'visit_id')::uuid;
+  ASSERT (SELECT sum(final_amount) FROM bookings WHERE visit_id = vid) = 4300, 'AC2 stored final_amount sums to the quote';
+
+  ------------------------------------------------------------------ AC4 success shape
+  ASSERT (SELECT count(*) FROM bookings WHERE visit_id = vid) = 4, 'AC4 four rows share the visit_id';
+  ASSERT (SELECT count(DISTINCT visit_id) FROM bookings WHERE client_request_id = k OR visit_id = vid) = 1, 'AC4 one visit';
+  ASSERT NOT EXISTS (SELECT 1 FROM bookings WHERE visit_id = vid AND (booking_source IS DISTINCT FROM 'marketplace' OR status <> 'Pending')), 'AC4 marketplace + Pending';
+  ASSERT (SELECT array_agg(therapist_id ORDER BY start_time) FROM bookings WHERE visit_id = vid) = ARRAY[t1, NULL, NULL, NULL]::uuid[], 'AC4 Any rows stay unassigned, named row keeps its person';
+  ASSERT (SELECT array_agg(service_id ORDER BY start_time) FROM bookings WHERE visit_id = vid) = ARRAY[sT, sT, sO, sA], 'AC4 pick order';
+  ASSERT (SELECT client_request_id FROM bookings WHERE visit_id = vid ORDER BY start_time LIMIT 1) = k
+     AND (SELECT count(client_request_id) FROM bookings WHERE visit_id = vid) = 1, 'AC4 key only on row 0';
+  ASSERT res->>'status' = 'Pending' AND res ? 'visit_id' AND res->'rows'->0 ?& ARRAY['row_index','booking_number','service_id','service_name_snapshot','therapist_id','date','start_time','end_time','final_amount'], 'AC4 shape';
+
+  ------------------------------------------------------------------ AC6 idempotency (sequential)
+  SELECT count(*) INTO n0 FROM bookings;
+  res := public_create_visit(v_slug, v_br, d, '10:00', rowsA, cust, 'note', NULL, k);
+  ASSERT (res->>'success')::boolean AND (res->>'visit_id')::uuid = vid AND jsonb_array_length(res->'rows') = 4, 'AC6 replay returns the whole visit: ' || res::text;
+  ASSERT (SELECT count(*) FROM bookings) = n0, 'AC6 replay wrote nothing';
+  -- same key from another org's slug is refused, no data returned
+  res := public_create_visit('no-such-org', v_br, d, '10:00', rowsA, cust, NULL, NULL, k);
+  ASSERT res->>'error_code' = 'IDEMPOTENCY_KEY_CONFLICT' AND NOT res ? 'rows', 'AC6 other org + same key refused: ' || res::text;
+
+  ------------------------------------------------------------------ AC3 all or nothing (row 1 staff busy)
+  d := current_date + 31;
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (v_br, sA, t2, 'ZZ748 busy', '9800074802', d, '11:00', '12:00', (d + time '11:00') at time zone 'Asia/Kathmandu', (d + time '12:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
+  SELECT count(*) INTO n0 FROM bookings; SELECT count(*) INTO c0 FROM customers;
+  res := public_create_visit(v_slug, v_br, d, '10:00',
+           jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB, 'therapist_id', t2), jsonb_build_object('service_id', sC)),
+           jsonb_build_object('full_name', 'ZZ748 fresh', 'email', 'zz748-fresh@example.com', 'phone', '9800074899', 'gender', 'Female'), NULL, NULL, gen_random_uuid());
+  ASSERT NOT (res->>'success')::boolean AND (res->>'row_index')::int = 1 AND res->>'error_code' IS NOT NULL, 'AC3 row 1 refused with row_index 1: ' || res::text;
+  SELECT count(*) INTO n1 FROM bookings; SELECT count(*) INTO c1 FROM customers;
+  ASSERT n1 = n0 AND c1 = c0, 'AC3 nothing written: bookings ' || n0 || '->' || n1 || ', customers ' || c0 || '->' || c1;
+
+  ------------------------------------------------------------------ AC5 B2 (Any rows): free eligible staff > unassigned overlapping. Runs with enforce_staff_availability ON and OFF (a booked person is never free).
+  -- In-Progress / Completed on a future date is normally refused (FUTURE_BOOKING); the fixture needs them, so this one trigger is off inside the test (rolled back).
+  ALTER TABLE bookings DISABLE TRIGGER trg_bookings_no_future_status;
+  FOREACH enf IN ARRAY ARRAY[true, false] LOOP
+  UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
+  -- slot 14:00-15:00 on a fresh day; eligible = t1..t4 (t5 hidden). Make t1,t2 busy => 2 free (t3,t4).
+  d := current_date + 40 + CASE WHEN enf THEN 0 ELSE 10 END;
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  SELECT v_br, sA, x.t, 'ZZ748 busy ' || x.n, '980007481' || x.n, d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000
+  FROM (VALUES (1, t1), (2, t2)) x(n, t);
+  rowsA := jsonb_build_array(jsonb_build_object('service_id', sA));
+  -- 0 unassigned: 2 free > 0 ok
+  res := public_create_visit(v_slug, v_br, d, '14:00', rowsA, cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean, 'AC5[enforce=' || enf || '] free 2 > unassigned 0: ' || res::text;           -- now 1 unassigned (this visit's row)
+  res := public_create_visit(v_slug, v_br, d, '14:00', rowsA, cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean, 'AC5[enforce=' || enf || '] free 2 > unassigned 1: ' || res::text;           -- now 2 unassigned
+  res := public_create_visit(v_slug, v_br, d, '14:00', rowsA, cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL' AND (res->>'row_index')::int = 0, 'AC5[enforce=' || enf || '] free 2 <= unassigned 2 refused: ' || res::text;
+  -- each kind of booking counts when it overlaps and has no person: staggered, extended, in-progress, paid, desk-made
+  DELETE FROM bookings WHERE branch_id = v_br AND date = d AND therapist_id IS NULL;
+  FOR i IN 1..5 LOOP
+    -- baseline: 1 unassigned plain booking (2 free > 1 => open)
+    INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+    VALUES (v_br, sA, 'ZZ748 base', '9800074830', d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
+    ASSERT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5[enforce=' || enf || '] kind ' || i || ': baseline still open';
+    -- the second unassigned booking, of kind i
+    INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, payment_status, created_by)
+    VALUES (v_br, sA, 'ZZ748 kind ' || i, '980007484' || i, d,
+            CASE i WHEN 1 THEN '14:30' WHEN 2 THEN '13:00' ELSE '14:00' END::time,
+            CASE i WHEN 1 THEN '15:30' WHEN 2 THEN '14:15' ELSE '15:00' END::time,
+            (d + CASE i WHEN 1 THEN time '14:30' WHEN 2 THEN time '13:00' ELSE time '14:00' END) at time zone 'Asia/Kathmandu',
+            (d + CASE i WHEN 1 THEN time '15:30' WHEN 2 THEN time '14:15' ELSE time '15:00' END) at time zone 'Asia/Kathmandu',
+            CASE i WHEN 3 THEN 'In-Progress' WHEN 4 THEN 'Completed' ELSE 'Confirmed' END::booking_status, 1000, 1000,
+            CASE i WHEN 4 THEN 'paid' ELSE 'unpaid' END, CASE i WHEN 5 THEN v_uid ELSE NULL END);
+    -- the end time is computed from the service on insert; an extended booking has it moved later afterwards
+    IF i = 2 THEN UPDATE bookings SET end_time = '14:15', end_datetime = (d + time '14:15') at time zone 'Asia/Kathmandu' WHERE branch_id = v_br AND customer_name = 'ZZ748 kind 2'; END IF;
+    ASSERT NOT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'),
+      'AC5[enforce=' || enf || '] kind ' || i || ' (1 staggered, 2 extended, 3 in-progress, 4 paid, 5 desk-made) must count: free 2 <= unassigned 2';
+    DELETE FROM bookings WHERE branch_id = v_br AND date = d AND therapist_id IS NULL;
+  END LOOP;
+  -- these do NOT count: cancelled, ends exactly when the slot starts, a booking that has a person (junction row)
+  INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (v_br, sA, 'ZZ748 base', '9800074830', d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000),
+         (v_br, sA, 'ZZ748 cancelled', '9800074831', d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Cancelled', 1000, 1000),
+         (v_br, sA, 'ZZ748 adjacent', '9800074832', d, '13:00', '14:00', (d + time '13:00') at time zone 'Asia/Kathmandu', (d + time '14:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000);
+  INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (v_br, sA, 'ZZ748 junction', '9800074833', d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000)
+  RETURNING id INTO b;
+  INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (b, t5, '14:00', '15:00');  -- t5 is not an eligible (online) person, so free stays 2
+  ASSERT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5[enforce=' || enf || '] cancelled / adjacent / junction rows must not count (1 base unassigned vs 2 free)';
+
+  ------------------------------------------------------------------ AC5b the "Any professional" read counts the same set as B2
+  SELECT count(*) INTO n0 FROM public_check_therapist_bookings_range(v_slug, v_br, d, d) r
+   WHERE r.source = 'unassigned' AND r.start_time < '15:00' AND r.start_time + (r.duration_minutes * interval '1 minute') > '14:00';
+  SELECT count(*) INTO n1 FROM bookings x WHERE x.branch_id = v_br AND x.date = d AND x.status NOT IN ('Cancelled', 'No Show')
+     AND public._booking_is_unassigned(x.id, x.therapist_id) AND x.start_time < '15:00' AND x.end_time > '14:00';
+  ASSERT n0 = 1 AND n1 = 1, 'AC5b[enforce=' || enf || '] slot: range RPC unassigned=' || n0 || ', B2 count=' || n1 || ' (expected 1 and 1)';
+  -- add a desk-made unassigned and an extended one: both sides move together
+  INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, created_by)
+  VALUES (v_br, sA, 'ZZ748 desk', '9800074834', d, '14:15', '15:15', (d + time '14:15') at time zone 'Asia/Kathmandu', (d + time '15:15') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000, v_uid),
+         (v_br, sA, 'ZZ748 ext', '9800074835', d, '13:00', '14:15', (d + time '13:00') at time zone 'Asia/Kathmandu', (d + time '14:15') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000, NULL);
+  SELECT count(*) INTO n0 FROM public_check_therapist_bookings_range(v_slug, v_br, d, d) r
+   WHERE r.source = 'unassigned' AND r.start_time < '15:00' AND r.start_time + (r.duration_minutes * interval '1 minute') > '14:00';
+  SELECT count(*) INTO n1 FROM bookings x WHERE x.branch_id = v_br AND x.date = d AND x.status NOT IN ('Cancelled', 'No Show')
+     AND public._booking_is_unassigned(x.id, x.therapist_id) AND x.start_time < '15:00' AND x.end_time > '14:00';
+  ASSERT n0 = 2 AND n1 = 2, 'AC5b[enforce=' || enf || '] with desk-made (extended one still ends at 14:00): range RPC=' || n0 || ', B2=' || n1 || ' (expected 2 and 2)';
+  UPDATE bookings SET end_time = '14:15', end_datetime = (d + time '14:15') at time zone 'Asia/Kathmandu' WHERE branch_id = v_br AND customer_name = 'ZZ748 ext';
+  SELECT count(*) INTO n0 FROM public_check_therapist_bookings_range(v_slug, v_br, d, d) r
+   WHERE r.source = 'unassigned' AND r.start_time < '15:00' AND r.start_time + (r.duration_minutes * interval '1 minute') > '14:00';
+  SELECT count(*) INTO n1 FROM bookings x WHERE x.branch_id = v_br AND x.date = d AND x.status NOT IN ('Cancelled', 'No Show')
+     AND public._booking_is_unassigned(x.id, x.therapist_id) AND x.start_time < '15:00' AND x.end_time > '14:00';
+  ASSERT n0 = 3 AND n1 = 3, 'AC5b[enforce=' || enf || '] extended: range RPC=' || n0 || ', B2=' || n1 || ' (expected 3 and 3)';
+  DELETE FROM bookings WHERE branch_id = v_br AND date = d AND therapist_id IS NULL AND customer_name <> 'ZZ748 junction';
+  DELETE FROM bookings WHERE branch_id = v_br AND date = d AND customer_name = 'ZZ748 junction';
+
+  -- a show_online=false free person does NOT count: t1,t2 busy at 14:00; also make t3,t4 busy; only hidden t5 is free
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  SELECT v_br, sA, x.t, 'ZZ748 busy ' || x.n, '980007485' || x.n, d, '14:00', '15:00', (d + time '14:00') at time zone 'Asia/Kathmandu', (d + time '15:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000
+  FROM (VALUES (3, t3), (4, t4)) x(n, t);
+  ASSERT NOT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5[enforce=' || enf || '] only a hidden (show_online=false) person is free: must not count';
+  UPDATE therapists SET show_online = true WHERE id = t5;
+  ASSERT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5[enforce=' || enf || '] control: the same person shown online counts';
+  UPDATE therapists SET show_online = false WHERE id = t5;
+  -- two Any rows in one call, back to back, one free person: each row gets the person (rows do not overlap)
+  d := d + 1;
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  SELECT v_br, sA, x.t, 'ZZ748 all day ' || x.n, '980007486' || x.n, d, '09:00', '21:00', (d + time '09:00') at time zone 'Asia/Kathmandu', (d + time '21:00') at time zone 'Asia/Kathmandu', 'Confirmed', 1000, 1000
+  FROM (VALUES (1, t1), (2, t2), (3, t3)) x(n, t);   -- only t4 free
+  UPDATE bookings SET end_time = '21:00', end_datetime = (d + time '21:00') at time zone 'Asia/Kathmandu' WHERE branch_id = v_br AND date = d AND customer_name LIKE 'ZZ748 all day%';
+  res := public_create_visit(v_slug, v_br, d, '16:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean, 'AC5[enforce=' || enf || '] two back-to-back Any rows, one free person: ' || res::text;
+  -- ... but a different visit asking for an overlapping time now needs a second person
+  res := public_create_visit(v_slug, v_br, d, '16:00', jsonb_build_array(jsonb_build_object('service_id', sA)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'ANY_CAPACITY_FULL', 'AC5[enforce=' || enf || '] second overlapping Any with one free person refused: ' || res::text;
+  END LOOP;
+  ALTER TABLE bookings ENABLE TRIGGER trg_bookings_no_future_status;
+
+  -- manual block (prevent_online_booking): the range read always counts it, so the person is not free whether or not the org enforces availability
+  d := current_date + 60;
+  INSERT INTO manual_blocks (org_id, branch_id, therapist_id, block_date, start_time, duration_minutes)
+  SELECT v_org, v_br, x, d, '14:00', 60 FROM unnest(ARRAY[t1, t2, t3, t4]) x;
+  FOREACH enf IN ARRAY ARRAY[true, false] LOOP
+    UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
+    ASSERT NOT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5[enforce=' || enf || '] a manual block makes a person not free';
+    ASSERT public._online_any_slot_open(v_slug, v_br, sA, d, '15:00', '16:00'), 'AC5[enforce=' || enf || '] control: the hour after the block is free';
+  END LOOP;
+  DELETE FROM manual_blocks WHERE branch_id = v_br;
+  -- enforce-only: a roster day off (shift rule) makes a person not free only when the org enforces availability
+  INSERT INTO staff_roster_overrides (therapist_id, branch_id, override_date, is_day_off) SELECT x, v_br, d, true FROM unnest(ARRAY[t1, t2, t3, t4]) x;
+  UPDATE organizations SET enforce_staff_availability = true WHERE id = v_org;
+  ASSERT NOT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5 enforce ON: a day off is not free';
+  UPDATE organizations SET enforce_staff_availability = false WHERE id = v_org;
+  ASSERT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5 enforce OFF: a day off does not matter (same as the desk guard)';
+  DELETE FROM staff_roster_overrides WHERE override_date = d AND therapist_id IN (t1, t2, t3, t4);
+  -- an absence always counts
+  INSERT INTO therapist_attendance (branch_id, therapist_id, date, status) SELECT v_br, x, d, 'Leave' FROM unnest(ARRAY[t1, t2, t3, t4]) x;
+  ASSERT NOT public._online_any_slot_open(v_slug, v_br, sA, d, '14:00', '15:00'), 'AC5 enforce OFF: absent staff are never free';
+  PERFORM set_config('zenly.change_reason', 'ZZ748 test cleanup', true);
+  DELETE FROM therapist_attendance WHERE branch_id = v_br;
+  -- the range read the rule rests on sees rows inserted earlier in the same transaction (a visit's own earlier rows)
+  SELECT count(*) INTO v_cnt FROM public._public_check_therapist_bookings_range_impl(v_slug, v_br, d, d) r WHERE r.source = 'unassigned';
+  INSERT INTO bookings (branch_id, service_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount)
+  VALUES (v_br, sA, 'ZZ748 vis', '9800074836', d, '10:00', '11:00', (d + time '10:00') at time zone 'Asia/Kathmandu', (d + time '11:00') at time zone 'Asia/Kathmandu', 'Pending', 1000, 1000);
+  ASSERT (SELECT count(*) FROM public._public_check_therapist_bookings_range_impl(v_slug, v_br, d, d) r WHERE r.source = 'unassigned') = v_cnt + 1, 'AC5 impl sees a row inserted earlier in the same transaction';
+  UPDATE organizations SET enforce_staff_availability = true WHERE id = v_org;
+
+  ------------------------------------------------------------------ AC7 rules
+  d := current_date + 34;
+  UPDATE organizations SET multi_service_bookings = false WHERE id = v_org;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'MULTI_SERVICE_OFF', 'AC7 OFF + 2 rows: ' || res::text;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean, 'AC7 OFF + 1 row is fine: ' || res::text;
+  UPDATE organizations SET multi_service_bookings = true, settings = jsonb_set(settings, '{max_online_services}', '2') WHERE id = v_org;
+  res := public_quote_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB), jsonb_build_object('service_id', sC)));
+  ASSERT res->>'error_code' = 'TOO_MANY_SERVICES', 'AC7 max 2, 3 rows: ' || res::text;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB), jsonb_build_object('service_id', sC)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'TOO_MANY_SERVICES', 'AC7 create max 2, 3 rows: ' || res::text;
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  res := public_quote_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sK)));
+  ASSERT res->>'error_code' = 'COMBO_NOT_ALONE' AND (res->>'row_index')::int = 1, 'AC7 combo in rows: ' || res::text;
+  res := public_quote_visit(v_slug, v_br, d, '10:00', '[]'::jsonb);
+  ASSERT res->>'error_code' = 'NO_SERVICES', 'AC7 no rows';
+  res := public_quote_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', gen_random_uuid())));
+  ASSERT res->>'error_code' = 'INVALID_SERVICE' AND (res->>'row_index')::int = 0, 'AC7 unknown service';
+  res := public_quote_visit(v_slug, v_br, d, '22:30', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sA)));
+  ASSERT res->>'error_code' = 'BOOKING_CROSSES_MIDNIGHT' AND (res->>'row_index')::int = 1, 'AC7 crosses midnight on row 1: ' || res::text;
+  -- chain ends exactly at close (21:00): 18:45 + 60 + 30 + 45 = 21:00 passes
+  rowsA := jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB), jsonb_build_object('service_id', sC));
+  res := public_create_visit(v_slug, v_br, d, '18:45', rowsA, cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean AND res->'rows'->2->>'end_time' = '21:00:00', 'AC7 chain ending exactly at close passes: ' || res::text;
+  -- 15 minutes past close: fails on row 2, nothing written
+  SELECT count(*) INTO n0 FROM bookings;
+  res := public_create_visit(v_slug, v_br, d, '19:00', rowsA, cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'OUTSIDE_OPENING_HOURS' AND (res->>'row_index')::int = 2, 'AC7 15 min past close fails on row 2: ' || res::text;
+  ASSERT (SELECT count(*) FROM bookings) = n0, 'AC7 nothing written on the past-close refusal';
+  -- other existing codes pass through with row_index (past date)
+  res := public_create_visit(v_slug, v_br, current_date - 1, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'IN_THE_PAST' AND (res->>'row_index')::int = 0, 'AC7 existing code passes through: ' || res::text;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA, 'therapist_id', t5)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'THERAPIST_NOT_ONLINE' AND (res->>'row_index')::int = 0, 'AC7 hidden staff by name refused: ' || res::text;
+
+  ------------------------------------------------------------------ AC11 single path unchanged
+  res := public_create_booking(v_slug, v_br, sT, d, '12:00', 'ZZ748 single', 'zz748s@example.com', '9800074850', 'Female', NULL, NULL, ARRAY[t1]);
+  ASSERT (res->>'success')::boolean AND (res->'booking'->>'final_amount')::numeric = 1500, 'AC11 single tiered+named price 1500: ' || res::text;
+  res := public_create_booking(v_slug, v_br, sT, d, '14:00', 'ZZ748 single', 'zz748s@example.com', '9800074850', 'Female', NULL, NULL, NULL);
+  ASSERT (res->>'success')::boolean AND (res->'booking'->>'final_amount')::numeric = 1000, 'AC11 single tiered+Any price 1000: ' || res::text;
+  res := public_create_booking(v_slug, v_br, sO, d, '16:00', 'ZZ748 single', 'zz748s@example.com', '9800074850', 'Female', NULL, NULL, NULL);
+  ASSERT (res->>'success')::boolean AND (res->'booking'->>'final_amount')::numeric = 800, 'AC11 single offer price 800: ' || res::text;
+
+  res := public_quote_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sX)));
+  ASSERT res->>'error_code' = 'COUPLE_NOT_ALONE' AND (res->>'row_index')::int = 1, 'AC7 couple service in a visit: ' || res::text;
+
+  ------------------------------------------------------------------ AC6 extra: a key already used by a single booking (no visit_id) is a conflict
+  k2 := gen_random_uuid();
+  res := public_create_booking(v_slug, v_br, sA, d, '09:00', 'ZZ748 single k', 'zz748k@example.com', '9800074851', 'Female', NULL, NULL, ARRAY[t4], NULL, NULL, k2);
+  ASSERT (res->>'success')::boolean, 'AC6 setup single booking with key: ' || res::text;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA)), cust, NULL, NULL, k2);
+  ASSERT res->>'error_code' = 'IDEMPOTENCY_KEY_CONFLICT', 'AC6 key on a booking with no visit_id: ' || res::text;
+
+  ------------------------------------------------------------------ minor: a fresh create leaves no audit "edit" rows from the visit_id update
+  d := current_date + 70;
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB)), cust, NULL, NULL, gen_random_uuid());
+  ASSERT (res->>'success')::boolean, 'audit setup: ' || res::text;
+  SELECT count(*) INTO v_cnt FROM audit_logs a WHERE a.record_id IN (SELECT id FROM bookings WHERE visit_id = (res->>'visit_id')::uuid);
+  ASSERT v_cnt = 0 OR NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.record_id IN (SELECT id FROM bookings WHERE visit_id = (res->>'visit_id')::uuid)
+                                   AND a.action_type NOT IN ('CREATE', 'INSERT', 'CREATED')),
+         'audit rows after a fresh create: ' || (SELECT string_agg(a.action_type || ' ' || a.table_name || ' ' || left(coalesce(a.old_data::text,'') || ' -> ' || coalesce(a.new_data::text,''), 200), ' | ') FROM audit_logs a WHERE a.record_id IN (SELECT id FROM bookings WHERE visit_id = (res->>'visit_id')::uuid));
+
+  ------------------------------------------------------------------ public_get_bookable_services: is_couple is the last column
+  ASSERT (SELECT is_couple FROM public_get_bookable_services(v_slug) WHERE id = sX) IS TRUE, 'is_couple true for the couple service';
+  ASSERT (SELECT is_couple FROM public_get_bookable_services(v_slug) WHERE id = sA) IS FALSE, 'is_couple false for a normal service';
+  ASSERT (SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid = 'public.public_get_bookable_services(text)'::regprocedure AND false) IS NULL, 'noop';
+  ASSERT (SELECT (proallargtypes IS NOT NULL) FROM pg_proc WHERE oid = 'public.public_get_bookable_services(text)'::regprocedure), 'table function';
+  ASSERT (SELECT array_to_string(proargnames, ',') FROM pg_proc WHERE oid = 'public.public_get_bookable_services(text)'::regprocedure)
+         = 'p_org_slug,id,name,duration_minutes,price_npr,description,image_url,category_name,category_id,category_display_order,effective_price_npr,is_on_offer,original_price_npr,active_campaign_name,is_combo,price_type,min_price,max_price,is_couple',
+         'old columns unchanged, is_couple appended last';
+
+  ------------------------------------------------------------------ settings writer: max_online_services
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
+  EXECUTE 'set local role authenticated';
+  BEGIN PERFORM update_org_profile_settings('max_online_services', '4'::jsonb); END;
+  ASSERT (SELECT settings->>'max_online_services' FROM organizations WHERE id = v_org) = '4', 'settings writer saved 4';
+  UPDATE organizations SET multi_service_bookings = true WHERE id = v_org;
+  ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 4, 'settings read returns 4';
+  FOREACH sp IN ARRAY ARRAY['11', '1', '2.5', '"3"', 'null', 'true', '0'] LOOP
+    ok := false;
+    BEGIN PERFORM update_org_profile_settings('max_online_services', sp::jsonb);
+    EXCEPTION WHEN OTHERS THEN ok := SQLERRM LIKE '%max_online_services must be a whole number from 2 to 10%'; END;
+    ASSERT ok, 'settings writer must refuse ' || sp;
+  END LOOP;
+  ASSERT (SELECT settings->>'max_online_services' FROM organizations WHERE id = v_org) = '4', 'refused values changed nothing';
+  -- a non-admin is refused
+  SELECT u.id INTO v_other_staff FROM users u WHERE u.org_id = v_org AND u.role <> 'admin' LIMIT 1;
+  IF v_other_staff IS NOT NULL THEN
+    EXECUTE 'reset role';
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_other_staff, 'role', 'authenticated')::text, true);
+    EXECUTE 'set local role authenticated';
+    ok := false;
+    BEGIN PERFORM update_org_profile_settings('max_online_services', '5'::jsonb);
+    EXCEPTION WHEN OTHERS THEN ok := SQLERRM LIKE '%admin only%'; END;
+    ASSERT ok, 'non-admin must be refused';
+  ELSE RAISE NOTICE 'no non-admin user in the smoke org: non-admin check skipped'; END IF;
+  EXECUTE 'reset role';
+
+  ------------------------------------------------------------------ AC8 grants (checked from the privilege tables; a real anon call is made by znly-748-concurrent.sh)
+  FOREACH sp IN ARRAY ARRAY['anon', 'authenticated', 'public'] LOOP
+    ASSERT NOT has_function_privilege(sp, 'public.public_create_visit(text,uuid,date,time without time zone,jsonb,jsonb,text,text,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute public_create_visit';
+    ASSERT NOT has_function_privilege(sp, 'public._online_row_price(uuid,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_row_price';
+    ASSERT NOT has_function_privilege(sp, 'public._online_any_slot_open(text,uuid,uuid,date,time without time zone,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_any_slot_open';
+    ASSERT NOT has_function_privilege(sp, 'public._online_visit_plan(text,uuid,date,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _online_visit_plan';
+    ASSERT NOT has_function_privilege(sp, 'public._booking_is_unassigned(uuid,uuid)', 'EXECUTE'), 'AC8 ' || sp || ' must not execute _booking_is_unassigned';
+  END LOOP;
+  ASSERT has_function_privilege('service_role', 'public.public_create_visit(text,uuid,date,time without time zone,jsonb,jsonb,text,text,uuid)', 'EXECUTE'), 'AC8 service_role executes public_create_visit';
+  FOREACH sp IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    ASSERT has_function_privilege(sp, 'public.public_quote_visit(text,uuid,date,time without time zone,jsonb)', 'EXECUTE'), 'AC8 ' || sp || ' executes the quote';
+    ASSERT has_function_privilege(sp, 'public.public_get_online_booking_settings(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes the settings read';
+    ASSERT has_function_privilege(sp, 'public.public_get_bookable_services(text)', 'EXECUTE'), 'AC8 ' || sp || ' executes public_get_bookable_services';
+    ASSERT has_function_privilege(sp, 'public.public_check_therapist_bookings_range(text,uuid,date,date)', 'EXECUTE'), 'AC8 ' || sp || ' executes the therapist range read';
+  END LOOP;
+  -- quote + settings are STABLE (cannot write); the quote of a fresh slot left no rows behind
+  ASSERT (SELECT bool_and(provolatile = 's') FROM pg_proc WHERE proname IN ('public_quote_visit', 'public_get_online_booking_settings')), 'AC8 quote/settings are STABLE';
+END $$;
+ROLLBACK;
+SELECT '748 PASSED' AS result;
