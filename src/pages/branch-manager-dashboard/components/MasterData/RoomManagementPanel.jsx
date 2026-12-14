@@ -14,7 +14,7 @@ import {
 } from '../../../../services/api';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
-import { StatusPill, ACTIVE_STATUS } from '../Area/listKit';
+import { StatusPill, ACTIVE_STATUS, ListTotal, SearchBox } from '../Area/listKit';
 
 const RoomManagementPanel = ({ branchId }) => {
   const { enableRooms, locationLabel, locationLabelPlural } = useIndustry();
@@ -106,17 +106,8 @@ const RoomManagementPanel = ({ branchId }) => {
         </Button>
       </div>
 
-      <div className="bg-surface border border-border rounded-spa p-3 space-y-3">
-        <div className="relative">
-          <Icon name="Search" size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={"Search " + locationLabelPlural + "..."}
-            className="w-full pl-9 pr-4 py-2 bg-background border border-border rounded-spa font-body text-sm focus:outline-hidden focus:ring-1 focus:ring-primary focus:border-primary"
-          />
-        </div>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <ListTotal count={loading ? null : filteredRooms.length} noun={filteredRooms.length === 1 ? locationLabel.toLowerCase() : locationLabelPlural.toLowerCase()} />
         {allUniqueAmenities.length > 1 && (
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-[10px] text-text-secondary uppercase font-bold mr-1">Filter by Feature:</span>
@@ -125,6 +116,9 @@ const RoomManagementPanel = ({ branchId }) => {
             ))}
           </div>
         )}
+        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          <SearchBox value={searchQuery} onChange={setSearchQuery} placeholder={"Search " + locationLabelPlural + "..."} className="w-full sm:w-[300px]" />
+        </div>
       </div>
 
       {error && (

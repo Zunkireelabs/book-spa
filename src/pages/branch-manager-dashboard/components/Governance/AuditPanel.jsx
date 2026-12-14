@@ -3,7 +3,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
-import { PageNav } from '../Area/listKit';
+import { ListTotal, ListFooter } from '../Area/listKit';
 import { fetchAuditLogs } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
@@ -313,16 +313,8 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
       {/* Results */}
       {hasSearched && !error && (
         <div className="bg-surface border border-border rounded-spa overflow-hidden">
-          {/* Count header */}
-          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-            <p className="font-body font-body-medium text-sm text-text-secondary">
-              {totalCount} {totalCount === 1 ? 'entry' : 'entries'} found
-            </p>
-            {totalPages > 1 && (
-              <p className="font-body text-xs text-text-tertiary">
-                Page {page + 1} of {totalPages}
-              </p>
-            )}
+          <div className="px-4 py-3 border-b border-border">
+            <ListTotal count={totalCount} noun={totalCount === 1 ? 'entry' : 'entries'} className="mr-0" />
           </div>
 
           {/* Table */}
@@ -364,11 +356,11 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
             </div>
           )}
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="px-4 py-3 border-t border-border flex items-center justify-between">
-              <span className="text-caption-1-regular text-text-tertiary tabular-nums">{page * PAGE_SIZE + 1}–{Math.min(totalCount, (page + 1) * PAGE_SIZE)} of {totalCount}</span>
-              <div className={loading ? 'pointer-events-none opacity-60' : ''}><PageNav page={page + 1} pageCount={totalPages} onPage={(n) => handlePageChange(n - 1)} /></div>
+          {logs.length > 0 && (
+            <div className={loading ? 'pointer-events-none opacity-60' : ''}>
+              <ListFooter page={page + 1} pageCount={totalPages} onPage={(n) => handlePageChange(n - 1)}>
+                {page * PAGE_SIZE + 1}–{Math.min(totalCount, (page + 1) * PAGE_SIZE)} of {totalCount}
+              </ListFooter>
             </div>
           )}
         </div>

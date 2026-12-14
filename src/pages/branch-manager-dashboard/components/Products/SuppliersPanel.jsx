@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchSupplierLastReceived } from '../../../../services/api';
 import { npr } from '../../../../services/productsView';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, Avatar, shortDate, csvDownload, EmptyBlock, ErrorBlock, PrimaryButton, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, Avatar, shortDate, csvDownload, EmptyBlock, ErrorBlock, PrimaryButton, CARD_TOP, CARD_BODY, CardBottom, ListTotal, usePaged, ListFooter } from '../Area/listKit';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
@@ -38,7 +38,8 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
   useEffect(() => { registerExport({ run: exportCsv, disabled: list.length === 0 }); }, [exportCsv, list.length, registerExport]);
   useEffect(() => () => registerExport(null), [registerExport]);
 
-  const sel = useRowSelection(useMemo(() => list.map((s) => String(s.id)), [list]));
+  const { page, setPage, pageCount, pageRows } = usePaged(list, query);
+  const sel = useRowSelection(useMemo(() => pageRows.map((s) => String(s.id)), [pageRows]));
   const tableRef = useRef(null);
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(stickyTop);
   const th = stickyThClass(stuck);
@@ -50,8 +51,11 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
       <div ref={sentinelRef} aria-hidden="true" className="h-px mt-0.5" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
-          <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search supplier" ariaLabel="Search suppliers" />
-          {canManage && <div className="ml-auto"><PrimaryButton icon="Plus" onClick={onNew} data-new-supplier>New supplier</PrimaryButton></div>}
+          <ListTotal count={list.length} noun={list.length === 1 ? 'supplier' : 'suppliers'} />
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search supplier" ariaLabel="Search suppliers" />
+            {canManage && <PrimaryButton icon="Plus" onClick={onNew} data-new-supplier>New supplier</PrimaryButton>}
+          </div>
         </div>
       </div>
       <div className={CARD_BODY}>
@@ -67,7 +71,7 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
               {actionColumn(th)}
             </TableHeader>
           <TableBody>
-            {list.map((s) => (
+            {pageRows.map((s) => (
               <TableRow key={s.id} id={s.id} data-supplier-id={s.id} onAction={() => onOpen(s.id)}
                 className="cursor-pointer hover:bg-background-secondary-hover">
                 {selectCell(s.name)}
@@ -93,7 +97,7 @@ const SuppliersPanel = ({ catalog, rows, today, isOverall, canManage, stickyTop,
         ? <EmptyBlock icon="Truck" title="No suppliers yet" hint={canManage ? 'Add who you buy from, then pick them when you receive stock.' : 'Suppliers appear here once a manager adds them.'} action={canManage ? { label: 'New supplier', run: onNew } : null} />
         : <EmptyBlock icon="Truck" title="No suppliers match" hint="Try a different search." action={{ label: 'Clear search', run: () => setQuery('') }} />)}
       </div>
-      <CardBottom />
+      {!error && list.length > 0 ? <ListFooter page={page} pageCount={pageCount} onPage={setPage}>{list.length} supplier{list.length === 1 ? '' : 's'}</ListFooter> : <CardBottom />}
       {!error && list.length > 0 && <p className="text-caption-1-regular text-text-tertiary py-4">Stock orders to suppliers (order, then receive in part or in full) come next.</p>}
     </div>
   );

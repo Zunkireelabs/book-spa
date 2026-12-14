@@ -8,12 +8,13 @@ import {
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
   useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, csvDownload,
-  EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
+  EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom, ListTotal, usePaged, ListFooter,
 } from '../Area/listKit';
 import { ProductThumb, Tag, StockMeter } from './productBits';
 import { wordBranches } from '../../../../utils/industryTerms';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const uniqueOptions = (rows, pick) => {
   const seen = new Map();
@@ -78,6 +79,8 @@ const ProductListPanel = ({
     return sortProducts(list, sort);
   }, [all, seg, need, filters.category, filters.supplier, filters.brand, query, sort]);
 
+  const { page, setPage, pageCount, pageRows } = usePaged(filtered, `${seg}|${need}|${query}|${sort}|${filters.category}|${filters.supplier}|${filters.brand}`);
+
   // Needs you now. Managers act (Receive / Move here); everyone else just narrows the list.
   const needs = useMemo(() => (isOverall ? [] : needsItems(all, { canManage, canSendFrom: (id) => !sendFromIds || sendFromIds.has(id) })), [all, canManage, isOverall, sendFromIds]);
   const needsActive = need;
@@ -122,20 +125,20 @@ const ProductListPanel = ({
     const onKey = (e) => {
       if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || isTyping(e.target)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"], .z-modal-overlay')) return;
-      const i = filtered.findIndex((p) => p.id === openId);
-      const nxt = i < 0 ? null : filtered[i + (e.key === 'ArrowDown' ? 1 : -1)];
+      const i = pageRows.findIndex((p) => p.id === openId);
+      const nxt = i < 0 ? null : pageRows[i + (e.key === 'ArrowDown' ? 1 : -1)];
       if (!nxt) return;
       e.preventDefault();
       onOpen(nxt.id);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [openId, filtered, onOpen]);
+  }, [openId, pageRows, onOpen]);
   useEffect(() => {
     if (openId) document.querySelector(`tr[data-product-id="${openId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [openId]);
 
-  const sel = useRowSelection(useMemo(() => filtered.map((p) => String(p.id)), [filtered]));
+  const sel = useRowSelection(useMemo(() => pageRows.map((p) => String(p.id)), [pageRows]));
   const tableRef = useRef(null);
   const loading = !rows && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
@@ -150,7 +153,7 @@ const ProductListPanel = ({
   const sortMenu = <SortMenu sorts={SORTS} value={sort} onChange={(id) => patch({ sort: id === 'attention' ? '' : id })} />;
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, brand or SKU" ariaLabel="Search products" />;
   const toolbar = isSm
-    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">{searchBox}{chips}<div className="ml-auto">{sortMenu}</div></div>
+    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'product' : 'products'} /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div></div>
     : <div className="pt-2.5 pb-2">{searchBox}</div>;
 
   const showCategory = isLg;
@@ -167,10 +170,10 @@ const ProductListPanel = ({
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
-    body = filtered.map((p) => {
+    body = pageRows.map((p) => {
       const selected = p.id === openId;
       const action = rowAction(p);
       const n = sizeCount(p);
@@ -187,7 +190,7 @@ const ProductListPanel = ({
         <TableRow key={p.id} id={p.id} data-product-id={p.id} data-status={p.status}
           onAction={() => onOpen(p.id)}
           style={{ scrollMarginTop: stickyTop + blockH + 40 }}
-          className={`group h-[58px] cursor-pointer ${selected ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          className={`group h-[58px] sm:h-11 cursor-pointer ${selected ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
           {selectCell(p.name)}
           <TableCell className={selected ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
             <div className={`pl-2 flex items-center gap-3 min-w-0 ${!p.isActive ? 'opacity-[.55]' : ''}`}>
@@ -279,10 +282,10 @@ const ProductListPanel = ({
         : <EmptyBlock icon="Package" title="No products match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       </div>
       {!loading && !error && filtered.length > 0 ? (
-        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
+        <ListFooter page={page} pageCount={pageCount} onPage={setPage}>
           {filtered.length} product{filtered.length === 1 ? '' : 's'}
           {canManage && !isOverall && <span className="ml-1">· Selling and refunds update stock by themselves; everything else is Receive, Remove, Move or Count.</span>}
-        </div>
+        </ListFooter>
       ) : <CardBottom />}
     </div>
   );

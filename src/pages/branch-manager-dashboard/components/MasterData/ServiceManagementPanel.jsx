@@ -17,6 +17,7 @@ import {
   deleteService,
   fetchTierPricesByService,
 } from '../../../../services/api';
+import { usePaged, ListFooter } from '../Area/listKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
@@ -88,7 +89,8 @@ const ServiceManagementPanel = () => {
     }
     return true;
   });
-  const sel = useRowSelection(useMemo(() => filteredServices.map((s) => String(s.id)), [filteredServices]));
+  const paged = usePaged(filteredServices, `${searchQuery}|${categoryFilter}|${statusFilter}`);
+  const sel = useRowSelection(useMemo(() => paged.pageRows.map((s) => String(s.id)), [paged.pageRows]));
   const tableRef = useRef(null);
 
   const loadCategories = useCallback(async () => {
@@ -256,7 +258,7 @@ const ServiceManagementPanel = () => {
                 <>No services yet. <Button variant="ghost" size="sm" onClick={() => handleOpenCreate()}>Add the first service</Button></>
               ) : 'No services match your filters.'}
             </p>
-          ) : filteredServices.map((s) => {
+          ) : paged.pageRows.map((s) => {
             const price = s.is_on_offer ? formatNPR(s.effective_price_npr) : (tierRangeLabel(s, tierPrices[s.id]) || formatNPR(s.price_npr));
             return (
               <div key={s.id} role="button" tabIndex={0} onClick={() => handleOpenEdit(s)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) handleOpenEdit(s); }}
@@ -279,6 +281,7 @@ const ServiceManagementPanel = () => {
               </div>
             );
           })}
+          <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>
         </div>
       )}
 
@@ -305,7 +308,7 @@ const ServiceManagementPanel = () => {
               </div>
             )}
           >
-            {filteredServices.map((s) => (
+            {paged.pageRows.map((s) => (
                 <TableRow key={s.id} id={String(s.id)} className={`${rowTone(false, flashId === s.id)}`}>
                   {selectCell(s.name)}
                   <TableCell className={`font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</TableCell>
@@ -351,6 +354,7 @@ const ServiceManagementPanel = () => {
               ))}
           </TableBody>
         </Table>
+        <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>
       </div>}
 
       {menuFor && (

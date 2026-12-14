@@ -6,10 +6,11 @@ import { fetchVoucherActivity } from '../../../../services/api';
 import { RANGES, rangeFor, rangeLead } from '../../../../services/membershipsView';
 import { KINDS, buildActivity, activityTotals, activityWhen, matchesVoucherSearch, shortName, npr } from '../../../../services/vouchersView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, ClearableChip, RangeMenu, isDate, csvDownload, EmptyBlock, ErrorBlock, leadNodes, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, ClearableChip, RangeMenu, ListTotal, ListFooter, usePaged, isDate, csvDownload, EmptyBlock, ErrorBlock, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 // Activity (V23, was "Redemptions"): everything that happened to vouchers in a date range (This month by default): sold, given
 // free, redeemed, coupon used, extended, checked (the one-off review) and corrected, with who did it. Amounts are voucher VALUE;
@@ -90,7 +91,8 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
   useEffect(() => () => registerExport(null), [registerExport]);
 
   const { blockRef, blockH, sentinelRef, stuck } = useStickyBlock(stickyTop);
-  const sel = useRowSelection(useMemo(() => filtered.map((r) => String(r.id)), [filtered]));
+  const paged = usePaged(filtered, `${from}|${to}|${query}|${JSON.stringify(filters)}`);
+  const sel = useRowSelection(useMemo(() => paged.pageRows.map((r) => String(r.id)), [paged.pageRows]));
   const tableRef = useRef(null);
   const loading = !rows && !error;
   const chipValue = (k) => options[k].find((o) => o.id === filters[k])?.label;
@@ -116,10 +118,10 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
   let body = null;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
-    body = filtered.map((r) => {
+    body = paged.pageRows.map((r) => {
       const w = activityWhen(r, today);
       const k = KINDS[r.kind] || { label: 'Other', tag: 'bg-[#F3F4F6] text-[#4B5563]' };
       return (
@@ -161,10 +163,13 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
+          <ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'entry' : 'entries'} />
           {rangeMenu}
-          {searchBox}
-          {isSm && chips}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            {isSm && chips}
+            {searchBox}
+          </div>
         </div>
       </div>
       {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}</ScrollRow>}
@@ -192,7 +197,7 @@ const VoucherActivityPanel = ({ vouchers, today, stickyTop, registerExport, onOp
         : <EmptyBlock icon="Ticket" title="Nothing matches" hint={anyFilter ? 'Try a different search or clear a filter.' : ''} action={{ label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', kind: '', br: '', by: '', voucher: '' }); } }} />)}
       </div>
       {!loading && !error && filtered.length > 0 ? (
-        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</div>
+        <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}</ListFooter>
       ) : <CardBottom />}
       <p className="text-caption-1-regular text-text-tertiary leading-relaxed">
         Amounts are voucher value, not money. Money taken shows on each sale (&quot;Paid …&quot;) and in the daily closing; a free voucher brings in nothing, and redeeming is never new income.

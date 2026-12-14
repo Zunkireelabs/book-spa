@@ -4,12 +4,13 @@ import { updateMembershipTier } from '../../../../services/api';
 import { tierStats, goldTierId, discountChips } from '../../../../services/membershipsView';
 import { validityLabel } from '../../../../services/packagesView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, RowSwitch, npr, csvDownload, EmptyBlock, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, RowSwitch, npr, csvDownload, EmptyBlock, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom, ListTotal } from '../Area/listKit';
 import { TierPill, DiscountChips } from './memberBits';
 import MembershipTierPanel from './MembershipTierPanel';
 import Button from 'components/ui/Button';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 // Tiers (V21): what members pay up front, the discounts they get, how many hold each tier and what is still in their wallets
 // (this absorbs the old Collection tab's per-tier numbers), plus an admin On sale switch. Turning a tier off only stops new
@@ -89,7 +90,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
   let body = null;
   if (loading) {
     body = Array.from({ length: 3 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = visible.map((t) => {
@@ -151,10 +152,13 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
     <div>
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search tiers" ariaLabel="Search tiers" />
-          {isAdmin && (
-            <Button variant="secondary" iconName="Plus" className="ml-auto" onClick={() => setEditing('new')}>New tier</Button>
-          )}
+          <ListTotal count={loading ? null : visible.length} noun={visible.length === 1 ? 'tier' : 'tiers'} />
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search tiers" ariaLabel="Search tiers" />
+            {isAdmin && (
+              <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New tier</Button>
+            )}
+          </div>
         </div>
       </div>
 

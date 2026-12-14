@@ -7,7 +7,7 @@ import { DateField } from '../../../../components/ui/PanelFormKit';
 import { htmlToText } from '../../../../utils/htmlToText';
 import { fetchOutreachMessages, fetchOutreachAnalytics } from '../../../../services/api';
 import { formatStampNow } from '../../../../utils/clockTime';
-import { SearchBox } from '../Area/listKit';
+import { SearchBox, ListTotal, usePaged, ListFooter } from '../Area/listKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 
@@ -97,7 +97,8 @@ const MessageLogPanel = () => {
     return t ? messages.filter((m) => [m.customer?.full_name, m.rule?.trigger_type, m.subject, htmlToText(m.body)].some((v) => String(v || '').toLowerCase().includes(t))) : messages;
   }, [messages, q]);
 
-  const sel = useRowSelection(useMemo(() => shown.map((m) => String(m.id)), [shown]));
+  const paged = usePaged(shown, `${q}|${status}|${channel}|${dateFrom}|${dateTo}`);
+  const sel = useRowSelection(useMemo(() => paged.pageRows.map((m) => String(m.id)), [paged.pageRows]));
   const tableRef = useRef(null);
 
   const summaryValues = useMemo(() => {
@@ -128,7 +129,7 @@ const MessageLogPanel = () => {
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3">
-        <SearchBox value={q} onChange={setQ} placeholder="Search customer, trigger, subject" className="w-full sm:w-[300px]" />
+        <ListTotal count={loading || error ? null : shown.length} noun="messages" />
         <div className="w-40">
           <label className="block font-body font-body-medium text-xs text-text-secondary mb-1.5">Status</label>
           <CustomSelect value={status} onChange={setStatus} options={STATUS_OPTIONS} placeholder="All statuses" />
@@ -146,6 +147,9 @@ const MessageLogPanel = () => {
         {(status || channel || dateFrom || dateTo) && (
           <Button variant="ghost" size="sm" iconName="X" iconPosition="right" onClick={() => { setStatus(''); setChannel(''); setDateFrom(''); setDateTo(''); }}>Clear filters</Button>
         )}
+        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          <SearchBox value={q} onChange={setQ} placeholder="Search customer, trigger, subject" className="w-full sm:w-[300px]" />
+        </div>
       </div>
 
       {loading ? (
@@ -182,7 +186,7 @@ const MessageLogPanel = () => {
                     <TableColumn id="c6" className="sticky top-0 z-sticky-filter text-end">Status</TableColumn>
                 </TableHeader>
                 <TableBody>
-                  {shown.map((m) => (
+                  {paged.pageRows.map((m) => (
                     <TableRow key={m.id} id={String(m.id)}>
                       {selectCell(m.customer?.full_name || 'message')}
                       <TableCell>
@@ -212,6 +216,7 @@ const MessageLogPanel = () => {
                   ))}
                 </TableBody>
               </Table>
+              <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{shown.length.toLocaleString('en-US')} {shown.length === 1 ? 'message' : 'messages'}</ListFooter>
             </>
           )}
         </div>

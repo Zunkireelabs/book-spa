@@ -280,8 +280,31 @@ export const pageWindow = (page, count) => {
   [...keep].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b).forEach((n, i, a) => { if (i && n - a[i - 1] > 1) out.push('…'); out.push(n); });
   return out;
 };
+/** "Total Results / N things": the left block of a list's toolbar (the BoardUI Customers data-table header). `count` null = still loading. */
+export const ListTotal = ({ count, noun, className = '' }) => (
+  <div className={`mr-2 shrink-0 ${className}`}>
+    <p className="text-body-medium text-text-tertiary">Total Results</p>
+    <p className="text-body-medium tabular-nums text-text-primary">{count == null ? '—' : `${Number(count).toLocaleString('en-US')} ${noun}`}</p>
+  </div>
+);
+/** Client-side paging of an already filtered/sorted list. Resets to page 1 when `resetKey` changes; a shrinking list never strands the page. */
+export const usePaged = (rows, resetKey = '', size = 25) => {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  const cur = Math.min(page, pageCount);
+  const pageRows = React.useMemo(() => rows.slice((cur - 1) * size, cur * size), [rows, cur, size]);
+  return { page: cur, setPage, pageCount, pageRows, size };
+};
 /** BoardUI Pagination footer. Hidden when there is one page. */
 export const PageNav = ({ page, pageCount, onPage }) => pageCount > 1 && <Pagination page={page} totalPages={pageCount} onChange={onPage} />;
+/** The list card's footer: a count line on the left, the BoardUI page control on the right (only with 2+ pages). */
+export const ListFooter = ({ children, page, pageCount, onPage }) => (
+  <div className={`flex items-center gap-3 min-h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>
+    <span className="flex-1">{children}</span>
+    <PageNav page={page} pageCount={pageCount} onPage={onPage} />
+  </div>
+);
 export const thClass = (stuck) => `h-[34px] text-caption-1-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
 /** For a TableColumn of the BoardUI Table (it already paints bg, border and type); only the page-sticky part. Pair with style={{ top }} and containerClassName="overflow-visible". */
 /** Spread on a wrapper of buttons/switches inside a TableRow with onAction: the row is a react-aria press, so click-stopPropagation alone no longer keeps the row from opening. */

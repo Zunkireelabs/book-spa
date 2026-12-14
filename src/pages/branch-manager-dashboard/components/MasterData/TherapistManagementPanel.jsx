@@ -18,7 +18,7 @@ import {
 } from '../../../../services/therapistsOverview';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, useStickyBlock, thClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, RowSwitch, csvDownload,
+  useMinWidth, useSlashFocus, useStickyBlock, thClass, LifecycleStrip, ListTotal, SearchBox, SortMenu, ClearableChip, Avatar, RowSwitch, csvDownload,
   EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
 } from '../Area/listKit';
 import TransferFromCalendarModal from '../calendar/TransferFromCalendarModal';
@@ -339,7 +339,7 @@ const TherapistManagementPanel = ({
   );
   const sortMenu = <SortMenu sorts={sorts} value={sort} onChange={(id) => patch({ sort: id === (isOverall ? 'branch' : 'calendar') ? '' : id })} />;
   const toolbar = isSm
-    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">{searchBox}{chips}<div className="ml-auto">{sortMenu}</div></div>
+    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap"><ListTotal count={loading || error ? null : filtered.length} noun={(filtered.length === 1 ? staffLabel : staffLabelPlural).toLowerCase()} />{chips}<div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{sortMenu}{searchBox}</div></div>
     : <div className="pt-2.5 pb-2">{searchBox}</div>;
 
   const peekT = openId ? (all.find((t) => t.id === openId) || (ov?.visitors || []).find((t) => t.id === openId)) : null;

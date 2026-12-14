@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
-import { useMinWidth, useSlashFocus, SearchBox, RowSwitch, npr, csvDownload, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, SearchBox, ListTotal, RowSwitch, npr, csvDownload, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { updatePackageType } from '../../../../services/api';
 import { perSession, typeUsage, validityLabel } from '../../../../services/packagesView';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -11,6 +11,7 @@ import PackageTypePanel from './PackageTypePanel';
 import Button from 'components/ui/Button';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const SHOW = { all: 'All', on: 'On sale', hidden: 'Hidden' };
 const typeTitle = (t) => t.name;
@@ -128,7 +129,7 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   let body = null;
   if (loading) {
     body = Array.from({ length: 5 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
     body = visible.map((t) => {
@@ -188,11 +189,12 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   return (
     <div>
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />
-          <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />
-          <div className="ml-auto flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
+          <ListTotal count={loading || error ? null : visible.length} noun={visible.length === 1 ? 'package type' : 'package types'} />
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />
             {showMenu}
+            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />
             {isAdmin && (
               <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New package type</Button>
             )}

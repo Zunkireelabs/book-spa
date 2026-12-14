@@ -11,12 +11,13 @@ import NeedsYouNow from '../Bookings/NeedsYouNow';
 import PackageDetailPanel from './PackageDetailPanel';
 import { StatusPill, SessionMeter, relativeUntil, phoneOf, phoneLabel } from './packageBits';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar,
-  CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom, longDate, shortDate, npr, csvDownload, EmptyBlock, ErrorBlock,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, Avatar, ListTotal, ListFooter, usePaged,
+  CARD_TOP, CARD_BODY, CardBottom, longDate, shortDate, npr, csvDownload, EmptyBlock, ErrorBlock,
 } from '../Area/listKit';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const uniqueOptions = (list, idOf, labelOf) => {
   const seen = new Map();
@@ -154,7 +155,8 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   }, [openId]);
 
   // ── Render ───────────────────────────────────────────────────────────────────────────────────────
-  const sel = useRowSelection(useMemo(() => filtered.map((p) => String(p.id)), [filtered]));
+  const paged = usePaged(filtered, `${seg}|${query}|${sort}|${JSON.stringify(filters)}|${hasDue}`);
+  const sel = useRowSelection(useMemo(() => paged.pageRows.map((p) => String(p.id)), [paged.pageRows]));
   const tableRef = useRef(null);
   const loading = !packages && !error;
   const strip = (
@@ -176,7 +178,12 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest, phone or package" ariaLabel="Search packages" />;
   // Below sm only the search sticks; the chips and sort scroll with the page so the pinned block stays small.
   const toolbar = isSm
-    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">{searchBox}{chips}<div className="ml-auto">{sortMenu}</div></div>
+    ? (
+      <div className="flex flex-wrap items-center gap-2.5 pt-3.5 pb-2">
+        <ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'package' : 'packages'} />
+        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div>
+      </div>
+    )
     : <div className="pt-2.5 pb-2">{searchBox}</div>;
 
   const showPackage = isLg; // below desktop the package name sits under the guest's name instead
@@ -193,10 +200,10 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
-    body = filtered.map((p) => {
+    body = paged.pageRows.map((p) => {
       const status = displayStatus(p, today);
       const dim = status === 'usedUp' || status === 'expired';
       const selected = p.id === openId;
@@ -308,7 +315,7 @@ const PackageListPanel = ({ packages, today, error, onRetry, onChanged, readOnly
         : <EmptyBlock title="No packages match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       </div>
       {!loading && !error && filtered.length > 0 ? (
-        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} package{filtered.length === 1 ? '' : 's'}</div>
+        <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filtered.length} package{filtered.length === 1 ? '' : 's'}</ListFooter>
       ) : <CardBottom />}
 
       {openId && (

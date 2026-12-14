@@ -5,10 +5,11 @@ import { setVoucherTypeActive } from '../../../../services/api';
 import { typeStats, handedOutSub, npr } from '../../../../services/vouchersView';
 import { categoryLabel } from '../../../../services/membershipsView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, RowSwitch, csvDownload, EmptyBlock, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, ListTotal, RowSwitch, csvDownload, EmptyBlock, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { KindTag } from './voucherBits';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const isCouponType = (t) => t.percent_off != null;
 const KIND_OPTIONS = [{ id: 'value', label: 'Money or service value' }, { id: 'coupon', label: '% off coupon' }];
@@ -64,13 +65,16 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
     <div>
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-[18px] pb-2 flex-wrap">
-          <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search voucher types" ariaLabel="Search voucher types" />
-          {isSm && <FilterChip label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} selectedLabel={KIND_OPTIONS.find((o) => o.id === kind)?.label} />}
-          {isSm && <FilterChip label="Counts as" value={cat} options={cats} onChange={setCat} selectedLabel={cats.find((o) => o.id === cat)?.label} />}
-          {isAdmin && !readOnly && (
-            <Button variant="secondary" size="sm" iconName="Plus" className="ml-auto" onClick={() => onEditType(null)} data-new-type>New voucher type</Button>
-          )}
+        <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
+          <ListTotal count={loading || error ? null : rows.length} noun={rows.length === 1 ? 'voucher type' : 'voucher types'} />
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            {isSm && <FilterChip label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} selectedLabel={KIND_OPTIONS.find((o) => o.id === kind)?.label} />}
+            {isSm && <FilterChip label="Counts as" value={cat} options={cats} onChange={setCat} selectedLabel={cats.find((o) => o.id === cat)?.label} />}
+            <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder="Search voucher types" ariaLabel="Search voucher types" />
+            {isAdmin && !readOnly && (
+              <Button variant="secondary" size="sm" iconName="Plus" onClick={() => onEditType(null)} data-new-type>New voucher type</Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -91,7 +95,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
             </TableHeader>
           <TableBody>
             {loading && Array.from({ length: 6 }).map((_, i) => (
-              <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+              <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
             ))}
             {!loading && rows.map((t) => {
               const s = stats[t.id];

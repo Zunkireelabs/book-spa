@@ -29,7 +29,7 @@ import { leaveChange } from '../../../../services/availabilityConflicts';
 import {
   deriveRow, KINDS, ATTENTION_KINDS, bulkPresentTime, durationText, toMin, minToHm, isHalfDayStatus, diffPatch, awayWholeShift, clipVisitWindow, visitWindowOn, summarizePunches, minutesText,
 } from '../../../../services/attendanceView';
-import { useStickyBlock, SearchBox, useSlashFocus, Avatar, EmptyBlock, ErrorBlock } from '../Area/listKit';
+import { useStickyBlock, ListTotal, SearchBox, useSlashFocus, Avatar, EmptyBlock, ErrorBlock } from '../Area/listKit';
 import AttendanceSidePanel from './AttendanceSidePanel';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
@@ -906,7 +906,7 @@ const AttendancePanel = ({ branchId }) => {
       )}
 
         <div className="flex items-center gap-2 flex-wrap mt-2">
-          <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
+          <ListTotal count={loading ? null : shownCount} noun={staffLabelPlural.toLowerCase()} />
           {chipsFor(!!settings.expectCheckIn, selectedDate < today).map((c) => {
             const n = counts[c.id] ?? 0;
             if (c.id === 'attention' && n === 0 && chip !== 'attention') return null;
@@ -917,6 +917,9 @@ const AttendancePanel = ({ branchId }) => {
               </Button>
             );
           })}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
+          </div>
         </div>
         {selectedIds.length > 0 && !dayClosed && (
           <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-[#E8F3E6] border border-[#CFDCCC]" data-testid="bulk-bar">

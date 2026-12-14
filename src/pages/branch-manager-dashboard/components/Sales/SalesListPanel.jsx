@@ -9,12 +9,13 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { isDenied, amt, SALE_STATUS, SALE_STATUS_OPTIONS, SALE_TYPES, SALE_SORTS, BILL_STATUSES, SALES_SEGMENTS, salesStats, salesSelected, saleWhat, rowTarget, salesCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, ListTotal, LifecycleStrip, StatusPill, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
 import SummaryRow from './SummaryRow';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 // Sales > All sales: one row per sale (a bill, or a stand-alone product / voucher / package / membership top-up), the server filters, sorts, pages and totals
 // (get_sales_rows). The cards are the whole range's totals AND the status filter. Row click opens the booking panel or the voucher / package / member page.
@@ -89,7 +90,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>);
+    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><Skeleton className="h-8 w-full" /></TableCell></TableRow>);
   } else if (!error) {
     body = rows.map((r) => {
       const w = whenLabel(r.sold_at, today);
@@ -142,10 +143,13 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
+          <ListTotal count={loading || error ? null : (totals?.count ?? rows.length)} noun="sales" />
           <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />
-          {isMd && chips}
-          {isMd && <span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            {isMd && chips}
+            {isMd && <SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} />}
+            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />
+          </div>
         </div>
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}

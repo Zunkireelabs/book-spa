@@ -9,13 +9,14 @@ import { friendlyError } from '../../../../utils/friendlyError';
 import { nepalToday } from '../../../../utils/nepalTime';
 import { wordBranchCap } from '../../../../utils/industryTerms';
 import { isDenied, stripCols, amt, PAY_KINDS, PAY_SORTS, payMethod, payTag, paymentCards, rowTarget, paymentsCsv } from '../../../../services/salesView';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, SortMenu, ListTotal, LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, leadNodes, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { useListUrl, useDebouncedSearch, useRpcList, PAGE_SIZE } from './useRangeList';
 import Pager from './Pager';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import SummaryRow from './SummaryRow';
 import { useAuth } from 'contexts/AuthContext';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 // Finance > All payments: every payment, refund and tip as its own row, on the day it happened (get_payments_rows). The cards are the totals of the whole
 // range AND the method filter (tap Cash = only cash rows); Paid from prepaid and Tips are never in Money in.
@@ -97,7 +98,7 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
 
   let body = null;
   if (loading) {
-    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>);
+    body = Array.from({ length: 8 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell colSpan={colCount}><Skeleton className="h-8 w-full" /></TableCell></TableRow>);
   } else if (!error) {
     body = rows.map((r) => {
       const w = whenLabel(r.at, today);
@@ -160,10 +161,13 @@ const PaymentsListPanel = ({ branchIds, isOverall, branches, stickyTop, register
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
+          <ListTotal count={loading || error ? null : (data?.n ?? rows.length)} noun="payments" />
           <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
-          <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />
-          {isMd && chips}
-          {isMd && <span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span>}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            {isMd && chips}
+            {isMd && <SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} />}
+            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Ref # or customer" ariaLabel="Search payments" className="w-full sm:w-[280px]" />
+          </div>
         </div>
       </div>
       {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={PAY_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}

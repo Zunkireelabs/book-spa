@@ -11,13 +11,14 @@ import {
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill,
-  CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock,
+  useMinWidth, useSlashFocus, isTyping, useStickyBlock, stickyThClass, LifecycleStrip, SearchBox, SortMenu, ClearableChip, StatusPill, ListTotal, ListFooter, usePaged,
+  CARD_TOP, CARD_BODY, CardBottom, shortDate, relativeUntil, npr, csvDownload, EmptyBlock, ErrorBlock,
 } from '../Area/listKit';
 import { KindTag, voucherTag, VoucherMeter } from './voucherBits';
 import VoucherReview from './VoucherReview';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const uniqueOptions = (list, idOf, labelOf) => {
   const seen = new Map();
@@ -166,7 +167,8 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
     if (openId) document.querySelector(`tr[data-voucher-id="${openId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [openId]);
 
-  const sel = useRowSelection(useMemo(() => filtered.map((v) => String(v.id)), [filtered]));
+  const paged = usePaged(filtered, `${seg}|${query}|${sort}|${JSON.stringify(filters)}`);
+  const sel = useRowSelection(useMemo(() => paged.pageRows.map((v) => String(v.id)), [paged.pageRows]));
   const tableRef = useRef(null);
 
   if (review) {
@@ -197,7 +199,12 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
   const sortMenu = <SortMenu sorts={SORTS} value={sort} onChange={(id) => patch({ sort: id === 'attention' ? '' : id })} />;
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search guest, phone or voucher code" ariaLabel="Search vouchers" />;
   const toolbar = isSm
-    ? <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">{searchBox}{chips}<div className="ml-auto">{sortMenu}</div></div>
+    ? (
+      <div className="flex flex-wrap items-center gap-2.5 pt-3.5 pb-2">
+        <ListTotal count={loading || error ? null : filtered.length} noun={filtered.length === 1 ? 'voucher' : 'vouchers'} />
+        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}</div>
+      </div>
+    )
     : <div className="pt-2.5 pb-2">{searchBox}</div>;
 
   const showFor = isLg;
@@ -211,10 +218,10 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
   let body = null;
   if (loading) {
     body = Array.from({ length: 7 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell><TableCell /></TableRow>
+      <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 2}><Skeleton className="h-8 w-full" /></TableCell><TableCell /></TableRow>
     ));
   } else if (!error) {
-    body = filtered.map((v) => {
+    body = paged.pageRows.map((v) => {
       const status = statusOf(v, today);
       const fade = isEnded(status) ? 'opacity-[.55]' : '';
       const selected = v.id === openId;
@@ -331,7 +338,7 @@ const VoucherListPanel = ({ vouchers, types, matches, today, error, onRetry, onC
         : <EmptyBlock icon="Ticket" title="No vouchers match" hint={anyFilter ? 'Try a different search or clear a filter.' : `Nothing is in “${segmentById(seg)?.label}” right now.`} action={{ label: 'Clear filters', run: clearAll }} />)}
       </div>
       {!loading && !error && filtered.length > 0 ? (
-        <div className={`flex items-center h-[52px] text-caption-1-regular text-text-tertiary tabular-nums ${CARD_FOOT}`}>{filtered.length} voucher{filtered.length === 1 ? '' : 's'}</div>
+        <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filtered.length} voucher{filtered.length === 1 ? '' : 's'}</ListFooter>
       ) : <CardBottom />}
     </div>
   );

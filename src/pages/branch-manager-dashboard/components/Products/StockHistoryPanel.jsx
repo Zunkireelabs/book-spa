@@ -9,10 +9,11 @@ import {
   REASONS, reasonLabel, monthBounds, monthLabel, monthName, recentMonths, movementTotals, movementLeadParts, whenLabel, nepalDate, nepalTime, nepalTime24, npr,
 } from '../../../../services/productsView';
 import { friendlyError } from '../../../../utils/friendlyError';
-import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, csvDownload, EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
+import { useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, SearchBox, csvDownload, EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CardBottom, ListTotal, usePaged, ListFooter } from '../Area/listKit';
 import { wordBranchCap, wordBranches } from '../../../../utils/industryTerms';
 import { useRowSelection, selectColumn, selectCell, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 // Stock history (V25): the one ledger. One row per change: when, product + size, ±change, reason, by, details, left after. Read-only;
 // a mistake is fixed with a new "Count corrected" line. One month at a time (branch = the page's branch). Managers/admins/viewers only.
@@ -105,7 +106,8 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
 
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(stickyTop);
   const months = recentMonths(today, 12);
-  const sel = useRowSelection(useMemo(() => filtered.map((m) => String(m.id)), [filtered]));
+  const { page, setPage, pageCount, pageRows } = usePaged(filtered, `${month}|${reason}|${productId}|${who}|${query}`);
+  const sel = useRowSelection(useMemo(() => pageRows.map((m) => String(m.id)), [pageRows]));
   const tableRef = useRef(null);
   const loading = !moves && !error;
   const th = stickyThClass(stuck);
@@ -128,11 +130,14 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
   const label = (list, id) => list.find((o) => o.id === id)?.label;
   const toolbar = (
     <div className="flex items-center gap-2 pt-3.5 pb-2 flex-wrap">
-      <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, note or customer" ariaLabel="Search stock history" />
+      <ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'change' : 'changes'} />
+      {monthMenu}
+      <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
       <FilterChip label="Reason" value={reason} options={options.reason} onChange={(v) => patch({ reason: v })} selectedLabel={label(options.reason, reason)} />
       <FilterChip label="Product" value={productId} options={productOptions} onChange={(v) => patch({ product: v })} selectedLabel={label(productOptions, productId)} />
       <FilterChip label="Who" value={who} options={options.who} onChange={(v) => patch({ who: v })} selectedLabel={label(options.who, who)} />
-      <div className="ml-auto">{monthMenu}</div>
+      <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search product, note or customer" ariaLabel="Search stock history" />
+      </div>
     </div>
   );
 
@@ -155,8 +160,8 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
               <TableColumn id="c7" className={`${th} text-end `} style={thTop}>Left after</TableColumn>
             </TableHeader>
           <TableBody>
-            {loading ? Array.from({ length: 6 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 1}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>)
-              : filtered.map((m) => (
+            {loading ? Array.from({ length: 6 }).map((_, i) => <TableRow key={i} id={`sk${i}`} isDisabled><TableCell /><TableCell colSpan={colCount - 1}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
+              : pageRows.map((m) => (
                 <TableRow key={m.id} id={String(m.id)} data-movement={m.reason}>
                   {selectCell(m.productName)}
                   <TableCell>
@@ -187,7 +192,7 @@ const StockHistoryPanel = ({ catalog, branchId, branchName, isOverall, today, ca
           action={anyFilter ? { label: 'Clear filters', run: () => { setSearchText(''); patch({ q: '', reason: '', product: '', who: '' }, { push: true }); } } : null} />
       )}
       </div>
-      <CardBottom />
+      {!loading && !error && filtered.length > 0 ? <ListFooter page={page} pageCount={pageCount} onPage={setPage}>{filtered.length} change{filtered.length === 1 ? '' : 's'}</ListFooter> : <CardBottom />}
       {!loading && !error && filtered.length > 0 && (
         <p className="text-caption-1-regular text-text-tertiary py-4">Every change to stock is listed here, with who made it and why. Nothing can be edited or deleted; a mistake is fixed with a new “Count corrected” line.</p>
       )}

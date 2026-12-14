@@ -10,7 +10,7 @@ import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from 
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
-import { ErrorBlock, SearchBox, LifecycleStrip, PageNav } from '../Area/listKit';
+import { ErrorBlock, SearchBox, LifecycleStrip, ListTotal, ListFooter } from '../Area/listKit';
 import CustomerPanel from './CustomerPanel';
 import CustomersSpotlight from './CustomersSpotlight';
 import { useBranch } from '../../../../contexts/BranchContext';
@@ -22,6 +22,7 @@ import useScreenReady from 'hooks/useScreenReady';
 import HeaderSlot from 'components/ui/HeaderSlot';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Skeleton } from 'components/base/skeleton/skeleton';
 
 const PAGE_SIZE = 25;
 const EMPTY_ROWS = [];
@@ -412,6 +413,22 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   );
 
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search name, phone or email" ariaLabel="Search customers" />;
+  const sortMenu = (
+    <Menu title="Sort by" trigger={(open, toggle) => (
+      <Button variant="ghost" size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right">Sort {SORTS[sort].label}</Button>)}>
+      {(close) => Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp).map(([id, s]) => (
+        <Button key={id} variant="ghost" size="sm" onClick={() => { patchParams({ sort: id, dir: '' }); close(); }} className="w-full justify-start" {...(sort === id ? { iconName: 'Check', iconPosition: 'right' } : {})}>{s.label}</Button>))}
+    </Menu>
+  );
+  const columnsMenu = (
+    <Menu title="Columns" trigger={(open, toggle) => (
+      <Button variant="secondary" size="sm" iconOnly iconName="Columns" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>
+      {() => ['visits', 'spent', 'balance'].filter((k) => k !== 'spent' || isMgrUp).map((k) => (
+        <label key={k} className="flex items-center gap-2 px-3 py-1.5 text-body-2-regular hover:bg-[#FAFAF9] cursor-pointer capitalize">
+          <input type="checkbox" checked={columns[k]} onChange={() => setColumns((c) => ({ ...c, [k]: !c[k] }))} />{k}
+        </label>))}
+    </Menu>
+  );
   const chips = (
     <>
       <FilterChip label={teamMemberWord()} value={filters.therapist} options={therapistOptions} onChange={setFilter('therapist')} selectedLabel={therapistOptions.find((o) => o.id === filters.therapist)?.label} />
@@ -423,31 +440,17 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         </span>
       )}
       <FilterChip label="Last visit" value={filters.last} options={LAST_VISIT_OPTIONS} onChange={setFilter('last')} selectedLabel={LAST_VISIT_OPTIONS.find((o) => o.id === filters.last)?.label} />
-      <div className="ml-auto flex items-center gap-2">
-        <Menu title="Sort by" trigger={(open, toggle) => (
-          <Button variant="ghost" size="sm" onClick={toggle} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right">Sort {SORTS[sort].label}</Button>)}>
-          {(close) => Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp).map(([id, s]) => (
-            <Button key={id} variant="ghost" size="sm" onClick={() => { patchParams({ sort: id, dir: '' }); close(); }} className="w-full justify-start" {...(sort === id ? { iconName: 'Check', iconPosition: 'right' } : {})}>{s.label}</Button>))}
-        </Menu>
-        <Menu title="Columns" trigger={(open, toggle) => (
-          <Button variant="secondary" size="sm" iconOnly iconName="Columns" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>
-          {() => ['visits', 'spent', 'balance'].filter((k) => k !== 'spent' || isMgrUp).map((k) => (
-            <label key={k} className="flex items-center gap-2 px-3 py-1.5 text-body-2-regular hover:bg-[#FAFAF9] cursor-pointer capitalize">
-              <input type="checkbox" checked={columns[k]} onChange={() => setColumns((c) => ({ ...c, [k]: !c[k] }))} />{k}
-            </label>))}
-        </Menu>
-      </div>
     </>
   );
-  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white">{searchBox}{chips}</div> : <div className="py-2.5">{searchBox}</div>;
+  const toolbar = isSm ? <div className="flex items-center gap-2 p-3 flex-wrap border border-border border-b-0 rounded-t-2xl bg-white"><ListTotal count={pageData ? filteredCount : null} noun="customers" /><div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{chips}{sortMenu}{searchBox}{columnsMenu}</div></div> : <div className="py-2.5">{searchBox}</div>;
   // Below sm only the tabs + search stick; the chips / sort / columns scroll with the page so the pinned block stays compact.
-  const chipsRow = isSm ? null : <ScrollRow className="pb-3">{chips}</ScrollRow>;
+  const chipsRow = isSm ? null : <ScrollRow className="pb-3">{chips}{sortMenu}{columnsMenu}</ScrollRow>;
 
   const th = { sort, dir, onSort, stuck };
   let body;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
-      <TableRow key={i} id={`sk${i}`}><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-background-secondary-default animate-pulse" /></TableCell></TableRow>
+      <TableRow key={i} id={`sk${i}`}><TableCell colSpan={colCount}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
     ));
   } else if (error && !hasLoadedRef.current) {
     body = null;
@@ -457,7 +460,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       const next = c.nextBooking;
       return (
         <TableRow key={c.id} id={c.id} data-customer-id={c.id} style={{ scrollMarginTop: 'calc(var(--cust-edge) + var(--cust-block) + 42px)' }} onAction={() => patchParams({ open: c.id })}
-          className={`group h-14 cursor-pointer ${c.id === openId ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
+          className={`group h-11 cursor-pointer ${c.id === openId ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
           {selectCell(c.fullName)}
           <TableCell className={c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
             <div className="flex items-center gap-3">
@@ -553,10 +556,9 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
         )}
       </div>
       {pageData && ( // ZNLY-545: no "0 customers" before a list has loaded (first load, or it failed)
-      <div className="flex items-center justify-between h-[52px] px-4 text-caption-1-regular text-text-tertiary border border-border rounded-b-2xl sm:border-t">
-        <span className="tabular-nums">{filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}</span>
-        <PageNav page={safePage} pageCount={pageCount} onPage={(p) => patchParams({ page: p })} />
-      </div>
+      <ListFooter page={safePage} pageCount={pageCount} onPage={(p) => patchParams({ page: p })}>
+        {filteredCount === 0 ? '0 customers' : `${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(safePage * PAGE_SIZE, filteredCount)} of ${filteredCount}`}
+      </ListFooter>
       )}
       <CustomerPanel
         customer={customerOpen}
