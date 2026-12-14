@@ -33,15 +33,17 @@ export function quickCashOptions(cashAmount) {
 
 /**
  * A bundled payment where some bookings were NOT saved: the receipt shows only what was really paid, names what was not recorded, and counts what those
- * bookings still owe as still to pay. `dues` = the CURRENT balance of each unsaved booking, read after the failure ({ [bookingId]: amount }): the refused
+ * bookings still owe as still to pay. `shortfalls` = what `r.leftover` already counted for each unsaved booking (removed before its current balance is added). `dues` = the CURRENT balance of each unsaved booking, read after the failure ({ [bookingId]: amount }): the refused
  * amount is not the balance (the price may have moved). `dues` null/missing = the read failed: the receipt then says the balance could not be checked
  * and adds nothing to what is still to pay.
  */
-export function withNotRecorded(r, notRecorded = [], dues = null) {
+export function withNotRecorded(r, notRecorded = [], dues = null, shortfalls = {}) {
   const missed = round2(notRecorded.reduce((n, f) => n + (Number(f.amount) || 0), 0));
   const known = !!dues && notRecorded.every((f) => dues[f.bookingId] != null);
   const owed = known ? round2(notRecorded.reduce((n, f) => n + Number(dues[f.bookingId]), 0)) : 0;
-  return { ...r, notRecorded, notRecordedAmount: missed, balanceUnknown: !known, tenders: [], total: round2(r.total - missed), leftover: round2((r.leftover || 0) + owed) };
+  // `r.leftover` already holds the shortfall each unsaved booking had before the submit (`shortfalls`); its current balance REPLACES that, never adds to it
+  const counted = known ? round2(notRecorded.reduce((n, f) => n + (Number(shortfalls?.[f.bookingId]) || 0), 0)) : 0;
+  return { ...r, notRecorded, notRecordedAmount: missed, balanceUnknown: !known, tenders: [], total: round2(r.total - missed), leftover: round2(Math.max(0, (r.leftover || 0) - counted) + owed) };
 }
 
 /** The success line under the amount. `leftover` is everything still to pay on the booking (this checkout's shortfall + services left unticked), never a waiting-for-confirmation one. */

@@ -224,7 +224,7 @@ const OutstandingReportPanel = ({ branchId }) => {
   // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the list.
   const refreshPaying = async () => {
     if (!payingRow) return;
-    const fresh = await fetchPayMoney([payingRow.bookingId, ...otherDueBookings.map((o) => o.bookingId)]);
+    const fresh = await fetchPayMoney([payingRow.bookingId, ...otherDueBookings.map((o) => o.bookingId)], { strict: true });
     setPayingRow((r) => (r ? withFreshMoney(r, fresh) : r));
     setOtherDueBookings((list) => list.map((o) => withFreshMoney(o, fresh)));
     load();

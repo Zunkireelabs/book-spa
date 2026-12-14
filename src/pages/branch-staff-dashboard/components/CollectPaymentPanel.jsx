@@ -97,7 +97,7 @@ const CollectPaymentPanel = ({ onSuccess }) => {
   const handleRecordPayment = (payload) => submitCheckout({ bookingId: payingBookings?.[0]?.bookingId, payload, treatment: recordTreatmentOnly, onSaved: () => onSuccess?.('Payment recorded successfully.') });
   // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout.
   const refreshPaying = async () => {
-    const fresh = await fetchPayMoney((payingBookings || []).map((b) => b.bookingId));
+    const fresh = await fetchPayMoney((payingBookings || []).map((b) => b.bookingId), { strict: true });
     setPayingBookings((list) => (list ? list.map((b) => withFreshMoney(b, fresh)) : list));
   };
   const recordTreatmentOnly = async ({ tenders, additionalAllocations, dueHolderName, notes, tipSplits, expectedFinals = {} }) => {

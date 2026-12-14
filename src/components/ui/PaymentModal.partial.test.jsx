@@ -17,7 +17,7 @@ vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role
 vi.mock('../../hooks/useIndustry', () => ({ useIndustry: () => ({ treatmentWord: 'Treatment', treatmentWordLower: 'treatment' }) }));
 
 import PaymentModal from './PaymentModal';
-import { plainError, fetchPayMoney } from '../../services/api';
+import { plainError, fetchPayMoney, fetchMemberDiscountContext } from '../../services/api';
 
 const row = (bookingId, number, price) => ({ id: number, bookingId, bookingNumber: number, booking_number: number, service: 'Facial', base_amount: price, discount_amount: 0, final_amount: price, amountPaid: 0, status: 'Confirmed', paymentStatus: 'unpaid' });
 const main = row('main', 'BK-20261214-0001', 100);
@@ -50,6 +50,18 @@ describe('Checkout refused after part of the payment was recorded (ZNLY-691)', (
     fetchPayMoney.mockImplementation(async () => { throw new Error('down'); });
     await collectWith(priceChanged(40));
     await waitFor(() => expect(document.body.textContent).toContain('NPR 60 not recorded, current balance could not be checked'));
+  });
+  it('the host re-read FAILED: Collect stays off with a Retry, and the line is not treated as fresh; a good retry re-enables it', async () => {
+    fetchMemberDiscountContext.mockImplementation(async () => ({ data: {} })); // the member re-read is not what this case is about
+    const onStale = vi.fn().mockRejectedValueOnce(new Error('read failed')).mockResolvedValue(undefined);
+    await collectWith(priceChanged(0), { onStale });
+    await waitFor(() => expect(document.querySelector('[data-testid="read-failed"]')).toBeTruthy());
+    const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
+    expect(collect().disabled).toBe(true);
+    await act(async () => { fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Retry')); });
+    await waitFor(() => expect(onStale).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.querySelector('[data-testid="read-failed"]')).toBeNull());
+    await waitFor(() => expect(collect().disabled).toBe(false));
   });
   it('saved = 0: the plain refusal, no receipt', async () => {
     const { onStale } = await collectWith(priceChanged(0));

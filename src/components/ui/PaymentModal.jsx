@@ -275,6 +275,7 @@ const PaymentModal = ({
   // ZNLY-691: only the booking panel passes hostReadSeq. Every other host re-reads inside onStale (an async function), so for them the modal counts that read
   // itself: it moves when onStale settles. Same behaviour for every host: Collect waits for the re-read, and a saved line-edit overlay is dropped after it.
   const [ownReadSeq, setOwnReadSeq] = useState(0);
+  const [ownReadFailed, setOwnReadFailed] = useState(false); // the host's own re-read rejected: its amounts are NOT fresh, so the counter does not move and Collect stays off (Retry)
   const readSeq = hostReadSeq !== undefined ? hostReadSeq : (onStale ? ownReadSeq : undefined);
   const hostReadSeqRef = useRef(readSeq);
   hostReadSeqRef.current = readSeq;
@@ -830,7 +831,9 @@ const PaymentModal = ({
     // The service line shows base/discount from the booking row read once for the header: read it again so the line shows the new price too (one read, the main booking).
     if (bookingId) fetchBookingById(bookingId).then(({ data }) => { if (data) setBookingRowInfo(data); }).catch(() => {});
     if (hostReadSeq !== undefined) onStale?.();
-    else if (onStale) { const done = () => setOwnReadSeq((n) => n + 1); Promise.resolve().then(() => onStale()).then(done, done); } // the host's own read finished (or failed): its amounts are as fresh as they get
+    else if (onStale) { // a host re-read counts only when it SUCCEEDED (it rejects when the read failed or a booking is missing): never advance on stale data or drop the saved line edit
+      Promise.resolve().then(() => onStale()).then(() => { setOwnReadFailed(false); setOwnReadSeq((n) => n + 1); }, () => setOwnReadFailed(true));
+    }
   };
   // Returns { error, finals }: `error` is a message or null; `finals` = the server's final_amount, ONLY for the bookings whose member discount was saved
   // in this call (ZNLY-691). Every other booking keeps the price staff SAW as its expected_final: a re-read price is not one they saw. Returned (not kept
@@ -972,6 +975,8 @@ const PaymentModal = ({
     const expectedFinals = {};
     paidIds.forEach((id) => { const f = memberFinals[id] ?? shownFinal(id === mainBookingId ? booking : additionalBookings.find((b) => b.bookingId === id)); if (f !== undefined) expectedFinals[id] = f; });
     if (!attemptKeyRef.current) attemptKeyRef.current = crypto.randomUUID();
+    // what the receipt's `leftover` already counts as still to pay on the main booking, so a booking that was NOT saved is not counted twice (its current balance replaces it)
+    const shortfalls = { [mainBookingId]: Math.max(0, round2(remaining - primaryTenders.reduce((n, t) => n + t.amount, 0))) };
     const result = await onConfirm({
       idempotencyKey: attemptKeyRef.current,
       expectedFinals,
@@ -999,7 +1004,8 @@ const PaymentModal = ({
         ];
         let dues = null;
         try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; }
-        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: null }, notRecorded, dues));
+        // the tip was NOT written (the payment failed before it): say so instead of "recorded separately"
+        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: tipAmount > 0 ? 'Tip not recorded. Add it again once the payment is complete.' : null }, notRecorded, dues, shortfalls));
         refreshStale();
         return;
       }
@@ -1015,7 +1021,7 @@ const PaymentModal = ({
     // The balance quoted for the bookings NOT saved is read now (their price may have moved: the refused amount is not the balance). A failed read says so.
     let dues = null;
     if (notRecorded.length) { try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; } }
-    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded, dues) : built);
+    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded, dues, shortfalls) : built);
   };
 
   // ───────────────────────── Checkout UI state (no money logic below this line) ─────────────────────────
@@ -1328,7 +1334,7 @@ const PaymentModal = ({
   const busyFirst = Object.keys(cp.busy)[0];
   const blockReason = (() => {
     if (paidElsewhere) return ''; // ZNLY-668: Close is the only action; no "Enter an amount" under it
-    if (readFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
+    if (readFailed || ownReadFailed) return 'Could not read the latest amounts'; // ZNLY-668 part 3 (before memberOnly: nothing is saved on a list that may be missing services)
     if (hostReading) return 'Reading the latest amounts…';
     if (memberStale || hostBehind) return memberStale === 'failed' ? 'Could not read the latest amounts' : 'Reading the latest amounts…';
     if (memberOnly) return '';
@@ -1687,10 +1693,10 @@ const PaymentModal = ({
                 lineEdit.onSaved?.();
               }} />
           )}
-          {(readFailed || memberStale === 'failed') && !editLineId && (
+          {(readFailed || ownReadFailed || memberStale === 'failed') && !editLineId && (
             <div role="alert" data-testid="read-failed" className="mb-2 flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-2.5 py-2 text-[12.5px] text-[#B45309]">
               <span className="flex-1">Could not read the latest services and amounts. Collect stays off until they are read.</span>
-              <button type="button" className="font-medium underline underline-offset-2" onClick={() => { if (memberStale === 'failed') { setMemberStale('loading'); setMemberTick((n) => n + 1); } if (readFailed) onRetryRead?.(); }}>Retry</button>
+              <button type="button" className="font-medium underline underline-offset-2" onClick={() => { if (memberStale === 'failed') { setMemberStale('loading'); setMemberTick((n) => n + 1); } if (readFailed) onRetryRead?.(); if (ownReadFailed) refreshStale(); }}>Retry</button>
             </div>
           )}
           {Object.values(lineStale).includes('failed') && !editLineId && (

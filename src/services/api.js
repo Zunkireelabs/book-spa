@@ -1821,7 +1821,7 @@ const asPriceChanged = (error) => (/^PRICE_CHANGED:/.test(error?.message || '')
 
 // redeem_package_session now also records the payment (record_booking_payment inside it): its refusals arrive with the same code prefixes as writeBookingPayment's.
 const asPackageError = (error) => {
-  const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED):\s*(.*)$/s.exec(error?.message || '');
+  const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED|REPLAY_AMOUNT_MISMATCH):\s*(.*)$/s.exec(error?.message || '');
   if (!m) return error;
   return Object.assign(new Error(m[2] || m[1]), { code: m[1] });
 };
@@ -2130,7 +2130,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       for (let i = 0; i < sessionPackageTenders.length; i++) {
         const t = sessionPackageTenders[i];
         if (!(sessionPackageAmounts[i] > 0)) continue; // nothing left for this package to settle: no session is used for a zero payment
-        const { error: redeemError } = await supabase.rpc('redeem_package_session', {
+        const { data: redeemed, error: redeemError } = await supabase.rpc('redeem_package_session', {
           p_package_id: t.packageId,
           p_booking_id: bookingId,
           p_branch_claimed_id: booking.branch_id,
@@ -2140,6 +2140,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
           ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}),
         });
         if (redeemError) throw asPackageError(redeemError);
+        if (Array.isArray(redeemed?.payment_ids)) insertedIds.push(...redeemed.payment_ids); // the redemption returns the payment it recorded in the same transaction
         saved += sessionPackageAmounts[i];
       }
     }
@@ -2678,6 +2679,7 @@ export async function fetchPayMoney(bookingIds, { strict = false } = {}) {
   if (!ids.length) return {};
   const { data, error } = await supabase.from('bookings').select(DUE_COLUMNS).in('id', ids);
   if (error || !data) { if (strict) throw error || new Error('price read failed'); return {}; }
+  if (strict && ids.some((id) => !data.some((b) => b.id === id))) throw new Error('price read incomplete'); // a missing booking is not fresh data either
   const today = nepalNow().today;
   return Object.fromEntries(data.map((b) => { const m = classifyBooking(b, { today }); return [b.id, { finalAmount: m.price, amountPaid: m.paid, amountDue: m.due }]; }));
 }

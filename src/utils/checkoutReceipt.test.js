@@ -114,6 +114,12 @@ describe('withNotRecorded (ZNLY-691)', () => {
     expect(t).not.toMatch(/balance not checked/);
     expect(buildReceiptText(base)).not.toMatch(/Not recorded/);
   });
+  it('an unsaved booking\'s pre-submit shortfall is replaced by its current balance, not added to it (owes 100: Cash 40 saved, Membership 10 refused, 50 left)', () => {
+    const r = withNotRecorded({ ...base, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 10 }], { b1: 60 }, { b1: 50 });
+    expect(r.leftover).toBe(60);
+    expect(receiptStatus(r).text).toMatch(/NPR 60 still to pay/);
+    expect(withNotRecorded({ ...base, leftover: 50 }, [{ bookingId: 'b1', bookingNumber: 'BK-1', amount: 10 }], { b1: 60 }).leftover).toBe(110); // no shortfalls given: the old sum
+  });
   it('a booking missing from the balance read counts as unknown', () => {
     expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);
   });

@@ -16,7 +16,7 @@ export const CollectHost = ({ booking, branchId, onClose, onPaid }) => {
   const [liveRaw, setLive] = useState(null); // ZNLY-691: the new amounts after a refused payment (price changed)
   if (!booking) return null;
   const live = liveRaw?.id === booking.id ? liveRaw : null;
-  const refreshPaying = async () => { const f = (await fetchPayMoney([booking.id]))[booking.id]; if (f) setLive({ ...f, id: booking.id }); };
+  const refreshPaying = async () => { const f = (await fetchPayMoney([booking.id], { strict: true }))[booking.id]; if (f) setLive({ ...f, id: booking.id }); };
 
   // ZNLY-233: every checkout goes through the one shared submit, so products on the bill are saved (never dropped); no products => the treatment-only path below.
   const confirm = (payload) => submitCheckout({ bookingId: booking.id, payload, treatment: recordTreatmentOnly, onSaved: () => onPaid?.() });

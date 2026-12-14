@@ -143,6 +143,17 @@ describe('recordPayment expectedFinal', () => {
     expect(call).toMatchObject({ p_package_id: 'pk1', p_payment_amount: 1000, p_expected_final: 1000 });
     expect(call.p_idempotency_key).toBeTruthy();
     expect(paymentCalls()).toHaveLength(0);
+    expect(r.data.paymentIds).toEqual(['p1']); // the payment the redemption recorded comes back
+  });
+  it('package session: a same-key retry with another amount arrives as REPLAY_AMOUNT_MISMATCH, not as success', async () => {
+    rpcMock.mockImplementation(async (fn) => (fn === 'redeem_package_session' ? { data: null, error: { message: 'REPLAY_AMOUNT_MISMATCH: This payment was already recorded with a different amount. Reopen checkout to see the current balance.' } } : { data: { payment_ids: [] }, error: null }));
+    const r = await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 1000, paymentMode: 'SessionPackage', packageId: 'pk1' }], expectedFinal: 1000 });
+    expect(r.error.code).toBe('REPLAY_AMOUNT_MISMATCH');
+    expect(r.error.message).toMatch(/different amount/);
+  });
+  it('fetchPayMoney strict throws when a requested booking is missing from the read', async () => {
+    const { fetchPayMoney } = await import('./api');
+    await expect(fetchPayMoney(['bk1', 'ghost'], { strict: true })).rejects.toThrow();
   });
   it.each([
     ['ReferralWallet', {}, 'record_referral_wallet_payment'],

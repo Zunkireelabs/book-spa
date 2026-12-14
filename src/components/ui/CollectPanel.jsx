@@ -33,7 +33,7 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
   // ZNLY-691: a refused payment (price changed): show the new amounts in this checkout and in the owed list.
   const refreshPaying = async () => {
     if (!paying) return;
-    const fresh = await fetchPayMoney([paying.primary.bookingId, ...paying.others.map((o) => o.bookingId)]);
+    const fresh = await fetchPayMoney([paying.primary.bookingId, ...paying.others.map((o) => o.bookingId)], { strict: true });
     setPaying((p) => (p ? { primary: withFreshMoney(p.primary, fresh), others: p.others.map((o) => withFreshMoney(o, fresh)) } : p));
     onChanged?.();
   };
