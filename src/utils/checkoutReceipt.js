@@ -40,6 +40,14 @@ export function quickCashOptions(cashAmount) {
 /** The one sentence for a membership payment whose outcome could not be confirmed (ZNLY-691). */
 export const UNCONFIRMED_MEMBERSHIP_TEXT = "We couldn't confirm the membership payment. Check payment history before collecting again.";
 
+/** The notice tail after "Payment recorded for X" when bundled bookings did not save; null when all did. Definite failures say "NOT recorded ... still owed"; unconfirmed ones (may be stored) only "Not confirmed". `owedSubject` = who still shows as owed ("Those bookings" / "Those"). */
+export function notRecordedNotice(notRecorded = [], owedSubject = 'Those bookings') {
+  const failures = notRecorded.filter((f) => !f.unconfirmed).map((f) => f.text);
+  const unconfirmed = notRecorded.filter((f) => f.unconfirmed).map((f) => f.text);
+  if (!failures.length && !unconfirmed.length) return null;
+  return `${failures.length ? `, but NOT recorded for: ${failures.join('; ')}. ${owedSubject} still show as owed.` : '.'}${unconfirmed.length ? ` Not confirmed: ${unconfirmed.join('; ')}` : ''}`;
+}
+
 export function withNotRecorded(r, notRecorded = [], dues = null, shortfalls = {}, unallocated = 0) {
   const un = Math.max(0, Number(unallocated) || 0);
   const missed = round2(notRecorded.reduce((n, f) => n + (Number(f.amount) || 0), 0));
@@ -84,9 +92,11 @@ export function buildReceiptText(r) {
     r.products.lines.forEach((l) => lines.push(`${l.label} × ${l.qty}: NPR ${fmtNum(l.amount)}`));
     (r.products.tenders || []).forEach((t) => lines.push(`Paid by ${t.label}: NPR ${fmtNum(t.amount)}`));
   }
-  if (r.leftover > 0) lines.push(`Still to pay: NPR ${fmtNum(r.leftover)}`);
+  const unconfirmed = (r.notRecorded || []).some((f) => f.unconfirmed);
+  // ZNLY-691: with an unconfirmed payment the leftover may already include it, so no "Still to pay" figure
+  if (r.leftover > 0 && !unconfirmed) lines.push(`Still to pay: NPR ${fmtNum(r.leftover)}`);
   // a partial payment always names what was NOT recorded; the balance warning only when that balance could not be read
-  (r.notRecorded || []).forEach((f) => lines.push(`Not recorded: ${f.bookingNumber} NPR ${fmtNum(f.amount)}`));
+  (r.notRecorded || []).forEach((f) => lines.push(f.unconfirmed ? `Membership payment NPR ${fmtNum(f.amount)}: not yet confirmed. We'll confirm it with you.` : `Not recorded: ${f.bookingNumber} NPR ${fmtNum(f.amount)}`));
   if (r.balanceUnknown && r.notRecordedAmount > 0) lines.push('Current balance not checked');
   if (r.tipTotal > 0) lines.push(`Tip (separate): NPR ${fmtNum(r.tipTotal)}`);
   lines.push('Thank you!');

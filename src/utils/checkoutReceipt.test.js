@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus, withNotRecorded } from './checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus, withNotRecorded, notRecordedNotice } from './checkoutReceipt';
 
 describe('receiptStatus', () => {
   const r = { total: 3000, leftover: 0, bookingNumber: 'BK-1', extraCount: 0 };
@@ -130,5 +130,35 @@ describe('withNotRecorded (ZNLY-691)', () => {
   });
   it('a booking missing from the balance read counts as unknown', () => {
     expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);
+  });
+});
+
+describe('unconfirmed membership payment (ZNLY-691)', () => {
+  const base = { total: 3000, leftover: 500, bookingNumber: 'BK-1' };
+  const fail = { bookingNumber: 'BK-2', amount: 700, text: 'BK-2 (NPR 700)' };
+  const unc = { bookingNumber: 'BK-3', amount: 900, unconfirmed: true, text: 'Membership NPR 900' };
+  it('receipt: definite failure only is unchanged', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [fail] });
+    expect(t).toContain('Still to pay: NPR 500');
+    expect(t).toContain('Not recorded: BK-2 NPR 700');
+  });
+  it('receipt: unconfirmed only never says unpaid', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [unc] });
+    expect(t).not.toContain('Not recorded');
+    expect(t).not.toContain('Still to pay');
+    expect(t).toContain("Membership payment NPR 900: not yet confirmed. We'll confirm it with you.");
+  });
+  it('receipt: both', () => {
+    const t = buildReceiptText({ ...base, notRecorded: [fail, unc] });
+    expect(t).toContain('Not recorded: BK-2 NPR 700');
+    expect(t).toContain('not yet confirmed');
+    expect(t).not.toContain('Still to pay');
+  });
+  it('notice: none, failure, unconfirmed, both', () => {
+    expect(notRecordedNotice([])).toBeNull();
+    expect(notRecordedNotice([fail])).toBe(', but NOT recorded for: BK-2 (NPR 700). Those bookings still show as owed.');
+    expect(notRecordedNotice([fail], 'Those')).toBe(', but NOT recorded for: BK-2 (NPR 700). Those still show as owed.');
+    expect(notRecordedNotice([unc])).toBe('. Not confirmed: Membership NPR 900');
+    expect(notRecordedNotice([fail, unc])).toBe(', but NOT recorded for: BK-2 (NPR 700). Those bookings still show as owed. Not confirmed: Membership NPR 900');
   });
 });
