@@ -24,6 +24,7 @@ import {
   fetchMemberDiscountContext,
   applyMemberDiscount,
   prefetchLineEditContext,
+  fetchPayMoney,
 } from '../../services/api';
 import { memberDiscountFor, effectOf, defaultOn } from '../../services/memberDiscount';
 import { nepalNow } from '../../utils/customerDirectory';
@@ -270,11 +271,12 @@ const PaymentModal = ({
   const [memberOn, setMemberOn] = useState({});
   const [memberTick, setMemberTick] = useState(0); // bumped after a line edit: the member context is read again (ZNLY-615)
   const memberSavedRef = useRef(new Set()); // bookings whose member change was already saved in this checkout
-  const memberFinalsRef = useRef({}); // ZNLY-691: the final_amount the server answered after the member save (the price we then expect at payment)
   const [staleSeq, setStaleSeq] = useState(null); // hostReadSeq at the last refusal for out-of-date data
   const hostReadSeqRef = useRef(hostReadSeq);
   hostReadSeqRef.current = hostReadSeq;
   const hostBehind = staleSeq !== null && hostReadSeq === staleSeq;
+  // ZNLY-691: once the host has finished its re-read after a refusal, its amounts win: a saved line-edit overlay must not bring the old price back.
+  useEffect(() => { if (staleSeq !== null && hostReadSeq !== staleSeq) setLineOverlay({}); }, [hostReadSeq, staleSeq]);
   const [memberStale, setMemberStale] = useState(null); // ZNLY-668 part 4: 'loading' / 'failed' after a refusal for out-of-date data, until the member context is read again
   const memberToday = useMemo(() => nepalNow().today, []);
   useEffect(() => {
@@ -825,16 +827,20 @@ const PaymentModal = ({
     if (bookingId) fetchBookingById(bookingId).then(({ data }) => { if (data) setBookingRowInfo(data); }).catch(() => {});
     onStale?.();
   };
+  // Returns { error, finals }: `error` is a message or null; `finals` = the server's final_amount, ONLY for the bookings whose member discount was saved
+  // in this call (ZNLY-691). Every other booking keeps the price staff SAW as its expected_final: a re-read price is not one they saw. Returned (not kept
+  // in a ref), so no early return can leave a snapshot behind for the next attempt.
   const saveMemberChanges = async () => {
-    if (!memberPendingChanges.length) return null;
+    if (!memberPendingChanges.length) return { error: null, finals: {} };
+    const savedNow = new Set(memberPendingChanges.map((c) => c.id));
     for (const c of memberPendingChanges) {
       const { error: mdError } = await applyMemberDiscount({ bookingId: c.id, remove: c.action === 'remove' });
-      if (mdError) return `Member discount not saved: ${mdError.message}. Nothing was paid.`;
+      if (mdError) return { error: `Member discount not saved: ${mdError.message}. Nothing was paid.`, finals: {} };
       memberSavedRef.current.add(c.id);
     }
     const { data: fresh, error: freshError } = await fetchMemberDiscountContext(includedMemberIds);
-    if (freshError || !fresh) return 'Could not re-check the amounts after the member discount. Nothing was paid; close checkout and open it again.';
-    memberFinalsRef.current = Object.fromEntries(Object.entries(fresh).filter(([, v]) => v?.booking?.finalAmount != null).map(([id, v]) => [id, round2(Number(v.booking.finalAmount))]));
+    if (freshError || !fresh) return { error: 'Could not re-check the amounts after the member discount. Nothing was paid; close checkout and open it again.', finals: {} };
+    const finals = Object.fromEntries(Object.entries(fresh).filter(([id, v]) => savedNow.has(id) && v?.booking?.finalAmount != null).map(([id, v]) => [id, round2(Number(v.booking.finalAmount))]));
     const expected = [[mainBookingId, remaining], ...additionalBookings.map((b) => [b.bookingId, bookingDue(b)])];
     const off = expected.filter(([id, due]) => {
       const f = fresh[id]?.booking;
@@ -843,12 +849,12 @@ const PaymentModal = ({
     if (off.length) {
       refreshStale(); // the amounts below re-read now
     }
-    return off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null;
+    return { error: off.length ? `The amount due changed while saving the member discount. Nothing was paid. ${staleNote}` : null, finals };
   };
 
   const handleSubmit = async () => {
     if (memberOnly) {
-      const memberError = await saveMemberChanges();
+      const { error: memberError } = await saveMemberChanges();
       if (memberError) { setError(memberError); return; }
       setReceipt({ ...buildReceipt([], 0, []), tenders: [], total: 0, leftover: 0, walletAfter: [], memberOnly: true });
       return;
@@ -948,12 +954,11 @@ const PaymentModal = ({
 
     // Member discount (V22): save each booking's member change first, then re-read the amounts and make sure they are what
     // this screen shows. If either step fails, nothing is paid.
-    const memberError = await saveMemberChanges();
+    const { error: memberError, finals: memberFinals } = await saveMemberChanges();
     if (memberError) { setError(memberError); return; }
 
     // ZNLY-691: the price this screen last had from the server (the member save's answer, else the host's read / the line edit's answer), per booking
     // being paid. The server refuses the payment if the booking's final_amount is now different (PRICE_CHANGED, nothing written).
-    const memberFinals = memberFinalsRef.current; memberFinalsRef.current = {};
     const shownFinal = (b) => { const f = b?.final_amount ?? b?.finalAmount; return f == null || f === '' || !Number.isFinite(Number(f)) ? undefined : round2(Number(f)); };
     const expectedFinals = {};
     paidIds.forEach((id) => { const f = memberFinals[id] ?? shownFinal(id === mainBookingId ? booking : additionalBookings.find((b) => b.bookingId === id)); if (f !== undefined) expectedFinals[id] = f; });
@@ -985,7 +990,10 @@ const PaymentModal = ({
     // The receipt is built from what the SERVER saved (sales, stock, tenders), never from the cart on screen.
     const notRecorded = Array.isArray(result?.notRecorded) ? result.notRecorded : []; // ZNLY-691: bundled bookings that were NOT saved; the screen must say so
     const built = { ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit, sales: result?.data?.sales || null, productsTotal: result?.data?.productsTotal, productPayments: result?.data?.productPayments || null }), tipNote: result?.tipNote || null };
-    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded) : built);
+    // The balance quoted for the bookings NOT saved is read now (their price may have moved: the refused amount is not the balance). A failed read says so.
+    let dues = null;
+    if (notRecorded.length) { try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; } }
+    setReceipt(notRecorded.length ? withNotRecorded(built, notRecorded, dues) : built);
   };
 
   // ───────────────────────── Checkout UI state (no money logic below this line) ─────────────────────────
@@ -1533,7 +1541,7 @@ const PaymentModal = ({
   );
 
   const dialog = receipt ? (
-    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Payment collected"
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={receipt.notRecorded?.length ? 'Payment only partly collected' : 'Payment collected'}
       className="checkout-dialog bg-white rounded-[14px] w-[560px] max-w-[calc(100vw-24px)] min-[960px]:max-w-[calc(100vw-32px)] h-[min(640px,calc(100dvh-24px))] min-[960px]:h-[min(640px,calc(100dvh-64px))] max-md:w-full max-md:max-w-none max-md:h-dvh max-md:rounded-none flex flex-col outline-hidden shadow-[0_0_0_1px_rgba(14,13,12,.06),0_2px_4px_rgba(14,13,12,.04),0_24px_64px_-12px_rgba(14,13,12,.28)] animate-fade-in">
       {viewingBill ? (<>
         <div className="h-14 px-3 border-b border-[#E7E8E6] flex items-center gap-2 flex-none">

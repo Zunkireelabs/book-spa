@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus } from './checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, buildWhatsAppUrl, receiptStatus, withNotRecorded } from './checkoutReceipt';
 
 describe('receiptStatus', () => {
   const r = { total: 3000, leftover: 0, bookingNumber: 'BK-1', extraCount: 0 };
@@ -88,5 +88,26 @@ describe('receipt with products (V26)', () => {
   });
   it('no products: unchanged', () => {
     expect(buildReceiptText({ ...base, products: null })).not.toContain('Products:');
+  });
+});
+
+describe('withNotRecorded (ZNLY-691)', () => {
+  const base = { total: 150, leftover: 0, bookingNumber: 'BK-1', extraCount: 1 };
+  const missed = [{ bookingId: 'b2', bookingNumber: 'BK-2', amount: 50, reason: 'wallet short' }];
+  it('quotes the CURRENT balance of the unsaved booking, not the refused amount', () => {
+    const r = withNotRecorded(base, [{ ...missed[0], amount: 500 }], { b2: 700 });
+    expect(r.leftover).toBe(700);
+    expect(receiptStatus(r).text).toMatch(/NPR 700 still to pay/);
+  });
+  it('a failed balance read says so and adds nothing to what is still to pay', () => {
+    const r = withNotRecorded(base, missed, null);
+    expect(r.leftover).toBe(0);
+    const t = receiptStatus(r).text;
+    expect(t).toMatch(/NPR 50 not recorded, current balance could not be checked/);
+    expect(t).not.toMatch(/still to pay/);
+    expect(buildReceiptText(r)).toMatch(/Not recorded: NPR 50/);
+  });
+  it('a booking missing from the balance read counts as unknown', () => {
+    expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);
   });
 });

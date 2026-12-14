@@ -172,4 +172,9 @@ describe('friendlyCheckoutError: PRICE_CHANGED (ZNLY-691)', () => {
     expect(PRICE_CHANGED_NOW_MESSAGE).toBe('The price changed while you were paying. Check the new total and pay again.');
     expect(friendlyCheckoutError({ message: 'OVERPAYMENT_PRICE_CHANGED: x' }).message).not.toBe(PRICE_CHANGED_NOW_MESSAGE);
   });
+  it('classifies by error.code too: the server text arrives without its PRICE_CHANGED prefix', () => {
+    const r = friendlyCheckoutError({ code: 'PRICE_CHANGED', message: 'The price changed while you were paying.', plain: true }, { refreshes: true });
+    expect(r.stale).toBe(true);
+    expect(r.message).toBe(PRICE_CHANGED_NOW_MESSAGE);
+  });
 });

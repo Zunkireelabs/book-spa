@@ -147,7 +147,7 @@ export function friendlyCheckoutError(error, { refreshes = false } = {}) {
   // ZNLY-668: a service in the payment was cancelled / marked no-show after checkout opened. The whole call was refused (nothing saved).
   if (/not in a payable state/i.test(raw)) return { message: `${NOT_PAYABLE_MESSAGE} ${next}`, alreadyPaid: false, stale: true };
   // ZNLY-691: the server compared the price this screen showed with the booking's price and they differ. Nothing was written; the host re-reads (stale).
-  if (/(?<!OVERPAYMENT_)PRICE_CHANGED/.test(raw)) return { message: PRICE_CHANGED_NOW_MESSAGE, alreadyPaid: false, stale: true };
+  if (/(?<!OVERPAYMENT_)PRICE_CHANGED/.test(raw) || error?.code === 'PRICE_CHANGED') return { message: PRICE_CHANGED_NOW_MESSAGE, alreadyPaid: false, stale: true };
   // ZNLY-615 guard: a price changed on another device after checkout opened.
   if (/OVERPAYMENT_PRICE_CHANGED|exceeds remaining balance/i.test(raw)) return { message: `${PRICE_CHANGED_MESSAGE} ${next}`, alreadyPaid: false, stale: true };
   // Anything else: the api wrapper's screen copy when there is one (friendlyError's known mappings), else the server text without its
