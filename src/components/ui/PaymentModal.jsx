@@ -38,7 +38,7 @@ import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, build
 import { useAuth } from '../../contexts/AuthContext';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import {
-  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError, UPDATED_NOTE, REOPEN_NOTE,
+  allocateProductsFirst, dueState, isTreatmentOnly, treatmentOnlyEntered, treatmentOnlyOverflow, splitAcrossLines, lineTotal, parseStockError, friendlyCheckoutError, splitReferralVoucherId, UPDATED_NOTE, REOPEN_NOTE,
 } from '../../services/checkoutAllocation';
 import { useCheckoutProducts, ProductsBlock, BusyNotice } from './CheckoutProducts';
 import Tooltip from 'components/ui/Tooltip';
@@ -945,6 +945,10 @@ const PaymentModal = ({
       refreshStale();
       return;
     }
+    if (splitReferralVoucherId([primaryTenders, ...additionalAllocations.map((a) => a.tenders)])) { // ZNLY-691: a voucher is redeemed whole on one booking; never start a payment that would only half go through
+      setError('A referral voucher pays one booking in full and cannot be split across two. Pay the other booking with another method. Nothing was paid.');
+      return;
+    }
     // Safety net: nothing should be left unallocated when the staff entered
     // the full amount due. If it happens anyway (stale balance, rounding),
     // block rather than silently drop a bundled booking's payment.
@@ -986,6 +990,19 @@ const PaymentModal = ({
       const stock = parseStockError(result.error);
       if (stock) { cp.markBusy(stock.variantId, stock.left, stock.message); setError(null); return; }
       console.error('[Checkout] payment failed:', result.error);
+      const savedPart = Number(result.error.saved) || 0;
+      if (savedPart > 0) { // ZNLY-691: some tenders were recorded before one was refused: say so, with what was NOT recorded and the balance now
+        const asked = round2(primaryTenders.reduce((n, t) => n + t.amount, 0));
+        const notRecorded = [
+          { bookingId: mainBookingId, bookingNumber, reason: friendlyCheckoutError(result.error, { refreshes: !!onStale }).message, amount: Math.max(0, round2(asked - savedPart)) },
+          ...additionalAllocations.map((a) => ({ bookingId: a.bookingId, bookingNumber: a.bookingNumber || a.bookingId, reason: 'not attempted', amount: round2(a.tenders.reduce((n, t) => n + t.amount, 0)) })),
+        ];
+        let dues = null;
+        try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; }
+        setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: null }, notRecorded, dues));
+        refreshStale();
+        return;
+      }
       const friendly = friendlyCheckoutError(result.error, { refreshes: !!onStale });
       setError(friendly.message);
       if (friendly.alreadyPaid) setPaidElsewhere(true);

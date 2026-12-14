@@ -73,7 +73,9 @@ export function buildReceiptText(r) {
     (r.products.tenders || []).forEach((t) => lines.push(`Paid by ${t.label}: NPR ${fmtNum(t.amount)}`));
   }
   if (r.leftover > 0) lines.push(`Still to pay: NPR ${fmtNum(r.leftover)}`);
-  if (r.balanceUnknown && r.notRecordedAmount > 0) lines.push(`Not recorded: NPR ${fmtNum(r.notRecordedAmount)} (current balance not checked)`);
+  // a partial payment always names what was NOT recorded; the balance warning only when that balance could not be read
+  (r.notRecorded || []).forEach((f) => lines.push(`Not recorded: ${f.bookingNumber} NPR ${fmtNum(f.amount)}`));
+  if (r.balanceUnknown && r.notRecordedAmount > 0) lines.push('Current balance not checked');
   if (r.tipTotal > 0) lines.push(`Tip (separate): NPR ${fmtNum(r.tipTotal)}`);
   lines.push('Thank you!');
   return lines.join('\n');

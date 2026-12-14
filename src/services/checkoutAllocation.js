@@ -30,6 +30,16 @@ export const treatmentOnlyEntered = (tenders) => round2(positive(tenders).filter
  *   treatment: [tender, …]                 everything else, in the original order, reduced by what went to the products
  *   shortfall: products total no money method could cover (0 = covered).
  */
+/** A referral voucher is redeemed whole, in one booking. The id of one that the allocation split across two bookings, else null (refuse before the first write). */
+export function splitReferralVoucherId(allocations = []) {
+  const seen = new Set();
+  for (const tenders of allocations) {
+    const ids = new Set((tenders || []).filter((t) => t.paymentMode === 'ReferralVoucher' && t.referralId).map((t) => t.referralId));
+    for (const id of ids) { if (seen.has(id)) return id; seen.add(id); }
+  }
+  return null;
+}
+
 export function allocateProductsFirst(tenders, productsTotal) {
   let need = round2(productsTotal);
   const rows = positive(tenders).map((t) => ({ t, left: round2(t.amount) }));

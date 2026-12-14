@@ -2129,6 +2129,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         || voucherWalletTenders.length > 0 || voucherWalletPooledTenders.length > 0;
       for (let i = 0; i < sessionPackageTenders.length; i++) {
         const t = sessionPackageTenders[i];
+        if (!(sessionPackageAmounts[i] > 0)) continue; // nothing left for this package to settle: no session is used for a zero payment
         const { error: redeemError } = await supabase.rpc('redeem_package_session', {
           p_package_id: t.packageId,
           p_booking_id: bookingId,
@@ -2189,7 +2190,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     };
   } catch (error) {
     console.error('[API] recordPayment error:', error.message);
-    return { data: null, error: plainError(error), saved: Math.round(saved * 100) / 100 };
+    // saved rides on the error too: every host hands `result.error` on, so the checkout can still report the tenders that were recorded (ZNLY-691)
+    const savedTotal = Math.round(saved * 100) / 100;
+    return { data: null, error: savedTotal > 0 ? { ...plainError(error), saved: savedTotal } : plainError(error), saved: savedTotal };
   }
 }
 

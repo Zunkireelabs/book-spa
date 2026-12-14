@@ -105,7 +105,14 @@ describe('withNotRecorded (ZNLY-691)', () => {
     const t = receiptStatus(r).text;
     expect(t).toMatch(/NPR 50 not recorded, current balance could not be checked/);
     expect(t).not.toMatch(/still to pay/);
-    expect(buildReceiptText(r)).toMatch(/Not recorded: NPR 50/);
+    expect(buildReceiptText(r)).toMatch(/Not recorded: BK-2 NPR 50/);
+    expect(buildReceiptText(r)).toMatch(/Current balance not checked/);
+  });
+  it('the shared text names the refused booking even when the balance WAS read (no balance warning then)', () => {
+    const t = buildReceiptText(withNotRecorded(base, missed, { b2: 50 }));
+    expect(t).toMatch(/Not recorded: BK-2 NPR 50/);
+    expect(t).not.toMatch(/balance not checked/);
+    expect(buildReceiptText(base)).not.toMatch(/Not recorded/);
   });
   it('a booking missing from the balance read counts as unknown', () => {
     expect(withNotRecorded(base, missed, { other: 10 }).balanceUnknown).toBe(true);

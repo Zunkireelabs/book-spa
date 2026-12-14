@@ -114,6 +114,20 @@ describe('recordPayment expectedFinal', () => {
     expect(r.error.code).toBe('PRICE_CHANGED');
     expect(paymentCalls()).toHaveLength(0);
   });
+  it('a refusal after some tenders were recorded carries `saved` on the error (every host hands the error on)', async () => {
+    booking.final_amount = 100;
+    rpcMock.mockImplementation(async (fn) => (fn === 'record_membership_payment' ? { data: null, error: { message: 'PRICE_CHANGED: The price changed while you were paying.' } } : { data: { payment_ids: ['p1'] }, error: null }));
+    const r = await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 50, paymentMode: 'Cash' }, { amount: 50, paymentMode: 'Membership' }], expectedFinal: 100 });
+    expect(r.error.code).toBe('PRICE_CHANGED');
+    expect(r.error.saved).toBe(50);
+    const none = await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 100, paymentMode: 'Membership' }], expectedFinal: 100 });
+    expect(none.error.saved).toBeUndefined();
+  });
+  it('a package tender with nothing left to settle redeems no session', async () => {
+    booking.final_amount = 100;
+    await recordPayment({ bookingId: 'bk1', tenders: [{ amount: 100, paymentMode: 'Cash' }, { amount: 1, paymentMode: 'SessionPackage', packageId: 'pk1' }], expectedFinal: 100 });
+    expect(rpcMock.mock.calls.filter(([fn]) => fn === 'redeem_package_session')).toHaveLength(0);
+  });
   it('a bundled booking that failed part-way reports only the UNSAVED amount (Cash 50 saved, wallet 50 refused)', async () => {
     booking.final_amount = 100;
     rpcMock.mockImplementation(async (fn) => (fn === 'record_membership_payment' ? { data: null, error: { message: 'insufficient wallet balance' } } : { data: { payment_ids: ['p1'] }, error: null }));

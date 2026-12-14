@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  splitReferralVoucherId,
   isTreatmentOnly, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
   treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, PRICE_CHANGED_NOW_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
 } from './checkoutAllocation';
@@ -176,5 +177,14 @@ describe('friendlyCheckoutError: PRICE_CHANGED (ZNLY-691)', () => {
     const r = friendlyCheckoutError({ code: 'PRICE_CHANGED', message: 'The price changed while you were paying.', plain: true }, { refreshes: true });
     expect(r.stale).toBe(true);
     expect(r.message).toBe(PRICE_CHANGED_NOW_MESSAGE);
+  });
+});
+
+describe('splitReferralVoucherId (ZNLY-691)', () => {
+  const rv = { paymentMode: 'ReferralVoucher', referralId: 'r1', amount: 50 };
+  it('finds a voucher split across two bookings', () => expect(splitReferralVoucherId([[rv], [rv, { paymentMode: 'Cash', amount: 5 }]])).toBe('r1'));
+  it('a voucher that fits one booking is fine, and so are two different vouchers', () => {
+    expect(splitReferralVoucherId([[rv], [{ ...rv, referralId: 'r2' }]])).toBeNull();
+    expect(splitReferralVoucherId([[rv], []])).toBeNull();
   });
 });
