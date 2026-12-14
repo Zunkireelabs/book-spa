@@ -18,7 +18,7 @@
 --        unassigned = _booking_is_unassigned, at the branch, not Cancelled / No Show, overlapping (includes rows inserted earlier in this call).
 --   Error row_index: 0-based index of the failing row; null for whole-visit refusals (NO_SERVICES, MULTI_SERVICE_OFF, TOO_MANY_SERVICES, ORG_NOT_ENABLED, INVALID_BRANCH...).
 --   Changed: update_org_profile_settings (body = migration 442): +'max_online_services', refused unless a JSON whole number 2..10.
---   Changed: public_get_bookable_services (+ last column is_couple; DROP + CREATE, grants kept).
+--   Changed: public_get_bookable_services (+ last column is_couple; DROP + CREATE, grants kept); public_get_marketplace_studio (alias list gets is_couple, body = m475).
 --   Not touched: marketplace-create-booking, visit_create, the single online path's rules (the B2 rule is NOT added to public_create_booking: follow-up).
 -- g2-ok: update_org_profile_settings keeps migration 442's settings (plpgsql, no plan_cache_mode; a one-row admin write). The new jsonb functions are plpgsql + force_custom_plan.
 -- Idempotent (CREATE OR REPLACE throughout). Rollback (manual): re-run _public_check_therapist_bookings_range_impl from migration 483, DROP the new functions.
@@ -35,8 +35,10 @@ AS $$
   FROM public.services_with_offer_pricing s WHERE s.id = p_service_id;
 $$;
 
+-- Deliberately NOT SECURITY DEFINER and with no SET clause: either one stops Postgres inlining a SQL function, and this runs once per booking row in the
+-- range read (PE review MJ1). Its callers are all SECURITY DEFINER, so it reads booking_therapists with their rights.
 CREATE OR REPLACE FUNCTION public._booking_is_unassigned(p_booking_id uuid, p_therapist_id uuid)
- RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+ RETURNS boolean LANGUAGE sql STABLE
 AS $$
   SELECT p_therapist_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.booking_therapists bt WHERE bt.booking_id = p_booking_id);
 $$;
@@ -433,6 +435,11 @@ BEGIN
   v_plan := public._online_visit_plan(p_org_slug, p_branch_id, p_date, p_start_time, p_rows);
   IF NOT (v_plan->>'success')::boolean THEN RETURN v_plan - 'org_id'; END IF;
 
+  -- Two or more rows are one customer only if we can find them again: a phone or an email is needed (else the rows would not link to one customer).
+  IF jsonb_array_length(v_plan->'rows') > 1 AND NULLIF(btrim(COALESCE(v_c->>'phone', '')), '') IS NULL AND NULLIF(btrim(COALESCE(v_c->>'email', '')), '') IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error_code', 'NO_CONTACT_INFO', 'message', 'A phone number or an email is required.', 'row_index', NULL);
+  END IF;
+
   -- 4. rows in order; any refusal raises P0901 so the whole call (bookings, customer) rolls back
   -- The day's busy list is read once (inside the lock). Rows added earlier in this call are back to back with the next one, so they never overlap a later span.
   v_busy := public._online_busy_day(p_org_slug, p_branch_id, p_date);
@@ -468,6 +475,7 @@ BEGIN
 
     v_visit := gen_random_uuid();
     -- Stamp the visit. app.copy_sync (migration 449's hatch) keeps this bookkeeping UPDATE out of the audit log, so a fresh visit shows no "edited" rows.
+    -- Safe: visit_id is not one of the m449 copy columns, so the immutability trigger's hatch does not open for it; it only skips the audit insert.
     PERFORM set_config('app.copy_sync', 'on', true);
     UPDATE public.bookings SET visit_id = v_visit WHERE id = ANY (v_ids);
     PERFORM set_config('app.copy_sync', 'off', true);
@@ -637,6 +645,45 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public.public_get_bookable_services(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.public_get_bookable_services(text) TO anon, authenticated, service_role;
+
+-- ── 6d. public_get_marketplace_studio reads public_get_bookable_services WITH ORDINALITY and NAMES its columns positionally: the new last column
+--      is_couple must be listed before n, or n lands on is_couple (wrong order, an "ordinality" key). Body = migration 475 + is_couple in the alias list. ──
+CREATE OR REPLACE FUNCTION public.public_get_marketplace_studio(p_org_slug text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public'
+ SET plan_cache_mode TO 'force_custom_plan'
+AS $function$
+BEGIN
+  RETURN (
+  WITH o AS (
+    SELECT org.id, COALESCE(ind.enable_rooms, true) AS enable_rooms
+      FROM organizations org LEFT JOIN industries ind ON ind.id = org.industry_type
+     WHERE org.slug = p_org_slug AND org.is_active = true
+  ), s AS (
+    SELECT to_jsonb(r) AS row, r.id, n FROM public_get_bookable_services(p_org_slug) WITH ORDINALITY AS r(
+      id, name, duration_minutes, price_npr, description, image_url, category_name, category_id, category_display_order,
+      effective_price_npr, is_on_offer, original_price_npr, active_campaign_name, is_combo, price_type, min_price, max_price, is_couple, n)
+  )
+  SELECT jsonb_build_object(
+    'org', jsonb_build_object('id', o.id, 'enable_rooms', o.enable_rooms),
+    'services', COALESCE((SELECT jsonb_agg(s.row - 'n' ORDER BY s.n) FROM s), '[]'::jsonb),
+    'branches', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+               'id', b.id, 'name', b.name, 'open_time', b.open_time, 'close_time', b.close_time,
+               'excluded_service_categories', b.excluded_service_categories,
+               'weekly_hours', COALESCE((SELECT jsonb_agg(jsonb_build_object('day_of_week', h.day_of_week, 'start_time', h.start_time,
+                                                  'end_time', h.end_time, 'is_day_off', h.is_day_off) ORDER BY h.day_of_week)
+                                           FROM branch_working_hours h WHERE h.branch_id = b.id), '[]'::jsonb),
+               'active_room_count', (SELECT count(*) FROM rooms rm WHERE rm.branch_id = b.id AND rm.is_active = true))
+             ORDER BY b.name)
+        FROM branches b WHERE b.org_id = o.id AND b.is_active = true), '[]'::jsonb),
+    'service_branch_links', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('service_id', l.service_id, 'branch_id', l.branch_id) ORDER BY l.service_id, l.branch_id)
+        FROM branch_service_links l WHERE l.service_id IN (SELECT s.id FROM s)), '[]'::jsonb))
+  FROM o);
+END $function$;
 
 -- ── 7. grants: the helpers and create are server-side only; quote + settings are public reads ──────────────────────────
 REVOKE ALL ON FUNCTION public._online_row_price(uuid, uuid), public._booking_is_unassigned(uuid, uuid), public._online_max_services(boolean, jsonb),

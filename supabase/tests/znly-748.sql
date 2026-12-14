@@ -316,6 +316,17 @@ BEGIN
          = 'p_org_slug,id,name,duration_minutes,price_npr,description,image_url,category_name,category_id,category_display_order,effective_price_npr,is_on_offer,original_price_npr,active_campaign_name,is_combo,price_type,min_price,max_price,is_couple',
          'old columns unchanged, is_couple appended last';
 
+  ------------------------------------------------------------------ public_get_marketplace_studio still lists the same services, same order, same keys (PE BL1)
+  ASSERT public_get_marketplace_studio(v_slug)->'services' = (SELECT jsonb_agg(to_jsonb(r)) FROM public_get_bookable_services(v_slug) r), 'studio services = bookable services, in order, same keys';
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public_get_marketplace_studio(v_slug)->'services') e WHERE e ? 'ordinality' OR e ? 'n'), 'studio services have no ordinality / n key';
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public_get_marketplace_studio(v_slug)->'services') e WHERE NOT e ? 'is_couple'), 'studio services carry is_couple';
+  ASSERT (SELECT e->>'is_couple' FROM jsonb_array_elements(public_get_marketplace_studio(v_slug)->'services') e WHERE e->>'id' = sX::text) = 'true', 'studio: the couple service says true';
+
+  ------------------------------------------------------------------ 2+ rows need a phone or an email (instead of a later CUSTOMER_MISMATCH)
+  res := public_create_visit(v_slug, v_br, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sA), jsonb_build_object('service_id', sB)),
+                             jsonb_build_object('full_name', 'ZZ748 nocontact', 'gender', 'Female'), NULL, NULL, gen_random_uuid());
+  ASSERT res->>'error_code' = 'NO_CONTACT_INFO' AND NOT (res->>'success')::boolean, 'NO_CONTACT_INFO for 2 rows and no phone/email: ' || res::text;
+
   ------------------------------------------------------------------ settings writer: max_online_services
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
   EXECUTE 'set local role authenticated';
