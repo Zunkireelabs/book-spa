@@ -34,7 +34,7 @@ import { useOrg } from '../../contexts/OrgContext';
 import { useBranch } from '../../contexts/BranchContext';
 import { pendingQrRows, qrSignature, isQrConfirmed } from '../../utils/paymentQr';
 import BillActions, { BillInDialog } from './Bill/BillActions';
-import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl, withNotRecorded } from '../../utils/checkoutReceipt';
+import { computeChange, quickCashOptions, buildReceiptText, receiptStatus, buildWhatsAppUrl, withNotRecorded, fmtNum } from '../../utils/checkoutReceipt';
 import { useAuth } from '../../contexts/AuthContext';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED, PRODUCTS_ENABLED } from '../../lib/featureFlags';
 import {
@@ -65,6 +65,9 @@ function formatNPR(amount) {
 }
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
+// ZNLY-691: entered money NO booking can take (the pool minus what the primary and the whole-or-nothing extra bookings were given). ONE formula: it gates Collect and corrects the partial-error receipt.
+const sumAmt = (ts) => ts.reduce((n, t) => n + t.amount, 0);
+const unallocatedOf = (pool, a) => Math.max(0, round2(sumAmt(pool) - sumAmt(a.primaryTenders) - a.additionalAllocations.reduce((n, x) => n + sumAmt(x.tenders), 0)));
 
 // Credit-type tender modes: they draw on a wallet/voucher/package rather than being
 // a payment method staff pick from the org's configured list.
@@ -804,11 +807,16 @@ const PaymentModal = ({
 
   // Live preview so staff see which bundled bookings would be left unpaid
   // BEFORE submitting, instead of finding out after the fact.
-  const skippedBookingsPreview = useMemo(
-    () => allocateTenders(cleanedTendersPreview).skippedBookings,
+  const allocationPreview = useMemo(
+    () => { const a = allocateTenders(allocateProductsFirst(cleanedTendersPreview, productsTotal).treatment); return { skipped: a.skippedBookings, unallocated: unallocatedOf(allocateProductsFirst(cleanedTendersPreview, productsTotal).treatment, a) }; },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cleanedTendersPreview, remaining, additionalBookings]
+    [cleanedTendersPreview, remaining, additionalBookings, productsTotal]
   );
+  const skippedBookingsPreview = allocationPreview.skipped;
+  const unallocatedPreview = allocationPreview.unallocated;
+  const unallocatedNote = unallocatedPreview > 0.001
+    ? `NPR ${fmtNum(unallocatedPreview)} can't go on ${skippedBookingsPreview.length ? skippedBookingsPreview.map((x) => x.bookingNumber || x.bookingId).join(', ') : 'any booking'} (a bundled booking can't be part-paid). Lower the amounts by NPR ${fmtNum(unallocatedPreview)}, or enter the full NPR ${fmtNum(grandTotal)}.`
+    : '';
 
   // Member discount (V22): the changes still to save at Collect, and saving them (then re-checking the amounts against what
   // this screen shows). Returns an error message, or null when everything matches.
@@ -956,6 +964,10 @@ const PaymentModal = ({
     // Safety net: nothing should be left unallocated when the staff entered
     // the full amount due. If it happens anyway (stale balance, rounding),
     // block rather than silently drop a bundled booking's payment.
+    if (unallocatedOf(productSplit.treatment, { primaryTenders, additionalAllocations }) > 0.001) { // the same gate as Collect's: money no booking can take is never collected
+      setError(unallocatedNote || 'Part of the entered amount cannot go on any booking. Lower the amounts and try again.');
+      return;
+    }
     if (skippedBookings.length > 0 && leftover <= 0.001) {
       setError(`Could not allocate payment to: ${skippedBookings.map(s => s.bookingNumber || s.bookingId).join(', ')}. Please re-check the entered amounts and try again.`);
       return;
@@ -1005,9 +1017,7 @@ const PaymentModal = ({
         ];
         let dues = null;
         try { const m = await fetchPayMoney(notRecorded.map((f) => f.bookingId), { strict: true }); dues = Object.fromEntries(Object.entries(m).map(([id, v]) => [id, v.amountDue])); } catch { dues = null; }
-        // entered money that no payment request received (it did not cover a whole extra booking): never counted as paid, still to pay
-        const sumT = (ts) => ts.reduce((n, t) => n + t.amount, 0);
-        const unallocated = round2(sumT(productSplit.treatment) - sumT(primaryTenders) - additionalAllocations.reduce((n, a) => n + sumT(a.tenders), 0));
+        const unallocated = unallocatedOf(productSplit.treatment, { primaryTenders, additionalAllocations }); // never counted as paid, still to pay
         // the tip was NOT written (the payment failed before it): say so instead of "recorded separately"
         setReceipt(withNotRecorded({ ...buildReceipt(cleanedTenders, tipAmount, tipSplits, { split: productSplit }), tipNote: tipAmount > 0 ? 'Tip not recorded. Add it again once the payment is complete.' : null }, notRecorded, dues, shortfalls, unallocated));
         refreshStale();
@@ -1349,6 +1359,7 @@ const PaymentModal = ({
     if (tenders.some((t) => !t.paymentMode)) return 'Choose a method for the new row';
     if (entered <= 0 && leftover <= 0) return 'Enter an amount';
     if (entered > grandTotal) return `Over the total by NPR ${fmt(round2(entered - grandTotal))}`;
+    if (unallocatedPreview > 0.001) return `Lower the amounts by NPR ${fmt(unallocatedPreview)}`;
     if (walletOver) return 'A wallet or voucher amount exceeds its balance';
     if (productDue.belowProducts) return `Products need NPR ${fmt(productDue.shortBy)} more from a money method`;
     if (treatmentOnlyOverflow(tenders.filter((t) => t.paymentMode && Number(t.amount) > 0), treatmentDue) > 0.001) return `Vouchers and packages pay the ${treatmentWordLower} only`;
@@ -1803,10 +1814,10 @@ const PaymentModal = ({
             </div>
           )}
 
-          {skippedBookingsPreview.length > 0 && (
-            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[#FEF7E8] border border-[#F3E2B8] text-[12px] text-[#92600A]">
+          {(skippedBookingsPreview.length > 0 || unallocatedNote) && (
+            <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-[#FEF7E8] border border-[#F3E2B8] text-[12px] text-[#92600A]" data-testid="checkout-unallocated">
               <Icon name="AlertTriangle" size={13} className="mt-0.5 flex-none" />
-              <span>Entered amount won't cover {skippedBookingsPreview.map((s) => s.bookingNumber || s.bookingId).join(', ')}. {skippedBookingsPreview.length > 1 ? 'These stay' : 'This stays'} unpaid.</span>
+              <span>{unallocatedNote || <>Entered amount won't cover {skippedBookingsPreview.map((s) => s.bookingNumber || s.bookingId).join(', ')}. {skippedBookingsPreview.length > 1 ? 'These stay' : 'This stays'} unpaid.</>}</span>
             </div>
           )}
 
