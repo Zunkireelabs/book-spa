@@ -410,7 +410,7 @@ DECLARE
   v_c jsonb := COALESCE(p_customer, '{}'::jsonb);
   v_err text; v_full boolean; v_busy jsonb;
 BEGIN
-  -- 1. the lock first: same key as check_branch_online_capacity (m159), so single and multi online bookings queue behind each other.
+  -- 1. the lock first: same key as check_branch_online_capacity (m159), so visits queue behind each other; single bookings only when unassigned at a capped branch (ZNLY-749).
   IF p_branch_id IS NOT NULL AND p_date IS NOT NULL THEN
     PERFORM pg_advisory_xact_lock(hashtext('online:' || p_branch_id::text || ':' || p_date::text));
   END IF;
