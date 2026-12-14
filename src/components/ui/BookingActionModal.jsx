@@ -1212,7 +1212,7 @@ const BookingActionModal = ({
   };
 
   const handlePaymentConfirm = async (payload) => {
-    const { tenders, additionalAllocations, dueHolderName, notes: paymentNotes, tipSplits } = payload;
+    const { tenders, additionalAllocations, dueHolderName, notes: paymentNotes, tipSplits, expectedFinals = {} } = payload;
     const payId = payMainId || booking.bookingId;   // the main (first ticked) service pays first, the others follow as allocations
     if (!booking || !onRecordPayment) return { error: { message: 'No payment handler available.' } };
     setPaymentSubmitting(true);
@@ -1234,8 +1234,8 @@ const BookingActionModal = ({
         treatment: async () => {
         if (onGroupPaymentRecorded) {
           const { data, error } = await recordGroupPayment([
-            { bookingId: payId, tenders, dueHolderName, notes: paymentNotes },
-            ...(additionalAllocations || []).map((alloc) => ({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes: paymentNotes })),
+            { bookingId: payId, tenders, dueHolderName, notes: paymentNotes, expectedFinal: expectedFinals[payId] },
+            ...(additionalAllocations || []).map((alloc) => ({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes: paymentNotes, expectedFinal: expectedFinals[alloc.bookingId] })),
           ]);
           if (error) return { error };
 
@@ -1252,7 +1252,7 @@ const BookingActionModal = ({
           return { data: data?.[0], error: null, tipNote };
         }
 
-        const result = await onRecordPayment(payId, { tenders, dueHolderName, notes: paymentNotes, tipSplits });
+        const result = await onRecordPayment(payId, { tenders, dueHolderName, notes: paymentNotes, tipSplits, expectedFinal: expectedFinals[payId] });
         if (result?.error) return result;
 
         // Pay each bundled previous-due/related booking with its own allocated
@@ -1263,7 +1263,7 @@ const BookingActionModal = ({
         // incident: a bundled Jacuzzi payment failed silently and stayed unpaid).
         const failedAllocations = [];
         for (const alloc of (additionalAllocations || [])) {
-          const allocResult = await onRecordPayment(alloc.bookingId, { tenders: alloc.tenders, notes: paymentNotes });
+          const allocResult = await onRecordPayment(alloc.bookingId, { tenders: alloc.tenders, notes: paymentNotes, expectedFinal: expectedFinals[alloc.bookingId] });
           if (allocResult?.error) {
             failedAllocations.push(alloc.bookingNumber || alloc.bookingId);
           }

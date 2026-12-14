@@ -81,3 +81,18 @@ describe('every PaymentModal host saves products', () => {
     expect(r.tipNote).toBe('Payment saved, but the tip of NPR 100 was not recorded. Note it and tell your manager.');
   });
 });
+
+describe('submitCheckout: expected price (ZNLY-691)', () => {
+  it('sends the price each booking showed: the main one and every added one', async () => {
+    const checkoutWithProducts = vi.fn().mockResolvedValue({ data: { sales: [sale] }, error: null });
+    await submitCheckout({ bookingId: 'b1', payload: payload({ expectedFinals: { b1: 1000, b2: 50 } }), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip: vi.fn() } });
+    const arg = checkoutWithProducts.mock.calls[0][0];
+    expect(arg.expectedFinal).toBe(1000);
+    expect(arg.additional).toEqual([{ bookingId: 'b2', tenders: [{ amount: 50, paymentMode: 'Cash' }], expectedFinal: 50 }]);
+  });
+  it('an older host that sends no prices sends none', async () => {
+    const checkoutWithProducts = vi.fn().mockResolvedValue({ data: { sales: [sale] }, error: null });
+    await submitCheckout({ bookingId: 'b1', payload: payload(), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip: vi.fn() } });
+    expect(checkoutWithProducts.mock.calls[0][0].expectedFinal).toBeUndefined();
+  });
+});

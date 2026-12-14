@@ -31,9 +31,30 @@ export function quickCashOptions(cashAmount) {
   return [...new Set(next)].filter((v) => v > c).sort((a, b) => a - b).slice(0, 3);
 }
 
+/**
+ * A bundled payment where some bookings were NOT saved: the receipt shows only what was really paid, names what was not recorded, and counts what those
+ * bookings still owe as still to pay. `shortfalls` = what `r.leftover` already counted for each unsaved booking (removed before its current balance is added). `dues` = the CURRENT balance of each unsaved booking, read after the failure ({ [bookingId]: amount }): the refused
+ * amount is not the balance (the price may have moved). `dues` null/missing = the read failed: the receipt then says the balance could not be checked
+ * and adds nothing to what is still to pay. `unallocated` = entered money no payment request received (more tenders than the bookings it could pay whole): not paid, so it leaves `total` and is still to pay.
+ */
+export function withNotRecorded(r, notRecorded = [], dues = null, shortfalls = {}, unallocated = 0) {
+  const un = Math.max(0, Number(unallocated) || 0);
+  const missed = round2(notRecorded.reduce((n, f) => n + (Number(f.amount) || 0), 0));
+  const known = !!dues && notRecorded.every((f) => dues[f.bookingId] != null);
+  const owed = known ? round2(notRecorded.reduce((n, f) => n + Number(dues[f.bookingId]), 0)) : 0;
+  // `r.leftover` already holds the shortfall each unsaved booking had before the submit (`shortfalls`); its current balance REPLACES that, never adds to it
+  const counted = known ? round2(notRecorded.reduce((n, f) => n + (Number(shortfalls?.[f.bookingId]) || 0), 0)) : 0;
+  return { ...r, notRecorded, notRecordedAmount: missed, balanceUnknown: !known, tenders: [], total: round2(r.total - missed - un), leftover: round2(Math.max(0, (r.leftover || 0) - counted) + owed + un) };
+}
+
 /** The success line under the amount. `leftover` is everything still to pay on the booking (this checkout's shortfall + services left unticked), never a waiting-for-confirmation one. */
 export function receiptStatus(r) {
   // `waiting` = NPR of services of this booking still waiting for confirmation: never say "fully paid" while one is open.
+  if (r.notRecorded?.length) {
+    const names = r.notRecorded.map((f) => `${f.bookingNumber}${f.reason ? ` (${String(f.reason).replace(/[.\s]+$/, '')})` : ''}`).join('; ');
+    const tail = r.balanceUnknown ? `NPR ${fmtNum(r.notRecordedAmount)} not recorded, current balance could not be checked${r.leftover > 0 ? `; NPR ${fmtNum(r.leftover)} still to pay on this booking` : ''}` : `NPR ${fmtNum(r.leftover)} still to pay`;
+    return { due: true, text: `Paid NPR ${fmtNum(r.total)}. Not recorded: ${names}. ${tail}` };
+  }
   const waiting = r.waiting > 0 ? ` · NPR ${fmtNum(r.waiting)} waiting for confirmation` : '';
   if (r.leftover > 0) return { due: true, text: `Paid NPR ${fmtNum(r.total)} · NPR ${fmtNum(r.leftover)} still to pay${waiting}` };
   if (r.waiting > 0) return { due: true, text: `Paid NPR ${fmtNum(r.total)}${waiting}` };
@@ -55,6 +76,9 @@ export function buildReceiptText(r) {
     (r.products.tenders || []).forEach((t) => lines.push(`Paid by ${t.label}: NPR ${fmtNum(t.amount)}`));
   }
   if (r.leftover > 0) lines.push(`Still to pay: NPR ${fmtNum(r.leftover)}`);
+  // a partial payment always names what was NOT recorded; the balance warning only when that balance could not be read
+  (r.notRecorded || []).forEach((f) => lines.push(`Not recorded: ${f.bookingNumber} NPR ${fmtNum(f.amount)}`));
+  if (r.balanceUnknown && r.notRecordedAmount > 0) lines.push('Current balance not checked');
   if (r.tipTotal > 0) lines.push(`Tip (separate): NPR ${fmtNum(r.tipTotal)}`);
   lines.push('Thank you!');
   return lines.join('\n');
