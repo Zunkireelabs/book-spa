@@ -76,6 +76,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (error) {
+      // Deadlock / serialization failure (rare: a visit and a single online booking for the same phone at a capped
+      // branch). Postgres rolled our side back, so the marketplace can safely retry with the same idempotency_key.
+      if (error.code === '40P01' || error.code === '40001') {
+        console.warn('public_create_visit retryable error:', error.code);
+        return json({ success: false, error_code: 'RETRY', message: 'Busy, please try again.' }, 503);
+      }
       // An exception the RPC did not map to an error_code: infra/unexpected, the one 500 path (same as create-booking).
       console.error('public_create_visit RPC error:', error.message);
       return json({ success: false, error_code: 'UNEXPECTED_ERROR', message: 'Something went wrong creating the booking.' }, 500);
