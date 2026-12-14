@@ -30,6 +30,15 @@ export const peopleMainFirst = (raw) => {
   return raw?.therapist_id && ids.includes(raw.therapist_id) ? [raw.therapist_id, ...ids.filter((id) => id !== raw.therapist_id)] : ids;
 };
 
+// ZNLY-726: who a reschedule/rebook slot click gives the booking to. A therapist column chooses the main person; a room column chooses the room and time only,
+// so a reschedule keeps the booking's own main person, booking.therapist (the booking's therapist_id; NOT therapists[0], which is not main-first) (a rebook is a new booking: no person from a room column).
+export const slotMainPerson = (slotInfo, source) => slotInfo.colType === 'therapist' ? slotInfo.colId : (source?.isReschedule ? source.booking?.therapist?.id || null : null);
+
+// The end grip changes the BOOKING's length, so it shows only on a card that covers the booking's whole time: a single-person card, or a shared card whose
+// own slice equals the booking's (a staggered one is lengthened from the booking panel, ZNLY-707).
+export const spansBooking = (card) => !card.isShared
+  || ((card.startTime || '').slice(0, 5) === (card._bookingStartTime || '').slice(0, 5) && (card.endTime || '').slice(0, 5) === (card._bookingEndTime || '').slice(0, 5));
+
 // What a swapped-in person takes (migration 507): the replaced person's own slice; the main card's replacement takes the booking's time.
 export const swapSlice = (card) => (card._isMainCard
   ? [card._bookingStartTime || card.startTime, card._bookingEndTime || card.endTime]
@@ -43,6 +52,16 @@ export const reassignPatch = ({ from, to }) => (b) => {
     : bts.map((bt) => (bt.therapist_id === from ? { ...bt, therapist_id: to } : bt));
   return { ...b, booking_therapists: next };
 };
+
+// The patch the held card wears while the confirm dialog waits. A shared drag changes PEOPLE only (migration 507: the newcomer keeps the replaced
+// person's own slice, the time never moves), so it is the reassign alone: p.newStartTime is a person's slice there, not a new booking time.
+export const heldPatchFor = (p) => (p.isSharedReassign
+  ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
+  : movePatch({
+    date: p.newDate, start: p.newStartTime, end: p.newEndTime,
+    ...(!p.timeOnly && p.type === 'therapist' ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+    ...(!p.timeOnly && p.type === 'room' ? { roomId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}),
+  }));
 
 // Resized: one person only (therapistId), or the whole shared booking (every person + the booking row).
 export const resizePatch = ({ start, end, therapistId = null }) => (b) => {

@@ -12401,7 +12401,7 @@ export async function updateCustomerContact(customerId, { email = null, phone = 
     if (error.code === '23505') {
       return { data: null, error: { code: 'DUPLICATE_PHONE', message: 'This phone number is already in use by another customer.' } };
     }
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 
@@ -12521,7 +12521,7 @@ export async function updateCustomerProfileDetails(customerId, {
     return { data, error: null };
   } catch (error) {
     console.error('[API] updateCustomerProfileDetails error:', error.message);
-    return { data: null, error };
+    return { data: null, error: plainError(error) };
   }
 }
 

@@ -2,10 +2,10 @@ import { buildClientIndex, customerIdOf, isSameClient } from './sameClient';
 import { buildVisitIndex, bookingOf, highlightLevel, visitDayInfo } from './sameVisit';
 import { useOrg } from '../../../../contexts/OrgContext';
 import React, { Fragment, useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, useContext } from 'react';
-import { DndContext, closestCenter, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, closestCenter, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { MoveModeContext } from './moveMode';
 import { nameForList } from '../../../../services/dataMasking';
-import { HOLD_CONSTRAINT } from './touchAwareSensor';
+import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from './touchAwareSensor';
 import { SortableContext, horizontalListSortingStrategy, arrayMove, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useDroppable } from '@dnd-kit/core';
@@ -17,6 +17,7 @@ import { formatClockTime, formatHourLabel, formatClockRange } from '../../../../
 import SharedBookingLines from './SharedBookingLines';
 import { STATUS_DOT_COLOR, isClosedByBlocks } from '../../../../utils/todayStatusLine';
 import OverflowBadge from './OverflowBadge';
+import { overflowListBox } from './overflowList';
 import { useViewportWidth, PHONE_MAX } from '../../../../hooks/useViewportWidth';
 import { transferShadeSegments, dedupeAgainst } from '../../../../utils/transferShade';
 import { createWheelBurst, scrollGridBy, scrollGridTo } from './scrollAxisLock';
@@ -361,6 +362,7 @@ const CalendarGrid = ({
 
   // Multi-select for shared booking cards (Cmd/Ctrl + click)
   const [selectedCardIds, setSelectedCardIds] = useState(new Set());
+  const [openOverflowKey, setOpenOverflowKey] = useState(null); // the cluster whose "+N more" list is open (ZNLY-712)
 
   const handleCardSelect = useCallback((booking, e) => {
     if (!booking.isShared) return false; // only shared cards are multi-selectable
@@ -527,11 +529,12 @@ const CalendarGrid = ({
         ? [...new Set(b.booking_therapists.map(bt => bt.room_id || b.room_id).filter(Boolean))]
         : [];
       const isRoomShared = !isCombo && columnMode === 'room' && effectiveRoomIds.length > 1;
-      const { id: visibleTherapistId, name: therapistName } = isShared
-        ? { id: null, name: b.booking_therapists.map(bt => therapistMap[bt.therapist_id] || bt.therapist?.name).filter(Boolean).join(', ') }
-        : isCombo
-          ? { id: null, name: b.booking_combo_items.map(ci => therapistMap[ci.therapist_id] || ci.therapist?.name).filter(Boolean).join(', ') }
-          : resolveSingleTherapist(b, therapistMap);
+      // ZNLY-723: the hover card dedupes by staff id, so keep each name paired with its id (two different "Ana"s stay two).
+      const staffOf = (rows) => rows.map(r => ({ id: r.therapist_id, name: therapistMap[r.therapist_id] || r.therapist?.name })).filter(t => t.name);
+      const staff = isShared ? staffOf(b.booking_therapists) : isCombo ? staffOf(b.booking_combo_items) : null;
+      const { id: visibleTherapistId, name: therapistName } = staff
+        ? { id: null, name: staff.map(t => t.name).join(', ') }
+        : resolveSingleTherapist(b, therapistMap);
 
       const baseEntry = {
         id: b.id,
@@ -556,6 +559,7 @@ const CalendarGrid = ({
         therapistId: visibleTherapistId,
         roomId: b.room_id,
         therapistName,
+        therapists: staff, // [{ id, name }] for shared / combo; null = the one therapist in therapistName
         roomName: b.room?.name || roomMap[b.room_id] || null,
         baseAmount: b.base_amount,
         discountAmount: b.discount_amount,
@@ -1111,7 +1115,7 @@ const CalendarGrid = ({
 
   // ── Header drag-to-reorder (nested DndContext) ────────────
   const headerSensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT }), // ZNLY-666: a swipe on the header scrolls; hold, then drag
   );
   const { ghost: moveGhost, pickedKey: movePickedKey } = useContext(MoveModeContext);
@@ -1376,13 +1380,15 @@ const CalendarGrid = ({
 
   // A dnd-kit drag (booking/block) hides the label immediately, not just on the next mousemove.
   useEffect(() => { if (activeDragId) hideHoverTime(); }, [activeDragId, hideHoverTime]);
+  // An open "+N more" list hides the label (it would draw across the list's rows, ZNLY-712).
+  useEffect(() => { if (openOverflowKey) hideHoverTime(); }, [openOverflowKey, hideHoverTime]);
 
   const handleGridMouseMove = (e) => {
     const line = hoverLineRef.current;
     const pill = hoverPillRef.current;
     if (!line || !pill) return;
     const col = e.target.closest ? e.target.closest('[data-cal-column]') : null;
-    if (activeDragId || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
+    if (activeDragId || openOverflowKey || dragCreateRef.current?.dragging || !col || e.target.closest('[data-booking-card]') || e.target.closest('[data-block-overlay]')) {
       hideHoverTime();
       return;
     }
@@ -1665,10 +1671,13 @@ const CalendarGrid = ({
       );
       const cardsToDraw = phoneLanes ? phoneLanes.placed : cluster.slice(0, MAX_VISIBLE_OVERLAP).map((booking, idx) => ({ booking, idx }));
       const laneW = `calc((100% - ${OVERLAP_PADDING * 2 + 2}px) / ${PHONE_MAX_LANES})`;
+      const clusterKey = `${day}|${col.id}|cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`;
       return (
         <div
           key={`cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`}
-          className="group absolute inset-x-0 isolate"
+          // the cluster holding the open list rises above later columns, clusters, the now line and the hover label, but stays
+          // under the sticky column header (z-sidebar) and pinned columns (z-header): z-sticky-filter sits between them (ZNLY-712)
+          className={`group absolute inset-x-0 isolate ${openOverflowKey === clusterKey ? 'z-sticky-filter' : ''}`}
           style={{ top: clusterTop, height: clusterHeight }}
         >
           {cardsToDraw.map(({ booking, idx, lane }) => {
@@ -1764,9 +1773,9 @@ const CalendarGrid = ({
                 width: layout.badge.width,
                 right: 'auto',
               }}
+              onOpenChange={(open) => setOpenOverflowKey(k => (open ? clusterKey : (k === clusterKey ? null : k)))}
               expandedStyle={{
-                top: 0,
-                height: clusterHeight,
+                ...overflowListBox({ rows: hidden.length, clusterTop, clusterHeight, gridHeight: totalHeight }),
                 left: OVERLAP_PADDING,
                 width: `calc(100% - ${OVERLAP_PADDING * 2}px)`,
                 right: 'auto',
@@ -2022,7 +2031,7 @@ const CalendarGrid = ({
       <BottomSheet isOpen={!!overflowSheet} title={`${overflowSheet ? overflowSheet.length : 0} more booking${overflowSheet && overflowSheet.length === 1 ? '' : 's'}`} onClose={() => setOverflowSheet(null)}>
         <div className="divide-y divide-border">
           {(overflowSheet || []).map((b) => (
-            <button key={`${b.id}-${b._comboIndex ?? ''}`} type="button" className="w-full text-left py-3 px-1 min-h-[56px]"
+            <button key={`${b.id}-${b._comboIndex ?? ''}`} type="button" className="w-full text-left py-3 px-4 min-h-[56px]"
               onClick={() => { setOverflowSheet(null); onBookingClick?.(b); }}>
               <div className="font-data text-[12px] text-text-secondary">{formatClockRange(b.startTime, b.endTime, use24h)}</div>
               <div className="font-body text-[14px] font-semibold text-text-primary truncate">{hideSensitive ? '•••••' : coupleName(b.customerName || 'Guest', b.companionName)}</div>

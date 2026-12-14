@@ -420,7 +420,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           </button>
         );
       })}
-      {isMgrUp && dupCount > 0 && (
+      {isMgrUp && onShowDuplicates && dupCount > 0 && (
         <button type="button" onClick={onShowDuplicates} className="ml-auto h-[38px] flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-text-tertiary hover:text-text-primary">
           <Icon name="GitMerge" size={14} />{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}
         </button>

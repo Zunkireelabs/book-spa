@@ -24,7 +24,7 @@ const StaffDayMenu = ({ menu, phone, dayText, onClose, onChangeHours, onUsualHou
     return (
       <BottomSheet isOpen title={menu.col.name} onClose={onClose}>
         {menu.subtitle && <p className="px-4 pb-2 text-[13px] text-text-tertiary">{dayText} · {menu.subtitle}</p>}
-        {rows.map(([icon, label, fn]) => <SheetRow key={label} icon={icon} label={label} onClick={go(fn)} />)}
+        <div className="px-4 pb-3">{rows.map(([icon, label, fn]) => <SheetRow key={label} icon={icon} label={label} onClick={go(fn)} />)}</div>
       </BottomSheet>
     );
   }
