@@ -230,3 +230,22 @@ A builder's read-only count found 1 payment the new overpay rule would refuse an
 ## 2026-12-13: "merges cleanly" said about PRs that were behind stage (#615–#617, #612, #614)
 - I told the owner the next PR "merges cleanly" from GitHub's MERGEABLE flag. All four remaining PRs were 6–11 commits behind stage, so their green CI had run on old code. The owner had to ask me to bring them up to date.
 - Rule: before asking the owner to merge any PR, run `git rev-list --count <branch>..origin/stage`. If it is above 0, run `gh pr update-branch`, wait for CI, and only then say "ready" with the new sha. After every merge, update the next PRs in the queue the same way, unasked.
+
+## 2026-12-14: builders still touch admin@smoke.test (ZNLY-691 fix)
+- Builder A reset admin@smoke.test's password for a browser check, then restored the old hash. The rule "never touch admin@smoke.test" lived only in the lead's notes, not in the brief.
+- Rule: every UI brief says "make your own throwaway login and delete it afterwards; never touch admin@smoke.test".
+
+## 2026-12-14: a test that calls a revoked function crashes local Postgres (ZNLY-748, ZNLY-753)
+- Any "permission denied for function" (anon/authenticated calling a revoked function) segfaults the local Supabase image 17.6.1.111. It reset every connection, killed another builder's test build 3 times, and had already been seen on 22 Nov (ZNLY-395) without follow-up.
+- Rule: grant tests use has_function_privilege, never a real call as anon. Builders test in their own scratch database, never the shared `postgres` DB. A local crash is chased the same day as a possible prod risk (version + PostgREST check first, no crash test on shared DBs).
+
+## 2026-12-15: release of 514+516 (ZNLY-748/757/738, #632–#634)
+- A green CodeRabbit check is not a review: it hit its free limit several times today and still showed "pass". Always read `pulls/N/reviews` for the exact head sha; if there is none, the lead reviews the release diff and says so.
+- Run EVERY DB suite (incl. znly-697) before saying "verified"; I missed the view-only guard once.
+- A trigger that takes an advisory lock must fire BEFORE every other lock-taking trigger (name order `_01_*`); QE found a 77/80 deadlock.
+- Tests must create their own users; CI has no seed users (T738-18 passed locally, failed on CI).
+- Don't tell an external client "HH:MM only" loosely; check their real payload first ("16:00:00").
+- Studio "live on marketplace" = `marketplace_booking_enabled` + no readiness blockers (marketplace_go_live), separate from multi-service.
+- Neither PR reported speed numbers, and the owner had to ask "is perf within standard?" before the merge. Rule: any migration that touches a booking write trigger or a public/availability RPC gets a PE perf gate (prod-sized data, ms before/after) before the release PR is called ready.
+- "It's deployed" for an edge function is checked, not trusted: the owner's deploy didn't reach Mumbai prod. After any function deploy, run `supabase functions list --project-ref <prod>` and the right/wrong-key 400/401 call.
+- A setting in my morning notes ("samis multi-service OFF") had changed by afternoon (owner turned it on). Re-read live settings before stating them to another lead.
