@@ -571,5 +571,180 @@ BEGIN
     ASSERT n_yes > 0 AND n_no > 0, format('757 AC1 fixture must have both open and closed times: yes=%s no=%s', n_yes, n_no);
   END LOOP;
 END $$;
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- CodeRabbit findings on PR #632 (ZNLY-748). Each check prints "F<n> PASS|FAIL: ..." and the block fails at the end if any FAILED, so one run shows every result.
+-- F1 is a client bug (DateTimeSelection sent only the first service): its test is src/utils/openAnyRows.test.js; the server check here shows why the full list matters.
+-- F6 (desk insert racing a visit) needs two sessions: supabase/tests/znly-748-concurrent.sh.
+-- Fixtures: staggered, extended, in-progress, paid and junction bookings; a visit mixing a named person with Any. enforce_staff_availability ON and OFF.
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+CREATE TEMP TABLE zz_f (n serial, label text, ok boolean);
+CREATE FUNCTION pg_temp.chk(p_ok boolean, p_label text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO zz_f (label, ok) VALUES (p_label, COALESCE(p_ok, false));
+  RAISE NOTICE '% %: %', split_part(p_label, ' ', 1), CASE WHEN COALESCE(p_ok, false) THEN 'PASS' ELSE 'FAIL' END, p_label;
+END $f$;
+-- one shown person at a branch, ordered by p_ord (public_get_bookable_therapists lists by display_order)
+CREATE FUNCTION pg_temp.person(p_org uuid, p_br uuid, p_name text, p_ord int DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO therapists (id, org_id, branch_id, name, gender, show_online, display_order) VALUES (v, p_org, p_br, p_name, 'Female', true, COALESCE(p_ord, 0));
+  RETURN v;
+END $f$;
+-- a temporary transfer of p_t from its home into p_to, open [p_from_d p_from_t, p_to_d 00:00)
+CREATE FUNCTION pg_temp.lend(p_org uuid, p_t uuid, p_home uuid, p_to uuid, p_from_d date, p_from_t time, p_until date) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO staff_transfers (therapist_id, org_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, is_permanent)
+  VALUES (p_t, p_org, p_home, p_to, p_from_d, p_from_t, (p_until + time '00:00') AT TIME ZONE 'Asia/Kathmandu', false);
+  UPDATE therapists SET branch_id = p_home WHERE id = p_t;   -- the live branch stays home (as before a transfer is applied)
+END $f$;
+-- a booking of exact length and status (in-progress / paid / extended need the end written after the insert, like the desk does)
+CREATE FUNCTION pg_temp.bk2(p_br uuid, p_svc uuid, p_t uuid, p_d date, p_s time, p_e time, p_kind text DEFAULT 'plain') RETURNS uuid LANGUAGE plpgsql AS $f$
+DECLARE v_id uuid; v_e time := CASE WHEN p_kind = 'extended' THEN p_e - interval '15 minutes' ELSE p_e END;
+BEGIN
+  INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, payment_status)
+  VALUES (p_br, p_svc, p_t, 'ZZF bk ' || p_kind, '9800074900', p_d, p_s, v_e, (p_d + p_s) AT TIME ZONE 'Asia/Kathmandu', (p_d + v_e) AT TIME ZONE 'Asia/Kathmandu',
+          CASE p_kind WHEN 'in-progress' THEN 'In-Progress' WHEN 'paid' THEN 'Completed' ELSE 'Confirmed' END::booking_status, 1000, 1000,
+          CASE p_kind WHEN 'paid' THEN 'paid' ELSE 'unpaid' END)
+  RETURNING id INTO v_id;
+  IF p_kind = 'extended' THEN UPDATE bookings SET end_time = p_e, end_datetime = (p_d + p_e) AT TIME ZONE 'Asia/Kathmandu' WHERE id = v_id; END IF;   -- the end moves later after the insert
+  RETURN v_id;
+END $f$;
+DO $$
+DECLARE
+  v_org uuid; v_slug text; d date := current_date + 90; brA uuid; brB uuid; enf boolean; kind text; res jsonb; tt text[]; v_id uuid; k uuid; vid uuid; n0 int; n1 int;
+  pL uuid; pV uuid; pX uuid; pY uuid; pZ uuid; pA uuid; pB uuid; s uuid[] := '{}'; i int;
+  s30a uuid := gen_random_uuid(); s30b uuid := gen_random_uuid(); s60 uuid := gen_random_uuid();
+  sU uuid := gen_random_uuid(); sOnlyB uuid := gen_random_uuid(); sOnlyA uuid := gen_random_uuid();
+  sXY uuid := gen_random_uuid(); sBlk uuid := gen_random_uuid(); sZ uuid := gen_random_uuid(); sX uuid := gen_random_uuid();
+  cust jsonb := jsonb_build_object('full_name', 'ZZF guest', 'email', 'zzf@example.com', 'phone', '9800074901', 'gender', 'Female');
+BEGIN
+  SELECT u.org_id INTO v_org FROM users u WHERE u.email = 'admin@smoke.test';
+  SELECT slug INTO v_slug FROM organizations WHERE id = v_org;
+  UPDATE organizations SET marketplace_booking_enabled = true, multi_service_bookings = true, is_active = true,
+         settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr) VALUES
+    (s30a, v_org, 'ZZF a30', 30, 500), (s30b, v_org, 'ZZF b30', 30, 500), (s60, v_org, 'ZZF s60', 60, 1000),
+    (sU, v_org, 'ZZF U60', 60, 1000), (sOnlyB, v_org, 'ZZF onlyB30', 30, 500), (sOnlyA, v_org, 'ZZF onlyA30', 30, 500),
+    (sXY, v_org, 'ZZF XY60', 60, 1000), (sBlk, v_org, 'ZZF blk30', 30, 500), (sZ, v_org, 'ZZF Z30', 30, 500), (sX, v_org, 'ZZF X30', 30, 500);
+  ALTER TABLE bookings DISABLE TRIGGER trg_bookings_no_future_status;   -- in-progress / completed on a future date (rolled back)
+
+  ------------------------------------------------------------------ F1 (server side): a 2-service visit needs the whole hour; only the first 30 minutes is not the same question
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF b1', 365) RETURNING id INTO brB;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZF room ' || g, 1 FROM generate_series(1, 4) g;
+  pA := pg_temp.person(v_org, brB, 'ZZF p1');
+  PERFORM pg_temp.bk2(brB, s30a, NULL, d, '10:30', '11:00');                         -- unassigned 10:30: needs the only person
+  tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', s30a)));
+  PERFORM pg_temp.chk('10:00' = ANY (tt), 'F1 server: the first service alone fits at 10:00');
+  tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', s30a), jsonb_build_object('service_id', s30b)));
+  PERFORM pg_temp.chk(NOT ('10:00' = ANY (tt)), 'F1 server: both services at 10:00 do not fit (the client must send every service)');
+
+  FOREACH enf IN ARRAY ARRAY[false, true] LOOP
+    UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
+    d := current_date + 90 + CASE WHEN enf THEN 20 ELSE 0 END;
+
+    ---------------------------------------------------------------- F2: a lent person's booking at their HOME branch makes them busy at the branch they are lent to
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF home', 365) RETURNING id INTO brA;
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF lent', 365) RETURNING id INTO brB;
+    INSERT INTO rooms (branch_id, name, capacity) SELECT x.b, 'ZZF room ' || g, 1 FROM generate_series(1, 4) g, (VALUES (brA), (brB)) x(b);
+    pL := pg_temp.person(v_org, brA, 'ZZF lent L');
+    PERFORM pg_temp.lend(v_org, pL, brA, brB, d - 1, '00:00', d + 2);                 -- at B all day d; B has nobody else
+    res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk((res->>'success')::boolean, format('F2[enforce=%s] control: L is free, Any at B 10:00 accepted %s', enf, res));
+    FOREACH kind IN ARRAY ARRAY['plain', 'staggered', 'extended', 'in-progress', 'paid', 'junction'] LOOP
+      UPDATE organizations SET enforce_staff_availability = false WHERE id = v_org;   -- the home booking was made before L was lent (the guard would refuse it now)
+      v_id := pg_temp.bk2(brA, s60, CASE WHEN kind = 'junction' THEN NULL ELSE pL END, d,
+                          CASE kind WHEN 'staggered' THEN '10:15' ELSE '09:30' END::time, CASE kind WHEN 'staggered' THEN '11:15' ELSE '10:30' END::time, kind);
+      IF kind = 'junction' THEN INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (v_id, pL, '09:30', '10:30'); END IF;
+      UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
+      res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+      tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', s60)));
+      PERFORM pg_temp.chk(res->>'error_code' = 'ANY_CAPACITY_FULL' AND NOT ('10:00' = ANY (tt)) AND '11:30' = ANY (tt),
+        format('F2[enforce=%s] %s booking of L at home: Any at B 10:00 refused by create and read (11:30 still open): create=%s read=%s', enf, kind, res->>'error_code', tt));
+      PERFORM set_config('zenly.change_reason', 'ZZF test', true);
+      DELETE FROM booking_therapists WHERE booking_id = v_id; DELETE FROM bookings WHERE id = v_id;
+    END LOOP;
+
+    ---------------------------------------------------------------- F3: a person lent on OTHER days, or later in the day, is not free outside the transfer window
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF home3', 365) RETURNING id INTO brA;
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF lent3', 365) RETURNING id INTO brB;
+    INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZF room ' || g, 1 FROM generate_series(1, 4) g;
+    pV := pg_temp.person(v_org, brA, 'ZZF visitor V');
+    PERFORM pg_temp.lend(v_org, pV, brA, brB, d + 7, '12:00', d + 9);                -- at B from d+7 12:00 until d+9 00:00
+    res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk(res->>'error_code' = 'ANY_CAPACITY_FULL' AND cardinality(tt) = 0,
+      format('F3[enforce=%s] a week before the window: nobody at B, create and read refuse: create=%s read=%s', enf, res, tt));
+    res := pg_temp.try_create(v_slug, brB, d + 7, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    tt := pg_temp.times(v_slug, brB, d + 7, jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk(res->>'error_code' = 'ANY_CAPACITY_FULL' AND NOT ('10:00' = ANY (tt)) AND NOT ('11:30' = ANY (tt)) AND '12:00' = ANY (tt),
+      format('F3[enforce=%s] window opens 12:00: 10:00 and 11:30 (ends 12:30) refused, 12:00 open: create=%s read=%s', enf, res->>'error_code', tt));
+    res := pg_temp.try_create(v_slug, brB, d + 8, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk((res->>'success')::boolean, format('F3[enforce=%s] control: inside the window (d+8 10:00) accepted: %s', enf, res));
+
+    ---------------------------------------------------------------- F5: a named row reserves its person in the Any search (mixed visit)
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF mixed', 365) RETURNING id INTO brB;
+    INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZF room ' || g, 1 FROM generate_series(1, 6) g;
+    pA := pg_temp.person(v_org, brB, 'ZZF A'); pB := pg_temp.person(v_org, brB, 'ZZF B');
+    INSERT INTO service_therapists (service_id, therapist_id) VALUES (sOnlyB, pB), (sOnlyA, pA);   -- sU: both (no list)
+    FOREACH kind IN ARRAY ARRAY['plain', 'staggered', 'extended', 'in-progress', 'paid'] LOOP
+      -- U, unassigned, overlaps both rows of the visit (10:00-10:30 named A, 10:30-11:00 Any = only B)
+      v_id := pg_temp.bk2(brB, sU, NULL, d, CASE kind WHEN 'staggered' THEN '10:15' ELSE '10:00' END::time, CASE kind WHEN 'staggered' THEN '10:45' ELSE '11:00' END::time, kind);
+      res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sOnlyA, 'therapist_id', pA), jsonb_build_object('service_id', sOnlyB)));
+      tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', sOnlyA, 'therapist_id', pA), jsonb_build_object('service_id', sOnlyB)));
+      PERFORM pg_temp.chk(res->>'error_code' = 'ANY_CAPACITY_FULL' AND NOT ('10:00' = ANY (tt)),
+        format('F5[enforce=%s] %s U + visit (A named, Any=B): U would have nobody; create and read refuse: create=%s read has 10:00=%s', enf, kind, res, '10:00' = ANY (tt)));
+      res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sOnlyA, 'therapist_id', pA)));
+      PERFORM pg_temp.chk((res->>'success')::boolean, format('F5[enforce=%s] %s control: named A alone is fine (U takes B): %s', enf, kind, res));
+      res := pg_temp.try_create(v_slug, brB, d, '11:00', jsonb_build_array(jsonb_build_object('service_id', sOnlyA, 'therapist_id', pA), jsonb_build_object('service_id', sOnlyB)));
+      PERFORM pg_temp.chk((res->>'success')::boolean, format('F5[enforce=%s] %s control: the same mixed visit at 11:00 is fine: %s', enf, kind, res));
+      PERFORM set_config('zenly.change_reason', 'ZZF test', true);
+      DELETE FROM bookings WHERE id = v_id;
+    END LOOP;
+  END LOOP;
+  UPDATE organizations SET enforce_staff_availability = false WHERE id = v_org;
+  d := current_date + 130;
+
+  ------------------------------------------------------------------ F4: create must give the same verdict as the read (the full visit), not stop on a prefix that hit the cap
+  -- X,Y,Z + s1..s7. U = unassigned 10:00-11:00 (X or Y, X listed first). 8 unassigned 10:00-10:30 (X or s1..s7). Visit: row 0 = Z only (10:00), row 1 = X only (10:30).
+  -- Row 0 alone: U takes X, then 8 units for s1..s7 -> exhaustive search over the cap. Whole visit: row 1 takes X, U takes Y, the 8 fit at once.
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF cap', 365) RETURNING id INTO brB;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZF room ' || g, 1 FROM generate_series(1, 14) g;
+  pX := pg_temp.person(v_org, brB, 'ZZF X', 1); pY := pg_temp.person(v_org, brB, 'ZZF Y', 2); pZ := pg_temp.person(v_org, brB, 'ZZF Z', 3);
+  FOR i IN 1..7 LOOP s := s || pg_temp.person(v_org, brB, 'ZZF s' || i, 10 + i); END LOOP;
+  INSERT INTO service_therapists (service_id, therapist_id) VALUES (sXY, pX), (sXY, pY), (sZ, pZ), (sX, pX), (sBlk, pX);
+  INSERT INTO service_therapists (service_id, therapist_id) SELECT sBlk, x FROM unnest(s) x;
+  PERFORM pg_temp.bk2(brB, sXY, NULL, d, '10:00', '11:00');
+  FOR i IN 1..8 LOOP PERFORM pg_temp.bk2(brB, sBlk, NULL, d, '10:00', '10:30'); END LOOP;
+  tt := pg_temp.times(v_slug, brB, d, jsonb_build_array(jsonb_build_object('service_id', sZ), jsonb_build_object('service_id', sX)));
+  res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', sZ), jsonb_build_object('service_id', sX)));
+  PERFORM pg_temp.chk(('10:00' = ANY (tt)) = COALESCE((res->>'success')::boolean, false) AND '10:00' = ANY (tt),
+    format('F4 read and create agree on 10:00 (read lists it, create accepts): read has 10:00=%s create=%s', '10:00' = ANY (tt), res));
+
+  ------------------------------------------------------------------ F7: deleting the visit's first booking keeps its request key (a retry does not book again)
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZF key', 365) RETURNING id INTO brB;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZF room ' || g, 1 FROM generate_series(1, 4) g;
+  PERFORM pg_temp.person(v_org, brB, 'ZZF k1'); PERFORM pg_temp.person(v_org, brB, 'ZZF k2');
+  k := gen_random_uuid();
+  res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30a), jsonb_build_object('service_id', s30b)), cust, NULL, NULL, k);
+  vid := (res->>'visit_id')::uuid;
+  PERFORM pg_temp.chk((res->>'success')::boolean, 'F7 setup: visit created ' || res::text);
+  PERFORM set_config('zenly.change_reason', 'ZZF test', true);
+  DELETE FROM bookings WHERE visit_id = vid AND client_request_id = k;               -- the admin deletes row 0 (the one that held the key)
+  SELECT count(*) INTO n0 FROM bookings WHERE branch_id = brB;
+  res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30a), jsonb_build_object('service_id', s30b)), cust, NULL, NULL, k);
+  SELECT count(*) INTO n1 FROM bookings WHERE branch_id = brB;
+  PERFORM pg_temp.chk(n1 = n0 AND (res->>'visit_id')::uuid IS NOT DISTINCT FROM vid AND jsonb_array_length(res->'rows') = 1,
+    format('F7 retry with the same key books nothing and replays the visit (rows %s -> %s): %s', n0, n1, res));
+  -- the other row deleted too: the key still books nothing
+  DELETE FROM bookings WHERE visit_id = vid;
+  res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30a), jsonb_build_object('service_id', s30b)), cust, NULL, NULL, k);
+  PERFORM pg_temp.chk(res->>'error_code' = 'IDEMPOTENCY_KEY_CONFLICT' AND NOT EXISTS (SELECT 1 FROM bookings WHERE branch_id = brB),
+    'F7 every row deleted: the key is refused, nothing booked: ' || res::text);
+
+  ALTER TABLE bookings ENABLE TRIGGER trg_bookings_no_future_status;
+  IF EXISTS (SELECT 1 FROM zz_f WHERE NOT ok) THEN
+    RAISE EXCEPTION 'CodeRabbit findings: % FAILED: %', (SELECT count(*) FROM zz_f WHERE NOT ok), (SELECT string_agg(label, E'\n' ORDER BY n) FROM zz_f WHERE NOT ok);
+  END IF;
+END $$;
 ROLLBACK;
 SELECT '748 PASSED' AS result;
