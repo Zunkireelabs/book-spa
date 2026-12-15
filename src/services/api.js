@@ -2827,16 +2827,16 @@ export async function setReferralCommission({ bookingId, commissionType, commiss
 // dates (inclusive); omit for all-time.
 export async function getReferralsReport({ branchId, from, to } = {}) {
   try {
-    let query = supabase
-      .from('bookings')
-      .select('id, booking_number, customer_name, date, final_amount, referred_by, referral_commission_type, referral_commission_value, service_name_snapshot')
-      .eq('payment_status', 'paid')
-      .not('referred_by', 'is', null);
-    if (from) query = query.gte('date', from);
-    if (to) query = query.lte('date', to);
-    query = withBranch(query, branchId);
-    const { data: bookings, error } = await query;
-    if (error) throw error;
+    const bookings = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('bookings')
+        .select('id, booking_number, customer_name, date, final_amount, referred_by, referral_commission_type, referral_commission_value, service_name_snapshot', opts)
+        .eq('payment_status', 'paid')
+        .not('referred_by', 'is', null);
+      if (from) query = query.gte('date', from);
+      if (to) query = query.lte('date', to);
+      return withBranch(query, branchId).order('id');
+    });
 
     const groups = {};
     for (const b of (bookings || [])) {
@@ -6296,18 +6296,19 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
 
   // 2. Count of paid bookings in range (display only — revenue math for open
   // dates is payment-mode-aware and computed per date below, not from this).
+  // ZNLY-766: a head count, so the number is exact past 1,000 rows and no rows travel.
   let bookingsQuery = supabase
     .from('bookings')
-    .select('date')
+    .select('id', { count: 'exact', head: true })
     .eq('payment_status', 'paid')
     .gte('date', startDate)
     .lte('date', endDate);
   bookingsQuery = withBranch(bookingsQuery, branchId);
-  const { data: bookings, error: bookingsError } = await bookingsQuery;
+  const { count: paidCount, error: bookingsError } = await bookingsQuery;
 
   if (bookingsError) throw bookingsError;
 
-  const paidBookings = (bookings || []).length;
+  const paidBookings = paidCount || 0;
 
   // 3. Live revenue for open (not-yet-closed) dates in range — delegates to
   // getDailySummary per date, the exact function closeDay() persists into
@@ -12884,43 +12885,39 @@ export async function getRiskIndicators({ branchId, date }) {
     const sixtyDaysAgo = addDays(today, -60);
 
     // 1. Unpaid risk: Confirmed/Completed + unpaid
-    let unpaidQuery = supabase
+    // ZNLY-766: every read below pages (PostgREST cuts a reply at 1,000 rows silently); a failed page throws, so a short read never looks complete.
+    const unpaidQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, final_amount')
+      .select('id, final_amount', opts)
       .in('status', ['Confirmed', 'Completed'])
-      .eq('payment_status', 'unpaid');
-    unpaidQuery = withBranch(unpaidQuery, branchId);
+      .eq('payment_status', 'unpaid'), branchId).order('id'));
 
     // 2. Last 7 days bookings (for cancellation/no-show rates)
-    let last7dQuery = supabase
+    const last7dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, status, cancellation_reason')
+      .select('id, status, cancellation_reason', opts)
       .gte('date', sevenDaysAgo)
-      .lte('date', today);
-    last7dQuery = withBranch(last7dQuery, branchId);
+      .lte('date', today), branchId).order('id'));
 
     // 3. Previous 7 days (days 8-14 ago, for trend delta)
-    let prev7dQuery = supabase
+    const prev7dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, status')
+      .select('id, status', opts)
       .gte('date', fourteenDaysAgo)
-      .lt('date', sevenDaysAgo);
-    prev7dQuery = withBranch(prev7dQuery, branchId);
+      .lt('date', sevenDaysAgo), branchId).order('id'));
 
     // 4. Last 30 days bookings (for discount analysis)
-    let last30dQuery = supabase
+    const last30dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, base_amount, discount_amount, discount_approved_by')
+      .select('id, base_amount, discount_amount, discount_approved_by', opts)
       .gte('date', thirtyDaysAgo)
-      .lte('date', today);
-    last30dQuery = withBranch(last30dQuery, branchId);
+      .lte('date', today), branchId).order('id'));
 
     // 5. All completed bookings per customer (for retention risk)
-    let allCustomerQuery = supabase
+    const allCustomerQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('customer_phone, date')
-      .eq('status', 'Completed');
-    allCustomerQuery = withBranch(allCustomerQuery, branchId);
+      .select('customer_phone, date', opts)
+      .eq('status', 'Completed'), branchId).order('id'));
 
     // Run all queries in parallel
     const [
@@ -13828,23 +13825,24 @@ export async function getTherapistPerformance({ branchId, fromDate, toDate }) {
     const therapistIds = therapists.map(t => t.id);
 
     // 2. Fetch bookings + attendance in parallel
-    let bookingsQuery = supabase
+    // ZNLY-766: both reads page (a branch/month can pass PostgREST's silent 1,000-row cut).
+    const bookingsQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('therapist_id, date, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime')
+      .select('therapist_id, date, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime', opts)
       .gte('date', startDate)
       .lte('date', endDate)
       .in('therapist_id', therapistIds)
-      .in('status', ['Confirmed', 'In-Progress', 'Completed']);
-    bookingsQuery = withBranch(bookingsQuery, branchId);
+      .in('status', ['Confirmed', 'In-Progress', 'Completed']), branchId).order('id'));
     // Not branch-scoped: already filtered to this branch's therapistIds above,
     // and therapist_attendance is keyed by (therapist_id, date) globally — an
     // extra branch_id filter here would drop rows marked before a same-day transfer.
-    const attendanceQuery = supabase
+    const attendanceQuery = pagedResult((opts) => supabase
       .from('therapist_attendance')
-      .select('therapist_id, date, status, check_in_time, check_out_time')
+      .select('therapist_id, date, status, check_in_time, check_out_time', opts)
       .gte('date', startDate)
       .lte('date', endDate)
-      .in('therapist_id', therapistIds);
+      .in('therapist_id', therapistIds)
+      .order('therapist_id').order('date')); // UNIQUE (therapist_id, date)
     const [bookingsResult, attendanceResult] = await Promise.all([
       bookingsQuery,
       attendanceQuery,
@@ -15111,15 +15109,13 @@ const nepalMonthOf = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone
 // Returns every paid booking this branch pays for in the month (at home and at other branches). Overall reads everything directly.
 export async function fetchHomePayrollBookings({ branchId, firstDay, lastDay }) {
   if (isOverallBranch(branchId)) {
-    const { data, error } = await supabase.from('bookings')
-      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value, branch_id')
-      .eq('status', 'Completed').eq('payment_status', 'paid').gte('date', firstDay).lte('date', lastDay);
-    if (error) throw error;
-    return data || [];
+    // ZNLY-766: PostgREST cuts a reply at 1,000 rows without an error; a month of the largest org is over that.
+    return fetchAllPages((opts) => supabase.from('bookings')
+      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value, branch_id', opts)
+      .eq('status', 'Completed').eq('payment_status', 'paid').gte('date', firstDay).lte('date', lastDay).order('id'));
   }
-  const { data, error } = await supabase.rpc('payroll_home_bookings', { p_branch_id: resolveBranchId(branchId), p_from: firstDay, p_to: lastDay });
-  if (error) throw error;
-  return data || [];
+  // The RPC output has no unique key to page on; p_from/p_to are its only date filter, so date chunks partition its rows exactly.
+  return readRangeChunked((from, to) => supabase.rpc('payroll_home_bookings', { p_branch_id: resolveBranchId(branchId), p_from: from, p_to: to }), firstDay, lastDay);
 }
 
 // People this branch pays for in the month who have since moved away for good: commission-only lines, no salary here.
@@ -15164,15 +15160,13 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
   let earnedRows0 = [];
   let homeSales = [];
   if (isOverallBranch(branchId)) {
-    const { data, error: earnedErr } = await withBranch(supabase
+    earnedRows0 = await fetchAllPages((opts) => withBranch(supabase
       .from('product_sales')
-      .select('sold_by_therapist_id, total_amount, products(earns_commission)')
+      .select('sold_by_therapist_id, total_amount, products(earns_commission)', opts)
       .in('sold_by_therapist_id', therapistIds)
       .is('refunded_at', null)
       .gte('created_at', from)
-      .lt('created_at', to), branchId);
-    if (earnedErr) throw earnedErr;
-    earnedRows0 = data || [];
+      .lt('created_at', to), branchId).order('id'));
   } else {
     let rows = inputs?.homeSales;
     if (!inputs) {
@@ -15195,15 +15189,13 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
   const lowerBound = nepalMonthStart(prevPeriodMonth(periodMonth));
   let refundRows0 = [];
   if (isOverallBranch(branchId)) {
-    const { data, error: refundErr } = await withBranch(supabase
+    refundRows0 = await fetchAllPages((opts) => withBranch(supabase
       .from('product_sales')
-      .select('sold_by_therapist_id, total_amount, created_at, refunded_at, products(earns_commission)')
+      .select('sold_by_therapist_id, total_amount, created_at, refunded_at, products(earns_commission)', opts)
       .in('sold_by_therapist_id', therapistIds)
       .not('refunded_at', 'is', null)
       .gte('refunded_at', lowerBound)
-      .lt('refunded_at', to), branchId);
-    if (refundErr) throw refundErr;
-    refundRows0 = data || [];
+      .lt('refunded_at', to), branchId).order('id'));
   }
   const refundRows = [...refundRows0, ...homeSales.filter((r) => r.refunded_at).map(asProductRow)];
   const candidates = (refundRows || []).filter((r) => {
