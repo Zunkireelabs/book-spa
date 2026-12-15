@@ -613,6 +613,13 @@ export async function fetchTherapistAvailabilityWindow(orgSlug, branchId, startD
   return { bookings: data || [] };
 }
 
+// ZNLY-757: the start times of one day where "Any professional" can really be served (the same search the booking create runs). Throws on a transport error.
+export async function fetchOpenAnyTimes(orgSlug, branchId, date, rows) {
+  const { data, error } = await supabase.rpc('public_get_open_any_times', { p_org_slug: orgSlug, p_branch_id: branchId, p_date: date, p_rows: rows });
+  if (error) throw error;
+  return data?.success ? data.times || [] : null; // null = the server could not answer for these rows: the caller keeps its own estimate
+}
+
 // The rule's own per-therapist, per-day shifts for the calendar's visible range (therapist_shifts_for_range). Best-effort:
 // the calendar still renders without shading if this fails (e.g. a database without migration-354).
 export async function fetchShiftsForRange({ branchId, startDate, endDate }) {
