@@ -25,6 +25,23 @@
 --     F4/F5 _online_any_eval: the verdict is the whole-visit search (prefixes only name the failing row); named rows reserve their person in a visit with an Any row.
 --     F6 new trigger functions _bookings_day_lock / _booking_therapists_day_lock: every booking write on a branch-day (today or later) takes the visit's lock.
 --     F7 new table online_visit_requests (RLS on, no policy, no grants): the visit's request key, kept even if its bookings are deleted.
+-- LOCK ORDER (QE, deadlock fix): every path takes online:<branch>:<date> BEFORE any other lock. Postgres fires same-timing triggers in name (byte) order, so the
+--   day-lock triggers are named _01_* : after _00_view_only (no lock, refuses a view-only login first), before every trg_* and bookings_normalize_phone.
+--   Before this they were trg_bookings_day_lock, which fired AFTER trg_booking_number: a desk insert took booking_number:<date> then online, a visit took online
+--   then booking_number (its own inserts) -> 77/80 desk inserts "deadlock detected" when started within 30 ms.
+--   Advisory locks on a booking write, in the order they fire:
+--     bookings  BEFORE I, U OF (who/when/where cols)  _01_bookings_day_lock         online:<branch>:<date> (and the old day on a move; keys sorted)
+--               BEFORE I                              trg_booking_number            booking_number:<date>          (generate_booking_number)
+--               BEFORE I,U OF branch,therapist,date.. trg_online_capacity_check     online:<branch>:<date>  re-entrant (check_branch_online_capacity, online rows only)
+--               BEFORE I,U OF room_id,date,..         trg_room_capacity_check       <room><date>                   (check_room_capacity)
+--               AFTER  I                              trg_zz_booking_combo_items_from_request -> booking_combo_items inserts (below)
+--               AFTER  I                              trg_sync_booking_therapists   -> booking_therapists insert (below)
+--     booking_therapists  BEFORE I,U,D  _01_booking_therapists_day_lock  online:<branch>:<date> of its booking;  BEFORE I,U OF room_id  trg_booking_therapist_room_capacity_check  <room><date>
+--     booking_combo_items BEFORE I,U,D  _01_combo_items_day_lock         online:<branch>:<date> of its booking;  BEFORE I,U OF room_id  trg_booking_combo_item_room_capacity_check <room><date>
+--   No other trigger on these tables takes an advisory lock, FOR UPDATE or LOCK TABLE. public_create_visit: online lock FIRST (step 1), then its inserts (same order as above).
+--   The bookings day lock's column list covers every column a lock-taking trigger fires on (room_id, extra_minutes added), so no statement takes a room or
+--   number lock without the day lock first. Row locks (reschedule_booking, extend_booking ... SELECT .. FOR UPDATE of an existing booking, then UPDATE -> online)
+--   do not cycle: a visit only inserts new rows and never waits on an existing booking's row lock.
 -- g2-ok: update_org_profile_settings keeps migration 442's settings (plpgsql, no plan_cache_mode; a one-row admin write). The new jsonb functions are plpgsql + force_custom_plan.
 -- Idempotent (CREATE OR REPLACE throughout; the one DROP + CREATE is _online_visit_plan, a service_role-only helper, and public_get_bookable_services, grants re-applied below).
 -- Rollback (manual), EVERY function this migration creates or replaces:
@@ -33,8 +50,8 @@
 --   DROP: _online_row_price(uuid,uuid), _booking_is_unassigned(uuid,uuid), _online_max_services(boolean,jsonb), _online_busy_day(text,uuid,date), _online_any_elig(...), _online_any_search(...),
 --   _online_any_eval(text,uuid,date,jsonb,int[],boolean,jsonb), _online_any_slot_open(text,uuid,uuid,date,time,time,jsonb), _online_visit_plan(text,uuid,date,time,jsonb,boolean),
 --   _online_visit_result(uuid), public_get_online_booking_settings(text), public_quote_visit(text,uuid,date,time,jsonb), public_get_open_any_times(text,uuid,date,jsonb,int),
---   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid); DROP TRIGGER trg_bookings_day_lock ON bookings, trg_booking_therapists_day_lock ON booking_therapists,
---   then DROP FUNCTION _bookings_day_lock(), _booking_therapists_day_lock(); DROP TABLE online_visit_requests.  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
+--   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid); DROP TRIGGER _01_bookings_day_lock ON bookings, _01_booking_therapists_day_lock ON
+--   booking_therapists, _01_combo_items_day_lock ON booking_combo_items, then DROP FUNCTION _bookings_day_lock(), _booking_therapists_day_lock(); DROP TABLE online_visit_requests.  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
 
 BEGIN;
 
@@ -555,7 +572,7 @@ $$;
 -- public_create_visit checks the day (who is free, who is needed) under pg_advisory_xact_lock('online:<branch>:<date>') and then writes. A desk booking
 -- (created_by set) took no lock, so one committed between the check and the write and both stood. Now every insert, and every update that changes who is
 -- needed when, takes the same lock for its branch-day (both days when it moves): it waits for a visit in progress, and a visit waits for it.
--- Past days are skipped (online visits are never in the past; imports of history would only fill the lock table). Locks are taken in key order (no deadlock
+-- The triggers are named _01_* so they fire before every other lock-taking trigger (see LOCK ORDER in the header). Past days are skipped (online visits are never in the past; imports of history would only fill the lock table). Locks are taken in key order (no deadlock
 -- between two moves). The lock is re-entrant, so the visit's own inserts and check_branch_online_capacity (same key) do not block themselves.
 CREATE OR REPLACE FUNCTION public._bookings_day_lock()
  RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public'
@@ -574,10 +591,13 @@ BEGIN
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public._bookings_day_lock() FROM PUBLIC, anon, authenticated;
-DROP TRIGGER IF EXISTS trg_bookings_day_lock ON public.bookings;
-CREATE TRIGGER trg_bookings_day_lock BEFORE INSERT OR UPDATE OF branch_id, date, start_time, end_time, therapist_id, service_id, status, gender_preference
+DROP TRIGGER IF EXISTS trg_bookings_day_lock ON public.bookings;   -- the earlier name (fired after trg_booking_number: deadlock)
+DROP TRIGGER IF EXISTS "_01_bookings_day_lock" ON public.bookings;
+-- room_id, extra_minutes: trg_room_capacity_check fires on them, so they must take the day lock first too
+CREATE TRIGGER "_01_bookings_day_lock" BEFORE INSERT OR UPDATE OF branch_id, date, start_time, end_time, therapist_id, service_id, status, gender_preference, room_id, extra_minutes
   ON public.bookings FOR EACH ROW EXECUTE FUNCTION public._bookings_day_lock();
--- an assignment change (a companion / step person added or removed) changes who is needed too: same lock, through the booking's branch-day
+-- an assignment change (a companion / step person added or removed, a combo line moved) changes who is needed too: same lock, through the booking's branch-day.
+-- Used by booking_therapists AND booking_combo_items (both carry booking_id; both take a room lock after it).
 CREATE OR REPLACE FUNCTION public._booking_therapists_day_lock()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $$
@@ -594,8 +614,12 @@ BEGIN
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END $$;
 REVOKE ALL ON FUNCTION public._booking_therapists_day_lock() FROM PUBLIC, anon, authenticated;
-DROP TRIGGER IF EXISTS trg_booking_therapists_day_lock ON public.booking_therapists;
-CREATE TRIGGER trg_booking_therapists_day_lock BEFORE INSERT OR UPDATE OR DELETE ON public.booking_therapists
+DROP TRIGGER IF EXISTS trg_booking_therapists_day_lock ON public.booking_therapists;   -- the earlier name
+DROP TRIGGER IF EXISTS "_01_booking_therapists_day_lock" ON public.booking_therapists;
+CREATE TRIGGER "_01_booking_therapists_day_lock" BEFORE INSERT OR UPDATE OR DELETE ON public.booking_therapists
+  FOR EACH ROW EXECUTE FUNCTION public._booking_therapists_day_lock();
+DROP TRIGGER IF EXISTS "_01_combo_items_day_lock" ON public.booking_combo_items;
+CREATE TRIGGER "_01_combo_items_day_lock" BEFORE INSERT OR UPDATE OR DELETE ON public.booking_combo_items
   FOR EACH ROW EXECUTE FUNCTION public._booking_therapists_day_lock();
 
 -- ── 4c. CodeRabbit F7: the visit's request key, kept apart from the booking rows (deleting a booking must not free the key for a second visit). ─────

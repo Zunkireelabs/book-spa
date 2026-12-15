@@ -13,8 +13,8 @@ cleanup() {
          DELETE FROM customers WHERE full_name LIKE 'ZZ748C%';
          DELETE FROM rooms WHERE name LIKE 'ZZ748C%'; DELETE FROM therapists WHERE name LIKE 'ZZ748C%';
          DELETE FROM services WHERE name LIKE 'ZZ748C%';
-         DELETE FROM audit_logs WHERE branch_id IN (SELECT id FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r')); -- last: the deletes above write audit rows too
-         DELETE FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r');" >/dev/null || echo "CLEANUP FAILED: remove ZZ748C rows by hand"
+         DELETE FROM audit_logs WHERE branch_id IN (SELECT id FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r', 'ZZ748C x')); -- last: the deletes above write audit rows too
+         DELETE FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r', 'ZZ748C x');" >/dev/null || echo "CLEANUP FAILED: remove ZZ748C rows by hand"
 }
 trap cleanup EXIT
 $P <<SQL
@@ -70,4 +70,49 @@ if [ "$NR" = "1" ] && [ "$F6CODE" = "ANY_CAPACITY_FULL" ]; then
 else
   echo "F6 FAIL: visit answered $F6CODE after $((T1 - T0))s; $NR bookings at 14:00 for 1 person (expected the visit refused, 1 booking)"; exit 1
 fi
+# Lock order (QE deadlock): a desk insert and a visit on the same branch-day, started within ~30 ms of each other, in BOTH orders, RUNS times each.
+# Before the _01_ rename a desk insert took booking_number:<date> then online:<branch>:<date>, a visit online then booking_number -> "deadlock detected".
+# Two cases: an unassigned desk row vs a visit with one Any row; a desk row named for the one person vs a visit [that person named, Any]. Each run uses its own
+# day. Expect 0 deadlocks, and in the named case the one person never holds two overlapping active bookings.
+RUNS=${RUNS:-40}
+$P <<SQL
+DO \$\$ DECLARE v_org uuid; v_br uuid; BEGIN
+  SELECT org_id INTO v_org FROM users WHERE email = 'admin@smoke.test';
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZ748C x', 365) RETURNING id INTO v_br;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT v_br, 'ZZ748C xroom ' || g, 1 FROM generate_series(1, 4) g;
+  INSERT INTO therapists (org_id, branch_id, name, gender, show_online) VALUES (v_org, v_br, 'ZZ748C x1', 'Female', true);
+END \$\$;
+SQL
+read -r XBR XT <<<"$($P -F' ' -c "select b.id, (select id from therapists where name='ZZ748C x1') from branches b where b.name='ZZ748C x'")"
+RACE=$(mktemp -d); DEAD_TOTAL=0; DOUBLE_TOTAL=0; SUMMARY=""
+race() {  # $1 case (unassigned|named)  $2 order (desk|visit) = which starts first
+  local dl=0 dbl=0 both=0 i day desk visit t1 t2 DO
+  for i in $(seq 1 "$RUNS"); do
+    case "$1-$2" in unassigned-desk) DO=30;; unassigned-visit) DO=80;; named-desk) DO=130;; named-visit) DO=180;; esac
+    day=$($P -c "select (current_date + $DO + $i)::text")
+    if [ "$1" = named ]; then
+      desk_t="'$XT'"; vrows="[{\"service_id\":\"$SA\",\"therapist_id\":\"$XT\"},{\"service_id\":\"$SB\"}]"
+    else
+      desk_t="NULL"; vrows="[{\"service_id\":\"$SA\"}]"
+    fi
+    desk="INSERT INTO bookings (branch_id, service_id, therapist_id, customer_name, customer_phone, date, start_time, end_time, start_datetime, end_datetime, status, base_amount, final_amount, created_by)
+          VALUES ('$XBR', '$SA', $desk_t, 'ZZ748C xdesk', '9800074780', '$day', '14:00', '15:00', ('$day'::date + time '14:00') AT TIME ZONE 'Asia/Kathmandu', ('$day'::date + time '15:00') AT TIME ZONE 'Asia/Kathmandu', 'Confirmed', 1000, 1000, '$ADMIN_ID')"
+    visit="set role service_role; select public.public_create_visit('$SLUG','$XBR','$day','14:00','$vrows'::jsonb,'{\"full_name\":\"ZZ748C xvisit\",\"phone\":\"9800074781\",\"email\":\"zz748x@example.com\",\"gender\":\"Female\"}'::jsonb,NULL,NULL,'$(uuidgen | tr 'A-Z' 'a-z')')"
+    t1=$desk; t2=$visit; [ "$2" = visit ] && { t1=$visit; t2=$desk; }
+    ( $P -c "$t1" > "$RACE/a" 2>&1 || true ) & ( sleep "0.0$((RANDOM % 3))"; $P -c "$t2" > "$RACE/b" 2>&1 || true ) & wait
+    grep -qi 'deadlock' "$RACE/a" "$RACE/b" && dl=$((dl + 1))
+    [ "$($P -c "select count(*) from bookings where branch_id='$XBR' and date='$day' and customer_name='ZZ748C xdesk'")" = 1 ] \
+      && grep -q '"success": true' "$RACE/a" "$RACE/b" && both=$((both + 1))
+    # the one person: two overlapping active bookings that day (named on the row or through booking_therapists) = a double booking
+    [ "$($P -c "with p as (select b.id, b.start_datetime s, b.end_datetime e from bookings b where b.branch_id='$XBR' and b.date='$day' and b.status not in ('Cancelled','No Show')
+                  and (b.therapist_id='$XT' or exists (select 1 from booking_therapists bt where bt.booking_id=b.id and bt.therapist_id='$XT')))
+                select count(*) from p a join p c on a.id < c.id and a.s < c.e and c.s < a.e")" = 0 ] || dbl=$((dbl + 1))
+  done
+  DEAD_TOTAL=$((DEAD_TOTAL + dl)); DOUBLE_TOTAL=$((DOUBLE_TOTAL + dbl))
+  SUMMARY="$SUMMARY
+  $1 desk vs visit, $2 first: $RUNS runs, $dl deadlocks, $dbl double bookings ($both runs where both committed)"
+}
+race unassigned desk; race unassigned visit; race named desk; race named visit
+echo "LOCK ORDER:$SUMMARY"
+[ "$DEAD_TOTAL" = 0 ] && [ "$DOUBLE_TOTAL" = 0 ] || { echo "FAIL: $DEAD_TOTAL deadlocks, $DOUBLE_TOTAL double bookings"; exit 1; }
 echo "748 concurrent PASSED (one visit $V1, 2 rows, no anon/authenticated EXECUTE, anon quote works)"
