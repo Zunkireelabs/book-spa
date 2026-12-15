@@ -608,6 +608,8 @@ CREATE TABLE IF NOT EXISTS public.online_visit_requests (
 );
 ALTER TABLE public.online_visit_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.online_visit_requests FROM PUBLIC, anon, authenticated;
+-- a view-only login writes nothing (migration 505's guard, same trigger every table carries; the znly-697 C1 check)
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.online_visit_requests FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
 COMMENT ON TABLE public.online_visit_requests IS 'ZNLY-748: idempotency key of each marketplace visit (public_create_visit). Outlives its booking rows so a retry never books twice.';
 
 -- ── 5. the plan: settings rules + chained times + prices. Shared by quote and create so they cannot drift. ──────────────
