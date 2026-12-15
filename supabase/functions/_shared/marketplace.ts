@@ -110,38 +110,50 @@ export interface CreateVisitBody {
   idempotency_key: string;
 }
 
-/** Returns the first problem as a plain message, or null when the body is usable. Shape only: every business rule is the RPC's. */
+// A visit starts on a whole minute: "16:00" or "16:00:00" (what the marketplace sends); "16:00:45" is refused, never rounded (the RPC refuses it too).
+// Visit-only: TIME_RE above stays as it is for marketplace-create-booking.
+const VISIT_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:00)?$/;
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const strOrNull = (v: unknown) => v === undefined || v === null || typeof v === 'string';
+
+/** Returns the first problem as a plain message, or null when the body is usable. Shape and types only: every business rule is the RPC's.
+ *  Every field is type-checked before use, so a value of the wrong type is a message (a 400), never a throw or an object passed on. */
 export function validateCreateVisitBody(body: unknown): string | null {
-  const b = body as Partial<CreateVisitBody> | null;
+  const b = body as Record<string, unknown> | null;
   if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Body must be a JSON object';
+  const c = b.customer as Record<string, unknown> | null | undefined;
   const required: Array<[string, unknown]> = [
     ['org_slug', b.org_slug],
     ['branch_id', b.branch_id],
     ['date', b.date],
     ['start_time', b.start_time],
     ['rows', b.rows],
-    ['customer.full_name', b.customer?.full_name],
-    ['customer.phone', b.customer?.phone],
+    ['customer.full_name', c?.full_name],
+    ['customer.phone', c?.phone],
     ['idempotency_key', b.idempotency_key],
   ];
   const missing = required.find(([, v]) => v === undefined || v === null || (typeof v === 'string' && v.trim() === ''));
   if (missing) return `Missing required field: ${missing[0]}`;
-  if (typeof b.org_slug !== 'string') return 'org_slug must be a string';
-  if (!UUID_RE.test(String(b.branch_id))) return 'branch_id must be a UUID';
-  if (!UUID_RE.test(String(b.idempotency_key))) return 'idempotency_key must be a UUID';
-  if (!DATE_RE.test(String(b.date))) return 'date must be YYYY-MM-DD';
-  if (!TIME_RE.test(String(b.start_time))) return 'start_time must be HH:MM';
+  if (!isStr(b.org_slug)) return 'org_slug must be a string';
+  if (!isStr(b.branch_id) || !UUID_RE.test(b.branch_id)) return 'branch_id must be a UUID';
+  if (!isStr(b.idempotency_key) || !UUID_RE.test(b.idempotency_key)) return 'idempotency_key must be a UUID';
+  if (!isStr(b.date) || !DATE_RE.test(b.date)) return 'date must be YYYY-MM-DD';
+  if (!isStr(b.start_time) || !VISIT_TIME_RE.test(b.start_time)) return 'start_time must be HH:MM in whole minutes';
   if (!Array.isArray(b.rows) || b.rows.length < 1 || b.rows.length > MAX_VISIT_ROWS) {
     return `rows must be a list of 1 to ${MAX_VISIT_ROWS} services`;
   }
   for (let i = 0; i < b.rows.length; i++) {
-    const r = b.rows[i] as Partial<VisitRow> | null;
-    if (!r || typeof r !== 'object') return `rows[${i}] must be an object`;
-    if (!UUID_RE.test(String(r.service_id))) return `rows[${i}].service_id must be a UUID`;
-    if (r.therapist_id != null && !UUID_RE.test(String(r.therapist_id))) return `rows[${i}].therapist_id must be a UUID or null`;
+    const r = b.rows[i] as Record<string, unknown> | null;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return `rows[${i}] must be an object`;
+    if (!isStr(r.service_id) || !UUID_RE.test(r.service_id)) return `rows[${i}].service_id must be a UUID`;
+    if (r.therapist_id != null && (!isStr(r.therapist_id) || !UUID_RE.test(r.therapist_id))) return `rows[${i}].therapist_id must be a UUID or null`;
   }
-  if (typeof b.customer?.full_name !== 'string') return 'customer.full_name must be a string';
-  if (!E164_RE.test(String(b.customer?.phone))) return 'customer.phone must be E.164, e.g. +9779800000000';
+  if (!c || !isStr(c.full_name)) return 'customer.full_name must be a string';
+  if (!isStr(c.phone) || !E164_RE.test(c.phone)) return 'customer.phone must be E.164, e.g. +9779800000000';
+  if (!strOrNull(c.email)) return 'customer.email must be a string or null';
+  if (!strOrNull(c.gender)) return 'customer.gender must be a string or null';
+  if (!strOrNull(b.special_requests)) return 'special_requests must be a string or null';
+  if (!strOrNull(b.gender_preference)) return 'gender_preference must be a string or null';
   return null;
 }
 

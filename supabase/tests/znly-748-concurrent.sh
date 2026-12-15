@@ -3,20 +3,32 @@
 # Usage: PGURL=postgresql://postgres:postgres@127.0.0.1:56422/postgres bash supabase/tests/znly-748-concurrent.sh   -> prints "748 concurrent PASSED"
 set -euo pipefail
 : "${PGURL:?set PGURL to the LOCAL database url}"
-case "$PGURL" in *127.0.0.1*|*localhost*) ;; *) echo "refusing: PGURL is not local"; exit 2;; esac
 P="psql $PGURL -v ON_ERROR_STOP=1 -At -q"
+# Local only, judged by the address psql really dialled after parsing every option (\conninfo: "Host Address" when a name was resolved, else "Host";
+# no text match on the URL, where "localhost" can sit in a password or be overridden by hostaddr=), and only the smoke DB.
+CONN=$($P -c '\conninfo') || { echo "refusing: cannot connect"; exit 2; }
+SERVER=$(printf '%s\n' "$CONN" | awk -F'|' '$1 == "Host Address" { a = $2 } $1 == "Host" { h = $2 } END { print (a != "" ? a : h) }')
+case "$SERVER" in 127.0.0.1|::1) ;; *) echo "refusing: psql connected to '$SERVER', not a loopback address"; exit 2;; esac
+[ "$($P -c "select count(*) from users where email = 'admin@smoke.test'")" = 1 ] || { echo "refusing: not the local smoke database (no admin@smoke.test)"; exit 2; }
+TMP=$(mktemp -d)                                            # every output file of this run; removed on exit
+read -r FLAGS_MBE FLAGS_MSB <<<"$($P -F' ' -c "select o.marketplace_booking_enabled, o.multi_service_bookings from organizations o join users u on u.org_id = o.id where u.email = 'admin@smoke.test'")"
 D=$($P -c "select (current_date + 20)::text")
 KEY=$(uuidgen | tr 'A-Z' 'a-z')
 cleanup() {
   $P -c "SET zenly.change_reason='ZZ748C cleanup';
+         DELETE FROM online_visit_requests WHERE visit_id IN (SELECT visit_id FROM bookings WHERE customer_name LIKE 'ZZ748C%');
          DELETE FROM bookings WHERE customer_name LIKE 'ZZ748C%';
          DELETE FROM customers WHERE full_name LIKE 'ZZ748C%';
          DELETE FROM rooms WHERE name LIKE 'ZZ748C%'; DELETE FROM therapists WHERE name LIKE 'ZZ748C%';
          DELETE FROM services WHERE name LIKE 'ZZ748C%';
          DELETE FROM audit_logs WHERE branch_id IN (SELECT id FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r', 'ZZ748C x')); -- last: the deletes above write audit rows too
-         DELETE FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r', 'ZZ748C x');" >/dev/null || echo "CLEANUP FAILED: remove ZZ748C rows by hand"
+         DELETE FROM branches WHERE name IN ('ZZ748C b', 'ZZ748C r', 'ZZ748C x');
+         UPDATE organizations SET marketplace_booking_enabled = '$FLAGS_MBE'::boolean, multi_service_bookings = '$FLAGS_MSB'::boolean
+         WHERE id = (SELECT org_id FROM users WHERE email = 'admin@smoke.test');" >/dev/null \
+    || { echo "CLEANUP FAILED: remove ZZ748C rows and restore the smoke org's two booking flags by hand"; return 1; }
 }
-trap cleanup EXIT
+# a failed check keeps its own exit code; a failed cleanup turns a pass into a failure
+trap 'rc=$?; cleanup || rc=1; rm -rf "$TMP"; exit $rc' EXIT
 $P <<SQL
 DO \$\$ DECLARE v_org uuid; v_br uuid; BEGIN
   SELECT org_id INTO v_org FROM users WHERE email = 'admin@smoke.test';
@@ -30,9 +42,9 @@ SQL
 read -r SLUG BR SA SB <<<"$($P -F' ' -c "select o.slug, b.id, (select id from services where name='ZZ748C A'), (select id from services where name='ZZ748C B') from branches b join organizations o on o.id=b.org_id where b.name='ZZ748C b'")"
 CALL="select public.public_create_visit('$SLUG','$BR','$D','10:00','[{\"service_id\":\"$SA\"},{\"service_id\":\"$SB\"}]'::jsonb,'{\"full_name\":\"ZZ748C guest\",\"phone\":\"9800074777\",\"email\":\"zz748c@example.com\",\"gender\":\"Female\"}'::jsonb,NULL,NULL,'$KEY')"
 # two sessions, same key, started together as service_role
-( $P -c "set role service_role; $CALL" > /tmp/zz748c.1 ) & ( $P -c "set role service_role; $CALL" > /tmp/zz748c.2 ) & wait
-V1=$(jq -r .visit_id /tmp/zz748c.1); V2=$(jq -r .visit_id /tmp/zz748c.2)
-[ "$V1" != "null" ] && [ "$V1" = "$V2" ] || { echo "FAIL: two calls, different visits: $V1 vs $V2"; cat /tmp/zz748c.1 /tmp/zz748c.2; exit 1; }
+( $P -c "set role service_role; $CALL" > "$TMP/ac6.1" ) & ( $P -c "set role service_role; $CALL" > "$TMP/ac6.2" ) & wait
+V1=$(jq -r .visit_id "$TMP/ac6.1"); V2=$(jq -r .visit_id "$TMP/ac6.2")
+[ "$V1" != "null" ] && [ "$V1" = "$V2" ] || { echo "FAIL: two calls, different visits: $V1 vs $V2"; cat "$TMP/ac6.1" "$TMP/ac6.2"; exit 1; }
 N=$($P -c "select count(*) from bookings where customer_name like 'ZZ748C%'"); [ "$N" = "2" ] || { echo "FAIL: expected 2 booking rows, found $N"; exit 1; }
 NV=$($P -c "select count(distinct visit_id) from bookings where customer_name like 'ZZ748C%'"); [ "$NV" = "1" ] || { echo "FAIL: expected 1 visit, found $NV"; exit 1; }
 # AC8: anon / authenticated hold no EXECUTE on public_create_visit. (NOT tested by calling it: on the local image supabase/postgres 17.6.1.111 ANY call that ends in
@@ -58,7 +70,7 @@ DESK="BEGIN; INSERT INTO bookings (branch_id, service_id, customer_name, custome
       VALUES ('$RBR', '$SA', 'ZZ748C desk', '9800074778', '$D', '14:00', '15:00', ('$D'::date + time '14:00') AT TIME ZONE 'Asia/Kathmandu', ('$D'::date + time '15:00') AT TIME ZONE 'Asia/Kathmandu', 'Confirmed', 1000, 1000, '$ADMIN_ID');
       SELECT pg_sleep(4); COMMIT;"
 VISIT="set role service_role; select public.public_create_visit('$SLUG','$RBR','$D','14:00','[{\"service_id\":\"$SA\"}]'::jsonb,'{\"full_name\":\"ZZ748C race\",\"phone\":\"9800074779\",\"email\":\"zz748r@example.com\",\"gender\":\"Female\"}'::jsonb,NULL,NULL,'$(uuidgen | tr 'A-Z' 'a-z')')"
-F6OUT=$(mktemp)
+F6OUT="$TMP/f6"
 ( $P -c "$DESK" >/dev/null ) & DPID=$!
 sleep 1.5                                                   # the desk row is inserted, not committed
 T0=$(date +%s); $P -c "$VISIT" > "$F6OUT"; T1=$(date +%s)
@@ -84,7 +96,7 @@ DO \$\$ DECLARE v_org uuid; v_br uuid; BEGIN
 END \$\$;
 SQL
 read -r XBR XT <<<"$($P -F' ' -c "select b.id, (select id from therapists where name='ZZ748C x1') from branches b where b.name='ZZ748C x'")"
-RACE=$(mktemp -d); DEAD_TOTAL=0; DOUBLE_TOTAL=0; SUMMARY=""
+RACE="$TMP/race"; mkdir "$RACE"; DEAD_TOTAL=0; DOUBLE_TOTAL=0; SUMMARY=""
 race() {  # $1 case (unassigned|named)  $2 order (desk|visit) = which starts first
   local dl=0 dbl=0 both=0 i day desk visit t1 t2 DO
   for i in $(seq 1 "$RUNS"); do
@@ -115,4 +127,7 @@ race() {  # $1 case (unassigned|named)  $2 order (desk|visit) = which starts fir
 race unassigned desk; race unassigned visit; race named desk; race named visit
 echo "LOCK ORDER:$SUMMARY"
 [ "$DEAD_TOTAL" = 0 ] && [ "$DOUBLE_TOTAL" = 0 ] || { echo "FAIL: $DEAD_TOTAL deadlocks, $DOUBLE_TOTAL double bookings"; exit 1; }
+trap - EXIT                                                 # the pass line only after a clean cleanup
+cleanup || { rm -rf "$TMP"; exit 1; }
+rm -rf "$TMP"
 echo "748 concurrent PASSED (one visit $V1, 2 rows, no anon/authenticated EXECUTE, anon quote works)"

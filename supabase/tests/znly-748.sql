@@ -414,9 +414,15 @@ BEGIN
   END;
   RETURN res;
 END $f$;
-CREATE FUNCTION pg_temp.times(p_slug text, p_br uuid, p_d date, p_rows jsonb, p_step int DEFAULT 30) RETURNS text[] LANGUAGE sql AS $f$
-  SELECT COALESCE(array_agg(t), '{}') FROM jsonb_array_elements_text(public.public_get_open_any_times(p_slug, p_br, p_d, p_rows, p_step)->'times') t;
-$f$;
+-- the open times of a day; a refused read (success false, or no times list) raises (CodeRabbit r2: it must not pass as an empty day)
+CREATE FUNCTION pg_temp.times(p_slug text, p_br uuid, p_d date, p_rows jsonb, p_step int DEFAULT 30) RETURNS text[] LANGUAGE plpgsql AS $f$
+DECLARE r jsonb := public.public_get_open_any_times(p_slug, p_br, p_d, p_rows, p_step);
+BEGIN
+  IF (r->>'success')::boolean IS NOT TRUE OR jsonb_typeof(r->'times') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'times(): the read was refused or has no times list: %', r;
+  END IF;
+  RETURN ARRAY(SELECT jsonb_array_elements_text(r->'times'));
+END $f$;
 DO $$
 DECLARE
   v_org uuid; v_slug text; d date := current_date + 60; x uuid[]; br uuid;
@@ -606,6 +612,7 @@ BEGIN
           CASE p_kind WHEN 'in-progress' THEN 'In-Progress' WHEN 'paid' THEN 'Completed' ELSE 'Confirmed' END::booking_status, 1000, 1000,
           CASE p_kind WHEN 'paid' THEN 'paid' ELSE 'unpaid' END)
   RETURNING id INTO v_id;
+  PERFORM set_config('zz.bk2_insert_end', (SELECT end_time::text FROM bookings WHERE id = v_id), true);
   IF p_kind = 'extended' THEN UPDATE bookings SET end_time = p_e, end_datetime = (p_d + p_e) AT TIME ZONE 'Asia/Kathmandu' WHERE id = v_id; END IF;   -- the end moves later after the insert
   RETURN v_id;
 END $f$;
@@ -653,7 +660,12 @@ BEGIN
     FOREACH kind IN ARRAY ARRAY['plain', 'staggered', 'extended', 'in-progress', 'paid', 'junction'] LOOP
       UPDATE organizations SET enforce_staff_availability = false WHERE id = v_org;   -- the home booking was made before L was lent (the guard would refuse it now)
       v_id := pg_temp.bk2(brA, s60, CASE WHEN kind = 'junction' THEN NULL ELSE pL END, d,
-                          CASE kind WHEN 'staggered' THEN '10:15' ELSE '09:30' END::time, CASE kind WHEN 'staggered' THEN '11:15' ELSE '10:30' END::time, kind);
+                          CASE kind WHEN 'staggered' THEN '10:15' WHEN 'extended' THEN '09:00' ELSE '09:30' END::time, CASE kind WHEN 'staggered' THEN '11:15' ELSE '10:30' END::time, kind);
+      -- extended: a 60-minute service from 09:00 ends 10:00 by itself; only the extension to 10:30 can block the 10:00 visit
+      IF kind = 'extended' THEN
+        PERFORM pg_temp.chk(current_setting('zz.bk2_insert_end') = '10:00:00' AND (SELECT end_time FROM bookings WHERE id = v_id) = '10:30',
+          format('F2[enforce=%s] extended fixture: insert end %s, stored end %s (want 10:00 then 10:30)', enf, current_setting('zz.bk2_insert_end'), (SELECT end_time FROM bookings WHERE id = v_id)));
+      END IF;
       IF kind = 'junction' THEN INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (v_id, pL, '09:30', '10:30'); END IF;
       UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
       res := pg_temp.try_create(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
@@ -744,6 +756,141 @@ BEGIN
   ALTER TABLE bookings ENABLE TRIGGER trg_bookings_no_future_status;
   IF EXISTS (SELECT 1 FROM zz_f WHERE NOT ok) THEN
     RAISE EXCEPTION 'CodeRabbit findings: % FAILED: %', (SELECT count(*) FROM zz_f WHERE NOT ok), (SELECT string_agg(label, E'\n' ORDER BY n) FROM zz_f WHERE NOT ok);
+  END IF;
+END $$;
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- CodeRabbit round 2 on PR #632 (R2-A .. R2-E). Same chk table; this block fails at the end if any R2 check FAILED.
+-- R2-B / R2-C need a commit landing in the middle of public_create_visit. One session cannot do that, so the test hooks pg_temp.inject() into
+-- _online_busy_day (runs after the key lookup, before row 0 is written) and _online_visit_result: the hook does what the other session's commit would.
+-- READ COMMITTED: later statements in this transaction see the hook's rows, exactly like a commit from another session. Rolled back.
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+CREATE FUNCTION pg_temp.inject(p_visit uuid DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_mode text := current_setting('zz.inject', true); v jsonb;
+BEGIN
+  IF COALESCE(v_mode, '') = '' THEN RETURN; END IF;
+  PERFORM set_config('zz.inject', '', true);                                 -- once
+  IF v_mode IN ('standalone', 'visit') THEN                                  -- a booking with the visit's key commits on another day
+    v := public.public_create_booking(current_setting('zz.slug'), current_setting('zz.br')::uuid, current_setting('zz.svc')::uuid, current_setting('zz.d')::date + 1, '09:00',
+                                      'ZZR2 other', 'zzr2o@example.com', '9800074990', 'Female', NULL, NULL, NULL, NULL, NULL, current_setting('zz.key')::uuid);
+    IF NOT (v->>'success')::boolean THEN RAISE EXCEPTION 'inject: setup booking refused %', v; END IF;
+    IF v_mode = 'visit' THEN UPDATE public.bookings SET visit_id = gen_random_uuid() WHERE id = (v->'booking'->>'id')::uuid; END IF;
+  ELSIF v_mode = 'delete' AND p_visit IS NOT NULL THEN                       -- an admin deletes the visit's last rows
+    PERFORM set_config('zenly.change_reason', 'ZZR2 test', true);
+    DELETE FROM public.bookings WHERE visit_id = p_visit;
+  END IF;
+END $f$;
+DO $$
+DECLARE d text;
+BEGIN
+  SELECT pg_get_functiondef('public._online_busy_day(text,uuid,date)'::regprocedure) INTO d;
+  ASSERT position(E'BEGIN\n  RETURN COALESCE((' IN d) > 0, 'R2 hook: _online_busy_day body changed, update the test hook';
+  EXECUTE replace(d, E'BEGIN\n  RETURN COALESCE((', E'BEGIN\n  PERFORM pg_temp.inject();\n  RETURN COALESCE((');
+  SELECT pg_get_functiondef('public._online_visit_result(uuid)'::regprocedure) INTO d;
+  ASSERT position(E'BEGIN\n  RETURN (' IN d) > 0, 'R2 hook: _online_visit_result body changed, update the test hook';
+  EXECUTE replace(d, E'BEGIN\n  RETURN (', E'BEGIN\n  PERFORM pg_temp.inject(p_visit_id);\n  RETURN (');
+  ALTER FUNCTION public._online_visit_result(uuid) VOLATILE;                -- so its read sees the hook's delete (a new snapshot, like a concurrent commit)
+END $$;
+DO $$
+DECLARE
+  v_org uuid; v_uid uuid; v_slug text; d date := current_date + 200; brA uuid; brB uuid; pL uuid; enf boolean; res jsonb; tt text[]; k uuid; vid uuid; ok boolean; st text; n int;
+  s60 uuid := gen_random_uuid(); s30 uuid := gen_random_uuid();
+  cust jsonb := jsonb_build_object('full_name', 'ZZR2 guest', 'email', 'zzr2@example.com', 'phone', '9800074991', 'gender', 'Female');
+BEGIN
+  SELECT u.id, u.org_id INTO v_uid, v_org FROM users u WHERE u.email = 'admin@smoke.test';
+  SELECT slug INTO v_slug FROM organizations WHERE id = v_org;
+  UPDATE organizations SET marketplace_booking_enabled = true, multi_service_bookings = true, is_active = true,
+         settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
+  INSERT INTO services (id, org_id, name, duration_minutes, price_npr) VALUES (s60, v_org, 'ZZR2 s60', 60, 1000), (s30, v_org, 'ZZR2 s30', 30, 500);
+
+  ------------------------------------------------------------------ R2-A: a person lent OUT of their home branch is not free at home during the lend
+  FOREACH enf IN ARRAY ARRAY[false, true] LOOP
+    UPDATE organizations SET enforce_staff_availability = enf WHERE id = v_org;
+    d := current_date + 200 + CASE WHEN enf THEN 10 ELSE 0 END;
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZR2 home', 365) RETURNING id INTO brA;
+    INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZR2 away', 365) RETURNING id INTO brB;
+    INSERT INTO rooms (branch_id, name, capacity) SELECT x.b, 'ZZR2 room ' || g, 1 FROM generate_series(1, 4) g, (VALUES (brA), (brB)) x(b);
+    pL := pg_temp.person(v_org, brA, 'ZZR2 L');                              -- home A's only person
+    INSERT INTO staff_transfers (therapist_id, org_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, is_permanent)
+    VALUES (pL, v_org, brA, brB, d, '10:00', (d + time '12:00') AT TIME ZONE 'Asia/Kathmandu', false);   -- lent to B 10:00-12:00 on d
+    res := pg_temp.try_create(v_slug, brA, d, '10:30', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    tt := pg_temp.times(v_slug, brA, d, jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk(res->>'error_code' = 'ANY_CAPACITY_FULL' AND NOT ('10:30' = ANY (tt)) AND NOT ('09:30' = ANY (tt)) AND NOT ('11:30' = ANY (tt)),
+      format('R2-A[enforce=%s] L lent out 10:00-12:00: Any at home 10:30 refused by create, read hides 09:30..11:30: create=%s read=%s', enf, res->>'error_code', tt));
+    PERFORM pg_temp.chk('09:00' = ANY (tt) AND '12:00' = ANY (tt), format('R2-A[enforce=%s] control: home 09:00 and 12:00 still open: %s', enf, tt));
+    res := pg_temp.try_create(v_slug, brA, d, '12:00', jsonb_build_array(jsonb_build_object('service_id', s60)));
+    PERFORM pg_temp.chk((res->>'success')::boolean, format('R2-A[enforce=%s] control: after the lend, home 12:00 accepted: %s', enf, res));
+  END LOOP;
+  UPDATE organizations SET enforce_staff_availability = false WHERE id = v_org;
+  d := current_date + 230;
+  INSERT INTO branches (id, org_id, name, advance_booking_days) VALUES (gen_random_uuid(), v_org, 'ZZR2 b', 365) RETURNING id INTO brB;
+  INSERT INTO rooms (branch_id, name, capacity) SELECT brB, 'ZZR2 room ' || g, 1 FROM generate_series(1, 4) g;
+  PERFORM pg_temp.person(v_org, brB, 'ZZR2 p1'); PERFORM pg_temp.person(v_org, brB, 'ZZR2 p2');
+  PERFORM set_config('zz.slug', v_slug, true); PERFORM set_config('zz.br', brB::text, true); PERFORM set_config('zz.svc', s30::text, true); PERFORM set_config('zz.d', d::text, true);
+
+  ------------------------------------------------------------------ R2-B: a booking with the visit's key that commits AFTER the key lookup is never adopted
+  FOREACH st IN ARRAY ARRAY['standalone', 'visit'] LOOP
+    k := gen_random_uuid(); PERFORM set_config('zz.key', k::text, true);
+    PERFORM set_config('zz.inject', st, true);
+    ok := false;
+    BEGIN
+      res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30)), cust, NULL, NULL, k);
+    EXCEPTION WHEN unique_violation THEN ok := true;                           -- the edge answers 23505 "retry"; the retry replays or refuses (R2-B retry below)
+    END;
+    PERFORM set_config('zz.inject', '', true);
+    PERFORM pg_temp.chk(ok, format('R2-B %s with the key commits mid-call: the visit stops on the key (23505, the edge retries), does not adopt it: %s', st, res));
+    res := NULL;
+  END LOOP;
+  -- the retry, once that booking is there: a standalone -> refused, untouched; an existing visit -> returned as it is
+  k := gen_random_uuid();
+  res := public_create_booking(v_slug, brB, s30, d + 1, '09:00', 'ZZR2 other', 'zzr2o@example.com', '9800074990', 'Female', NULL, NULL, NULL, NULL, NULL, k);
+  res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30)), cust, NULL, NULL, k);
+  PERFORM pg_temp.chk(res->>'error_code' = 'IDEMPOTENCY_KEY_CONFLICT' AND (SELECT visit_id IS NULL FROM bookings WHERE client_request_id = k),
+    'R2-B retry, standalone: refused and the standalone booking keeps no visit: ' || res::text);
+  vid := gen_random_uuid();
+  UPDATE bookings SET visit_id = vid WHERE client_request_id = k;
+  res := public_create_visit(v_slug, brB, d, '10:00', jsonb_build_array(jsonb_build_object('service_id', s30)), cust, NULL, NULL, k);
+  PERFORM pg_temp.chk((res->>'visit_id')::uuid = vid AND (SELECT count(*) FROM bookings WHERE visit_id = vid) = 1 AND (SELECT date FROM bookings WHERE visit_id = vid) = d + 1,
+    'R2-B retry, existing visit: returned unchanged: ' || res::text);
+  -- control: a normal visit still carries its key on row 0 (written with the visit stamp)
+  k := gen_random_uuid();
+  res := public_create_visit(v_slug, brB, d, '11:00', jsonb_build_array(jsonb_build_object('service_id', s30), jsonb_build_object('service_id', s30)), cust, NULL, NULL, k);
+  PERFORM pg_temp.chk((res->>'success')::boolean AND (SELECT count(*) FROM bookings WHERE client_request_id = k AND visit_id = (res->>'visit_id')::uuid AND start_time = '11:00') = 1,
+    'R2-B control: a fresh visit stores the key on row 0: ' || res::text);
+
+  ------------------------------------------------------------------ R2-C: a replay never answers success with no rows
+  vid := (res->>'visit_id')::uuid;
+  PERFORM set_config('zz.inject', 'delete', true);                            -- the rows go between the replay's checks and its read
+  res := public_create_visit(v_slug, brB, d, '11:00', jsonb_build_array(jsonb_build_object('service_id', s30), jsonb_build_object('service_id', s30)), cust, NULL, NULL, k);
+  PERFORM set_config('zz.inject', '', true);
+  PERFORM pg_temp.chk(res->>'error_code' = 'IDEMPOTENCY_KEY_CONFLICT', 'R2-C rows deleted mid-replay: refused, not success with no rows: ' || res::text);
+
+  ------------------------------------------------------------------ R2-D: a start that is not whole minutes is refused, never rounded
+  FOREACH st IN ARRAY ARRAY['10:00:45', '10:00:00.5'] LOOP
+    res := public_quote_visit(v_slug, brB, d, st::time, jsonb_build_array(jsonb_build_object('service_id', s30)));
+    PERFORM pg_temp.chk(res->>'error_code' = 'INVALID_TIME', format('R2-D quote %s refused: %s', st, res));
+    SELECT count(*) INTO n FROM bookings WHERE branch_id = brB;
+    res := public_create_visit(v_slug, brB, d, st::time, jsonb_build_array(jsonb_build_object('service_id', s30)), cust, NULL, NULL, gen_random_uuid());
+    PERFORM pg_temp.chk(res->>'error_code' = 'INVALID_TIME' AND (SELECT count(*) FROM bookings WHERE branch_id = brB) = n, format('R2-D create %s refused, nothing booked: %s', st, res));
+  END LOOP;
+  res := public_quote_visit(v_slug, brB, d, '14:00:00', jsonb_build_array(jsonb_build_object('service_id', s30)));
+  PERFORM pg_temp.chk((res->>'success')::boolean, 'R2-D control: 14:00:00 quoted: ' || res::text);
+
+  ------------------------------------------------------------------ R2-E: a whole-number limit stored as 4.0 reads as 4; the writer stores an integer
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '4.0') WHERE id = v_org;
+  res := public_get_online_booking_settings(v_slug);
+  PERFORM pg_temp.chk((res->>'max_online_services')::int = 4, 'R2-E stored 4.0 reads as 4: ' || res::text);
+  UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '4.5') WHERE id = v_org;
+  PERFORM pg_temp.chk((public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 3, 'R2-E control: stored 4.5 is junk -> default 3');
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
+  EXECUTE 'set local role authenticated';
+  PERFORM update_org_profile_settings('max_online_services', '6.0'::jsonb);
+  EXECUTE 'reset role';
+  PERFORM pg_temp.chk((SELECT settings->>'max_online_services' FROM organizations WHERE id = v_org) = '6', 'R2-E writer stores 6.0 as the integer 6: '
+    || (SELECT settings->>'max_online_services' FROM organizations WHERE id = v_org));
+
+  IF EXISTS (SELECT 1 FROM zz_f f WHERE f.label LIKE 'R2%' AND NOT f.ok) THEN
+    RAISE EXCEPTION 'CodeRabbit round 2: % FAILED: %', (SELECT count(*) FROM zz_f f WHERE f.label LIKE 'R2%' AND NOT f.ok),
+      (SELECT string_agg(f.label, E'\n' ORDER BY f.n) FROM zz_f f WHERE f.label LIKE 'R2%' AND NOT f.ok);
   END IF;
 END $$;
 ROLLBACK;

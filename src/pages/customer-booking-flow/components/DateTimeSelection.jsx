@@ -15,7 +15,7 @@ import {
 } from '../utils/availability';
 import { buildTherapistOccupancy, isTherapistFree, anyProfessionalFree } from '../../provider-profile-flow/utils/therapistAvailability';
 import Tooltip from 'components/ui/Tooltip';
-import { openAnyRows } from 'utils/openAnyRows';
+import { openAnyRows, rejectedByExact } from 'utils/openAnyRows';
 
 // Chip strip and availability fetch both span the branch's full effective window
 // (selectedBranch?.advance_booking_days, default 30) — see `effectiveWindow` below.
@@ -171,6 +171,14 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
     })();
     return () => { cancelled = true; };
   }, [anyKey, selectedDate, orgSlug, dates]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The exact answer can land after the customer picked a time the estimate offered: a time it leaves out is unselected here and in the parent,
+  // so Continue cannot go on with it (CodeRabbit r2). A time it includes stays selected.
+  useEffect(() => {
+    if (anyTimes.key === anyKey && rejectedByExact(anyTimes.byDate, selectedDate, selectedTime)) {
+      setSelectedTime('');
+      onDateTimeSelect({ date: selectedDate, time: '' });
+    }
+  }, [anyTimes, anyKey, selectedDate, selectedTime]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Real, duration-aware, per-room-capacity availability across the whole fetched window.
   const computedDays = useMemo(() => {

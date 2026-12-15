@@ -28,7 +28,7 @@ describe('validateCreateVisitBody', () => {
     expect(validateCreateVisitBody({ ...good(), branch_id: 'x' })).toBe('branch_id must be a UUID');
     expect(validateCreateVisitBody({ ...good(), idempotency_key: 'x' })).toBe('idempotency_key must be a UUID');
     expect(validateCreateVisitBody({ ...good(), date: '20/12/2026' })).toBe('date must be YYYY-MM-DD');
-    expect(validateCreateVisitBody({ ...good(), start_time: '9:00' })).toBe('start_time must be HH:MM');
+    expect(validateCreateVisitBody({ ...good(), start_time: '9:00' })).toBe('start_time must be HH:MM in whole minutes');
     expect(validateCreateVisitBody({ ...good(), customer: { full_name: 'A', phone: '9800000000' } }))
       .toBe('customer.phone must be E.164, e.g. +9779800000000');
   });
@@ -41,6 +41,44 @@ describe('validateCreateVisitBody', () => {
     expect(validateCreateVisitBody({ ...good(), rows: [row, null] })).toBe('rows[1] must be an object');
     expect(validateCreateVisitBody({ ...good(), rows: [{ service_id: 'x' }] })).toBe('rows[0].service_id must be a UUID');
     expect(validateCreateVisitBody({ ...good(), rows: [{ service_id: U(2), therapist_id: 'x' }] })).toBe('rows[0].therapist_id must be a UUID or null');
+  });
+});
+
+describe('validateCreateVisitBody: types (CodeRabbit r2)', () => {
+  it('start_time: HH:MM and HH:MM:00 accepted, non-zero seconds or fractions refused', () => {
+    expect(validateCreateVisitBody({ ...good(), start_time: '16:00:00' })).toBeNull();   // what the marketplace sends today
+    expect(validateCreateVisitBody({ ...good(), start_time: '16:00' })).toBeNull();
+    for (const t of ['16:00:45', '16:00:00.5', '16:00:60']) {
+      expect(validateCreateVisitBody({ ...good(), start_time: t })).toBe('start_time must be HH:MM in whole minutes');
+    }
+  });
+  it('null stays valid where it means "none": Any row, no email / gender / requests / preference', () => {
+    expect(validateCreateVisitBody({ ...good(), rows: [{ service_id: U(2), therapist_id: null }] })).toBeNull();
+    expect(validateCreateVisitBody({ ...good(), customer: { full_name: 'A', phone: '+9779800000000', email: null, gender: null } })).toBeNull();
+    expect(validateCreateVisitBody({ ...good(), special_requests: null, gender_preference: null })).toBeNull();
+    const { special_requests: _s, gender_preference: _g, ...omitted } = good();
+    expect(validateCreateVisitBody(omitted)).toBeNull();
+    expect(validateCreateVisitBody({ ...good(), special_requests: 'quiet room', gender_preference: 'female' })).toBeNull();
+  });
+  it('a value of the wrong type is a message, never a throw or an object passed on', () => {
+    const weird = { toString: null };   // String(weird) throws
+    expect(validateCreateVisitBody({ ...good(), date: weird })).toBe('date must be YYYY-MM-DD');
+    expect(validateCreateVisitBody({ ...good(), date: ['2026-12-20'] })).toBe('date must be YYYY-MM-DD');
+    expect(validateCreateVisitBody({ ...good(), date: 20261220 })).toBe('date must be YYYY-MM-DD');
+    expect(validateCreateVisitBody({ ...good(), start_time: weird })).toBe('start_time must be HH:MM in whole minutes');
+    expect(validateCreateVisitBody({ ...good(), branch_id: [U(1)] })).toBe('branch_id must be a UUID');
+    expect(validateCreateVisitBody({ ...good(), idempotency_key: weird })).toBe('idempotency_key must be a UUID');
+    expect(validateCreateVisitBody({ ...good(), org_slug: ['nuad'] })).toBe('org_slug must be a string');
+    expect(validateCreateVisitBody({ ...good(), rows: [{ service_id: [U(2)] }] })).toBe('rows[0].service_id must be a UUID');
+    expect(validateCreateVisitBody({ ...good(), rows: [{ service_id: U(2), therapist_id: [U(3)] }] })).toBe('rows[0].therapist_id must be a UUID or null');
+    expect(validateCreateVisitBody({ ...good(), rows: [[U(2)]] })).toBe('rows[0] must be an object');
+    expect(validateCreateVisitBody({ ...good(), customer: { full_name: 'A', phone: ['+9779800000000'] } }))
+      .toBe('customer.phone must be E.164, e.g. +9779800000000');
+    expect(validateCreateVisitBody({ ...good(), customer: { full_name: 'A', phone: '+9779800000000', email: {} } })).toBe('customer.email must be a string or null');
+    expect(validateCreateVisitBody({ ...good(), customer: { full_name: 'A', phone: '+9779800000000', gender: 1 } })).toBe('customer.gender must be a string or null');
+    expect(validateCreateVisitBody({ ...good(), customer: 'A' })).toBe('Missing required field: customer.full_name');
+    expect(validateCreateVisitBody({ ...good(), special_requests: {} })).toBe('special_requests must be a string or null');
+    expect(validateCreateVisitBody({ ...good(), gender_preference: ['male'] })).toBe('gender_preference must be a string or null');
   });
 });
 
@@ -72,6 +110,14 @@ const call = (body: unknown, auth: string | null = 'Bearer s3cret', method = 'PO
   handler(new Request('http://x', { method, headers: auth ? { Authorization: auth } : {}, body: method === 'POST' ? JSON.stringify(body) : undefined }));
 
 describe('marketplace-create-visit handler', () => {
+  it('a field of the wrong type is a 400, never a throw; the RPC is not called (CodeRabbit r2)', async () => {
+    for (const bad of [{ date: { toString: null } }, { customer: { full_name: 'A', phone: '+9779800000000', email: {} } }, { start_time: '16:00:45' }]) {
+      const r = await call({ ...good(), ...bad });
+      expect(r.status).toBe(400);
+      expect((await r.json()).success).toBe(false);
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
   it('AC8: refuses without the secret, with a wrong one, and when none is configured; the RPC is never called', async () => {
     for (const auth of [null, 'Bearer nope', 's3cret']) {
       const r = await call(good(), auth);
