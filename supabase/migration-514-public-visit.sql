@@ -25,6 +25,10 @@
 --     F4/F5 _online_any_eval: the verdict is the whole-visit search (prefixes only name the failing row); named rows reserve their person in a visit with an Any row.
 --     F6 new trigger functions _bookings_day_lock / _booking_therapists_day_lock: every booking write on a branch-day (today or later) takes the visit's lock.
 --     F7 new table online_visit_requests (RLS on, no policy, no grants): the visit's request key, kept even if its bookings are deleted.
+--   CodeRabbit round 2 (tests R2-A..E in znly-748.sql): A _online_busy_day: a home person lent OUT is 'away' at home during the lend (enforce on or off).
+--     B public_create_visit: row 0 no longer passes the key to public_create_booking (whose replay adopted a booking committed after step 2); the key is written
+--       with the visit stamp, a clash = 23505, retried by the edge into step 2. C a replay reads rows + answer in one call; no rows = IDEMPOTENCY_KEY_CONFLICT.
+--     D _online_visit_plan: a start that is not whole minutes = INVALID_TIME (was rounded). E max_online_services: 4.0 reads as 4; the writer stores an integer.
 -- LOCK ORDER (QE, deadlock fix): every path takes online:<branch>:<date> BEFORE any other lock. Postgres fires same-timing triggers in name (byte) order, so the
 --   day-lock triggers are named _01_* : after _00_view_only (no lock, refuses a view-only login first), before every trg_* and bookings_normalize_phone.
 --   Before this they were trg_bookings_day_lock, which fired AFTER trg_booking_number: a desk insert took booking_number:<date> then online, a visit took online
@@ -77,8 +81,8 @@ CREATE OR REPLACE FUNCTION public._online_max_services(p_multi boolean, p_settin
  RETURNS int LANGUAGE sql IMMUTABLE SET search_path TO 'public'
 AS $$
   SELECT CASE WHEN NOT COALESCE(p_multi, false) THEN 1
-              WHEN COALESCE(p_settings->>'max_online_services', '') ~ '^[0-9]{1,4}$'
-                THEN GREATEST(2, LEAST(10, (p_settings->>'max_online_services')::int))
+              WHEN COALESCE(p_settings->>'max_online_services', '') ~ '^[0-9]{1,4}(\.0+)?$'   -- 4.0 is 4 (CodeRabbit r2)
+                THEN GREATEST(2, LEAST(10, (p_settings->>'max_online_services')::numeric::int))
               ELSE 3 END;
 $$;
 
@@ -301,7 +305,8 @@ DROP FUNCTION IF EXISTS public._online_any_slot_open(text, uuid, uuid, date, tim
 -- sv = service (nil uuid when none), c = couple service, g = the booking's gender preference. The range read's own 'unassigned' rows are not used.
 -- The branch's people = home here, or with a transfer into here (a superset of who public_get_bookable_therapists can list). For them, also:
 --   'elsewhere' (CodeRabbit F2): their bookings at OTHER branches that day (direct and companion rows): a lent person booked at home is not free here.
---   'away'      (CodeRabbit F3): a person whose home is another branch is busy outside their temporary transfer windows into this branch
+--   'away'      (CodeRabbit F3): a person whose home is another branch is busy outside their temporary transfer windows into this branch;
+--               (CodeRabbit r2) a person whose home is THIS branch is busy during their temporary windows to another branch
 --               (the same windows the named writer checks, _therapist_open_window_branch): lent next week, or from 12:00, is not free at 10:00 today.
 CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id uuid, p_date date)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
@@ -313,13 +318,16 @@ BEGIN
       FROM public.therapists t JOIN public.organizations o ON o.id = t.org_id AND o.slug = p_org_slug
       WHERE t.is_active AND (t.branch_id = p_branch_id OR t.id IN (SELECT st.therapist_id FROM public.staff_transfers st WHERE st.to_branch_id = p_branch_id))
     ), win AS (
-      SELECT w.therapist_id AS t,
+      -- temporary windows that matter here: a visitor's windows INTO this branch (gaps = away), and a home person's windows OUT of it (= away; CodeRabbit r2)
+      SELECT w.therapist_id AS t, r.branch_id IS NOT DISTINCT FROM p_branch_id AS home,
              CASE WHEN w.ws <= (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 0
                   ELSE (extract(epoch FROM ((w.ws AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS s,
              CASE WHEN w.we >= ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 1440
                   ELSE (extract(epoch FROM ((w.we AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS e
-      FROM public._staff_transfer_windows(ARRAY(SELECT r.id FROM roster r WHERE r.branch_id IS DISTINCT FROM p_branch_id)) w
-      WHERE w.to_branch_id = p_branch_id AND NOT w.is_return_leg AND NOT w.is_permanent
+      FROM public._staff_transfer_windows(ARRAY(SELECT r.id FROM roster r)) w JOIN roster r ON r.id = w.therapist_id
+      WHERE NOT w.is_permanent
+        AND CASE WHEN r.branch_id IS NOT DISTINCT FROM p_branch_id THEN w.to_branch_id IS DISTINCT FROM p_branch_id
+                 ELSE w.to_branch_id = p_branch_id AND NOT w.is_return_leg END
         AND w.ws < ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') AND w.we > (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu')
     )
     SELECT jsonb_agg(q.x) FROM (
@@ -363,6 +371,9 @@ BEGIN
         FROM (SELECT ww.s, ww.e FROM win ww WHERE ww.t = v.id UNION ALL SELECT 1440, 1440) w
       ) g
       WHERE v.branch_id IS DISTINCT FROM p_branch_id AND g.e > g.s
+      UNION ALL
+      -- a home person lent out: away for the lend (enforce_staff_availability on or off)
+      SELECT jsonb_build_object('t', w.t, 'src', 'away', 's', w.s, 'e', w.e) FROM win w WHERE w.home AND w.e > w.s
     ) q), '[]'::jsonb);
 END $$;
 
@@ -682,6 +693,9 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error_code', 'TOO_MANY_SERVICES', 'message', format('You can book up to %s services at once.', v_max), 'row_index', NULL);
   END IF;
 
+  IF p_start_time <> date_trunc('minute', p_start_time::interval)::time THEN   -- 10:00:45 is refused, never rounded (CodeRabbit r2)
+    RETURN jsonb_build_object('success', false, 'error_code', 'INVALID_TIME', 'message', 'Choose a start time in whole minutes.', 'row_index', NULL);
+  END IF;
   v_acc := (extract(epoch FROM p_start_time) / 60)::int;
   FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
     BEGIN
@@ -837,12 +851,14 @@ BEGIN
   IF p_idempotency_key IS NOT NULL THEN
     SELECT vr.visit_id, vr.org_id INTO v_req FROM public.online_visit_requests vr WHERE vr.idempotency_key = p_idempotency_key;
     IF FOUND THEN
-      IF v_req.org_id IS DISTINCT FROM (SELECT o.id FROM public.organizations o WHERE o.slug = p_org_slug)
-         OR NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.visit_id = v_req.visit_id) THEN
+      -- one read: the rows and the answer together (a row deleted in between cannot turn into "success, no rows")
+      v_out := CASE WHEN v_req.org_id IS NOT DISTINCT FROM (SELECT o.id FROM public.organizations o WHERE o.slug = p_org_slug)
+                    THEN public._online_visit_result(v_req.visit_id) END;
+      IF jsonb_typeof(v_out->'rows') IS DISTINCT FROM 'array' THEN
         RETURN jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
           'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL);
       END IF;
-      RETURN public._online_visit_result(v_req.visit_id);
+      RETURN v_out;
     END IF;
     SELECT b.id, b.visit_id, br.org_id INTO v_first
     FROM public.bookings b JOIN public.branches br ON br.id = b.branch_id
@@ -852,7 +868,12 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
           'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL);
       END IF;
-      RETURN public._online_visit_result(v_first.visit_id);
+      v_out := public._online_visit_result(v_first.visit_id);
+      IF jsonb_typeof(v_out->'rows') IS DISTINCT FROM 'array' THEN
+        RETURN jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
+          'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL);
+      END IF;
+      RETURN v_out;
     END IF;
   END IF;
 
@@ -887,7 +908,10 @@ BEGIN
         p_org_slug, p_branch_id, (v_row->>'service_id')::uuid, p_date, (v_row->>'start_time')::time,
         v_c->>'full_name', v_c->>'email', v_c->>'phone', v_c->>'gender', p_special_requests, p_gender_preference,
         CASE WHEN NULLIF(v_row->>'therapist_id', '') IS NULL THEN NULL ELSE ARRAY[(v_row->>'therapist_id')::uuid] END,
-        NULL, NULL, CASE WHEN v_idx = 0 THEN p_idempotency_key ELSE NULL END);
+        NULL, NULL, NULL);
+      -- No key here (CodeRabbit r2): public_create_booking would REPLAY any committed booking with it, so a standalone booking committed after step 2
+      -- would be adopted into this visit. The key goes on row 0 with the visit stamp below; a clash there is a unique violation (23505), which the
+      -- edge retries, and the retry's step 2 refuses a standalone booking / replays an existing visit unchanged.
       -- B2 refuses only if the row would otherwise be accepted: the booking rules (hours, closed day, rooms, ...) keep their own error codes.
       -- Either way a refusal rolls the whole call back, so the insert above never survives it.
       IF v_full AND COALESCE((v_res->>'success')::boolean, false) THEN
@@ -911,7 +935,8 @@ BEGIN
     -- Stamp the visit. app.copy_sync (migration 449's hatch) keeps this bookkeeping UPDATE out of the audit log, so a fresh visit shows no "edited" rows.
     -- Safe: visit_id is not one of the m449 copy columns, so the immutability trigger's hatch does not open for it; it only skips the audit insert.
     PERFORM set_config('app.copy_sync', 'on', true);
-    UPDATE public.bookings SET visit_id = v_visit WHERE id = ANY (v_ids);
+    UPDATE public.bookings SET visit_id = v_visit, client_request_id = CASE WHEN id = v_ids[1] THEN p_idempotency_key ELSE client_request_id END
+    WHERE id = ANY (v_ids);
     PERFORM set_config('app.copy_sync', 'off', true);
     IF p_idempotency_key IS NOT NULL THEN
       INSERT INTO public.online_visit_requests (idempotency_key, org_id, visit_id) VALUES (p_idempotency_key, (v_plan->>'org_id')::uuid, v_visit)
@@ -1004,6 +1029,7 @@ BEGIN
                            THEN (p_value #>> '{}')::numeric BETWEEN 2 AND 10 AND (p_value #>> '{}')::numeric = trunc((p_value #>> '{}')::numeric) END, false) THEN
     RAISE EXCEPTION 'update_org_profile_settings: max_online_services must be a whole number from 2 to 10';
   END IF;
+  IF p_key = 'max_online_services' THEN p_value := to_jsonb((p_value #>> '{}')::numeric::int); END IF;   -- stored as an integer: 4.0 -> 4
   IF p_key = 'reports_pin_required' THEN
     IF jsonb_typeof(p_value) <> 'boolean' THEN
       RAISE EXCEPTION 'update_org_profile_settings: reports_pin_required must be a boolean';

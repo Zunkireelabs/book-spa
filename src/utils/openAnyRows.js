@@ -16,3 +16,9 @@ export function openAnyRows(service, genderPreference) {
   const gp = genderPreference === 'male' || genderPreference === 'female' ? genderPreference : null;
   return (service.serviceIds || [service.id]).map((id) => ({ service_id: id, ...(gp ? { gender_preference: gp } : {}) }));
 }
+
+// True when the exact Any answer for that day is in and leaves the selected time out (the half-hour estimate offered it first): clear the pick.
+export function rejectedByExact(exactByDate, date, time) {
+  const open = exactByDate?.[date];
+  return !!(time && open && !open.has(time));
+}

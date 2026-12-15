@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { visitService, openAnyRows } from './openAnyRows';
+import { visitService, openAnyRows, rejectedByExact } from './openAnyRows';
 
 // ZNLY-748 F1 (CodeRabbit, PR #632): the exact "Any" day read must be asked about EVERY selected service, in order, not only the first.
 describe('openAnyRows', () => {
@@ -25,5 +25,24 @@ describe('openAnyRows', () => {
     const svc = visitService([s1, s2], 60);
     expect(svc).toMatchObject({ id: 's1', name: '2 services', durationMinutes: 60, duration_minutes: 60, serviceIds: ['s1', 's2'] });
     expect(visitService([], 0)).toBeNull();
+  });
+});
+
+// CodeRabbit r2 (PR #632): the exact Any read can arrive after the customer picked a time from the half-hour estimate; a time it leaves out must not stay selected.
+describe('rejectedByExact', () => {
+  const byDate = { '2026-12-20': new Set(['09:00', '11:00']) };
+  it('a selected time the exact read leaves out is rejected', () => {
+    expect(rejectedByExact(byDate, '2026-12-20', '10:00')).toBe(true);
+  });
+  it('a selected time the exact read includes stays', () => {
+    expect(rejectedByExact(byDate, '2026-12-20', '11:00')).toBe(false);
+  });
+  it('no answer yet for that day, or no time selected: nothing to clear', () => {
+    expect(rejectedByExact(byDate, '2026-12-21', '10:00')).toBe(false);
+    expect(rejectedByExact(byDate, '2026-12-20', '')).toBe(false);
+    expect(rejectedByExact(undefined, '2026-12-20', '10:00')).toBe(false);
+  });
+  it('an exact answer with no open time rejects any selection that day', () => {
+    expect(rejectedByExact({ '2026-12-20': new Set() }, '2026-12-20', '09:00')).toBe(true);
   });
 });
