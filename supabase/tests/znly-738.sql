@@ -216,16 +216,21 @@ END $$;
 -- T18 (CodeRabbit PR #633): an ADMIN status-only revival (admin_correct_booking, Cancelled -> Confirmed) of a booking whose COMPANION overlaps another
 -- booking's active combo step. Only bookings.status is written, so the booking_therapists trigger never runs: the bookings trigger must check the companions.
 -- Own day (d + 5). Combo X: Asha main 10-12, step 2 Bina 11-12. Revived bookings: Cara (free) main + Bina companion.
+-- the test's own admin login (CI's database has no seed users, so no admin@local.test)
+INSERT INTO auth.users (id, email) VALUES ('73800000-0000-0000-0000-000000000101', 'zz738-admin@example.test');
+INSERT INTO public.users (id, email, full_name, role, branch_id, org_id, login_access)
+  SELECT '73800000-0000-0000-0000-000000000101', 'zz738-admin@example.test', 'ZZ738 Admin', 'admin', smoke, org, 'email' FROM fx;
+-- returns NULL when revived, else 'SQLSTATE: message' so a conflict is told apart from any other refusal by its code
 CREATE FUNCTION pg_temp.revive(p_id uuid) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT id FROM public.users WHERE email = 'admin@local.test'), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', '73800000-0000-0000-0000-000000000101', 'role', 'authenticated')::text, true);
   EXECUTE 'set local role authenticated';
   PERFORM public.admin_correct_booking(p_id, '{"status": "Confirmed"}'::jsonb, 'ZNLY-738 test: revive a cancelled booking');
   EXECUTE 'reset role';
   -- leave no admin identity behind: the claims and app.admin_correction would otherwise make the later guard checks (T738-14) skip availability
   PERFORM set_config('request.jwt.claims', '', true); PERFORM set_config('app.admin_correction', 'off', true);
   RETURN NULL;
-EXCEPTION WHEN OTHERS THEN RETURN SQLERRM;   -- the role switch is undone with the failed block
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ': ' || SQLERRM;   -- the role switch is undone with the failed block
 END $$;
 -- a cancelled booking (main p_main p_s..p_e) with one companion row (p_comp, p_cs..p_ce), written as stored history (triggers off, like T17)
 CREATE FUNCTION pg_temp.cancelled_with_companion(p_d date, p_main uuid, p_s time, p_e time, p_comp uuid, p_cs time, p_ce time) RETURNS uuid LANGUAGE plpgsql AS $$
@@ -262,7 +267,7 @@ DO $$ DECLARE f fx; e text; d date; x uuid; k text; v uuid; BEGIN
     v := pg_temp.cancelled_with_companion(d, f.cara, '11:30', '12:30', f.bina, CASE k WHEN 'extended' THEN '12:00' ELSE '11:30' END::time, CASE k WHEN 'extended' THEN '12:30' ELSE '12:00' END::time);
     e := pg_temp.revive(v);
     PERFORM pg_temp.rec('T738-18-' || k, 'admin status-only revival, companion Bina inside step 2 of a ' || k || ' combo -> THERAPIST_CONFLICT, still cancelled',
-      pg_temp.conflict(e) AND (SELECT status FROM public.bookings WHERE id = v) = 'Cancelled', e);
+      e LIKE '23P01: THERAPIST_CONFLICT%' AND (SELECT status FROM public.bookings WHERE id = v) = 'Cancelled', e);
     -- control: the same booking with the companion outside the step revives
     v := pg_temp.cancelled_with_companion(d, f.cara, '13:00', '14:00', f.bina, '13:00', '14:00');
     e := pg_temp.revive(v);
