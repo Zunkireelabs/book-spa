@@ -15,6 +15,7 @@ import {
 } from '../utils/availability';
 import { buildTherapistOccupancy, isTherapistFree, anyProfessionalFree } from '../../provider-profile-flow/utils/therapistAvailability';
 import Tooltip from 'components/ui/Tooltip';
+import { openAnyRows } from 'utils/openAnyRows';
 
 // Chip strip and availability fetch both span the branch's full effective window
 // (selectedBranch?.advance_booking_days, default 30) — see `effectiveWindow` below.
@@ -147,14 +148,14 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
   // "Any professional": the server's own answer (the same search create runs) for a day, replacing the per-half-hour estimate below.
   // Loaded for the picked day and the six after it; the estimate stays on screen until a day's answer arrives (no blanking).
   const isAny = !!therapistFilter && !therapistFilter.therapistId;
-  const anyKey = isAny ? `${selectedBranch?.id}|${selectedService?.id}|${genderPreference || ''}` : null;
+  const anyRows = isAny && selectedService?.id ? openAnyRows(selectedService, genderPreference) : null;
+  const anyKey = anyRows ? `${selectedBranch?.id}|${JSON.stringify(anyRows)}` : null;
   const [anyTimes, setAnyTimes] = useState({ key: null, byDate: {} });
   useEffect(() => {
     if (!isAny || !selectedBranch?.id || !selectedService?.id) return undefined;
     const from = Math.max(0, dates.findIndex((d) => d.fullDate === selectedDate));
     const wanted = dates.slice(from, from + 7).map((d) => d.fullDate);
-    const gp = genderPreference === 'male' || genderPreference === 'female' ? genderPreference : null;
-    const rows = [{ service_id: selectedService.id, ...(gp ? { gender_preference: gp } : {}) }];
+    const rows = anyRows;   // every selected service, in order (ZNLY-748 F1)
     let cancelled = false;
     (async () => {
       for (const date of wanted) {

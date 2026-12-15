@@ -20,6 +20,11 @@
 --   Changed: update_org_profile_settings (body = migration 442): +'max_online_services', refused unless a JSON whole number 2..10.
 --   Changed: public_get_bookable_services (+ last column is_couple; DROP + CREATE, grants kept); public_get_marketplace_studio (alias list gets is_couple, body = m475).
 --   Not touched: marketplace-create-booking, visit_create, the single online path's rules (the B2 rule is NOT added to public_create_booking: follow-up).
+--   CodeRabbit review of PR #632 (fixed here, tests F1..F7 in supabase/tests/znly-748.sql + F6 in znly-748-concurrent.sh):
+--     F2/F3 _online_busy_day: + 'elsewhere' (the branch's people booked at other branches) and 'away' (a visitor outside their transfer windows into this branch).
+--     F4/F5 _online_any_eval: the verdict is the whole-visit search (prefixes only name the failing row); named rows reserve their person in a visit with an Any row.
+--     F6 new trigger functions _bookings_day_lock / _booking_therapists_day_lock: every booking write on a branch-day (today or later) takes the visit's lock.
+--     F7 new table online_visit_requests (RLS on, no policy, no grants): the visit's request key, kept even if its bookings are deleted.
 -- g2-ok: update_org_profile_settings keeps migration 442's settings (plpgsql, no plan_cache_mode; a one-row admin write). The new jsonb functions are plpgsql + force_custom_plan.
 -- Idempotent (CREATE OR REPLACE throughout; the one DROP + CREATE is _online_visit_plan, a service_role-only helper, and public_get_bookable_services, grants re-applied below).
 -- Rollback (manual), EVERY function this migration creates or replaces:
@@ -28,7 +33,8 @@
 --   DROP: _online_row_price(uuid,uuid), _booking_is_unassigned(uuid,uuid), _online_max_services(boolean,jsonb), _online_busy_day(text,uuid,date), _online_any_elig(...), _online_any_search(...),
 --   _online_any_eval(text,uuid,date,jsonb,int[],boolean,jsonb), _online_any_slot_open(text,uuid,uuid,date,time,time,jsonb), _online_visit_plan(text,uuid,date,time,jsonb,boolean),
 --   _online_visit_result(uuid), public_get_online_booking_settings(text), public_quote_visit(text,uuid,date,time,jsonb), public_get_open_any_times(text,uuid,date,jsonb,int),
---   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid).  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
+--   public_create_visit(text,uuid,date,time,jsonb,jsonb,text,text,uuid); DROP TRIGGER trg_bookings_day_lock ON bookings, trg_booking_therapists_day_lock ON booking_therapists,
+--   then DROP FUNCTION _bookings_day_lock(), _booking_therapists_day_lock(); DROP TABLE online_visit_requests.  Drop the callers first (create, quote, read) or use DROP ... CASCADE with care.
 
 BEGIN;
 
@@ -276,11 +282,29 @@ DROP FUNCTION IF EXISTS public._online_any_slot_open(text, uuid, uuid, date, tim
 -- The day's busy list, read ONCE per visit: [{t, src, s, e}] with s/e in minutes of the day.
 -- Person rows come from the shared range read. Unassigned rows are read here (second query) because the search needs more than the range read returns:
 -- sv = service (nil uuid when none), c = couple service, g = the booking's gender preference. The range read's own 'unassigned' rows are not used.
+-- The branch's people = home here, or with a transfer into here (a superset of who public_get_bookable_therapists can list). For them, also:
+--   'elsewhere' (CodeRabbit F2): their bookings at OTHER branches that day (direct and companion rows): a lent person booked at home is not free here.
+--   'away'      (CodeRabbit F3): a person whose home is another branch is busy outside their temporary transfer windows into this branch
+--               (the same windows the named writer checks, _therapist_open_window_branch): lent next week, or from 12:00, is not free at 10:00 today.
 CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id uuid, p_date date)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 BEGIN
   RETURN COALESCE((
+    WITH roster AS (
+      SELECT t.id, t.branch_id
+      FROM public.therapists t JOIN public.organizations o ON o.id = t.org_id AND o.slug = p_org_slug
+      WHERE t.is_active AND (t.branch_id = p_branch_id OR t.id IN (SELECT st.therapist_id FROM public.staff_transfers st WHERE st.to_branch_id = p_branch_id))
+    ), win AS (
+      SELECT w.therapist_id AS t,
+             CASE WHEN w.ws <= (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 0
+                  ELSE (extract(epoch FROM ((w.ws AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS s,
+             CASE WHEN w.we >= ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 1440
+                  ELSE (extract(epoch FROM ((w.we AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS e
+      FROM public._staff_transfer_windows(ARRAY(SELECT r.id FROM roster r WHERE r.branch_id IS DISTINCT FROM p_branch_id)) w
+      WHERE w.to_branch_id = p_branch_id AND NOT w.is_return_leg AND NOT w.is_permanent
+        AND w.ws < ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') AND w.we > (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu')
+    )
     SELECT jsonb_agg(q.x) FROM (
       SELECT jsonb_build_object('t', r.therapist_id, 'src', r.source,
                's', (extract(epoch FROM r.start_time) / 60)::int, 'e', (extract(epoch FROM r.start_time) / 60)::int + r.duration_minutes) AS x
@@ -298,6 +322,30 @@ BEGIN
       WHERE b.branch_id = p_branch_id AND b.date = p_date
         AND public._booking_is_unassigned(b.id, b.therapist_id)
         AND b.status NOT IN ('Cancelled', 'No Show')
+      UNION ALL
+      SELECT jsonb_build_object('t', x.t, 'src', 'elsewhere', 's', (extract(epoch FROM x.st) / 60)::int,
+               'e', (extract(epoch FROM x.st) / 60)::int + GREATEST(1, (extract(epoch FROM (x.et - x.st)) / 60)::int))
+      FROM (
+        SELECT b.therapist_id AS t, b.start_time AS st, b.end_time AS et
+        FROM roster r JOIN public.bookings b ON b.therapist_id = r.id
+        WHERE b.branch_id <> p_branch_id AND b.date = p_date AND b.status NOT IN ('Cancelled', 'No Show')
+          AND b.start_datetime >= (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu') - interval '1 day'   -- keeps idx_bookings_therapist_start in play
+          AND b.start_datetime < ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu')
+        UNION ALL
+        SELECT bt.therapist_id, bt.start_time, bt.end_time
+        FROM roster r JOIN public.booking_therapists bt ON bt.therapist_id = r.id JOIN public.bookings b ON b.id = bt.booking_id
+        WHERE b.branch_id <> p_branch_id AND b.date = p_date AND b.status NOT IN ('Cancelled', 'No Show')
+          AND bt.start_time IS NOT NULL AND bt.end_time IS NOT NULL
+      ) x
+      UNION ALL
+      SELECT jsonb_build_object('t', v.id, 'src', 'away', 's', g.s, 'e', g.e)
+      FROM roster v
+      CROSS JOIN LATERAL (
+        -- the gaps between this person's windows into the branch, from 00:00 to 24:00 (the 1440 row closes the last gap; no window = away all day)
+        SELECT COALESCE(lag(w.e) OVER (ORDER BY w.s, w.e), 0) AS s, w.s AS e
+        FROM (SELECT ww.s, ww.e FROM win ww WHERE ww.t = v.id UNION ALL SELECT 1440, 1440) w
+      ) g
+      WHERE v.branch_id IS DISTINCT FROM p_branch_id AND g.e > g.s
     ) q), '[]'::jsonb);
 END $$;
 
@@ -388,9 +436,15 @@ BEGIN
   RETURN 1;
 END $$;
 
--- The engine. p_units = this visit's Any rows, in order: [{row_index, sv, g, off, dur}] (off = minutes after the visit start, g = 'male' | 'female' | null).
+-- The engine. p_units = this visit's rows, in order: [{row_index, sv, g, off, dur, t}] (off = minutes after the visit start, g = 'male' | 'female' | null,
+-- t = the named person of a named row, else null). An Any row is searched; a named row is a unit fixed to its person (CodeRabbit F5): it reserves that person,
+-- so an existing unassigned booking cannot be counted on them. Its own availability stays the writer's check. Named rows count only in a visit with an Any row
+-- (a named-only visit has no Any check, like a single named booking).
 -- p_starts = candidate visit starts (minutes of the day). Everything is read ONCE (busy, unassigned units, who does which service), then each start is a search in memory.
--- Returns {"c": [1|0|-1 per start], "i": [row_index of the first row that cannot be served, or null]}. i is computed only when p_detail (rows are tried one by one, so it is exact).
+-- Returns {"c": [1|0|-1 per start], "i": [row_index of the first row that cannot be served, or null]}.
+-- The verdict c is ALWAYS the search of the whole visit (CodeRabbit F4: the read and create give the same answer). Only when it is not 1 and p_detail, prefixes
+-- (rows 1..k) are searched to name the first row that cannot be served; a prefix that is proven impossible (0) makes c = 0 (a cap hit on the whole visit then
+-- becomes a plain "full"). Without p_detail i = the last row.
 CREATE OR REPLACE FUNCTION public._online_any_eval(p_org_slug text, p_branch_id uuid, p_date date, p_units jsonb, p_starts int[], p_detail boolean DEFAULT false, p_busy jsonb DEFAULT NULL)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
@@ -399,15 +453,17 @@ DECLARE
   v_busy jsonb := COALESCE(p_busy, public._online_busy_day(p_org_slug, p_branch_id, p_date));
   x record; i int; j int; v_si int; v_last int;
   u_s int[] := '{}'; u_e int[] := '{}'; u_sv uuid[] := '{}'; u_g text[] := '{}';
-  n_row int[] := '{}'; n_sv uuid[] := '{}'; n_g text[] := '{}'; n_off int[] := '{}'; n_dur int[] := '{}'; n_si int[] := '{}';
+  n_row int[] := '{}'; n_sv uuid[] := '{}'; n_g text[] := '{}'; n_off int[] := '{}'; n_dur int[] := '{}'; n_si int[] := '{}'; n_t uuid[] := '{}'; n_pl int[];
+  v_any boolean := false; v_pr int;
   svs uuid[]; sid uuid; v_map jsonb := '{}'::jsonb; v_ids uuid[]; svo int[] := '{}'; svn int[] := '{}'; svf int[] := '{}';
   tids uuid[]; tg text[]; bo int[]; bn int[]; bs int[] := '{}'; be int[] := '{}';
   pe_s int[] := '{}'; pe_e int[] := '{}'; pe_off int[] := '{}'; pe_len int[] := '{}'; pe_flat int[] := '{}'; el int[];
   a_s int[]; a_e int[]; a_new boolean[]; a_off int[]; a_len int[]; a_flat int[];
-  v_c int[] := '{}'; v_i int[] := '{}'; v_res int; v_fail int; v_st int; ss int;
+  v_c int[] := '{}'; v_i int[] := '{}'; v_res int; v_fail int; v_st int; ss int; r int;
 BEGIN
-  FOR x IN SELECT * FROM jsonb_to_recordset(p_units) AS u(row_index int, sv uuid, g text, off int, dur int) ORDER BY u.row_index LOOP
+  FOR x IN SELECT * FROM jsonb_to_recordset(p_units) AS u(row_index int, sv uuid, g text, off int, dur int, t uuid) ORDER BY u.row_index LOOP
     n_row := n_row || x.row_index; n_sv := n_sv || COALESCE(x.sv, v_nil); n_g := n_g || COALESCE(x.g, ''); n_off := n_off || x.off; n_dur := n_dur || x.dur;
+    n_t := n_t || x.t; v_any := v_any OR x.t IS NULL;
   END LOOP;
   -- unassigned units (a couple booking is two)
   FOR x IN SELECT * FROM jsonb_to_recordset(v_busy) AS b(src text, s int, e int, sv uuid, c boolean, g text) WHERE b.src = 'unassigned' LOOP
@@ -416,7 +472,7 @@ BEGIN
     END LOOP;
   END LOOP;
   -- who does which service (nil uuid = a booking with no service: any bookable person)
-  svs := ARRAY(SELECT DISTINCT s FROM unnest(u_sv || n_sv) s ORDER BY 1);
+  svs := ARRAY(SELECT DISTINCT s FROM unnest(u_sv || ARRAY(SELECT n_sv[q.k] FROM generate_subscripts(n_sv, 1) q(k) WHERE n_t[q.k] IS NULL)) s ORDER BY 1);
   FOREACH sid IN ARRAY svs LOOP
     v_ids := ARRAY(SELECT el2.id FROM public.public_get_bookable_therapists(p_org_slug, p_branch_id, CASE WHEN sid = v_nil THEN NULL ELSE ARRAY[sid] END, true) el2);
     v_map := v_map || jsonb_build_object(sid::text, to_jsonb(v_ids));
@@ -448,17 +504,38 @@ BEGIN
   FOREACH v_st IN ARRAY COALESCE(p_starts, '{}') LOOP
     a_s := pe_s; a_e := pe_e; a_off := pe_off; a_len := pe_len; a_flat := pe_flat;
     a_new := array_fill(false, ARRAY[COALESCE(cardinality(pe_s), 0)]);
-    v_res := 1; v_fail := NULL;
+    v_res := 1; v_fail := NULL; n_pl := '{}';
     FOR i IN 1..COALESCE(cardinality(n_row), 0) LOOP
-      ss := v_st + n_off[i]; v_si := n_si[i];
-      el := public._online_any_elig(svf[svo[v_si] + 1 : svo[v_si] + svn[v_si]], n_g[i], tg, bo, bn, bs, be, ss, ss + n_dur[i]);
-      a_s := a_s || ss; a_e := a_e || (ss + n_dur[i]); a_new := a_new || true;
-      a_off := a_off || cardinality(a_flat); a_len := a_len || cardinality(el); a_flat := a_flat || el;
-      IF p_detail OR i = cardinality(n_row) THEN
-        v_res := public._online_any_search(a_s, a_e, a_new, a_off, a_len, a_flat);
-        IF v_res <> 1 THEN v_fail := n_row[i]; EXIT; END IF;
+      ss := v_st + n_off[i];
+      IF n_t[i] IS NULL THEN
+        v_si := n_si[i];
+        el := public._online_any_elig(svf[svo[v_si] + 1 : svo[v_si] + svn[v_si]], n_g[i], tg, bo, bn, bs, be, ss, ss + n_dur[i]);
+      ELSE
+        -- named: fixed to its person, only if someone else's unit could use them (else it cannot change any answer); none in a named-only visit
+        v_pr := array_position(tids, n_t[i]);
+        el := CASE WHEN v_any AND v_pr IS NOT NULL THEN ARRAY[v_pr] END;
       END IF;
+      IF el IS NOT NULL THEN
+        a_s := a_s || ss; a_e := a_e || (ss + n_dur[i]); a_new := a_new || true;
+        a_off := a_off || cardinality(a_flat); a_len := a_len || cardinality(el); a_flat := a_flat || el;
+      END IF;
+      n_pl := n_pl || cardinality(a_s);   -- the units of rows 1..i
     END LOOP;
+    -- the verdict: the whole visit
+    v_res := public._online_any_search(a_s, a_e, a_new, a_off, a_len, a_flat);
+    IF v_res <> 1 THEN
+      v_fail := n_row[cardinality(n_row)];
+      IF p_detail THEN   -- diagnose only: the first row whose prefix cannot be served
+        FOR i IN 1..cardinality(n_row) LOOP
+          r := public._online_any_search(a_s[1:n_pl[i]], a_e[1:n_pl[i]], a_new[1:n_pl[i]], a_off[1:n_pl[i]], a_len[1:n_pl[i]], a_flat);
+          IF r <> 1 THEN
+            v_fail := n_row[i];
+            IF r = 0 THEN v_res := 0; END IF;
+            EXIT;
+          END IF;
+        END LOOP;
+      END IF;
+    END IF;
     v_c := v_c || v_res; v_i := v_i || v_fail;
   END LOOP;
   RETURN jsonb_build_object('c', to_jsonb(v_c), 'i', to_jsonb(v_i));
@@ -473,6 +550,65 @@ AS $$
                                                  'dur', ((extract(epoch FROM p_end) - extract(epoch FROM p_start)) / 60)::int)),
             ARRAY[0], false, p_busy) -> 'c' ->> 0)::int = 1;
 $$;
+
+-- ── 4b. CodeRabbit F6: booking writes join the visit's lock. ─────────────────────────────────────────────────────────────────────────────────
+-- public_create_visit checks the day (who is free, who is needed) under pg_advisory_xact_lock('online:<branch>:<date>') and then writes. A desk booking
+-- (created_by set) took no lock, so one committed between the check and the write and both stood. Now every insert, and every update that changes who is
+-- needed when, takes the same lock for its branch-day (both days when it moves): it waits for a visit in progress, and a visit waits for it.
+-- Past days are skipped (online visits are never in the past; imports of history would only fill the lock table). Locks are taken in key order (no deadlock
+-- between two moves). The lock is re-entrant, so the visit's own inserts and check_branch_online_capacity (same key) do not block themselves.
+CREATE OR REPLACE FUNCTION public._bookings_day_lock()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public'
+AS $$
+DECLARE v_today date := (now() AT TIME ZONE 'Asia/Kathmandu')::date; k text;
+BEGIN
+  FOR k IN
+    SELECT DISTINCT x.k FROM (
+      SELECT 'online:' || NEW.branch_id::text || ':' || NEW.date::text AS k WHERE NEW.branch_id IS NOT NULL AND NEW.date >= v_today
+      UNION ALL
+      SELECT 'online:' || OLD.branch_id::text || ':' || OLD.date::text WHERE TG_OP = 'UPDATE' AND OLD.branch_id IS NOT NULL AND OLD.date >= v_today
+    ) x ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext(k));
+  END LOOP;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public._bookings_day_lock() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_bookings_day_lock ON public.bookings;
+CREATE TRIGGER trg_bookings_day_lock BEFORE INSERT OR UPDATE OF branch_id, date, start_time, end_time, therapist_id, service_id, status, gender_preference
+  ON public.bookings FOR EACH ROW EXECUTE FUNCTION public._bookings_day_lock();
+-- an assignment change (a companion / step person added or removed) changes who is needed too: same lock, through the booking's branch-day
+CREATE OR REPLACE FUNCTION public._booking_therapists_day_lock()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $$
+DECLARE k text;
+BEGIN
+  FOR k IN
+    SELECT DISTINCT 'online:' || b.branch_id::text || ':' || b.date::text FROM public.bookings b
+    WHERE b.id IN (CASE WHEN TG_OP <> 'DELETE' THEN NEW.booking_id END, CASE WHEN TG_OP <> 'INSERT' THEN OLD.booking_id END)
+      AND b.date >= (now() AT TIME ZONE 'Asia/Kathmandu')::date
+    ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext(k));
+  END LOOP;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+REVOKE ALL ON FUNCTION public._booking_therapists_day_lock() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_booking_therapists_day_lock ON public.booking_therapists;
+CREATE TRIGGER trg_booking_therapists_day_lock BEFORE INSERT OR UPDATE OR DELETE ON public.booking_therapists
+  FOR EACH ROW EXECUTE FUNCTION public._booking_therapists_day_lock();
+
+-- ── 4c. CodeRabbit F7: the visit's request key, kept apart from the booking rows (deleting a booking must not free the key for a second visit). ─────
+-- Server-side only: RLS on with no policy, no grants to anon / authenticated; public_create_visit (SECURITY DEFINER) reads and writes it.
+CREATE TABLE IF NOT EXISTS public.online_visit_requests (
+  idempotency_key uuid PRIMARY KEY,
+  org_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  visit_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.online_visit_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.online_visit_requests FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE public.online_visit_requests IS 'ZNLY-748: idempotency key of each marketplace visit (public_create_visit). Outlives its booking rows so a retry never books twice.';
 
 -- ── 5. the plan: settings rules + chained times + prices. Shared by quote and create so they cannot drift. ──────────────
 -- Returns {success:true, org_id, total, rows:[...]} or {success:false, error_code, message, row_index}.
@@ -590,7 +726,7 @@ BEGIN
 END $$;
 
 -- The Any day read: which start times of ONE day can take this whole visit (all rows, chained back to back) with the Any rows given a real person?
--- p_rows = [{service_id, therapist_id?, gender_preference?}] (the same rows as the quote; a row with a therapist_id is a named person and is not searched).
+-- p_rows = [{service_id, therapist_id?, gender_preference?}] (the same rows as the quote; a row with a therapist_id is a named person: not searched, but it reserves that person).
 -- Times = the grid from opening time in steps of p_step_min (15 or 30, else INVALID_STEP; default 30) (the weekday row of branch_working_hours, else branches.open_time/close_time: create's rule), where the visit ends by
 -- closing time, is not in the past, and is inside the advance-booking window, on a day that is not a closed date; AND the SAME search as create says yes (_online_any_eval).
 -- Rooms and the other booking rules are not part of it (create keeps those). Anon read; reads the day once and searches in memory.
@@ -639,9 +775,10 @@ BEGIN
   SELECT COALESCE(jsonb_agg(jsonb_build_object('row_index', (r.value->>'row_index')::int, 'sv', r.value->>'service_id',
            'g', CASE lower(btrim(COALESCE(p_rows->((r.value->>'row_index')::int)->>'gender_preference', ''))) WHEN 'male' THEN 'male' WHEN 'female' THEN 'female' END,
            'off', (extract(epoch FROM (r.value->>'start_time')::time) / 60)::int,
-           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int) ORDER BY r.ord), '[]'::jsonb)
+           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int,
+           't', NULLIF(r.value->>'therapist_id', '')) ORDER BY r.ord), '[]'::jsonb)
     INTO v_units
-  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord) WHERE NULLIF(r.value->>'therapist_id', '') IS NULL;
+  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord);
 
   v_chk := public._online_any_eval(p_org_slug, p_branch_id, p_date, v_units, v_starts, false, NULL);
   FOR i IN 1..cardinality(v_starts) LOOP
@@ -658,17 +795,29 @@ CREATE OR REPLACE FUNCTION public.public_create_visit(p_org_slug text, p_branch_
 AS $$
 DECLARE
   v_plan jsonb; v_org uuid; v_row jsonb; v_res jsonb; v_idx int := 0; v_ids uuid[] := '{}'; v_visit uuid;
-  v_first record; v_out jsonb;
+  v_first record; v_out jsonb; v_req record;
   v_c jsonb := COALESCE(p_customer, '{}'::jsonb);
   v_err text; v_full boolean; v_busy jsonb; v_gp text; v_units jsonb; v_chk jsonb; v_fail_idx int; v_fail_code text;
 BEGIN
-  -- 1. the lock first: same key as check_branch_online_capacity (m159), so visits queue behind each other; single bookings only when unassigned at a capped branch (ZNLY-749).
+  -- 1. the lock first: same key as check_branch_online_capacity (m159), so visits queue behind each other. Every booking write that changes who is needed when
+  --    takes it too (trigger _bookings_day_lock, CodeRabbit F6), so a desk booking cannot slip in between this check and the insert.
   IF p_branch_id IS NOT NULL AND p_date IS NOT NULL THEN
     PERFORM pg_advisory_xact_lock(hashtext('online:' || p_branch_id::text || ':' || p_date::text));
   END IF;
 
-  -- 2. idempotent replay (after the lock, so a double tap cannot make two visits). The key lives on row 0.
+  -- 2. idempotent replay (after the lock, so a double tap cannot make two visits). The key is kept in online_visit_requests (CodeRabbit F7: it survives the
+  --    deletion of any booking row); row 0 also carries it as client_request_id, which keeps a key used by a SINGLE booking a conflict here.
+  --    A replay returns the visit's rows that still exist; if none is left the key is refused, never booked again.
   IF p_idempotency_key IS NOT NULL THEN
+    SELECT vr.visit_id, vr.org_id INTO v_req FROM public.online_visit_requests vr WHERE vr.idempotency_key = p_idempotency_key;
+    IF FOUND THEN
+      IF v_req.org_id IS DISTINCT FROM (SELECT o.id FROM public.organizations o WHERE o.slug = p_org_slug)
+         OR NOT EXISTS (SELECT 1 FROM public.bookings b WHERE b.visit_id = v_req.visit_id) THEN
+        RETURN jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
+          'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL);
+      END IF;
+      RETURN public._online_visit_result(v_req.visit_id);
+    END IF;
     SELECT b.id, b.visit_id, br.org_id INTO v_first
     FROM public.bookings b JOIN public.branches br ON br.id = b.branch_id
     WHERE b.client_request_id = p_idempotency_key LIMIT 1;
@@ -696,9 +845,10 @@ BEGIN
   v_busy := public._online_busy_day(p_org_slug, p_branch_id, p_date);
   SELECT COALESCE(jsonb_agg(jsonb_build_object('row_index', (r.value->>'row_index')::int, 'sv', r.value->>'service_id', 'g', v_gp,
            'off', (extract(epoch FROM (r.value->>'start_time')::time) / 60)::int,
-           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int) ORDER BY r.ord), '[]'::jsonb)
+           'dur', ((extract(epoch FROM (r.value->>'end_time')::time) - extract(epoch FROM (r.value->>'start_time')::time)) / 60)::int,
+           't', NULLIF(r.value->>'therapist_id', '')) ORDER BY r.ord), '[]'::jsonb)
     INTO v_units
-  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord) WHERE NULLIF(r.value->>'therapist_id', '') IS NULL;
+  FROM jsonb_array_elements(v_plan->'rows') WITH ORDINALITY r(value, ord);
   v_chk := public._online_any_eval(p_org_slug, p_branch_id, p_date, v_units, ARRAY[0], true, v_busy);
   v_fail_idx := (v_chk->'i'->>0)::int;
   v_fail_code := CASE (v_chk->'c'->>0)::int WHEN -1 THEN 'ANY_CHECK_LIMIT' ELSE 'ANY_CAPACITY_FULL' END;
@@ -737,6 +887,14 @@ BEGIN
     PERFORM set_config('app.copy_sync', 'on', true);
     UPDATE public.bookings SET visit_id = v_visit WHERE id = ANY (v_ids);
     PERFORM set_config('app.copy_sync', 'off', true);
+    IF p_idempotency_key IS NOT NULL THEN
+      INSERT INTO public.online_visit_requests (idempotency_key, org_id, visit_id) VALUES (p_idempotency_key, (v_plan->>'org_id')::uuid, v_visit)
+      ON CONFLICT (idempotency_key) DO NOTHING;
+      IF NOT FOUND THEN   -- the same key won a race on another branch / date (a different lock): this call books nothing
+        RAISE EXCEPTION '%', jsonb_build_object('success', false, 'error_code', 'IDEMPOTENCY_KEY_CONFLICT',
+          'message', 'This request id has already been used. Please start the booking again.', 'row_index', NULL)::text USING ERRCODE = 'P0901';
+      END IF;
+    END IF;
     RETURN public._online_visit_result(v_visit);
   EXCEPTION WHEN SQLSTATE 'P0901' THEN
     GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
