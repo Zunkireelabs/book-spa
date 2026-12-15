@@ -4,6 +4,7 @@ import { PanelShell, FormBody, InfoRows } from './PanelFormKit';
 import { submitCheckout } from '../../services/checkoutSubmit';
 import { recordPayment, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../services/api';
 import { shortDate } from '../../utils/customerDirectory';
+import { notRecordedNotice } from '../../utils/checkoutReceipt';
 import { recordTips } from '../../services/recordTips';
 
 // The ONE "collect what a customer owes" flow. Used by the Customers side panel and the customer page, so the
@@ -46,11 +47,11 @@ const CollectPanel = ({ customer, owed, branchId, onBack, onClose, onNotice, onC
     const tipNote = await recordTips({ bookingId: paying.primary.bookingId, tipSplits });
     // Every bundled booking is its own payment: check each one and name any that was NOT recorded (never swallow a failure).
     const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: paying.others, expectedFinals });
-    const failures = notRecorded.map((f) => f.text);
     const primaryNumber = paying.primary.bookingNumber;
     setPaySubmitting(false);
     // Checkout stays open on its success state; onClose (Done) returns to the caller's main view.
-    onNotice?.(failures.length ? `Payment recorded for ${primaryNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : `Payment recorded for ${customer.fullName}.`);
+    const tail = notRecordedNotice(notRecorded); // ZNLY-691: unconfirmed ones may already be stored: never worded as "NOT recorded"
+    onNotice?.(tail ? `Payment recorded for ${primaryNumber}${tail}` : `Payment recorded for ${customer.fullName}.`);
     onChanged?.();
     return { error: null, tipNote, notRecorded };
   };

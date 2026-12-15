@@ -8,6 +8,7 @@ import { submitCheckout } from '../../../services/checkoutSubmit';
 import { getCustomerOutstandingBalance, recordPayment, fetchDueHolderNames, recordBundledAllocationsDetailed, assertPricesCurrent, fetchPayMoney, withFreshMoney } from '../../../services/api';
 import { useBranch } from '../../../contexts/BranchContext';
 import { oneOwner } from '../../../utils/earlierBalance';
+import { notRecordedNotice } from '../../../utils/checkoutReceipt';
 import { recordTips } from '../../../services/recordTips';
 
 function formatNPR(amount) {
@@ -118,11 +119,11 @@ const CollectPaymentPanel = ({ onSuccess }) => {
     const tipNote = await recordTips({ bookingId: primary.bookingId, tipSplits });
     // Honest Collect: check every bundled allocation and name any booking that was NOT recorded.
     const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: additionalBookings, expectedFinals });
-    const failures = notRecorded.map((f) => f.text);
+    const tail = notRecordedNotice(notRecorded);
     setPaymentSubmitting(false);
     // Checkout stays open on its success state; it's dismissed via onClose (Done).
-    if (!failures.length) onSuccess?.('Payment recorded successfully.');
-    pendingFailureRef.current = failures.length ? `Payment recorded for ${primary.bookingNumber}, but NOT recorded for: ${failures.join('; ')}. Those bookings still show as owed.` : null;
+    if (!tail) onSuccess?.('Payment recorded successfully.');
+    pendingFailureRef.current = tail ? `Payment recorded for ${primary.bookingNumber}${tail}` : null;
     return { error: null, tipNote, notRecorded };
   };
 
