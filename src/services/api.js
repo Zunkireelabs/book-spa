@@ -132,6 +132,7 @@ import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
 import { onDataWrite } from '../lib/writeBus';
 import { pageAllRows } from '../lib/pageAllRows';
+import { readRangeChunked } from '../lib/readRangeChunked';
 import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile, cachedLinkedTherapist } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
 import { addDays as addDaysISO } from '../utils/reportPeriod';
@@ -569,20 +570,20 @@ export async function fetchRooms(branchId) {
 // (with capacity) plus every non-cancelled booking in the branch across a date range in one call,
 // so the client can compute per-service, duration-aware slot availability without a fetch per date.
 export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate, { serviceId, durationMinutes } = {}) {
-  const [{ data: rooms, error: roomsError }, { data: bookings, error: bookingsError }] =
+  const [{ data: rooms, error: roomsError }, bookings] =
     await Promise.all([
       fetchRooms(branchId),
-      supabase.rpc('public_check_branch_bookings_range', {
+      // ZNLY-765: chunked, so PostgREST's 1,000-row cap can't silently drop rows
+      readRangeChunked((from, to) => supabase.rpc('public_check_branch_bookings_range', {
         p_branch_id: branchId,
-        p_start_date: startDate,
-        p_end_date: endDate,
+        p_start_date: from,
+        p_end_date: to,
         // staff availability (migration-354): with both, the tenant's "no_staff" start times come back too
         ...(serviceId && durationMinutes ? { p_service_id: serviceId, p_duration_minutes: durationMinutes } : {}),
-      }),
+      }), startDate, endDate),
     ]);
 
   if (roomsError) throw roomsError;
-  if (bookingsError) throw bookingsError;
 
   // 'no_staff' rows are not busy intervals: each is one 15-minute-grid START time that must not be offered
   // (match on equality, never overlap -- see the COMMENT on the function). Keep them out of `bookings`.
@@ -603,14 +604,13 @@ export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate
 // predicate) — without it any caller holding any branch UUID could pull another
 // org's per-therapist occupancy, including attendance ('absence'/'checkout').
 export async function fetchTherapistAvailabilityWindow(orgSlug, branchId, startDate, endDate) {
-  const { data, error } = await supabase.rpc('public_check_therapist_bookings_range', {
+  const data = await readRangeChunked((from, to) => supabase.rpc('public_check_therapist_bookings_range', {
     p_org_slug: orgSlug,
     p_branch_id: branchId,
-    p_start_date: startDate,
-    p_end_date: endDate,
-  });
-  if (error) throw error;
-  return { bookings: data || [] };
+    p_start_date: from,
+    p_end_date: to,
+  }), startDate, endDate);
+  return { bookings: data };
 }
 
 // ZNLY-757: the start times of one day where "Any professional" can really be served (the same search the booking create runs). Throws on a transport error.
