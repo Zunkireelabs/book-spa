@@ -70,4 +70,30 @@ describe('Checkout refused after part of the payment was recorded (ZNLY-691)', (
     expect(document.querySelector('[aria-label="Payment collected"]')).toBeNull();
     expect(onStale).toHaveBeenCalled();
   });
+  it('ZNLY-691 membership answer lost: the screen says it is NOT confirmed, never "Not recorded", and the host re-reads', async () => {
+    fetchPayMoney.mockImplementation(async () => ({ main: { amountDue: 100 } }));
+    const { onStale } = await collectWith({ ...plainError({ message: 'Failed to fetch' }), unconfirmed: 100 });
+    await waitFor(() => expect(document.querySelector('[aria-label="Payment only partly collected"]')).toBeTruthy());
+    const text = document.body.textContent;
+    expect(text).toContain("We couldn't confirm the membership payment. Check payment history before collecting again.");
+    expect(text).toContain('NPR 100 membership payment not confirmed');
+    expect(text).not.toContain('Not recorded');
+    expect(text).not.toContain('still to pay'); // the balance may already hold the debit
+    expect(text).not.toContain('Wallet balance now'); // the wallet after this payment is not known
+    expect([...document.querySelectorAll('button')].some((b) => /^Collect/.test(b.textContent.trim()))).toBe(false); // nothing to collect until the panel reloads
+    await waitFor(() => expect(onStale).toHaveBeenCalled());
+  });
+  it('ZNLY-691 earlier tenders saved + membership unconfirmed: saved stays paid, the rest is listed apart', async () => {
+    fetchPayMoney.mockImplementation(async () => ({ main: { amountDue: 60 } }));
+    await collectWith({ ...plainError({ message: 'Failed to fetch' }), saved: 40, unconfirmed: 60 });
+    await waitFor(() => expect(document.body.textContent).toContain('Paid NPR 40'));
+    expect(document.body.textContent).toContain('NPR 60 membership payment not confirmed');
+    expect(document.body.textContent).not.toContain('Not recorded');
+  });
+  it('ZNLY-691 a definitive refusal after saved tenders keeps "Not recorded" (no unconfirmed wording)', async () => {
+    fetchPayMoney.mockImplementation(async () => ({ main: { amountDue: 60 } }));
+    await collectWith({ ...plainError({ code: 'P0001', message: 'insufficient wallet balance' }), saved: 40 });
+    await waitFor(() => expect(document.body.textContent).toContain('Not recorded: BK-20261214-0001'));
+    expect(document.body.textContent).not.toContain("couldn't confirm");
+  });
 });

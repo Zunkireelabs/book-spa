@@ -1,4 +1,5 @@
 import { friendlyError } from '../../../../utils/friendlyError';
+import { notRecordedNotice } from '../../../../utils/checkoutReceipt';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Icon from 'components/AppIcon';
@@ -136,10 +137,10 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
     if (result.error) { setSubmitting(false); return { error: result.error }; }
     const tipNote = await recordTips({ bookingId: paying.id, tipSplits });
     const notRecorded = await recordBundledAllocationsDetailed({ allocations: additionalAllocations, notes, bookings: others, expectedFinals });
-    const failures = notRecorded.map((f) => f.text);
+    const tail = notRecordedNotice(notRecorded, 'Those');
     setSubmitting(false);
     await load(); // refresh after payment
-    if (failures.length) flash(`Payment recorded for ${paying.ref}, but NOT recorded for: ${failures.join('; ')}. Those still show as owed.`);
+    if (tail) flash(`Payment recorded for ${paying.ref}${tail}`);
     return { error: null, tipNote, notRecorded };
   };
 
