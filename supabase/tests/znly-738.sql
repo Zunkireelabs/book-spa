@@ -76,9 +76,15 @@ DO $$ DECLARE f fx; e text; c uuid; BEGIN
   e := pg_temp.err(format($q$INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
       SELECT b.id, %L, %L, 0, %L, '09:00', '10:00' FROM public.bookings b WHERE b.customer_name = 'Zz 738 Guest' AND b.therapist_id = %L AND b.start_time = '10:00'$q$, f.svc, f.bina, f.d, f.bina));
   PERFORM pg_temp.rec('T738-4b', 'reverse: a combo line placed on a free slot is fine (control)', e IS NULL, e);
+  e := pg_temp.plain(f.bina, '12:00', '13:00');   -- T738-3 removed Bina's 12:00 booking: the line below needs its parent back (CodeRabbit PR #633)
+  PERFORM pg_temp.rec('T738-4c0', 'setup: Bina''s 12:00 parent booking recreated', e IS NULL, e);
   e := pg_temp.err(format($q$INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
       SELECT b.id, %L, %L, 1, %L, '12:15', '12:45' FROM public.bookings b WHERE b.customer_name = 'Zz 738 Guest' AND b.therapist_id = %L AND b.start_time = '12:00'$q$, f.svc, f.cara, f.d, f.bina));
-  PERFORM pg_temp.rec('T738-4c', 'control: a line for another person on a free slot', e IS NULL, e);
+  PERFORM pg_temp.rec('T738-4c', 'control: a line for another person on a free slot (exactly one line inserted)',
+    e IS NULL AND (SELECT count(*) FROM public.booking_combo_items WHERE therapist_id = f.cara AND date = f.d AND start_time = '12:15') = 1, e);
+  -- put the day back as the later blocks expect it (before this fix the insert above silently did nothing)
+  DELETE FROM public.booking_combo_items WHERE therapist_id = f.cara AND date = f.d AND start_time = '12:15';
+  DELETE FROM public.bookings WHERE customer_name = 'Zz 738 Guest' AND therapist_id = f.bina AND start_time = '12:00';
   c := pg_temp.combo(f.cara, f.bina, '15:00');   -- a new combo whose step 2 (Bina 16-17) is free ...
   e := pg_temp.plain(f.bina, '16:00', '17:00');
   PERFORM pg_temp.rec('T738-4d', 'a second combo: its step-2 person refused too (not only the first fixture)', pg_temp.conflict(e), e);
@@ -207,6 +213,69 @@ DO $$ DECLARE f fx; e text; cb3 uuid; cb4 uuid; lc uuid := gen_random_uuid(); ln
   PERFORM pg_temp.rec('T738-17e', 'a no-show booking over a combo step cannot be revived either', pg_temp.conflict(e), e);
 END $$;
 
+-- T18 (CodeRabbit PR #633): an ADMIN status-only revival (admin_correct_booking, Cancelled -> Confirmed) of a booking whose COMPANION overlaps another
+-- booking's active combo step. Only bookings.status is written, so the booking_therapists trigger never runs: the bookings trigger must check the companions.
+-- Own day (d + 5). Combo X: Asha main 10-12, step 2 Bina 11-12. Revived bookings: Cara (free) main + Bina companion.
+CREATE FUNCTION pg_temp.revive(p_id uuid) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', (SELECT id FROM public.users WHERE email = 'admin@local.test'), 'role', 'authenticated')::text, true);
+  EXECUTE 'set local role authenticated';
+  PERFORM public.admin_correct_booking(p_id, '{"status": "Confirmed"}'::jsonb, 'ZNLY-738 test: revive a cancelled booking');
+  EXECUTE 'reset role';
+  -- leave no admin identity behind: the claims and app.admin_correction would otherwise make the later guard checks (T738-14) skip availability
+  PERFORM set_config('request.jwt.claims', '', true); PERFORM set_config('app.admin_correction', 'off', true);
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN RETURN SQLERRM;   -- the role switch is undone with the failed block
+END $$;
+-- a cancelled booking (main p_main p_s..p_e) with one companion row (p_comp, p_cs..p_ce), written as stored history (triggers off, like T17)
+CREATE FUNCTION pg_temp.cancelled_with_companion(p_d date, p_main uuid, p_s time, p_e time, p_comp uuid, p_cs time, p_ce time) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v uuid := gen_random_uuid();
+BEGIN
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, start_datetime, end_datetime)
+  SELECT v, smoke, svc, p_main, 'Zz 738 Revive2', '+9779800073805', 'BK-ZZ-738-' || v, p_d, p_s, p_e, 'Cancelled', 'unpaid', 1000, 0, 1000, 'Zz 738', 60, 1000,
+    (p_d + p_s) AT TIME ZONE 'Asia/Kathmandu', (p_d + p_e) AT TIME ZONE 'Asia/Kathmandu' FROM fx;
+  INSERT INTO public.booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (v, p_comp, p_cs, p_ce);
+  SET LOCAL session_replication_role = origin;
+  RETURN v;
+END $$;
+DO $$ DECLARE f fx; e text; d date; x uuid; k text; v uuid; BEGIN
+  SELECT * INTO f FROM fx;
+  d := f.d + 5;
+  FOREACH k IN ARRAY ARRAY['plain', 'extended', 'in-progress+paid'] LOOP
+    d := d + 1;
+    x := gen_random_uuid();
+    INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+      base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot)
+    VALUES (x, f.smoke, f.svc, f.asha, 'Zz 738 Combo', '+9779800073801', 'BK-ZZ-738-' || x, d, '10:00', '12:00', 'Confirmed', 'unpaid', 2000, 0, 2000, 'Zz 738', 120, 2000);
+    INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
+    VALUES (x, f.svc, f.asha, 0, d, '10:00', '11:00'), (x, f.svc, f.bina, 1, d, '11:00', '12:00');
+    IF k = 'extended' THEN      -- the desk extends step 2 to 12:30: only the extension overlaps the 12:00 companion below
+      UPDATE public.booking_combo_items SET end_time = '12:30', end_datetime = (d + time '12:30') AT TIME ZONE 'Asia/Kathmandu' WHERE booking_id = x AND therapist_id = f.bina;
+    ELSIF k = 'in-progress+paid' THEN
+      ALTER TABLE public.bookings DISABLE TRIGGER trg_bookings_no_future_status;
+      UPDATE public.bookings SET status = 'In-Progress', payment_status = 'paid' WHERE id = x;
+      ALTER TABLE public.bookings ENABLE TRIGGER trg_bookings_no_future_status;
+    END IF;
+    -- staggered companion: the booking is Cara 11:30-12:30, Bina's companion row only 11:30-12:00 (12:00-12:30 for 'extended')
+    v := pg_temp.cancelled_with_companion(d, f.cara, '11:30', '12:30', f.bina, CASE k WHEN 'extended' THEN '12:00' ELSE '11:30' END::time, CASE k WHEN 'extended' THEN '12:30' ELSE '12:00' END::time);
+    e := pg_temp.revive(v);
+    PERFORM pg_temp.rec('T738-18-' || k, 'admin status-only revival, companion Bina inside step 2 of a ' || k || ' combo -> THERAPIST_CONFLICT, still cancelled',
+      pg_temp.conflict(e) AND (SELECT status FROM public.bookings WHERE id = v) = 'Cancelled', e);
+    -- control: the same booking with the companion outside the step revives
+    v := pg_temp.cancelled_with_companion(d, f.cara, '13:00', '14:00', f.bina, '13:00', '14:00');
+    e := pg_temp.revive(v);
+    PERFORM pg_temp.rec('T738-18-' || k || '-ok', 'control: companion outside the step -> revived by the admin',
+      e IS NULL AND (SELECT status FROM public.bookings WHERE id = v) = 'Confirmed', e);
+  END LOOP;
+  -- a cancelled combo frees its step person: the same revival is fine
+  UPDATE public.bookings SET status = 'Cancelled' WHERE id = x;
+  v := pg_temp.cancelled_with_companion(d, f.cara, '11:30', '12:30', f.bina, '11:30', '12:00');
+  e := pg_temp.revive(v);
+  PERFORM pg_temp.rec('T738-18-cancelled', 'control: the combo is cancelled, so the companion revival is fine', e IS NULL, e);
+END $$;
+
 -- T10..: the online range read
 CREATE TEMP TABLE rng AS SELECT r.* FROM fx, public._public_check_therapist_bookings_range_impl(fx.slug, fx.smoke, fx.d, fx.d) r;
 DO $$ DECLARE f fx; BEGIN
@@ -272,6 +341,51 @@ DO $$ DECLARE f fx; br uuid := gen_random_uuid(); a uuid := gen_random_uuid(); b
   PERFORM pg_temp.rec('T738-15b', 'Any: 10:00 (Bina free 10-11) and 12:00 (both free) stay open', '10:00' = ANY (times) AND '12:00' = ANY (times), array_to_string(times, ','));
 END $$;
 
+-- T19 (CodeRabbit PR #633): the Any search at branch B sees a person's combo step at ANOTHER branch (A). P is B's only person; at A she is step 2 of a combo.
+-- Days d+20.. ; for each kind the read and create agree, the step time is hidden/refused and the times around it stay open.
+DO $$ DECLARE f fx; brA uuid := gen_random_uuid(); brB uuid := gen_random_uuid(); p uuid := gen_random_uuid(); q uuid := gen_random_uuid();
+  rows1 jsonb; times text[]; res jsonb; k text; d date; x uuid; bd date; BEGIN
+  SELECT * INTO f FROM fx;
+  UPDATE public.organizations SET marketplace_booking_enabled = true, is_active = true, enforce_staff_availability = false WHERE id = f.org;
+  INSERT INTO public.branches (id, org_id, name, advance_booking_days) VALUES (brA, f.org, 'Zz 738 A', 365), (brB, f.org, 'Zz 738 B', 365);
+  INSERT INTO public.rooms (branch_id, name, capacity) SELECT b, 'Zz 738 room ' || g, 1 FROM generate_series(1, 4) g, (VALUES (brA), (brB)) v(b);
+  INSERT INTO public.therapists (id, org_id, branch_id, name, gender, show_online) VALUES (p, f.org, brB, 'Zz 738 P', 'Female', true), (q, f.org, brA, 'Zz 738 Q', 'Female', true);
+  rows1 := jsonb_build_array(jsonb_build_object('service_id', f.svc));
+  d := f.d + 20;
+  FOREACH k IN ARRAY ARRAY['plain', 'extended', 'in-progress+paid', 'next-day step', 'cancelled'] LOOP
+    d := d + 2;
+    bd := CASE WHEN k = 'next-day step' THEN d - 1 ELSE d END;   -- next-day: the booking is dated the day before, its step 2 falls on d
+    x := gen_random_uuid();
+    INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+      base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot)
+    VALUES (x, brA, f.svc, q, 'Zz 738 Combo', '+9779800073801', 'BK-ZZ-738-' || x, bd, '10:00', '12:00', 'Confirmed', 'unpaid', 2000, 0, 2000, 'Zz 738', 120, 2000);
+    INSERT INTO public.booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
+    VALUES (x, f.svc, q, 0, bd, '10:00', '11:00'), (x, f.svc, p, 1, d, '11:00', '12:00');
+    IF k = 'extended' THEN
+      UPDATE public.booking_combo_items SET end_time = '12:30', end_datetime = (d + time '12:30') AT TIME ZONE 'Asia/Kathmandu' WHERE booking_id = x AND therapist_id = p;
+    ELSIF k = 'in-progress+paid' THEN
+      ALTER TABLE public.bookings DISABLE TRIGGER trg_bookings_no_future_status;
+      UPDATE public.bookings SET status = 'In-Progress', payment_status = 'paid' WHERE id = x;
+      ALTER TABLE public.bookings ENABLE TRIGGER trg_bookings_no_future_status;
+    ELSIF k = 'cancelled' THEN
+      UPDATE public.bookings SET status = 'Cancelled' WHERE id = x;
+    END IF;
+    times := COALESCE((SELECT array_agg(t) FROM jsonb_array_elements_text(public.public_get_open_any_times(f.slug, brB, d, rows1, 30)->'times') t), '{}');
+    res := pg_temp.any_try(f.slug, brB, d, '11:00', rows1);
+    IF k = 'cancelled' THEN
+      PERFORM pg_temp.rec('T738-19-' || k, 'control: a cancelled combo at A frees P: 11:00 at B offered and booked',
+        '11:00' = ANY (times) AND (res->>'success')::boolean, array_to_string(times, ',') || ' ' || COALESCE(res->>'error_code', 'created'));
+    ELSE
+      PERFORM pg_temp.rec('T738-19-' || k, 'P on step 2 at A (' || k || '): B''s Any read hides 10:30 and 11:00, create refuses 11:00',
+        NOT ('11:00' = ANY (times)) AND NOT ('10:30' = ANY (times)) AND res->>'error_code' = 'ANY_CAPACITY_FULL',
+        array_to_string(times, ',') || ' ' || COALESCE(res->>'error_code', 'created'));
+      PERFORM pg_temp.rec('T738-19-' || k || '-ok', 'control: 10:00 and ' || CASE k WHEN 'extended' THEN '12:30' ELSE '12:00' END || ' stay open at B',
+        '10:00' = ANY (times) AND CASE k WHEN 'extended' THEN '12:30' ELSE '12:00' END = ANY (times)
+          AND (k <> 'extended' OR NOT ('12:00' = ANY (times))), array_to_string(times, ','));
+    END IF;
+  END LOOP;
+END $$;
+
 -- T14: with staff availability ON the repro is refused too (OVERLAP, by therapist_unavailable_ranges), so enforce_booking_therapist_guards needs no change
 UPDATE public.organizations SET enforce_staff_availability = true WHERE id = (SELECT org FROM fx);
 UPDATE public.bookings SET status = 'Confirmed' WHERE id = (SELECT id FROM c1);
@@ -279,7 +393,7 @@ DO $$ DECLARE f fx; e text; BEGIN
   SELECT * INTO f FROM fx;
   DELETE FROM public.bookings WHERE customer_name = 'Zz 738 Guest' AND therapist_id = f.bina AND start_time = '11:00';
   e := pg_temp.plain(f.bina, '11:00', '12:00');
-  PERFORM pg_temp.rec('T738-14', 'availability enforced: refused as well (OVERLAP or THERAPIST_CONFLICT)', e LIKE 'OVERLAP%' OR pg_temp.conflict(e), e);
+  PERFORM pg_temp.rec('T738-14', 'availability enforced: refused by the existing guard (OVERLAP)', e LIKE 'OVERLAP%', e);
 END $$;
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;

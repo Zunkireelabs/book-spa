@@ -6,9 +6,13 @@
 --                                                             ANOTHER booking. Honours the new row's allows_overlap exactly as before; the combo line side follows excl_combo_item_therapist_overlap
 --                                                             (booking_active AND NOT allows_overlap), so the gist index serves the check. Cancelled / No Show bookings do not block (booking_active, migration 511).
 --     _public_check_therapist_bookings_range_impl             +branch b2: second-step people, their own step window, source 'booking'. Body = migration 514, same RETURNS TABLE.
+--   CodeRabbit PR #633: enforce_therapist_junction_overlap also checks a REVIVED booking's companion rows against other bookings' combo steps (an admin
+--     status-only revival never writes booking_therapists, so that table's trigger does not run). _online_busy_day (body = migration 514's final one, which is
+--     applied and never edited again) + combo steps at OTHER branches in 'elsewhere', by the step's own date with the booking within a day either side.
 --   Not replaced: enforce_booking_therapist_guards. It calls check_therapist_booking_guards -> therapist_unavailable_ranges, which ALREADY lists combo lines as OVERLAP
 --     (when the org enforces staff availability, honouring allow_staff_overlap); the enforce-off case is the junction trigger above (the repro's path).
--- Rollback (manual): re-run enforce_therapist_junction_overlap from migration 424 and _public_check_therapist_bookings_range_impl from migration 514 (both CREATE OR REPLACE; nothing else changed).
+-- Rollback: supabase/rollback/516-combo-step-busy.sql (restores enforce_therapist_junction_overlap from 424, _public_check_therapist_bookings_range_impl and
+--   _online_busy_day from 514, and deletes the 516 ledger row, in one transaction).
 -- g2-ok: the range impl stays plpgsql with its migration-514 settings (STABLE SECURITY DEFINER, search_path = public); the new branch only adds one indexed join.
 
 BEGIN;
@@ -26,9 +30,7 @@ DECLARE
   b record;
 BEGIN
   IF TG_TABLE_NAME = 'bookings' THEN
-    -- a booking's own therapist against companions of OTHER bookings
-    IF NEW.therapist_id IS NULL OR NEW.status IN ('Cancelled', 'No Show')
-       OR NEW.date IS NULL OR NEW.start_time IS NULL OR NEW.end_time IS NULL THEN
+    IF NEW.status IN ('Cancelled', 'No Show') OR NEW.date IS NULL OR NEW.start_time IS NULL OR NEW.end_time IS NULL THEN
       RETURN NEW;
     END IF;
     IF NEW.allows_overlap THEN  -- ZNLY org setting: this booking was created while its org allowed staff overlap
@@ -38,6 +40,22 @@ BEGIN
     v_start := (NEW.date + NEW.start_time) AT TIME ZONE 'Asia/Kathmandu';
     v_end   := (NEW.date + NEW.end_time) AT TIME ZONE 'Asia/Kathmandu';
     IF v_start < c_cutoff THEN
+      RETURN NEW;
+    END IF;
+    -- ZNLY-738 (CodeRabbit PR #633): a revival (Cancelled / No Show -> active) takes the companions' slots back too. A status-only update (admin_correct_booking)
+    -- never writes booking_therapists, so its trigger does not run: check the companion rows against other bookings' active combo steps here.
+    IF TG_OP = 'UPDATE' AND OLD.status IN ('Cancelled', 'No Show') AND EXISTS (
+      SELECT 1 FROM public.booking_therapists bt JOIN public.booking_combo_items bci ON bci.therapist_id = bt.therapist_id
+      WHERE bt.booking_id = NEW.id AND bci.booking_id <> NEW.id AND bci.booking_active AND NOT bci.allows_overlap AND bci.start_datetime IS NOT NULL
+        AND tstzrange(bci.start_datetime, bci.end_datetime)
+            && tstzrange((NEW.date + COALESCE(bt.start_time, NEW.start_time)) AT TIME ZONE 'Asia/Kathmandu',
+                         (NEW.date + COALESCE(bt.end_time, NEW.end_time)) AT TIME ZONE 'Asia/Kathmandu')
+    ) THEN
+      RAISE EXCEPTION 'THERAPIST_CONFLICT: This therapist already has a booking at that time. Pick another time or person.'
+        USING ERRCODE = '23P01', CONSTRAINT = 'excl_therapist_overlap';
+    END IF;
+    -- a booking's own therapist against companions of OTHER bookings
+    IF NEW.therapist_id IS NULL THEN
       RETURN NEW;
     END IF;
     IF TG_OP = 'UPDATE' AND NEW.therapist_id IS NOT DISTINCT FROM OLD.therapist_id
@@ -325,6 +343,84 @@ BEGIN
     AND u.start_min < 1440;
 END;
 $function$;
+
+-- ── 3. the Any search's busy day: + combo steps at OTHER branches (CodeRabbit PR #633). Body = migration 514's final _online_busy_day, plus one source in 'elsewhere'.
+-- (This branch's own steps already come through the range read's branch b2 above.) Signature, settings and grants unchanged (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id uuid, p_date date)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
+AS $$
+BEGIN
+  RETURN COALESCE((
+    WITH roster AS (
+      SELECT t.id, t.branch_id
+      FROM public.therapists t JOIN public.organizations o ON o.id = t.org_id AND o.slug = p_org_slug
+      WHERE t.is_active AND (t.branch_id = p_branch_id OR t.id IN (SELECT st.therapist_id FROM public.staff_transfers st WHERE st.to_branch_id = p_branch_id))
+    ), win AS (
+      -- temporary windows that matter here: a visitor's windows INTO this branch (gaps = away), and a home person's windows OUT of it (= away; CodeRabbit r2)
+      SELECT w.therapist_id AS t, r.branch_id IS NOT DISTINCT FROM p_branch_id AS home,
+             CASE WHEN w.ws <= (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 0
+                  ELSE (extract(epoch FROM ((w.ws AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS s,
+             CASE WHEN w.we >= ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') THEN 1440
+                  ELSE (extract(epoch FROM ((w.we AT TIME ZONE 'Asia/Kathmandu') - p_date::timestamp)) / 60)::int END AS e
+      FROM public._staff_transfer_windows(ARRAY(SELECT r.id FROM roster r)) w JOIN roster r ON r.id = w.therapist_id
+      WHERE NOT w.is_permanent
+        AND CASE WHEN r.branch_id IS NOT DISTINCT FROM p_branch_id THEN w.to_branch_id IS DISTINCT FROM p_branch_id
+                 ELSE w.to_branch_id = p_branch_id AND NOT w.is_return_leg END
+        AND w.ws < ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu') AND w.we > (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu')
+    )
+    SELECT jsonb_agg(q.x) FROM (
+      SELECT jsonb_build_object('t', r.therapist_id, 'src', r.source,
+               's', (extract(epoch FROM r.start_time) / 60)::int, 'e', (extract(epoch FROM r.start_time) / 60)::int + r.duration_minutes) AS x
+      FROM public._public_check_therapist_bookings_range_impl(p_org_slug, p_branch_id, p_date, p_date) r
+      WHERE r.source <> 'unassigned'
+      UNION ALL
+      SELECT jsonb_build_object('t', NULL, 'src', 'unassigned',
+               's', (extract(epoch FROM b.start_time) / 60)::int,
+               'e', (extract(epoch FROM b.start_time) / 60)::int + GREATEST(1, (extract(epoch FROM (b.end_time - b.start_time)) / 60)::int),
+               'sv', COALESCE(b.service_id, '00000000-0000-0000-0000-000000000000'::uuid), 'c', COALESCE(sv.is_couple, false), 'g', b.gender_preference)
+      FROM public.bookings b
+      JOIN public.branches br ON br.id = b.branch_id
+      JOIN public.organizations o ON o.id = br.org_id AND o.slug = p_org_slug
+      LEFT JOIN public.services sv ON sv.id = b.service_id
+      WHERE b.branch_id = p_branch_id AND b.date = p_date
+        AND public._booking_is_unassigned(b.id, b.therapist_id)
+        AND b.status NOT IN ('Cancelled', 'No Show')
+      UNION ALL
+      SELECT jsonb_build_object('t', x.t, 'src', 'elsewhere', 's', (extract(epoch FROM x.st) / 60)::int,
+               'e', (extract(epoch FROM x.st) / 60)::int + GREATEST(1, (extract(epoch FROM (x.et - x.st)) / 60)::int))
+      FROM (
+        SELECT b.therapist_id AS t, b.start_time AS st, b.end_time AS et
+        FROM roster r JOIN public.bookings b ON b.therapist_id = r.id
+        WHERE b.branch_id <> p_branch_id AND b.date = p_date AND b.status NOT IN ('Cancelled', 'No Show')
+          AND b.start_datetime >= (p_date::timestamp AT TIME ZONE 'Asia/Kathmandu') - interval '1 day'   -- keeps idx_bookings_therapist_start in play
+          AND b.start_datetime < ((p_date + 1)::timestamp AT TIME ZONE 'Asia/Kathmandu')
+        UNION ALL
+        SELECT bt.therapist_id, bt.start_time, bt.end_time
+        FROM roster r JOIN public.booking_therapists bt ON bt.therapist_id = r.id JOIN public.bookings b ON b.id = bt.booking_id
+        WHERE b.branch_id <> p_branch_id AND b.date = p_date AND b.status NOT IN ('Cancelled', 'No Show')
+          AND bt.start_time IS NOT NULL AND bt.end_time IS NOT NULL
+        UNION ALL
+        -- ZNLY-738 (CodeRabbit PR #633): their combo steps at other branches, by the step's own date (a step can fall on the day after its booking),
+        -- the booking within a day either side (as branch b2 of the range read does)
+        SELECT bci.therapist_id, bci.start_time, bci.end_time
+        FROM roster r JOIN public.booking_combo_items bci ON bci.therapist_id = r.id JOIN public.bookings b ON b.id = bci.booking_id
+        WHERE b.branch_id <> p_branch_id AND b.date BETWEEN p_date - 1 AND p_date + 1 AND b.status NOT IN ('Cancelled', 'No Show')
+          AND bci.date = p_date AND bci.start_time IS NOT NULL AND bci.end_time IS NOT NULL
+      ) x
+      UNION ALL
+      SELECT jsonb_build_object('t', v.id, 'src', 'away', 's', g.s, 'e', g.e)
+      FROM roster v
+      CROSS JOIN LATERAL (
+        -- the gaps between this person's windows into the branch, from 00:00 to 24:00 (the 1440 row closes the last gap; no window = away all day)
+        SELECT COALESCE(lag(w.e) OVER (ORDER BY w.s, w.e), 0) AS s, w.s AS e
+        FROM (SELECT ww.s, ww.e FROM win ww WHERE ww.t = v.id UNION ALL SELECT 1440, 1440) w
+      ) g
+      WHERE v.branch_id IS DISTINCT FROM p_branch_id AND g.e > g.s
+      UNION ALL
+      -- a home person lent out: away for the lend (enforce_staff_availability on or off)
+      SELECT jsonb_build_object('t', w.t, 'src', 'away', 's', w.s, 'e', w.e) FROM win w WHERE w.home AND w.e > w.s
+    ) q), '[]'::jsonb);
+END $$;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('516', 'combo-step-busy') ON CONFLICT (version) DO NOTHING;
 
