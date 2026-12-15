@@ -172,6 +172,41 @@ DO $$ DECLARE f fx; e text; cb uuid; cb2 uuid; lg uuid := gen_random_uuid(); mv 
   PERFORM pg_temp.rec('T738-16g', 'legacy overlap: moving the person back into the step is refused', pg_temp.conflict(e), e);
 END $$;
 
+-- T17: revival. Cancelled / No Show -> active takes the slot again, so it is checked like an insert. Legacy rows can still be cancelled / marked no-show.
+DO $$ DECLARE f fx; e text; cb3 uuid; cb4 uuid; lc uuid := gen_random_uuid(); ln uuid := gen_random_uuid(); r uuid := gen_random_uuid(); ok uuid := gen_random_uuid(); BEGIN
+  SELECT * INTO f FROM fx;
+  -- (a)/(b): cancelled plain bookings for Asha: 04:00-05:00 overlaps cb2's step 2 (Asha 04-05), 05:00-06:00 does not
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, start_datetime, end_datetime)
+  SELECT x, smoke, svc, asha, 'Zz 738 Revive', '+9779800073803', 'BK-ZZ-738-' || x, d, s, s + interval '1 hour', 'Cancelled', 'unpaid', 1000, 0, 1000, 'Zz 738', 60, 1000,
+    (d + s) AT TIME ZONE 'Asia/Kathmandu', (d + s + interval '1 hour') AT TIME ZONE 'Asia/Kathmandu'
+  FROM fx, LATERAL (VALUES (r, time '04:00'), (ok, time '05:00')) v(x, s);
+  SET LOCAL session_replication_role = origin;
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'Confirmed' WHERE id = %L$q$, r));
+  PERFORM pg_temp.rec('T738-17a', 'a cancelled booking over a combo step cannot be revived (same error as an insert)', pg_temp.conflict(e), e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'Confirmed' WHERE id = %L$q$, ok));
+  PERFORM pg_temp.rec('T738-17b', 'a cancelled booking that does not overlap revives fine', e IS NULL, e);
+  -- (c): legacy overlaps can still be cancelled / marked no-show: cb3 = Cara 12-14 + Bina step 13-14 (legacy Bina 13-14), cb4 = Bina 01-03 + Cara step 02-03 (legacy Cara 02-03)
+  cb3 := pg_temp.combo(f.cara, f.bina, '12:00');
+  cb4 := pg_temp.combo(f.bina, f.cara, '01:00');
+  SET LOCAL session_replication_role = replica;
+  INSERT INTO public.bookings (id, branch_id, service_id, therapist_id, customer_name, customer_phone, booking_number, date, start_time, end_time, status, payment_status,
+    base_amount, discount_amount, final_amount, service_name_snapshot, service_duration_snapshot, service_price_snapshot, start_datetime, end_datetime)
+  SELECT x, smoke, svc, t, 'Zz 738 Legacy', '+9779800073804', 'BK-ZZ-738-' || x, d, s, s + interval '1 hour', 'Confirmed', 'unpaid', 1000, 0, 1000, 'Zz 738', 60, 1000,
+    (d + s) AT TIME ZONE 'Asia/Kathmandu', (d + s + interval '1 hour') AT TIME ZONE 'Asia/Kathmandu'
+  FROM fx, LATERAL (VALUES (lc, fx.bina, time '13:00'), (ln, fx.cara, time '02:00')) v(x, t, s);
+  SET LOCAL session_replication_role = origin;
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'Cancelled' WHERE id = %L$q$, lc));
+  PERFORM pg_temp.rec('T738-17c', 'legacy overlap: cancel succeeds', e IS NULL, e);
+  ALTER TABLE public.bookings DISABLE TRIGGER trg_bookings_no_future_status;   -- No Show is refused on a future day
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'No Show' WHERE id = %L$q$, ln));
+  ALTER TABLE public.bookings ENABLE TRIGGER trg_bookings_no_future_status;
+  PERFORM pg_temp.rec('T738-17d', 'legacy overlap: no-show succeeds', e IS NULL, e);
+  e := pg_temp.err(format($q$UPDATE public.bookings SET status = 'Confirmed' WHERE id = %L$q$, ln));
+  PERFORM pg_temp.rec('T738-17e', 'a no-show booking over a combo step cannot be revived either', pg_temp.conflict(e), e);
+END $$;
+
 -- T10..: the online range read
 CREATE TEMP TABLE rng AS SELECT r.* FROM fx, public._public_check_therapist_bookings_range_impl(fx.slug, fx.smoke, fx.d, fx.d) r;
 DO $$ DECLARE f fx; BEGIN
