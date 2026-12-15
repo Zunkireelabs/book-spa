@@ -249,3 +249,15 @@ A builder's read-only count found 1 payment the new overpay rule would refuse an
 - Neither PR reported speed numbers, and the owner had to ask "is perf within standard?" before the merge. Rule: any migration that touches a booking write trigger or a public/availability RPC gets a PE perf gate (prod-sized data, ms before/after) before the release PR is called ready.
 - "It's deployed" for an edge function is checked, not trusted: the owner's deploy didn't reach Mumbai prod. After any function deploy, run `supabase functions list --project-ref <prod>` and the right/wrong-key 400/401 call.
 - A setting in my morning notes ("samis multi-service OFF") had changed by afternoon (owner turned it on). Re-read live settings before stating them to another lead.
+
+## 2026-12-15: PostgREST cuts at 1,000 rows silently (ZNLY-765/766)
+- Any read over a date range or a whole branch/org must page (`fetchAllPages` + unique order) or chunk by date (`readRangeChunked`), and treat rows == cap as a failed read. In review, grep new code for unbounded `.from()`/`.rpc()` reads.
+- Long `.in(ids)` lists fail differently: the gateway refuses the URL (about 290–730 uuids, ZNLY-773).
+- For availability, world-class apps have the server compute the free times; sending raw busy rows to the client is a workaround (ZNLY-770).
+
+## 2026-12-15: Check the screen renders before fixing or speeding up its read
+- We planned a migration (517) to speed up the Risk panel, then found it is imported but never rendered. Today Insights, RevenueCards and TopPerformersCard are the same (ZNLY-772).
+- Rule: before measuring or fixing a read, grep for its component's `<Tag` being rendered from a reachable route. An import alone proves nothing.
+
+## 2026-12-15: Sadin's "approved" on a PR is a GitHub review, not a merge
+- Check the PR state and ask before merging. Don't read a one-word "yes" as "logins saved" either: check the state yourself (the saved session file has an `sb-` key).
