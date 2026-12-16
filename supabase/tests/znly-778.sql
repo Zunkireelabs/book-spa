@@ -1,0 +1,253 @@
+-- ZNLY-778 (migration 519): the customer's cancel of a marketplace visit. The two-session races are in znly-778-concurrent.sh.
+-- Scratch / CI database only. Everything runs in ONE transaction and ROLLS BACK.
+\set ON_ERROR_STOP on
+BEGIN;
+SET LOCAL client_min_messages = warning;
+SELECT set_config('zenly.change_reason', 'ZZ778 test fixture', true);
+
+INSERT INTO organizations (id, name, code, slug, settings, marketplace_booking_enabled, require_customer_phone) VALUES
+  ('77800000-0000-0000-0000-00000000000a', 'ZZ778 A', 'ZZ778A', 'zz778-a', '{}', true, false),
+  ('77800000-0000-0000-0000-00000000000b', 'ZZ778 B', 'ZZ778B', 'zz778-b', '{"customer_cancel_enabled": true}', true, false);
+INSERT INTO branches (id, name, org_id, is_active, phone, open_time, close_time) VALUES
+  ('77800000-0000-0000-0000-0000000000a1', 'ZZ778 A1', '77800000-0000-0000-0000-00000000000a', true, '015550778', '06:00', '23:00'),
+  ('77800000-0000-0000-0000-0000000000b1', 'ZZ778 B1', '77800000-0000-0000-0000-00000000000b', true, NULL, '06:00', '23:00');
+INSERT INTO rooms (id, branch_id, name, capacity, is_active) VALUES
+  ('77800000-0000-0000-0000-0000000e00a1', '77800000-0000-0000-0000-0000000000a1', 'ZZ778 Room A', 1, true),
+  ('77800000-0000-0000-0000-0000000e00b1', '77800000-0000-0000-0000-0000000000b1', 'ZZ778 Room B', 1, true);
+INSERT INTO services (id, name, duration_minutes, price_npr, org_id) VALUES
+  ('77800000-0000-0000-0000-0000000f00a1', 'ZZ778 Cut', 60, 1000, '77800000-0000-0000-0000-00000000000a'),
+  ('77800000-0000-0000-0000-0000000f00b1', 'ZZ778 Cut B', 60, 1000, '77800000-0000-0000-0000-00000000000b');
+INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active, is_service_staff, show_online) VALUES
+  ('77800000-0000-0000-0000-000000000001', '77800000-0000-0000-0000-0000000000a1', 'Asha', 'Female', '77800000-0000-0000-0000-00000000000a', true, true, true);
+INSERT INTO auth.users (id, email) VALUES
+  ('77800000-0000-0000-0000-000000000101', 'zz778-admin@example.test'), ('77800000-0000-0000-0000-000000000102', 'zz778-mgr@example.test'),
+  ('77800000-0000-0000-0000-000000000103', 'zz778-off@example.test'), ('77800000-0000-0000-0000-000000000104', 'zz778-b@example.test');
+INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, calendar_visibility, is_active) VALUES
+  ('77800000-0000-0000-0000-000000000101', 'zz778-admin@example.test', 'ZZ Admin', 'admin', '77800000-0000-0000-0000-0000000000a1', '77800000-0000-0000-0000-00000000000a', 'email', 'all', true),
+  ('77800000-0000-0000-0000-000000000102', 'zz778-mgr@example.test', 'ZZ Manager', 'manager', '77800000-0000-0000-0000-0000000000a1', '77800000-0000-0000-0000-00000000000a', 'email', 'all', true),
+  ('77800000-0000-0000-0000-000000000103', 'zz778-off@example.test', 'ZZ Gone', 'manager', '77800000-0000-0000-0000-0000000000a1', '77800000-0000-0000-0000-00000000000a', 'email', 'all', false),
+  ('77800000-0000-0000-0000-000000000104', 'zz778-b@example.test', 'ZZ Other org', 'admin', '77800000-0000-0000-0000-0000000000b1', '77800000-0000-0000-0000-00000000000b', 'email', 'all', true);
+INSERT INTO user_branches (user_id, branch_id) VALUES ('77800000-0000-0000-0000-000000000102', '77800000-0000-0000-0000-0000000000a1');
+
+CREATE FUNCTION pg_temp.day(n int) RETURNS date LANGUAGE sql AS $$ SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date + 3 + n $$;
+CREATE FUNCTION pg_temp.b(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('77800000-0000-0000-0000-0000000b' || lpad(n::text, 4, '0'))::uuid $$;
+CREATE FUNCTION pg_temp.v(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('77800000-0000-0000-0000-0000000a' || lpad(n::text, 4, '0'))::uuid $$;
+CREATE FUNCTION pg_temp.k(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('77800000-0000-0000-0000-0000000d' || lpad(n::text, 4, '0'))::uuid $$;
+CREATE FUNCTION pg_temp.num(n int) RETURNS text LANGUAGE sql AS $$ SELECT booking_number FROM bookings WHERE id = pg_temp.b(n) $$;
+CREATE FUNCTION pg_temp.eq(label text, want text, got text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF want IS DISTINCT FROM got THEN RAISE EXCEPTION 'FAIL %: want %, got %', label, COALESCE(want, 'NULL'), COALESCE(got, 'NULL'); END IF; END $$;
+-- booking n on day(d) at t, visit v(vis); src NULL = a desk booking
+CREATE FUNCTION pg_temp.mk(n int, d int, vis int DEFAULT NULL, t time DEFAULT '10:00', email text DEFAULT 'alice@zz778.test', src text DEFAULT 'marketplace') RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO bookings (id, branch_id, room_id, service_id, therapist_id, customer_name, customer_email, customer_phone, date, start_time,
+                        base_amount, discount_amount, created_by, booking_source, visit_id)
+  VALUES (pg_temp.b(n), '77800000-0000-0000-0000-0000000000a1', '77800000-0000-0000-0000-0000000e00a1', '77800000-0000-0000-0000-0000000f00a1',
+          '77800000-0000-0000-0000-000000000001', 'ZZ778 guest', email, '98000778' || lpad(n::text, 2, '0'), pg_temp.day(d), t, 1000, 0,
+          '77800000-0000-0000-0000-000000000102', src, CASE WHEN vis IS NOT NULL THEN pg_temp.v(vis) END);
+END $$;
+-- put a row into a state a test needs, without the business triggers
+CREATE FUNCTION pg_temp.force(n int, st text, pay text DEFAULT 'unpaid', locked boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  ALTER TABLE bookings DISABLE TRIGGER USER;
+  UPDATE bookings SET status = st::booking_status, payment_status = pay, is_locked = locked WHERE id = pg_temp.b(n);
+  ALTER TABLE bookings ENABLE TRIGGER USER;
+END $$;
+CREATE FUNCTION pg_temp.cx(n int, key int, email text DEFAULT 'alice@zz778.test', slug text DEFAULT 'zz778-a', at timestamptz DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT public.marketplace_cancel_booking(slug, pg_temp.num(n), email, pg_temp.k(key), at) $$;
+CREATE FUNCTION pg_temp.switch(on_ boolean) RETURNS void LANGUAGE sql AS $$
+  UPDATE organizations SET settings = jsonb_build_object('customer_cancel_enabled', on_) WHERE slug = 'zz778-a' $$;
+CREATE FUNCTION pg_temp.inbox() RETURNS text LANGUAGE sql AS $$ SELECT count(*)::text FROM notifications WHERE type = 'booking_cancelled_by_guest' $$;
+-- the call must be refused with `code`, the full refusal shape, and change nothing: no status change, no stored key, no inbox item
+CREATE FUNCTION pg_temp.no(label text, code text, n int, key int, at timestamptz DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE r jsonb; before_ text; after_ text;
+BEGIN
+  SELECT string_agg(id::text || status::text || COALESCE(cancellation_reason, ''), ',' ORDER BY id) || pg_temp.inbox() INTO before_ FROM bookings;
+  r := pg_temp.cx(n, key, at => at);
+  PERFORM pg_temp.eq(label, code, r->>'error_code');
+  PERFORM pg_temp.eq(label || ': success false', 'false', r->>'success');
+  PERFORM pg_temp.eq(label || ': keys', 'branch,cancel_deadline,cutoff_hours,error_code,message,success', (SELECT string_agg(x, ',' ORDER BY x) FROM jsonb_object_keys(r) x));
+  PERFORM pg_temp.eq(label || ': branch', '{"id": "77800000-0000-0000-0000-0000000000a1", "name": "ZZ778 A1", "phone": "015550778"}', (r->'branch')::text);
+  PERFORM pg_temp.eq(label || ': cutoff_hours', '2', r->>'cutoff_hours');
+  SELECT string_agg(id::text || status::text || COALESCE(cancellation_reason, ''), ',' ORDER BY id) || pg_temp.inbox() INTO after_ FROM bookings;
+  PERFORM pg_temp.eq(label || ': nothing changed', before_, after_);
+END $$;
+
+-- ── AC1: who may call it; AC10: the key table ──
+DO $$
+DECLARE role_ text;
+BEGIN
+  FOREACH role_ IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    PERFORM pg_temp.eq('AC1 ' || role_ || ' cannot execute', 'false', has_function_privilege(role_, 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz)', 'EXECUTE')::text);
+    PERFORM pg_temp.eq('AC10 ' || role_ || ' no table access', 'false', has_table_privilege(role_, 'public.marketplace_cancel_requests', 'SELECT,INSERT,UPDATE,DELETE')::text);
+  END LOOP;
+  PERFORM pg_temp.eq('AC1 service_role can execute', 'true', has_function_privilege('service_role', 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz)', 'EXECUTE')::text);
+  PERFORM pg_temp.eq('AC10 RLS on', 'true', (SELECT relrowsecurity::text FROM pg_class WHERE oid = 'public.marketplace_cancel_requests'::regclass));
+END $$;
+
+-- ── AC7: the switch is off by default ──
+SELECT pg_temp.mk(1, 1, 1, '10:00');
+DO $$ BEGIN
+  PERFORM pg_temp.eq('AC7 settings are empty', '{}', (SELECT settings::text FROM organizations WHERE slug = 'zz778-a'));
+  PERFORM pg_temp.no('AC7 default', 'SELF_SERVICE_OFF', 1, 1);
+  PERFORM pg_temp.switch(false);
+  PERFORM pg_temp.no('AC7 explicit off', 'SELF_SERVICE_OFF', 1, 1);
+END $$;
+SELECT pg_temp.switch(true);
+
+-- ── AC2: one identical BOOKING_NOT_FOUND ──
+DO $$
+DECLARE nf jsonb := '{"success": false, "error_code": "BOOKING_NOT_FOUND", "message": "We could not find this booking.", "cutoff_hours": 2, "cancel_deadline": null, "branch": null}';
+BEGIN
+  PERFORM pg_temp.eq('AC2 unknown number', nf::text, public.marketplace_cancel_booking('zz778-a', 'BK-NOPE', 'alice@zz778.test', pg_temp.k(2))::text);
+  PERFORM pg_temp.eq('AC2 someone else''s', nf::text, pg_temp.cx(1, 2, 'mallory@zz778.test')::text);
+  PERFORM pg_temp.eq('AC2 another org''s slug', nf::text, pg_temp.cx(1, 2, slug => 'zz778-b')::text);
+  PERFORM pg_temp.mk(2, 2, NULL, '10:00', 'alice@zz778.test', NULL);
+  PERFORM pg_temp.eq('AC2 desk booking', nf::text, pg_temp.cx(2, 2)::text);
+  PERFORM pg_temp.mk(3, 3);
+  UPDATE bookings SET marketplace_owner_email = NULL WHERE id = pg_temp.b(3);
+  PERFORM pg_temp.eq('AC2 pre-518 booking', nf::text, pg_temp.cx(3, 2)::text);
+  PERFORM pg_temp.mk(4, 4, 4, '10:00');
+  PERFORM pg_temp.mk(5, 4, 4, '12:00', 'bob@zz778.test');
+  PERFORM pg_temp.eq('AC2 two owners, asked by the first', nf::text, pg_temp.cx(4, 2)::text);
+  PERFORM pg_temp.eq('AC2 two owners, asked by the second', nf::text, pg_temp.cx(5, 2, 'bob@zz778.test')::text);
+  PERFORM pg_temp.eq('AC2 nothing was cancelled', '0', (SELECT count(*)::text FROM bookings WHERE status = 'Cancelled'));
+  PERFORM pg_temp.eq('AC10 no refusal stored a key', '0', (SELECT count(*)::text FROM marketplace_cancel_requests));
+  PERFORM pg_temp.eq('unknown slug', 'ORG_NOT_ENABLED', public.marketplace_cancel_booking('zz778-nope', 'BK-NOPE', 'a@b.c', pg_temp.k(2))->>'error_code');
+  UPDATE organizations SET is_active = false WHERE slug = 'zz778-b';
+  PERFORM pg_temp.eq('inactive slug', 'ORG_NOT_ENABLED', pg_temp.cx(1, 2, slug => 'zz778-b')->>'error_code');
+END $$;
+
+-- ── AC4: one test per refusal code ──
+DO $$
+DECLARE dl timestamptz;
+BEGIN
+  -- STARTED: one service under way, one still open
+  PERFORM pg_temp.mk(10, 10, 10, '10:00'); PERFORM pg_temp.mk(11, 10, 10, '12:00');
+  PERFORM pg_temp.force(10, 'In-Progress');
+  PERFORM pg_temp.no('AC4 STARTED', 'STARTED', 11, 10);
+  -- NOT_UPCOMING: completed; no show; open but its time has passed
+  PERFORM pg_temp.mk(12, 12);
+  PERFORM pg_temp.force(12, 'Completed');
+  PERFORM pg_temp.no('AC4 NOT_UPCOMING completed', 'NOT_UPCOMING', 12, 10);
+  PERFORM pg_temp.force(12, 'No Show');
+  PERFORM pg_temp.no('AC4 NOT_UPCOMING no show', 'NOT_UPCOMING', 12, 10);
+  PERFORM pg_temp.force(12, 'Confirmed');
+  PERFORM pg_temp.no('AC4 NOT_UPCOMING in the past', 'NOT_UPCOMING', 12, 10, (SELECT start_datetime + interval '1 second' FROM bookings WHERE id = pg_temp.b(12)));
+  -- PAID, on any row of the visit, part-paid too
+  PERFORM pg_temp.mk(13, 13, 13, '10:00'); PERFORM pg_temp.mk(14, 13, 13, '12:00');
+  PERFORM pg_temp.force(14, 'Confirmed', 'paid');
+  PERFORM pg_temp.no('AC4 PAID', 'PAID', 13, 10);
+  PERFORM pg_temp.force(14, 'Confirmed', 'partial');
+  PERFORM pg_temp.no('AC4 PAID partial', 'PAID', 13, 10);
+  -- LOCKED
+  PERFORM pg_temp.mk(15, 15);
+  PERFORM pg_temp.force(15, 'Confirmed', 'unpaid', true);
+  PERFORM pg_temp.no('AC4 LOCKED', 'LOCKED', 15, 10);
+  -- TOO_LATE, and the deadline itself is allowed (default cut-off: 2 hours)
+  PERFORM pg_temp.mk(16, 16);
+  SELECT start_datetime - interval '2 hours' INTO dl FROM bookings WHERE id = pg_temp.b(16);
+  PERFORM pg_temp.no('AC4 TOO_LATE one second after', 'TOO_LATE', 16, 16, dl + interval '1 second');
+  PERFORM pg_temp.eq('AC4 TOO_LATE carries the deadline', to_jsonb(dl)::text, (pg_temp.cx(16, 16, at => dl + interval '1 second')->'cancel_deadline')::text);
+  PERFORM pg_temp.eq('AC4 exactly at the deadline', 'true', pg_temp.cx(16, 16, at => dl)->>'success');
+  -- IDEMPOTENCY_KEY_CONFLICT: that key already cancelled booking 16's visit
+  PERFORM pg_temp.mk(17, 17);
+  PERFORM pg_temp.no('AC10 IDEMPOTENCY_KEY_CONFLICT', 'IDEMPOTENCY_KEY_CONFLICT', 17, 16);
+  PERFORM pg_temp.eq('AC10 same booking, another key still cancels', 'true', pg_temp.cx(17, 17)->>'success');
+END $$;
+
+-- ── AC10: a refusal stores nothing, so the same key works next with another email ──
+DO $$ BEGIN
+  PERFORM pg_temp.mk(18, 18, NULL, '10:00', 'bob@zz778.test');
+  PERFORM pg_temp.eq('AC10 wrong email first', 'BOOKING_NOT_FOUND', pg_temp.cx(18, 18)->>'error_code');
+  PERFORM pg_temp.eq('AC10 same key, the owner', 'true', pg_temp.cx(18, 18, ' Bob@ZZ778.test ')->>'success');
+END $$;
+
+-- ── AC3, AC5, AC6, AC8, AC9, AC11: a visit of three rows, one added by staff later (no owner), one with a combo line ──
+DO $$
+DECLARE r jsonb; r2 jsonb; n0 int; rows_ jsonb;
+BEGIN
+  PERFORM pg_temp.mk(20, 20, 20, '10:00');
+  PERFORM pg_temp.mk(21, 20, 20, '11:00');
+  PERFORM pg_temp.mk(22, 20, 20, '13:00', 'walkin@zz778.test', NULL);
+  PERFORM pg_temp.eq('AC11 the staff-added row has no owner', NULL, (SELECT marketplace_owner_email FROM bookings WHERE id = pg_temp.b(22)));
+  UPDATE bookings SET status = 'Confirmed' WHERE id = pg_temp.b(21);
+  INSERT INTO booking_combo_items (booking_id, service_id, therapist_id, room_id, display_order, date, start_time, commission_weight, base_share_amount)
+    SELECT id, service_id, therapist_id, room_id, 1, date, start_time, 1, 1000 FROM bookings WHERE id = pg_temp.b(21);
+  PERFORM pg_temp.eq('AC5 (the combo line holds the time before)', 'true', (SELECT booking_active::text FROM booking_combo_items WHERE booking_id = pg_temp.b(21)));
+  BEGIN
+    PERFORM pg_temp.mk(29, 20, NULL, '10:00', 'x@zz778.test', NULL);
+    RAISE EXCEPTION 'FAIL AC5 fixture: the slot was not held before the cancel';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF;
+  END;
+  n0 := pg_temp.inbox()::int;
+
+  -- asked with the number of the staff-added row: any service of the visit works
+  r := pg_temp.cx(22, 20);
+  SELECT jsonb_agg(jsonb_build_object('row_index', i - 1, 'booking_number', b.booking_number, 'service_id', b.service_id, 'service_name_snapshot', b.service_name_snapshot,
+           'therapist_id', b.therapist_id, 'therapist_name_snapshot', b.therapist_name_snapshot, 'date', b.date, 'start_time', b.start_time, 'end_time', b.end_time, 'final_amount', b.final_amount) ORDER BY i)
+    INTO rows_ FROM unnest(ARRAY[20, 21, 22]) WITH ORDINALITY x(n, i) JOIN bookings b ON b.id = pg_temp.b(x.n);
+  PERFORM pg_temp.eq('AC8 the whole answer',
+    jsonb_build_object('success', true, 'already_cancelled', false, 'visit_id', pg_temp.v(20),
+      'booking_numbers', jsonb_build_array(pg_temp.num(20), pg_temp.num(21), pg_temp.num(22)), 'total', 3000.00, 'rows', rows_,
+      'branch', '{"id": "77800000-0000-0000-0000-0000000000a1", "name": "ZZ778 A1", "phone": "015550778"}'::jsonb)::text, r::text);
+  PERFORM pg_temp.eq('AC3/AC11 every row is cancelled', '3', (SELECT count(*)::text FROM bookings WHERE visit_id = pg_temp.v(20) AND status = 'Cancelled'));
+  PERFORM pg_temp.eq('AC5 reason on every row', '3', (SELECT count(*)::text FROM bookings WHERE visit_id = pg_temp.v(20) AND cancellation_reason = 'Cancelled by customer on Zennly'));
+  PERFORM pg_temp.eq('AC5 the combo line is released', 'false', (SELECT booking_active::text FROM booking_combo_items WHERE booking_id = pg_temp.b(21)));
+  -- same person, same capacity-1 room, same times as each cancelled row
+  PERFORM pg_temp.mk(23, 20, NULL, '10:00', 'x@zz778.test', NULL);
+  PERFORM pg_temp.mk(24, 20, NULL, '11:00', 'x@zz778.test', NULL);
+  PERFORM pg_temp.mk(25, 20, NULL, '13:00', 'x@zz778.test', NULL);
+  INSERT INTO booking_combo_items (booking_id, service_id, therapist_id, room_id, display_order, date, start_time, commission_weight, base_share_amount)
+    SELECT id, service_id, therapist_id, room_id, 1, date, start_time, 1, 1000 FROM bookings WHERE id = pg_temp.b(24);
+
+  -- AC6: once per visit, to the branch's active admin and manager, nobody else
+  PERFORM pg_temp.eq('AC6 one item per recipient', (n0 + 2)::text, pg_temp.inbox());
+  PERFORM pg_temp.eq('AC6 recipients', 'zz778-admin@example.test,zz778-mgr@example.test',
+    (SELECT string_agg(u.email, ',' ORDER BY u.email) FROM notifications n JOIN users u ON u.id = n.user_id
+      WHERE n.type = 'booking_cancelled_by_guest' AND n.booking_id IN (pg_temp.b(20), pg_temp.b(21), pg_temp.b(22))));
+  PERFORM pg_temp.eq('AC6 it points at the first service, category bookings', '2',
+    (SELECT count(*)::text FROM notifications WHERE type = 'booking_cancelled_by_guest' AND booking_id = pg_temp.b(20) AND category = 'bookings' AND branch_id = '77800000-0000-0000-0000-0000000000a1'));
+
+  -- AC9: same key = the first answer verbatim, before the switch and the cut-off are looked at
+  PERFORM pg_temp.switch(false);
+  PERFORM pg_temp.eq('AC9 replay, switch off, long after', r::text, pg_temp.cx(20, 20, at => now() + interval '400 days')::text);
+  -- ...but after the ownership check
+  PERFORM pg_temp.eq('AC9 replay needs the owner', 'BOOKING_NOT_FOUND', pg_temp.cx(20, 20, 'mallory@zz778.test')->>'error_code');
+  PERFORM pg_temp.switch(true);
+  r2 := pg_temp.cx(21, 21);
+  PERFORM pg_temp.eq('AC9 another key: already_cancelled', jsonb_set(r, '{already_cancelled}', 'true')::text, r2::text);
+  PERFORM pg_temp.eq('AC9 another key: no new inbox item', (n0 + 2)::text, pg_temp.inbox());
+  PERFORM pg_temp.eq('AC10 another key on a cancelled visit stored nothing', '0', (SELECT count(*)::text FROM marketplace_cancel_requests WHERE idempotency_key = pg_temp.k(21)));
+  PERFORM pg_temp.eq('AC9 the rebooked slots are untouched', '3', (SELECT count(*)::text FROM bookings WHERE id IN (pg_temp.b(23), pg_temp.b(24), pg_temp.b(25)) AND status = 'Pending'));
+END $$;
+
+-- ── AC6: a failing notification does not fail the cancel ──
+CREATE FUNCTION public.zz778_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'zz778 inbox is broken'; END $$;
+CREATE TRIGGER zz778_boom BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.zz778_boom();
+SET LOCAL client_min_messages = error;
+DO $$ BEGIN
+  PERFORM pg_temp.mk(30, 30);
+  PERFORM pg_temp.eq('AC6 broken inbox: cancel succeeds', 'true', pg_temp.cx(30, 30)->>'success');
+  PERFORM pg_temp.eq('AC6 broken inbox: the row is cancelled', 'Cancelled', (SELECT status::text FROM bookings WHERE id = pg_temp.b(30)));
+END $$;
+DROP TRIGGER zz778_boom ON public.notifications;
+
+-- ── AC12: a studio that stopped taking marketplace bookings ──
+DO $$ BEGIN
+  PERFORM pg_temp.mk(31, 31);
+  UPDATE organizations SET marketplace_booking_enabled = false WHERE slug = 'zz778-a';
+  PERFORM pg_temp.eq('AC12 marketplace_booking_enabled off', 'true', pg_temp.cx(31, 31)->>'success');
+END $$;
+
+-- ── AC1: the real caller's role, without the test-only p_now ──
+SELECT pg_temp.mk(32, 32);
+SELECT set_config('zz778.num', pg_temp.num(32), true);
+SET LOCAL ROLE service_role;
+SELECT set_config('zz778.res', public.marketplace_cancel_booking('zz778-a', current_setting('zz778.num'), 'alice@zz778.test', '77800000-0000-0000-0000-0000000d0032')::text, true);
+RESET ROLE;
+SELECT pg_temp.eq('AC1 service_role cancels', 'true', current_setting('zz778.res')::jsonb->>'success');
+SELECT pg_temp.eq('AC1 visit_id null for a single booking', 'null', (current_setting('zz778.res')::jsonb->'visit_id')::text);
+
+\echo 'znly-778: all passed'
+ROLLBACK;

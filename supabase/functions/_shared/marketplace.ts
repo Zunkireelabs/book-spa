@@ -170,3 +170,29 @@ export function isRealDate(value: string): boolean {
 export function toVisitRows(rows: VisitRow[]): Array<{ service_id: string; therapist_id: string | null }> {
   return rows.map((r) => ({ service_id: r.service_id, therapist_id: r.therapist_id ?? null }));
 }
+
+// ZNLY-778: the customer's cancel of a visit (marketplace_cancel_booking, migration 519).
+export interface CancelBookingBody {
+  org_slug: string;
+  booking_number: string;
+  email: string;
+  idempotency_key: string;
+}
+
+/** Returns the first problem as a plain message, or null when the body is usable. Shape and types only: every business rule is the RPC's. */
+export function validateCancelBookingBody(body: unknown): string | null {
+  const b = body as Record<string, unknown> | null;
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Body must be a JSON object';
+  for (const key of ['org_slug', 'booking_number', 'email', 'idempotency_key']) {
+    const v = b[key];
+    if (v === undefined || v === null || (isStr(v) && v.trim() === '')) return `Missing required field: ${key}`;
+    if (!isStr(v)) return `${key} must be a string`;
+  }
+  if (!UUID_RE.test(b.idempotency_key as string)) return 'idempotency_key must be a UUID';
+  return null;
+}
+
+/** Deadlock, serialization failure, or two requests racing on one idempotency_key: Postgres rolled our side back, the same request is safe to send again. */
+export function isRetryableRpcError(error: { code?: string } | null | undefined): boolean {
+  return error?.code === '40P01' || error?.code === '40001' || error?.code === '23505';
+}
