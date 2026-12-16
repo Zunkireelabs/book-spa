@@ -121,6 +121,21 @@ const BookingSettingsPanel = () => {
     if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else { await refreshOrg(); setMaxDraft(null); }
     setSaving(null);
   };
+  // ZNLY-779: customer self-cancel (settings.customer_cancel_enabled, off until set; settings.customer_cancel_cutoff_hours, 0..168, 2 until set).
+  const cancelOn = orgSettings?.customer_cancel_enabled === true;
+  const savedCutoff = Number.isInteger(orgSettings?.customer_cancel_cutoff_hours) ? orgSettings.customer_cancel_cutoff_hours : 2;
+  const [cutoffDraft, setCutoffDraft] = useState(null);   // null = showing the saved value
+  const cutoffText = cutoffDraft ?? String(savedCutoff);
+  const cutoffNum = /^\d+$/.test(cutoffText.trim()) ? Number(cutoffText) : NaN;
+  const cutoffValid = cutoffNum >= 0 && cutoffNum <= 168;
+  const saveCancel = async (key, value) => {
+    setError(null);
+    setSaving(key);
+    const r = await updateOrgProfileSetting(key, value);
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.'));
+    else { await refreshOrg(); if (key === 'customer_cancel_cutoff_hours') setCutoffDraft(null); }
+    setSaving(null);
+  };
   const [rollout, setRollout] = useState(null);   // the rollout check shown before switching ON
 
   // OFF needs no check. ON shows what it would change first, then saves on confirm.
@@ -340,6 +355,41 @@ const BookingSettingsPanel = () => {
             </label>
           );
         })}
+        <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="customer-cancel-row">
+          <div className="pr-4">
+            <span className="font-body font-body-medium text-sm text-text-primary">Customers can cancel online</span>
+            <p className="font-caption text-xs text-text-secondary">Customers can cancel a booking they made on Zennly, if it isn't paid yet.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cancelOn}
+            aria-label="Customers can cancel online"
+            disabled={saving === 'customer_cancel_enabled'}
+            onClick={() => saveCancel('customer_cancel_enabled', !cancelOn)}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${
+              cancelOn ? 'bg-success' : 'bg-border'
+            } ${saving === 'customer_cancel_enabled' ? 'opacity-50' : ''}`}
+          >
+            <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
+              cancelOn ? 'translate-x-6' : 'translate-x-1'
+            }`} />
+          </button>
+        </label>
+        <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid="customer-cancel-cutoff-row">
+          <div className="pr-4">
+            <div className="flex items-center gap-2 font-body font-body-medium text-sm text-text-primary">
+              <label htmlFor="customer-cancel-cutoff" className="shrink-0">Up to</label>
+              <div className="w-20 shrink-0">
+                <Input id="customer-cancel-cutoff" type="number" inputMode="numeric" min={0} max={168} step={1} value={cutoffText} onChange={(e) => setCutoffDraft(e.target.value)} disabled={!cancelOn || saving === 'customer_cancel_cutoff_hours'} aria-invalid={cancelOn && !cutoffValid} />
+              </div>
+              <span>hours before the appointment</span>
+            </div>
+            <p className="font-caption text-xs text-text-secondary mt-1">Changing this also changes the deadline for bookings already made.</p>
+            {cancelOn && !cutoffValid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 0 to 168.</p>}
+          </div>
+          <Button variant="primary" className="self-end sm:self-auto shrink-0" onClick={() => saveCancel('customer_cancel_cutoff_hours', cutoffNum)} disabled={!cancelOn || !cutoffValid || cutoffDraft === null || cutoffNum === savedCutoff || saving === 'customer_cancel_cutoff_hours'}>Save</Button>
+        </div>
       </div>
       {rollout && (
         <RolloutCheck check={rollout} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural} branchWord={branchWord} onCancel={() => setRollout(null)} onConfirm={confirmEnforce} confirming={saving === 'enforce_staff_availability'} />
