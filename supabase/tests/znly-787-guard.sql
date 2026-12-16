@@ -26,9 +26,11 @@ INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_combo, o
   ('78720000-0000-0000-0000-0000000f00a2', '78720000-0000-0000-0000-00000000000a', 'ZZ787g step B', 30, 1000, false, false, NULL, NULL, NULL),
   ('78720000-0000-0000-0000-0000000f00c1', '78720000-0000-0000-0000-00000000000a', 'ZZ787g combo 10%', 60, 100, true, true, 'percent', 10, NULL),
   ('78720000-0000-0000-0000-0000000f00c2', '78720000-0000-0000-0000-00000000000a', 'ZZ787g combo flat 1500', 60, 100, true, true, 'fixed', 1500, NULL),
-  ('78720000-0000-0000-0000-0000000f00c3', '78720000-0000-0000-0000-00000000000a', 'ZZ787g combo own price 1800', 60, 100, true, false, NULL, NULL, 1800);
+  ('78720000-0000-0000-0000-0000000f00c3', '78720000-0000-0000-0000-00000000000a', 'ZZ787g combo own price 1800', 60, 100, true, false, NULL, NULL, 1800),
+  ('78720000-0000-0000-0000-0000000f00c4', '78720000-0000-0000-0000-00000000000a', 'ZZ787g combo plain (no offer)', 60, 100, true, false, NULL, NULL, NULL),
+  ('78720000-0000-0000-0000-0000000f00b1', '78720000-0000-0000-0000-00000000000a', 'ZZ787g one rupee', 30, 1, false, false, NULL, NULL, NULL);
 INSERT INTO combo_package_components (combo_service_id, service_id, display_order)
-  SELECT c, s, o FROM (VALUES ('78720000-0000-0000-0000-0000000f00c1'::uuid), ('78720000-0000-0000-0000-0000000f00c2'), ('78720000-0000-0000-0000-0000000f00c3')) c(c),
+  SELECT c, s, o FROM (VALUES ('78720000-0000-0000-0000-0000000f00c1'::uuid), ('78720000-0000-0000-0000-0000000f00c2'), ('78720000-0000-0000-0000-0000000f00c3'), ('78720000-0000-0000-0000-0000000f00c4')) c(c),
                           (VALUES ('78720000-0000-0000-0000-0000000f00a1'::uuid, 0), ('78720000-0000-0000-0000-0000000f00a2', 1)) st(s, o);
 
 CREATE FUNCTION pg_temp.day(n int) RETURNS date LANGUAGE sql AS $$ SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date + 3 + n $$;
@@ -96,7 +98,12 @@ BEGIN
     -- 'booking|set clause': a real change each time (setting a NULL to NULL is no change, so it is only tried where the column holds a value)
     FOREACH p IN ARRAY ARRAY['1|offer_percent = 50', '2|offer_percent = 50', '3|offer_percent = 50', '1|offer_flat = 1', '2|offer_flat = 1', '3|offer_flat = 1',
                              '1|fixed_total = 1', '2|fixed_total = 1', '3|fixed_total = 1', '1|offer_percent = NULL', '2|offer_flat = NULL', '3|fixed_total = NULL',
-                             '1|base_share_amount = 1', '2|base_share_amount = 1', '3|base_share_amount = 1'] LOOP
+                             '1|base_share_amount = 1', '2|base_share_amount = 1', '3|base_share_amount = 1',
+                             '1|booking_id = pg_temp.b(3)', '2|booking_id = pg_temp.b(3)', '3|booking_id = pg_temp.b(1)',
+                             '1|service_id = ''78720000-0000-0000-0000-0000000f00b1''', '2|service_id = ''78720000-0000-0000-0000-0000000f00b1''', '3|service_id = ''78720000-0000-0000-0000-0000000f00b1''',
+                             '1|component_id = (SELECT id FROM combo_package_components WHERE combo_service_id = ''78720000-0000-0000-0000-0000000f00c2'' LIMIT 1)',
+                             '2|component_id = (SELECT id FROM combo_package_components WHERE combo_service_id = ''78720000-0000-0000-0000-0000000f00c1'' LIMIT 1)',
+                             '3|component_id = (SELECT id FROM combo_package_components WHERE combo_service_id = ''78720000-0000-0000-0000-0000000f00c1'' LIMIT 1)'] LOOP
       r := pg_temp.client_upd(u, split_part(p, '|', 1)::int, split_part(p, '|', 2));
       IF r NOT LIKE 'COLUMN_NOT_ALLOWED%' THEN RAISE EXCEPTION 'FAIL G user % [%]: got %', u, p, r; END IF;
     END LOOP;
@@ -116,6 +123,28 @@ BEGIN
   UPDATE booking_combo_items SET therapist_id = '78720000-0000-0000-0000-000000000002' WHERE booking_id = pg_temp.b(3) AND display_order = 1;
   RESET ROLE;
   PERFORM pg_temp.eq('P2 PoC step 2: a staff reassign re-prices and keeps the own price 1800', '1800.00', pg_temp.base(3));
+END $$;
+-- PE re-check PoC 1: move a flat-offer line (1500) into a dearer no-offer booking, then assign a person on it: refused, nothing moves
+SELECT pg_temp.book(101, 4, '78720000-0000-0000-0000-0000000f00c4');
+DO $$
+BEGIN
+  PERFORM pg_temp.eq('Q0 the plain combo booking is 2000.00', '1000.00/1000.00 2000.00', pg_temp.shares(4) || ' ' || pg_temp.base(4));
+  PERFORM pg_temp.eq('Q1 PoC 1 step 1 refused (staff PATCH booking_id of a flat-offer line into booking 4)', 'true',
+    (pg_temp.client_upd(101, 2, format('booking_id = %L', pg_temp.b(4))) LIKE 'COLUMN_NOT_ALLOWED%')::text);
+  PERFORM pg_temp.as_user(101);
+  SET LOCAL ROLE authenticated;
+  UPDATE booking_combo_items SET therapist_id = '78720000-0000-0000-0000-000000000002' WHERE booking_id = pg_temp.b(2) AND display_order = 0;
+  RESET ROLE;
+  PERFORM pg_temp.eq('Q2 PoC 1 step 2: the dearer booking is untouched', '1000.00/1000.00 2000.00', pg_temp.shares(4) || ' ' || pg_temp.base(4));
+  PERFORM pg_temp.eq('Q3 the flat booking kept its 2 lines and its price', '2 1500.00', (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(2)) || ' ' || pg_temp.base(2));
+  -- PoC 2: point the lines at a 1-rupee service, then assign people: refused, base unchanged
+  PERFORM pg_temp.eq('Q4 PoC 2 step 1 refused (staff PATCH service_id to a 1-rupee service)', 'true',
+    (pg_temp.client_upd(101, 4, 'service_id = ''78720000-0000-0000-0000-0000000f00b1''') LIKE 'COLUMN_NOT_ALLOWED%')::text);
+  PERFORM pg_temp.as_user(101);
+  SET LOCAL ROLE authenticated;
+  UPDATE booking_combo_items SET therapist_id = '78720000-0000-0000-0000-000000000002' WHERE booking_id = pg_temp.b(4);
+  RESET ROLE;
+  PERFORM pg_temp.eq('Q5 PoC 2 step 2: the plain booking is still 2000.00 after assigning people', '2000.00', pg_temp.base(4));
 END $$;
 -- normal staff flow: reassign a step on the 10% and flat bookings (reprice runs, the offer is kept)
 DO $$
@@ -152,6 +181,41 @@ BEGIN
     (SELECT (sum(base_share_amount) = (SELECT base_amount FROM bookings WHERE id = v) AND string_agg(base_share_amount::text, '/' ORDER BY display_order) <> '750.00/750.00')::int::text FROM booking_combo_items WHERE booking_id = v));
   PERFORM pg_temp.eq('M2 flat 1500, person changed: the new person is on step A', '78720000-0000-0000-0000-000000000002',
     (SELECT therapist_id::text FROM booking_combo_items WHERE booking_id = v AND display_order = 0));
+END $$;
+
+-- ── L: the app's own paths that write booking_combo_items still pass the guard ──
+DO $$
+DECLARE r jsonb; v uuid; e text;
+BEGIN
+  PERFORM pg_temp.as_user(102);
+  SET LOCAL ROLE authenticated;
+  -- the app's only client write to this table: clearing availability_override_reason
+  UPDATE booking_combo_items SET availability_override_reason = NULL WHERE booking_id = pg_temp.b(1);
+  RESET ROLE;
+  PERFORM pg_temp.eq('L1 availability_override_reason update passes', 'ok', pg_temp.client_upd(102, 1, 'availability_override_reason = NULL'));
+  PERFORM pg_temp.eq('L2 a client may still move a line in time and room (date / start_time / room_id / display_order are not price columns)', 'ok',
+    pg_temp.client_upd(102, 1, 'start_time = start_time'));
+  -- the staff-assignment RPC (definer) writes the lines' people; the sum of the lines must still be the base afterwards
+  PERFORM pg_temp.as_user(102);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    r := public.assign_booking_staff(pg_temp.b(1), ARRAY['78720000-0000-0000-0000-000000000002'::uuid]);
+  EXCEPTION WHEN OTHERS THEN e := SQLERRM;
+  END;
+  RESET ROLE;
+  PERFORM pg_temp.eq('L3 assign_booking_staff on a combo booking passes the guard (no error)', 'none', COALESCE(e, 'none'));
+  PERFORM pg_temp.eq('L4 ... and the lines still add up to the base', 'true', ((SELECT sum(base_share_amount) FROM booking_combo_items WHERE booking_id = pg_temp.b(1)) = (SELECT base_amount FROM bookings WHERE id = pg_temp.b(1)))::text);
+  -- cancelling the booking: sync_combo_items_booking_active (definer) flips the lines' booking_active
+  e := NULL;
+  PERFORM pg_temp.as_user(102);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'zz787g test' WHERE id = pg_temp.b(4);
+  EXCEPTION WHEN OTHERS THEN e := SQLERRM;
+  END;
+  RESET ROLE;
+  PERFORM pg_temp.eq('L5 cancelling a combo booking passes the guard (no error)', 'none', COALESCE(e, 'none'));
+  PERFORM pg_temp.eq('L6 ... and sync_combo_items_booking_active switched its lines off', 'false', (SELECT bool_or(booking_active)::text FROM booking_combo_items WHERE booking_id = pg_temp.b(4)));
 END $$;
 
 SELECT 'FAILS: 0';

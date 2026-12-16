@@ -426,14 +426,18 @@ REVOKE ALL ON FUNCTION public.trg_combo_item_tier_reprice() FROM PUBLIC, anon, a
 
 -- The three line columns above carry the booking's price: _combo_reprice_lines / trg_combo_item_tier_reprice read them and write bookings.base_amount as the definer,
 -- skipping the discount limit (496). The staff RLS policy on booking_combo_items is FOR ALL and authenticated has UPDATE on every column, so a client could set
--- fixed_total = 1 and then assign a team member to a step. 497's guard (base_share_amount only) is extended to the three columns, with its same exemption:
--- not a client role (the definer functions, the reprice trigger, reschedule_booking) or the combo writer's own flag. Everything else in the 497 body is kept.
+-- fixed_total = 1 and then assign a team member to a step. 497's guard (base_share_amount only) is extended to the three columns, with its same exemption,
+-- and to the three that decide WHICH booking / service a line is priced as: booking_id (move a flat-offer line into a dearer booking, then reprice: the booking drops to the
+-- offer), service_id (point the lines at a 1-rupee service, then reprice) and component_id. No client code writes them (the app's only client write to this table is
+-- availability_override_reason). The exemption is the 497 one: a session that is not a client role (the definer functions, the reprice trigger, reschedule_booking) or the combo
+-- writer's own flag. Everything else in the 497 body is kept.
 CREATE OR REPLACE FUNCTION public.enforce_combo_item_column_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $fn$
 BEGIN
   IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN RETURN NEW; END IF;
   IF TG_OP = 'INSERT' OR NEW.base_share_amount IS DISTINCT FROM OLD.base_share_amount
-     OR NEW.offer_percent IS DISTINCT FROM OLD.offer_percent OR NEW.offer_flat IS DISTINCT FROM OLD.offer_flat OR NEW.fixed_total IS DISTINCT FROM OLD.fixed_total THEN
+     OR NEW.offer_percent IS DISTINCT FROM OLD.offer_percent OR NEW.offer_flat IS DISTINCT FROM OLD.offer_flat OR NEW.fixed_total IS DISTINCT FROM OLD.fixed_total
+     OR NEW.booking_id IS DISTINCT FROM OLD.booking_id OR NEW.service_id IS DISTINCT FROM OLD.service_id OR NEW.component_id IS DISTINCT FROM OLD.component_id THEN
     RAISE EXCEPTION '%', 'COLUMN_NOT_ALLOWED: The price of a combo step is set by the system.' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
