@@ -62,6 +62,18 @@ export function comboPriceText(summary) {
 export const comboOriginalText = (summary) =>
   (summary && Number(summary.step_count) > 0 && Number(summary.missing_steps) === 0 && (summary.offer_percent != null || summary.offer_flat != null) ? comboText(summary, null) : null);
 
+// The combo price field in the editor (migration 517). input = null while the field is untouched (it follows the steps), else the text in it. stepsMin = the lowest-tier sum of
+// the steps. The override to SAVE: null (follow the steps) when untouched, cleared, not > 0, or EQUAL to the sum (a combo that was never really overridden keeps following its
+// steps when their prices change); else the typed number. Never returns an override equal to the sum.
+export function comboOverrideFromInput(input, stepsMin) {
+  if (input == null || String(input).trim() === '') return null;
+  const n = Number(input);
+  if (!(n > 0)) return null;
+  return Math.abs(n - Number(stepsMin)) < 0.005 ? null : n;
+}
+// What the field shows: what was typed, else the sum of the steps ('' while there is none to show).
+export const comboPriceFieldValue = (input, stepsMin) => (input != null ? String(input) : Number(stepsMin) > 0 ? String(Number(stepsMin)) : '');
+
 // The same summary computed in the browser from the steps the manager is editing (nothing saved yet): steps = [{ price_npr, price_type, tiers: [tier prices] }].
 // Mirrors combo_price_summary (migration 489/517): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
 // offerPercent / offerFlat: the combo's % or flat-price offer being edited (null = none), carried so comboPriceText shows the after-offer price. A flat price counts only

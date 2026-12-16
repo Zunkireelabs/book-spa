@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, comboPriceText, comboOriginalText, comboSummaryFromSteps, applyOffer, searchServices } from './serviceCatalog';
+import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, comboPriceText, comboOriginalText, comboSummaryFromSteps, comboOverrideFromInput, comboPriceFieldValue, applyOffer, searchServices } from './serviceCatalog';
 
 const svc = (id, name, extra = {}) => ({ id, name, duration_minutes: 60, price_npr: 3499, category: 'Hair', ...extra });
 const list = [svc('a', 'Alpha'), svc('b', 'Beta'), svc('c', 'Gamma'), svc('d', 'Delta'), svc('e', 'Eps')];
@@ -133,6 +133,22 @@ describe('comboSummaryFromSteps (the editor, unsaved steps)', () => {
       expect(comboPriceText(sm)).toBe('NPR 6,200');
     });
   });
+});
+
+describe('combo price field (save rule)', () => {
+  const sum = (steps) => comboSummaryFromSteps(steps).min_total;
+  it('untouched (null) or cleared: no override, the combo follows its steps', () => { [null, undefined, '', '  '].forEach((v) => expect(comboOverrideFromInput(v, 4000)).toBeNull()); });
+  it('a value equal to the sum is NOT stored as an override (even typed, or "4000.00")', () => { expect(comboOverrideFromInput('4000', 4000)).toBeNull(); expect(comboOverrideFromInput('4000.00', 4000)).toBeNull(); expect(comboOverrideFromInput(4000, 4000)).toBeNull(); });
+  it('a different value is the override, above or below the sum', () => { expect(comboOverrideFromInput('5000', 4000)).toBe(5000); expect(comboOverrideFromInput('2500.5', 4000)).toBe(2500.5); });
+  it('zero, negative or text is no override (the form blocks it before saving)', () => { ['0', '-5', 'abc'].forEach((v) => expect(comboOverrideFromInput(v, 4000)).toBeNull()); });
+  it('tiered steps: the sum to compare with is the lowest-tier sum', () => {
+    const lo = sum([{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]); // 5800
+    expect(lo).toBe(5800);
+    expect(comboOverrideFromInput('5800', lo)).toBeNull();
+    expect(comboOverrideFromInput('6200', lo)).toBe(6200); // the highest-tier sum is still an override
+  });
+  it('if the steps change so the sum equals the old override, it is no longer an override', () => { expect(comboOverrideFromInput('5000', sum([{ price_npr: 3000 }, { price_npr: 2000 }]))).toBeNull(); });
+  it('the field shows what was typed, else the sum, else empty', () => { expect(comboPriceFieldValue(null, 4000)).toBe('4000'); expect(comboPriceFieldValue('5000', 4000)).toBe('5000'); expect(comboPriceFieldValue('', 4000)).toBe(''); expect(comboPriceFieldValue(null, 0)).toBe(''); });
 });
 
 describe('searchServices', () => {
