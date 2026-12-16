@@ -10,7 +10,7 @@ import CustomSelect from '../../components/ui/CustomSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { friendlyError } from '../../utils/friendlyError';
-import { comboPriceText, comboOriginalText, comboSummaryFromSteps } from '../../utils/serviceCatalog';
+import { comboPriceText, comboOriginalText, comboSummaryFromSteps, comboOverrideFromInput, comboPriceFieldValue } from '../../utils/serviceCatalog';
 import { useOrg } from '../../contexts/OrgContext';
 import { useIndustry } from '../../hooks/useIndustry';
 import {
@@ -40,7 +40,7 @@ import { wordBranch } from '../../utils/industryTerms';
 
 const EMPTY_FORM = {
   name: '', priceNpr: '', priceType: 'fixed', durationMinutes: '', description: '', imageUrl: '', category: '',
-  isCouple: false, isCombo: false, comboPriceOverride: '', offerEnabled: false, offerType: 'percent', offerValue: '',
+  isCouple: false, isCombo: false, comboPriceInput: null, offerEnabled: false, offerType: 'percent', offerValue: '',
   requiresTherapist: true,
   bookableOnline: true, isAddon: false,
   paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding',
@@ -205,7 +205,7 @@ const ServiceDetailPage = () => {
       category: service.category || '',
       isCouple: !!service.is_couple,
       isCombo: !!service.is_combo,
-      comboPriceOverride: service.combo_price_override != null ? String(service.combo_price_override) : '',
+      comboPriceInput: service.combo_price_override != null ? String(service.combo_price_override) : null, // null = the field follows the sum of the steps
       offerEnabled: !!service.offer_enabled,
       offerType: service.offer_type || 'percent',
       offerValue: service.offer_value != null ? String(service.offer_value) : '',
@@ -285,8 +285,9 @@ const ServiceDetailPage = () => {
   // a combo's offer being edited (migration 517): a % (0 < % < 100) or a flat price (the whole price: > 0 and below the lowest sum of the steps, checked in comboSummary)
   const comboOfferPct = formData.offerEnabled && formData.offerType === 'percent' && Number(formData.offerValue) > 0 && Number(formData.offerValue) < 100 ? Number(formData.offerValue) : null;
   const comboOfferFlat = formData.offerEnabled && formData.offerType === 'fixed' && Number(formData.offerValue) > 0 ? Number(formData.offerValue) : null;
-  const comboOverride = formData.isCombo && Number(formData.comboPriceOverride) > 0 ? Number(formData.comboPriceOverride) : null; // the admin's own combo price (migration 517), replaces the sum of the steps
   const comboStepSum = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
+  // the admin's own combo price (migration 517): only a number that differs from the sum of the steps; null = follow the steps
+  const comboOverride = formData.isCombo ? comboOverrideFromInput(formData.comboPriceInput, comboStepSum.min_total) : null;
   const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct, comboOfferFlat, comboOverride) : null;
   const comboPriceReady = !!comboSummary && (comboSummary.step_count === 0 || !!stepTiers);
   // "NPR 1,500 – 2,800": the standard price and every tier price (a blank tier charges the standard price), as customers see it online.
@@ -319,7 +320,7 @@ const ServiceDetailPage = () => {
     if (formData.isCombo && comboComponents.length === 0) { setFormError('Select at least one component service for this combo.'); return; }
     if (formData.isCombo && !comboPriceReady) { setFormError('Still reading the step prices. Try again in a moment.'); return; }
 
-    if (formData.isCombo && formData.comboPriceOverride !== '' && !(Number(formData.comboPriceOverride) > 0)) { setFormError('Override price must be a positive number.'); return; }
+    if (formData.isCombo && formData.comboPriceInput != null && String(formData.comboPriceInput).trim() !== '' && !(Number(formData.comboPriceInput) > 0)) { setFormError('Combo price must be a positive number.'); return; }
     let offerValueNum = null;
     const offerType = formData.offerType;
     if (formData.offerEnabled) {
@@ -530,8 +531,8 @@ const ServiceDetailPage = () => {
                         <span className="font-body font-body-medium text-sm text-text-primary">Combo service (bundle of other services)</span>
                       </label>
                       <p className="mt-1 text-xs text-text-secondary">
-                        Pick which services make up the bundle below. The price is the sum of those services,
-                        and the components drive who is assigned and when. The price is the sum of those services unless you override it in Pricing.
+                        Pick which services make up the bundle below. The price is the sum of those services unless you set your own in Pricing,
+                        and the components drive who is assigned and when.
                       </p>
                     </div>
                   </div>
@@ -715,28 +716,28 @@ const ServiceDetailPage = () => {
                   <div className="space-y-4 max-w-xl" data-pricing-section>
                     {formData.isCombo ? (
                       <div className="rounded-spa-lg border border-border bg-background px-3 py-2.5" data-combo-price>
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-body font-body-medium text-sm text-text-primary">Combo price</span>
-                          <span className="font-data text-sm text-text-primary" data-testid="combo-price">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-text-secondary">
-                          {comboOverride != null
-                            ? `= the price you set below. The sum of the steps above is ${comboPriceText(comboStepSum)}.`
-                            : `= the sum of the steps above, each at its own price. A step priced by tier counts at its lowest price until the ${staffLabel.toLowerCase()} is known. Change a step's price on that service.`}
-                          {' '}An offer (below) is applied on top: a percentage is taken off this price, a flat price must be lower than it.
-                        </p>
-                        <div className="mt-2 border-t border-border pt-2">
-                          <Field label="Override combo price (NPR)" hint="Leave empty to use the sum of the steps.">
-                            <Input
-                              type="number"
-                              min="1"
-                              value={formData.comboPriceOverride}
-                              onChange={(e) => setFormData({ ...formData, comboPriceOverride: e.target.value })}
-                              placeholder={comboStepSum && comboPriceReady ? `Sum of the steps: ${comboPriceText(comboStepSum).replace(/^from /, '')}` : 'e.g. 4000'}
-                              data-testid="combo-price-override"
-                            />
-                          </Field>
-                        </div>
+                        <Field label="Combo price (NPR)">
+                          <Input
+                            type="number"
+                            min="1"
+                            value={comboPriceFieldValue(formData.comboPriceInput, comboStepSum.min_total)}
+                            onChange={(e) => setFormData({ ...formData, comboPriceInput: e.target.value })}
+                            onBlur={() => { if (formData.comboPriceInput === '') setFormData({ ...formData, comboPriceInput: null }); }}
+                            placeholder="e.g. 4000"
+                            data-testid="combo-price-override"
+                          />
+                        </Field>
+                        {comboOverride != null && (
+                          <p className="mt-1 text-xs text-text-secondary" data-testid="combo-price-sum">
+                            Sum of the steps: {comboPriceText(comboStepSum)}.{' '}
+                            <button type="button" className="text-primary underline" data-testid="combo-price-reset" onClick={() => setFormData({ ...formData, comboPriceInput: null })}>
+                              Reset to sum of the steps ({comboPriceText(comboStepSum)})
+                            </button>
+                          </p>
+                        )}
+                        {comboStepSum.steps_min_total !== comboStepSum.steps_max_total && (
+                          <p className="mt-1 text-xs text-text-secondary">A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known.</p>
+                        )}
                       </div>
                     ) : (
                       <>
