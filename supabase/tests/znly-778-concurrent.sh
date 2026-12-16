@@ -104,6 +104,43 @@ is "$(state)" "Confirmed/unpaid Confirmed/unpaid payments=0" "same key, two visi
 has "$(run "$TWO")" 'IDEMPOTENCY_KEY_CONFLICT' "same key, two visits, the retry"
 echo "PASS same key, two visits, at once: 23505 (-> 503 RETRY), nothing cancelled; the retry -> IDEMPOTENCY_KEY_CONFLICT"
 
+# R5: a staff reschedule against a cancel on the old number. Never `success` while a Pending/Confirmed copy of the booking is left.
+move_sql() { echo "$(as_staff) select public.reschedule_booking('$1', '$DAY', '16:00', '$THER', NULL, 'zz778c move');"; }
+left() { $P -c "select count(*) from bookings where visit_id $1 and status in ('Pending','Confirmed')"; }
+single() {  # a fresh Confirmed single-service marketplace booking, no visit; sets B2, NUM, DAY
+  visit
+  $P -c "delete from bookings where id = '$B1'; update bookings set visit_id = null where id = '$B2';" >/dev/null
+  NUM=$($P -c "select booking_number from bookings where id = '$B2'")
+}
+copies() { $P -c "with recursive c(id) as (select '$B2'::uuid union all select b.moved_to_id from c join bookings b on b.id = c.id where b.moved_to_id is not null)
+                  select count(*) from c join bookings b on b.id = c.id where b.status in ('Pending','Confirmed')"; }
+
+single; C=$(cancel_sql "$(uuid)"); ordered "$(move_sql "$B2")" "$C"
+has "$SECOND" 'a booking was moved while waiting' "move first, single"
+is "$(copies)" "1" "move first, single: refused, the new row still stands"
+has "$(run "$C")" '"success": true' "move first, single, the retry"
+is "$(copies)" "0" "move first, single, the retry"
+echo "PASS R5 move first, then cancel on the old number (single): cancel waited ${WAITED}s -> 40001 (-> 503 RETRY); the retry cancelled the new row"
+
+single; ordered "$(cancel_sql "$(uuid)")" "$(move_sql "$B2")"
+has "$FIRST" '"success": true' "cancel first, single"
+has "$SECOND" 'cannot reschedule a Cancelled booking' "cancel first, single"
+is "$(copies)" "0" "cancel first, single"
+echo "PASS R5 cancel first, then move (single): move waited ${WAITED}s -> refused; no copy left"
+
+visit; C=$(cancel_sql "$(uuid)"); ordered "$(move_sql "$B2")" "$C"
+has "$SECOND" 'a booking was moved while waiting' "move first, sibling"
+is "$(left "= '$VIS'")" "2" "move first, sibling: nothing cancelled"
+has "$(run "$C")" '"success": true' "move first, sibling, the retry"
+is "$(left "= '$VIS'")" "0" "move first, sibling, the retry"
+echo "PASS R5 move of the other service first, then cancel (visit): cancel waited ${WAITED}s -> 40001; the retry cancelled both services"
+
+visit; ordered "$(cancel_sql "$(uuid)")" "$(move_sql "$B2")"
+has "$FIRST" '"success": true' "cancel first, sibling"
+has "$SECOND" 'cannot reschedule a Cancelled booking' "cancel first, sibling"
+is "$(left "= '$VIS'")" "0" "cancel first, sibling"
+echo "PASS R5 cancel first, then move of the other service (visit): move waited ${WAITED}s -> refused; no copy left"
+
 # unforced: both started together, RUNS times per pair and order. Never a deadlock; never a cancelled visit with a payment or a service under way.
 RUNS=${RUNS:-40}
 for kind in payment checkin; do

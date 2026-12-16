@@ -222,6 +222,89 @@ BEGIN
   PERFORM pg_temp.eq('AC9 the rebooked slots are untouched', '3', (SELECT count(*)::text FROM bookings WHERE id IN (pg_temp.b(23), pg_temp.b(24), pg_temp.b(25)) AND status = 'Pending'));
 END $$;
 
+-- ── R1-R4: staff moved the booking; the customer still holds the old number ──
+-- the real staff move, as the branch manager; returns the new row's id
+CREATE FUNCTION pg_temp.rs(p uuid, d int, t time) RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"sub": "77800000-0000-0000-0000-000000000102", "role": "authenticated"}', true);
+  SET LOCAL ROLE authenticated;
+  r := public.reschedule_booking(p, pg_temp.day(d), t, '77800000-0000-0000-0000-000000000001', NULL, 'zz778 move');
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '', true);
+  RETURN (r ->> 'id')::uuid;
+END $$;
+CREATE FUNCTION pg_temp.st(p uuid) RETURNS text LANGUAGE sql AS $$ SELECT status::text FROM bookings WHERE id = p $$;
+DO $$
+DECLARE r jsonb; a uuid; b2 uuid; n0 int;
+BEGIN
+  -- R1: moved once
+  PERFORM pg_temp.mk(40, 40);
+  a := pg_temp.rs(pg_temp.b(40), 41, '15:00');
+  PERFORM pg_temp.eq('R1 the old row points at the new one', a::text, (SELECT moved_to_id::text FROM bookings WHERE id = pg_temp.b(40)));
+  n0 := pg_temp.inbox()::int;
+  r := pg_temp.cx(40, 40);
+  PERFORM pg_temp.eq('R1 success', 'true', r->>'success');
+  PERFORM pg_temp.eq('R1 already_cancelled', 'false', r->>'already_cancelled');
+  PERFORM pg_temp.eq('R1 the new row is cancelled', 'Cancelled', pg_temp.st(a));
+  PERFORM pg_temp.eq('R1 rows = the new row', (SELECT jsonb_build_array(booking_number)::text FROM bookings WHERE id = a), (r->'booking_numbers')::text);
+  PERFORM pg_temp.eq('R1 one row, the new time', '1 15:00:00 ' || pg_temp.day(41), jsonb_array_length(r->'rows') || ' ' || (r->'rows'->0->>'start_time') || ' ' || (r->'rows'->0->>'date'));
+  PERFORM pg_temp.eq('R1 total', '1000.00', r->>'total');
+  PERFORM pg_temp.eq('R1 one inbox item per recipient, on the new row', (n0 + 2) || ' 2',
+    pg_temp.inbox() || ' ' || (SELECT count(DISTINCT user_id) FROM notifications WHERE type = 'booking_cancelled_by_guest' AND booking_id = a));
+  PERFORM pg_temp.eq('R1 same key replays', r::text, pg_temp.cx(40, 40)::text);
+  RAISE WARNING 'R1 pass';
+
+  -- R2: moved twice
+  PERFORM pg_temp.mk(42, 42);
+  a := pg_temp.rs(pg_temp.b(42), 43, '15:00');
+  b2 := pg_temp.rs(a, 44, '16:00');
+  r := pg_temp.cx(42, 42);
+  PERFORM pg_temp.eq('R2 success, not already', 'true false', (r->>'success') || ' ' || (r->>'already_cancelled'));
+  PERFORM pg_temp.eq('R2 the last row is cancelled', 'Cancelled', pg_temp.st(b2));
+  PERFORM pg_temp.eq('R2 rows = the last row only', (SELECT jsonb_build_array(booking_number)::text FROM bookings WHERE id = b2), (r->'booking_numbers')::text);
+  PERFORM pg_temp.eq('R2 another key, old number: the last row only', (SELECT jsonb_build_array(booking_number)::text FROM bookings WHERE id = b2), (pg_temp.cx(42, 43)->'booking_numbers')::text);
+  RAISE WARNING 'R2 pass';
+
+  -- R3: moved to an earlier day; one hour before the NEW time is too late (the old time would still allow it)
+  PERFORM pg_temp.mk(46, 47);
+  a := pg_temp.rs(pg_temp.b(46), 46, '15:00');
+  PERFORM pg_temp.no('R3 TOO_LATE on the new time', 'TOO_LATE', 46, 46, (SELECT start_datetime - interval '1 hour' FROM bookings WHERE id = a));
+  PERFORM pg_temp.eq('R3 nothing cancelled', 'Pending', pg_temp.st(a));
+  UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'staff' WHERE id = a;
+  r := pg_temp.cx(46, 46);
+  PERFORM pg_temp.eq('R3 moved, then staff cancelled: already_cancelled', 'true true', (r->>'success') || ' ' || (r->>'already_cancelled'));
+  PERFORM pg_temp.eq('R3 rows = the new row only', (SELECT jsonb_build_array(booking_number)::text FROM bookings WHERE id = a), (r->'booking_numbers')::text);
+  RAISE WARNING 'R3 pass';
+
+  -- R4: a visit with one service moved, everything cancelled, then another key
+  PERFORM pg_temp.mk(48, 48, 48, '10:00'); PERFORM pg_temp.mk(49, 48, 48, '12:00');
+  a := pg_temp.rs(pg_temp.b(49), 48, '17:00');
+  r := pg_temp.cx(48, 48);
+  PERFORM pg_temp.eq('R4 first cancel: two services', '2 2000.00', jsonb_array_length(r->'rows') || ' ' || (r->>'total'));
+  r := pg_temp.cx(48, 49);
+  PERFORM pg_temp.eq('R4 new key: already_cancelled', 'true', r->>'already_cancelled');
+  PERFORM pg_temp.eq('R4 new key: the moved service once', (SELECT jsonb_agg(booking_number ORDER BY start_time)::text FROM bookings WHERE id IN (pg_temp.b(48), a)), (r->'booking_numbers')::text);
+  PERFORM pg_temp.eq('R4 new key: total counts it once', '2 2000.00', jsonb_array_length(r->'rows') || ' ' || (r->>'total'));
+  RAISE WARNING 'R4 pass';
+END $$;
+
+-- ── moved_to_id is not the client's to write ──
+DO $$
+BEGIN
+  PERFORM pg_temp.mk(50, 50);
+  PERFORM set_config('request.jwt.claims', '{"sub": "77800000-0000-0000-0000-000000000102", "role": "authenticated"}', true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    UPDATE bookings SET moved_to_id = gen_random_uuid() WHERE id = pg_temp.b(50);
+    RAISE EXCEPTION 'FAIL a signed-in user set moved_to_id';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE 'COLUMN_NOT_ALLOWED:%' THEN RAISE; END IF;
+  END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '', true);
+END $$;
+
 -- ── AC6: a failing notification does not fail the cancel ──
 CREATE FUNCTION public.zz778_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'zz778 inbox is broken'; END $$;
 CREATE TRIGGER zz778_boom BEFORE INSERT ON public.notifications FOR EACH ROW EXECUTE FUNCTION public.zz778_boom();
