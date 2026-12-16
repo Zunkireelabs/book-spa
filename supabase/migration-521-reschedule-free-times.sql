@@ -550,7 +550,7 @@ AS $$
       CROSS JOIN br
       CROSS JOIN LATERAL public.therapist_unavailable_ranges(e.tid, e.d, br.id) u
       -- ZNLY-786: the moving visit's own booked time (OVERLAP rows carry the booking number as label) is not busy
-      WHERE NOT (u.code = 'OVERLAP' AND u.label IN (SELECT ex.booking_number FROM ex))
+      WHERE (u.code = 'OVERLAP' AND u.label IN (SELECT ex.booking_number FROM ex)) IS NOT TRUE
     ),
     starts AS MATERIALIZED (
       SELECT days.d, s.s

@@ -142,17 +142,20 @@ BEGIN
     (SELECT count(*)::text FROM public.marketplace_reschedule_branch_busy('zz786-a', pg_temp.num(1), 'alice@zz786.test', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(0), pg_temp.day(0)) r WHERE r.start_time = '10:00'));
 END $$;
 
--- ── a visit of two people, an unassigned row, a junction row, a combo-free moved booking: all of the visit is excluded ──
+-- ── a visit of two people, an unassigned row, a junction row, a moved booking: all of the visit is excluded ──
 DO $$
 DECLARE got text;
 BEGIN
-  -- visit 1 on day 1: alice, Asha 14:00 + Bina 14:00, and a third row with nobody assigned at 16:00. A second customer (dave) has Asha 15:00 and an unassigned 16:00
-  PERFORM pg_temp.mk(4, 1, 1, 1, '14:00'); PERFORM pg_temp.mk(5, 1, 2, 1, '14:00'); PERFORM pg_temp.mk(6, 1, 0, 1, '16:00');
+  -- visit 1 on day 1: alice, Asha 14:00 + Bina 14:00, and a third row with nobody assigned at 17:00. A second customer (dave) has Asha 15:00 and an unassigned 16:00
+  PERFORM pg_temp.mk(4, 1, 1, 1, '14:00'); PERFORM pg_temp.mk(5, 1, 2, 1, '14:00'); PERFORM pg_temp.mk(6, 1, 0, 1, '17:00');
   PERFORM pg_temp.mk(7, 1, 1, NULL, '15:00', 'dave@zz786.test'); PERFORM pg_temp.mk(8, 1, 0, NULL, '16:00', 'dave@zz786.test');
-  PERFORM pg_temp.eq('visit: public read', '14:00 1+60/booking ; 14:00 2+60/booking ; 15:00 1+60/booking ; 16:00 -+60/unassigned', pg_temp.ther_pub(1));
+  PERFORM pg_temp.eq('visit: public read', '14:00 1+60/booking ; 14:00 2+60/booking ; 15:00 1+60/booking ; 16:00 -+60/unassigned ; 17:00 -+60/unassigned', pg_temp.ther_pub(1));
   SELECT COALESCE(string_agg(DISTINCT pg_temp.fmt(r.therapist_id, r.start_time, r.duration_minutes, r.source), ' ; '), '') INTO got
   FROM public.marketplace_reschedule_busy_times('zz786-a', pg_temp.num(5), 'alice@zz786.test', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(1), pg_temp.day(1)) r;
   PERFORM pg_temp.eq('AC2 visit: asked by its second row, every row of the visit is free, dave''s are not', '15:00 1+60/booking ; 16:00 -+60/unassigned', got);
+  -- the Any search's own unassigned read (_online_busy_day): the visit's 17:00 row is not there with the key, dave's 16:00 is; both are without it
+  PERFORM pg_temp.eq('AC2 busy day unassigned rows: public sees both', '960 1020', (SELECT string_agg(x->>'s', ' ' ORDER BY (x->>'s')::int) FROM jsonb_array_elements(public._online_busy_day('zz786-a', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(1), NULL)) x WHERE x->>'src' = 'unassigned'));
+  PERFORM pg_temp.eq('AC2 busy day unassigned rows: the visit''s own is excluded', '960', (SELECT string_agg(x->>'s', ' ' ORDER BY (x->>'s')::int) FROM jsonb_array_elements(public._online_busy_day('zz786-a', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(1), pg_temp.v(1))) x WHERE x->>'src' = 'unassigned'));
   -- a moved booking: the old number leads to the row that stands now (the cancel's rule)
   PERFORM pg_temp.mk(9, 2, 1, NULL, '10:00', 'erin@zz786.test'); PERFORM pg_temp.mk(10, 2, 1, NULL, '12:00', 'erin@zz786.test');
   PERFORM pg_temp.force(9, 'Cancelled');
@@ -248,6 +251,128 @@ BEGIN
   PERFORM pg_temp.eq('AC3 a good booking is answered', 'true', (public.marketplace_reschedule_open_times('zz786-a', pg_temp.num(20), 'gina@zz786.test', a1::uuid, pg_temp.day(4), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]')->>'success'));
   -- a refusal writes nothing and leaves nothing behind
   PERFORM pg_temp.eq('AC3 nothing changed', 'Cancelled,Completed,In-Progress,No Show', (SELECT string_agg(DISTINCT status::text, ',' ORDER BY status::text) FROM bookings WHERE id IN (pg_temp.b(22), pg_temp.b(23), pg_temp.b(24), pg_temp.b(25))));
+END $$;
+
+-- ── ROUND 2 (principal engineer review): combo steps (branch b2), the 'elsewhere' reads of a lent person, no_staff starts freed by a junction / combo line ──
+-- A second branch A2 with Cara and Dan at home there. a1 / a2 below are the two branches.
+INSERT INTO branches (id, name, org_id, is_active, phone, open_time, close_time) VALUES
+  ('78600000-0000-0000-0000-0000000000a2', 'ZZ786 A2', '78600000-0000-0000-0000-00000000000a', true, '015550787', '06:00', '23:00');
+INSERT INTO rooms (id, branch_id, name, capacity, is_active) VALUES ('78600000-0000-0000-0000-0000000e00a2', '78600000-0000-0000-0000-0000000000a2', 'ZZ786 Room A2', 3, true);
+INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active, is_service_staff, show_online) VALUES
+  ('78600000-0000-0000-0000-000000000003', '78600000-0000-0000-0000-0000000000a2', 'Cara', 'Female', '78600000-0000-0000-0000-00000000000a', true, true, true),
+  ('78600000-0000-0000-0000-000000000004', '78600000-0000-0000-0000-0000000000a2', 'Dan', 'Male', '78600000-0000-0000-0000-00000000000a', true, true, true);
+-- a booking at branch br (1 = A1, 2 = A2) for therapist who (1..4) on day d, visit vis (NULL = none), one hour
+CREATE FUNCTION pg_temp.mkx(n int, d int, br int, who int, vis int, t time, email text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO bookings (id, branch_id, room_id, service_id, therapist_id, customer_name, customer_email, customer_phone, date, start_time,
+                        base_amount, discount_amount, created_by, booking_source, visit_id)
+  VALUES (pg_temp.b(n), ('78600000-0000-0000-0000-0000000000a' || br)::uuid, ('78600000-0000-0000-0000-0000000e00a' || br)::uuid, '78600000-0000-0000-0000-0000000f00a1',
+          ('78600000-0000-0000-0000-00000000000' || who)::uuid, 'ZZ786 guest', email, '98000786' || lpad(n::text, 2, '0'), pg_temp.day(d), t, 1000, 0,
+          '78600000-0000-0000-0000-000000000102', 'marketplace', CASE WHEN vis IS NOT NULL THEN pg_temp.v(vis) END);
+END $$;
+-- a combo booking at branch br: main person p_main over t .. t+2h, step 1 (p_main, first hour), step 2 (p_second, second hour)
+CREATE FUNCTION pg_temp.mkcombo(n int, d int, br int, p_main int, p_second int, vis int, t time, email text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO bookings (id, branch_id, room_id, service_id, therapist_id, customer_name, customer_email, customer_phone, date, start_time, end_time,
+                        base_amount, discount_amount, created_by, booking_source, visit_id)
+  VALUES (pg_temp.b(n), ('78600000-0000-0000-0000-0000000000a' || br)::uuid, ('78600000-0000-0000-0000-0000000e00a' || br)::uuid, '78600000-0000-0000-0000-0000000f00a1',
+          ('78600000-0000-0000-0000-00000000000' || p_main)::uuid, 'ZZ786 guest', email, '98000786' || lpad(n::text, 2, '0'), pg_temp.day(d), t, t + interval '2 hours',
+          2000, 0, '78600000-0000-0000-0000-000000000102', 'marketplace', CASE WHEN vis IS NOT NULL THEN pg_temp.v(vis) END);
+  INSERT INTO booking_combo_items (booking_id, service_id, therapist_id, display_order, date, start_time, end_time)
+  SELECT pg_temp.b(n), '78600000-0000-0000-0000-0000000f00a1', ('78600000-0000-0000-0000-00000000000' || x.who)::uuid, x.o, pg_temp.day(d),
+         t + x.o * interval '1 hour', t + (x.o + 1) * interval '1 hour' FROM (VALUES (p_main, 0), (p_second, 1)) x(who, o);
+END $$;
+-- a booking's number blanked (rows read by a booking number must survive a NULL one)
+CREATE FUNCTION pg_temp.nonum(n int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  ALTER TABLE bookings DISABLE TRIGGER USER;
+  UPDATE bookings SET booking_number = NULL WHERE id = pg_temp.b(n);
+  ALTER TABLE bookings ENABLE TRIGGER USER;
+END $$;
+-- the 'elsewhere' windows ("start-end" in minutes) of person who on day d in the busy day of branch A1, with the visit excluded (NULL = nothing excluded)
+CREATE FUNCTION pg_temp.elsewhere(d int, who int, key uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(string_agg(DISTINCT lpad((x->>'s'), 5, '0') || '-' || lpad((x->>'e'), 5, '0'), ' ' ), '')
+  FROM jsonb_array_elements(public._online_busy_day('zz786-a', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(d), key)) x
+  WHERE x->>'src' = 'elsewhere' AND x->>'t' = ('78600000-0000-0000-0000-00000000000' || who) $$;
+-- the no_staff starts ("HH:MM") of the branch read, 60-minute service, day d: public, then the owner's wrapper of booking n / email
+CREATE FUNCTION pg_temp.nostaff_pub(d int) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(string_agg(to_char(r.start_time, 'HH24:MI'), ' ' ORDER BY r.start_time), '')
+  FROM public.public_check_branch_bookings_range('78600000-0000-0000-0000-0000000000a1', pg_temp.day(d), pg_temp.day(d), '78600000-0000-0000-0000-0000000f00a1', 60) r WHERE r.source = 'no_staff' $$;
+CREATE FUNCTION pg_temp.nostaff_own(d int, n int, email text) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(string_agg(to_char(r.start_time, 'HH24:MI'), ' ' ORDER BY r.start_time), '')
+  FROM public.marketplace_reschedule_branch_busy('zz786-a', pg_temp.num(n), email, '78600000-0000-0000-0000-0000000000a1', pg_temp.day(d), pg_temp.day(d), '78600000-0000-0000-0000-0000000f00a1', 60) r WHERE r.source = 'no_staff' $$;
+
+-- (a) a combo's second step (range read, branch b2): alice's combo Asha 10-11 + Bina 11-12; bob's combo Asha 14-15 + Bina 15-16, both on day 6 at A1
+DO $$
+DECLARE pub text; got text; late text;
+BEGIN
+  PERFORM pg_temp.mkcombo(30, 6, 1, 1, 2, 30, '10:00', 'alice@zz786.test');
+  PERFORM pg_temp.mkcombo(31, 6, 1, 1, 2, NULL, '14:00', 'bob@zz786.test');
+  SELECT COALESCE(string_agg(DISTINCT pg_temp.fmt(r.therapist_id, r.start_time, r.duration_minutes, r.source), ' ; '), '') INTO pub
+  FROM public.public_check_therapist_bookings_range('zz786-a', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(6), pg_temp.day(6)) r;
+  SELECT COALESCE(string_agg(DISTINCT pg_temp.fmt(r.therapist_id, r.start_time, r.duration_minutes, r.source), ' ; '), '') INTO late
+  FROM public.public_check_therapist_bookings_range('zz786-a', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(6), pg_temp.day(6)) r WHERE r.start_time >= '14:00';
+  SELECT COALESCE(string_agg(DISTINCT pg_temp.fmt(r.therapist_id, r.start_time, r.duration_minutes, r.source), ' ; '), '') INTO got
+  FROM public.marketplace_reschedule_busy_times('zz786-a', pg_temp.num(30), 'alice@zz786.test', '78600000-0000-0000-0000-0000000000a1', pg_temp.day(6), pg_temp.day(6)) r;
+  PERFORM pg_temp.eq('R2-a cause: the public read has Bina''s second step 11:00-12:00', 'true', (pub LIKE '%11:00 2+60/booking%')::text);
+  PERFORM pg_temp.eq('R2-a cause: and Asha''s first step', 'true', (pub LIKE '%10:00 1+60/booking%')::text);
+  PERFORM pg_temp.eq('R2-a the owner''s read has none of the visit''s combo times; bob''s combo (both people) is all that is left', late, got);
+  PERFORM pg_temp.eq('R2-a bob''s second step is still busy', 'true', (got LIKE '%15:00 2+60/booking%')::text);
+END $$;
+
+-- (b) 'elsewhere': Cara lives at A2 and is lent to A1 (a transfer row makes her part of A1's roster); her bookings at A2 are "elsewhere" in A1's busy day.
+-- alice's visit 7 at A2: a direct row Cara 10-11, a junction row (Dan main 12-13, Cara 12-13), a combo step (Dan 14-15, Cara 15-16).
+-- bob's, at A2: direct Cara 17-18, junction (Dan main 18-19, Cara 18-19), combo step (Dan 20-21, Cara 21-22).
+DO $$
+DECLARE all_ text; own text; i int; k uuid := pg_temp.v(7);
+BEGIN
+  INSERT INTO staff_transfers (therapist_id, org_id, from_branch_id, to_branch_id, effective_date, start_time, revert_at, is_permanent)
+  VALUES ('78600000-0000-0000-0000-000000000003', '78600000-0000-0000-0000-00000000000a', '78600000-0000-0000-0000-0000000000a2', '78600000-0000-0000-0000-0000000000a1',
+          pg_temp.day(40), '10:00', (pg_temp.day(40) + time '12:00') AT TIME ZONE 'Asia/Kathmandu', false);
+  PERFORM pg_temp.mkx(40, 7, 2, 3, 7, '10:00', 'alice@zz786.test');
+  PERFORM pg_temp.mkx(41, 7, 2, 4, 7, '12:00', 'alice@zz786.test');
+  INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (pg_temp.b(41), '78600000-0000-0000-0000-000000000003', '12:00', '13:00');
+  PERFORM pg_temp.mkcombo(42, 7, 2, 4, 3, 7, '14:00', 'alice@zz786.test');
+  PERFORM pg_temp.mkx(43, 7, 2, 3, NULL, '17:00', 'bob@zz786.test');
+  PERFORM pg_temp.mkx(44, 7, 2, 4, NULL, '18:00', 'bob@zz786.test');
+  INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (pg_temp.b(44), '78600000-0000-0000-0000-000000000003', '18:00', '19:00');
+  PERFORM pg_temp.mkcombo(45, 7, 2, 4, 3, NULL, '20:00', 'bob@zz786.test');
+  all_ := pg_temp.elsewhere(7, 3, NULL);
+  own  := pg_temp.elsewhere(7, 3, k);
+  PERFORM pg_temp.eq('R2-b cause (no exclude): all six of Cara''s windows at A2 are busy at A1', '00600-00660 00720-00780 00900-00960 01020-01080 01080-01140 01260-01320', all_);
+  PERFORM pg_temp.eq('R2-b the visit excluded: direct 10-11, junction 12-13 and combo step 15-16 are free, bob''s three stay busy', '01020-01080 01080-01140 01260-01320', own);
+  PERFORM pg_temp.eq('R2-b an unrelated key excludes nothing', all_, pg_temp.elsewhere(7, 3, gen_random_uuid()));
+END $$;
+
+-- (c) no_staff starts (enforce on): bob's Bina 10-11 is busy; Asha is busy ONLY through a line of alice's visit, so the owner's read frees 10:00.
+-- Fixtures first with the switch off (a junction / combo line on a person of another branch is refused while it is on), then the reads with it on.
+DO $$
+DECLARE pub text; got text;
+BEGIN
+  -- day 8, junction line: alice's booking at A2 (Dan main 10-11) lists Asha as a companion 10-11
+  PERFORM pg_temp.mkx(50, 8, 1, 2, NULL, '10:00', 'bob@zz786.test');
+  PERFORM pg_temp.mkx(51, 8, 2, 4, 8, '10:00', 'alice@zz786.test');
+  INSERT INTO booking_therapists (booking_id, therapist_id, start_time, end_time) VALUES (pg_temp.b(51), '78600000-0000-0000-0000-000000000001', '10:00', '11:00');
+  -- day 9, combo line: alice's combo at A2 (Dan 09-10, Asha 10-11)
+  PERFORM pg_temp.mkx(52, 9, 1, 2, NULL, '10:00', 'bob@zz786.test');
+  PERFORM pg_temp.mkcombo(53, 9, 2, 4, 1, 9, '09:00', 'alice@zz786.test');
+  -- day 10, NULL label: Asha busy through bob's booking whose number is NULL, Bina through another of bob's; alice's own visit (non-empty exclude set) is elsewhere in the day
+  PERFORM pg_temp.mkx(54, 10, 1, 2, NULL, '10:00', 'bob@zz786.test');
+  PERFORM pg_temp.mkx(55, 10, 1, 1, NULL, '10:00', 'dave@zz786.test'); PERFORM pg_temp.nonum(55);
+  PERFORM pg_temp.mkx(56, 10, 2, 4, 10, '16:00', 'alice@zz786.test');
+  PERFORM pg_temp.eq('R2-c NULL label fixture', 'true', (SELECT (booking_number IS NULL)::text FROM bookings WHERE id = pg_temp.b(55)));
+  UPDATE organizations SET enforce_staff_availability = true WHERE slug = 'zz786-a';
+
+  pub := pg_temp.nostaff_pub(8); got := pg_temp.nostaff_own(8, 51, 'alice@zz786.test');
+  PERFORM pg_temp.eq('R2-c junction cause: with Asha (visit line) and Bina (bob) busy the public read has no start at 10:00', 'true', (' ' || pub || ' ' LIKE '% 10:00 %')::text);
+  PERFORM pg_temp.eq('R2-c junction: the owner''s read frees 10:00 (Asha is free)', 'false', (' ' || got || ' ' LIKE '% 10:00 %')::text);
+  pub := pg_temp.nostaff_pub(9); got := pg_temp.nostaff_own(9, 53, 'alice@zz786.test');
+  PERFORM pg_temp.eq('R2-c combo cause: the public read has no start at 10:00', 'true', (' ' || pub || ' ' LIKE '% 10:00 %')::text);
+  PERFORM pg_temp.eq('R2-c combo: the owner''s read frees 10:00', 'false', (' ' || got || ' ' LIKE '% 10:00 %')::text);
+  pub := pg_temp.nostaff_pub(10); got := pg_temp.nostaff_own(10, 56, 'alice@zz786.test');
+  PERFORM pg_temp.eq('R2-c NULL label cause: Asha (NULL-numbered booking) and Bina both busy: no start at 10:00', 'true', (' ' || pub || ' ' LIKE '% 10:00 %')::text);
+  PERFORM pg_temp.eq('R2-c NULL label: the owner''s read still has no start at 10:00', 'true', (' ' || got || ' ' LIKE '% 10:00 %')::text);
+  UPDATE organizations SET enforce_staff_availability = false WHERE slug = 'zz786-a';
 END $$;
 
 -- ── a quote needs no change: it has no busy read, so the customer's own time already quotes ──
