@@ -1,29 +1,36 @@
 -- Migration 517: an offer on a combo, as a PERCENT off or a FLAT price (the same two choices a service has). The combo's price is the sum of its steps
---   (migrations 484/487/489). The offer is the combo's own services.offer_enabled / offer_type / offer_value (no new services column):
+--   (migrations 484/487/489). The offer is the combo's own services.offer_enabled / offer_type / offer_value:
 --     percent: offer_type = 'percent', 0 < value < 100: the price is the sum less that percent.
 --     flat:    offer_type = 'fixed',   0 < value < the LOWEST possible sum of the steps (min_total): value IS the combo's whole price, never above the sum (LEAST).
 --   Anything else (off, out of range, a flat price at or above min_total) is not an offer: the lines are written exactly as in 487.
---   Charge: every writer / re-pricer goes through ONE function, combo_line_shares(raws, percent, flat), so SUM(base_share_amount) = bookings.base_amount holds
+--   PRICE OVERRIDE (services.combo_price_override, the one new services column; NULL = none; CHECK > 0 and only on a combo): an admin sets the combo's own price O. It REPLACES
+--     the sum of the steps as the base: price = O exactly, higher or lower than the sum, whoever does the steps, shown plainly (not struck through). An offer is taken off O:
+--     a percent p -> ROUND(O*(1-p/100),2); a flat price G -> G, and it is an offer only while 0 < G < O. combo_price_summary reports min_total = max_total = O (pre-offer) and
+--     price_override = O; with no offer on top public_get_bookable_services has is_on_offer false and original_price_npr NULL. A booking records its exact total T on
+--     every line in booking_combo_items.fixed_total (T = O, or the offer taken off O); a reassign / reschedule re-splits T over the lines (the last line absorbs rounding),
+--     so the booking keeps the exact price it was written with. Clearing the override later never re-prices a booking.
+--   Charge: every writer / re-pricer goes through ONE function, combo_line_shares(raws, percent, flat, exact), so SUM(base_share_amount) = bookings.base_amount holds
 --   (issue_invoice needs it). Percent: total_after = ROUND(total*(1-p/100),2), each line ROUND(raw*(1-p/100),2). Flat F: total_after = LEAST(F, total), each line
 --   ROUND(raw*total_after/total, 2). Both: the LAST line (highest display_order) is total_after minus the lines before it, so the lines add up to total_after to the
 --   paisa. The same rule is applyOffer() in src/utils/serviceCatalog.js.
 --   Each line records the offer it was written with in the nullable columns booking_combo_items.offer_percent / offer_flat (both NULL = no offer; every pre-517 line).
 --   A flat price is stored as the flat price, NOT converted to a percent: a tiered combo's raw sum changes with the staff, so one percent could not stay exact.
 --   Reassigning staff (trg_combo_item_tier_reprice, 382): percent = the changed line is re-priced as combo_offer_amount(new_raw, OLD.offer_percent); flat = all lines are
---   re-split over the new raw prices (_combo_reprice_flat), total LEAST(F, new sum). Either way it is the booking's OWN offer, never today's, so editing the combo's
+--   re-split over the new raw prices (_combo_reprice_lines), total LEAST(F, new sum). Either way it is the booking's OWN offer, never today's, so editing the combo's
 --   offer later never re-prices a booking, and a NULL line (no offer / legacy) gets new_raw exactly, identical to 382.
 --   Display: combo_price_summary gains offer_percent and offer_flat (min_total / max_total stay PRE-offer). public_get_bookable_services keeps its signature (the
 --   marketplace RPC, 475, does to_jsonb() over it: a new column would add a key to a contract we don't own); for a combo with an offer its price_npr /
 --   effective_price_npr / min_price / max_price are AFTER the offer (a flat price: all = F, price_type 'fixed'), is_on_offer = true, original_price_npr = the pre-offer
 --   lowest sum. The exact offer comes from the anon RPC public_get_combo_offers (combo_id, offer_percent, offer_flat). service_combo_prices() (staff) returns both too.
 -- reschedule_booking (515 body) copies each combo line's offer_percent / offer_flat, and re-splits a flat price once all lines are in, so a reassign after a reschedule keeps the offer.
+-- (combo_price_override is a new column: it is NULL on every existing combo, so it changes nothing until an admin sets one.)
 -- BEFORE PROMOTING TO PROD: combos that already store an offer start discounting the moment 517 ships (the offer was stored but ignored until now). Check and decide per combo:
 --     select id, name, offer_type, offer_value from services where is_combo and offer_enabled and offer_type in ('percent', 'fixed');
 --   A stored 'fixed' value that is >= the combo's lowest sum of steps stays ignored (not an offer): compare with select combo_id, min_total from combo_price_summary(array(select id from services where is_combo)).
--- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent, DROP COLUMN offer_flat (after restoring
+-- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent, DROP COLUMN offer_flat, DROP COLUMN fixed_total, and ALTER TABLE services DROP COLUMN combo_price_override (after restoring
 --   the older bodies listed here); restore the 489 bodies of combo_price_summary / service_combo_prices, the 514 body of public_get_bookable_services, the 497 body of _combo_write_lines,
 --   the 382 body of trg_combo_item_tier_reprice, the 515 body of reschedule_booking (migration-515-combo-reschedule-keeps-discount.sql); DROP FUNCTION public.public_get_combo_offers(text),
---   public.combo_offer_amount(numeric, numeric), public.combo_offer_price(numeric, numeric, numeric), public.combo_line_shares(numeric[], numeric, numeric), public._combo_offer(uuid), public._combo_reprice_flat(uuid).
+--   public.combo_offer_amount(numeric, numeric), public.combo_offer_price(numeric, numeric, numeric), public.combo_line_shares(numeric[], numeric, numeric, numeric), public._combo_offer(uuid), public._combo_reprice_lines(uuid), public._combo_reprice_flat(uuid).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -35,6 +42,12 @@ ALTER TABLE public.booking_combo_items ADD COLUMN IF NOT EXISTS offer_percent nu
 -- The flat price (the combo's whole price) each combo line was written with (NULL = none). A line has offer_percent OR offer_flat, never both. A flat price is NOT
 -- turned into one percent: a tiered combo's raw sum changes with the staff, so a reassign must re-split the SAME flat price over the new raw prices.
 ALTER TABLE public.booking_combo_items ADD COLUMN IF NOT EXISTS offer_flat numeric;
+-- The exact total a booking of an OVERRIDDEN combo was written at (the override, or the offer taken off it). Same idea as offer_flat but without LEAST: the booking's
+-- price is this number whatever the steps cost. A line has offer_percent, offer_flat OR fixed_total, never two.
+ALTER TABLE public.booking_combo_items ADD COLUMN IF NOT EXISTS fixed_total numeric;
+-- The combo's own price, set by an admin: it replaces the sum of the steps as the base. Only a combo may have one, and it must be > 0 (NULL = the sum of the steps).
+ALTER TABLE public.services ADD COLUMN IF NOT EXISTS combo_price_override numeric
+  CONSTRAINT services_combo_price_override_chk CHECK (combo_price_override IS NULL OR (combo_price_override > 0 AND is_combo));
 
 -- The one rounding rule (pure arithmetic, no data access: left executable by everyone so the staff-role trigger path can call it).
 CREATE OR REPLACE FUNCTION public.combo_offer_amount(p_amount numeric, p_percent numeric)
@@ -54,9 +67,10 @@ AS $$ SELECT CASE WHEN p_flat IS NOT NULL THEN LEAST(p_flat, p_amount) ELSE publ
 
 -- The ONE place a combo's per-line shares are computed (the writer, the reassign trigger and reschedule all call it), so they can never disagree.
 -- p_raws = each line's raw price in display order. Percent: total_after = ROUND(total*(1-p/100),2), each line ROUND(raw*(1-p/100),2). Flat F: total_after =
--- LEAST(F, total) (never raises the price), each line ROUND(raw * total_after / total, 2) (proportional). Either way the LAST line is total_after minus the lines
+-- LEAST(F, total) (never raises the price), each line ROUND(raw * total_after / total, 2) (proportional). Exact E (an overridden combo): total_after = E whatever the raws are, split proportionally. Either way the LAST line is total_after minus the lines
 -- before it, so the shares add up to total_after to the paisa. No offer = the raws unchanged. Arithmetic only (no data access).
-CREATE OR REPLACE FUNCTION public.combo_line_shares(p_raws numeric[], p_percent numeric, p_flat numeric)
+DROP FUNCTION IF EXISTS public.combo_line_shares(numeric[], numeric, numeric);
+CREATE OR REPLACE FUNCTION public.combo_line_shares(p_raws numeric[], p_percent numeric, p_flat numeric, p_exact numeric DEFAULT NULL)
 RETURNS numeric[]
 LANGUAGE plpgsql
 IMMUTABLE
@@ -64,12 +78,12 @@ SET search_path TO 'public'
 AS $$
 DECLARE n int := COALESCE(array_length(p_raws, 1), 0); v_total numeric; v_after numeric; v_out numeric[] := '{}'; v_acc numeric := 0; v_s numeric; i int;
 BEGIN
-  IF n = 0 OR (p_percent IS NULL AND p_flat IS NULL) THEN RETURN p_raws; END IF;
+  IF n = 0 OR (p_percent IS NULL AND p_flat IS NULL AND p_exact IS NULL) THEN RETURN p_raws; END IF;
   SELECT SUM(x) INTO v_total FROM unnest(p_raws) x;
-  v_after := CASE WHEN p_flat IS NOT NULL THEN LEAST(p_flat, v_total) ELSE public.combo_offer_amount(v_total, p_percent) END;
+  v_after := CASE WHEN p_exact IS NOT NULL THEN p_exact WHEN p_flat IS NOT NULL THEN LEAST(p_flat, v_total) ELSE public.combo_offer_amount(v_total, p_percent) END;
   FOR i IN 1..n LOOP
     IF i = n THEN v_s := v_after - v_acc;
-    ELSIF p_flat IS NOT NULL THEN v_s := CASE WHEN v_total > 0 THEN ROUND(p_raws[i] * v_after / v_total, 2) ELSE p_raws[i] END;
+    ELSIF p_flat IS NOT NULL OR p_exact IS NOT NULL THEN v_s := CASE WHEN v_total > 0 THEN ROUND(p_raws[i] * v_after / v_total, 2) ELSE p_raws[i] END;
     ELSE v_s := public.combo_offer_amount(p_raws[i], p_percent);
     END IF;
     v_acc := v_acc + v_s;
@@ -81,7 +95,7 @@ END $$;
 -- return type changes -> DROP + CREATE; the callers below are recreated in this same migration
 DROP FUNCTION IF EXISTS public.combo_price_summary(uuid[]);
 CREATE FUNCTION public.combo_price_summary(p_combo_ids uuid[])
-RETURNS TABLE (combo_id uuid, step_count integer, missing_steps integer, min_total numeric, max_total numeric, offer_percent numeric, offer_flat numeric)
+RETURNS TABLE (combo_id uuid, step_count integer, missing_steps integer, min_total numeric, max_total numeric, offer_percent numeric, offer_flat numeric, price_override numeric)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
@@ -90,12 +104,14 @@ AS $$
   SELECT c.combo_service_id,
          count(*)::int,
          (count(*) FILTER (WHERE r.unpriced))::int,
-         sum(r.lo),
-         sum(r.hi),
+         -- an overridden combo costs its override whoever does the steps: that is both ends of the range (and the base an offer is taken off)
+         COALESCE(max(cb.combo_price_override), sum(r.lo)),
+         COALESCE(max(cb.combo_price_override), sum(r.hi)),
          max(CASE WHEN cb.offer_enabled AND cb.offer_type = 'percent' AND cb.offer_value > 0 AND cb.offer_value < 100 THEN cb.offer_value END),
-         -- a flat price is an offer only while it is > 0 and below the lowest possible sum of the steps (anything else would not lower the price)
-         CASE WHEN max(CASE WHEN cb.offer_enabled AND cb.offer_type = 'fixed' AND cb.offer_value > 0 THEN cb.offer_value END) < sum(r.lo)
-              THEN max(CASE WHEN cb.offer_enabled AND cb.offer_type = 'fixed' AND cb.offer_value > 0 THEN cb.offer_value END) END
+         -- a flat price is an offer only while it is > 0 and below the combo's lowest possible price: its override, else the lowest sum of the steps (anything else would not lower the price)
+         CASE WHEN max(CASE WHEN cb.offer_enabled AND cb.offer_type = 'fixed' AND cb.offer_value > 0 THEN cb.offer_value END) < COALESCE(max(cb.combo_price_override), sum(r.lo))
+              THEN max(CASE WHEN cb.offer_enabled AND cb.offer_type = 'fixed' AND cb.offer_value > 0 THEN cb.offer_value END) END,
+         max(cb.combo_price_override)
   FROM public.combo_package_components c
   JOIN public.services cb ON cb.id = c.combo_service_id
   JOIN public.services st ON st.id = c.service_id
@@ -111,13 +127,14 @@ REVOKE ALL ON FUNCTION public.combo_price_summary(uuid[]) FROM PUBLIC, anon, aut
 
 -- The offer of ONE combo, for the line writer (which runs as the signed-in staff and so cannot call combo_price_summary). Returns nothing but the two numbers
 -- the public list already shows (public_get_combo_offers).
-CREATE OR REPLACE FUNCTION public._combo_offer(p_combo_id uuid)
-RETURNS TABLE (offer_percent numeric, offer_flat numeric)
+DROP FUNCTION IF EXISTS public._combo_offer(uuid);
+CREATE FUNCTION public._combo_offer(p_combo_id uuid)
+RETURNS TABLE (offer_percent numeric, offer_flat numeric, price_override numeric)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path TO 'public'
-AS $$ SELECT cs.offer_percent, cs.offer_flat FROM public.combo_price_summary(ARRAY[p_combo_id]) cs $$;
+AS $$ SELECT cs.offer_percent, cs.offer_flat, cs.price_override FROM public.combo_price_summary(ARRAY[p_combo_id]) cs $$;
 REVOKE ALL ON FUNCTION public._combo_offer(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._combo_offer(uuid) TO authenticated;
 
@@ -208,13 +225,13 @@ GRANT EXECUTE ON FUNCTION public.public_get_combo_offers(text) TO anon, authenti
 
 DROP FUNCTION IF EXISTS public.service_combo_prices();
 CREATE FUNCTION public.service_combo_prices()
-RETURNS TABLE (combo_id uuid, step_count integer, missing_steps integer, min_total numeric, max_total numeric, offer_percent numeric, offer_flat numeric)
+RETURNS TABLE (combo_id uuid, step_count integer, missing_steps integer, min_total numeric, max_total numeric, offer_percent numeric, offer_flat numeric, price_override numeric)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
-  SELECT cs.combo_id, cs.step_count, cs.missing_steps, cs.min_total, cs.max_total, cs.offer_percent, cs.offer_flat
+  SELECT cs.combo_id, cs.step_count, cs.missing_steps, cs.min_total, cs.max_total, cs.offer_percent, cs.offer_flat, cs.price_override
   FROM public.combo_price_summary(
     (SELECT array_agg(x.id) FROM public.services x WHERE x.org_id = public.get_user_org_id() AND x.is_combo)
   ) cs
@@ -232,6 +249,8 @@ AS $function$
 DECLARE
   v_pct numeric;
   v_flat numeric;
+  v_over numeric;
+  v_fixed numeric;
 BEGIN
   -- Callable only from the insert trigger when the caller is a signed-in role. The grant to authenticated exists so the trigger (which runs as
   -- the inserting staff) can reach this, but PostgREST would expose it as /rpc too: a direct call has pg_trigger_depth() = 0 and is refused, so
@@ -292,9 +311,14 @@ BEGIN
   END IF;
 
   -- The combo's own offer (both NULL = none): percent, or a flat price below the lowest possible sum (the rules of combo_price_summary).
-  SELECT o.offer_percent, o.offer_flat INTO v_pct, v_flat
+  SELECT o.offer_percent, o.offer_flat, o.price_override INTO v_pct, v_flat, v_over
     FROM public.bookings b CROSS JOIN LATERAL public._combo_offer(b.service_id) o
    WHERE b.id = p_booking_id;
+  -- An overridden combo is charged its override (less the offer taken off it): ONE exact total, whatever the steps cost, recorded as fixed_total on every line.
+  IF v_over IS NOT NULL THEN
+    v_fixed := COALESCE(v_flat, public.combo_offer_amount(v_over, v_pct));
+    v_pct := NULL; v_flat := NULL;
+  END IF;
 
   -- Eligibility is judged by the line's own guard (check_therapist_booking_guards, via trg_0_d_combo_item_availability_check), the one
   -- authority for it: its refusal is renamed for a combo line. Any other refusal passes through unchanged.
@@ -302,7 +326,7 @@ BEGIN
   BEGIN
     INSERT INTO public.booking_combo_items (
       booking_id, component_id, service_id, therapist_id, room_id,
-      display_order, date, start_time, commission_weight, base_share_amount, availability_override_reason, offer_percent, offer_flat
+      display_order, date, start_time, commission_weight, base_share_amount, availability_override_reason, offer_percent, offer_flat, fixed_total
     )
     WITH it AS (
       SELECT item,
@@ -312,7 +336,7 @@ BEGIN
     ),
     sc AS (SELECT it.*, row_number() OVER (ORDER BY ord) AS rn FROM it),
     -- no offer: the shares are the raws (identical to 487). Offer: combo_line_shares (the last line absorbs the rounding).
-    sh AS (SELECT public.combo_line_shares((SELECT array_agg(raw ORDER BY ord) FROM it), v_pct, v_flat) AS a),
+    sh AS (SELECT public.combo_line_shares((SELECT array_agg(raw ORDER BY ord) FROM it), v_pct, v_flat, v_fixed) AS a),
     fin AS (SELECT sc.*, sh.a[sc.rn] AS share FROM sc CROSS JOIN sh)
     SELECT
       p_booking_id,
@@ -327,7 +351,8 @@ BEGIN
       share,
       p_override,
       v_pct,
-      v_flat
+      v_flat,
+      v_fixed
     FROM fin
     ORDER BY NULLIF(item->>'room_id', '')::uuid NULLS LAST;
   EXCEPTION WHEN OTHERS THEN
@@ -355,36 +380,38 @@ $function$;
 REVOKE ALL ON FUNCTION public._combo_write_lines(uuid, jsonb, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._combo_write_lines(uuid, jsonb, text) TO authenticated;
 
--- Re-splits a booking's FLAT price over its lines' CURRENT raw prices (staff / tier changed): total_after = LEAST(F, new raw sum), via combo_line_shares, so the
--- shares add up to it exactly. F is the one the booking was written with (booking_combo_items.offer_flat); no flat line = nothing to do. Lines only: the caller
--- updates bookings. shortcut: every line's raw is re-read at TODAY's price, so a price edited after booking moves a flat booking's other lines too (a percent
--- booking re-prices only the changed line); a flat price is one number for the whole booking, so no line can be split without all raws. Internal: owner-only.
-CREATE OR REPLACE FUNCTION public._combo_reprice_flat(p_booking_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE v_flat numeric;
+-- Re-splits a booking's FIXED total (a flat-price offer, or an overridden combo's price) over its lines' CURRENT raw prices (staff / tier changed): flat -> total_after =
+-- LEAST(F, new raw sum); fixed_total -> exactly that total. Both through combo_line_shares, so the shares add up to it exactly. The numbers are the ones the booking was
+-- written with (booking_combo_items.offer_flat / fixed_total); a booking with neither = nothing to do. Lines only: the caller updates bookings.
+-- shortcut: every line's raw is re-read at TODAY's price, so a price edited after booking moves such a booking's other lines too (a percent booking re-prices only the
+-- changed line); one number for the whole booking can't be split without all raws. Internal: owner-only.
+DROP FUNCTION IF EXISTS public._combo_reprice_flat(uuid);
+CREATE OR REPLACE FUNCTION public._combo_reprice_lines(p_booking_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_flat numeric; v_fixed numeric;
 BEGIN
-  SELECT max(offer_flat) INTO v_flat FROM public.booking_combo_items WHERE booking_id = p_booking_id;
-  IF v_flat IS NULL THEN RETURN; END IF;
+  SELECT max(offer_flat), max(fixed_total) INTO v_flat, v_fixed FROM public.booking_combo_items WHERE booking_id = p_booking_id;
+  IF v_flat IS NULL AND v_fixed IS NULL THEN RETURN; END IF;
   WITH l AS (
     SELECT id, display_order, COALESCE(public.service_price_for_therapist(service_id, therapist_id), 0) AS raw
       FROM public.booking_combo_items WHERE booking_id = p_booking_id
   ), a AS (
-    SELECT array_agg(id ORDER BY display_order) AS ids, public.combo_line_shares(array_agg(raw ORDER BY display_order), NULL, v_flat) AS sh FROM l
+    SELECT array_agg(id ORDER BY display_order) AS ids, public.combo_line_shares(array_agg(raw ORDER BY display_order), NULL, v_flat, v_fixed) AS sh FROM l
   )
   UPDATE public.booking_combo_items ci SET base_share_amount = a.sh[u.i]
     FROM a, unnest(a.ids) WITH ORDINALITY AS u(id, i)
    WHERE ci.id = u.id AND ci.base_share_amount IS DISTINCT FROM a.sh[u.i];
 END $$;
-REVOKE ALL ON FUNCTION public._combo_reprice_flat(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._combo_reprice_lines(uuid) FROM PUBLIC, anon, authenticated;
 
 -- 382 body, except the changed line is re-priced with the booking's own recorded offer: a percent (booking_combo_items.offer_percent) re-prices that line; a flat
--- price re-splits over all lines (_combo_reprice_flat). NULL = none = new_raw as in 382.
+-- price or an overridden combo's total re-splits over all lines (_combo_reprice_lines). NULL = none = new_raw as in 382.
 CREATE OR REPLACE FUNCTION public.trg_combo_item_tier_reprice() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_total numeric(10,2); v_share numeric(10,2);
 BEGIN
   IF NEW.therapist_id IS NOT DISTINCT FROM OLD.therapist_id THEN RETURN NULL; END IF;
   IF current_setting('app.admin_correction', true) = 'on' OR public._booking_price_locked(NEW.booking_id) THEN RETURN NULL; END IF;
-  IF OLD.offer_flat IS NOT NULL THEN
-    PERFORM public._combo_reprice_flat(NEW.booking_id);
+  IF OLD.offer_flat IS NOT NULL OR OLD.fixed_total IS NOT NULL THEN
+    PERFORM public._combo_reprice_lines(NEW.booking_id);
   ELSE
     v_share := public.combo_offer_amount(COALESCE(public.service_price_for_therapist(NEW.service_id, NEW.therapist_id), 0), OLD.offer_percent);
     UPDATE public.booking_combo_items SET base_share_amount = v_share WHERE id = NEW.id AND base_share_amount IS DISTINCT FROM v_share;
@@ -599,12 +626,12 @@ BEGIN
                   FROM public.booking_combo_items ci WHERE ci.booking_id = p_booking_id
                  ORDER BY ci.room_id NULLS LAST, ci.display_order LOOP
     INSERT INTO public.booking_combo_items (booking_id, component_id, service_id, therapist_id, room_id, display_order, date, start_time,
-                                            commission_weight, base_share_amount, availability_override_reason, offer_percent, offer_flat)
+                                            commission_weight, base_share_amount, availability_override_reason, offer_percent, offer_flat, fixed_total)
     VALUES (v_new_id, v_line.component_id, v_line.service_id,
             CASE WHEN v_line.moves THEN NULL ELSE v_line.therapist_id END,
             CASE WHEN v_line.room_id = v_orig.room_id THEN v_room_id ELSE v_line.room_id END,
             v_line.display_order, p_date, v_line.start_time + v_delta,
-            v_line.commission_weight, v_line.base_share_amount, v_override, v_line.offer_percent, v_line.offer_flat)
+            v_line.commission_weight, v_line.base_share_amount, v_override, v_line.offer_percent, v_line.offer_flat, v_line.fixed_total)
     RETURNING id INTO v_line_id;
     IF v_line.moves THEN
       UPDATE public.booking_combo_items SET therapist_id = p_therapist_id WHERE id = v_line_id;
@@ -612,7 +639,7 @@ BEGIN
   END LOOP;
   UPDATE public.booking_combo_items SET availability_override_reason = NULL WHERE booking_id = v_new_id AND availability_override_reason IS NOT NULL;
   -- 517: a flat price is split over ALL lines, but a re-priced line above ran the split on the lines copied so far: redo it on the complete set (no-op without a flat price)
-  PERFORM public._combo_reprice_flat(v_new_id);
+  PERFORM public._combo_reprice_lines(v_new_id);
   -- the total of a combo booking is the sum of its line shares (as migration 487 and the reprice trigger keep it): lines copied after a re-priced one must count
   SELECT SUM(base_share_amount) INTO v_total FROM public.booking_combo_items WHERE booking_id = v_new_id;
   -- ZNLY-710b: cap the ORIGINAL discount against the completed total. trg_combo_item_tier_reprice capped it against the lines copied so far,
