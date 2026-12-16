@@ -28,7 +28,7 @@
 -- BEFORE PROMOTING TO PROD: combos that already store an offer start discounting the moment 522 ships (the offer was stored but ignored until now). Check and decide per combo:
 --     select id, name, offer_type, offer_value from services where is_combo and offer_enabled and offer_type in ('percent', 'fixed');
 --   A stored 'fixed' value that is >= the combo's lowest sum of steps stays ignored (not an offer): compare with select combo_id, min_total from combo_price_summary(array(select id from services where is_combo)).
--- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent, DROP COLUMN offer_flat, DROP COLUMN fixed_total, and ALTER TABLE services DROP COLUMN combo_price_override (after restoring
+-- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback: supabase/rollback/522-combo-offer.sql (the manual steps below are what it does): ALTER TABLE booking_combo_items DROP COLUMN offer_percent, DROP COLUMN offer_flat, DROP COLUMN fixed_total, and ALTER TABLE services DROP COLUMN combo_price_override (after restoring
 --   the older bodies listed here); restore the 489 bodies of combo_price_summary / service_combo_prices, the 514 body of public_get_bookable_services, the 497 body of _combo_write_lines,
 --   the 382 body of trg_combo_item_tier_reprice, the 519 body of reschedule_booking (migration-519-marketplace-cancel-booking.sql); DROP FUNCTION public.public_get_combo_offers(text),
 --   public.combo_offer_amount(numeric, numeric), public.combo_offer_price(numeric, numeric, numeric), public.combo_line_shares(numeric[], numeric, numeric, numeric), public._combo_offer(uuid), public._combo_reprice_lines(uuid), public._combo_reprice_flat(uuid).
@@ -424,7 +424,23 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.trg_combo_item_tier_reprice() FROM PUBLIC, anon, authenticated;
 
--- reschedule_booking: the 519 body (moved_to_id, owner carry, marketplace columns), except each carried combo line keeps its offer_percent / offer_flat (and a flat price is re-split once all lines are in). bookings has no link to the booking a reschedule came from,
+-- The three line columns above carry the booking's price: _combo_reprice_lines / trg_combo_item_tier_reprice read them and write bookings.base_amount as the definer,
+-- skipping the discount limit (496). The staff RLS policy on booking_combo_items is FOR ALL and authenticated has UPDATE on every column, so a client could set
+-- fixed_total = 1 and then assign a team member to a step. 497's guard (base_share_amount only) is extended to the three columns, with its same exemption:
+-- not a client role (the definer functions, the reprice trigger, reschedule_booking) or the combo writer's own flag. Everything else in the 497 body is kept.
+CREATE OR REPLACE FUNCTION public.enforce_combo_item_column_guard()
+RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $fn$
+BEGIN
+  IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' OR NEW.base_share_amount IS DISTINCT FROM OLD.base_share_amount
+     OR NEW.offer_percent IS DISTINCT FROM OLD.offer_percent OR NEW.offer_flat IS DISTINCT FROM OLD.offer_flat OR NEW.fixed_total IS DISTINCT FROM OLD.fixed_total THEN
+    RAISE EXCEPTION '%', 'COLUMN_NOT_ALLOWED: The price of a combo step is set by the system.' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$fn$;
+
+-- reschedule_booking: the 519 body (moved_to_id, owner carry, marketplace columns), except each carried combo line keeps its offer_percent / offer_flat (and a flat price is re-split once all lines are in, only when a person moved: a time-only reschedule keeps the saved shares). bookings has no link to the booking a reschedule came from,
 -- so a trigger could not recover it; without this the new booking's lines had NULL and a later staff reassign re-priced them with no offer. Grants as 519.
 CREATE OR REPLACE FUNCTION public.reschedule_booking(p_booking_id uuid, p_date date, p_start_time time without time zone, p_therapist_id uuid, p_room_id uuid, p_reason text, p_override_reason text DEFAULT NULL::text)
  RETURNS jsonb
@@ -452,6 +468,7 @@ DECLARE
   x                 record;
   v_line            record;
   v_line_id         uuid;
+  v_moved           boolean := false;
   v_total           numeric(10,2);
 BEGIN
   IF v_role IS NULL OR v_role NOT IN ('staff', 'manager', 'admin') THEN
@@ -637,12 +654,14 @@ BEGIN
             v_line.commission_weight, v_line.base_share_amount, v_override, v_line.offer_percent, v_line.offer_flat, v_line.fixed_total)
     RETURNING id INTO v_line_id;
     IF v_line.moves THEN
+      v_moved := true;
       UPDATE public.booking_combo_items SET therapist_id = p_therapist_id WHERE id = v_line_id;
     END IF;
   END LOOP;
   UPDATE public.booking_combo_items SET availability_override_reason = NULL WHERE booking_id = v_new_id AND availability_override_reason IS NOT NULL;
-  -- 522: a flat price is split over ALL lines, but a re-priced line above ran the split on the lines copied so far: redo it on the complete set (no-op without a flat price)
-  PERFORM public._combo_reprice_lines(v_new_id);
+  -- 522: a flat price is split over ALL lines, but a re-priced line above ran the split on the lines copied so far: redo it on the complete set (no-op without a flat price).
+  -- Only when a person moved: a time-only reschedule keeps the saved shares (a percent booking already does), it must not re-read today's prices.
+  IF v_moved THEN PERFORM public._combo_reprice_lines(v_new_id); END IF;
   -- the total of a combo booking is the sum of its line shares (as migration 487 and the reprice trigger keep it): lines copied after a re-priced one must count
   SELECT SUM(base_share_amount) INTO v_total FROM public.booking_combo_items WHERE booking_id = v_new_id;
   -- ZNLY-710b: cap the ORIGINAL discount against the completed total. trg_combo_item_tier_reprice capped it against the lines copied so far,
