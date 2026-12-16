@@ -61,7 +61,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       p_booking_number: body.booking_number,
       p_email: body.email,
       p_idempotency_key: body.idempotency_key,
-      ...(body.expected_start != null && { p_expected_start: body.expected_start }),
+      ...(body.expected_starts != null && { p_expected_starts: body.expected_starts }),
     });
 
     if (error) {

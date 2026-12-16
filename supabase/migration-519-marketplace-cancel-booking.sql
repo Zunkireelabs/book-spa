@@ -6,11 +6,12 @@
 --   * booking_cancelled_by_guest: one inbox item per cancel, to the recipients of notify_new_online_booking (361). Change both together.
 --   * bookings.moved_to_id: the row a reschedule replaced this one with. reschedule_booking (body = 518 + that one assignment; visit_reschedule goes
 --     through it) writes it, the cancel follows it: the customer's old booking number cancels the booking as it stands now. No backfill.
---   * marketplace_lookup_customer (body = 518 + one line): a booking that was moved is listed once, as its new row.
+--   * marketplace_lookup_customer (body = 518 otherwise): a booking that was moved is listed once, as its new row; the owner also sees the rows staff added
+--     to their visit (no owner), without special_requests / customer_gender unless the row is theirs another way. Otherwise they could never cancel it.
 -- LOCK ORDER (see 514's note): booking row locks FIRST (by id), then online:<branch>:<date>, which _01_bookings_day_lock takes on the status UPDATE.
 --   That is the order of a staff check-in / cancel / reschedule (row, then the trigger). Do NOT take the day lock up front: it would deadlock with them.
 --   A staff payment (record_booking_payment) takes the row lock only.
--- Idempotent. Rollback (manual): DROP FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text); DROP TABLE public.marketplace_cancel_requests;
+-- Idempotent. Rollback (manual): DROP FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text[]); DROP TABLE public.marketplace_cancel_requests;
 --   re-run reschedule_booking, bookings_marketplace_owner and marketplace_lookup_customer from 518, then ALTER TABLE public.bookings DROP COLUMN moved_to_id.
 
 BEGIN;
@@ -371,8 +372,9 @@ BEGIN
       bk.therapist_name_snapshot,
       bk.final_amount,
       bk.discount_amount,
-      bk.special_requests,
-      bk.customer_gender,
+      -- ZNLY-778: a row the caller sees only as "staff added this to my visit" keeps its notes and gender to itself
+      CASE WHEN bk.marketplace_owner_email = v_owner OR bk.customer_id = v_customer_id THEN bk.special_requests END AS special_requests,
+      CASE WHEN bk.marketplace_owner_email = v_owner OR bk.customer_id = v_customer_id THEN bk.customer_gender END AS customer_gender,
       bk.payment_status::text AS payment_status,
       -- what was really paid: payment records minus refunds (migration 099), never below 0, never the base/final price
       GREATEST(0,
@@ -385,10 +387,15 @@ BEGIN
       public.marketplace_cancel_check(bk.id, p_identifier_value) AS self_service
     FROM public.bookings bk
     JOIN public.branches br ON br.id = bk.branch_id AND br.org_id = v_org_id
-    -- two index reads (customer, owner) instead of an OR over all bookings
+    -- index reads (customer, owner, the owner's visits) instead of an OR over all bookings
     WHERE bk.id IN (SELECT x.id FROM public.bookings x WHERE x.customer_id = v_customer_id
                     UNION ALL
-                    SELECT x.id FROM public.bookings x WHERE x.marketplace_owner_email = v_owner)
+                    SELECT x.id FROM public.bookings x WHERE x.marketplace_owner_email = v_owner
+                    UNION ALL
+                    -- ZNLY-778: rows with no owner in a visit this email owns, unless the visit has a second owner (the cancel's own rule)
+                    SELECT x.id FROM public.bookings o JOIN public.bookings x ON x.visit_id = o.visit_id AND x.marketplace_owner_email IS NULL
+                    WHERE o.marketplace_owner_email = v_owner
+                      AND NOT EXISTS (SELECT 1 FROM public.bookings z WHERE z.visit_id = o.visit_id AND z.marketplace_owner_email <> v_owner))
       AND NOT EXISTS (SELECT 1 FROM public.bookings nx WHERE nx.id = bk.moved_to_id)   -- ZNLY-778: a moved booking is listed once, as its new row
   ) b;
 
@@ -528,10 +535,11 @@ REVOKE ALL ON public.marketplace_cancel_requests FROM PUBLIC, anon, authenticate
 CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.marketplace_cancel_requests FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
 
 -- p_now is for tests (the exact-deadline case). The edge function never sends it: the time is read AFTER the row locks are held.
--- p_expected_start: the start the customer was looking at, 'YYYY-MM-DDTHH:MM' Kathmandu. If staff changed it since, nothing is cancelled.
+-- p_expected_starts: the start of every service the customer was looking at, 'YYYY-MM-DDTHH:MM' Kathmandu, any order. If staff moved, added or removed one since, nothing is cancelled.
 DROP FUNCTION IF EXISTS public.marketplace_cancel_booking(text, text, text, uuid, timestamptz);
+DROP FUNCTION IF EXISTS public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text);
 CREATE OR REPLACE FUNCTION public.marketplace_cancel_booking(
-  p_org_slug text, p_booking_number text, p_email text, p_idempotency_key uuid, p_now timestamptz DEFAULT NULL, p_expected_start text DEFAULT NULL)
+  p_org_slug text, p_booking_number text, p_email text, p_idempotency_key uuid, p_now timestamptz DEFAULT NULL, p_expected_starts text[] DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $fn$
 DECLARE
@@ -616,10 +624,10 @@ BEGIN
   v_reason := CASE WHEN v_req.response IS NOT NULL THEN 'IDEMPOTENCY_KEY_CONFLICT' ELSE v_check->>'reason' END;
 
   IF v_reason = 'NOT_MARKETPLACE' THEN RETURN v_missing; END IF;
-  IF p_expected_start IS NOT NULL AND COALESCE(v_reason, '') NOT IN ('IDEMPOTENCY_KEY_CONFLICT', 'ALREADY_CANCELLED')
-     AND p_expected_start IS DISTINCT FROM (
-       SELECT to_char(b.date + b.start_time, 'YYYY-MM-DD"T"HH24:MI') FROM public.bookings b
-       WHERE b.id = ANY (v_ids) AND b.status <> 'Cancelled' ORDER BY b.date, b.start_time LIMIT 1) THEN
+  IF p_expected_starts IS NOT NULL AND COALESCE(v_reason, '') NOT IN ('IDEMPOTENCY_KEY_CONFLICT', 'ALREADY_CANCELLED')
+     AND ARRAY(SELECT e FROM unnest(p_expected_starts) e ORDER BY e) IS DISTINCT FROM
+         ARRAY(SELECT to_char(b.date + b.start_time, 'YYYY-MM-DD"T"HH24:MI') AS s FROM public.bookings b
+               WHERE b.id = ANY (v_ids) AND b.status <> 'Cancelled' ORDER BY s) THEN
     v_reason := 'BOOKING_CHANGED';
   END IF;
   IF v_reason IS NOT NULL AND v_reason <> 'ALREADY_CANCELLED' THEN
@@ -700,8 +708,8 @@ BEGIN
   RETURN v_out;
 END;
 $fn$;
-REVOKE ALL ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text) TO service_role;
+REVOKE ALL ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text[]) TO service_role;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('519', 'marketplace-cancel-booking') ON CONFLICT (version) DO NOTHING;
 

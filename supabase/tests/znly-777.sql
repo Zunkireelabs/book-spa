@@ -247,7 +247,7 @@ BEGIN
   PERFORM pg_temp.eq('AC6 branch', '{"id": "77700000-0000-0000-0000-0000000000a1", "name": "ZZ777 A1", "phone": "015550777"}', (row_->'branch')::text);
   PERFORM pg_temp.eq('AC6 per booking self_service', 'true', row_->'self_service'->>'can_cancel');
   PERFORM pg_temp.eq('AC6 per booking self_service keys', 'can_cancel,cancel_deadline,reason', (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(row_->'self_service') k));
-  PERFORM pg_temp.eq('AC6 only owned rows', '2', jsonb_array_length(r->'bookings')::text);
+  PERFORM pg_temp.eq('AC6 owned rows + the staff-added row of the owned visit (ZNLY-778)', '3', jsonb_array_length(r->'bookings')::text);
   PERFORM pg_temp.eq('AC6 every old booking key is still there',
     'booking_number,customer_gender,date,discount_amount,end_time,final_amount,paid_amount,payment_status,room_name_snapshot,service_category_snapshot,service_duration_snapshot,service_name_snapshot,service_price_snapshot,special_requests,start_time,status,therapist_name_snapshot',
     (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(row_) k WHERE k NOT IN ('visit_id', 'service_id', 'therapist_id', 'branch', 'self_service')));
@@ -270,7 +270,7 @@ BEGIN
 
   UPDATE organizations SET marketplace_booking_enabled = false WHERE slug = 'zz777-a';
   r := public.marketplace_lookup_customer('zz777-a', 'email', e);
-  PERFORM pg_temp.eq('AC6 switched off: owned bookings still come back', '2', jsonb_array_length(r->'bookings')::text);
+  PERFORM pg_temp.eq('AC6 switched off: owned bookings and their visit still come back', '3', jsonb_array_length(r->'bookings')::text);
   r := public.marketplace_lookup_customer('zz777-a', 'email', 'alice@zz777.test');
   PERFORM pg_temp.eq('AC6 switched off: only the owned one, not the desk row on her record', '1', jsonb_array_length(r->'bookings')::text);
   PERFORM pg_temp.eq('AC6 switched off: found', 'true', r->>'found');

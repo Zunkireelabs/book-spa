@@ -52,13 +52,13 @@ BEGIN
   UPDATE bookings SET status = st::booking_status, payment_status = pay, is_locked = locked WHERE id = pg_temp.b(n);
   ALTER TABLE bookings ENABLE TRIGGER USER;
 END $$;
-CREATE FUNCTION pg_temp.cx(n int, key int, email text DEFAULT 'alice@zz778.test', slug text DEFAULT 'zz778-a', at timestamptz DEFAULT NULL, seen text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.cx(n int, key int, email text DEFAULT 'alice@zz778.test', slug text DEFAULT 'zz778-a', at timestamptz DEFAULT NULL, seen text[] DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
   SELECT public.marketplace_cancel_booking(slug, pg_temp.num(n), email, pg_temp.k(key), at, seen) $$;
 CREATE FUNCTION pg_temp.switch(on_ boolean) RETURNS void LANGUAGE sql AS $$
   UPDATE organizations SET settings = jsonb_build_object('customer_cancel_enabled', on_) WHERE slug = 'zz778-a' $$;
 CREATE FUNCTION pg_temp.inbox() RETURNS text LANGUAGE sql AS $$ SELECT count(*)::text FROM notifications WHERE type = 'booking_cancelled_by_guest' $$;
 -- the call must be refused with `code`, the full refusal shape, and change nothing: no status change, no stored key, no inbox item
-CREATE FUNCTION pg_temp.no(label text, code text, n int, key int, at timestamptz DEFAULT NULL, seen text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.no(label text, code text, n int, key int, at timestamptz DEFAULT NULL, seen text[] DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE r jsonb; before_ text; after_ text;
 BEGIN
   SELECT string_agg(id::text || status::text || COALESCE(cancellation_reason, ''), ',' ORDER BY id) || pg_temp.inbox() INTO before_ FROM bookings;
@@ -77,10 +77,10 @@ DO $$
 DECLARE role_ text;
 BEGIN
   FOREACH role_ IN ARRAY ARRAY['anon', 'authenticated'] LOOP
-    PERFORM pg_temp.eq('AC1 ' || role_ || ' cannot execute', 'false', has_function_privilege(role_, 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz,text)', 'EXECUTE')::text);
+    PERFORM pg_temp.eq('AC1 ' || role_ || ' cannot execute', 'false', has_function_privilege(role_, 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz,text[])', 'EXECUTE')::text);
     PERFORM pg_temp.eq('AC10 ' || role_ || ' no table access', 'false', has_table_privilege(role_, 'public.marketplace_cancel_requests', 'SELECT,INSERT,UPDATE,DELETE')::text);
   END LOOP;
-  PERFORM pg_temp.eq('AC1 service_role can execute', 'true', has_function_privilege('service_role', 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz,text)', 'EXECUTE')::text);
+  PERFORM pg_temp.eq('AC1 service_role can execute', 'true', has_function_privilege('service_role', 'public.marketplace_cancel_booking(text,text,text,uuid,timestamptz,text[])', 'EXECUTE')::text);
   PERFORM pg_temp.eq('no overload left', '1', (SELECT count(*)::text FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'marketplace_cancel_booking'));
   PERFORM pg_temp.eq('AC10 RLS on', 'true', (SELECT relrowsecurity::text FROM pg_class WHERE oid = 'public.marketplace_cancel_requests'::regclass));
 END $$;
@@ -306,7 +306,7 @@ BEGIN
   PERFORM set_config('request.jwt.claims', '', true);
 END $$;
 
--- ── S1-S5: expected_start, the start the customer was looking at ──
+-- ── S1-S5: expected_starts, the starts the customer was looking at ──
 INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active, is_service_staff, show_online) VALUES
   ('77800000-0000-0000-0000-000000000002', '77800000-0000-0000-0000-0000000000a1', 'Bina', 'Female', '77800000-0000-0000-0000-00000000000a', true, true, true);
 CREATE FUNCTION pg_temp.at_(d int, t text) RETURNS text LANGUAGE sql AS $$ SELECT pg_temp.day(d)::text || 'T' || t $$;
@@ -316,11 +316,11 @@ BEGIN
   -- S1
   PERFORM pg_temp.mk(60, 60);
   a := pg_temp.rs(pg_temp.b(60), 61, '15:00');
-  PERFORM pg_temp.no('S1 moved, old time seen', 'BOOKING_CHANGED', 60, 60, seen => pg_temp.at_(60, '10:00'));
-  PERFORM pg_temp.eq('S1 message', 'The studio changed this booking, so it was not cancelled.', pg_temp.cx(60, 60, seen => pg_temp.at_(60, '10:00'))->>'message');
+  PERFORM pg_temp.no('S1 moved, old time seen', 'BOOKING_CHANGED', 60, 60, seen => ARRAY[pg_temp.at_(60, '10:00')]);
+  PERFORM pg_temp.eq('S1 message', 'The studio changed this booking, so it was not cancelled.', pg_temp.cx(60, 60, seen => ARRAY[pg_temp.at_(60, '10:00')])->>'message');
   PERFORM pg_temp.eq('S1 the new row is still live', 'Pending', pg_temp.st(a));
   PERFORM pg_temp.eq('S1 no key stored', '0', (SELECT count(*)::text FROM marketplace_cancel_requests WHERE idempotency_key = pg_temp.k(60)));
-  PERFORM pg_temp.eq('S1 same key, new time seen', 'true', pg_temp.cx(60, 60, seen => pg_temp.at_(61, '15:00'))->>'success');
+  PERFORM pg_temp.eq('S1 same key, new time seen', 'true', pg_temp.cx(60, 60, seen => ARRAY[pg_temp.at_(61, '15:00')])->>'success');
   PERFORM pg_temp.eq('S1 the new row is cancelled', 'Cancelled', pg_temp.st(a));
   RAISE WARNING 'S1 pass';
 
@@ -331,7 +331,7 @@ BEGIN
   a := (public.reschedule_booking(pg_temp.b(62), pg_temp.day(62), '10:00', '77800000-0000-0000-0000-000000000002', NULL, 'zz778 other person')->>'id')::uuid;
   RESET ROLE;
   PERFORM set_config('request.jwt.claims', '', true);
-  PERFORM pg_temp.eq('S2 same start still cancels', 'true', pg_temp.cx(62, 62, seen => pg_temp.at_(62, '10:00'))->>'success');
+  PERFORM pg_temp.eq('S2 same start still cancels', 'true', pg_temp.cx(62, 62, seen => ARRAY[pg_temp.at_(62, '10:00')])->>'success');
   PERFORM pg_temp.eq('S2 the new row is cancelled', 'Cancelled', pg_temp.st(a));
   RAISE WARNING 'S2 pass';
 
@@ -344,26 +344,26 @@ BEGIN
 
   -- S4: where it sits among the other answers
   PERFORM pg_temp.mk(65, 65);
-  PERFORM pg_temp.eq('S4 other email first', 'BOOKING_NOT_FOUND', pg_temp.cx(65, 65, 'mallory@zz778.test', seen => pg_temp.at_(65, '09:00'))->>'error_code');
+  PERFORM pg_temp.eq('S4 other email first', 'BOOKING_NOT_FOUND', pg_temp.cx(65, 65, 'mallory@zz778.test', seen => ARRAY[pg_temp.at_(65, '09:00')])->>'error_code');
   PERFORM pg_temp.switch(false);
-  PERFORM pg_temp.no('S4 before the switch', 'BOOKING_CHANGED', 65, 65, seen => pg_temp.at_(65, '09:00'));
-  PERFORM pg_temp.no('S4 (right time, switch off)', 'SELF_SERVICE_OFF', 65, 65, seen => pg_temp.at_(65, '10:00'));
+  PERFORM pg_temp.no('S4 before the switch', 'BOOKING_CHANGED', 65, 65, seen => ARRAY[pg_temp.at_(65, '09:00')]);
+  PERFORM pg_temp.no('S4 (right time, switch off)', 'SELF_SERVICE_OFF', 65, 65, seen => ARRAY[pg_temp.at_(65, '10:00')]);
   PERFORM pg_temp.switch(true);
-  PERFORM pg_temp.no('S4 before TOO_LATE', 'BOOKING_CHANGED', 65, 65, at => now() + interval '400 days', seen => pg_temp.at_(65, '09:00'));
-  r := pg_temp.cx(65, 65, seen => pg_temp.at_(65, '10:00'));
+  PERFORM pg_temp.no('S4 before TOO_LATE', 'BOOKING_CHANGED', 65, 65, at => now() + interval '400 days', seen => ARRAY[pg_temp.at_(65, '09:00')]);
+  r := pg_temp.cx(65, 65, seen => ARRAY[pg_temp.at_(65, '10:00')]);
   PERFORM pg_temp.eq('S4 right time cancels', 'true', r->>'success');
-  PERFORM pg_temp.eq('S4 replay of a stored key', r::text, pg_temp.cx(65, 65, seen => pg_temp.at_(65, '09:00'))::text);
-  PERFORM pg_temp.eq('S4 all cancelled', 'true', pg_temp.cx(65, 66, seen => pg_temp.at_(65, '09:00'))->>'already_cancelled');
+  PERFORM pg_temp.eq('S4 replay of a stored key', r::text, pg_temp.cx(65, 65, seen => ARRAY[pg_temp.at_(65, '09:00')])::text);
+  PERFORM pg_temp.eq('S4 all cancelled', 'true', pg_temp.cx(65, 66, seen => ARRAY[pg_temp.at_(65, '09:00')])->>'already_cancelled');
   PERFORM pg_temp.mk(67, 67);
-  PERFORM pg_temp.no('S4 key conflict first', 'IDEMPOTENCY_KEY_CONFLICT', 67, 65, seen => pg_temp.at_(67, '09:00'));
+  PERFORM pg_temp.no('S4 key conflict first', 'IDEMPOTENCY_KEY_CONFLICT', 67, 65, seen => ARRAY[pg_temp.at_(67, '09:00')]);
   RAISE WARNING 'S4 pass';
 
   -- S5: staff cancelled the first service of a visit
   PERFORM pg_temp.mk(68, 68, 68, '10:00'); PERFORM pg_temp.mk(69, 68, 68, '12:00');
   UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'staff' WHERE id = pg_temp.b(68);
-  PERFORM pg_temp.no('S5 first service gone', 'BOOKING_CHANGED', 69, 68, seen => pg_temp.at_(68, '10:00'));
+  PERFORM pg_temp.no('S5 first service gone', 'BOOKING_CHANGED', 69, 68, seen => ARRAY[pg_temp.at_(68, '10:00')]);
   PERFORM pg_temp.eq('S5 the other service is still live', 'Pending', pg_temp.st(pg_temp.b(69)));
-  PERFORM pg_temp.eq('S5 with what is left', 'true', pg_temp.cx(69, 68, seen => pg_temp.at_(68, '12:00'))->>'success');
+  PERFORM pg_temp.eq('S5 with what is left', 'true', pg_temp.cx(69, 68, seen => ARRAY[pg_temp.at_(68, '12:00')])->>'success');
   RAISE WARNING 'S5 pass';
 END $$;
 
@@ -385,6 +385,93 @@ BEGIN
   PERFORM pg_temp.eq('S7 (the link now points at nothing)', a::text || ' 0', (SELECT moved_to_id::text FROM bookings WHERE id = pg_temp.b(73)) || ' ' || (SELECT count(*) FROM bookings WHERE id = a));
   PERFORM pg_temp.eq('S7 replacement deleted: the old row is listed', pg_temp.num(73), pg_temp.listed('dave@zz778.test'));
   RAISE WARNING 'S7 pass';
+END $$;
+
+-- ── T1-T5: every service's start is compared, not just the first ──
+DO $$
+DECLARE r jsonb; a uuid; seen text[];
+BEGIN
+  -- T1: service 2 of 3 moved to another day while the cancel screen is open
+  PERFORM pg_temp.mk(80, 80, 80, '10:00'); PERFORM pg_temp.mk(81, 80, 80, '12:00'); PERFORM pg_temp.mk(82, 80, 80, '14:00');
+  seen := ARRAY[pg_temp.at_(80, '10:00'), pg_temp.at_(80, '12:00'), pg_temp.at_(80, '14:00')];
+  a := pg_temp.rs(pg_temp.b(81), 81, '12:00');
+  PERFORM pg_temp.no('T1 service 2 moved', 'BOOKING_CHANGED', 80, 80, seen => seen);
+  PERFORM pg_temp.eq('T1 all three still live', '3', (SELECT count(*)::text FROM bookings WHERE visit_id = pg_temp.v(80) AND status = 'Pending'));
+  PERFORM pg_temp.eq('T1 no key stored', '0', (SELECT count(*)::text FROM marketplace_cancel_requests WHERE idempotency_key = pg_temp.k(80)));
+  RAISE WARNING 'T1 pass';
+
+  -- T2: a 4th service added
+  PERFORM pg_temp.mk(83, 83, 83, '10:00'); PERFORM pg_temp.mk(84, 83, 83, '12:00'); PERFORM pg_temp.mk(85, 83, 83, '14:00');
+  seen := ARRAY[pg_temp.at_(83, '10:00'), pg_temp.at_(83, '12:00'), pg_temp.at_(83, '14:00')];
+  PERFORM pg_temp.mk(86, 83, 83, '16:00', 'walkin@zz778.test', NULL);
+  PERFORM pg_temp.no('T2 4th service added', 'BOOKING_CHANGED', 83, 83, seen => seen);
+  RAISE WARNING 'T2 pass';
+
+  -- T3: staff cancelled one of them
+  UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'staff' WHERE id = pg_temp.b(86);
+  UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'staff' WHERE id = pg_temp.b(84);
+  PERFORM pg_temp.no('T3 one service cancelled by staff', 'BOOKING_CHANGED', 83, 83, seen => seen);
+  r := pg_temp.cx(83, 83, seen => ARRAY[pg_temp.at_(83, '10:00'), pg_temp.at_(83, '14:00')]);
+  PERFORM pg_temp.eq('T3 with the remaining starts', 'true 2', (r->>'success') || ' ' || jsonb_array_length(r->'rows'));
+  RAISE WARNING 'T3 pass';
+
+  -- T5: the stored answer, whatever is sent with the key now
+  PERFORM pg_temp.eq('T5 replay, other starts', r::text, pg_temp.cx(83, 83, seen => ARRAY[pg_temp.at_(83, '09:00')])::text);
+  RAISE WARNING 'T5 pass';
+
+  -- T4: any order; two services at the same start are two entries
+  PERFORM pg_temp.mk(87, 87, 87, '12:00'); PERFORM pg_temp.mk(88, 87, 87, '10:00');
+  PERFORM pg_temp.eq('T4 any order', 'true', pg_temp.cx(87, 87, seen => ARRAY[pg_temp.at_(87, '12:00'), pg_temp.at_(87, '10:00')])->>'success');
+  PERFORM pg_temp.mk(89, 89, 89, '10:00'); PERFORM pg_temp.mk(90, 89, 89, '12:00');
+  -- two people at once needs two staff and two rooms; the state is what matters here
+  ALTER TABLE bookings DISABLE TRIGGER USER;
+  UPDATE bookings SET start_time = '10:00', therapist_id = NULL, room_id = (SELECT id FROM rooms WHERE branch_id = '77800000-0000-0000-0000-0000000000b1'),
+                      start_datetime = (date + time '10:00') AT TIME ZONE 'Asia/Kathmandu', end_datetime = (date + time '11:00') AT TIME ZONE 'Asia/Kathmandu', end_time = '11:00'
+   WHERE id = pg_temp.b(90);
+  ALTER TABLE bookings ENABLE TRIGGER USER;
+  PERFORM pg_temp.no('T4 same start twice, one entry', 'BOOKING_CHANGED', 89, 89, seen => ARRAY[pg_temp.at_(89, '10:00')]);
+  PERFORM pg_temp.eq('T4 same start twice, both entries', 'true', pg_temp.cx(89, 89, seen => ARRAY[pg_temp.at_(89, '10:00'), pg_temp.at_(89, '10:00')])->>'success');
+  RAISE WARNING 'T4 pass';
+END $$;
+
+-- ── T6-T7: the owner sees what staff added to their visit ──
+INSERT INTO customers (id, org_id, branch_id, full_name, phone, email) VALUES
+  ('77800000-0000-0000-0000-0000000c0001', '77800000-0000-0000-0000-00000000000a', '77800000-0000-0000-0000-0000000000a1', 'ZZ Husband', '9800077891', 'husband@zz778.test'),
+  ('77800000-0000-0000-0000-0000000c0002', '77800000-0000-0000-0000-00000000000a', '77800000-0000-0000-0000-0000000000a1', 'ZZ Fay', '9800077892', 'fay@zz778.test');
+DO $$
+DECLARE l jsonb; seen text[];
+BEGIN
+  -- T6: erin's booking sits on a customer record with another email; staff added a service to the visit
+  PERFORM pg_temp.mk(91, 91, 91, '10:00', 'erin@zz778.test');
+  PERFORM pg_temp.mk(92, 91, 91, '12:00', 'walkin@zz778.test', NULL);
+  UPDATE bookings SET customer_id = '77800000-0000-0000-0000-0000000c0001', special_requests = 'note ' || right(id::text, 2), customer_gender = 'Female' WHERE visit_id = pg_temp.v(91);
+  l := public.marketplace_lookup_customer('zz778-a', 'email', 'erin@zz778.test')->'bookings';
+  PERFORM pg_temp.eq('T6 both rows', (SELECT string_agg(booking_number, ',' ORDER BY booking_number) FROM bookings WHERE visit_id = pg_temp.v(91)),
+    (SELECT string_agg(x->>'booking_number', ',' ORDER BY x->>'booking_number') FROM jsonb_array_elements(l) x));
+  PERFORM pg_temp.eq('T6 her own row keeps notes and gender', 'note 91 Female',
+    (SELECT (x->>'special_requests') || ' ' || (x->>'customer_gender') FROM jsonb_array_elements(l) x WHERE x->>'booking_number' = pg_temp.num(91)));
+  PERFORM pg_temp.eq('T6 the staff-added row has neither', 'null null',
+    (SELECT (x->'special_requests')::text || ' ' || (x->'customer_gender')::text FROM jsonb_array_elements(l) x WHERE x->>'booking_number' = pg_temp.num(92)));
+  SELECT array_agg((x->>'date') || 'T' || left(x->>'start_time', 5)) INTO seen FROM jsonb_array_elements(l) x WHERE x->>'status' <> 'Cancelled';
+  PERFORM pg_temp.eq('T6 the lookup''s starts cancel it', 'true', pg_temp.cx(91, 91, 'erin@zz778.test', seen => seen)->>'success');
+  -- the same kind of row on fay's OWN customer record comes through the old path, whole
+  PERFORM pg_temp.mk(93, 93, 93, '10:00', 'fay@zz778.test');
+  PERFORM pg_temp.mk(94, 93, 93, '12:00', 'walkin@zz778.test', NULL);
+  UPDATE bookings SET customer_id = '77800000-0000-0000-0000-0000000c0002', special_requests = 'fay note' WHERE visit_id = pg_temp.v(93);
+  l := public.marketplace_lookup_customer('zz778-a', 'email', 'fay@zz778.test')->'bookings';
+  PERFORM pg_temp.eq('T6 own customer record: both rows, once each, notes kept', '2 2',
+    jsonb_array_length(l) || ' ' || (SELECT count(*) FROM jsonb_array_elements(l) x WHERE x->>'special_requests' = 'fay note'));
+  RAISE WARNING 'T6 pass';
+
+  -- T7: a visit with a second owner
+  PERFORM pg_temp.mk(95, 95, 95, '10:00', 'gina@zz778.test');
+  PERFORM pg_temp.mk(96, 95, 95, '12:00', 'hari@zz778.test');
+  PERFORM pg_temp.mk(97, 95, 95, '14:00', 'walkin@zz778.test', NULL);
+  UPDATE bookings SET customer_id = '77800000-0000-0000-0000-0000000c0001' WHERE visit_id = pg_temp.v(95);
+  PERFORM pg_temp.eq('T7 gina gets her row only', pg_temp.num(95), pg_temp.listed('gina@zz778.test'));
+  PERFORM pg_temp.eq('T7 hari gets theirs only', pg_temp.num(96), pg_temp.listed('hari@zz778.test'));
+  PERFORM pg_temp.eq('T7 an unrelated email gets nothing', NULL, pg_temp.listed('nobody@zz778.test'));
+  RAISE WARNING 'T7 pass';
 END $$;
 
 -- ── AC6: a failing notification does not fail the cancel ──
