@@ -65,7 +65,7 @@ REVOKE ALL ON FUNCTION public.combo_price_summary(uuid[]) FROM PUBLIC, anon, aut
 
 -- Same signature as 489. Only the combo branch changes: after-offer prices, is_on_offer, original_price_npr.
 CREATE OR REPLACE FUNCTION public.public_get_bookable_services(p_org_slug text)
-RETURNS TABLE(id uuid, name text, duration_minutes integer, price_npr numeric, description text, image_url text, category_name text, category_id uuid, category_display_order integer, effective_price_npr numeric, is_on_offer boolean, original_price_npr numeric, active_campaign_name text, is_combo boolean, price_type text, min_price numeric, max_price numeric)
+RETURNS TABLE(id uuid, name text, duration_minutes integer, price_npr numeric, description text, image_url text, category_name text, category_id uuid, category_display_order integer, effective_price_npr numeric, is_on_offer boolean, original_price_npr numeric, active_campaign_name text, is_combo boolean, price_type text, min_price numeric, max_price numeric, is_couple boolean)
 LANGUAGE sql
 STABLE SECURITY DEFINER
 SET search_path TO 'public'
@@ -100,7 +100,8 @@ AS $function$
     s.is_combo,
     CASE WHEN s.is_combo AND s.price_type <> 'calendar_only' THEN (CASE WHEN cs.min_total IS DISTINCT FROM cs.max_total THEN 'tiered' ELSE 'fixed' END) ELSE s.price_type END AS price_type,
     CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN public.combo_offer_amount(cs.min_total, cs.offer_percent) ELSE range.min_price END AS min_price,
-    CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN public.combo_offer_amount(cs.max_total, cs.offer_percent) ELSE range.max_price END AS max_price
+    CASE WHEN s.price_type = 'calendar_only' THEN NULL WHEN s.is_combo THEN public.combo_offer_amount(cs.max_total, cs.offer_percent) ELSE range.max_price END AS max_price,
+    s.is_couple
   FROM public.services s
   JOIN public.organizations o ON o.id = s.org_id
   LEFT JOIN public.service_categories sc
