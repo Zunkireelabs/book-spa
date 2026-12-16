@@ -177,6 +177,8 @@ export interface CancelBookingBody {
   booking_number: string;
   email: string;
   idempotency_key: string;
+  /** The start the customer was looking at, Kathmandu wall clock, `YYYY-MM-DDTHH:MM`. */
+  expected_start?: string | null;
 }
 
 /** Returns the first problem as a plain message, or null when the body is usable. Shape and types only: every business rule is the RPC's. */
@@ -189,6 +191,10 @@ export function validateCancelBookingBody(body: unknown): string | null {
     if (!isStr(v)) return `${key} must be a string`;
   }
   if (!UUID_RE.test(b.idempotency_key as string)) return 'idempotency_key must be a UUID';
+  const at = b.expected_start;
+  if (at != null && (!isStr(at) || !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(at) || !isRealDate(at.slice(0, 10)))) {
+    return 'expected_start must be a real date and time as YYYY-MM-DDTHH:MM';
+  }
   return null;
 }
 

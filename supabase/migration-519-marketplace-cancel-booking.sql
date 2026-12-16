@@ -6,11 +6,12 @@
 --   * booking_cancelled_by_guest: one inbox item per cancel, to the recipients of notify_new_online_booking (361). Change both together.
 --   * bookings.moved_to_id: the row a reschedule replaced this one with. reschedule_booking (body = 518 + that one assignment; visit_reschedule goes
 --     through it) writes it, the cancel follows it: the customer's old booking number cancels the booking as it stands now. No backfill.
+--   * marketplace_lookup_customer (body = 518 + one line): a booking that was moved is listed once, as its new row.
 -- LOCK ORDER (see 514's note): booking row locks FIRST (by id), then online:<branch>:<date>, which _01_bookings_day_lock takes on the status UPDATE.
 --   That is the order of a staff check-in / cancel / reschedule (row, then the trigger). Do NOT take the day lock up front: it would deadlock with them.
 --   A staff payment (record_booking_payment) takes the row lock only.
--- Idempotent. Rollback (manual): DROP FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz); DROP TABLE public.marketplace_cancel_requests;
---   re-run reschedule_booking and bookings_marketplace_owner from 518, then ALTER TABLE public.bookings DROP COLUMN moved_to_id.
+-- Idempotent. Rollback (manual): DROP FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text); DROP TABLE public.marketplace_cancel_requests;
+--   re-run reschedule_booking, bookings_marketplace_owner and marketplace_lookup_customer from 518, then ALTER TABLE public.bookings DROP COLUMN moved_to_id.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -273,6 +274,247 @@ $function$;
 REVOKE ALL ON FUNCTION public.reschedule_booking(uuid, date, time without time zone, uuid, uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reschedule_booking(uuid, date, time without time zone, uuid, uuid, text, text) TO authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.marketplace_lookup_customer(
+  p_org_slug text,
+  p_identifier_kind text,
+  p_identifier_value text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+SET plan_cache_mode = force_custom_plan
+AS $$
+DECLARE
+  v_org_id uuid;
+  v_org_enabled boolean;
+  v_staff_label text;
+  v_staff_label_plural text;
+  v_customer_id uuid;
+  v_bookings jsonb;
+  v_membership jsonb;
+  v_packages jsonb;
+  v_vouchers jsonb;
+  v_total_visits bigint;
+  v_referral_earnings numeric;
+  v_owner text := lower(btrim(p_identifier_value));
+  v_cancel jsonb;
+  v_self_service jsonb;
+BEGIN
+  IF p_identifier_kind IS DISTINCT FROM 'email' THEN
+    RAISE EXCEPTION 'unsupported identifier kind: %', p_identifier_kind
+      USING ERRCODE = '22023'; -- invalid_parameter_value
+  END IF;
+
+  IF p_identifier_value IS NULL OR btrim(p_identifier_value) = '' THEN
+    RAISE EXCEPTION 'identifier value is required'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT o.id, (o.marketplace_lookup_enabled = true OR o.marketplace_booking_enabled = true),
+         COALESCE(i.staff_label, 'Staff'), COALESCE(i.staff_label_plural, 'Staff'),
+         public._customer_cancel_settings(o.settings)
+  INTO v_org_id, v_org_enabled, v_staff_label, v_staff_label_plural, v_cancel
+  FROM public.organizations o
+  LEFT JOIN public.industries i ON i.id = o.industry_type
+  WHERE o.slug = p_org_slug
+    AND o.is_active = true;
+
+  IF v_org_id IS NULL THEN
+    RAISE EXCEPTION 'org not found or not marketplace-enabled: %', p_org_slug
+      USING ERRCODE = 'BSNF1';
+  END IF;
+
+  v_self_service := jsonb_build_object('cancel_enabled', v_cancel->'enabled', 'cutoff_hours', v_cancel->'cutoff_hours');
+
+  SELECT c.id INTO v_customer_id
+  FROM public.customers c
+  WHERE c.org_id = v_org_id
+    AND lower(c.email) = lower(p_identifier_value)
+  LIMIT 1;
+
+  -- Studio switched off after the customer booked: they still see what they booked (booking_source
+  -- from migration 412, read at call time so apply order does not matter). Anyone else is refused
+  -- exactly as before, including "no such customer", so a disabled org leaks nothing.
+  IF NOT v_org_enabled AND (
+       v_customer_id IS NULL
+       OR NOT EXISTS (SELECT 1 FROM public.bookings bk
+                      WHERE bk.customer_id = v_customer_id AND bk.booking_source = 'marketplace'
+                        AND bk.branch_id IN (SELECT id FROM public.branches WHERE org_id = v_org_id))
+     ) THEN
+    IF NOT EXISTS (SELECT 1 FROM public.bookings bk
+                   WHERE bk.marketplace_owner_email = v_owner
+                     AND bk.branch_id IN (SELECT id FROM public.branches WHERE org_id = v_org_id)) THEN
+      RAISE EXCEPTION 'org not found or not marketplace-enabled: %', p_org_slug
+        USING ERRCODE = 'BSNF1';
+    END IF;
+    -- ZNLY-777: let in by ownership only, so only the owned bookings come back: nothing from the customer record holding this email.
+    v_customer_id := NULL;
+  END IF;
+
+  -- Bookings: this customer's bookings at this org plus the ones this email owns (ZNLY-777: create can attach by phone, so
+  -- those can sit on another customer record), most recent first.
+  SELECT coalesce(jsonb_agg(row_to_json(b) ORDER BY b.date DESC, b.start_time DESC), '[]'::jsonb)
+  INTO v_bookings
+  FROM (
+    SELECT
+      bk.booking_number,
+      bk.status,
+      bk.date,
+      bk.start_time,
+      bk.end_time,
+      bk.service_name_snapshot,
+      bk.service_duration_snapshot,
+      bk.service_price_snapshot,
+      bk.service_category_snapshot,
+      bk.room_name_snapshot,
+      bk.therapist_name_snapshot,
+      bk.final_amount,
+      bk.discount_amount,
+      bk.special_requests,
+      bk.customer_gender,
+      bk.payment_status::text AS payment_status,
+      -- what was really paid: payment records minus refunds (migration 099), never below 0, never the base/final price
+      GREATEST(0,
+        (SELECT COALESCE(SUM(pay.amount), 0) FROM public.payments pay WHERE pay.booking_id = bk.id)
+        - (SELECT COALESCE(SUM(rf.amount), 0) FROM public.payment_refunds rf WHERE rf.booking_id = bk.id)) AS paid_amount,
+      bk.visit_id,
+      bk.service_id,
+      bk.therapist_id,
+      jsonb_build_object('id', br.id, 'name', br.name, 'phone', br.phone) AS branch,
+      public.marketplace_cancel_check(bk.id, p_identifier_value) AS self_service
+    FROM public.bookings bk
+    JOIN public.branches br ON br.id = bk.branch_id AND br.org_id = v_org_id
+    -- two index reads (customer, owner) instead of an OR over all bookings
+    WHERE bk.id IN (SELECT x.id FROM public.bookings x WHERE x.customer_id = v_customer_id
+                    UNION ALL
+                    SELECT x.id FROM public.bookings x WHERE x.marketplace_owner_email = v_owner)
+      AND NOT EXISTS (SELECT 1 FROM public.bookings nx WHERE nx.id = bk.moved_to_id)   -- ZNLY-778: a moved booking is listed once, as its new row
+  ) b;
+
+  IF v_customer_id IS NULL THEN
+    RETURN jsonb_build_object(
+      'found', v_bookings <> '[]'::jsonb,
+      'self_service', v_self_service,
+      'staff_label', v_staff_label,
+      'staff_label_plural', v_staff_label_plural,
+      'bookings', v_bookings,
+      'membership', NULL,
+      'packages', '[]'::jsonb,
+      'vouchers', '[]'::jsonb,
+      'total_visits', 0,
+      'referral_earnings', 0
+    );
+  END IF;
+
+  -- Total visits: completed bookings only -- "booked" and "visited" aren't the same thing,
+  -- and a cross-studio profile tile titled "visits" should count the latter.
+  SELECT count(*) INTO v_total_visits
+  FROM public.bookings bk
+  WHERE bk.customer_id = v_customer_id
+    AND bk.status = 'Completed'
+    AND bk.branch_id IN (SELECT id FROM public.branches WHERE org_id = v_org_id);
+
+  -- Membership: most recent enrollment, same status computation
+  -- list_membership_status_for_org (migration-087) uses, but including balance/dates since
+  -- this is the customer reading their OWN record (that function deliberately hides balance
+  -- because it's staff-facing).
+  SELECT jsonb_build_object(
+    'tier_name', t.name,
+    'membership_number', m.membership_number,
+    'balance', m.balance,
+    'total_deposited', m.total_deposited,
+    'activation_date', m.activation_date,
+    'expiry_date', m.expiry_date,
+    'status', CASE
+      WHEN m.activation_date IS NULL THEN
+        CASE
+          WHEN m.balance <= 0 AND m.total_deposited > 0 THEN 'depleted'
+          WHEN m.total_deposited >= t.advance_amount THEN 'active'
+          ELSE 'pending'
+        END
+      WHEN m.balance <= 0 THEN 'depleted'
+      WHEN m.expiry_date IS NOT NULL AND m.expiry_date < (now() AT TIME ZONE 'Asia/Kathmandu')::date THEN 'lapsed'
+      ELSE 'active'
+    END
+  )
+  INTO v_membership
+  FROM public.memberships m
+  JOIN public.membership_tiers t ON t.id = m.tier_id
+  WHERE m.org_id = v_org_id
+    AND m.customer_id = v_customer_id
+  ORDER BY m.created_at DESC
+  LIMIT 1;
+
+  -- Packages: this customer's packages at this org, using the existing package_balances
+  -- view for sessions_used/remaining/status.
+  SELECT coalesce(jsonb_agg(row_to_json(p) ORDER BY p.issued_date DESC), '[]'::jsonb)
+  INTO v_packages
+  FROM (
+    SELECT
+      pk.package_code,
+      pt.name AS package_type_name,
+      pb.expiry_date,
+      pb.sessions_total,
+      pb.sessions_used,
+      pb.sessions_remaining,
+      pb.status,
+      pk.issued_date,
+      pk.paid_amount
+    FROM public.package_balances pb
+    JOIN public.packages pk ON pk.id = pb.package_id
+    JOIN public.package_types pt ON pt.id = pk.package_type_id
+    WHERE pb.org_id = v_org_id
+      AND pb.customer_id = v_customer_id
+  ) p;
+
+  -- Vouchers: count + remaining balance only (not full redemption history -- a summary
+  -- tile, not a ledger). voucher_balances (migration-072) predates vouchers.customer_id
+  -- (migration-082) and was never re-created to expose it, so this joins vouchers directly
+  -- rather than relying on that view having the column.
+  SELECT coalesce(jsonb_agg(row_to_json(v) ORDER BY v.issued_date DESC), '[]'::jsonb)
+  INTO v_vouchers
+  FROM (
+    SELECT
+      vo.voucher_code,
+      vo.issued_date,
+      vo.expiry_date,
+      vo.total_amount_issued,
+      vo.total_amount_issued - COALESCE(vc.total_claimed, 0) AS remaining_balance
+    FROM public.vouchers vo
+    LEFT JOIN (
+      SELECT voucher_id, SUM(amount_claimed) AS total_claimed
+      FROM public.voucher_claims
+      GROUP BY voucher_id
+    ) vc ON vc.voucher_id = vo.id
+    WHERE vo.org_id = v_org_id
+      AND vo.customer_id = v_customer_id
+  ) v;
+
+  -- Referral earnings: sum of this customer's own referral_credits ledger (migration-067)
+  -- at this org -- the reward actually credited, not the pending/not-yet-earned amount.
+  SELECT coalesce(SUM(rc.amount), 0) INTO v_referral_earnings
+  FROM public.customer_referral_credits rc
+  WHERE rc.org_id = v_org_id
+    AND rc.customer_id = v_customer_id;
+
+  RETURN jsonb_build_object(
+    'found', true,
+    'self_service', v_self_service,
+    'staff_label', v_staff_label,
+    'staff_label_plural', v_staff_label_plural,
+    'bookings', v_bookings,
+    'membership', v_membership,
+    'packages', v_packages,
+    'vouchers', v_vouchers,
+    'total_visits', v_total_visits,
+    'referral_earnings', v_referral_earnings
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.marketplace_lookup_customer(text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.marketplace_lookup_customer(text, text, text) TO service_role;
+
 -- ── 2. the cancel ──
 CREATE TABLE IF NOT EXISTS public.marketplace_cancel_requests (
   idempotency_key uuid        PRIMARY KEY,
@@ -286,8 +528,10 @@ REVOKE ALL ON public.marketplace_cancel_requests FROM PUBLIC, anon, authenticate
 CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.marketplace_cancel_requests FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
 
 -- p_now is for tests (the exact-deadline case). The edge function never sends it: the time is read AFTER the row locks are held.
+-- p_expected_start: the start the customer was looking at, 'YYYY-MM-DDTHH:MM' Kathmandu. If staff changed it since, nothing is cancelled.
+DROP FUNCTION IF EXISTS public.marketplace_cancel_booking(text, text, text, uuid, timestamptz);
 CREATE OR REPLACE FUNCTION public.marketplace_cancel_booking(
-  p_org_slug text, p_booking_number text, p_email text, p_idempotency_key uuid, p_now timestamptz DEFAULT NULL)
+  p_org_slug text, p_booking_number text, p_email text, p_idempotency_key uuid, p_now timestamptz DEFAULT NULL, p_expected_start text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $fn$
 DECLARE
@@ -372,10 +616,17 @@ BEGIN
   v_reason := CASE WHEN v_req.response IS NOT NULL THEN 'IDEMPOTENCY_KEY_CONFLICT' ELSE v_check->>'reason' END;
 
   IF v_reason = 'NOT_MARKETPLACE' THEN RETURN v_missing; END IF;
+  IF p_expected_start IS NOT NULL AND COALESCE(v_reason, '') NOT IN ('IDEMPOTENCY_KEY_CONFLICT', 'ALREADY_CANCELLED')
+     AND p_expected_start IS DISTINCT FROM (
+       SELECT to_char(b.date + b.start_time, 'YYYY-MM-DD"T"HH24:MI') FROM public.bookings b
+       WHERE b.id = ANY (v_ids) AND b.status <> 'Cancelled' ORDER BY b.date, b.start_time LIMIT 1) THEN
+    v_reason := 'BOOKING_CHANGED';
+  END IF;
   IF v_reason IS NOT NULL AND v_reason <> 'ALREADY_CANCELLED' THEN
     RETURN jsonb_build_object('success', false, 'error_code', v_reason,
       'message', CASE v_reason
         WHEN 'IDEMPOTENCY_KEY_CONFLICT' THEN 'This request key was already used for another booking.'
+        WHEN 'BOOKING_CHANGED'  THEN 'The studio changed this booking, so it was not cancelled.'
         WHEN 'SELF_SERVICE_OFF' THEN 'This business does not take online cancellations. Please contact them to cancel.'
         WHEN 'STARTED'          THEN 'This visit has already started. Please contact the business.'
         WHEN 'NOT_UPCOMING'     THEN 'This booking is no longer upcoming, so it cannot be cancelled online.'
@@ -449,8 +700,8 @@ BEGIN
   RETURN v_out;
 END;
 $fn$;
-REVOKE ALL ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.marketplace_cancel_booking(text, text, text, uuid, timestamptz, text) TO service_role;
 
 INSERT INTO public.schema_migrations (version, name) VALUES ('519', 'marketplace-cancel-booking') ON CONFLICT (version) DO NOTHING;
 
