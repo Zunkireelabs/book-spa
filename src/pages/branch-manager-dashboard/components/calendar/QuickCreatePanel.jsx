@@ -522,7 +522,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   }, [stepPairsKey, isComboService, canViewPrices]); // eslint-disable-line react-hooks/exhaustive-deps
   const stepPriceOf = (g) => stepPrices[`${g.serviceId}|${g.staffId || ''}`] || null;
   // exact only when every step is final: it has no tier prices, or its staff is chosen. Otherwise the picker's "from" figure stands.
-  // Migration 517: the combo's % offer or flat price applies to the exact total (same rule as the server); `original` is the pre-offer total, struck through, or null.
+  // Migration 522: the combo's % offer or flat price applies to the exact total (same rule as the server); `original` is the pre-offer total, struck through, or null.
   const { text: comboTotalText, original: comboOriginalTotal } = (() => {
     const sum = comboSums?.[serviceId];
     const fallback = { text: comboPriceText(sum), original: comboOriginalText(sum) };

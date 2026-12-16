@@ -1,4 +1,4 @@
--- Migration 517: an offer on a combo, as a PERCENT off or a FLAT price (the same two choices a service has). The combo's price is the sum of its steps
+-- Migration 522: an offer on a combo, as a PERCENT off or a FLAT price (the same two choices a service has). The combo's price is the sum of its steps
 --   (migrations 484/487/489). The offer is the combo's own services.offer_enabled / offer_type / offer_value:
 --     percent: offer_type = 'percent', 0 < value < 100: the price is the sum less that percent.
 --     flat:    offer_type = 'fixed',   0 < value < the LOWEST possible sum of the steps (min_total): value IS the combo's whole price, never above the sum (LEAST).
@@ -13,7 +13,7 @@
 --   (issue_invoice needs it). Percent: total_after = ROUND(total*(1-p/100),2), each line ROUND(raw*(1-p/100),2). Flat F: total_after = LEAST(F, total), each line
 --   ROUND(raw*total_after/total, 2). Both: the LAST line (highest display_order) is total_after minus the lines before it, so the lines add up to total_after to the
 --   paisa. The same rule is applyOffer() in src/utils/serviceCatalog.js.
---   Each line records the offer it was written with in the nullable columns booking_combo_items.offer_percent / offer_flat (both NULL = no offer; every pre-517 line).
+--   Each line records the offer it was written with in the nullable columns booking_combo_items.offer_percent / offer_flat (both NULL = no offer; every pre-522 line).
 --   A flat price is stored as the flat price, NOT converted to a percent: a tiered combo's raw sum changes with the staff, so one percent could not stay exact.
 --   Reassigning staff (trg_combo_item_tier_reprice, 382): percent = the changed line is re-priced as combo_offer_amount(new_raw, OLD.offer_percent); flat = all lines are
 --   re-split over the new raw prices (_combo_reprice_lines), total LEAST(F, new sum). Either way it is the booking's OWN offer, never today's, so editing the combo's
@@ -22,14 +22,15 @@
 --   marketplace RPC, 475, does to_jsonb() over it: a new column would add a key to a contract we don't own); for a combo with an offer its price_npr /
 --   effective_price_npr / min_price / max_price are AFTER the offer (a flat price: all = F, price_type 'fixed'), is_on_offer = true, original_price_npr = the pre-offer
 --   lowest sum. The exact offer comes from the anon RPC public_get_combo_offers (combo_id, offer_percent, offer_flat). service_combo_prices() (staff) returns both too.
--- reschedule_booking (515 body) copies each combo line's offer_percent / offer_flat, and re-splits a flat price once all lines are in, so a reassign after a reschedule keeps the offer.
+-- (Numbered 517 on its branch; renumbered 522 once 518-520 were live, ZNLY-787. reschedule_booking is rebuilt on the 519 body, so moved_to_id and the marketplace owner carry stay.)
+-- reschedule_booking (519 body) copies each combo line's offer_percent / offer_flat, and re-splits a flat price once all lines are in, so a reassign after a reschedule keeps the offer.
 -- (combo_price_override is a new column: it is NULL on every existing combo, so it changes nothing until an admin sets one.)
--- BEFORE PROMOTING TO PROD: combos that already store an offer start discounting the moment 517 ships (the offer was stored but ignored until now). Check and decide per combo:
+-- BEFORE PROMOTING TO PROD: combos that already store an offer start discounting the moment 522 ships (the offer was stored but ignored until now). Check and decide per combo:
 --     select id, name, offer_type, offer_value from services where is_combo and offer_enabled and offer_type in ('percent', 'fixed');
 --   A stored 'fixed' value that is >= the combo's lowest sum of steps stays ignored (not an offer): compare with select combo_id, min_total from combo_price_summary(array(select id from services where is_combo)).
 -- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent, DROP COLUMN offer_flat, DROP COLUMN fixed_total, and ALTER TABLE services DROP COLUMN combo_price_override (after restoring
 --   the older bodies listed here); restore the 489 bodies of combo_price_summary / service_combo_prices, the 514 body of public_get_bookable_services, the 497 body of _combo_write_lines,
---   the 382 body of trg_combo_item_tier_reprice, the 515 body of reschedule_booking (migration-515-combo-reschedule-keeps-discount.sql); DROP FUNCTION public.public_get_combo_offers(text),
+--   the 382 body of trg_combo_item_tier_reprice, the 519 body of reschedule_booking (migration-519-marketplace-cancel-booking.sql); DROP FUNCTION public.public_get_combo_offers(text),
 --   public.combo_offer_amount(numeric, numeric), public.combo_offer_price(numeric, numeric, numeric), public.combo_line_shares(numeric[], numeric, numeric, numeric), public._combo_offer(uuid), public._combo_reprice_lines(uuid), public._combo_reprice_flat(uuid).
 
 BEGIN;
@@ -423,8 +424,8 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.trg_combo_item_tier_reprice() FROM PUBLIC, anon, authenticated;
 
--- reschedule_booking: the 515 body, except each carried combo line keeps its offer_percent / offer_flat (and a flat price is re-split once all lines are in). bookings has no link to the booking a reschedule came from,
--- so a trigger could not recover it; without this the new booking's lines had NULL and a later staff reassign re-priced them with no offer. Grants as 515.
+-- reschedule_booking: the 519 body (moved_to_id, owner carry, marketplace columns), except each carried combo line keeps its offer_percent / offer_flat (and a flat price is re-split once all lines are in). bookings has no link to the booking a reschedule came from,
+-- so a trigger could not recover it; without this the new booking's lines had NULL and a later staff reassign re-priced them with no offer. Grants as 519.
 CREATE OR REPLACE FUNCTION public.reschedule_booking(p_booking_id uuid, p_date date, p_start_time time without time zone, p_therapist_id uuid, p_room_id uuid, p_reason text, p_override_reason text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -549,7 +550,7 @@ BEGIN
   -- check_room_capacity without the original still holding the slot it's moving
   -- out of. Same transaction, so atomicity is unchanged.
   UPDATE public.bookings
-  SET status = 'Cancelled', cancellation_reason = p_reason
+  SET status = 'Cancelled', cancellation_reason = p_reason, moved_to_id = v_new_id
   WHERE id = p_booking_id;
 
   -- ZNLY-710: the status change above makes the old lines booking_active = false (trg_bookings_sync_combo_active), so they leave
@@ -563,6 +564,7 @@ BEGIN
   -- the moved booking keeps the staff-overlap stamp of the one it replaces (the stamp trigger honours this, then it is cleared)
   PERFORM set_config('app.overlap_stamp', v_orig.allows_overlap::text, true);
   PERFORM set_config('app.extra_ok', 'on', true);  -- ZNLY-407: the copy keeps the original's extra minutes
+  PERFORM set_config('app.owner_carry', 'on', true);  -- ZNLY-777: the copy keeps the original's owner, including "no owner" (no backfill)
 
   -- New booking: same branch/service/customer/pricing/discount as the original;
   -- date/start_time/therapist/room take the new values. Status starts Pending —
@@ -581,7 +583,7 @@ BEGIN
     referral_commission_type, referral_commission_value,
     customer_account_id, referral_source, referral_source_detail,
     due_holder_name, companion_name, companion_phone, availability_override_reason,
-    visit_id, extra_minutes
+    visit_id, extra_minutes, booking_source, marketplace_owner_email
   )
   VALUES (
     v_new_id, v_orig.branch_id, v_room_id, v_orig.service_id, p_therapist_id,
@@ -597,11 +599,12 @@ BEGIN
     v_orig.referral_commission_type, v_orig.referral_commission_value,
     v_orig.customer_account_id, v_orig.referral_source, v_orig.referral_source_detail,
     v_orig.due_holder_name, v_orig.companion_name, v_orig.companion_phone, v_override,
-    v_orig.visit_id, v_orig.extra_minutes
+    v_orig.visit_id, v_orig.extra_minutes, v_orig.booking_source, v_orig.marketplace_owner_email
   );
 
   PERFORM set_config('app.overlap_stamp', '', true);
   PERFORM set_config('app.extra_ok', '', true);
+  PERFORM set_config('app.owner_carry', '', true);
 
   -- ZNLY-706: carry every extra person of the original onto the new booking (the main person's row was written by
   -- trg_sync_booking_therapists_from_booking). Time: shifted by the move (same offset and length). Room: the person keeps their own room;
@@ -618,7 +621,7 @@ BEGIN
    ORDER BY bt.assigned_at, bt.therapist_id;
   UPDATE public.booking_therapists SET availability_override_reason = NULL WHERE booking_id = v_new_id AND availability_override_reason IS NOT NULL;
 
-  -- ZNLY-709: carry every combo line, with the offer % / flat price it was written with (517), so a later reassign keeps the discounted share (the tier-reprice trigger reads OLD.offer_percent). The line's person is the original's unless it was the original main person and a new main is named: then the
+  -- ZNLY-709: carry every combo line, with the offer % / flat price it was written with (522), so a later reassign keeps the discounted share (the tier-reprice trigger reads OLD.offer_percent). The line's person is the original's unless it was the original main person and a new main is named: then the
   -- line is written without a person and the new one is set by an UPDATE, so the tier-reprice trigger prices it. ORDER BY room: combo writers
   -- take room locks in one order (migration 487). end_time / datetimes are computed by trg_0_compute_combo_item_datetimes.
   FOR v_line IN SELECT ci.*, (ci.therapist_id IS NOT NULL AND ci.therapist_id = v_orig.therapist_id
@@ -638,7 +641,7 @@ BEGIN
     END IF;
   END LOOP;
   UPDATE public.booking_combo_items SET availability_override_reason = NULL WHERE booking_id = v_new_id AND availability_override_reason IS NOT NULL;
-  -- 517: a flat price is split over ALL lines, but a re-priced line above ran the split on the lines copied so far: redo it on the complete set (no-op without a flat price)
+  -- 522: a flat price is split over ALL lines, but a re-priced line above ran the split on the lines copied so far: redo it on the complete set (no-op without a flat price)
   PERFORM public._combo_reprice_lines(v_new_id);
   -- the total of a combo booking is the sum of its line shares (as migration 487 and the reprice trigger keep it): lines copied after a re-priced one must count
   SELECT SUM(base_share_amount) INTO v_total FROM public.booking_combo_items WHERE booking_id = v_new_id;
@@ -661,6 +664,6 @@ REVOKE ALL ON FUNCTION public.reschedule_booking(uuid, date, time without time z
 GRANT EXECUTE ON FUNCTION public.reschedule_booking(uuid, date, time without time zone, uuid, uuid, text, text) TO authenticated, service_role;
 
 INSERT INTO public.schema_migrations (version, name)
-VALUES ('517', 'combo-offer')
+VALUES ('522', 'combo-offer')
 ON CONFLICT (version) DO NOTHING;
 COMMIT;

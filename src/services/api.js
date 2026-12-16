@@ -10939,7 +10939,7 @@ export async function fetchServicesForManagement() {
       .order('name');
 
     if (error) throw error;
-    // migration 517: a combo's own price override. The view above does not carry the column (a view's * is fixed when it is created), so read it from services.
+    // migration 522: a combo's own price override. The view above does not carry the column (a view's * is fixed when it is created), so read it from services.
     const { data: overrides, error: overrideError } = await supabase.from('services').select('id, combo_price_override').eq('org_id', profile.org_id).not('combo_price_override', 'is', null);
     if (overrideError) throw overrideError;
     const overrideById = Object.fromEntries((overrides || []).map((o) => [o.id, o.combo_price_override]));
@@ -11547,7 +11547,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, priceTyp
       updatePayload.offer_type = isOfferEnabled ? offerType : null;
       updatePayload.offer_value = isOfferEnabled ? offerValue : null;
     }
-    if (comboPriceOverride !== undefined) updatePayload.combo_price_override = comboPriceOverride || null; // migration 517; the UI sends null for a non-combo
+    if (comboPriceOverride !== undefined) updatePayload.combo_price_override = comboPriceOverride || null; // migration 522; the UI sends null for a non-combo
     if (bookableOnline !== undefined) updatePayload.bookable_online = !!bookableOnline;
     if (isAddon !== undefined) updatePayload.is_addon = !!isAddon;
     if (paddingBeforeMinutes !== undefined) updatePayload.padding_before_minutes = paddingBeforeMinutes || 0;

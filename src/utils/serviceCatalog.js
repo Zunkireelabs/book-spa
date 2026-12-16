@@ -36,7 +36,7 @@ export function categoryGroups(services, categoryOrder = {}) {
 export const showCategoryHeaders = (services) =>
   new Set(services.map((s) => s.category || 'Other')).size >= HEADERS_MIN_CATEGORIES && services.length > HEADERS_MIN_SERVICES;
 
-// A combo's offer (migration 517), the ONE rule, same as combo_offer_price / combo_offer_amount in SQL. Percent: ROUND(amount * (1 - pct/100), 2). Flat price: the
+// A combo's offer (migration 522), the ONE rule, same as combo_offer_price / combo_offer_amount in SQL. Percent: ROUND(amount * (1 - pct/100), 2). Flat price: the
 // combo's whole price, never above the amount (LEAST(flat, amount): an offer never raises a price). pct and flat both null/undefined = no offer.
 // toFixed(6) first so a binary-float .4999999 at a cent boundary can't round the wrong way.
 export const applyOffer = (amount, pct, flat = null) => {
@@ -62,7 +62,7 @@ export function comboPriceText(summary) {
 export const comboOriginalText = (summary) =>
   (summary && Number(summary.step_count) > 0 && Number(summary.missing_steps) === 0 && (summary.offer_percent != null || summary.offer_flat != null) ? comboText(summary, null) : null);
 
-// The combo price field in the editor (migration 517). input = null while the field is untouched (it follows the steps), else the text in it. stepsMin = the lowest-tier sum of
+// The combo price field in the editor (migration 522). input = null while the field is untouched (it follows the steps), else the text in it. stepsMin = the lowest-tier sum of
 // the steps. The override to SAVE: null (follow the steps) when untouched, cleared, not > 0, or EQUAL to the sum (a combo that was never really overridden keeps following its
 // steps when their prices change); else the typed number. Never returns an override equal to the sum.
 export function comboOverrideFromInput(input, stepsMin) {
@@ -75,7 +75,7 @@ export function comboOverrideFromInput(input, stepsMin) {
 export const comboPriceFieldValue = (input, stepsMin) => (input != null ? String(input) : Number(stepsMin) > 0 ? String(Number(stepsMin)) : '');
 
 // The same summary computed in the browser from the steps the manager is editing (nothing saved yet): steps = [{ price_npr, price_type, tiers: [tier prices] }].
-// Mirrors combo_price_summary (migration 489/517): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
+// Mirrors combo_price_summary (migration 489/522): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
 // offerPercent / offerFlat: the combo's % or flat-price offer being edited (null = none), carried so comboPriceText shows the after-offer price. A flat price counts only
 // while it is > 0 and below the lowest sum (the server's rule, combo_price_summary): else offer_flat is null, like an offer that is off.
 // priceOverride: the admin's own price for the combo (null = none): it replaces the sum as the base (min = max = override), the sum stays in steps_min_total / steps_max_total.

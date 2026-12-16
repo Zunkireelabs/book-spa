@@ -1,4 +1,4 @@
--- Migration 517 (combo % offer): tests. EVERYTHING ROLLS BACK. Not tied to a ticket (none was opened); modelled on znly-611.sql.
+-- Migration 522 (combo offer, ZNLY-787; written as 517): tests. EVERYTHING ROLLS BACK. modelled on znly-611.sql.
 --   Runner: scripts/ci/db-up.sh + scripts/ci/run-db-tests.sh (fixtures/qc-tenants.sql). Last line: FAILS: 0.
 -- Numbers: combo CO = 3 fixed steps of 1001, offer 12.5% -> total 3003 * 0.875 = 2627.625 -> 2627.63 (ROUND half away from zero); each line ROUND(1001*0.875,2) = 875.88,
 --   so the last line absorbs: 2627.63 - 2*875.88 = 875.87. CN = same steps without an offer -> 3003. CT = fixed step 1001 + tiered step (800, tier price 700), offer 10%.
@@ -206,7 +206,7 @@ DO $$ DECLARE f fx; bid uuid; BEGIN
   PERFORM pg_temp.rec('D1', 'a part-paid combo booking is not re-priced on a staff change (base stays 1620.90)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 1620.90, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
 END $$;
 
--- E: reschedule_booking carries the discounted amount AND each line's offer_percent (bookings has no link back to the original, so the 517 body of
+-- E: reschedule_booking carries the discounted amount AND each line's offer_percent (bookings has no link back to the original, so the 522 body of
 --    reschedule_booking copies it); a staff reassign on the rescheduled booking then keeps the discounted share. E4 = drift guard on the function body.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE f fx; bid uuid; nid uuid; r jsonb; e text; BEGIN

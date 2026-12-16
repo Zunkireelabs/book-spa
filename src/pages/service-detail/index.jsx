@@ -282,11 +282,11 @@ const ServiceDetailPage = () => {
   const priceNeedsAmount = ['fixed', 'calendar_only', 'tiered'].includes(formData.priceType);
   const goManageTiers = () => navigate(`/${orgSlug}/dashboard?view=price-tiers`);
   const comboStepOf = (c) => { const sv = allServices.find((x) => x.id === c.serviceId); return sv ? { ...sv, tiers: stepTiers?.[sv.id] || [] } : null; };
-  // a combo's offer being edited (migration 517): a % (0 < % < 100) or a flat price (the whole price: > 0 and below the lowest sum of the steps, checked in comboSummary)
+  // a combo's offer being edited (migration 522): a % (0 < % < 100) or a flat price (the whole price: > 0 and below the lowest sum of the steps, checked in comboSummary)
   const comboOfferPct = formData.offerEnabled && formData.offerType === 'percent' && Number(formData.offerValue) > 0 && Number(formData.offerValue) < 100 ? Number(formData.offerValue) : null;
   const comboOfferFlat = formData.offerEnabled && formData.offerType === 'fixed' && Number(formData.offerValue) > 0 ? Number(formData.offerValue) : null;
   const comboStepSum = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
-  // the admin's own combo price (migration 517): only a number that differs from the sum of the steps; null = follow the steps
+  // the admin's own combo price (migration 522): only a number that differs from the sum of the steps; null = follow the steps
   const comboOverride = formData.isCombo ? comboOverrideFromInput(formData.comboPriceInput, comboStepSum.min_total) : null;
   const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct, comboOfferFlat, comboOverride) : null;
   const comboPriceReady = !!comboSummary && (comboSummary.step_count === 0 || !!stepTiers);
@@ -357,7 +357,7 @@ const ServiceDetailPage = () => {
       category: categoryForSave({ isEdit, current: formData.category, original: originalCategory }),
       isCouple: formData.isCouple,
       isCombo: formData.isCombo,
-      // a combo's offer is a % off the sum of its steps, or a flat price for the whole combo (migration 517), applied when it is booked
+      // a combo's offer is a % off the sum of its steps, or a flat price for the whole combo (migration 522), applied when it is booked
       offerEnabled: formData.offerEnabled,
       offerType: formData.offerEnabled ? offerType : null,
       offerValue: formData.offerEnabled ? offerValueNum : null,
