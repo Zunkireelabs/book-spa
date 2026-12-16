@@ -10939,7 +10939,11 @@ export async function fetchServicesForManagement() {
       .order('name');
 
     if (error) throw error;
-    return { data, error: null };
+    // migration 517: a combo's own price override. The view above does not carry the column (a view's * is fixed when it is created), so read it from services.
+    const { data: overrides, error: overrideError } = await supabase.from('services').select('id, combo_price_override').eq('org_id', profile.org_id).not('combo_price_override', 'is', null);
+    if (overrideError) throw overrideError;
+    const overrideById = Object.fromEntries((overrides || []).map((o) => [o.id, o.combo_price_override]));
+    return { data: (data || []).map((s) => ({ ...s, combo_price_override: overrideById[s.id] ?? null })), error: null };
   } catch (error) {
     console.error('[API] fetchServicesForManagement error:', error.message);
     return { data: null, error };
@@ -11426,7 +11430,7 @@ export async function setServiceAddons(serviceId, addonServiceIds) {
 
 const SERVICE_PRICE_TYPES = ['fixed', 'free', 'calendar_only', 'no_default', 'tiered'];
 
-export async function createService({ name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
+export async function createService({ name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, comboPriceOverride, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -11483,6 +11487,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
         offer_enabled: isOfferEnabled,
         offer_type: isOfferEnabled ? offerType : null,
         offer_value: isOfferEnabled ? offerValue : null,
+        combo_price_override: isCombo && comboPriceOverride ? comboPriceOverride : null,
         bookable_online: bookableOnline !== undefined ? !!bookableOnline : true,
         is_addon: !!isAddon,
         padding_before_minutes: paddingBeforeMinutes || 0,
@@ -11490,7 +11495,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
         padding_after_type: paddingAfterType || 'padding',
         requires_therapist: requiresTherapist !== undefined ? !!requiresTherapist : true,
       })
-      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, combo_price_override, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) throw error;
@@ -11501,7 +11506,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
   }
 }
 
-export async function updateServicePricing({ serviceId, name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
+export async function updateServicePricing({ serviceId, name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, comboPriceOverride, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -11542,6 +11547,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, priceTyp
       updatePayload.offer_type = isOfferEnabled ? offerType : null;
       updatePayload.offer_value = isOfferEnabled ? offerValue : null;
     }
+    if (comboPriceOverride !== undefined) updatePayload.combo_price_override = comboPriceOverride || null; // migration 517; the UI sends null for a non-combo
     if (bookableOnline !== undefined) updatePayload.bookable_online = !!bookableOnline;
     if (isAddon !== undefined) updatePayload.is_addon = !!isAddon;
     if (paddingBeforeMinutes !== undefined) updatePayload.padding_before_minutes = paddingBeforeMinutes || 0;
@@ -11558,7 +11564,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, priceTyp
       .update(updatePayload)
       .eq('id', serviceId)
       .eq('org_id', profile.org_id)  // Tenant isolation filter
-      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value, combo_price_override, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) {
@@ -20928,14 +20934,14 @@ export async function fetchServiceBookingCounts(branchId) {
   }
 }
 
-/** ZNLY-611 (migration 489/491): { [comboId]: { step_count, missing_steps, min_total, max_total (both BEFORE the combo's offer), offer_percent|null, offer_flat|null } } for the caller's org: what each combo costs = the sum of its
+/** ZNLY-611 (migration 489/491): { [comboId]: { step_count, missing_steps, min_total, max_total (both BEFORE the combo's offer), offer_percent|null, offer_flat|null, price_override|null } } for the caller's org: what each combo costs = the sum of its
  *  steps. A combo with no steps has no entry. Empty for a login that may not see prices. */
 export async function fetchServiceComboPrices() {
   try {
     const { data, error } = await supabase.rpc('service_combo_prices');
     if (error) throw error;
     const out = {};
-    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total), offer_percent: r.offer_percent == null ? null : Number(r.offer_percent), offer_flat: r.offer_flat == null ? null : Number(r.offer_flat) }; });
+    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total), offer_percent: r.offer_percent == null ? null : Number(r.offer_percent), offer_flat: r.offer_flat == null ? null : Number(r.offer_flat) , price_override: r.price_override == null ? null : Number(r.price_override) }; });
     return { data: out, error: null };
   } catch (error) {
     console.warn('[API] fetchServiceComboPrices:', error?.message);

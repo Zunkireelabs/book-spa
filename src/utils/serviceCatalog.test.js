@@ -104,6 +104,27 @@ describe('comboSummaryFromSteps (the editor, unsaved steps)', () => {
     expect(comboPriceText(sm)).toBe('NPR 5,000');
     expect(comboOriginalText(sm)).toBe('NPR 6,200');
   });
+  it('an override is the price, above or below the sum, exact "NPR X" and no original (not an offer)', () => {
+    const steps = [{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]; // sum "from 5,800"
+    [4000, 7500].forEach((o) => {
+      const sm = comboSummaryFromSteps(steps, null, null, o);
+      expect(comboPriceText(sm)).toBe(`NPR ${o.toLocaleString('en-IN')}`);
+      expect(comboOriginalText(sm)).toBeNull();
+      expect(sm.steps_min_total).toBe(5800);
+    });
+  });
+  it('an override with a % offer: the percent comes off the override, the original is the override', () => {
+    const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], 10, null, 4000);
+    expect(comboPriceText(sm)).toBe('NPR 3,600');
+    expect(comboOriginalText(sm)).toBe('NPR 4,000');
+  });
+  it('an override with a flat offer: the flat price must be below the OVERRIDE, not the sum', () => {
+    const steps = [{ price_npr: 3000 }, { price_npr: 3200 }]; // sum 6200
+    expect(comboSummaryFromSteps(steps, null, 3500, 4000).offer_flat).toBe(3500);
+    expect(comboSummaryFromSteps(steps, null, 4500, 4000).offer_flat).toBeNull(); // 4500 < the sum 6200 but not below the override
+    expect(comboPriceText(comboSummaryFromSteps(steps, null, 4500, 4000))).toBe('NPR 4,000');
+  });
+  it('an empty or 0 override is no override', () => { [null, 0, ''].forEach((o) => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }], null, null, o))).toBe('NPR 3,000')); });
   it('a flat price at or above the lowest sum, or 0, is not an offer (the server rule)', () => {
     [6200, 7000, 0].forEach((f) => {
       const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], null, f);

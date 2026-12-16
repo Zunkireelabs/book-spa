@@ -526,7 +526,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const { text: comboTotalText, original: comboOriginalTotal } = (() => {
     const sum = comboSums?.[serviceId];
     const fallback = { text: comboPriceText(sum), original: comboOriginalText(sum) };
-    if (!comboSums || !sum || sum.missing_steps > 0) return fallback;
+    if (!comboSums || !sum || sum.missing_steps > 0 || sum.price_override != null) return fallback; // an overridden combo costs its override, not the step prices
     const rows = comboSlots.map((g) => ({ g, r: stepPriceOf(g) }));
     if (rows.length && rows.every(({ g, r }) => r && (!r.hasTiers || g.staffId))) {
       const raw = rows.reduce((n, { r }) => n + r.price, 0);

@@ -40,7 +40,7 @@ import { wordBranch } from '../../utils/industryTerms';
 
 const EMPTY_FORM = {
   name: '', priceNpr: '', priceType: 'fixed', durationMinutes: '', description: '', imageUrl: '', category: '',
-  isCouple: false, isCombo: false, offerEnabled: false, offerType: 'percent', offerValue: '',
+  isCouple: false, isCombo: false, comboPriceOverride: '', offerEnabled: false, offerType: 'percent', offerValue: '',
   requiresTherapist: true,
   bookableOnline: true, isAddon: false,
   paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding',
@@ -205,6 +205,7 @@ const ServiceDetailPage = () => {
       category: service.category || '',
       isCouple: !!service.is_couple,
       isCombo: !!service.is_combo,
+      comboPriceOverride: service.combo_price_override != null ? String(service.combo_price_override) : '',
       offerEnabled: !!service.offer_enabled,
       offerType: service.offer_type || 'percent',
       offerValue: service.offer_value != null ? String(service.offer_value) : '',
@@ -284,7 +285,9 @@ const ServiceDetailPage = () => {
   // a combo's offer being edited (migration 517): a % (0 < % < 100) or a flat price (the whole price: > 0 and below the lowest sum of the steps, checked in comboSummary)
   const comboOfferPct = formData.offerEnabled && formData.offerType === 'percent' && Number(formData.offerValue) > 0 && Number(formData.offerValue) < 100 ? Number(formData.offerValue) : null;
   const comboOfferFlat = formData.offerEnabled && formData.offerType === 'fixed' && Number(formData.offerValue) > 0 ? Number(formData.offerValue) : null;
-  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct, comboOfferFlat) : null;
+  const comboOverride = formData.isCombo && Number(formData.comboPriceOverride) > 0 ? Number(formData.comboPriceOverride) : null; // the admin's own combo price (migration 517), replaces the sum of the steps
+  const comboStepSum = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
+  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct, comboOfferFlat, comboOverride) : null;
   const comboPriceReady = !!comboSummary && (comboSummary.step_count === 0 || !!stepTiers);
   // "NPR 1,500 – 2,800": the standard price and every tier price (a blank tier charges the standard price), as customers see it online.
   const onlineRange = (() => {
@@ -316,6 +319,7 @@ const ServiceDetailPage = () => {
     if (formData.isCombo && comboComponents.length === 0) { setFormError('Select at least one component service for this combo.'); return; }
     if (formData.isCombo && !comboPriceReady) { setFormError('Still reading the step prices. Try again in a moment.'); return; }
 
+    if (formData.isCombo && formData.comboPriceOverride !== '' && !(Number(formData.comboPriceOverride) > 0)) { setFormError('Override price must be a positive number.'); return; }
     let offerValueNum = null;
     const offerType = formData.offerType;
     if (formData.offerEnabled) {
@@ -356,6 +360,7 @@ const ServiceDetailPage = () => {
       offerEnabled: formData.offerEnabled,
       offerType: formData.offerEnabled ? offerType : null,
       offerValue: formData.offerEnabled ? offerValueNum : null,
+      comboPriceOverride: comboOverride, // null clears it (and for a non-combo)
       requiresTherapist: formData.requiresTherapist,
       bookableOnline: formData.bookableOnline,
       isAddon: formData.isAddon,
@@ -526,11 +531,185 @@ const ServiceDetailPage = () => {
                       </label>
                       <p className="mt-1 text-xs text-text-secondary">
                         Pick which services make up the bundle below. The price is the sum of those services,
-                        and the components drive who is assigned and when.
+                        and the components drive who is assigned and when. The price is the sum of those services unless you override it in Pricing.
                       </p>
                     </div>
                   </div>
                 </SettingsRow>
+
+                {formData.isCombo && (
+                  <SettingsRow title="Combo Components" description={`Which services make up this combo, how long each one takes, and whether each one needs its own staff member${enableRooms ? `, ${locationLabel.toLowerCase()},` : ''} and time slot.`}>
+                    <div className="space-y-3">
+                      {comboComponents.length > 0 && (() => {
+                        // Walk components in the order they were added, computing each one's
+                        // start offset: "concurrent" starts alongside the previous component
+                        // (parallel — needs its own staff to actually happen at once);
+                        // "sequential" starts once everything so far has finished. The
+                        // running total is the furthest end point reached.
+                        let cursor = 0;
+                        let previousStart = 0;
+                        const schedule = comboComponents.map((c) => {
+                          const svc = allServices.find((s) => s.id === c.serviceId);
+                          const duration = svc?.duration_minutes || 0;
+                          const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
+                          const end = start + duration;
+                          cursor = Math.max(cursor, end);
+                          previousStart = start;
+                          return { ...c, name: svc?.name || 'Service', duration, start, end };
+                        });
+                        const totalDuration = cursor;
+                        const durationMismatch = Number(formData.durationMinutes) !== totalDuration;
+
+                        return (
+                          <div className="border border-border rounded-spa bg-surface overflow-hidden">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="bg-background border-b border-border">
+                                  <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Duration</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Starts at</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Price</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {schedule.map((c) => (
+                                  <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
+                                    <td className="px-3 py-1.5 font-body text-text-primary truncate">{c.name}</td>
+                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">{c.duration}min</td>
+                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">+{c.start}min</td>
+                                    <td className="px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
+                              <span className="font-body font-body-medium text-sm text-text-primary">
+                                Total combo duration: <span className="font-data">{totalDuration}min</span>
+                              </span>
+                              <span className="font-body font-body-medium text-sm text-text-primary shrink-0">
+                                Combo price: <span className="font-data" data-testid="combo-steps-total">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
+                              </span>
+                              {durationMismatch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}
+                                  className="text-xs font-body font-body-medium text-primary hover:underline shrink-0"
+                                >
+                                  Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      <Input
+                        value={comboSearchQuery}
+                        onChange={(e) => setComboSearchQuery(e.target.value)}
+                        placeholder="Search services..."
+                      />
+                      <div className="border border-border rounded-spa bg-background max-h-[320px] overflow-y-auto">
+                        {(() => {
+                          const query = comboSearchQuery.toLowerCase();
+                          const candidates = allServices.filter((s) => s.id !== serviceId && (!query || s.name.toLowerCase().includes(query)));
+                          if (candidates.length === 0) {
+                            return <p className="text-xs text-text-secondary px-3 py-2">No services found.</p>;
+                          }
+                          return candidates.map((s) => {
+                            const component = comboComponents.find((c) => c.serviceId === s.id);
+                            const checked = !!component;
+                            return (
+                              <div key={s.id} className={`border-b border-border/60 last:border-b-0 ${checked ? 'bg-primary/5' : ''}`}>
+                                <label className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-primary/5">
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setComboComponents((prev) => [...prev, { serviceId: s.id, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true }]);
+                                        } else {
+                                          setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
+                                        }
+                                      }}
+                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
+                                    />
+                                    <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
+                                    <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
+                                  </span>
+                                </label>
+                                {checked && (
+                                  <div className="px-3 pb-2.5 pl-9 flex flex-wrap items-center gap-4">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-caption text-[11px] text-text-tertiary">Timing:</span>
+                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
+                                        {[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => (
+                                          <button
+                                            key={val}
+                                            type="button"
+                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c))}
+                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
+                                              component.defaultTiming === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
+                                            }`}
+                                          >
+                                            {label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-caption text-[11px] text-text-tertiary">Staff:</span>
+                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
+                                        {[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => (
+                                          <button
+                                            key={String(val)}
+                                            type="button"
+                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c))}
+                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
+                                              component.defaultSameStaff === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
+                                            }`}
+                                          >
+                                            {label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                    {enableRooms && (
+                                      <div className="flex items-center gap-1.5">
+                                      <span className="font-caption text-[11px] text-text-tertiary">Room:</span>
+                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
+                                        {[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => (
+                                          <button
+                                            key={String(val)}
+                                            type="button"
+                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c))}
+                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
+                                              component.defaultSameRoom !== false === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
+                                            }`}
+                                          >
+                                            {label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                      )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                      <p className="font-caption text-[11px] text-text-tertiary">
+                        "Same time" components run alongside the one before them (needs a different staff member to
+                        actually happen in parallel). "After previous" starts once the prior component ends.
+                        "Different room" lets a component happen in its own physical space (e.g. a treatment room
+                        + a styling chair) instead of the combo booking's single room. These are defaults — staff
+                        can still adjust per booking.
+                      </p>
+                    </div>
+                  </SettingsRow>
+                )}
 
                 <SettingsRow title="Pricing" description="What this service costs, and whether it depends on who does it.">
                   <div className="space-y-4 max-w-xl" data-pricing-section>
@@ -541,8 +720,23 @@ const ServiceDetailPage = () => {
                           <span className="font-data text-sm text-text-primary" data-testid="combo-price">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
                         </div>
                         <p className="mt-1 text-xs text-text-secondary">
-                          = the sum of the steps below, each at its own price. A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known. Change a step's price on that service. A percentage offer (below) is taken off this total.
+                          {comboOverride != null
+                            ? `= the price you set below. The sum of the steps above is ${comboPriceText(comboStepSum)}.`
+                            : `= the sum of the steps above, each at its own price. A step priced by tier counts at its lowest price until the ${staffLabel.toLowerCase()} is known. Change a step's price on that service.`}
+                          {' '}An offer (below) is applied on top: a percentage is taken off this price, a flat price must be lower than it.
                         </p>
+                        <div className="mt-2 border-t border-border pt-2">
+                          <Field label="Override combo price (NPR)" hint="Leave empty to use the sum of the steps.">
+                            <Input
+                              type="number"
+                              min="1"
+                              value={formData.comboPriceOverride}
+                              onChange={(e) => setFormData({ ...formData, comboPriceOverride: e.target.value })}
+                              placeholder={comboStepSum && comboPriceReady ? `Sum of the steps: ${comboPriceText(comboStepSum).replace(/^from /, '')}` : 'e.g. 4000'}
+                              data-testid="combo-price-override"
+                            />
+                          </Field>
+                        </div>
                       </div>
                     ) : (
                       <>
@@ -776,7 +970,7 @@ const ServiceDetailPage = () => {
                   </div>
                 </SettingsRow>
 
-                <SettingsRow title="Offer" description={formData.isCombo ? 'A percentage off the sum of the steps, or a flat price for the whole combo, shown struck-through. It is applied when the combo is booked.' : 'A discount applied to this service, shown struck-through on the booking page.'}>
+                <SettingsRow title="Offer" description={formData.isCombo ? 'A percentage off the combo price, or a flat price for the whole combo, shown struck-through. It is applied when the combo is booked.' : 'A discount applied to this service, shown struck-through on the booking page.'}>
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Enable offer</span>
@@ -979,180 +1173,6 @@ const ServiceDetailPage = () => {
                     </div>
                   </div>
                 </SettingsRow>
-
-                {formData.isCombo && (
-                  <SettingsRow title="Combo Components" description={`Which services make up this combo, how long each one takes, and whether each one needs its own staff member${enableRooms ? `, ${locationLabel.toLowerCase()},` : ''} and time slot.`}>
-                    <div className="space-y-3">
-                      {comboComponents.length > 0 && (() => {
-                        // Walk components in the order they were added, computing each one's
-                        // start offset: "concurrent" starts alongside the previous component
-                        // (parallel — needs its own staff to actually happen at once);
-                        // "sequential" starts once everything so far has finished. The
-                        // running total is the furthest end point reached.
-                        let cursor = 0;
-                        let previousStart = 0;
-                        const schedule = comboComponents.map((c) => {
-                          const svc = allServices.find((s) => s.id === c.serviceId);
-                          const duration = svc?.duration_minutes || 0;
-                          const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
-                          const end = start + duration;
-                          cursor = Math.max(cursor, end);
-                          previousStart = start;
-                          return { ...c, name: svc?.name || 'Service', duration, start, end };
-                        });
-                        const totalDuration = cursor;
-                        const durationMismatch = Number(formData.durationMinutes) !== totalDuration;
-
-                        return (
-                          <div className="border border-border rounded-spa bg-surface overflow-hidden">
-                            <table className="w-full text-sm">
-                              <thead>
-                                <tr className="bg-background border-b border-border">
-                                  <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Duration</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Starts at</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Price</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {schedule.map((c) => (
-                                  <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
-                                    <td className="px-3 py-1.5 font-body text-text-primary truncate">{c.name}</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">{c.duration}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">+{c.start}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
-                              <span className="font-body font-body-medium text-sm text-text-primary">
-                                Total combo duration: <span className="font-data">{totalDuration}min</span>
-                              </span>
-                              <span className="font-body font-body-medium text-sm text-text-primary shrink-0">
-                                Combo price: <span className="font-data" data-testid="combo-steps-total">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
-                              </span>
-                              {durationMismatch && (
-                                <button
-                                  type="button"
-                                  onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}
-                                  className="text-xs font-body font-body-medium text-primary hover:underline shrink-0"
-                                >
-                                  Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      <Input
-                        value={comboSearchQuery}
-                        onChange={(e) => setComboSearchQuery(e.target.value)}
-                        placeholder="Search services..."
-                      />
-                      <div className="border border-border rounded-spa bg-background max-h-[320px] overflow-y-auto">
-                        {(() => {
-                          const query = comboSearchQuery.toLowerCase();
-                          const candidates = allServices.filter((s) => s.id !== serviceId && (!query || s.name.toLowerCase().includes(query)));
-                          if (candidates.length === 0) {
-                            return <p className="text-xs text-text-secondary px-3 py-2">No services found.</p>;
-                          }
-                          return candidates.map((s) => {
-                            const component = comboComponents.find((c) => c.serviceId === s.id);
-                            const checked = !!component;
-                            return (
-                              <div key={s.id} className={`border-b border-border/60 last:border-b-0 ${checked ? 'bg-primary/5' : ''}`}>
-                                <label className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-primary/5">
-                                  <span className="flex items-center gap-2.5 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={(e) => {
-                                        if (e.target.checked) {
-                                          setComboComponents((prev) => [...prev, { serviceId: s.id, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true }]);
-                                        } else {
-                                          setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
-                                        }
-                                      }}
-                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
-                                    />
-                                    <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
-                                    <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
-                                  </span>
-                                </label>
-                                {checked && (
-                                  <div className="px-3 pb-2.5 pl-9 flex flex-wrap items-center gap-4">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Timing:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => (
-                                          <button
-                                            key={val}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultTiming === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Staff:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameStaff === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                    {enableRooms && (
-                                      <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Room:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameRoom !== false === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                      )}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          });
-                        })()}
-                      </div>
-                      <p className="font-caption text-[11px] text-text-tertiary">
-                        "Same time" components run alongside the one before them (needs a different staff member to
-                        actually happen in parallel). "After previous" starts once the prior component ends.
-                        "Different room" lets a component happen in its own physical space (e.g. a treatment room
-                        + a styling chair) instead of the combo booking's single room. These are defaults — staff
-                        can still adjust per booking.
-                      </p>
-                    </div>
-                  </SettingsRow>
-                )}
 
                 <SettingsRow title="Padding & Processing Time" description="Block extra time before or after this service for setup, cleanup, or processing (e.g. color developing) — on top of its core duration above.">
                   {!formData.paddingEnabled ? (

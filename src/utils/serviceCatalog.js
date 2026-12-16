@@ -63,11 +63,12 @@ export const comboOriginalText = (summary) =>
   (summary && Number(summary.step_count) > 0 && Number(summary.missing_steps) === 0 && (summary.offer_percent != null || summary.offer_flat != null) ? comboText(summary, null) : null);
 
 // The same summary computed in the browser from the steps the manager is editing (nothing saved yet): steps = [{ price_npr, price_type, tiers: [tier prices] }].
-// Mirrors combo_price_summary (migration 489/491): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
+// Mirrors combo_price_summary (migration 489/517): each step's lowest / highest of its standard price and tier prices, summed; no price set = price type no_default / calendar_only.
 // offerPercent / offerFlat: the combo's % or flat-price offer being edited (null = none), carried so comboPriceText shows the after-offer price. A flat price counts only
 // while it is > 0 and below the lowest sum (the server's rule, combo_price_summary): else offer_flat is null, like an offer that is off.
-export function comboSummaryFromSteps(steps, offerPercent = null, offerFlat = null) {
-  const sum = { step_count: steps.length, missing_steps: 0, min_total: 0, max_total: 0, offer_percent: offerPercent, offer_flat: null };
+// priceOverride: the admin's own price for the combo (null = none): it replaces the sum as the base (min = max = override), the sum stays in steps_min_total / steps_max_total.
+export function comboSummaryFromSteps(steps, offerPercent = null, offerFlat = null, priceOverride = null) {
+  const sum = { step_count: steps.length, missing_steps: 0, min_total: 0, max_total: 0, offer_percent: offerPercent, offer_flat: null, price_override: null };
   steps.forEach((st) => {
     const tiers = (st.tiers || []).map(Number);
     const all = [Number(st.price_npr), ...tiers];
@@ -75,6 +76,9 @@ export function comboSummaryFromSteps(steps, offerPercent = null, offerFlat = nu
     sum.min_total += Math.min(...all);
     sum.max_total += Math.max(...all);
   });
+  sum.steps_min_total = sum.min_total;
+  sum.steps_max_total = sum.max_total;
+  if (priceOverride != null && Number(priceOverride) > 0) { sum.price_override = Number(priceOverride); sum.min_total = sum.max_total = sum.price_override; }
   if (offerFlat != null && Number(offerFlat) > 0 && Number(offerFlat) < sum.min_total) sum.offer_flat = Number(offerFlat);
   return sum;
 }
