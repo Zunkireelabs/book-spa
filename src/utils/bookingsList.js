@@ -216,8 +216,12 @@ export function matchesBookingSearch(b, query) {
   return false;
 }
 
+// The staff filter's "Unassigned" entry: the nil uuid, which get_bookings_screen (migration 517) reads as "no staff on the booking".
+export const UNASSIGNED_FILTER = '00000000-0000-0000-0000-000000000000';
+
 export function matchesFilters(b, { therapist, service, room }) {
-  if (therapist && !(b.therapists || []).some((t) => t.id === therapist) && b.therapist?.id !== therapist) return false;
+  if (therapist === UNASSIGNED_FILTER) { if ((b.therapists || []).length || b.therapist?.id) return false; }
+  else if (therapist && !(b.therapists || []).some((t) => t.id === therapist) && b.therapist?.id !== therapist) return false;
   if (service && b.serviceId !== service) return false;
   if (room && b.roomId !== room && !(b.therapists || []).some((t) => t.roomId === room)) return false;
   return true;

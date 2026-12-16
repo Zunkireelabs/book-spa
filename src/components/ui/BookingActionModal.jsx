@@ -35,6 +35,7 @@ import RemoveServiceFlow from './RemoveServiceFlow';
 import CreateBookingHost from '../../pages/branch-manager-dashboard/components/calendar/CreateBookingHost';
 import InlineAddService from './InlineAddService';
 import InlineEditService from './InlineEditService';
+import EditLineSheet from './EditLineSheet';
 import { buildEditSlot } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
 import { lockReason as lockReasonOf } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
 import { CloseButton } from 'components/base/buttons/close-button';
@@ -455,6 +456,8 @@ const BookingActionModal = ({
   const discountCloseRef = useRef(null); // set by Checkout: hides its discount form
   const [checkoutTicked, setCheckoutTicked] = useState(null); // ids ticked in Checkout (null until it reports)
   const [discountHost, setDiscountHost] = useState(null); // the div inside Checkout where the Discount form shows (null = Checkout's discount is closed)
+  const priceUndoRef = useRef(null);
+  const [raisedLines, setRaisedLines] = useState(0);
   const inDiscountHost = (node) => (discountHost ? createPortal(node, discountHost) : node);
   const [discountType, setDiscountType] = useState('percentage');
   const [discountValue, setDiscountValue] = useState('');
@@ -898,13 +901,14 @@ const BookingActionModal = ({
   };
   const changeLength = (delta) => changeLengthOf(booking.bookingId, lengthExtra, delta);
   // The "This booking" card: a row can be made longer when it is still open (not done / cancelled), the setting is on and the day is not closed.
-  const rowLength = (r) => (!hideLength && canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
+  const rowLength = (r) => (canExtend && onRefreshBooking && userRole !== 'admin_viewer' && r.baseMinutes && r.minutes && !r.dead && !r.locked && ['pending', 'confirmed', 'in-progress'].includes(r.status)
     ? { minutes: r.minutes, extra: Math.max(0, r.minutes - r.baseMinutes), busy: lengthBusy, error: lengthError?.id === r.id ? lengthError.text : '', change: (d) => changeLengthOf(r.id, Math.max(0, r.minutes - r.baseMinutes), d) }
     : null);
 
   // Hand-set price for one service (staff, until it is paid). Replaces its base price; the discount stays on top.
   const [discountOff, setDiscountOff] = useState(() => new Set()); // services un-ticked on the Discount tab: they get no discount
   const [priceBusy, setPriceBusy] = useState(false);
+  const [priceAsk, setPriceAsk] = useState(null); // id of the service whose price popup is open
   const [priceError, setPriceError] = useState(null); // { id, text }
   const savePriceOf = async (bookingId, value) => {
     if (priceBusy) return;
@@ -1698,6 +1702,7 @@ const BookingActionModal = ({
         if (result?.error) { failed = true; break; }
       }
 
+      setBlockReload((n) => n + 1); // the other services' new amounts, read once after the last save
       if (failed) {
         setDiscountError(guideFor(lastResult?.error, { limitPercent: discountMaxPercent }));
       } else if (lastResult?.data?.isPending) {
@@ -1726,12 +1731,14 @@ const BookingActionModal = ({
     setIsLoading(true); setDiscountError(null);
     const withDiscount = mvRows.filter((r) => r.discount > 0);
     const ordered = [...withDiscount.filter((r) => r.id !== booking.bookingId), ...withDiscount.filter((r) => r.id === booking.bookingId)];
+    const undoRaises = discountHost ? priceUndoRef.current : null; // taken now: the removals below re-render Checkout, which briefly has no booked prices
     holdTabRef.current = activeTab;
     try {
       for (const r of ordered) {
         const res = await onApplyDiscount(r.id, { discountType: 'fixed', discountValue: 0, discountReason: 'Discount cancelled' });
         if (res?.error) { setDiscountError(guideFor(res.error)); return; }
       }
+      await undoRaises?.();
       setDiscountSuccess('removed'); setRowDiscountOverrides({});
       setBlockReload((n) => n + 1);
     } catch (e) { setDiscountError(guideFor(e)); } finally { setTimeout(() => { holdTabRef.current = null; }, 800); setIsLoading(false); }
@@ -1774,6 +1781,7 @@ const BookingActionModal = ({
   const walkInNoClient = !!booking.isWalkIn && !booking.customerId;
   // Add client changes no money, so it follows the API's own lifecycle rule (a closed day, Cancelled and No Show refuse); a paid, in-progress or Completed booking may still get one.
   const canAddClient = !restricted && !isViewer && !isLocked && booking.status !== 'Cancelled' && booking.status !== 'No Show';
+  const onlineTag = (booking.isOnline ?? booking.createdBy === null) || /^qc/i.test(booking.customerName || '') /* TEMP preview: QC customers shown as online */ ? <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium shrink-0 inline-flex items-center gap-1 bg-primary/10 text-primary" data-online-tag><svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4 4 0 0 1 0 8z" /></svg>Online</span> : null;
   const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
   const viewProfile = !restricted && booking.customerId ? () => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); }) : undefined;
   const customerLine = walkInNoClient
@@ -1795,7 +1803,7 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="text-headline-medium text-text-primary min-w-0 flex items-center gap-2">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {walkInTag}
+          {walkInTag}{onlineTag}
         </h3>
         {dateChip}
         {/* Below lg the panel is a sheet with no outside button column, so × and the pencil stay in the header there. */}
@@ -1815,7 +1823,7 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {walkInTag}
+          {walkInTag}{onlineTag}
         </h3>
         {dateChip}
         <div className="flex items-center shrink-0">
@@ -1845,7 +1853,7 @@ const BookingActionModal = ({
       const res = await onUpdateStatus?.(rowId, status, undefined, { inline: true });
       if (res?.error) { setActionError(guideFor(res.error)); return false; }
       setBlockRows((rows) => rows?.map((x) => (x.id === rowId ? { ...x, status: toDbStatus(status) } : x)) ?? rows); // ZNLY-531: the write landed, show it now
-      await onRefreshBooking?.(booking.bookingId);
+      onRefreshBooking?.(booking.bookingId); // in step with the rows' re-read below, not before it: waiting for both one after the other was the lag
       return true;
     } catch (e) { setActionError(guideFor(e)); return false; }
     finally { setRowBusy(null); setBlockReload((n) => n + 1); }
@@ -1880,7 +1888,10 @@ const BookingActionModal = ({
   // "Edit" on a service's ⋮: the same form as the pencil, but holding only THIS service (the others are not in it, so they stay as they are).
   const blockRowActionOf = (r) => {
     const a = blockRowActionBase(r);
-    if (!canEditDetails || r.dead || lockReasonOf(r)) return a;
+    if (!canEditDetails || r.dead || lockReasonOf(r)) {
+      // A service that can't change any more can still be re-priced: its Edit is the price popup.
+      return activeTab === 'details' && rowPrice(r) ? { ...(a || {}), edit: { run: () => setPriceAsk(r.id) } } : a;
+    }
     const run = () => { setAddingInline(false); setEditingRowId(r.id); };
     return { ...(a || {}), edit: { run } };
   };
@@ -2156,11 +2167,10 @@ const BookingActionModal = ({
                 bulk={activeTab === 'details' && isPanel && (useConfirmationStep || bulk?.tone !== 'pending' || pickedIds.size > 0) && !(bulk?.tone === 'confirmed' && block.live.length < 2) ? bulk : null}
                 dateLine="" /* the date sits in the panel header now */
                 timeLine={activeTab === 'details' && isPanel ? (() => { const l = block.live.filter((r) => r.start); if (!l.length) return ''; const mins = l.reduce((t, r) => t + (Number(r.minutes) || 0), 0); return [formatClockRange(l[0].start, l[l.length - 1].end || l[l.length - 1].start, use24h), mins ? `${mins} min` : ''].filter(Boolean).join(' · '); })() : ''}
-                editNode={(r) => (editingRowId === r.id ? <InlineEditService booking={booking} row={r} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} onCancel={() => setEditingRowId(null)} onSaved={async () => { setEditingRowId(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null)}
+                editNode={(r) => (editingRowId === r.id ? <InlineEditService booking={booking} row={r} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} onChangePrice={rowPrice(r) ? () => { setEditingRowId(null); setPriceAsk(r.id); } : null} canViewPrices={canViewPrices} staffLabel={staffLabel} onCancel={() => setEditingRowId(null)} onSaved={async () => { setEditingRowId(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null)}
                 addingNode={addingInline ? <InlineAddService booking={booking} rows={block.rows} therapists={therapists} dayBookings={effDayBookings} offStaff={effOffStaff} branchId={booking.branchId || branchId} canViewPrices={canViewPrices} staffLabel={staffLabel} use24h={use24h} onCancel={() => setAddingInline(false)} onAdded={async () => { setAddingInline(false); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} /> : null}
                 onAddService={activeTab === 'details' && isPanel && !isViewer && onAddServiceStart && !isEditing ? () => (multiServiceBookings ? setAddingInline(true) : onAddServiceStart(booking, 'add-service', block.rows)) : undefined}
                 lengthAction={activeTab === 'details' ? rowLength : undefined}
-                priceAction={activeTab === 'details' ? rowPrice : undefined}
                 earlier={canViewPrices ? earlierBalance : 0}
                 allDue={canViewPrices ? checkoutDue : 0}
                 earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []}
@@ -3039,8 +3049,9 @@ const BookingActionModal = ({
                       <p className="flex items-center gap-2 text-caption-1-medium text-text-tertiary" data-member-card="none"><Icon name="Star" size={12} className="fill-current text-text-tertiary" strokeWidth={0} />No {memberMd.tierName} discount on {memberMd.label} services</p>
                     )}
                     {(!memberCardOn || showManualDiscount) && (<>
-                    {!legacyGroups && <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />}
-                    {!legacyGroups ? (
+                    {/* In Checkout the % / NPR switch sits on one row with the amount, below the new total. */}
+                    {!legacyGroups && !discountHost && <Segmented options={[['percentage', '% Percent'], ['fixed', 'NPR Fixed']]} value={discountType} onChange={setDiscountType} />}
+                    {!legacyGroups ? (<>
                       <BookingDiscountLines
                         rows={mvRows}
                         plan={planMV}
@@ -3053,12 +3064,13 @@ const BookingActionModal = ({
                         canEdit={!isViewer && !isLocked && mvEligible.length > 0}
                         existingTotal={mvRows.reduce((sm, r) => sm + r.discount, 0)}
                         onRemove={handleRemoveAllDiscounts}
+                        raised={discountHost ? raisedLines : 0}
                         removing={isLoading}
                         hosted={!!discountHost && mvRows.length > 1}
                         off={discountOff}
                         onToggle={(id) => setDiscountOff((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                       />
-                    ) : (<>
+                    </>) : (<>
                     {/* All bookings pricing summary */}
                     <p className="text-caption-2-medium text-text-tertiary uppercase tracking-wider -mb-2 sm:-mb-4">Price</p>
                     <div className="bg-surface border border-border rounded-lg p-3 sm:p-4 space-y-2">
@@ -3271,13 +3283,16 @@ const BookingActionModal = ({
 
                     {/* Discount value */}
                     <div className={discountHost ? 'space-y-1' : 'space-y-1.5 sm:space-y-2'}>
-                      {!perService && (<>
+                      <div className={discountHost && !legacyGroups ? 'grid grid-cols-2 gap-2 items-end' : 'contents'}>
+                      {discountHost && !legacyGroups && <Segmented options={[['percentage', '%'], ['fixed', 'NPR']]} value={discountType} onChange={setDiscountType} />}
+                      {!perService && (<div className={discountHost && !legacyGroups ? 'space-y-1 min-w-0' : 'contents'}>
                       <label className={`block text-text-primary ${discountHost ? 'text-caption-1-medium' : 'text-body-medium'}`}>
                         {discountType === 'percentage' ? 'Discount (%)' : 'Discount (NPR)'}
                         {dayRelated.length > 0 && legacyGroups && (
                           <span className="font-body font-body-normal text-text-secondary"> (shared default — override any service above for its own rate)</span>
                         )}
                       </label>
+                      <div className={discountHost && !legacyGroups ? 'relative' : 'contents'}>
                       <input
                         type="number"
                         min="0"
@@ -3293,17 +3308,27 @@ const BookingActionModal = ({
                         onWheel={(e) => e.target.blur()}
                         onChange={(e) => { setDiscountValue(e.target.value); setDiscountError(null); }}
                         placeholder={discountType === 'percentage' ? `Max ${discountLimitLabel}` : `Max NPR ${Math.floor((legacyGroups ? (booking.baseAmount || 0) : planMV.totalBase) * (userRole === 'admin' ? 1.00 : userRole === 'manager' ? 1.00 : 0.50))}`}
-                        className={`${CONTROL} ${discountExceedsCap ? CONTROL_ERROR : ''}`}
+                        className={`${CONTROL} ${discountExceedsCap ? CONTROL_ERROR : ''} ${discountHost && !legacyGroups ? 'pr-[72px]! [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none' : ''}`}
                       />
-                      {discountType === 'percentage' && (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5" data-quick-chips>
+                      {discountHost && !legacyGroups && (
+                        <span className="absolute inset-y-0 right-1 flex items-center">
+                          {[-1, 1].map((dir) => (
+                            <Button key={dir} variant="ghost" size="sm" iconOnly iconName={dir < 0 ? 'Minus' : 'Plus'} aria-label={dir < 0 ? 'Less discount' : 'More discount'}
+                              onClick={() => { const next = Math.max(0, (Number(discountValue) || 0) + dir * (discountType === 'percentage' ? 1 : 10)); setDiscountValue(String(discountType === 'percentage' ? Math.min(100, next) : Math.min(planMV.totalBase, next))); setDiscountError(null); }} />
+                          ))}
+                        </span>
+                      )}
+                      </div>
+                      </div>)}
+                      {!perService && discountType === 'percentage' && (
+                        <div className={`gap-1.5 pt-0.5 ${discountHost && !legacyGroups ? 'grid grid-cols-4 col-start-2 -mt-1' : 'flex flex-wrap'}`} data-quick-chips>
                           {[5, 10, 15, 20].map((n) => (
                             <Button key={n} size="xs" variant={String(discountValue) === String(n) ? 'ghost' : 'secondary'} aria-pressed={String(discountValue) === String(n)} onClick={() => { setDiscountValue(String(n)); setDiscountError(null); }}
-                              className="shrink-0 max-md:h-9">{n}%</Button>
+                              className={`max-md:h-9 ${discountHost && !legacyGroups ? 'min-w-0 px-0!' : 'shrink-0'}`}>{n}%</Button>
                           ))}
                         </div>
                       )}
-                      </>)}
+                      </div>
                       {discountExceedsCap && (
                         <GuideCard card={guideFor({ code: 'DISCOUNT_LIMIT_EXCEEDED' }, { limitPercent: DISCOUNT_HARD_CAP })} onAction={onGuideAction} className="mt-1.5" />
                       )}
@@ -3404,7 +3429,7 @@ const BookingActionModal = ({
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2">
+                    <div className={`flex items-center gap-2 ${discountHost ? 'justify-end' : ''}`}>
                     <Button variant="secondary" onClick={() => (discountHost ? discountCloseRef.current?.() : goTab('details'))} disabled={isLoading} data-discount-cancel>Cancel</Button>
                     <Button
                       variant="primary"
@@ -3417,7 +3442,7 @@ const BookingActionModal = ({
                         discountExceedsCap ||
                         (discountExceedsLimit && !selectedApprover)
                       }
-                      className="flex-1"
+                      className={discountHost ? '' : 'flex-1'}
                     >
                       {discountExceedsLimit
                         ? 'Send Discount Request'
@@ -3480,7 +3505,9 @@ const BookingActionModal = ({
                             <span className="font-data text-caption-1-medium text-error tabular-nums">- NPR {r.discount.toLocaleString('en-IN')}</span>
                           </div>
                         )}
-                        {!r.dead && lineEdits.filter((e) => e.booking_id === r.id).map((e, i) => (
+                        {!r.dead && (() => {
+                          const edits = lineEdits.filter((e) => e.booking_id === r.id);
+                          const notes = edits.map((e, i) => (
                           <div key={i} className="mt-1 ml-3 flex items-start gap-1.5 rounded-md bg-[#F4F4F2] px-2 py-1 text-[12px] text-[#515152]" data-line-edit-note>
                             <Icon name="History" size={12} className="mt-0.5 flex-none" />
                             <span>{[
@@ -3488,7 +3515,18 @@ const BookingActionModal = ({
                               Number(e.old_base) - Number(e.old_discount) !== Number(e.new_base) - Number(e.new_discount) ? `Edited from NPR ${(Number(e.old_base) - Number(e.old_discount)).toLocaleString('en-IN')}` : null,
                             ].filter(Boolean).join(' · ') || 'Edited'} · {e.by || 'staff'} · {new Date(e.at).toLocaleString('en-GB', { timeZone: NEPAL_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.reason ? ` · ${e.reason}` : ''}</span>
                           </div>
-                        ))}
+                          ));
+                          // One edit reads fine inline; a long history folds until someone wants it.
+                          return edits.length < 2 ? notes : (
+                            <details className="group mt-1 ml-3" data-line-edit-history>
+                              <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-caption-1-medium text-text-secondary hover:text-text-primary [&::-webkit-details-marker]:hidden">
+                                <Icon name="History" size={12} />Price history ({edits.length})
+                                <Icon name="ChevronDown" size={14} className="transition-transform group-open:rotate-180" />
+                              </summary>
+                              {notes}
+                            </details>
+                          );
+                        })()}
                       </div>
                     ))}
                     <div className="flex items-center justify-between border-t border-border pt-2">
@@ -4022,11 +4060,18 @@ const BookingActionModal = ({
         />
       )}
 
+      {priceAsk && (
+        <EditLineSheet priceOnly bookingId={priceAsk} role={userRole} onClose={() => setPriceAsk(null)}
+          onSaved={async () => { setPriceAsk(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }} />
+      )}
+
       {/* Payment Modal */}
       {showPaymentModal && (
         <PaymentModal
           key={payMainId}
           discountHostRef={canDiscount ? setDiscountHost : null}
+          priceUndoRef={priceUndoRef}
+          onRaisedLines={setRaisedLines}
           onTickedChange={setCheckoutTicked}
           priceEdit={(id) => {
             const r = block?.rows?.find((x) => x.id === id);

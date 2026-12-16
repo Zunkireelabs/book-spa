@@ -36,7 +36,7 @@ const Note = ({ tone = 'info', icon = 'Info', children }) => (
  * instead of after the context arrives (the context's own values win once it is there). therapists: the branch's staff [{id, name}]. role: the caller's role. tipNote(oldId, newId) => string | null
  * ({fromUser, toUser, from, to}: the checkout's own tip, so the sheet can say it moves). onSaved({ oldIds, newIds }) runs after a successful save (the host reloads).
  */
-const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate = null, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
+const EditLineSheet = ({ priceOnly = false, bookingId, branchId: hostBranch = null, date: hostDate = null, therapists: hostStaff = [], role = 'staff', tipNote = null, onClose, onSaved, onOpenBooking = null }) => {
   const { allowStaffOverlap } = useOrg();
   const [ctx, setCtx] = useState(null);
   const [loadedStaff, setLoadedStaff] = useState([]); // hosts that have no staff list: read the booking's branch once the sheet is open
@@ -170,7 +170,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
   return (
     <ModalShell sheet onClose={saving ? undefined : onClose} className="sm:max-w-[460px] max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-spa-lg" data-edit-line-sheet onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2 px-5 pt-4 pb-1">
-        <h2 className="flex-1 min-w-0 truncate text-[16px] font-semibold">Edit {b?.service?.name || 'service'}</h2>
+        <h2 className="flex-1 min-w-0 truncate text-[16px] font-semibold">{priceOnly ? 'Change price · ' : 'Edit '}{b?.service?.name || 'service'}</h2>
         <button type="button" onClick={onClose} disabled={saving} aria-label="Close" className="w-8 h-8 grid place-items-center text-text-tertiary"><Icon name="X" size={16} /></button>
       </div>
       {!b ? (
@@ -181,7 +181,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
             onClick={(ev) => { const root = ev.currentTarget; setTimeout(() => { const lb = root.querySelector('[role="listbox"]'); setListOpen(!!lb); lb?.scrollIntoView?.({ block: 'nearest' }); }, 0); }}>
             <p className="text-[12.5px] text-text-tertiary mb-3.5">For this bill only. The service's own price doesn't change.</p>
 
-            {isCombo ? (
+            {priceOnly ? null : isCombo ? (
               <div className="mb-3.5 flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-[#C9CAC7] px-3 py-2.5 text-[13px] text-[#515152]">
                 <Icon name="Info" size={14} className="flex-none" />
                 <span>Staff: {ctx.comboItems.map((c) => `${c.service?.name || 'Step'} · ${c.therapist?.name || 'unassigned'}`).join(', ')}</span>
@@ -218,7 +218,7 @@ const EditLineSheet = ({ bookingId, branchId: hostBranch = null, date: hostDate 
             {b.member_discount === 'applied' && verdict.kind === 'up' && <Note icon="Star">The member discount applies to the new price.</Note>}
             {b.member_discount === 'applied' && (verdict.kind === 'down') && <Note icon="Star">This replaces the member discount. You can use the member discount again from the checkout.</Note>}
 
-            {nothing && priceChanged && <Note>This price was already edited. Change the price or the team member to edit it again.</Note>}
+            {nothing && priceChanged && <Note>This price was already edited. Change the price{priceOnly ? '' : ' or the team member'} to edit it again.</Note>}
 
             {shares && (
               <div className="mt-3 rounded-[10px] border border-[#E7E8E6] overflow-hidden text-[13px]">

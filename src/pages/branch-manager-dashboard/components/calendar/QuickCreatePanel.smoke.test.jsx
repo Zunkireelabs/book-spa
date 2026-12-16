@@ -129,6 +129,8 @@ describe('QuickCreatePanel smoke', () => {
       fireEvent.click(screen.getByLabelText('Walk-in'));
       const create = () => screen.getByRole('button', { name: /create 3 bookings/i });
       expect(create().disabled).toBe(false); // guests left empty are fine (they share the contact)
+      fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[0]); // Person 2's own picker
+      fireEvent.click(screen.getByLabelText('New customer'));
       const guestPhone = document.getElementById('qc-person-1-phone');
       expect(guestPhone).toBeTruthy();
       fireEvent.change(guestPhone, { target: { value: '98000' } });
@@ -374,6 +376,23 @@ describe('group booking: timing, extra services, guests, Review shortcuts', () =
     expect(screen.getByRole('button', { name: /create 2 bookings/i })).toBeTruthy();
     expect(document.querySelector('[data-remove-guest]')).toBeNull();
   });
+  it('a guest can be picked as a walk-in of their own', () => {
+    openGroup();
+    fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[1]);
+    fireEvent.click(screen.getByLabelText('Walk-in'));
+    expect(screen.getByPlaceholderText('First name, e.g. Ram')).toBeTruthy();
+  });
+  it('a guest\'s only service can be removed, which blocks Create until one is picked', () => {
+    orgMock.multi = true;
+    openGroup();
+    pickService('Massage');
+    fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[0]);
+    fireEvent.click(screen.getByLabelText('Walk-in'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Actions for service 1' })[1]);
+    fireEvent.click(screen.getByText('Remove service'));
+    expect(document.querySelectorAll('[data-service-folded]')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(true);
+  });
   it('Add guest adds a person', () => {
     openGroup();
     pickService('Massage');
@@ -383,17 +402,19 @@ describe('group booking: timing, extra services, guests, Review shortcuts', () =
   it('several services per guest only appear for orgs with the setting ON, and an empty extra blocks Create', () => {
     openGroup();
     pickService('Massage');
-    expect(document.querySelector('[data-add-guest-service]')).toBeNull();
+    expect(document.querySelector('[data-add-service]')).toBeNull();
     cleanup(); orgMock.multi = true;
     openGroup();
     pickService('Massage');
     fireEvent.click(screen.getAllByRole('button', { name: /Pick a customer/ })[0]);
     fireEvent.click(screen.getByLabelText('Walk-in'));
     expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(false);
-    fireEvent.click(document.querySelectorAll('[data-add-guest-service]')[0]);
+    expect(document.querySelectorAll('[data-add-service]')).toHaveLength(3); // Together: every guest has the shared service as Service 1
+    expect(screen.getAllByText('Massage').length).toBeGreaterThan(3);
+    fireEvent.click(document.querySelectorAll('[data-add-service]')[0]);
     expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(true); // the new extra row has no service yet
-    expect(document.querySelector('[data-qc-field="extra-0-0"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove service 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for service 2' }));
+    fireEvent.click(screen.getByText('Remove service'));
     expect(screen.getByRole('button', { name: /create 3 bookings/i }).disabled).toBe(false);
   });
 

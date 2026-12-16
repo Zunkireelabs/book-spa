@@ -1,5 +1,5 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { comboLineItems } from '../../../../utils/comboLines';
@@ -8,6 +8,13 @@ import { comboLineItems } from '../../../../utils/comboLines';
 export const refusedRow = (rows) => {
   const rs = (rows || []).filter((r) => r.booking_id && r.reason);
   return rs.find((r) => r.verdict === 'block') || rs.find((r) => r.verdict === 'warn') || rs.find((r) => r.verdict !== 'change' && r.verdict !== 'keep') || null;
+};
+
+// The panel's Confirm books AND confirms: the new services open as Booked (Start / Mark completed next), not Waiting. Best effort: a refusal leaves them Waiting, to confirm from the booking.
+const confirmNow = async (formData, ids) => {
+  if (!formData.confirmNow) return;
+  // All at once: one round trip's wait for the whole booking, not one per service.
+  await Promise.all(ids.filter(Boolean).map((bookingId) => updateBookingStatus({ bookingId, newStatus: 'Confirmed' }).catch(() => {})));
 };
 
 // A birthday picked for a NEW customer is written to their profile once the booking exists (createBooking has no birthday field).
@@ -61,7 +68,8 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
         branchId,
         serviceId: person.serviceId,
         date,
-        startTime,
+        startTime: person.startTime || startTime,
+        priceOverride: person.priceOverride,
         customerName: person.customerName,
         customerPhone: person.customerPhone,
         customerEmail: person.customerEmail,
@@ -83,13 +91,15 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
       const result = await guard((overrideReason) => createBooking(fields(overrideReason)));
       if (result.error) return fail(result.error);
       created++;
+      await confirmNow(formData, [result.data?.id]);
       await saveBirthday(result.data?.customer_id, person.dateOfBirth);
       // More services for this guest: one booking each, back to back (startTime from the panel), on the profile the first one resolved.
       const linkId = person.isWalkIn ? undefined : (result.data?.customer_id || person.knownCustomerId || undefined);
       for (const extra of person.extras || []) {
-        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: null, knownCustomerId: linkId }));
+        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, priceOverride: extra.priceOverride, knownCustomerId: linkId }));
         if (more.error) return fail(more.error);
         created++;
+        await confirmNow(formData, [more.data?.id]);
       }
     }
     return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` } };
@@ -134,6 +144,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     if (multi.error) return { error: friendlyError(multi.error, 'Failed to create booking.'), code: multi.error.code, raw: multi.error, row: multi.error.failedRow, partial: multi.error.partial };
     const first = multi.data?.bookings?.[0];
     await saveBirthday(first?.customer_id, formData.dateOfBirth);
+    await confirmNow(formData, multi.data.bookings.map((b) => b.id));
     return { toast: { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
   }
 
@@ -177,6 +188,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };
 
   await saveBirthday(result.data?.customer_id, formData.dateOfBirth);
+  await confirmNow(formData, [result.data?.id]);
 
   if (result.data?._therapistAssignmentWarning) {
     return { toast: { msg: `Booking created, but: ${result.data._therapistAssignmentWarning}`, type: 'error' }, bookingId: result.data?.id, bookingNumber: result.data?.booking_number };

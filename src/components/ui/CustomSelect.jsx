@@ -16,7 +16,7 @@ const rowContent = (o) => (
 // Non-searchable = the BoardUI Select (react-aria listbox, blur/scale motion, scroll fade). Trigger fills its box; the popover sits above modals (z-popover).
 // react-aria places the list and flips it at the screen edge (no menuWidth / menuAlign any more; no caller used them).
 const ListSelect = ({
-  value, onChange, options = [], placeholder = 'Select...', disabled = false, className = '', size = 'md', error = false, valueClassName = '',
+  value, onChange, options = [], placeholder = 'Select...', disabled = false, className = '', size = 'md', error = false, valueClassName = '', compact = false,
 }) => {
   const items = useMemo(() => options.map((o) => ({ ...o, id: String(o.value) })), [options]);
   const selected = items.find((o) => o.id === String(value));
@@ -31,9 +31,10 @@ const ListSelect = ({
       disabledKeys={items.filter((o) => o.disabled).map((o) => o.id)}
       isDisabled={disabled}
       isInvalid={error}
+      compact={compact}
       className={`w-full ${className}`}
       triggerClassName={`${error ? 'border-error!' : ''} ${size === 'lg' ? 'min-h-11' : ''} ${!selected ? 'text-text-secondary' : valueClassName}`}
-      popoverClassName="z-popover min-w-[120px]"
+      popoverClassName="z-popover min-w-[max(120px,var(--trigger-width))]"
       renderValue={({ isPlaceholder, defaultChildren }) => (isPlaceholder || !selected ? defaultChildren : rowContent(selected))}
     >
       {(o) => <SelectItem id={o.id} textValue={o.label}>{rowContent(o)}</SelectItem>}

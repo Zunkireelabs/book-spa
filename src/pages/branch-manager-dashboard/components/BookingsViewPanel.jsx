@@ -30,7 +30,7 @@ import { friendlyError } from '../../../utils/friendlyError';
 import { useAvailabilityGuard } from '../../../contexts/AvailabilityOverrideContext';
 import {
   makeRange, VIEWS, SORTS, inView, viewCounts, matchesBookingSearch, matchesFilters, sortBookings, groupByDay, dayHeading, nowLineIndex,
-  isDimmed, lateMinutes, formatLate, clockLabel, amountCell, nextAction, moneyOf,
+  isDimmed, lateMinutes, formatLate, clockLabel, amountCell, nextAction, moneyOf, UNASSIGNED_FILTER,
 } from '../../../utils/bookingsList';
 import {
   toMin, fromMin, clock, shiftSource, availabilityNow, nextSlot10, suggestTherapist, usualTherapistId, needsYouNow, matchesNeed, isUnseen, needsTherapist,
@@ -287,7 +287,7 @@ const BookingsViewPanel = ({ branchId }) => {
     // Everyone who can be booked, plus anyone on a loaded booking (a past booking may name someone no longer listed).
     therapists.forEach((t) => { if (t.is_service_staff !== false) m.set(t.id, t.name); });
     rows.forEach((b) => (b.therapists || []).forEach((t) => m.set(t.id, t.name)));
-    return [...m].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+    return [{ id: UNASSIGNED_FILTER, label: 'Unassigned' }, ...[...m].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label))];
   }, [rows, therapists]);
   const serviceOptions = useMemo(() => {
     const m = new Map(services.map((s) => [s.id, s.name]));
@@ -510,10 +510,27 @@ const BookingsViewPanel = ({ branchId }) => {
   const navType = useNavigationType();
   const location = useLocation();
   const [stuck, setStuck] = useState(false);
+  const [tabsH, setTabsH] = useState(0);
   useEffect(() => {
     const sc = sentinelRef.current?.closest('.content-scroll') || null;
     setScroller(sc);
-    if (sc) setStickyTop(-parseFloat(getComputedStyle(sc).paddingTop || '0'));
+    if (!sc) return undefined;
+    const pad = parseFloat(getComputedStyle(sc).paddingTop || '0');
+    // The area's tab row stays pinned at the top (AreaPage scrollHeader); the toolbar and column headings stick right under it.
+    // The row can be re-mounted (phone ↔ desktop header), so it is looked up again on every change.
+    let tabsEl = null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => apply()) : null;
+    function apply() {
+      const el = sc.querySelector('[data-area-tabs]');
+      if (el !== tabsEl) { ro?.disconnect(); tabsEl = el; if (el) ro?.observe(el); }
+      const h = el ? Math.ceil(el.getBoundingClientRect().height) : 0;
+      setTabsH(h);
+      setStickyTop(h - pad);
+    }
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(apply) : null;
+    mo?.observe(sc, { childList: true });
+    apply();
+    return () => { ro?.disconnect(); mo?.disconnect(); };
   }, []);
   useEffect(() => {
     const el = blockRef.current;
@@ -531,18 +548,18 @@ const BookingsViewPanel = ({ branchId }) => {
     const io = new IntersectionObserver(([entry]) => {
       const rootTop = entry.rootBounds ? entry.rootBounds.top : 0;
       setStuck(!entry.isIntersecting && entry.boundingClientRect.top < rootTop);
-    }, { root: scroller, threshold: 0 });
+    }, { root: scroller, rootMargin: `-${tabsH}px 0px 0px 0px`, threshold: 0 });
     io.observe(el);
     return () => io.disconnect();
-  }, [scroller]);
+  }, [scroller, tabsH]);
   const stuckRef = useRef(false);
   stuckRef.current = stuck;
   // Scroll so the list's natural top (where the sticky block begins to stick) is at the top edge.
   const scrollToListTop = useCallback(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || !scroller) return;
-    scroller.scrollTo({ top: scroller.scrollTop + sentinel.getBoundingClientRect().top - scroller.getBoundingClientRect().top });
-  }, [scroller]);
+    scroller.scrollTo({ top: scroller.scrollTop + sentinel.getBoundingClientRect().top - scroller.getBoundingClientRect().top - tabsH });
+  }, [scroller, tabsH]);
   // Range / view / sort / search / filter change → back to the list top, but only if the list is scrolled past it.
   const listKey = `${range.from}|${range.to}|${viewChip}|${sort}|${query}|${need}|${filters.therapist}|${filters.service}|${filters.room}`;
   const firstKey = useRef(true);
@@ -771,13 +788,11 @@ const BookingsViewPanel = ({ branchId }) => {
       <div ref={blockRef} className="sticky z-sticky-filter bg-white -mt-3 pt-3" style={{ top: stickyTop }}>
         {!isMd && freeNow && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
         <div className={`flex flex-col gap-3 pt-3 pb-3 ${CARD_TOP}`}>
-          {/* "Free now" has its own row inside the card; everything else stays on one row. */}
-          {isMd && freeNow && <div className="flex justify-end">{freeNow}</div>}
           <div className="flex flex-wrap items-center gap-2">
             {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
             {dateNav}
             <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
-              {isMd && <>{chips}{sortCols}</>}
+              {isMd && <>{freeNow}{chips}{sortCols}</>}
               {searchBox}
               {isMd && columnsMenu}
             </div>

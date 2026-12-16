@@ -138,7 +138,8 @@ export function useBookingActions({ showToast, refreshCalendar, holdBooking, sel
     showToast(result.data?.isPending ? 'Discount request sent for approval' : Number(discountValue) === 0 ? 'Discount removed' : 'Discount applied successfully');
     // Refresh booking in modal
     const refreshed = await fetchBookingById(bookingId);
-    if (!refreshed.error) setSelectedBooking(transformBooking(refreshed.data));
+    // only the open booking: "discount to all" saves each service in turn, and switching to each one rebuilt the checkout every time
+    if (!refreshed.error) setSelectedBooking((open) => (open && open.bookingId !== bookingId ? open : transformBooking(refreshed.data)));
     refreshLight(refreshCalendar);
     return { data: result.data };
   };

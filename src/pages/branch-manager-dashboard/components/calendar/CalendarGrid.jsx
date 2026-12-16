@@ -910,35 +910,44 @@ const CalendarGrid = ({
     if (draftGhost.kind === 'transfer') return renderTransferPreview(colId, day, colType);
     if (!draftGhost.startTime || draftGhost.date !== day) return null;
     if (draftGhost.kind === 'block') return renderBlockPreview(colId, day, colType);
-    const ghostColId = colId === 'all'
-      ? 'all'
-      : (columnMode === 'room' ? (draftGhost.roomId || 'unassigned') : (draftGhost.therapistId || 'unassigned'));
-    if (ghostColId !== colId) return null;
-    const startMin = Number(draftGhost.startTime.slice(0, 2)) * 60 + Number(draftGhost.startTime.slice(3, 5));
-    const endMin = startMin + (draftGhost.durationMinutes || 30);
+    // One ghost per service of the draft, each on its own staff / room column.
+    const all = [draftGhost, ...(draftGhost.extras || [])];
+    const colOf = (x) => (colId === 'all' ? 'all' : (columnMode === 'room' ? x.roomId : x.therapistId) || 'unassigned');
+    return all.map((d, i) => {
+    if (colOf(d) !== colId) return null;
+    const startMin = Number(d.startTime.slice(0, 2)) * 60 + Number(d.startTime.slice(3, 5));
+    const endMin = startMin + (d.durationMinutes || 30);
     const pad = (n) => String(n).padStart(2, '0');
     const endStr = `${pad(Math.floor(endMin / 60) % 24)}:${pad(endMin % 60)}`;
-    const range = `${formatClockTime(draftGhost.startTime, use24h)}–${formatClockTime(endStr, use24h)}`;
-    const ghostHeight = Math.max(timeToHeight(draftGhost.startTime, endStr), 22);
+    const range = `${formatClockTime(d.startTime, use24h)}–${formatClockTime(endStr, use24h)}`;
+    // A short service gets a readable minimum height, but never past the start of the next service in this column.
+    const next = all.filter((x) => colOf(x) === colId && x.startTime > d.startTime).map((x) => x.startTime).sort()[0];
+    const ghostHeight = Math.min(Math.max(timeToHeight(d.startTime, endStr), 22), next ? timeToTop(next) - timeToTop(d.startTime) - 1 : Infinity);
+    const tiny = ghostHeight < 22;
+    const name = draftGhost.name ? (hideSensitive ? '•••••' : draftGhost.name) : 'New booking';
+    const title = d.serviceName ? `${name} · ${d.serviceName}` : name;
     const tone = draftGhost.overlap ? 'text-error' : 'text-primary';
     return (
       <div
+        key={`draft-${i}`}
         data-draft-ghost="true"
-        className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 py-1 overflow-hidden z-4 border-[1.5px] border-dashed ${
+        className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 overflow-hidden z-4 border-dashed ${tiny ? 'border flex flex-col justify-center' : `border-[1.5px] ${ghostHeight >= 36 ? 'py-1' : 'py-px'}`} ${
           draftGhost.overlap ? 'border-error bg-error/6' : 'border-primary bg-primary/6'
         }`}
-        style={{ top: timeToTop(draftGhost.startTime), height: ghostHeight }}
+        style={{ top: timeToTop(d.startTime), height: ghostHeight }}
       >
         {ghostHeight >= 36 ? (
           <>
-            <span className={`font-body text-[11px] font-medium leading-tight truncate block ${tone}`}>New booking</span>
             <span className={`font-body text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
+            <span className={`font-body text-[11px] font-medium leading-tight truncate block ${tone}`}>{ghostHeight < 50 ? title : name}</span>
+            {d.serviceName && ghostHeight >= 50 && <span className={`font-body text-[11px] leading-tight truncate block ${tone}`}>{d.serviceName}</span>}
           </>
         ) : (
-          <span className={`font-body text-[11px] leading-tight truncate block ${tone}`}>{range}</span>
+          <span className={`font-body ${tiny ? 'text-[9px] leading-none' : 'text-[11px] leading-tight'} truncate block ${tone}`}>{range}{d.serviceName ? ` ${title}` : ''}</span>
         )}
       </div>
     );
+    });
   };
 
   // Manual-block occurrences covering this column/day as renderable ranges. A block with neither
@@ -1920,7 +1929,7 @@ const CalendarGrid = ({
           </div>
           {unassignedCol && (
             <div
-              className={`shrink-0 border-r border-border bg-surface ${
+              className={`shrink-0 border-r border-[#ececef] bg-surface ${
                 pinUnassigned ? 'sticky z-header' : ''
               }`}
               style={pinUnassigned
@@ -1964,7 +1973,7 @@ const CalendarGrid = ({
           {renderTimeLabels()}
           {unassignedCol && (
             <div
-              className={`shrink-0 relative border-r border-border bg-surface overflow-hidden cursor-pointer ${
+              className={`shrink-0 relative border-r border-[#ececef] bg-surface overflow-hidden cursor-pointer ${
                 pinUnassigned ? `${nested ? 'cal-xpin' : 'sticky'} z-header` : ''
               }`}
               style={pinUnassigned

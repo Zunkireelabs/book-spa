@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Glyph } from './CardIcon';
 import { StaffIcon } from 'components/GenderAvatars';
 import Icon from '../../../../components/AppIcon';
 import Tooltip from 'components/ui/Tooltip';
@@ -94,11 +95,12 @@ export const CardBody = ({ booking, branchId, use24h, hideSensitive, canViewCust
       {/* Name, status, date, previous due */}
       <div className="relative flex flex-col gap-px rounded-2lg bg-[#f7f7f7] px-2.5 py-2">
         <div className="flex items-center gap-1.5">
-          <p className="min-w-0 flex-1 truncate text-base font-medium">{hideSensitive ? 'Booking' : booking.customerName}</p>
-          <span className={`rounded-md px-1.5 text-xs leading-5 ${STATUS_TONE[status] || STATUS_TONE.completed}`}>{booking.status}</span>
+          <p className="min-w-0 truncate text-base font-medium">{hideSensitive ? 'Booking' : booking.customerName}</p>
+          {(booking.isOnline || /^qc/i.test(booking.customerName || '')) /* TEMP preview: QC customers shown as online */ && <Tooltip label="Booked online" className="contents"><span aria-label="Booked online" className="inline-flex shrink-0 text-[rgba(45,90,39,0.85)]"><Glyph icon={{ key: 'online' }} uid={`bc-${booking.bookingId || booking.id}-online`} size={14} /></span></Tooltip>}
+          <span className={`ml-auto shrink-0 rounded-md px-1.5 text-xs leading-5 ${STATUS_TONE[status] || STATUS_TONE.completed}`}>{booking.status}</span>
         </div>
         <div className="flex items-center justify-between gap-1.5">
-          <span className="text-sm text-[#7a7a7a]">{dayLabel(booking.date)}</span>
+          <span className="whitespace-nowrap text-sm text-[#7a7a7a]">{dayLabel(booking.date)}</span>
           {showMoney && booking.previousDue?.amount > 0 && <PreviousDue booking={booking} branchId={branchId} onCollectAll={() => onOpen('payment')} />}
         </div>
       </div>

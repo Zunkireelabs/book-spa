@@ -2631,14 +2631,14 @@ export function outstandingFromRows(rows, { customerId, customerPhone, excludeBo
   return dueSummary(summarizeMoney(mine, { today, excludeBookingId }));
 }
 
-const DUE_COLUMNS = 'id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, is_locked, service_name_snapshot, payments(amount), payment_refunds(amount)';
+const DUE_COLUMNS = 'id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, discount_amount, payment_status, is_locked, service_name_snapshot, payments(amount), payment_refunds(amount)';
 
 // Shape returned to Prev. due / Collect callers. `bookings` are only the COLLECTABLE ones: bookings on closed (locked) days can't be paid
 // from here (the day is closed), so they are reported separately (lockedDue / lockedBookings) and never bundled.
 const dueSummary = (m) => {
   const row = (b) => ({
     bookingId: b.id, bookingNumber: b.booking_number, customerId: b.customer_id || null, customerName: b.customer_name, date: b.date,
-    serviceName: b.service_name_snapshot || '—', finalAmount: b.money.price, amountPaid: b.money.paid, amountDue: b.money.due,
+    serviceName: b.service_name_snapshot || '—', discountAmount: Number(b.discount_amount) || 0, finalAmount: b.money.price, amountPaid: b.money.paid, amountDue: b.money.due,
     paymentStatus: b.payment_status, isLocked: !!b.is_locked,
   });
   // ZNLY-234: a balance on a closed day is collectable like any other (it is recorded on the day it is received), so nothing is "locked out" any more.
@@ -3645,6 +3645,16 @@ export const prefetchLineEditContext = (bookingId) => (bookingId ? lineCtxRead(b
 export async function fetchTherapistUserId(therapistId) {
   const { data } = await supabase.from('therapists').select('user_id').eq('id', therapistId).maybeSingle();
   return data?.user_id || null;
+}
+
+// The price each line had before its last price edit, for the checkout's crossed-out price. { [bookingId]: { booked, base } }
+export async function fetchBookedPrices(bookingIds) {
+  const { data, error } = await supabase.from('booking_line_edits')
+    .select('booking_id, booked_price, new_base').in('booking_id', bookingIds).order('edited_at', { ascending: false });
+  if (error) return {};
+  const out = {};
+  for (const e of data || []) out[e.booking_id] ??= { booked: Number(e.booked_price), base: Number(e.new_base) };
+  return out;
 }
 
 // The edit history shown on the staff booking view (who changed the price / the staff, when, why). One read per booking, newest first.

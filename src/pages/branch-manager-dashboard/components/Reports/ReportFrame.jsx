@@ -45,7 +45,7 @@ export const PeriodPicker = ({ periodId, range, onPeriod, onCustom }) => {
   const dateCls = 'h-9 px-2 rounded-spa border border-border bg-surface text-xs text-text-primary';
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="w-[250px]"><CustomSelect size="sm" value={periodId} onChange={onPeriod} options={options} /></div>
+      <div className="w-fit max-w-full"><CustomSelect size="sm" compact value={periodId} onChange={onPeriod} options={options} /></div>
       {periodId === 'custom' && (
         <>
           <input type="date" aria-label="From" value={range.from} max={range.to} onChange={(e) => e.target.value && onCustom({ from: e.target.value, to: range.to })} className={dateCls} />

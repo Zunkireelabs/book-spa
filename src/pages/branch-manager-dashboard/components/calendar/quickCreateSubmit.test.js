@@ -149,6 +149,11 @@ describe('group booking: Together / One by one, several services per guest', () 
     expect(new Set(calls.map((c) => c.bookingGroupId)).size).toBe(1);
     expect(r.toast.msg).toMatch(/^4 bookings/);
   });
+  it('One by one: each service keeps its own start, staff and typed price', async () => {
+    createBooking.mockClear();
+    await submitQuickCreate({ formData: grp([{ serviceId: 's', customerName: 'A', startTime: '10:15', priceOverride: 700, extras: [{ serviceId: 'x', startTime: '11:15', therapistIds: ['t2'] }] }]), branchId: 'br', guard });
+    expect(createBooking.mock.calls.map((c) => [c[0].startTime, c[0].therapistIds ?? null, c[0].priceOverride])).toEqual([['10:15', null, 700], ['11:15', ['t2'], undefined]]);
+  });
   it('a refused extra service stops the group and says how many were already made', async () => {
     createBooking.mockClear();
     createBooking.mockResolvedValueOnce({ data: { id: 'a' }, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'busy' } });

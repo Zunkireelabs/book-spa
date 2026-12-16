@@ -40,11 +40,11 @@ const Star = ({ on, onToggle, label, className = '' }) => (
 );
 
 // Sparkline of Sales by day for the Start here card (this period solid, previous dashed).
-const Spark = ({ cur = [], prev = [] }) => {
+const Spark = ({ cur = [], prev = [], className = '' }) => {
   const max = Math.max(1, ...cur.map((d) => Number(d.sales)), ...prev.map((d) => Number(d.sales)));
   const pts = (a) => a.map((d, i) => `${a.length < 2 ? 150 : (i / (a.length - 1)) * 300},${30 - (Number(d.sales) / max) * 26}`).join(' ');
   return (
-    <svg className="w-full h-[34px] mt-auto" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
+    <svg className={className} viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">
       <polyline fill="none" className="stroke-text-tertiary" strokeWidth="1.5" strokeDasharray="3 3" points={pts(prev)} vectorEffect="non-scaling-stroke" />
       <polyline fill="none" className="stroke-accent-600" strokeWidth="2" points={pts(cur)} vectorEffect="non-scaling-stroke" />
     </svg>
@@ -122,29 +122,34 @@ const ReportsLayout = ({ view, renderReport }) => {
     const isHealth = r.id === 'business-health';
     return (
       <div role="button" tabIndex={0} onClick={() => go(r.view)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(r.view); } }}
-        className="bg-background-secondary-default rounded-2xl p-4 min-h-[232px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
-        <div className="flex items-center gap-2 text-body-2-medium text-text-secondary">
-          <span className="size-8 rounded-lg bg-white text-accent-600 flex items-center justify-center"><Icon name={r.icon} size={16} /></span>
-          {L(r.title)}
+        className="bg-background-secondary-default rounded-2xl p-4 min-h-[148px] flex flex-col gap-1.5 cursor-pointer hover:bg-background-secondary-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-border-focus-ring">
+        {/* Same header as the report cards below, same 148px minimum: every card on this page is one size. */}
+        <div className="flex items-center gap-2 text-body-medium text-text-primary">
+          <span className="size-8 rounded-lg bg-white text-text-secondary flex items-center justify-center shrink-0"><Icon name={r.icon} size={16} /></span>
+          <span className="truncate">{L(r.title)}</span>
           <Icon name="ChevronRight" size={14} className="ml-auto text-text-tertiary" />
         </div>
         {isHealth && healthNumbers ? (
           <>
-            <div className="flex items-baseline gap-2"><span className="font-data tabular-nums text-title-1-semibold text-text-primary">NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
-            <div className="text-caption-1-regular text-text-tertiary">Sales (earned){healthNumbers.t.sales.prevText ? ` · ${healthNumbers.t.sales.prevText.replace('vs ', 'vs NPR ')} previous ${health.range.days} days` : ''}</div>
-            <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} />
-            <div className="grid grid-cols-4 gap-2 mt-1.5 pt-2.5 border-t border-separator-border">
-              {[['Bookings', 'bookings'], ['Avg ticket', 'avg_ticket'], ['Busy', 'busy'], ['Return rate', 'return_rate']].map(([label, k]) => (
-                <div key={k} className="text-caption-1-regular text-text-tertiary whitespace-nowrap">{label}
-                  <b className="block font-data tabular-nums text-body-medium text-text-primary mt-0.5">{healthNumbers.t[k].value}</b>
-                  <DeltaChip delta={healthNumbers.t[k].delta} />
+            {/* Value + caption on the left, the sparkline in the free space beside them, the four small stats on one tight row: all inside the 148px card. */}
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2"><span className="tabular-nums text-title-2-medium text-text-primary">NPR {healthNumbers.t.sales.value}</span><DeltaChip delta={healthNumbers.t.sales.delta} /></div>
+                <div className="text-caption-1-regular text-text-tertiary">Sales (earned)</div>
+              </div>
+              <Spark cur={healthNumbers.d.by_day?.current} prev={healthNumbers.d.by_day?.previous} className="h-[30px] w-[38%] shrink-0" />
+            </div>
+            <div className="grid grid-cols-4 gap-2 mt-auto pt-1.5 border-t border-separator-border">
+              {[['Bookings', 'bookings'], ['Avg ticket', 'avg_ticket'], ['Busy', 'busy'], ['Return', 'return_rate']].map(([label, k]) => (
+                <div key={k} className="text-caption-1-regular text-text-tertiary whitespace-nowrap leading-tight">{label}
+                  <b className="block font-data tabular-nums text-body-medium text-text-primary">{healthNumbers.t[k].value}</b>
                 </div>
               ))}
             </div>
           </>
         ) : r.id === 'money-owed' && owed ? (
           <>
-            <div className="font-data tabular-nums text-title-1-semibold text-text-primary">NPR {num(owed.amount)}</div>
+            <div className="tabular-nums text-title-2-medium text-text-primary">NPR {num(owed.amount)}</div>
             <div className="text-caption-1-regular text-text-tertiary">{owed.count} booking{owed.count === 1 ? '' : 's'} · Completed, not fully paid</div>
           </>
         ) : (

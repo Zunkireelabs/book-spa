@@ -77,7 +77,19 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const header = inBar ? (
     <>
       {createPortal(titleRow, slot)}
-      {tabs && <div className="pt-1 shrink-0">{tabs}</div>}
+      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`pt-1 shrink-0 ${scrollHeader ? 'sticky top-0 z-sticky-filter bg-white' : ''}`}>{tabs}</div>}
+    </>
+  ) : scrollHeader ? (
+    // Title and description scroll away; the tab row stays pinned and the page's own toolbar sticks right under it.
+    <>
+      <div className="pt-4 pb-2.5 shrink-0">
+        {backLabel && (
+          <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
+        )}
+        {titleRow}
+        <p className="text-body-regular text-text-secondary">{description}</p>
+      </div>
+      {tabs && <div data-area-tabs="" className="sticky top-0 z-sticky-filter bg-white border-b border-border shrink-0">{tabs}</div>}
     </>
   ) : (
     <div className="pt-4 pb-2.5 border-b border-border shrink-0">
