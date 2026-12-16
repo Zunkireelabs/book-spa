@@ -522,7 +522,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   }, [stepPairsKey, isComboService, canViewPrices]); // eslint-disable-line react-hooks/exhaustive-deps
   const stepPriceOf = (g) => stepPrices[`${g.serviceId}|${g.staffId || ''}`] || null;
   // exact only when every step is final: it has no tier prices, or its staff is chosen. Otherwise the picker's "from" figure stands.
-  // Migration 491: the combo's % offer comes off the exact total (same rounding as the server); `original` is the pre-offer total, struck through, or null.
+  // Migration 517: the combo's % offer or flat price applies to the exact total (same rule as the server); `original` is the pre-offer total, struck through, or null.
   const { text: comboTotalText, original: comboOriginalTotal } = (() => {
     const sum = comboSums?.[serviceId];
     const fallback = { text: comboPriceText(sum), original: comboOriginalText(sum) };
@@ -530,7 +530,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const rows = comboSlots.map((g) => ({ g, r: stepPriceOf(g) }));
     if (rows.length && rows.every(({ g, r }) => r && (!r.hasTiers || g.staffId))) {
       const raw = rows.reduce((n, { r }) => n + r.price, 0);
-      return { text: formatNPR(applyOffer(raw, sum.offer_percent)), original: sum.offer_percent != null ? formatNPR(raw) : null };
+      return { text: formatNPR(applyOffer(raw, sum.offer_percent, sum.offer_flat)), original: sum.offer_percent != null || sum.offer_flat != null ? formatNPR(raw) : null };
     }
     return fallback;
   })();

@@ -73,6 +73,17 @@ describe('combo price (ZNLY-611)', () => {
     expect(applyOffer(1001, 33)).toBe(670.67);   // 670.67
     expect(applyOffer(1800, null)).toBe(1800);
   });
+  it('a flat price is the whole price and never raises it (the same as combo_offer_price in SQL)', () => {
+    expect(applyOffer(6200, null, 4500)).toBe(4500);
+    expect(applyOffer(4000, null, 4500)).toBe(4000); // flat >= the sum: no offer
+    expect(applyOffer(6200, null, null)).toBe(6200);
+  });
+  it('a flat price: exact "NPR F" even for a tiered combo, original = the lowest sum, struck through', () => {
+    const o = sum({ min_total: 5800, max_total: 6500, offer_flat: 5000 });
+    expect(comboPriceText(o)).toBe('NPR 5,000');
+    expect(comboOriginalText(o)).toBe('from NPR 5,800');
+  });
+  it('a flat price on a combo with missing steps hides nothing it should show', () => { expect(comboPriceText(sum({ missing_steps: 1, offer_flat: 5000 }))).toBe('price needs setting'); expect(comboOriginalText(sum({ missing_steps: 1, offer_flat: 5000 }))).toBeNull(); });
   it('no offer: no original text', () => { expect(comboOriginalText(sum())).toBeNull(); expect(comboOriginalText(sum({ offer_percent: null }))).toBeNull(); });
   it('an offer never hides "price needs setting"', () => { expect(comboPriceText(sum({ missing_steps: 1, offer_percent: 20 }))).toBe('price needs setting'); expect(comboOriginalText(sum({ missing_steps: 1, offer_percent: 20 }))).toBeNull(); });
   it('a plain service ignores combos', () => expect(priceLine(svc('a', 'A'), undefined, true, { a: sum() })).toBe('60 min · NPR 3,499'));
@@ -87,6 +98,19 @@ describe('comboSummaryFromSteps (the editor, unsaved steps)', () => {
     const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], 25);
     expect(comboPriceText(sm)).toBe('NPR 4,650');
     expect(comboOriginalText(sm)).toBe('NPR 6,200');
+  });
+  it('with a flat price being edited: it is the price, original kept', () => {
+    const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], null, 5000);
+    expect(comboPriceText(sm)).toBe('NPR 5,000');
+    expect(comboOriginalText(sm)).toBe('NPR 6,200');
+  });
+  it('a flat price at or above the lowest sum, or 0, is not an offer (the server rule)', () => {
+    [6200, 7000, 0].forEach((f) => {
+      const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], null, f);
+      expect(sm.offer_flat).toBeNull();
+      expect(comboOriginalText(sm)).toBeNull();
+      expect(comboPriceText(sm)).toBe('NPR 6,200');
+    });
   });
 });
 
