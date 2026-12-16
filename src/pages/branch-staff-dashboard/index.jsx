@@ -15,7 +15,6 @@ import DashboardHome from '../dashboard-home';
 import { hasOwnBookingsToday } from '../../lib/dashboardViews';
 import CheckBookingPanel from './components/CheckBookingPanel';
 import CollectPaymentPanel from './components/CollectPaymentPanel';
-import TherapistAvailability from './components/TherapistAvailability';
 import OperationalCalendar from '../branch-manager-dashboard/components/calendar';
 import EnrollMemberPanel from '../branch-manager-dashboard/components/Memberships/EnrollMemberPanel';
 import NewVoucherPanel from '../branch-manager-dashboard/components/Vouchers/NewVoucherPanel';
