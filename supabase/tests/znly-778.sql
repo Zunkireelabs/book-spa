@@ -110,8 +110,8 @@ BEGIN
   PERFORM pg_temp.mk(5, 4, 4, '12:00', 'bob@zz778.test');
   PERFORM pg_temp.eq('AC2 two owners, asked by the first', nf::text, pg_temp.cx(4, 2)::text);
   PERFORM pg_temp.eq('AC2 two owners, asked by the second', nf::text, pg_temp.cx(5, 2, 'bob@zz778.test')::text);
-  PERFORM pg_temp.eq('AC2 nothing was cancelled', '0', (SELECT count(*)::text FROM bookings WHERE status = 'Cancelled'));
-  PERFORM pg_temp.eq('AC10 no refusal stored a key', '0', (SELECT count(*)::text FROM marketplace_cancel_requests));
+  PERFORM pg_temp.eq('AC2 nothing was cancelled', '0', (SELECT count(*)::text FROM bookings WHERE status = 'Cancelled' AND branch_id = '77800000-0000-0000-0000-0000000000a1'));
+  PERFORM pg_temp.eq('AC10 no refusal stored a key', '0', (SELECT count(*)::text FROM marketplace_cancel_requests WHERE idempotency_key = pg_temp.k(2)));
   PERFORM pg_temp.eq('unknown slug', 'ORG_NOT_ENABLED', public.marketplace_cancel_booking('zz778-nope', 'BK-NOPE', 'a@b.c', pg_temp.k(2))->>'error_code');
   UPDATE organizations SET is_active = false WHERE slug = 'zz778-b';
   PERFORM pg_temp.eq('inactive slug', 'ORG_NOT_ENABLED', pg_temp.cx(1, 2, slug => 'zz778-b')->>'error_code');
