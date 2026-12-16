@@ -300,9 +300,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setExtraRows([]); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
     if (slotInfo?.edit) {
       const e = slotInfo.edit; const [f, ...rest] = e.rows;
-      const xr = rest.map((r) => ({ key: `e${r.bookingId}`, bookingId: r.bookingId, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId, start: r.start, locked: r.locked, name: r.name }));
+      const xr = rest.map((r) => ({ key: `e${r.bookingId}`, bookingId: r.bookingId, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId, start: r.start, locked: r.locked, name: r.name, date: r.date }));
       setServiceId(f.serviceId); setSelectedTherapistIds(f.therapistId ? [f.therapistId] : []); setRoomId(f.roomId || ''); setBookingTime(f.start);
-      setSpecialRequests(e.specialRequests || ''); setExtraRows(xr); setFirstEdit({ bookingId: f.bookingId, locked: f.locked, name: f.name });
+      setSpecialRequests(e.specialRequests || ''); setExtraRows(xr); setFirstEdit({ bookingId: f.bookingId, locked: f.locked, name: f.name, date: f.date });
       editBaselineRef.current = JSON.stringify([slotInfo.day, f.start, f.serviceId, f.therapistId ? [f.therapistId] : [], f.roomId || '', e.specialRequests || '', xr, []]);
     }
     initialDraftRef.current = {
@@ -746,11 +746,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setSubmitting(true);
     setError(null);
     const editRows = edit ? [
-      { bookingId: firstEdit?.bookingId || null, serviceId, therapistId: selectedTherapistIds[0] || '', roomId, start: bookingTime },
-      ...extraRows.map((r, i) => ({ bookingId: r.bookingId || null, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId || '', start: extraTimes[i]?.start || r.start })),
+      { bookingId: firstEdit?.bookingId || null, serviceId, therapistId: selectedTherapistIds[0] || '', roomId, start: bookingTime, date: firstEdit?.date },
+      ...extraRows.map((r, i) => ({ bookingId: r.bookingId || null, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId || '', start: extraTimes[i]?.start || r.start, date: r.date })),
     ] : [];
     const payload = edit
-      ? { bookingDate, bookingTime, edit: { visitKey: edit.visitKey, order: editRows.map((r) => r.bookingId), changes: buildEditChanges({ date: bookingDate, specialRequests: specialRequests.trim(), rows: editRows, removed: removedIds }) } }
+      ? { bookingDate, bookingTime, edit: { visitKey: edit.visitKey, order: editRows.map((r) => r.bookingId), changes: buildEditChanges({ date: bookingDate, fromDate: slotInfo?.day, specialRequests: specialRequests.trim(), rows: editRows, removed: removedIds }) } }
       : bookingMode === 'group'
       ? {
           mode: 'group',
@@ -1380,7 +1380,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   firstServices: pickerServices, loading: servicesLoading, openSignal: openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
                   onService: setServiceId, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
-                  onRemove: (next) => { if (!next) return; if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setExtraRows((rs) => rs.slice(1)); },
+                  onRemove: (next) => { if (!next) return; if (firstEdit?.bookingId) setRemovedIds((ids) => [...ids, firstEdit.bookingId]); setFirstEdit(next.bookingId ? { bookingId: next.bookingId, locked: next.locked || '', name: next.name, date: next.date } : null); setServiceId(next.serviceId); setSelectedTherapistIds(next.therapistId ? [next.therapistId] : []); if (next.start) setBookingTime(next.start); setExtraRows((rs) => rs.slice(1)); },
                 }}
                 staffRing={fieldRing('staff')}
                 onRemoved={(id) => setRemovedIds((ids) => [...ids, id])}
