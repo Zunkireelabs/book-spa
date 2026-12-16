@@ -32,4 +32,30 @@ describe('editBookingSlot', () => {
     expect(c.services[1]).toMatchObject({ booking_id: null, therapist_ids: [], remove: false });
     expect(c.services[2]).toMatchObject({ booking_id: 'r9', remove: true });
   });
+
+  // ZNLY-782: a visit can span days; each existing row is sent with its OWN date.
+  describe('buildEditChanges dates (ZNLY-782)', () => {
+    const row = (id, date, extra = {}) => ({ bookingId: id, serviceId: 's', therapistId: 't', roomId: '', start: '10:00', date, ...extra });
+    const dates = (c) => c.services.map((x) => x.date);
+    const D0 = '2026-12-08'; const D1 = '2026-12-09'; const D2 = '2026-12-10';
+    it.each([
+      ['single-day, date unchanged', { date: D0, fromDate: D0, rows: [row('a', D0), row('b', D0)] }, [D0, D0]],
+      ['multi-day, date unchanged: every row keeps its own day', { date: D0, fromDate: D0, rows: [row('a', D0), row('b', D1)] }, [D0, D1]],
+      ['single-day, user moves D0 -> D2: all follow', { date: D2, fromDate: D0, rows: [row('a', D0), row('b', D0)] }, [D2, D2]],
+      ['multi-day, user moves D0 -> D2: only the D0 row moves', { date: D2, fromDate: D0, rows: [row('a', D0), row('b', D1)] }, [D2, D1]],
+      ['locked row on another day: sent with its own unchanged day', { date: D2, fromDate: D0, rows: [row('a', D0), row('b', D1, { locked: 'Paid – can\'t change' })] }, [D2, D1]],
+      ['added service: no per-row date (server uses the top-level one)', { date: D2, fromDate: D0, rows: [row('a', D0), row(null, undefined)] }, [D2, undefined]],
+      ['row with no known date: omitted, as before', { date: D0, fromDate: D0, rows: [row('a', '')] }, [undefined]],
+      ['fromDate omitted: nothing moves', { date: D0, rows: [row('a', D0), row('b', D1)] }, [D0, D1]],
+    ])('%s', (_n, input, want) => { expect(dates(buildEditChanges(input))).toEqual(want); });
+    it('removed rows carry no date; top-level date stays the form date', () => {
+      const c = buildEditChanges({ date: D2, fromDate: D0, rows: [row('a', D0)], removed: ['r9'] });
+      expect(c.date).toBe(D2); expect(c.services[1]).toEqual({ booking_id: 'r9', remove: true, remove_reason: 'Removed in Edit booking' });
+    });
+    it('rows from the slot builder carry their own day', () => {
+      const slot = buildEditSlot({ booking: { ...booking, date: D0 }, blockRows: [{ id: 'r1', serviceId: 's', staffIds: [], start: '10:00', minutes: 30, date: D1, status: 'confirmed' }] });
+      expect(slot.edit.rows[0].date).toBe(D1);
+      expect(buildEditSlot({ booking: { ...booking, visitId: null, date: D0 } }).edit.rows[0].date).toBe(D0);
+    });
+  });
 });

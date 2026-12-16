@@ -18,14 +18,14 @@ export function lockReason(row) {
 /** One form row from a "This booking" block row (utils/bookingBlock toBlockRow). */
 export const formRowFromBlock = (r) => ({
   bookingId: r.id, serviceId: r.serviceId || '', therapistId: r.staffIds?.[0] || '', roomId: r.roomId || '',
-  start: hhmm(r.start), minutes: r.minutes || 0, name: r.name, locked: lockReason(r),
+  start: hhmm(r.start), minutes: r.minutes || 0, name: r.name, locked: lockReason(r), date: r.date || '',
 });
 
 /** One form row from the open booking itself (an OFF org, or a booking with no visit). */
 export const formRowFromBooking = (b) => ({
   bookingId: b.bookingId, serviceId: b.serviceId || '', therapistId: b.therapists?.[0]?.id || '', roomId: b.roomId || '',
   start: hhmm(b.startTime || b.time), minutes: toMin(b.endTime) != null && toMin(b.startTime || b.time) != null ? toMin(b.endTime) - toMin(b.startTime || b.time) : 0, name: b.service || '',
-  locked: lockReason({ status: b.status, paymentStatus: b.paymentStatus, paid: b.amountPaid, final: b.finalAmount }),
+  locked: lockReason({ status: b.status, paymentStatus: b.paymentStatus, paid: b.amountPaid, final: b.finalAmount }), date: b.date || '',
 });
 
 export function buildEditSlot({ booking, blockRows = null, referredBy = '' }) {
@@ -54,15 +54,18 @@ export function buildEditSlot({ booking, blockRows = null, referredBy = '' }) {
   };
 }
 
-/** The p_changes of visit_update: every live row in order; removed rows are listed with remove:true; a row with no bookingId is a NEW service. */
-export function buildEditChanges({ date, specialRequests, rows, removed = [] }) {
+/** The p_changes of visit_update: every live row in order; removed rows are listed with remove:true; a row with no bookingId is a NEW service.
+ *  ZNLY-782: a visit can span days, and the server copies the top-level date onto every row with no date of its own. So each existing row is sent
+ *  with its OWN day; only when the user changed the form's date (fromDate -> date) do the rows that were on fromDate follow it. */
+export function buildEditChanges({ date, fromDate = date, specialRequests, rows, removed = [] }) {
+  const rowDate = (r) => (r.bookingId && r.date ? (date !== fromDate && r.date === fromDate ? date : r.date) : undefined);
   return {
     date,
     special_requests: specialRequests || null,
     services: [
       ...rows.map((r) => ({
         booking_id: r.bookingId || null, service_id: r.serviceId, therapist_ids: r.therapistId ? [r.therapistId] : [],
-        room_id: r.roomId || null, start_time: r.start, remove: false,
+        room_id: r.roomId || null, start_time: r.start, remove: false, ...(rowDate(r) ? { date: rowDate(r) } : {}),
       })),
       ...removed.map((id) => ({ booking_id: id, remove: true, remove_reason: 'Removed in Edit booking' })),
     ],
