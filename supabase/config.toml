@@ -414,6 +414,9 @@ verify_jwt = false
 [functions.marketplace-create-visit]
 verify_jwt = false
 
+[functions.marketplace-cancel-booking]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

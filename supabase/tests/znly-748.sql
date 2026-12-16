@@ -40,10 +40,10 @@ BEGIN
   ------------------------------------------------------------------ AC1 settings read
   UPDATE organizations SET multi_service_bookings = false WHERE id = v_org;
   res := public_get_online_booking_settings(v_slug);
-  ASSERT res = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 OFF org: ' || res::text;
+  ASSERT res = '{"multi_service_bookings":false,"max_online_services":1,"customer_cancel":{"enabled":false,"cutoff_hours":2}}'::jsonb, 'AC1 OFF org: ' || res::text;
   UPDATE organizations SET multi_service_bookings = true WHERE id = v_org;
   res := public_get_online_booking_settings(v_slug);
-  ASSERT res = '{"multi_service_bookings":true,"max_online_services":3}'::jsonb, 'AC1 ON default 3: ' || res::text;
+  ASSERT res = '{"multi_service_bookings":true,"max_online_services":3,"customer_cancel":{"enabled":false,"cutoff_hours":2}}'::jsonb, 'AC1 ON default 3: ' || res::text;
   UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
   ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 5, 'AC1 honours 5';
   UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '1') WHERE id = v_org;
@@ -54,12 +54,12 @@ BEGIN
   ASSERT (public_get_online_booking_settings(v_slug)->>'max_online_services')::int = 3, 'AC1 junk -> default 3';
   UPDATE organizations SET settings = jsonb_set(settings, '{max_online_services}', '5') WHERE id = v_org;
   UPDATE organizations SET marketplace_booking_enabled = false WHERE id = v_org;
-  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 marketplace off -> OFF';
+  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1,"customer_cancel":{"enabled":false,"cutoff_hours":2}}'::jsonb, 'AC1 marketplace off -> OFF';
   UPDATE organizations SET marketplace_booking_enabled = true, is_active = false WHERE id = v_org;
-  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 inactive -> OFF';
+  ASSERT public_get_online_booking_settings(v_slug) = '{"multi_service_bookings":false,"max_online_services":1,"customer_cancel":{"enabled":false,"cutoff_hours":2}}'::jsonb, 'AC1 inactive -> OFF';
   UPDATE organizations SET is_active = true WHERE id = v_org;
-  ASSERT public_get_online_booking_settings('no-such-org') = '{"multi_service_bookings":false,"max_online_services":1}'::jsonb, 'AC1 unknown org';
-  ASSERT (SELECT count(*) FROM jsonb_object_keys(public_get_online_booking_settings(v_slug))) = 2, 'AC1 leaks only two keys';
+  ASSERT public_get_online_booking_settings('no-such-org') = '{"multi_service_bookings":false,"max_online_services":1,"customer_cancel":{"enabled":false,"cutoff_hours":2}}'::jsonb, 'AC1 unknown org';
+  ASSERT (SELECT count(*) FROM jsonb_object_keys(public_get_online_booking_settings(v_slug))) = 3, 'AC1 leaks only three keys';  -- + customer_cancel since ZNLY-777 (migration 518)
 
   ------------------------------------------------------------------ AC2 quote: chain + prices == what create writes
   rowsA := jsonb_build_array(jsonb_build_object('service_id', sT, 'therapist_id', t1), jsonb_build_object('service_id', sT, 'therapist_id', NULL),
