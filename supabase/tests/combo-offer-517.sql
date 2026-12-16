@@ -4,7 +4,7 @@
 --   so the last line absorbs: 2627.63 - 2*875.88 = 875.87. CN = same steps without an offer -> 3003. CT = fixed step 1001 + tiered step (800, tier price 700), offer 10%.
 -- Cases: A staff + online combo booking charges the discounted base, lines sum to base (odd total)   B no offer = identical to today
 --   C a staff change keeps the booking's own offer ratio; a later change of the combo's offer does not re-price it   D a paid booking stays locked
---   E reschedule_booking carries the discounted amount   F issue_invoice succeeds on a discounted combo   G public_get_bookable_services display
+--   E reschedule_booking carries the discounted amount and the lines' offer_percent; a reassign after it keeps the discount (+ drift guard)   F issue_invoice succeeds on a discounted combo   G public_get_bookable_services display
 --   H public_get_combo_offers (rows, grants, inactive org, hidden combo)   I the marketplace RPC (475) keeps exactly its keys   J service_combo_prices returns offer_percent
 \set ON_ERROR_STOP on
 \pset format unaligned
@@ -80,7 +80,7 @@ DO $$ DECLARE f fx; r record; n int; keys text; BEGIN
   PERFORM pg_temp.rec('B1', 'combo with no offer: exactly as 489 (sum, not on offer, no original)', r.price_npr = 3003 AND r.effective_price_npr = 3003 AND NOT r.is_on_offer AND r.original_price_npr IS NULL, to_json(r)::text);
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.ct;
   PERFORM pg_temp.rec('G2', 'tiered combo with 10% offer: from = ROUND(1701*0.9,2) = 1530.90, max = ROUND(1801*0.9,2) = 1620.90, original = 1701',
-    r.price_npr = 1530.90 AND r.min_price = 1530.90 AND r.max_price = 1620.90 AND r.price_type = 'tiered' AND r.is_on_offer AND r.original_price_npr = 1701, to_json(r)::text);
+    r.price_npr = 1530.90 AND r.effective_price_npr = 1530.90 AND r.min_price = 1530.90 AND r.max_price = 1620.90 AND r.price_type = 'tiered' AND r.is_on_offer AND r.original_price_npr = 1701, to_json(r)::text);
   SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.chid;
   PERFORM pg_temp.rec('G3', 'a stored FIXED offer on a combo is not an offer', NOT r.is_on_offer AND r.price_npr = 1001, to_json(r)::text);
 
@@ -98,8 +98,8 @@ DO $$ DECLARE f fx; r record; n int; keys text; BEGIN
 
   -- I: the marketplace RPC (475) returns exactly the same keys per service as before (no new key leaked)
   SELECT string_agg(k, ',' ORDER BY k) INTO keys FROM jsonb_object_keys((public.public_get_marketplace_studio('nuad-thai-spa')->'services'->0)) k;
-  PERFORM pg_temp.rec('I1', 'marketplace services keep exactly the 17 keys of public_get_bookable_services (no new key leaked)',
-    keys = (SELECT string_agg(a, ',' ORDER BY a) FROM unnest(string_to_array('id,name,duration_minutes,price_npr,description,image_url,category_name,category_id,category_display_order,effective_price_npr,is_on_offer,original_price_npr,active_campaign_name,is_combo,price_type,min_price,max_price', ',')) a),
+  PERFORM pg_temp.rec('I1', 'marketplace services keep exactly the 18 keys of public_get_bookable_services (incl. is_couple, 514) (no new key leaked)',
+    keys = (SELECT string_agg(a, ',' ORDER BY a) FROM unnest(string_to_array('id,name,duration_minutes,price_npr,description,image_url,category_name,category_id,category_display_order,effective_price_npr,is_on_offer,original_price_npr,active_campaign_name,is_combo,price_type,min_price,max_price,is_couple', ',')) a),
     COALESCE(keys, 'null'));
 END $$;
 RESET ROLE;
@@ -196,17 +196,42 @@ DO $$ DECLARE f fx; bid uuid; BEGIN
   PERFORM pg_temp.rec('D1', 'a part-paid combo booking is not re-priced on a staff change (base stays 1620.90)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 1620.90, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
 END $$;
 
--- E: reschedule_booking carries the discounted amount (it copies base_amount; it does not copy the lines: a gap older than 517, not asserted here)
+-- E: reschedule_booking carries the discounted amount AND each line's offer_percent (bookings has no link back to the original, so the 517 body of
+--    reschedule_booking copies it); a staff reassign on the rescheduled booking then keeps the discounted share. E4 = drift guard on the function body.
 SET LOCAL ROLE authenticated;
-DO $$ DECLARE f fx; bid uuid; r jsonb; e text; BEGIN
+DO $$ DECLARE f fx; bid uuid; nid uuid; r jsonb; e text; BEGIN
   SELECT * INTO f FROM fx; SELECT bk.id INTO bid FROM bk WHERE k = 'staff_co';
   PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
   BEGIN
-    r := public.reschedule_booking(bid, current_date + 50, '12:00', NULL, NULL, 'Zz 491 move', 'Zz 491 override');
-    PERFORM pg_temp.rec('E1', 'rescheduled combo booking keeps the discounted amount 2627.63', (SELECT base_amount FROM public.bookings WHERE id = (r->>'id')::uuid) = 2627.63, (SELECT base_amount FROM public.bookings WHERE id = (r->>'id')::uuid)::text);
+    r := public.reschedule_booking(bid, current_date + 50, '12:00', NULL, NULL, 'Zz 517 move', 'Zz 517 override');
+    nid := (r->>'id')::uuid;
+    PERFORM pg_temp.rec('E1', 'rescheduled combo booking keeps the discounted amount 2627.63', (SELECT base_amount FROM public.bookings WHERE id = nid) = 2627.63, (SELECT base_amount FROM public.bookings WHERE id = nid)::text);
+    PERFORM pg_temp.rec('E2', 'the rescheduled lines carry the original offer_percent 12.5 and the same shares 875.88 / 875.88 / 875.87',
+      (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = nid) = ARRAY[875.88, 875.88, 875.87]::numeric[]
+      AND (SELECT bool_and(offer_percent = 12.5) FROM public.booking_combo_items WHERE booking_id = nid), '');
   EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; PERFORM pg_temp.rec('E1', 'reschedule_booking on a discounted combo', false, e);
   END;
+  -- E3: tiered combo with a 10% offer: reschedule, THEN reassign the tiered step to the tier staff: the line is 700 * 0.9 = 630.00 (not 700), base 900.90 + 630.00
+  BEGIN
+    bid := pg_temp.staff_book(f.ct, ARRAY[f.sa, f.st], 54, NULL);
+    r := public.reschedule_booking(bid, current_date + 56, '12:00', NULL, NULL, 'Zz 517 move', 'Zz 517 override');
+    nid := (r->>'id')::uuid;
+    UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = nid AND display_order = 1;
+    PERFORM pg_temp.rec('E3', 'reassign after a reschedule keeps the discounted share: line 630.00, base 1530.90, offer_percent still 10',
+      (SELECT base_share_amount FROM public.booking_combo_items WHERE booking_id = nid AND display_order = 1) = 630.00
+      AND (SELECT base_amount FROM public.bookings WHERE id = nid) = 1530.90
+      AND (SELECT bool_and(offer_percent = 10) FROM public.booking_combo_items WHERE booking_id = nid),
+      (SELECT string_agg(base_share_amount || '/' || COALESCE(offer_percent::text, 'NULL'), ' ' ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = nid) || ' base ' || (SELECT base_amount FROM public.bookings WHERE id = nid));
+  EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; PERFORM pg_temp.rec('E3', 'reassign after a reschedule on a discounted tiered combo', false, e);
+  END;
 END $$;
+RESET ROLE;
+-- E4 drift guard: whoever redefines reschedule_booking next must keep copying offer_percent, or a reassign after a reschedule loses the discount again
+DO $$ BEGIN
+  PERFORM pg_temp.rec('E4', 'reschedule_booking copies booking_combo_items.offer_percent (a later redefinition must keep it)',
+    pg_get_functiondef('public.reschedule_booking(uuid,date,time without time zone,uuid,uuid,text,text)'::regprocedure) LIKE '%v_line.offer_percent%', '');
+END $$;
+SET LOCAL ROLE authenticated;
 
 -- F: issue_invoice succeeds on a discounted combo (invoice lines = shares must equal the subtotal)
 DO $$ DECLARE f fx; bid uuid; i public.invoices; e text; BEGIN
