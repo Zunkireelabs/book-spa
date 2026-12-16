@@ -434,7 +434,12 @@ REVOKE ALL ON FUNCTION public.trg_combo_item_tier_reprice() FROM PUBLIC, anon, a
 CREATE OR REPLACE FUNCTION public.enforce_combo_item_column_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $fn$
 BEGIN
-  IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN RETURN NEW; END IF;
+  IF current_user NOT IN ('authenticated', 'anon') OR current_setting('app.booking_guard_skip', true) = 'combo_lines' THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;   -- a BEFORE DELETE trigger that returned NEW (null) would cancel the delete
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION '%', 'COLUMN_NOT_ALLOWED: A combo step cannot be removed by hand.' USING ERRCODE = 'P0001';
+  END IF;
   IF TG_OP = 'INSERT' OR NEW.base_share_amount IS DISTINCT FROM OLD.base_share_amount
      OR NEW.offer_percent IS DISTINCT FROM OLD.offer_percent OR NEW.offer_flat IS DISTINCT FROM OLD.offer_flat OR NEW.fixed_total IS DISTINCT FROM OLD.fixed_total
      OR NEW.booking_id IS DISTINCT FROM OLD.booking_id OR NEW.service_id IS DISTINCT FROM OLD.service_id OR NEW.component_id IS DISTINCT FROM OLD.component_id THEN
@@ -443,6 +448,12 @@ BEGIN
   RETURN NEW;
 END;
 $fn$;
+-- DELETE: 497 attached the guard to INSERT OR UPDATE only. A client could delete one of a booking's lines and then assign a person: the reprice trigger re-sums the lines left and the
+-- base drops, skipping the discount limit (pre-existing since 520). Only the cascade of a booking delete (ON DELETE CASCADE, run as the table owner, tested) and the definer functions
+-- delete lines; no src file does. So the guard trigger now fires on DELETE too, with the same exemption.
+DROP TRIGGER IF EXISTS trg_zzz_combo_item_column_guard ON public.booking_combo_items;
+CREATE TRIGGER trg_zzz_combo_item_column_guard BEFORE INSERT OR UPDATE OR DELETE ON public.booking_combo_items
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_combo_item_column_guard();
 
 -- reschedule_booking: the 519 body (moved_to_id, owner carry, marketplace columns), except each carried combo line keeps its offer_percent / offer_flat (and a flat price is re-split once all lines are in, only when a person moved: a time-only reschedule keeps the saved shares). bookings has no link to the booking a reschedule came from,
 -- so a trigger could not recover it; without this the new booking's lines had NULL and a later staff reassign re-priced them with no offer. Grants as 519.

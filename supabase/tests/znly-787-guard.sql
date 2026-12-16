@@ -15,11 +15,14 @@ INSERT INTO rooms (id, branch_id, name, capacity, is_active) VALUES
 INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active, is_service_staff, show_online) VALUES
   ('78720000-0000-0000-0000-000000000001', '78720000-0000-0000-0000-0000000000a1', 'Asha', 'Female', '78720000-0000-0000-0000-00000000000a', true, true, true),
   ('78720000-0000-0000-0000-000000000002', '78720000-0000-0000-0000-0000000000a1', 'Bina', 'Female', '78720000-0000-0000-0000-00000000000a', true, true, true);
-INSERT INTO auth.users (id, email) VALUES ('78720000-0000-0000-0000-000000000101', 'zz787g-staff@example.test'), ('78720000-0000-0000-0000-000000000102', 'zz787g-mgr@example.test');
+INSERT INTO auth.users (id, email) VALUES ('78720000-0000-0000-0000-000000000101', 'zz787g-staff@example.test'), ('78720000-0000-0000-0000-000000000102', 'zz787g-mgr@example.test'),
+  ('78720000-0000-0000-0000-000000000103', 'zz787g-admin@example.test');
 INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, calendar_visibility) VALUES
   ('78720000-0000-0000-0000-000000000101', 'zz787g-staff@example.test', 'ZZ Staff', 'staff', '78720000-0000-0000-0000-0000000000a1', '78720000-0000-0000-0000-00000000000a', 'email', 'all'),
-  ('78720000-0000-0000-0000-000000000102', 'zz787g-mgr@example.test', 'ZZ Manager', 'manager', '78720000-0000-0000-0000-0000000000a1', '78720000-0000-0000-0000-00000000000a', 'email', 'all');
-INSERT INTO user_branches (user_id, branch_id) VALUES ('78720000-0000-0000-0000-000000000101', '78720000-0000-0000-0000-0000000000a1'), ('78720000-0000-0000-0000-000000000102', '78720000-0000-0000-0000-0000000000a1');
+  ('78720000-0000-0000-0000-000000000102', 'zz787g-mgr@example.test', 'ZZ Manager', 'manager', '78720000-0000-0000-0000-0000000000a1', '78720000-0000-0000-0000-00000000000a', 'email', 'all'),
+  ('78720000-0000-0000-0000-000000000103', 'zz787g-admin@example.test', 'ZZ Admin', 'admin', '78720000-0000-0000-0000-0000000000a1', '78720000-0000-0000-0000-00000000000a', 'email', 'all');
+INSERT INTO user_branches (user_id, branch_id) VALUES ('78720000-0000-0000-0000-000000000101', '78720000-0000-0000-0000-0000000000a1'), ('78720000-0000-0000-0000-000000000102', '78720000-0000-0000-0000-0000000000a1'),
+  ('78720000-0000-0000-0000-000000000103', '78720000-0000-0000-0000-0000000000a1');
 -- steps A, B (1000 each) and three combos of them: 10% off, a flat price 1500, and an own price (override) 1800
 INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value, combo_price_override) VALUES
   ('78720000-0000-0000-0000-0000000f00a1', '78720000-0000-0000-0000-00000000000a', 'ZZ787g step A', 30, 1000, false, false, NULL, NULL, NULL),
@@ -48,6 +51,17 @@ BEGIN
   PERFORM pg_temp.as_user(u);
   SET LOCAL ROLE authenticated;
   BEGIN EXECUTE format('UPDATE booking_combo_items SET %s WHERE booking_id = %L', setclause, pg_temp.b(n));
+  EXCEPTION WHEN OTHERS THEN r := SQLERRM; END;
+  RESET ROLE;
+  RETURN r;
+END $$;
+-- a client's DELETE of the lines of booking n (optionally one display_order) as role authenticated: the error text, or 'ok'
+CREATE FUNCTION pg_temp.client_del(u int, n int, ord int DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text := 'ok';
+BEGIN
+  PERFORM pg_temp.as_user(u);
+  SET LOCAL ROLE authenticated;
+  BEGIN DELETE FROM booking_combo_items WHERE booking_id = pg_temp.b(n) AND (ord IS NULL OR display_order = ord);
   EXCEPTION WHEN OTHERS THEN r := SQLERRM; END;
   RESET ROLE;
   RETURN r;
@@ -183,6 +197,62 @@ BEGIN
     (SELECT therapist_id::text FROM booking_combo_items WHERE booking_id = v AND display_order = 0));
 END $$;
 
+-- ── D: a client cannot DELETE a combo line (delete one of two, then assign a person: the reprice re-sums what is left and the base drops) ──
+UPDATE services SET price_npr = 1000 WHERE id = '78720000-0000-0000-0000-0000000f00a2';   -- back to 1000 (the T section made step B cheaper)
+SELECT pg_temp.book(101, 5, '78720000-0000-0000-0000-0000000f00c4');
+SELECT pg_temp.book(101, 6, '78720000-0000-0000-0000-0000000f00c4');
+SELECT pg_temp.book(101, 7, '78720000-0000-0000-0000-0000000f00c4');
+DO $$
+DECLARE u int;
+BEGIN
+  FOREACH u IN ARRAY ARRAY[101, 102] LOOP
+    PERFORM pg_temp.eq('D1 user ' || u || ' DELETE of one line refused', 'true', (pg_temp.client_del(u, 5, 1) LIKE 'COLUMN_NOT_ALLOWED: A combo step cannot be removed%')::text);
+    PERFORM pg_temp.eq('D2 user ' || u || ' DELETE of all lines refused', 'true', (pg_temp.client_del(u, 5) LIKE 'COLUMN_NOT_ALLOWED: A combo step cannot be removed%')::text);
+  END LOOP;
+  PERFORM pg_temp.eq('D3 both lines are still there, price unchanged', '1000.00/1000.00 2000.00', pg_temp.shares(5) || ' ' || pg_temp.base(5));
+  -- the PoC end to end: the delete is refused, so the assign that follows keeps the base
+  PERFORM pg_temp.as_user(101);
+  SET LOCAL ROLE authenticated;
+  UPDATE booking_combo_items SET therapist_id = '78720000-0000-0000-0000-000000000002' WHERE booking_id = pg_temp.b(5) AND display_order = 0;
+  RESET ROLE;
+  PERFORM pg_temp.eq('D4 PoC: delete refused, then assign a person: base stays 2000.00 with 2 lines', '2 2000.00', (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(5)) || ' ' || pg_temp.base(5));
+END $$;
+-- the cascade of a booking delete still works. Nothing in the app lets a client DELETE a booking (no DELETE policy), so the cascade is tried three ways:
+--  (a) admin_delete_booking (the app's path: definer, admin only); (b) a client role given a DELETE policy for this test only, so the cascade runs under the client's session;
+--  (c) the owner.
+DO $$
+DECLARE e text := 'none';
+BEGIN
+  PERFORM pg_temp.as_user(103);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.admin_delete_booking(pg_temp.b(6), 'zz787g test: delete a combo booking');
+  RESET ROLE;
+  PERFORM pg_temp.eq('C1 admin_delete_booking removed the booking and its lines', '0 0', (SELECT count(*) FROM bookings WHERE id = pg_temp.b(6)) || ' ' || (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(6)));
+  CREATE POLICY zz787g_delete_probe ON bookings FOR DELETE TO authenticated USING (true);
+  PERFORM pg_temp.as_user(101);
+  SET LOCAL ROLE authenticated;
+  BEGIN DELETE FROM bookings WHERE id = pg_temp.b(7); EXCEPTION WHEN OTHERS THEN e := SQLERRM; END;
+  RESET ROLE;
+  DROP POLICY zz787g_delete_probe ON bookings;
+  PERFORM pg_temp.eq('C2 a client-role DELETE of a booking cascades to its lines (no guard error)', 'none 0 0', e || ' ' || (SELECT count(*) FROM bookings WHERE id = pg_temp.b(7)) || ' ' || (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(7)));
+  DELETE FROM bookings WHERE id = pg_temp.b(4);
+  PERFORM pg_temp.eq('C3 the owner deleting a booking cascades to its lines', '0', (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(4))::text);
+END $$;
+-- another cascade: an admin deleting a combo component sets component_id to NULL on the lines that came from it (ON DELETE SET NULL): the guard on component_id must let that through
+SELECT pg_temp.book(101, 8, '78720000-0000-0000-0000-0000000f00c4');
+UPDATE booking_combo_items SET component_id = (SELECT id FROM combo_package_components WHERE combo_service_id = '78720000-0000-0000-0000-0000000f00c4' AND display_order = 0)
+ WHERE booking_id = pg_temp.b(8) AND display_order = 0;
+DO $$
+DECLARE e text := 'none';
+BEGIN
+  PERFORM pg_temp.eq('K0 a line is tied to its component', '1', (SELECT count(*)::text FROM booking_combo_items WHERE booking_id = pg_temp.b(8) AND component_id IS NOT NULL));
+  PERFORM pg_temp.as_user(103);
+  SET LOCAL ROLE authenticated;
+  BEGIN DELETE FROM combo_package_components WHERE combo_service_id = '78720000-0000-0000-0000-0000000f00c4' AND display_order = 0; EXCEPTION WHEN OTHERS THEN e := SQLERRM; END;
+  RESET ROLE;
+  PERFORM pg_temp.eq('K1 an admin can delete a combo component that lines reference (component_id -> NULL, no guard error)', 'none 0', e || ' ' || (SELECT count(*) FROM booking_combo_items WHERE booking_id = pg_temp.b(8) AND component_id IS NOT NULL));
+END $$;
+
 -- ── L: the app's own paths that write booking_combo_items still pass the guard ──
 DO $$
 DECLARE r jsonb; v uuid; e text;
@@ -210,12 +280,12 @@ BEGIN
   PERFORM pg_temp.as_user(102);
   SET LOCAL ROLE authenticated;
   BEGIN
-    UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'zz787g test' WHERE id = pg_temp.b(4);
+    UPDATE bookings SET status = 'Cancelled', cancellation_reason = 'zz787g test' WHERE id = pg_temp.b(8);
   EXCEPTION WHEN OTHERS THEN e := SQLERRM;
   END;
   RESET ROLE;
   PERFORM pg_temp.eq('L5 cancelling a combo booking passes the guard (no error)', 'none', COALESCE(e, 'none'));
-  PERFORM pg_temp.eq('L6 ... and sync_combo_items_booking_active switched its lines off', 'false', (SELECT bool_or(booking_active)::text FROM booking_combo_items WHERE booking_id = pg_temp.b(4)));
+  PERFORM pg_temp.eq('L6 ... and sync_combo_items_booking_active switched its lines off', 'false', (SELECT bool_or(booking_active)::text FROM booking_combo_items WHERE booking_id = pg_temp.b(8)));
 END $$;
 
 SELECT 'FAILS: 0';

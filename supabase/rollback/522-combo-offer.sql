@@ -3,7 +3,7 @@
 -- ORDER: roll the FRONTEND back first (the combo price / offer editor in src, which reads and writes the new columns), then run this.
 -- DATA LOSS (columns): booking_combo_items.offer_percent / offer_flat / fixed_total (the offer each combo booking line was written with) and services.combo_price_override
 -- (a combo's own price) are dropped with their values. The booking and line amounts already written (base_share_amount, bookings.base_amount) stay as they are.
--- Bodies restored: reschedule_booking = 519, public_get_bookable_services = 514, _combo_write_lines = 497, enforce_combo_item_column_guard = 497,
+-- Bodies restored: reschedule_booking = 519, public_get_bookable_services = 514, _combo_write_lines = 497, enforce_combo_item_column_guard (and its INSERT OR UPDATE trigger) = 497,
 -- combo_price_summary / service_combo_prices = 489, trg_combo_item_tier_reprice = 382.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -270,6 +270,11 @@ BEGIN
   RETURN NEW;
 END;
 $fn$;
+
+-- 497 attached the guard to INSERT OR UPDATE only (522 added DELETE)
+DROP TRIGGER IF EXISTS trg_zzz_combo_item_column_guard ON public.booking_combo_items;
+CREATE TRIGGER trg_zzz_combo_item_column_guard BEFORE INSERT OR UPDATE ON public.booking_combo_items
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_combo_item_column_guard();
 
 -- 497 body of _combo_write_lines
 CREATE OR REPLACE FUNCTION public._combo_write_lines(p_booking_id uuid, p_items jsonb, p_override text DEFAULT NULL::text)
