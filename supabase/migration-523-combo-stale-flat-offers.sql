@@ -2,6 +2,8 @@
 -- Since 522 a flat price is an offer only while 0 < price < the combo's lowest price (combo_price_summary.min_total: its price override, else the lowest sum of
 -- its steps). A stored 'fixed' value at or above that is ignored today, so it changes nothing now; but it would silently become a discount the day the steps
 -- are re-priced down. offer_enabled -> false; offer_type / offer_value stay, so an admin can switch it back on. Same rule as 522, for every tenant.
+-- A combo with a step that has no price yet (combo_price_summary.missing_steps > 0) is skipped: its min_total only counts the priced steps, so it is too low
+-- and a flat offer that is a real offer once that step is priced would be switched off by mistake (this is a one-way data change).
 -- Not touched: percent offers, flat offers that ARE offers (value < min_total), single services, any booking / booking_combo_items row. Combos with no steps
 -- have no min_total and are left alone. Idempotent: a second run finds nothing left to switch off.
 -- Which combos were switched off is printed as a NOTICE (ids), so the change can be reversed one by one.
@@ -20,6 +22,7 @@ BEGIN
      WHERE cs.combo_id = s.id
        AND s.is_combo
        AND s.offer_enabled
+       AND cs.missing_steps = 0
        AND s.offer_type = 'fixed'
        AND s.offer_value >= cs.min_total
     RETURNING s.id

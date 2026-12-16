@@ -25,7 +25,8 @@ INSERT INTO services (id, org_id, name, duration_minutes, price_npr, price_type)
   ('78710000-0000-0000-0000-0000000f0001', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step a', 30, 1000, 'fixed'),
   ('78710000-0000-0000-0000-0000000f0002', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step b', 30, 1000, 'fixed'),
   ('78710000-0000-0000-0000-0000000f0003', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step tiered', 30, 1000, 'tiered'),
-  ('78710000-0000-0000-0000-0000000f0004', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step cheap', 30, 5, 'fixed');
+  ('78710000-0000-0000-0000-0000000f0004', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step cheap', 30, 5, 'fixed'),
+  ('78710000-0000-0000-0000-0000000f0005', '78710000-0000-0000-0000-00000000000a', 'ZZ787b step no price yet', 30, 0, 'no_default');
 INSERT INTO price_tiers (id, org_id, name) VALUES ('78710000-0000-0000-0000-0000000a0001', '78710000-0000-0000-0000-00000000000a', 'ZZ787b tier');
 INSERT INTO service_tier_prices (service_id, price_tier_id, price_npr) VALUES ('78710000-0000-0000-0000-0000000f0003', '78710000-0000-0000-0000-0000000a0001', 700);
 
@@ -42,6 +43,7 @@ INSERT INTO cb VALUES
   ('ovr_lt', '78710000-0000-0000-0000-0000000c0008', ARRAY['78710000-0000-0000-0000-0000000f0001','78710000-0000-0000-0000-0000000f0002']::uuid[], true,  'fixed',   4000, 5000, true),  -- override 5000: flat below it (above the sum 2000, still an offer)
   ('off',    '78710000-0000-0000-0000-0000000c0009', ARRAY['78710000-0000-0000-0000-0000000f0001','78710000-0000-0000-0000-0000000f0002']::uuid[], false, 'fixed',   3000, NULL, false), -- already off: stays off
   ('pct_small','78710000-0000-0000-0000-0000000c000b', ARRAY['78710000-0000-0000-0000-0000000f0004']::uuid[],                                      true,  'percent', 10,   NULL, true),  -- percent 10 is >= the lowest price 5: a percent is not a price, never touched
+  ('unpriced','78710000-0000-0000-0000-0000000c000c', ARRAY['78710000-0000-0000-0000-0000000f0001','78710000-0000-0000-0000-0000000f0005']::uuid[], true,  'fixed',   1500, NULL, true),  -- one step has no price yet: the lowest sum 1000 only counts the priced step, so 1500 is NOT known to be stale
   ('none',   '78710000-0000-0000-0000-0000000c000a', ARRAY[]::uuid[],                                                                             true,  'fixed',   3000, NULL, true);  -- no steps: no lowest price, left alone
 INSERT INTO services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value, combo_price_override)
   SELECT id, '78710000-0000-0000-0000-00000000000a', 'ZZ787b combo ' || k, 60, 100, true, en, ty, val, ovr FROM cb;
@@ -73,7 +75,8 @@ CREATE FUNCTION pg_temp.snap() RETURNS text LANGUAGE sql AS $$
 CREATE TEMP TABLE before AS SELECT pg_temp.snap() AS s;
 CREATE TEMP TABLE en_before AS SELECT id, offer_enabled FROM services;
 
-SELECT pg_temp.eq('S0 the fixture starts as designed', '4', (SELECT count(*)::text FROM cb WHERE en AND ty = 'fixed' AND val >= (SELECT min_total FROM combo_price_summary(ARRAY[cb.id]))));
+SELECT pg_temp.eq('S0 the fixture starts as designed: 4 stale flat offers with every step priced, +1 (unpriced) that min_total alone would call stale', '4 5',
+  (SELECT (count(*) FILTER (WHERE cs.missing_steps = 0)) || ' ' || count(*) FROM cb, LATERAL combo_price_summary(ARRAY[cb.id]) cs WHERE cb.en AND cb.ty = 'fixed' AND cb.val >= cs.min_total));
 SELECT pg_temp.eq('S0 a booking with 2 lines exists', '1 2', (SELECT count(*) || ' ' || (SELECT count(*) FROM booking_combo_items WHERE booking_id = '78710000-0000-0000-0000-0000000b0001') FROM bookings WHERE id = '78710000-0000-0000-0000-0000000b0001'));
 
 -- ── run 1 ──
