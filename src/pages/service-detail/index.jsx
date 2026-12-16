@@ -475,7 +475,7 @@ const ServiceDetailPage = () => {
                 <p className="font-caption text-xs text-accent flex items-center gap-1.5">
                   <Icon name="Info" size={14} />
                   {isEdit
-                    ? `Changes apply to new appointments. Booked ones keep their price unless their ${staffLabel.toLowerCase()} or time changes before payment.`
+                    ? `Changes apply to new appointments. Booked ones keep their price unless their ${staffLabel.toLowerCase()} changes before payment.`
                     : `New services will be immediately available for booking across all ${branchWordPlural}.`}
                 </p>
               </div>
