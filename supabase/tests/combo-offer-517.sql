@@ -5,7 +5,7 @@
 -- Cases: A staff + online combo booking charges the discounted base, lines sum to base (odd total)   B no offer = identical to today
 --   C a staff change keeps the booking's own offer ratio; a later change of the combo's offer does not re-price it   D a paid booking stays locked
 --   E reschedule_booking carries the discounted amount and the lines' offer_percent; a reassign after it keeps the discount (+ drift guard)   F issue_invoice succeeds on a discounted combo   G public_get_bookable_services display
---   K flat price (see below)   H public_get_combo_offers (rows, grants, inactive org, hidden combo)   I the marketplace RPC (475) keeps exactly its keys   J service_combo_prices returns offer_percent
+--   K flat price (see below)   L price override (see below)   H public_get_combo_offers (rows, grants, inactive org, hidden combo)   I the marketplace RPC (475) keeps exactly its keys   J service_combo_prices returns offer_percent
 \set ON_ERROR_STOP on
 \pset format unaligned
 \pset tuples_only on
@@ -16,7 +16,7 @@ $$ BEGIN INSERT INTO res VALUES (p_n, p_what, COALESCE(p_ok, false), p_ev); END 
 GRANT ALL ON res TO anon, authenticated, service_role;
 
 CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS co, gen_random_uuid() AS cn, gen_random_uuid() AS cd, gen_random_uuid() AS ct, gen_random_uuid() AS chid, gen_random_uuid() AS cnone,
-  gen_random_uuid() AS st2, gen_random_uuid() AS cf, gen_random_uuid() AS cft, gen_random_uuid() AS cfx, gen_random_uuid() AS tier2, gen_random_uuid() AS th2,
+  gen_random_uuid() AS ovh, gen_random_uuid() AS ovl, gen_random_uuid() AS ovt, gen_random_uuid() AS ovp, gen_random_uuid() AS ovf, gen_random_uuid() AS ovb, gen_random_uuid() AS st2, gen_random_uuid() AS cf, gen_random_uuid() AS cft, gen_random_uuid() AS cfx, gen_random_uuid() AS tier2, gen_random_uuid() AS th2,
   gen_random_uuid() AS sa, gen_random_uuid() AS sb, gen_random_uuid() AS sc, gen_random_uuid() AS st, gen_random_uuid() AS tier, gen_random_uuid() AS th,
   gen_random_uuid() AS org2, gen_random_uuid() AS co2, gen_random_uuid() AS s2a,
   '00000000-0000-0000-0000-000000000001'::uuid AS org, 'b0000000-0000-0000-0000-000000000001'::uuid AS smoke,
@@ -379,6 +379,127 @@ DO $$ DECLARE f fx; r record; n int; BEGIN
     n = 1 AND NOT EXISTS (SELECT 1 FROM public.public_get_combo_offers('nuad-thai-spa') WHERE combo_id = f.cfx), n::text);
 END $$;
 RESET ROLE;
+
+-- L: a PRICE OVERRIDE on a combo (services.combo_price_override: the combo's own price, higher OR lower than the sum of its steps; an offer is taken off it).
+--    ovh = 3 fixed steps (sum 3003), override 4000. ovl = same steps, override 2000. ovt = sa + st2 (sum 1601..1801), override 1800.
+--    ovp = override 2000 + 10% offer (-> 1800). ovf = override 2000 + flat 1500 (-> 1500). ovb = override 1000 + flat 1200 (>= override: not an offer -> 1000).
+INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value, combo_price_override)
+  SELECT ovh, org, 'Zz 517 override 4000', 90, 100, true, false, NULL::text, NULL::numeric, 4000 FROM fx
+  UNION ALL SELECT ovl, org, 'Zz 517 override 2000', 90, 100, true, false, NULL, NULL, 2000 FROM fx
+  UNION ALL SELECT ovt, org, 'Zz 517 override 1800 tiered', 60, 100, true, false, NULL, NULL, 1800 FROM fx
+  UNION ALL SELECT ovp, org, 'Zz 517 override 2000 + 10%', 90, 100, true, true, 'percent', 10, 2000 FROM fx
+  UNION ALL SELECT ovf, org, 'Zz 517 override 2000 + flat 1500', 90, 100, true, true, 'fixed', 1500, 2000 FROM fx
+  UNION ALL SELECT ovb, org, 'Zz 517 override 1000 + flat 1200', 90, 100, true, true, 'fixed', 1200, 1000 FROM fx;
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order)
+  SELECT ovh, sa, 0 FROM fx UNION ALL SELECT ovh, sb, 1 FROM fx UNION ALL SELECT ovh, sc, 2 FROM fx
+  UNION ALL SELECT ovl, sa, 0 FROM fx UNION ALL SELECT ovl, sb, 1 FROM fx UNION ALL SELECT ovl, sc, 2 FROM fx
+  UNION ALL SELECT ovt, sa, 0 FROM fx UNION ALL SELECT ovt, st2, 1 FROM fx
+  UNION ALL SELECT ovp, sa, 0 FROM fx UNION ALL SELECT ovp, sb, 1 FROM fx UNION ALL SELECT ovp, sc, 2 FROM fx
+  UNION ALL SELECT ovf, sa, 0 FROM fx UNION ALL SELECT ovf, sb, 1 FROM fx UNION ALL SELECT ovf, sc, 2 FROM fx
+  UNION ALL SELECT ovb, sa, 0 FROM fx UNION ALL SELECT ovb, sb, 1 FROM fx UNION ALL SELECT ovb, sc, 2 FROM fx;
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE f fx; bid uuid; sh numeric[]; BEGIN
+  SELECT * INTO f FROM fx;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  bid := pg_temp.staff_book(f.ovh, ARRAY[f.sa, f.sb, f.sc], 70); INSERT INTO bk VALUES ('ov_hi', bid);
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('L1', 'override 4000 ABOVE the sum 3003: base 4000, lines 1333.33 / 1333.33 / 1333.34 (sum 4000), fixed_total 4000 and no percent / flat',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 4000 AND sh = ARRAY[1333.33, 1333.33, 1333.34]::numeric[]
+    AND (SELECT bool_and(fixed_total = 4000 AND offer_percent IS NULL AND offer_flat IS NULL) FROM public.booking_combo_items WHERE booking_id = bid), sh::text);
+  bid := pg_temp.staff_book(f.ovl, ARRAY[f.sa, f.sb, f.sc], 71); INSERT INTO bk VALUES ('ov_lo', bid);
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('L2', 'override 2000 BELOW the sum 3003: base 2000, lines 666.67 / 666.67 / 666.66 (sum 2000)',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 2000 AND sh = ARRAY[666.67, 666.67, 666.66]::numeric[] AND (SELECT sum(x) FROM unnest(sh) x) = 2000, sh::text);
+  bid := pg_temp.staff_book(f.ovt, ARRAY[f.sa, f.st2], 72, NULL); INSERT INTO bk VALUES ('ov_t', bid);
+  PERFORM pg_temp.rec('L3', 'tiered combo, override 1800, no staff (raw 1001 + 800 = 1801): base 1800 (not the sum), lines ROUND(1001*1800/1801,2) + the rest',
+    (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = bid) = ARRAY[ROUND(1001 * 1800 / 1801.0, 2), 1800 - ROUND(1001 * 1800 / 1801.0, 2)]
+    AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1800, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  -- interplay: the override is the base, an offer comes off it
+  bid := pg_temp.staff_book(f.ovp, ARRAY[f.sa, f.sb, f.sc], 73);
+  PERFORM pg_temp.rec('L4', 'override 2000 + 10% offer: the percent comes off the override, base 1800',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 1800 AND (SELECT sum(base_share_amount) FROM public.booking_combo_items WHERE booking_id = bid) = 1800 AND (SELECT bool_and(fixed_total = 1800) FROM public.booking_combo_items WHERE booking_id = bid), (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  bid := pg_temp.staff_book(f.ovf, ARRAY[f.sa, f.sb, f.sc], 74);
+  PERFORM pg_temp.rec('L5', 'override 2000 + flat 1500: the flat price is the price, base 1500',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 1500 AND (SELECT sum(base_share_amount) FROM public.booking_combo_items WHERE booking_id = bid) = 1500, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  bid := pg_temp.staff_book(f.ovb, ARRAY[f.sa, f.sb, f.sc], 75);
+  PERFORM pg_temp.rec('L6', 'override 1000 + flat 1200 (flat NOT below the override: not an offer): base 1000',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 1000, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+END $$;
+RESET ROLE;
+-- L7: reassign on a tiered overridden combo keeps the override (two staff on different tiers)
+DO $$ DECLARE f fx; bid uuid; BEGIN
+  SELECT * INTO f FROM fx; SELECT id INTO bid FROM bk WHERE k = 'ov_t';
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('L7', 'reassign to the tier-700 staff (raw 1001 + 700): base stays 1800, lines ROUND(1001*1800/1701,2) + the rest',
+    (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = bid) = ARRAY[ROUND(1001 * 1800 / 1701.0, 2), 1800 - ROUND(1001 * 1800 / 1701.0, 2)]
+    AND (SELECT base_amount FROM public.bookings WHERE id = bid) = 1800, (SELECT array_agg(base_share_amount ORDER BY display_order)::text FROM public.booking_combo_items WHERE booking_id = bid));
+  UPDATE public.booking_combo_items SET therapist_id = f.th2 WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('L8', 'reassign to the tier-600 staff (raw 1001 + 600): base still 1800, shares sum to 1800',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 1800 AND (SELECT sum(base_share_amount) FROM public.booking_combo_items WHERE booking_id = bid) = 1800
+    AND (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = bid) = ARRAY[ROUND(1001 * 1800 / 1601.0, 2), 1800 - ROUND(1001 * 1800 / 1601.0, 2)], '');
+  -- clearing the override: the booking keeps its price, a NEW booking is the sum of the steps again
+  UPDATE public.services SET combo_price_override = NULL WHERE id = f.ovt;
+  UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = bid AND display_order = 1;
+  PERFORM pg_temp.rec('L9', 'the override cleared afterwards does not re-price the existing booking (still 1800)', (SELECT base_amount FROM public.bookings WHERE id = bid) = 1800, (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$ DECLARE f fx; bid uuid; nid uuid; r jsonb; e text; BEGIN
+  SELECT * INTO f FROM fx;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', f.admin, 'role', 'authenticated')::text, true);
+  bid := pg_temp.staff_book(f.ovt, ARRAY[f.sa, f.st2], 76, NULL);
+  PERFORM pg_temp.rec('L10', 'override cleared: a new booking of the same combo is the sum of the steps again (1001 + 800 = 1801), no fixed_total',
+    (SELECT base_amount FROM public.bookings WHERE id = bid) = 1801 AND NOT EXISTS (SELECT 1 FROM public.booking_combo_items WHERE booking_id = bid AND fixed_total IS NOT NULL), (SELECT base_amount FROM public.bookings WHERE id = bid)::text);
+  UPDATE public.services SET combo_price_override = 1800 WHERE id = f.ovt;
+  -- reschedule keeps it, a reassign afterwards still gives exactly the override
+  BEGIN
+    bid := pg_temp.staff_book(f.ovt, ARRAY[f.sa, f.st2], 77, NULL);
+    r := public.reschedule_booking(bid, current_date + 79, '12:00', NULL, NULL, 'Zz 517 move', 'Zz 517 override');
+    nid := (r->>'id')::uuid;
+    PERFORM pg_temp.rec('L11', 'rescheduled overridden booking: base 1800, lines carry fixed_total 1800, shares sum to 1800',
+      (SELECT base_amount FROM public.bookings WHERE id = nid) = 1800 AND (SELECT sum(base_share_amount) FROM public.booking_combo_items WHERE booking_id = nid) = 1800
+      AND (SELECT bool_and(fixed_total = 1800) FROM public.booking_combo_items WHERE booking_id = nid), '');
+    UPDATE public.booking_combo_items SET therapist_id = f.th WHERE booking_id = nid AND display_order = 1;
+    PERFORM pg_temp.rec('L12', 'reassign after the reschedule keeps the override: base 1800, lines ROUND(1001*1800/1701,2) + the rest',
+      (SELECT array_agg(base_share_amount ORDER BY display_order) FROM public.booking_combo_items WHERE booking_id = nid) = ARRAY[ROUND(1001 * 1800 / 1701.0, 2), 1800 - ROUND(1001 * 1800 / 1701.0, 2)]
+      AND (SELECT base_amount FROM public.bookings WHERE id = nid) = 1800, (SELECT array_agg(base_share_amount ORDER BY display_order)::text FROM public.booking_combo_items WHERE booking_id = nid));
+  EXCEPTION WHEN OTHERS THEN e := SQLSTATE || ' ' || SQLERRM; PERFORM pg_temp.rec('L11', 'reschedule + reassign on an overridden combo', false, e);
+  END;
+END $$;
+-- L13: the staff picker rows
+DO $$ DECLARE f fx; r record; BEGIN
+  SELECT * INTO f FROM fx;
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.ovh;
+  PERFORM pg_temp.rec('L13', 'service_combo_prices, overridden combo: min = max = override 4000, price_override 4000, no offer', r.min_total = 4000 AND r.max_total = 4000 AND r.price_override = 4000 AND r.offer_percent IS NULL AND r.offer_flat IS NULL, to_json(r)::text);
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.ovb;
+  PERFORM pg_temp.rec('L14', 'a flat offer at or above the override is not an offer (override 1000, flat 1200)', r.offer_flat IS NULL AND r.price_override = 1000, to_json(r)::text);
+  SELECT * INTO r FROM public.service_combo_prices() WHERE combo_id = f.ovf;
+  PERFORM pg_temp.rec('L15', 'a flat offer below the override is an offer (override 2000, flat 1500)', r.offer_flat = 1500 AND r.min_total = 2000, to_json(r)::text);
+END $$;
+-- L16: the table guard: a override must be > 0 and only a combo may have one
+DO $$ DECLARE f fx; e1 text; e2 text; BEGIN
+  SELECT * INTO f FROM fx;
+  BEGIN UPDATE public.services SET combo_price_override = 0 WHERE id = f.ovh; EXCEPTION WHEN check_violation THEN e1 := 'zero refused'; END;
+  BEGIN UPDATE public.services SET combo_price_override = 500 WHERE id = f.sa; EXCEPTION WHEN check_violation THEN e2 := 'non-combo refused'; END;
+  PERFORM pg_temp.rec('L16', 'combo_price_override must be > 0 and only on a combo (CHECK)', e1 IS NOT NULL AND e2 IS NOT NULL, COALESCE(e1, 'zero allowed') || ' / ' || COALESCE(e2, 'non-combo allowed'));
+END $$;
+RESET ROLE;
+SET LOCAL ROLE anon;
+DO $$ DECLARE f fx; r record; bid uuid; BEGIN
+  SELECT * INTO f FROM fx;
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.ovh;
+  PERFORM pg_temp.rec('L17', 'public output, override 4000: price / effective / min / max = 4000, type fixed, NOT on offer, no original', r.price_npr = 4000 AND r.effective_price_npr = 4000 AND r.min_price = 4000 AND r.max_price = 4000 AND r.price_type = 'fixed' AND NOT r.is_on_offer AND r.original_price_npr IS NULL, to_json(r)::text);
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.ovp;
+  PERFORM pg_temp.rec('L18', 'public output, override 2000 + 10%: 1800, on offer, original 2000 (the override, not the sum)', r.price_npr = 1800 AND r.min_price = 1800 AND r.max_price = 1800 AND r.is_on_offer AND r.original_price_npr = 2000, to_json(r)::text);
+  SELECT * INTO r FROM public.public_get_bookable_services('nuad-thai-spa') WHERE id = f.ovf;
+  PERFORM pg_temp.rec('L19', 'public output, override 2000 + flat 1500: 1500, on offer, original 2000', r.price_npr = 1500 AND r.is_on_offer AND r.original_price_npr = 2000, to_json(r)::text);
+  bid := pg_temp.online_book(f.ovh, ARRAY[f.sa, f.sb, f.sc], 4); INSERT INTO bk VALUES ('ov_online', bid);
+END $$;
+RESET ROLE;
+DO $$ DECLARE bid uuid; sh numeric[]; BEGIN
+  SELECT id INTO bid FROM bk WHERE k = 'ov_online';
+  SELECT array_agg(base_share_amount ORDER BY display_order) INTO sh FROM public.booking_combo_items WHERE booking_id = bid;
+  PERFORM pg_temp.rec('L20', 'online (anon) booking of an overridden combo: base 4000, lines 1333.33 / 1333.33 / 1333.34', (SELECT base_amount FROM public.bookings WHERE id = bid) = 4000 AND sh = ARRAY[1333.33, 1333.33, 1333.34]::numeric[], COALESCE(sh::text, 'no lines'));
+END $$;
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
 SELECT 'FAILS: ' || count(*) FROM res WHERE ok IS NOT TRUE;
