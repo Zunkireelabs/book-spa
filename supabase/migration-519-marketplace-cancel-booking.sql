@@ -282,6 +282,8 @@ CREATE TABLE IF NOT EXISTS public.marketplace_cancel_requests (
 );
 ALTER TABLE public.marketplace_cancel_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.marketplace_cancel_requests FROM PUBLIC, anon, authenticated, service_role;
+-- a view-only login writes nothing (migration 505's guard, same trigger every table carries; the znly-697 C1 check)
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.marketplace_cancel_requests FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
 
 -- p_now is for tests (the exact-deadline case). The edge function never sends it: the time is read AFTER the row locks are held.
 CREATE OR REPLACE FUNCTION public.marketplace_cancel_booking(

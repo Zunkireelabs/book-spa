@@ -326,10 +326,12 @@ END $$;
 -- ── AC1: the real caller's role, without the test-only p_now ──
 SELECT pg_temp.mk(32, 32);
 SELECT set_config('zz778.num', pg_temp.num(32), true);
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);   -- as PostgREST runs the edge function's call: no sub, no signed-in user
 SET LOCAL ROLE service_role;
 SELECT set_config('zz778.res', public.marketplace_cancel_booking('zz778-a', current_setting('zz778.num'), 'alice@zz778.test', '77800000-0000-0000-0000-0000000d0032')::text, true);
 RESET ROLE;
 SELECT pg_temp.eq('AC1 service_role cancels', 'true', current_setting('zz778.res')::jsonb->>'success');
+SELECT pg_temp.eq('AC1 the key is stored, past the view-only guard', '1', (SELECT count(*)::text FROM marketplace_cancel_requests WHERE idempotency_key = '77800000-0000-0000-0000-0000000d0032'));
 SELECT pg_temp.eq('AC1 visit_id null for a single booking', 'null', (current_setting('zz778.res')::jsonb->'visit_id')::text);
 
 \echo 'znly-778: all passed'
