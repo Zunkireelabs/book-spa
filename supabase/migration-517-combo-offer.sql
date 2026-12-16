@@ -1,10 +1,10 @@
--- Migration 491: a % offer on a combo. The combo's price is the sum of its steps (migrations 484/487/489); this takes a percent off that sum.
+-- Migration 517: a % offer on a combo. The combo's price is the sum of its steps (migrations 484/487/489); this takes a percent off that sum.
 --   The offer is the combo's own services.offer_enabled / offer_type = 'percent' / offer_value (no new column; percent only, 0 < % < 100).
 --   Charge: _combo_write_lines scales each line's base_share_amount, so SUM(base_share_amount) = bookings.base_amount still holds (issue_invoice
 --   needs it). ONE rounding rule: total_after = ROUND(total * (1 - pct/100), 2); each line = ROUND(raw * (1 - pct/100), 2) and the LAST line
 --   (highest display_order) absorbs the difference, so the lines add up to total_after exactly. The same rule is applyOffer() in src/utils/serviceCatalog.js.
 --   No offer (or an offer that is off / not percent / out of range) = the lines are written exactly as in 487.
---   Each line records the % it was written with in the new nullable column booking_combo_items.offer_percent (NULL = no offer; every pre-491 line is NULL).
+--   Each line records the % it was written with in the new nullable column booking_combo_items.offer_percent (NULL = no offer; every pre-517 line is NULL).
 --   Reassigning staff (trg_combo_item_tier_reprice, 382) re-prices the changed line as combo_offer_amount(new_raw, OLD.offer_percent): the booking's OWN %, never
 --   today's offer, so editing the combo's offer later never re-prices a booking, and a line with NULL (no offer / legacy) gets new_raw exactly, identical to 382
 --   even if prices were edited after booking.
@@ -14,7 +14,7 @@
 --   The exact % comes from the new anon RPC public_get_combo_offers (the customer flow needs it to total a tiered combo once the staff member is known).
 --   service_combo_prices() (staff) returns offer_percent too.
 -- Not touched on purpose: reschedule_booking copies base_amount (so the discounted amount carries over) but does not copy booking_combo_items; that gap is older than this migration.
--- BEFORE PROMOTING TO PROD: combos that already store a percent offer start discounting the moment 491 ships (the offer was stored but ignored until now).
+-- BEFORE PROMOTING TO PROD: combos that already store a percent offer start discounting the moment 517 ships (the offer was stored but ignored until now).
 --   Check and decide per combo: select id, name, offer_value from services where is_combo and offer_enabled and offer_type='percent';
 -- Idempotent: ADD COLUMN IF NOT EXISTS, DROP IF EXISTS + CREATE [OR REPLACE]. Rollback (manual): ALTER TABLE booking_combo_items DROP COLUMN offer_percent (after restoring the 382/487 bodies below); restore the 489 bodies of combo_price_summary / service_combo_prices / public_get_bookable_services,
 --   the 487 body of _combo_write_lines, the 382 body of trg_combo_item_tier_reprice; DROP FUNCTION public.public_get_combo_offers(text), public.combo_offer_amount(numeric, numeric).
@@ -304,6 +304,6 @@ END $$;
 REVOKE ALL ON FUNCTION public.trg_combo_item_tier_reprice() FROM PUBLIC, anon, authenticated;
 
 INSERT INTO public.schema_migrations (version, name)
-VALUES ('491', 'combo-offer')
+VALUES ('517', 'combo-offer')
 ON CONFLICT (version) DO NOTHING;
 COMMIT;
