@@ -49,7 +49,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
       <div className="flex items-center gap-2 mb-4">
         <Icon name={pendingReassign.timeOnly ? 'Clock' : pendingReassign.isSharedReassign ? 'Users' : (pendingReassign.type === 'therapist' ? 'UserCheck' : 'DoorOpen')} size={20} className={pendingReassign.isSharedReassign ? 'text-primary' : 'text-primary'} />
         <h3 className="font-heading font-heading-semibold text-base text-text-primary">
-          {pendingReassign.timeOnly ? 'Reschedule Booking'
+          {pendingReassign.isComboLine ? (pendingReassign.timeOnly ? 'Reschedule Service' : `Reassign ${staffLabel} for Service`) : pendingReassign.timeOnly ? 'Reschedule Booking'
             : pendingReassign.isSharedReassign
               ? (pendingReassign.sourceColId !== pendingReassign.targetColId && calendarData?.bookings?.find(b => b.id === pendingReassign.bookingId)?.booking_therapists?.some(bt => bt.therapist_id === pendingReassign.targetColId)
                 ? 'Consolidate Assignment'
@@ -63,6 +63,7 @@ const ReassignConfirmDialog = ({ pendingReassign, calendarData, staffLabel, loca
             ? <>Remove <span className="font-semibold text-text-primary">{pendingReassign.sourceColName}</span> from</>
             : <>Replace <span className="font-semibold text-text-primary">{pendingReassign.sourceColName}</span> with <span className="font-semibold text-text-primary">{pendingReassign.targetColName}</span> for</>)
           : <>{pendingReassign.timeOnly ? 'Reschedule' : 'Move'}</>} <span className="font-semibold text-text-primary">{pendingReassign.booking.customerName}</span>
+        {pendingReassign.isComboLine && <> (only <span className="font-semibold text-text-primary">{pendingReassign.booking.serviceName}</span>; the rest of the booking stays)</>}
       </p>
       {!pendingReassign.timeOnly && !pendingReassign.isSharedReassign && (
         <p className="font-body text-sm text-text-secondary mb-3">
