@@ -1,7 +1,8 @@
 -- Migration 524 (ZNLY-791): move ONE step of a combo booking to another staff member / start time / room, and start a combo whose unassigned steps need no staff.
 --   1. assign_combo_line(p_item_id, p_changes, p_override_reason): SECURITY INVOKER (RLS keeps it inside the caller's org), plpgsql + force_custom_plan (G2).
 --      p_changes keys (any subset; an absent key = unchanged): therapist_id (JSON null = unassign), start_time ('HH:MM'), room_id (JSON null = no room).
---      Same role / branch / status / lock / paid checks and error codes as reschedule_booking (522 body), because the RLS policy on booking_combo_items is org-wide only.
+--      Same role / branch / status / lock / paid checks and error codes as reschedule_booking (522 body). The explicit org/branch checks are defence in depth: the bookings read policies
+--      already hide other-branch rows from a non-admin, so "not at one of your branches" is normally unreachable (the caller gets COMBO_LINE_NOT_FOUND first).
 --      The step's own triggers do the rest: end time (compute_combo_item_datetimes), staff conflict, availability / eligibility, room capacity, tier price (382).
 --   2. enforce_therapist_for_active_bookings: the 449 body, except a booking is refused a start only for a step / service that really needs staff:
 --        combo booking  -> THERAPIST_REQUIRED only if some step has no therapist AND its service requires one AND its room (else the booking's room) requires one;
@@ -24,6 +25,7 @@ DECLARE
   v_role     user_role := get_user_role();
   v_org      uuid      := get_user_org_id();
   v_item     record;
+  v_bid      uuid;
   v_b        record;
   v_branch_org uuid;
   v_override text := NULLIF(btrim(COALESCE(p_override_reason, '')), '');
@@ -38,11 +40,16 @@ BEGIN
     RAISE EXCEPTION 'COMBO_LINE_BAD_CHANGES: p_changes must be an object with only therapist_id, start_time, room_id.' USING ERRCODE = 'P0001';
   END IF;
 
-  SELECT * INTO v_item FROM public.booking_combo_items WHERE id = p_item_id FOR UPDATE;   -- RLS: the caller's org only
+  -- Lock order = reschedule_booking's: the BOOKING row first, then the step (the other order can deadlock with a reschedule of the same booking).
+  SELECT booking_id INTO v_bid FROM public.booking_combo_items WHERE id = p_item_id;   -- RLS: the caller's org only; no lock yet
   IF NOT FOUND THEN
     RAISE EXCEPTION 'COMBO_LINE_NOT_FOUND: step % not found.', p_item_id USING ERRCODE = 'P0002';
   END IF;
-  SELECT * INTO v_b FROM public.bookings WHERE id = v_item.booking_id FOR UPDATE;
+  SELECT * INTO v_b FROM public.bookings WHERE id = v_bid FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'COMBO_LINE_NOT_FOUND: step % not found.', p_item_id USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_item FROM public.booking_combo_items WHERE id = p_item_id AND booking_id = v_bid FOR UPDATE;   -- re-check it still belongs to that booking
   IF NOT FOUND THEN
     RAISE EXCEPTION 'COMBO_LINE_NOT_FOUND: step % not found.', p_item_id USING ERRCODE = 'P0002';
   END IF;
