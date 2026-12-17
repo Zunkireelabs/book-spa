@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS public.combo_component_defaults_archive (
 );
 ALTER TABLE public.combo_component_defaults_archive ENABLE ROW LEVEL SECURITY;   -- no policy on purpose: postgres / service_role only
 REVOKE ALL ON public.combo_component_defaults_archive FROM PUBLIC, anon, authenticated;
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.combo_component_defaults_archive FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();   -- the repo rule for every public table (migration 505)
 
 DO $arch$
 BEGIN
