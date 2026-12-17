@@ -7,8 +7,15 @@ const LATE_STATUS = ['Pending', 'Confirmed'];
 const mins = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
 const dayNo = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 
-/** Open booking with nobody on it whose service needs staff. */
-export const needsStaff = (b) => !!b && OPEN.includes(b.status) && !b.therapist_id && !(b.booking_therapists || []).length && b.service?.requires_therapist !== false;
+/** Open booking with nobody on it whose service needs staff. A combo has no booking-level person: it counts only while a step with no person needs one
+ *  (ZNLY-791; the start rule of migration 524: the step's service AND its room need staff, the step's room falling back to the booking's). */
+export const needsStaff = (b) => {
+  if (!b || !OPEN.includes(b.status)) return false;
+  if (b.booking_combo_items?.length) {
+    return b.booking_combo_items.some((ci) => !ci.therapist_id && ci.service?.requires_therapist !== false && (ci.room || b.room)?.requires_therapist !== false);
+  }
+  return !b.therapist_id && !(b.booking_therapists || []).length && b.service?.requires_therapist !== false;
+};
 
 /** Today, start already passed, still Pending/Confirmed. `nowHm` = Nepal 'HH:MM'. */
 export const isLate = (b, { today, realToday = today, nowHm }) => b.date === realToday && b.date === today && LATE_STATUS.includes(b.status) && mins(b.start_time) != null && mins(b.start_time) < mins(nowHm);

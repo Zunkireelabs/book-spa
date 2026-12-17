@@ -12,6 +12,17 @@ describe('unassignedList', () => {
     expect(needsStaff(b({ id: 1, status: 'Cancelled' }))).toBe(false);
     expect(needsStaff(b({ id: 1, service: { requires_therapist: false } }))).toBe(false);
   });
+  // ZNLY-791: a combo booking has no booking-level person, so it must count only while one of its steps still needs staff (step service AND room need one; a step's room falls back to the booking's).
+  it('a combo counts only while a step with no person needs one', () => {
+    const step = (o) => ({ id: 'i', therapist_id: null, service: { requires_therapist: true }, room: { requires_therapist: true }, ...o });
+    const combo = (steps, o = {}) => b({ id: 'c', service: { name: 'Combo', requires_therapist: true }, booking_combo_items: steps, ...o });
+    expect(needsStaff(combo([step({ therapist_id: 't1' }), step({})]))).toBe(true);                 // one step still unassigned
+    expect(needsStaff(combo([step({ therapist_id: 't1' }), step({ therapist_id: 't2' })]))).toBe(false); // every step has a person
+    expect(needsStaff(combo([step({ service: { requires_therapist: false } })]))).toBe(false);       // the unassigned step needs no staff
+    expect(needsStaff(combo([step({ room: { requires_therapist: false } })]))).toBe(false);          // ...or its room needs none
+    expect(needsStaff(combo([step({ room: null })], { room: { requires_therapist: false } }))).toBe(false); // step room falls back to the booking's room
+    expect(needsStaff(combo([step({})], { status: 'Cancelled' }))).toBe(false);
+  });
   it('late = today, past start, Pending/Confirmed', () => {
     expect(isLate(b({ id: 1, start_time: '09:00:00' }), ctx)).toBe(true);
     expect(isLate(b({ id: 1, start_time: '13:00:00' }), ctx)).toBe(false);

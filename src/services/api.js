@@ -1,4 +1,5 @@
 import { NEPAL_TZ, nepalToday, nepalDateOf, addDays } from '../utils/nepalTime';
+import { needsStaff } from '../utils/unassignedList';
 import { toRpcTenders, assertTendersCover } from '../utils/splitTenders';
 import { getCalendarStatic, setCalendarStatic } from '../lib/calendarStaticCache';
 import { buildQueue, needsOf } from '../lib/dashboardNeeds';
@@ -7085,7 +7086,7 @@ export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
     const vis = await resolveVisibility(profile);
     let query = supabase
       .from('bookings')
-      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), booking_therapists(therapist_id)')
+      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), room:rooms(requires_therapist), booking_therapists(therapist_id), booking_combo_items(id, therapist_id, room_id, service:services(requires_therapist), room:rooms(requires_therapist))')
       .gte('date', fromDate)
       .lte('date', toDate)
       .is('therapist_id', null)
@@ -7096,7 +7097,7 @@ export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
     query = withBranch(query, branchId);
     const { data, error } = await query;
     if (error) throw error;
-    let rows = (data || []).filter((b) => !(b.booking_therapists || []).length && b.service?.requires_therapist !== false);
+    let rows = (data || []).filter(needsStaff); // ZNLY-791: one rule for the badge and the tray (a combo counts while a step needs a person)
     if (!vis.canViewCustomerDetails) rows = rows.map((b) => ({ ...b, customer_name: maskCustomerName(b.customer_name), customer_phone: maskPhone(b.customer_phone) }));
     return { data: rows, error: null };
   } catch (error) {
@@ -7162,10 +7163,10 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
         'special_requests', 'referred_by',
         'service:services(name, duration_minutes, requires_therapist, is_couple, category)',
         'therapist:therapists(id, name)',
-        'room:rooms(id, name)',
+        'room:rooms(id, name, requires_therapist)', // requires_therapist: ZNLY-791, the Unassigned count of a combo
         'creator:users!created_by(full_name)',
         'booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name))',
-        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category), therapist:therapists(id, name))',
+        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category, requires_therapist), room:rooms(id, requires_therapist), therapist:therapists(id, name))',
         vis.canViewPrices && 'payments(amount, payment_mode)',
         vis.canViewPrices && 'payment_refunds(amount)', // ZNLY-435: the instant card's paid = payments - refunds, exactly as the fetched card
       ].filter(Boolean).join(', ');
