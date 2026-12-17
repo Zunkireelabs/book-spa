@@ -3,7 +3,7 @@
 # Usage: PGURL=postgresql://postgres:postgres@127.0.0.1:56793/postgres bash supabase/tests/znly-793-concurrent.sh   -> prints "793 concurrent PASSED"
 # Cases: (1) two different keys at once on one booking: one wins, the loser gets 40001 and on retry is legitimately move 2; never more than 2 customer moves, one open row.
 #        (2) one key twice at once: one booking number comes out, one request row. (3) two customers moving into one person's one slot: one TIME_GONE. (4) a desk insert holding the person's slot while a move
-#        asks for it: the move waits for the day lock, then TIME_GONE. (5) Any with branch capacity 1: two customers into one slot, one wins. (6) opposite cross-day moves, 40 rounds: no deadlock (40P01).
+#        asks for it: the move waits for the day lock, then TIME_GONE. (5) Any with branch capacity 1: two customers into one slot, one wins. (6) opposite cross-day moves, 40 rounds: no deadlock (40P01). (7) the same against a STAFF reschedule of the same two days.
 set -euo pipefail
 : "${PGURL:?set PGURL to the LOCAL database url}"
 P="psql $PGURL -v ON_ERROR_STOP=1 -At -q"
@@ -20,6 +20,7 @@ cleanup() {
          DELETE FROM notifications WHERE user_id = '$MGR';
          DELETE FROM bookings WHERE branch_id = '$BR';
          DELETE FROM customers WHERE org_id = '$ORG';
+         DELETE FROM audit_logs WHERE branch_id = '$BR' OR changed_by = '$MGR';   -- the staff moves of case (7) log the manager
          DELETE FROM user_branches WHERE user_id = '$MGR'; DELETE FROM users WHERE id = '$MGR'; DELETE FROM auth.users WHERE id = '$MGR';
          DELETE FROM rooms WHERE branch_id = '$BR'; DELETE FROM therapists WHERE branch_id = '$BR'; DELETE FROM services WHERE org_id = '$ORG';
          DELETE FROM audit_logs WHERE branch_id = '$BR';   -- last: the deletes above write audit rows too
@@ -107,4 +108,15 @@ for i in $(seq 1 40); do
   $P -c "SET zenly.change_reason='ZZ793C'; UPDATE bookings SET status = 'Cancelled' WHERE branch_id = '$BR' AND (customer_email LIKE 'x$i@%' OR customer_email LIKE 'y$i@%')" >/dev/null
 done
 [ "$DEAD" = 0 ] || fail "(6) $DEAD deadlocks in 40 rounds"
+
+# (7) a staff desk move (reschedule_booking as the manager, through _bookings_day_lock) against a customer move over the same two days, opposite directions
+staff() { # <booking number> <day offset> <time> <therapist> -> answer or ERROR
+  psql $PGURL -At -q -c "set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"$MGR\",\"role\":\"authenticated\"}', false);
+     select public.reschedule_booking((select id from bookings where booking_number = '$1'), '$(D "$2")', '$3', '$4', NULL, 'ZZ793C staff move')" 2>&1 | tr '\n' ' ' | sed -E 's/.*(deadlock detected).*/ERROR:deadlock/' || true; }
+for i in $(seq 1 40); do
+  NA=$(mk $((300 + i * 2)) 95 10:00 "p$i@zz793c.test" "'$T1'" "'$MGR'"); NB=$(mk $((301 + i * 2)) 96 11:00 "q$i@zz793c.test" "'$T2'" NULL)
+  ( staff "$NA" 96 13:00 "$T1" > "$TMP/e.1" ) & ( mv "$NB" "q$i@zz793c.test" "$(K)" 95 13:00 "'$T2'" > "$TMP/e.2" ) & wait
+  grep -qi "deadlock" "$TMP/e.1" "$TMP/e.2" && fail "(7) round $i: deadlock between a staff move and a customer move: $(cat "$TMP/e.1" "$TMP/e.2")"
+  $P -c "SET zenly.change_reason='ZZ793C'; UPDATE bookings SET status = 'Cancelled' WHERE branch_id = '$BR' AND (customer_email LIKE 'p$i@%' OR customer_email LIKE 'q$i@%')" >/dev/null
+done
 echo "793 concurrent PASSED"

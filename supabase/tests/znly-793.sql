@@ -42,7 +42,10 @@ INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, 
   ('79300000-0000-0000-0000-000000000101', 'zz793-admin@example.test', 'ZZ Admin', 'admin', '79300000-0000-0000-0000-0000000000a1', '79300000-0000-0000-0000-00000000000a', 'email', 'all', true),
   ('79300000-0000-0000-0000-000000000102', 'zz793-mgr@example.test', 'ZZ Manager', 'manager', '79300000-0000-0000-0000-0000000000a1', '79300000-0000-0000-0000-00000000000a', 'email', 'all', true),
   ('79300000-0000-0000-0000-000000000103', 'zz793-staff@example.test', 'ZZ Staff', 'staff', '79300000-0000-0000-0000-0000000000a1', '79300000-0000-0000-0000-00000000000a', 'email', 'all', true);
-INSERT INTO user_branches (user_id, branch_id) VALUES ('79300000-0000-0000-0000-000000000102', '79300000-0000-0000-0000-0000000000a1');
+INSERT INTO auth.users (id, email) VALUES ('79300000-0000-0000-0000-000000000104', 'zz793-mgr-b@example.test');
+INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, calendar_visibility, is_active) VALUES
+  ('79300000-0000-0000-0000-000000000104', 'zz793-mgr-b@example.test', 'ZZ Manager B', 'manager', '79300000-0000-0000-0000-0000000000b1', '79300000-0000-0000-0000-00000000000b', 'email', 'all', true);
+INSERT INTO user_branches (user_id, branch_id) VALUES ('79300000-0000-0000-0000-000000000102', '79300000-0000-0000-0000-0000000000a1'), ('79300000-0000-0000-0000-000000000104', '79300000-0000-0000-0000-0000000000b1');
 
 CREATE FUNCTION pg_temp.day(n int) RETURNS date LANGUAGE sql AS $$ SELECT (now() AT TIME ZONE 'Asia/Kathmandu')::date + 3 + n $$;
 CREATE FUNCTION pg_temp.b(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('79300000-0000-0000-0000-0000000b' || lpad(n::text, 4, '0'))::uuid $$;
@@ -339,7 +342,7 @@ BEGIN
   INSERT INTO manual_blocks (org_id, branch_id, block_date, start_time, duration_minutes, prevent_online_booking, description) VALUES
     ('79300000-0000-0000-0000-00000000000a', '79300000-0000-0000-0000-0000000000a1', pg_temp.day(37), '00:00', 1440, true, 'closed');
   s := pg_temp.snap();
-  PERFORM pg_temp.refused('TIME_GONE: a closed date (the closed-date trigger does not fire for service_role, so the move checks it)', 'TIME_GONE', pg_temp.mv(32, 37, '10:00', 0, 21, 1000), s);
+  PERFORM pg_temp.refused('TIME_GONE: a closed date (the closed-date trigger does not fire for service_role, so the move checks it)', 'TIME_GONE', pg_temp.mv(32, 37, '10:00', 1, 21, 1000), s);   -- a named person: for Any the free-time rule would refuse it anyway
   INSERT INTO branch_working_hours (branch_id, day_of_week, start_time, end_time, is_day_off)
     VALUES ('79300000-0000-0000-0000-0000000000a1', (extract(isodow FROM pg_temp.day(38))::int - 1)::smallint, NULL, NULL, true);
   s := pg_temp.snap();
@@ -553,6 +556,65 @@ BEGIN
   PERFORM pg_temp.eq('AC15 a missing booking still says so', 'reschedule_booking: booking ' || '00000000-0000-0000-0000-000000000001' || ' not found',
     (SELECT m FROM (SELECT CASE WHEN true THEN (SELECT (pg_temp.try_staff('00000000-0000-0000-0000-000000000001'))) END AS m) q));
   PERFORM pg_temp.eq('AC15 a cancelled booking is refused with the old text', 'reschedule_booking: cannot reschedule a Cancelled booking', pg_temp.try_staff(o.id::text));
+END $$;
+
+
+-- ── extra guards found by the mutation run: replay is for the owner only, the write-time guards, the past, combo shares, the staff wrapper's organization check ──
+DO $$
+DECLARE s text; r jsonb; msg text;
+BEGIN
+  -- a stranger who somehow holds the key of someone's move (or of a visit with two owners) gets the identical not-found, never the stored answer
+  PERFORM pg_temp.mk(110, 100, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  r := pg_temp.mv(110, 101, '10:00', 1, 110);
+  PERFORM pg_temp.eq('replay: the owner gets the stored answer', 'true', pg_temp.mv(110, 101, '10:00', 1, 110)->>'replayed');
+  PERFORM pg_temp.eq('replay: a stranger with the same key gets BOOKING_NOT_FOUND, not the answer', 'BOOKING_NOT_FOUND', pg_temp.mv(110, 101, '10:00', 1, 110, NULL, NULL, 'mallory@zz793.test')->>'error_code');
+  PERFORM pg_temp.mk(111, 102, 111, '10:00', 'alice@zz793.test'); PERFORM pg_temp.mk(112, 102, 111, '12:00', 'bob@zz793.test');
+  INSERT INTO marketplace_reschedule_requests (idempotency_key, visit_key, old_booking_ids, new_booking_ids, response) VALUES (pg_temp.k(911), pg_temp.v(111), ARRAY[pg_temp.b(111)], ARRAY[pg_temp.b(112)], '{"success": true}');
+  PERFORM pg_temp.eq('replay: the second owner of a visit with two owners gets BOOKING_NOT_FOUND, not the answer', 'BOOKING_NOT_FOUND', pg_temp.mv(111, 103, '10:00', 1, 911, 2000)->>'error_code');
+
+  -- a person blocked by the studio (a manual block with a person) at the new time: the guard answers at the write, the customer sees TIME_GONE
+  PERFORM pg_temp.mk(113, 104, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  INSERT INTO manual_blocks (org_id, branch_id, therapist_id, block_date, start_time, duration_minutes, prevent_online_booking, description)
+    VALUES ('79300000-0000-0000-0000-00000000000a', '79300000-0000-0000-0000-0000000000a1', pg_temp.th(1), pg_temp.day(105), '14:00', 60, true, 'training');
+  UPDATE organizations SET enforce_staff_availability = true WHERE slug = 'zz793-a';   -- the availability rules are a per-studio switch
+  s := pg_temp.snap();
+  PERFORM pg_temp.refused('TIME_GONE: a studio block on the person (a guard code, PT409)', 'TIME_GONE', pg_temp.mv(113, 105, '14:00', 1, 112), s);
+  UPDATE organizations SET enforce_staff_availability = false WHERE slug = 'zz793-a';
+
+  -- the beyond-window trigger answers by itself too (the pre-check and the mapping back each other up; the date is within the pre-check's reach here)
+  UPDATE branches SET advance_booking_days = 5 WHERE id = '79300000-0000-0000-0000-0000000000a1';
+  PERFORM pg_temp.mk(114, 1, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  r := pg_temp.mv(114, 6, '10:00', 1, 113);
+  PERFORM pg_temp.eq('TOO_FAR_AHEAD by the pre-check and, with it removed, by the trigger mapping', 'TOO_FAR_AHEAD', r->>'error_code');
+  UPDATE branches SET advance_booking_days = 200 WHERE id = '79300000-0000-0000-0000-0000000000a1';
+
+  -- the new time is in the past (today, earlier than "now" given by p_now), the old time still ahead
+  PERFORM pg_temp.mk(115, 109, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  s := pg_temp.snap();
+  PERFORM pg_temp.refused('TIME_GONE: the new time already passed (p_now = 11:00 that day)', 'TIME_GONE',
+    pg_temp.mv(115, 108, '10:00', 1, 114, NULL, NULL, 'alice@zz793.test', ((pg_temp.day(108) + time '11:00') AT TIME ZONE 'Asia/Kathmandu')), s);
+  PERFORM pg_temp.eq('... and the same time is fine for a clock before it', 'true', pg_temp.mv(115, 108, '10:00', 1, 115, NULL, NULL, 'alice@zz793.test', ((pg_temp.day(108) + time '07:00') AT TIME ZONE 'Asia/Kathmandu'))->>'success');
+
+  -- a combo booking whose line shares do not add up to its base (900 against 1000): the move writes the shares' sum (the impl's own rule), so that is the promise
+  PERFORM pg_temp.mk(116, 110, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  INSERT INTO booking_combo_items (booking_id, service_id, therapist_id, room_id, display_order, date, start_time, end_time, commission_weight, base_share_amount) VALUES
+    (pg_temp.b(116), '79300000-0000-0000-0000-0000000f00a1', pg_temp.th(1), '79300000-0000-0000-0000-0000000e00a1', 0, pg_temp.day(110), '10:00', '10:30', 1, 600),
+    (pg_temp.b(116), '79300000-0000-0000-0000-0000000f00a1', pg_temp.th(2), '79300000-0000-0000-0000-0000000e00a2', 1, pg_temp.day(110), '10:30', '11:00', 1, 300);
+  s := pg_temp.snap();
+  r := pg_temp.refused('AC8 combo: the promise is the sum of the line shares (900), not the base (1000)', 'PRICE_CHANGED', pg_temp.mv(116, 111, '10:00', 0, 116, 1000), s);
+  PERFORM pg_temp.eq('AC8 combo: new and old price in the refusal', '900.00|1000.00', (r->>'new_price') || '|' || (r->>'old_price'));
+  r := pg_temp.mv(116, 111, '10:00', 0, 116, 900);
+  PERFORM pg_temp.eq('AC8 combo: accepted at 900, the reply says the price changed', 'true|true|900.00', (r->>'success') || '|' || (r->'price'->>'changed') || '|' || (r->'price'->>'new'));
+
+  -- the staff wrapper still refuses a manager of ANOTHER organization (and still says why)
+  PERFORM pg_temp.mk(117, 112, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  PERFORM pg_temp.as_user(104);
+  SET LOCAL ROLE authenticated;
+  BEGIN PERFORM public.reschedule_booking(pg_temp.b(117), pg_temp.day(113), '10:00', pg_temp.th(1), NULL, 'x'); msg := 'ran';
+  EXCEPTION WHEN OTHERS THEN msg := SQLERRM; END;
+  RESET ROLE;
+  PERFORM pg_temp.eq('AC15 a manager of another organization is refused', 'reschedule_booking: booking does not belong to your organization', msg);
+  PERFORM pg_temp.eq('AC15 ... and the booking is untouched', 'Confirmed', (SELECT status::text FROM bookings WHERE id = pg_temp.b(117)));
 END $$;
 
 -- ── AC5 / AC12: the readers of 521 and the move agree. Every start time the free-time reader offers for the customer's own visit is accepted by the move (a rolled-back trial per time);
