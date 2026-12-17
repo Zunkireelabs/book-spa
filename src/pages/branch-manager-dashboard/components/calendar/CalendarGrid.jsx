@@ -610,6 +610,7 @@ const CalendarGrid = ({
             _isFaded: colId !== leftmostId,
             _comboIndex: index,
             comboItemId: ci.id,
+            stepServiceId: ci.service_id || null, // the step's OWN service (the card's serviceId would be the combo's): the drag's "not on this service's list" check reads it
             startTime: ci.start_time || startTime,
             endTime: ci.end_time || endTime,
             _bookingStartTime: startTime,

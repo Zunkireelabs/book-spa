@@ -32,7 +32,7 @@ const useNotListed = (pr, calendarData) => {
   if (!index || !pr || pr.type !== 'therapist' || pr.timeOnly || !target || target === 'unassigned' || target === pr.sourceColId) return null;
   const booking = calendarData?.bookings?.find((b) => b.id === pr.bookingId);
   if (pr.isSharedReassign && booking?.booking_therapists?.some((bt) => bt.therapist_id === target)) return null; // consolidating onto someone already on it
-  const serviceId = pr.booking?.serviceId || booking?.service_id;
+  const serviceId = pr.booking?.stepServiceId || pr.booking?.serviceId || booking?.service_id; // a combo step: its own service, not the combo's
   if (eligibleFor(index, { serviceId, therapistId: target, branchId }).ok) return null;
   return { name: pr.targetColName, service: index.labels?.[serviceId] || pr.booking?.serviceName || 'this service' };
 };
