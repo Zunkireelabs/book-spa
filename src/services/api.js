@@ -3606,6 +3606,22 @@ export async function assignComboLine({ itemId, therapistId, startTime, roomId, 
   }
 }
 
+// ZNLY-791: the steps of one combo booking (empty for any other booking), in display order. The panel's Assign tab uses "non-empty" as its combo test.
+export async function fetchComboSteps(bookingId) {
+  try {
+    const { data, error } = await supabase
+      .from('booking_combo_items')
+      .select('id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, requires_therapist), room:rooms(id, requires_therapist), therapist:therapists(id, name)')
+      .eq('booking_id', bookingId)
+      .order('display_order', { ascending: true });
+    if (error) throw error;
+    return { data: data || [], error: null };
+  } catch (error) {
+    console.error('[API] fetchComboSteps error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
 // ZNLY-615 (migration 492): change one checkout line's team member and/or price in ONE all-or-nothing call. The database decides (limits, paid floor,
 // availability, who may do it); the messages come back in plain words. A busy / on-leave person is refused with the guard's own message.
 export async function editCheckoutLine({ bookingId, therapistIds = null, price = null, reason = null, overrideReason = null }) {
