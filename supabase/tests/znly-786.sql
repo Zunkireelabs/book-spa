@@ -215,6 +215,11 @@ BEGIN
           'gina@zz786.test', '9800078626', pg_temp.day(4), '10:00', 1000, 0, NULL, 'marketplace');
   -- a pair that two owners share: nobody's
   PERFORM pg_temp.mk(27, 5, 1, 27, '10:00', 'hank@zz786.test'); PERFORM pg_temp.mk(28, 5, 2, 27, '12:00', 'ivy@zz786.test');
+  -- QE warning 2: a visit with ONE started row and ONE open row (same owner) is not movable either; control: two open rows (the same owner) are
+  PERFORM pg_temp.mk(90, 20, 1, 90, '10:00', 'gina@zz786.test'); PERFORM pg_temp.force(90, 'Completed');   PERFORM pg_temp.mk(91, 20, 2, 90, '12:00', 'gina@zz786.test');
+  PERFORM pg_temp.mk(92, 20, 1, 91, '14:00', 'gina@zz786.test'); PERFORM pg_temp.force(92, 'In-Progress'); PERFORM pg_temp.mk(93, 20, 2, 91, '16:00', 'gina@zz786.test');
+  PERFORM pg_temp.mk(94, 20, 1, 92, '18:00', 'gina@zz786.test'); PERFORM pg_temp.force(94, 'No Show');     PERFORM pg_temp.mk(95, 20, 2, 92, '20:00', 'gina@zz786.test');
+  PERFORM pg_temp.mk(96, 21, 1, 93, '10:00', 'gina@zz786.test'); PERFORM pg_temp.mk(97, 21, 2, 93, '12:00', 'gina@zz786.test');
   -- each case: label, slug, number, email
   cases := ARRAY[
     ['unknown number',       'zz786-a', 'BK-NOPE',        'gina@zz786.test'],
@@ -227,6 +232,12 @@ BEGIN
     ['in progress',          'zz786-a', pg_temp.num(23),  'gina@zz786.test'],
     ['completed',            'zz786-a', pg_temp.num(24),  'gina@zz786.test'],
     ['no show',              'zz786-a', pg_temp.num(25),  'gina@zz786.test'],
+    ['visit: Completed + open, by the open row',   'zz786-a', pg_temp.num(91), 'gina@zz786.test'],
+    ['visit: Completed + open, by the Completed row', 'zz786-a', pg_temp.num(90), 'gina@zz786.test'],
+    ['visit: In-Progress + open, by the open row', 'zz786-a', pg_temp.num(93), 'gina@zz786.test'],
+    ['visit: In-Progress + open, by the started row', 'zz786-a', pg_temp.num(92), 'gina@zz786.test'],
+    ['visit: No Show + open, by the open row',     'zz786-a', pg_temp.num(95), 'gina@zz786.test'],
+    ['visit: No Show + open, by the No Show row',  'zz786-a', pg_temp.num(94), 'gina@zz786.test'],
     ['two owners, first',    'zz786-a', pg_temp.num(27),  'hank@zz786.test'],
     ['two owners, second',   'zz786-a', pg_temp.num(28),  'ivy@zz786.test'],
     ['empty email',          'zz786-a', pg_temp.num(20),  ''],
@@ -249,8 +260,31 @@ BEGIN
   END LOOP;
   -- the right answer is not that one
   PERFORM pg_temp.eq('AC3 a good booking is answered', 'true', (public.marketplace_reschedule_open_times('zz786-a', pg_temp.num(20), 'gina@zz786.test', a1::uuid, pg_temp.day(4), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]')->>'success'));
+  PERFORM pg_temp.eq('AC3 control: a visit of two open rows is answered, by either row', 'true,true',
+    (public.marketplace_reschedule_open_times('zz786-a', pg_temp.num(96), 'gina@zz786.test', a1::uuid, pg_temp.day(21), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]')->>'success') || ',' ||
+    (public.marketplace_reschedule_open_times('zz786-a', pg_temp.num(97), 'gina@zz786.test', a1::uuid, pg_temp.day(21), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]')->>'success'));
   -- a refusal writes nothing and leaves nothing behind
   PERFORM pg_temp.eq('AC3 nothing changed', 'Cancelled,Completed,In-Progress,No Show', (SELECT string_agg(DISTINCT status::text, ',' ORDER BY status::text) FROM bookings WHERE id IN (pg_temp.b(22), pg_temp.b(23), pg_temp.b(24), pg_temp.b(25))));
+END $$;
+
+-- ── QE warning 1: a public read (nothing excluded) must not look up a visit at all: that lookup was what made them slower after 521 ──
+SET LOCAL track_functions = 'all';
+DO $$
+DECLARE
+  a1 constant text := '78600000-0000-0000-0000-0000000000a1';
+  calls bigint;
+  fn constant oid := 'public._public_visit_rows(uuid)'::regprocedure;
+BEGIN
+  PERFORM count(*) FROM public.public_check_therapist_bookings_range('zz786-a', a1::uuid, pg_temp.day(0), pg_temp.day(3));
+  PERFORM count(*) FROM public.public_check_branch_bookings_range(a1::uuid, pg_temp.day(0), pg_temp.day(3));
+  PERFORM count(*) FROM public.public_check_branch_bookings_range(a1::uuid, pg_temp.day(0), pg_temp.day(3), '78600000-0000-0000-0000-0000000f00a1', 60);
+  PERFORM public.public_get_open_any_times('zz786-a', a1::uuid, pg_temp.day(0), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]');
+  PERFORM public._online_busy_day('zz786-a', a1::uuid, pg_temp.day(0));
+  calls := COALESCE(pg_stat_get_xact_function_calls(fn), 0);
+  PERFORM pg_temp.eq('PERF public reads never call _public_visit_rows', '0', calls::text);
+  -- control: the counter works, and the wrapper (a visit excluded) does look the visit up
+  PERFORM count(*) FROM public.marketplace_reschedule_busy_times('zz786-a', pg_temp.num(96), 'gina@zz786.test', a1::uuid, pg_temp.day(21), pg_temp.day(21));
+  PERFORM pg_temp.eq('PERF control: the wrapper does call it', 'true', (COALESCE(pg_stat_get_xact_function_calls(fn), 0) > 0)::text);
 END $$;
 
 -- ── ROUND 2 (principal engineer review): combo steps (branch b2), the 'elsewhere' reads of a lent person, no_staff starts freed by a junction / combo line ──

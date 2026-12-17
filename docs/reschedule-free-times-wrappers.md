@@ -19,6 +19,9 @@ completed / no show, a visit with nothing open to move, an empty email. The answ
 | `marketplace_reschedule_busy_times` | an exception: message `BOOKING_NOT_FOUND`, SQLSTATE `PT404`, detail `We could not find this booking.` (PostgREST: HTTP 404, `{"code":"PT404","message":"BOOKING_NOT_FOUND",...}`) |
 | `marketplace_reschedule_branch_busy` | the same exception |
 
+The slug and the booking number are case-sensitive: pass them verbatim, as the customer's cancel does (an UPPER-CASE slug or a lower-case number is "not found").
+In the PostgREST 404 body the PT404 text sits under the key `details` (plural), not `detail`.
+
 The two list readers raise instead of returning an error object: a table function cannot return one, and an empty list would read as
 "nothing is busy". Note for the Time step: do not read an empty list as not-found; only `PT404` means not found.
 
@@ -53,6 +56,9 @@ Everyone else's bookings, blocks, leave, shifts and closed days count exactly as
 argument, `p_exclude_visit uuid` (a visit key: `bookings.visit_id`, or the booking's own id when it has no visit). The old signature is kept as a
 one-line call of the variant with NULL, so every other caller, grant and test is unchanged. `_online_open_any_times` is the body of
 `public_get_open_any_times` with the exclude; the public function calls it with NULL. The new signatures are executable by `service_role` only.
+With `p_exclude_visit` NULL (every public read) nothing is looked up: the two plpgsql readers skip the visit lookup (`v_ex` is `'{}'`), and the
+branch reader's `NOT EXISTS (... ex ...)` sits behind `p_exclude_visit IS NULL OR`, so the CTE is never read and no anti-join is built. Results are
+byte-identical to stage's; `supabase/tests/znly-786.sql` counts the lookups (`pg_stat_get_xact_function_calls`) and fails if a public read makes one.
 
 ## Speed (CLAUDE.md rule 10), local, ~200k bookings in one org (3 branches, 36 staff, 2 years), warm, mean of 60 runs
 | Read | before (stage) | after, nothing excluded | after, visit excluded |
@@ -64,4 +70,6 @@ one-line call of the variant with NULL, so every other caller, grant and test is
 | branch read with service + 60 min, staff availability enforced (`no_staff`, 30 days; run once in `scripts/perf/znly-786-explain.sql`) | 257 ms | 250 ms | 261 ms |
 Indexes used: `idx_bookings_date` (bookings of the branch and days), `idx_booking_therapists_booking` (index-only, companion rows),
 `idx_bookings_visit_id` + `bookings_pkey` (the visit lookup, BitmapOr), `idx_manual_blocks_branch_date`. No index was added.
+Re-measured for the QE fix (public reads, nothing excluded; minimum of 60 to 150 warm calls, 3 interleaved rounds, stage vs this migration): therapist
+range 14 days 3.6 vs 3.8 ms (the one extra function layer), branch / room 30 days 1.8 vs 1.8 ms, busy day 3.6 vs 3.6 ms, Any day 6.1 vs 6.1 ms.
 The `no_staff` figure is the existing cost of that set (migration 474); excluding the visit does not change it.

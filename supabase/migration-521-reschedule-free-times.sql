@@ -80,7 +80,7 @@ CREATE OR REPLACE FUNCTION public._public_check_therapist_bookings_range_impl(p_
  SET search_path TO 'public'
 AS $function$
 DECLARE
-  v_ex uuid[] := ARRAY(SELECT x.id FROM public._public_visit_rows(p_exclude_visit) x);   -- ZNLY-786: the visit the customer is moving (empty = nothing excluded)
+  v_ex uuid[] := CASE WHEN p_exclude_visit IS NULL THEN '{}'::uuid[] ELSE ARRAY(SELECT x.id FROM public._public_visit_rows(p_exclude_visit) x) END;   -- ZNLY-786: the visit the customer is moving (NULL = nothing excluded, no lookup: the public reads stay as fast as before 521)
 BEGIN
   IF p_end_date - p_start_date > 90 THEN
     RAISE EXCEPTION 'public_check_therapist_bookings_range: range may not exceed 90 days';
@@ -314,7 +314,7 @@ CREATE OR REPLACE FUNCTION public._online_busy_day(p_org_slug text, p_branch_id 
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 DECLARE
-  v_ex uuid[] := ARRAY(SELECT x.id FROM public._public_visit_rows(p_exclude_visit) x);   -- ZNLY-786: the visit the customer is moving
+  v_ex uuid[] := CASE WHEN p_exclude_visit IS NULL THEN '{}'::uuid[] ELSE ARRAY(SELECT x.id FROM public._public_visit_rows(p_exclude_visit) x) END;   -- ZNLY-786: the visit the customer is moving (NULL = no lookup)
 BEGIN
   RETURN COALESCE((
     WITH roster AS (
@@ -421,7 +421,7 @@ SECURITY DEFINER
 STABLE
 SET search_path TO 'public'
 AS $$
-  -- ZNLY-786: the visit the customer is moving (no rows when p_exclude_visit is NULL)
+  -- ZNLY-786: the visit the customer is moving (only read when p_exclude_visit is not NULL: see the `p_exclude_visit IS NULL OR` guards below)
   WITH ex AS MATERIALIZED (SELECT x.id, x.booking_number FROM public._public_visit_rows(p_exclude_visit) x)
   SELECT
     b.date AS booking_date,
@@ -438,7 +438,7 @@ AS $$
   WHERE b.branch_id = p_branch_id
     AND b.date BETWEEN p_start_date AND p_end_date
     AND b.status NOT IN ('Cancelled', 'No Show')
-    AND NOT EXISTS (SELECT 1 FROM ex WHERE ex.id = b.id)
+    AND (p_exclude_visit IS NULL OR NOT EXISTS (SELECT 1 FROM ex WHERE ex.id = b.id))   -- NULL: no anti-join over the day's bookings (the public read stays as fast as before 521)
 
   UNION ALL
 
