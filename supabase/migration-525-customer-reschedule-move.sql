@@ -394,6 +394,8 @@ DECLARE
   v_new_dt   timestamptz;
   v_rows     record;
   v_lock     record;
+  v_chk      jsonb;
+  v_any_day  record;
   v_nd       date;
   v_nt       time;
   v_open     time;
@@ -547,6 +549,28 @@ BEGIN
                    ELSE public._reschedule_base_amount(v_rows.id, v_rows.service_id, v_rows.base_amount, v_who) END;
     v_old_tot := v_old_tot + v_rows.final_amount;
     v_new_tot := v_new_tot + (v_base - LEAST(v_rows.discount_amount, v_base));
+  END LOOP;
+  -- the Any rule (514), the same search the free-time reader and a NEW online booking use: an unassigned row needs a free person at the new time, with the visit's own rows left out of the busy day.
+  -- (trg_online_capacity_check, below at the write, is a second and different guard: the branch's own cap on unassigned online rows.)
+  FOR v_any_day IN
+    SELECT q.d, jsonb_agg(jsonb_build_object('row_index', q.rn - 1, 'sv', q.service_id, 'g', q.g, 'off', q.off, 'dur', q.dur, 't', q.who) ORDER BY q.rn) AS units,
+           (extract(epoch FROM min(q.nt)) / 60)::int AS start_min, bool_or(q.who IS NULL) AS has_any
+      FROM (SELECT ((x.start_datetime + v_delta) AT TIME ZONE 'Asia/Kathmandu')::date AS d, x.service_id,
+                   CASE lower(btrim(COALESCE(x.gender_preference, ''))) WHEN 'male' THEN 'male' WHEN 'female' THEN 'female' END AS g,
+                   ((x.start_datetime + v_delta) AT TIME ZONE 'Asia/Kathmandu')::time AS nt,
+                   (extract(epoch FROM (x.start_datetime + v_delta) - min(x.start_datetime + v_delta) OVER (PARTITION BY ((x.start_datetime + v_delta) AT TIME ZONE 'Asia/Kathmandu')::date)) / 60)::int AS off,
+                   (extract(epoch FROM (x.end_time - x.start_time)) / 60)::int AS dur,
+                   CASE WHEN v_mode = 'date_time_only' THEN x.therapist_id ELSE p_professional END AS who,
+                   row_number() OVER (PARTITION BY ((x.start_datetime + v_delta) AT TIME ZONE 'Asia/Kathmandu')::date ORDER BY x.start_datetime, x.id) AS rn
+              FROM public.bookings x WHERE x.id = ANY (v_ids) AND x.status IN ('Pending', 'Confirmed')) q
+     GROUP BY q.d
+  LOOP
+    IF v_any_day.has_any THEN
+      v_chk := public._online_any_eval(p_org_slug, v_branch, v_any_day.d, v_any_day.units, ARRAY[v_any_day.start_min], true, public._online_busy_day(p_org_slug, v_branch, v_any_day.d, v_key));
+      IF (v_chk->'i'->>0) IS NOT NULL THEN
+        RETURN public._reschedule_refusal('TIME_GONE', 'That time is no longer available. Please choose another.', '{}');
+      END IF;
+    END IF;
   END LOOP;
   IF v_new_tot IS DISTINCT FROM p_expected_price THEN
     RETURN public._reschedule_refusal('PRICE_CHANGED', 'The price is different for this choice. Please check it and confirm.', jsonb_build_object('new_price', v_new_tot, 'old_price', v_old_tot));

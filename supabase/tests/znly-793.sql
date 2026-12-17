@@ -11,7 +11,7 @@ INSERT INTO organizations (id, name, code, slug, settings, marketplace_booking_e
   ('79300000-0000-0000-0000-00000000000a', 'ZZ793 A', 'ZZ793A', 'zz793-a', '{"customer_reschedule_enabled": true, "customer_reschedule_cutoff_hours": 2}', true, false),
   ('79300000-0000-0000-0000-00000000000b', 'ZZ793 B', 'ZZ793B', 'zz793-b', '{"customer_reschedule_enabled": true}', true, false);
 INSERT INTO branches (id, name, org_id, is_active, phone, open_time, close_time, online_booking_capacity, advance_booking_days) VALUES
-  ('79300000-0000-0000-0000-0000000000a1', 'ZZ793 A1', '79300000-0000-0000-0000-00000000000a', true, '015550793', '06:00', '23:00', 2, 90),
+  ('79300000-0000-0000-0000-0000000000a1', 'ZZ793 A1', '79300000-0000-0000-0000-00000000000a', true, '015550793', '06:00', '23:00', 2, 200),
   ('79300000-0000-0000-0000-0000000000a2', 'ZZ793 A2', '79300000-0000-0000-0000-00000000000a', true, '015550794', '06:00', '23:00', NULL, 90),
   ('79300000-0000-0000-0000-0000000000b1', 'ZZ793 B1', '79300000-0000-0000-0000-00000000000b', true, NULL, '06:00', '23:00', NULL, 90);
 INSERT INTO rooms (id, branch_id, name, capacity, is_active) VALUES
@@ -350,7 +350,7 @@ BEGIN
   PERFORM pg_temp.refused('TIME_GONE: the weekday''s own hours win over the branch''s (12:00-14:00)', 'TIME_GONE', pg_temp.mv(32, 39, '10:00', 0, 23, 1000), s);
   PERFORM pg_temp.refused('TIME_GONE: ... and 13:30 runs past that closing', 'TIME_GONE', pg_temp.mv(32, 39, '13:30', 0, 24, 1000), s);
   DELETE FROM branch_working_hours WHERE branch_id = '79300000-0000-0000-0000-0000000000a1';   -- weekday rows apply to every such weekday: remove them again
-  PERFORM pg_temp.refused('TOO_FAR_AHEAD (the branch takes 90 days)', 'TOO_FAR_AHEAD', pg_temp.mv(32, 95, '10:00', 0, 25, 1000), s);
+  PERFORM pg_temp.refused('TOO_FAR_AHEAD (the branch takes 200 days)', 'TOO_FAR_AHEAD', pg_temp.mv(32, 205, '10:00', 0, 25, 1000), s);
   -- the person
   PERFORM pg_temp.refused('BAD_INPUT professional: not shown online', 'BAD_INPUT', pg_temp.mv(32, 40, '10:00', 4, 26, 1000), s);
   PERFORM pg_temp.refused('BAD_INPUT professional: inactive', 'BAD_INPUT', pg_temp.mv(32, 40, '10:00', 5, 27, 1000), s);
@@ -554,3 +554,85 @@ BEGIN
     (SELECT m FROM (SELECT CASE WHEN true THEN (SELECT (pg_temp.try_staff('00000000-0000-0000-0000-000000000001'))) END AS m) q));
   PERFORM pg_temp.eq('AC15 a cancelled booking is refused with the old text', 'reschedule_booking: cannot reschedule a Cancelled booking', pg_temp.try_staff(o.id::text));
 END $$;
+
+-- ── AC5 / AC12: the readers of 521 and the move agree. Every start time the free-time reader offers for the customer's own visit is accepted by the move (a rolled-back trial per time);
+--    the other way round is counted too: a time the move accepts but the reader did not offer would be a double-booking hole (AC12), and one the reader offers but the move refuses is AC5's failure. ──
+CREATE FUNCTION pg_temp.trial(n int, d int, t time, prof int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE res text;
+BEGIN
+  BEGIN
+    res := COALESCE(pg_temp.mv(n, d, t, prof, 900)->>'error_code', 'OK');
+    RAISE EXCEPTION 'rollback the trial' USING ERRCODE = 'ZZ001';
+  EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+  RETURN res;
+END $$;
+CREATE FUNCTION pg_temp.agree(label text, n int, d int, rows_ jsonb, prof int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE offered text[]; tt time; res text; bad_off text := ''; bad_acc text := ''; n_off int := 0; n_acc int := 0; n_all int := 0;
+BEGIN
+  IF prof > 0 THEN   -- a named person: the reader the marketplace uses is the person's busy list (the Any reader answers "is anybody free")
+    offered := ARRAY(SELECT to_char(g.t, 'HH24:MI') FROM (SELECT (time '05:30' + i * interval '30 minutes')::time AS t FROM generate_series(0, 36) i) g
+                      WHERE g.t >= time '06:00' AND g.t <= time '22:00'
+                        AND NOT EXISTS (SELECT 1 FROM public.marketplace_reschedule_busy_times('zz793-a', pg_temp.num(n), 'alice@zz793.test', '79300000-0000-0000-0000-0000000000a1', pg_temp.day(d), pg_temp.day(d)) bt
+                                         WHERE bt.therapist_id = pg_temp.th(prof) AND bt.busy_date = pg_temp.day(d)
+                                           AND bt.start_time < g.t + interval '60 minutes' AND bt.start_time + bt.duration_minutes * interval '1 minute' > g.t));
+  ELSE
+    offered := ARRAY(SELECT jsonb_array_elements_text(public.marketplace_reschedule_open_times('zz793-a', pg_temp.num(n), 'alice@zz793.test',
+                       '79300000-0000-0000-0000-0000000000a1', pg_temp.day(d), rows_, 30)->'times'));
+  END IF;
+  FOR tt IN SELECT (time '05:30' + g * interval '30 minutes')::time FROM generate_series(0, 36) g LOOP
+    res := pg_temp.trial(n, d, tt, prof); n_all := n_all + 1;
+    IF to_char(tt, 'HH24:MI') = ANY (offered) THEN
+      n_off := n_off + 1;
+      IF res <> 'OK' THEN bad_off := bad_off || ' ' || to_char(tt, 'HH24:MI') || '=' || res; END IF;
+    ELSIF res = 'OK' THEN
+      bad_acc := bad_acc || ' ' || to_char(tt, 'HH24:MI');
+    END IF;
+    IF res = 'OK' THEN n_acc := n_acc + 1; END IF;
+  END LOOP;
+  RAISE WARNING 'AGREE % : % times tried, % offered, % accepted; offered-but-refused:[%] accepted-but-not-offered:[%]', label, n_all, n_off, n_acc, bad_off, bad_acc;
+  RETURN bad_off || '|' || bad_acc || '|' || n_off;
+END $$;
+DO $$
+DECLARE r text; svc text := '79300000-0000-0000-0000-0000000f00a1';
+BEGIN
+  -- a specific person (Asha): busy 12:00-13:00 and 15:00-16:00 (desk), the customer's own booking 10:00-11:00 on the same day (must read as free), Bina busy elsewhere
+  PERFORM pg_temp.mk(90, 90, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
+  PERFORM pg_temp.mk(91, 90, NULL, '12:00', 'carol@zz793.test', NULL, 1, 1, 'Confirmed');
+  PERFORM pg_temp.mk(92, 90, NULL, '15:00', 'carol@zz793.test', NULL, 1, 1, 'Confirmed');
+  PERFORM pg_temp.mk(93, 90, NULL, '08:00', 'carol@zz793.test', NULL, 1, 2, 'Confirmed');
+  r := pg_temp.agree('specific person, same day', 90, 90, jsonb_build_array(jsonb_build_object('service_id', svc, 'therapist_id', pg_temp.th(1))), 1);
+  PERFORM pg_temp.eq('AC5 specific person, same day: every offered time is accepted', '', split_part(r, '|', 1));
+  PERFORM pg_temp.eq('AC12 specific person, same day: no accepted time was withheld by the reader (no hole)', '', split_part(r, '|', 2));
+  PERFORM pg_temp.eq('AC5 specific person: the reader offered a real list', 'true', (split_part(r, '|', 3)::int > 10)::text);
+  r := pg_temp.agree('specific person, another day', 90, 91, jsonb_build_array(jsonb_build_object('service_id', svc, 'therapist_id', pg_temp.th(1))), 1);
+  PERFORM pg_temp.eq('AC5 specific person, another (empty) day', '', split_part(r, '|', 1) || split_part(r, '|', 2));
+
+  -- Any (capacity 2): the customer's own Any booking 10:00 on day 92; other Any rows at 13:00 (x2: full) and 17:00 (x1); desk bookings take Asha+Bina 20:00-21:00 (only Chitra free)
+  PERFORM pg_temp.mk(94, 92, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 0, 'Confirmed');
+  PERFORM pg_temp.mk(95, 92, NULL, '13:00', 'dan@zz793.test', 'marketplace', 1, 0, 'Pending');
+  PERFORM pg_temp.mk(96, 92, NULL, '13:30', 'eve@zz793.test', 'marketplace', 1, 0, 'Pending');
+  PERFORM pg_temp.mk(97, 92, NULL, '17:00', 'dan@zz793.test', 'marketplace', 1, 0, 'Pending');
+  PERFORM pg_temp.mk(98, 92, NULL, '20:00', 'carol@zz793.test', NULL, 1, 1, 'Confirmed');
+  PERFORM pg_temp.mk(99, 92, NULL, '20:00', 'carol@zz793.test', NULL, 1, 2, 'Confirmed');
+  -- no capacity configured on the branch: reader and move agree both ways
+  UPDATE branches SET online_booking_capacity = NULL WHERE id = '79300000-0000-0000-0000-0000000000a1';
+  r := pg_temp.agree('Any, no capacity set', 94, 92, jsonb_build_array(jsonb_build_object('service_id', svc)), 0);
+  PERFORM pg_temp.eq('AC12 Any (no capacity set): every offered time is accepted by the move', '', split_part(r, '|', 1));
+  PERFORM pg_temp.eq('AC12 Any (no capacity set): the move accepts nothing the reader hid (no overbooking hole)', '', split_part(r, '|', 2));
+  PERFORM pg_temp.eq('AC12 Any: the reader offered a real list', 'true', (split_part(r, '|', 3)::int > 10)::text);
+  -- capacity 2 on a branch with 3 people: FINDING. _online_any_eval (514) gives each unassigned booking a free person, so it offers 13:00 and 13:30 while two other unassigned online rows already sit there;
+  -- trg_online_capacity_check (m138/159) counts unassigned online rows against the branch capacity and refuses. The move behaves exactly like a NEW online booking would (public_create_visit hits the same trigger):
+  -- the customer sees TIME_GONE for those two times, never a wrong write, and the move never accepts a time the reader hid.
+  UPDATE branches SET online_booking_capacity = 2 WHERE id = '79300000-0000-0000-0000-0000000000a1';
+  r := pg_temp.agree('Any, capacity 2 of 3 people', 94, 92, jsonb_build_array(jsonb_build_object('service_id', svc)), 0);
+  PERFORM pg_temp.eq('AC12 FINDING: with capacity 2 the reader over-offers exactly the capacity-full times (refused as TIME_GONE)', ' 13:00=TIME_GONE 13:30=TIME_GONE', split_part(r, '|', 1));
+  PERFORM pg_temp.eq('AC12 Any (capacity 2): still nothing accepted that the reader hid', '', split_part(r, '|', 2));
+  -- all three people busy at 22:00 with NO unassigned rows: the capacity trigger alone would let an Any row in; the move must not accept what the reader hides
+  UPDATE branches SET online_booking_capacity = NULL WHERE id = '79300000-0000-0000-0000-0000000000a1';
+  PERFORM pg_temp.mk(100, 92, NULL, '22:00', 'carol@zz793.test', NULL, 1, 1, 'Confirmed');
+  PERFORM pg_temp.mk(101, 92, NULL, '22:00', 'carol@zz793.test', NULL, 1, 2, 'Confirmed');
+  PERFORM pg_temp.mk(102, 92, NULL, '22:00', 'carol@zz793.test', NULL, 1, 3, 'Confirmed');
+  r := pg_temp.agree('Any, everyone busy at 22:00', 94, 92, jsonb_build_array(jsonb_build_object('service_id', svc)), 0);
+  PERFORM pg_temp.eq('AC12 Any with everyone busy: agrees both ways', '', split_part(r, '|', 1) || split_part(r, '|', 2));
+END $$;
+ROLLBACK;
