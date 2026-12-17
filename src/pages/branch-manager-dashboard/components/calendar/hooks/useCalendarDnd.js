@@ -9,6 +9,7 @@ import {
   rescheduleBooking,
   SEEN_COLUMNS,
   assignTherapist,
+  assignComboLine,
 } from '../../../../../services/api';
 import { findBlockOverlap, describeBlockOverlap } from '../../../../../utils/blockOverlap';
 import { HOUR_HEIGHT } from '../CalendarGrid';
@@ -189,7 +190,8 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const heldBooking = active.data.current?.booking;
     // one move at a time: a hold on ANOTHER card first sends the picked one home, then picks this one (no dialog for either)
     // (a card or an overflow "+N" row that holds a booking: both are picked the same way)
-    const startsPick = !!(finger && heldBooking && activatorEvent.target?.closest?.('[data-booking-card],[data-hold-drag]'));
+    // a combo step is its own drag target (assign_combo_line); the held-pick move mode is keyed by booking, so a combo card never enters it
+    const startsPick = !!(finger && heldBooking && !heldBooking.isCombo && activatorEvent.target?.closest?.('[data-booking-card],[data-hold-drag]'));
     if (startsPick && !isPickedCard(active.id)) {
       navigator.vibrate?.(10);
       pickBooking(active.data.current.booking, active.id);
@@ -419,7 +421,21 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       return;
     }
 
-    if (isCrossColumn) {
+    if (booking.isCombo && columnMode === 'therapist') {
+      // ZNLY-791: ONE step of a combo moves (staff and/or start time); the step keeps its date and length, the booking row and the sibling steps are not touched.
+      if (newDate !== oldDate) {
+        showToast("A combo step can't move to another day by dragging.", 'info');
+        return;
+      }
+      stage({
+        booking, bookingId, comboItemId: booking.comboItemId, isComboLine: true,
+        newDate: oldDate, newStartTime, newEndTime, durationMinutes,
+        targetColId: effectiveTargetColId, sourceColId,
+        targetColName: colNameMap[effectiveTargetColId] || effectiveTargetColId,
+        sourceColName: colNameMap[sourceColId] || sourceColId,
+        type: columnMode, timeChanged: oldTime !== newStartTime, timeOnly: !isCrossColumn,
+      });
+    } else if (isCrossColumn) {
       // Cross-column drop → show confirmation dialog
       stage({
         booking,
@@ -467,12 +483,24 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     const go = (run) => guard((overrideReason) => run(overrideReason ?? presetReason));
 
     setPicked(null); // the move is being saved: move mode ends
-    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, therapistIdsBefore, seen, release = () => {} } = takePending();
+    const { bookingId, newDate, newStartTime, targetColId, sourceColId, type, targetColName, timeOnly, isSharedReassign, isComboLine, comboItemId, therapistIdsBefore, seen, release = () => {} } = takePending();
     setIsRescheduling(true);
     let saved = false;
 
     try {
-      if (isSharedReassign) {
+      if (isComboLine) {
+        // ZNLY-791: one step of a combo (migration 524): staff (unless a time-only move) and the dropped start time, in one call
+        const result = await go((overrideReason) => assignComboLine({
+          itemId: comboItemId, startTime: newStartTime, overrideReason,
+          ...(!timeOnly ? { therapistId: targetColId === 'unassigned' ? null : targetColId } : {}),
+        }));
+        if (result.error) {
+          failWith(result.error, 'Failed to move this step.');
+        } else {
+          saved = true;
+          showToast(timeOnly ? `Step moved to ${newStartTime}` : `Step moved to ${targetColName}`, 'success');
+        }
+      } else if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
         // Get current therapist IDs from the booking_therapists
         const currentTherapistIds = therapistIdsBefore || peopleMainFirst(calendarData?.bookings?.find(b => b.id === bookingId));

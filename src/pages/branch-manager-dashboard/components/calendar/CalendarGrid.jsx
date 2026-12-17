@@ -609,6 +609,7 @@ const CalendarGrid = ({
             _colRoomId: columnMode === 'room' ? colId : undefined,
             _isFaded: colId !== leftmostId,
             _comboIndex: index,
+            comboItemId: ci.id,
             startTime: ci.start_time || startTime,
             endTime: ci.end_time || endTime,
             _bookingStartTime: startTime,
@@ -1688,7 +1689,7 @@ const CalendarGrid = ({
             return (
               <CalendarBookingCard
                 isPanelSelected={!!selectedBookingId && (booking.bookingId || booking.id) === selectedBookingId}
-                isLinkedActive={!!(booking.isShared || booking.isRoomShared || booking.isCombo) && !!activeSharedId && booking.bookingId === activeSharedId}
+                isLinkedActive={!!(booking.isShared || booking.isRoomShared) && !!activeSharedId && booking.bookingId === activeSharedId}
                 onSharedActivate={activateShared}
                 onSharedDeactivate={deactivateShared}
                 onClientActivate={activateClient}
