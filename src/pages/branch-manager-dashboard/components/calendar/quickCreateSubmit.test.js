@@ -123,6 +123,13 @@ describe('combo save is one request (ZNLY-590)', () => {
     const items = createBooking.mock.calls[0][0].comboItems;
     expect(items.map((i) => [i.service_id, i.start_time, i.display_order, i.therapist_id, i.room_id])).toEqual([['s2', '10:00:00', 0, null, null], ['s1', '11:30:00', 1, null, null]]);
   });
+  it('ZNLY-791: a combo that would run past midnight is refused with the plain message and nothing is created', async () => {
+    const r = await submitQuickCreate({ formData: { ...comboForm, bookingTime: '23:00', comboAssignments: [
+      { serviceId: 's1', componentId: 'c1', durationMinutes: 90 }, { serviceId: 's2', componentId: 'c2', durationMinutes: 90 }] }, branchId: 'br', guard });
+    expect(createBooking).not.toHaveBeenCalled();
+    expect(r.code).toBe('BOOKING_CROSSES_MIDNIGHT');
+    expect(r.error).toMatch(/midnight.*earlier start time/i);
+  });
   it('a plain booking sends no lines', async () => {
     await submitQuickCreate({ formData: form, branchId: 'br', guard });
     expect(createBooking.mock.calls[0][0].comboItems).toBeUndefined();

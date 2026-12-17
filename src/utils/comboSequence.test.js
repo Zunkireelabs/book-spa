@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutSequential, moveStep } from './comboSequence';
+import { layoutSequential, moveStep, runsPastMidnight } from './comboSequence';
 import * as comboLines from './comboLines';
 
 const parts = [
@@ -29,6 +29,23 @@ describe('layoutSequential (ZNLY-791): steps back to back, unassigned', () => {
   it('moveStep keeps the list when a move would fall off either end', () => {
     expect(moveStep(parts, 0, -1)).toEqual(parts);
     expect(moveStep(parts, 1, 1)).toEqual(parts);
+  });
+});
+
+describe('past midnight (ZNLY-791): never wrap onto the same date', () => {
+  const two = [{ componentId: 'a', serviceId: 's1', durationMinutes: 90 }, { componentId: 'b', serviceId: 's2', durationMinutes: 90 }];
+  it('23:00 with two 90-minute steps runs past midnight; 20:00 does not', () => {
+    expect(runsPastMidnight(two, '23:00')).toBe(true);
+    expect(runsPastMidnight(two, '20:00')).toBe(false);
+  });
+  it('ending exactly at 24:00 is refused, like the server (end_time <= start_time); one minute earlier is fine', () => {
+    expect(runsPastMidnight(two, '21:00')).toBe(true);
+    expect(runsPastMidnight(two, '20:59')).toBe(false);
+    expect(runsPastMidnight([{ ...two[0], durationMinutes: 60 }], '23:00')).toBe(true);
+  });
+  it('layoutSequential refuses instead of wrapping step 2 to 00:30', () => {
+    expect(() => layoutSequential(two, '23:00')).toThrow(/midnight/);
+    expect(layoutSequential(two, '20:00').map((r) => r.start_time)).toEqual(['20:00:00', '21:30:00']);
   });
 });
 

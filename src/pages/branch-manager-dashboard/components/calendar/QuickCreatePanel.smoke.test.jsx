@@ -248,6 +248,15 @@ describe('QuickCreatePanel smoke', () => {
     expect(container.ownerDocument.body.textContent).toMatch(/12:00–12:30pm.*12:30–1:30pm/s);
     expect(screen.getByRole('button', { name: /move foot spa up/i }).disabled).toBe(true);
   });
+  it('ZNLY-791: a combo that would run past midnight blocks Create with the plain reason', async () => {
+    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true, service: { id, name: id, durationMinutes: minutes } });
+    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 90), comp('x2', 90)], error: null });
+    const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 180, requires_therapist: true, is_combo: true }];
+    const slot = { day: '2026-11-22', hour: 23, minute: 0, defaultServiceId: 's2', walkIn: true };
+    render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true));
+    expect(document.body.textContent).toMatch(/run past midnight/);
+  });
   it('ZNLY-365: a part-created group shows "N of M bookings were already created", only Show on calendar, and Create stays disabled', async () => {
     const { container } = await refusedSave({ message: 'Failed for Ram: x (2 bookings already created)', code: 'ROOMS_FULL', raw: { code: 'ROOMS_FULL' }, partial: { created: 2, total: 3 } });
     const card = container.ownerDocument.querySelector('[data-guide-card="ROOMS_FULL"]');

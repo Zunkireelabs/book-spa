@@ -2,9 +2,18 @@
 // afterwards by dragging a step on the calendar), so the booking's length is the sum of the step durations. Pure; the online flow keeps comboLines.js.
 // components: [{ componentId, serviceId, durationMinutes, therapistId? }] in the chosen order. A therapistId already on a step is kept (the booking-level
 // staff the person picked, for a step they do); otherwise null.
+const startMin = (startTime) => { const [h, m] = String(startTime).split(':').map(Number); return h * 60 + m; };
+
+// True when the steps do not all end before 24:00 on the start date. The server (compute_combo_item_datetimes) refuses a step that ends at or after midnight
+// (end_time <= start_time), but a step that STARTS after midnight would wrap onto the same date unnoticed, so the form and the submit refuse it first.
+export function runsPastMidnight(components, startTime) {
+  const total = (components || []).reduce((n, c) => n + (Number(c.durationMinutes) || 0), 0);
+  return (components || []).length > 0 && startMin(startTime) + total >= 1440;
+}
+
 export function layoutSequential(components, startTime, date) {
-  const [h, m] = String(startTime).split(':').map(Number);
-  let cursor = h * 60 + m;
+  if (runsPastMidnight(components, startTime)) throw new Error('BOOKING_CROSSES_MIDNIGHT: this combo would run past midnight, so it needs an earlier start time.');
+  let cursor = startMin(startTime);
   return (components || []).map((c, index) => {
     const at = cursor;
     cursor += Number(c.durationMinutes) || 0;
@@ -15,7 +24,7 @@ export function layoutSequential(components, startTime, date) {
       room_id: null,
       display_order: index,
       ...(date ? { date } : {}),
-      start_time: `${String(Math.floor(at / 60) % 24).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}:00`,
+      start_time: `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}:00`,
     };
   });
 }
