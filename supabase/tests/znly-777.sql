@@ -238,7 +238,7 @@ BEGIN
   -- no customer record holds erin's email
   r := public.marketplace_lookup_customer('zz777-a', 'email', 'Erin@zz777.test');
   PERFORM pg_temp.eq('AC6 found without a customer record', 'true', r->>'found');
-  PERFORM pg_temp.eq('AC6 top-level self_service', '{"cutoff_hours": 2, "cancel_enabled": true}', (r->'self_service')::text);
+  PERFORM pg_temp.eq('AC6 top-level self_service', '{"cutoff_hours": 2, "cancel_enabled": true, "reschedule_enabled": false, "reschedule_cutoff_hours": 2}', (r->'self_service')::text);  -- 524 adds the two reschedule keys
   SELECT booking_number INTO num FROM bookings WHERE id = pg_temp.b(10);
   SELECT x INTO row_ FROM jsonb_array_elements(r->'bookings') x WHERE x->>'booking_number' = num;
   PERFORM pg_temp.eq('AC6 visit_id', '77700000-0000-0000-0000-0000000d0010', row_->>'visit_id');
@@ -250,7 +250,7 @@ BEGIN
   PERFORM pg_temp.eq('AC6 owned rows + the staff-added row of the owned visit (ZNLY-778)', '3', jsonb_array_length(r->'bookings')::text);
   PERFORM pg_temp.eq('AC6 every old booking key is still there',
     'booking_number,customer_gender,date,discount_amount,end_time,final_amount,paid_amount,payment_status,room_name_snapshot,service_category_snapshot,service_duration_snapshot,service_name_snapshot,service_price_snapshot,special_requests,start_time,status,therapist_name_snapshot',
-    (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(row_) k WHERE k NOT IN ('visit_id', 'service_id', 'therapist_id', 'branch', 'self_service')));
+    (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(row_) k WHERE k NOT IN ('visit_id', 'service_id', 'therapist_id', 'branch', 'self_service', 'reschedule', 'previous_booking_number')));  -- the last two: 524
 
   r := public.marketplace_lookup_customer('zz777-a', 'email', 'nobody@zz777.test');
   PERFORM pg_temp.eq('AC6 nobody: not found', 'false', r->>'found');
