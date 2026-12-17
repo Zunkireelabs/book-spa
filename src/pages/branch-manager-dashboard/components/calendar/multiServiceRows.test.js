@@ -20,6 +20,11 @@ describe('multi-service rows (ZNLY-402 3b)', () => {
     const rows = [{ serviceId: 'b', therapistId: 'sami', start: '' }, { serviceId: 'c', therapistId: 'ram', start: '' }];
     expect(rowTimes(rows, svc, '10:00', 45, freeFrom).map((t) => [t.start, t.end])).toEqual([['11:30', '12:00'], ['12:00', '12:15']]);
   });
+  it('a waiting row reports where it could start now (waitFrom); a row that is not pushed, or has a hand-set start, reports none', () => {
+    const freeFrom = (id, from, dur) => (id === 'sami' && from < 11 * 60 + 30 && from + dur > 10 * 60 + 45 ? 11 * 60 + 30 : from);
+    const rows = [{ serviceId: 'b', therapistId: 'sami', start: '' }, { serviceId: 'c', therapistId: 'ram', start: '' }, { serviceId: 'c', therapistId: 'sami', start: '12:30' }];
+    expect(rowTimes(rows, svc, '10:00', 45, freeFrom).map((t) => t.waitFrom)).toEqual([10 * 60 + 45, null, null]);
+  });
   it('the total is the sum of the lines; a tiered service makes it approximate', () => {
     expect(bookingTotal(first, [{ serviceId: 'b' }], svc)).toMatchObject({ total: 1849, approx: false, count: 2 });
     expect(bookingTotal(first, [{ serviceId: 'b' }, { serviceId: 'c' }], svc)).toMatchObject({ total: 1948, approx: true, count: 3 });

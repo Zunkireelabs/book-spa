@@ -19,8 +19,9 @@ export function rowTimes(rows, services, firstStart, firstDuration, freeFrom) {
     const dur = byId.get(r.serviceId)?.duration_minutes || 0;
     const startMin = own ?? (freeFrom && r.therapistId && dur ? freeFrom(r.therapistId, prevEnd, dur) : prevEnd);
     const endMin = startMin + dur;
+    const waitFrom = own == null && startMin > prevEnd ? prevEnd : null;   // the staff is busy right after the previous service: the row waits, the user may start it now with someone else
     prevEnd = endMin;
-    return { start: minToClock(startMin), end: minToClock(endMin), startMin, endMin, edited: own != null };
+    return { start: minToClock(startMin), end: minToClock(endMin), startMin, endMin, edited: own != null, waitFrom };
   });
 }
 

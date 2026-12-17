@@ -17,6 +17,7 @@ import { nepalNow } from '../../../../utils/customerDirectory';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { bookingTotal, newRow, minToClock, staffRowProblem } from './multiServiceRows';
 import { Checkbox } from 'components/base/checkbox/checkbox';
+import { formatClockNow } from '../../../../utils/clockTime';
 
 // ZNLY-402 piece 3b: "+ Add another service" under the first Service / Staff rows of the New booking panel (Individual mode, org setting ON).
 // Same pickers as the first row (ServicePickRow, StaffPickRow + StaffPicker). Each row: service, staff, start (defaults to when the previous service
@@ -176,6 +177,13 @@ const ExtraRow = ({
       )}
       </div>
       </div>
+      )}
+      {t.waitFrom != null && !locked && !shown && r.therapistId && (
+        // The staff is booked right after the previous service: say so, and let the user start now with someone free instead (the staff list then shows who is free at that time).
+        <p className="flex flex-wrap items-center gap-x-2 text-caption-1-medium text-text-secondary" data-wait-note>
+          <span>{picked[0]?.name || staffLabel} is booked until {formatClockNow(t.start)}, so this starts then.</span>
+          <LinkButton size="xs" onClick={() => patch(r.key, { start: minToClock(t.waitFrom), therapistId: '', autoStaff: false })}>Start at {formatClockNow(minToClock(t.waitFrom))} with another {staffLabel.toLowerCase()}</LinkButton>
+        </p>
       )}
       {shown && !staffShows && <p className={`text-caption-1-medium font-medium ${overridable ? 'text-amber-800' : 'text-error'}`} role="alert" data-row-problem-text>{shown}</p>}
       {overridable && <p className="text-caption-1-medium text-text-secondary">You can still book it; you'll be asked why.</p>}
