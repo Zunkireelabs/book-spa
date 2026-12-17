@@ -22,10 +22,8 @@ const ComboStepRows = ({
   const [use24hPref] = useUse24h();
   const use24h = use24hProp ?? use24hPref;
   const staffLower = (staffLabel || 'team member').toLowerCase();
-  const setPick = (s, patch) => setPicks((prev) => ({
-    ...prev,
-    [s.id]: { therapistId: stepStaff(s, prev), roomId: stepRoom(s, prev), start: stepStart(s, prev), ...prev[s.id], ...patch },
-  }));
+  // Only the field that was edited is kept, so a later Save never re-sends the others from a stale copy (a step moved elsewhere in the meantime).
+  const setPick = (s, patch) => setPicks((prev) => ({ ...prev, [s.id]: { ...prev[s.id], ...patch } }));
   return (
     <div className="space-y-4" data-combo-step-rows>
       {steps.map((s) => {
