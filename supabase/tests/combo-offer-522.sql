@@ -236,10 +236,10 @@ DO $$ DECLARE f fx; bid uuid; nid uuid; r jsonb; e text; BEGIN
   END;
 END $$;
 RESET ROLE;
--- E4 drift guard: whoever redefines reschedule_booking next must keep copying offer_percent, or a reassign after a reschedule loses the discount again
+-- E4 drift guard: whoever redefines reschedule_booking / _reschedule_booking_impl next must keep copying offer_percent, or a reassign after a reschedule loses the discount again
 DO $$ BEGIN
   PERFORM pg_temp.rec('E4', 'reschedule_booking copies booking_combo_items.offer_percent (a later redefinition must keep it)',
-    pg_get_functiondef('public.reschedule_booking(uuid,date,time without time zone,uuid,uuid,text,text)'::regprocedure) LIKE '%v_line.offer_percent%', '');
+    pg_get_functiondef('public._reschedule_booking_impl(uuid,date,time without time zone,uuid,uuid,text,text,uuid,boolean)'::regprocedure) LIKE '%v_line.offer_percent%', '');   -- 527: the body lives in the shared impl; reschedule_booking calls it
 END $$;
 SET LOCAL ROLE authenticated;
 
