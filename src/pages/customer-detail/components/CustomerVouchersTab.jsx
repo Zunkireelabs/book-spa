@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { fetchVouchersForCustomer } from '../../../services/api';
+import { Chip } from 'components/base/badges/chip';
+import { Inner, Circle, EmptyRow } from './CustomerVisitRow';
 
 function formatNPR(amount) {
   return `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
@@ -12,12 +14,12 @@ function formatDate(d) {
 
 // Human words for the stored status, never the raw value.
 const STATUS_CONFIG = {
-  unused:   { label: 'Not used', pill: 'bg-background text-text-secondary border border-border' },
-  partially_used: { label: 'Partly used', pill: 'bg-warning/10 text-warning' },
-  fully_redeemed: { label: 'Fully used', pill: 'bg-success/10 text-success' },
-  expired:  { label: 'Expired', pill: 'bg-error/10 text-error' },
+  unused:   { label: 'Not used', color: 'neutral' },
+  partially_used: { label: 'Partly used', color: 'yellow' },
+  fully_redeemed: { label: 'Fully used', color: 'lime' },
+  expired:  { label: 'Expired', color: 'rose' },
 };
-const statusOf = (s) => STATUS_CONFIG[s] || { label: String(s || '').replace(/[_-]/g, ' ').replace(/^./, (c) => c.toUpperCase()), pill: 'bg-background text-text-secondary' };
+const statusOf = (s) => STATUS_CONFIG[s] || { label: String(s || '').replace(/[_-]/g, ' ').replace(/^./, (c) => c.toUpperCase()), color: 'neutral' };
 
 const CustomerVouchersTab = ({ customerId }) => {
   const [vouchers, setVouchers] = useState([]);
@@ -38,45 +40,21 @@ const CustomerVouchersTab = ({ customerId }) => {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loading) {
+  if (loading) return <EmptyRow>Loading…</EmptyRow>;
+  if (error) return <Inner className="bg-error/10"><Icon name="AlertCircle" size={16} className="text-error" /><span className="text-body-2-regular text-error">{error}</span></Inner>;
+  if (vouchers.length === 0) return <EmptyRow>No gift vouchers for this customer.</EmptyRow>;
+
+  return vouchers.map((v) => {
+    const st = statusOf(v.status);
     return (
-      <div className="py-6 text-center">
-        <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
-      </div>
+      <Inner key={v.id}>
+        <Circle icon="Gift" fill="bg-accent" />
+        <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{v.voucherTypeName}</span>
+          <span className="block truncate text-body-2-regular text-text-secondary">{v.voucherCode} · <span className="tabular-nums">{formatNPR(v.remainingBalance)} of {formatNPR(v.totalAmountIssued)}</span>{v.expiryDate ? ` · until ${formatDate(v.expiryDate)}` : ''}</span></span>
+        <Chip variant="bold" color={st.color}>{st.label}</Chip>
+      </Inner>
     );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-        <Icon name="AlertCircle" size={16} />
-        <span>{error}</span>
-      </div>
-    );
-  }
-
-  if (vouchers.length === 0) {
-    return <p className="text-body-2-regular text-text-secondary">No gift vouchers for this customer.</p>;
-  }
-
-  return (
-    <div className="space-y-3">
-      {vouchers.map((v) => {
-        const st = statusOf(v.status);
-        return (
-          <div key={v.id} className="border border-border rounded-spa-lg p-4">
-            <div className="flex items-center gap-2 mb-1">
-              <b className="text-sm font-semibold text-text-primary">{v.voucherTypeName}</b>
-              <span className={`h-[22px] px-2.5 rounded-full text-xs inline-flex items-center ${st.pill}`}>{st.label}</span>
-            </div>
-            <p className="text-body-2-regular text-text-secondary">
-              {v.voucherCode} · <span className="tabular-nums">{formatNPR(v.remainingBalance)} remaining of {formatNPR(v.totalAmountIssued)}</span>{v.expiryDate ? ` · until ${formatDate(v.expiryDate)}` : ''}
-            </p>
-          </div>
-        );
-      })}
-    </div>
-  );
+  });
 };
 
 export default CustomerVouchersTab;

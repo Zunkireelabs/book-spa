@@ -177,6 +177,7 @@
   --color-ticket-detail-favorite: #ffb83c; /* raw Figma fill, no token yet */
   /* Empty-state illustration: raw Figma fills from node 4488:11848. */
   --color-background-primary-default:   var(--color-white);
+  --color-background-inner-default:     var(--color-white); /* white rows inside a soft panel; the @theme line below maps it but nothing set it */
   --color-background-secondary-default: var(--color-neutral-100);
   --color-background-secondary-hover:   var(--color-neutral-200);
   --color-background-tertiary-default:  var(--color-neutral-200);
@@ -255,6 +256,9 @@
   --color-background-primary-hover:     var(--color-neutral-100);
   --color-border-button-hover:     var(--color-neutral-300);
   --color-border-checkbox-default: var(--color-neutral-300);
+  --color-file-upload-icon-background:       var(--color-neutral-300);
+  --color-file-upload-icon-foreground:       var(--color-neutral-600);
+  --color-file-upload-icon-foreground-hover: var(--color-neutral-700);
   --color-button-ghost-active:                    var(--color-neutral-200);
   --color-button-ghost-background:                transparent;
   --color-button-ghost-disabled:                  var(--color-accent-50);

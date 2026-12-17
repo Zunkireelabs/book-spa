@@ -1,10 +1,11 @@
 import { CardIconList, CardIconsSummaryRow } from './CardIconLegend';
+import { ListFilter } from 'lucide-react';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import Button from 'components/ui/Button';
 import AppIcon from '../../../../components/AppIcon';
 import {
-  RiPlayListAddLine, RiArrowDownSLine, RiMore2Fill, RiFilter3Line, RiCheckLine, RiArrowLeftSLine, RiArrowRightSLine,
+  RiPlayListAddLine, RiArrowDownSLine, RiMore2Fill, RiCheckLine, RiArrowLeftSLine, RiArrowRightSLine,
   RiPrinterLine, RiTeamLine, RiForbidLine, RiSettings3Line, RiLockLine, RiZoomInLine, RiZoomOutLine, RiInformationLine,
   RiUserUnfollowLine, RiAddLine,
 } from '@remixicon/react';
@@ -14,7 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from 'components/base/segmente
 
 // Same icon family as the sidebar (Remix line, 20px; small ones 16px). Names not listed fall back to the app icon set.
 const REMIX = {
-  ListPlus: RiPlayListAddLine, ChevronDown: RiArrowDownSLine, MoreVertical: RiMore2Fill, Filter: RiFilter3Line, Check: RiCheckLine,
+  ListPlus: RiPlayListAddLine, ChevronDown: RiArrowDownSLine, MoreVertical: RiMore2Fill, Filter: ListFilter, Check: RiCheckLine,
   ChevronLeft: RiArrowLeftSLine, ChevronRight: RiArrowRightSLine, Printer: RiPrinterLine, Users: RiTeamLine, Ban: RiForbidLine,
   Settings: RiSettings3Line, Lock: RiLockLine, ZoomIn: RiZoomInLine, ZoomOut: RiZoomOutLine, Info: RiInformationLine,
   UserX: RiUserUnfollowLine, Plus: RiAddLine,

@@ -66,8 +66,8 @@ export const Pill = ({ children, tone = 'neutral' }) => {
 
 // One section of the single scroll page: title row (+ Edit), body, and while editing a sticky Cancel / Save bar.
 // Sections other than the one being edited dim and ignore the pointer.
-export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, first = false, children }) => (
-  <section id={`sec-${id}`} data-section={id} className={`relative isolate scroll-mt-20 pb-11 ${first ? '' : 'pt-9 border-t border-border/60'} ${dimmed ? 'opacity-45 transition-opacity' : ''}`}>
+export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, first = false, card = false, tight = false, children }) => (
+  <section id={`sec-${id}`} data-section={id} className={`relative isolate scroll-mt-20 ${card ? 'rounded-xl border border-border-button-default bg-background-primary-default p-5 mb-4' : `${tight ? 'pb-0' : 'pb-11'} ${first ? '' : 'pt-9 border-t border-border/60'}`} ${dimmed ? 'opacity-45 transition-opacity' : ''}`}>
     {editing && <div aria-hidden className="absolute -left-5 -right-5 top-5 bottom-4 -z-10 rounded-2xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_8px_28px_rgba(14,13,12,.06)]" />}
     <div className="flex items-baseline gap-2.5 flex-wrap">
       <h2 className="font-heading font-heading-semibold text-base text-text-primary">{title}</h2>
@@ -86,9 +86,12 @@ export const Section = ({ id, title, sub, right, editing = false, dimmed = false
 );
 
 // Sticky bottom bar of the section being edited (or the single Create bar).
-export const EditBar = ({ message, onCancel, onSave, saving, saveLabel = 'Save', canSave = true, hint = true, cancelLabel = 'Cancel' }) => (
-  <div role="region" aria-label="Unsaved changes" className="sticky toast-bottom [--toast-lg:1rem] z-sticky-filter mt-5 flex items-center gap-2.5 pl-4 pr-3 py-2.5 rounded-xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_10px_30px_rgba(14,13,12,.10)]">
-    <span className="text-sm text-text-secondary">{message}</span>
+// `docked`: a plain bar under the last card (the New staff form): it does not float or stick.
+export const EditBar = ({ message, onCancel, onSave, saving, saveLabel = 'Save', canSave = true, hint = true, cancelLabel = 'Cancel', docked = false, className = '' }) => (
+  <div role="region" aria-label="Unsaved changes" className={docked
+    ? `flex items-center justify-end gap-2.5 ${className}`
+    : 'sticky toast-bottom [--toast-lg:1rem] z-sticky-filter mt-5 flex items-center gap-2.5 pl-4 pr-3 py-2.5 rounded-xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_10px_30px_rgba(14,13,12,.10)]'}>
+    {!docked && <span className="text-sm text-text-secondary">{message}</span>}
     <span className="ml-auto flex items-center gap-2">
       {hint && <span className="hidden md:inline text-xs text-text-tertiary mr-1.5">Esc to cancel · ⌘↵ to save</span>}
       {onCancel && <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>{cancelLabel}</Button>}

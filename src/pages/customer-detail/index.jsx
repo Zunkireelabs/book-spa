@@ -109,8 +109,9 @@ const CustomerDetailPage = () => {
 
   return (
     <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
-      <div className="bg-background min-h-full">
-        <div className="pt-6 pb-44 sm:pb-6 space-y-5">
+      <div className="bg-surface min-h-full">
+        <div className="pt-3 pb-44 sm:pb-6 space-y-5">
+          <section className="@container rounded-[20px] border border-separator-border bg-background-primary-default p-3 space-y-5">
           <CustomerHeader
             loading={loading} data={data} readOnly={readOnly} isAdmin={userRole === 'admin'} showMessages={OUTREACH_ENABLED}
             onBack={goBack} onNewBooking={newBooking} onEdit={() => setShowEditModal(true)}
@@ -119,6 +120,8 @@ const CustomerDetailPage = () => {
             onBlock={() => { setActionError(null); setConfirmAction(data?.customer?.isActive === false ? 'unblock' : 'block'); }}
             onDelete={() => { setActionError(null); setConfirmAction('delete'); }}
           />
+          </section>
+          {data && !error && <CustomerTiles stats={data.stats} today={detail?.today} canCollect={!readOnly} collectable={collectable} onCollect={() => setCollecting(true)} />}
 
           {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
 
@@ -130,15 +133,13 @@ const CustomerDetailPage = () => {
             </div>
           ) : error ? (
             <div role="alert" className="text-center py-16">
-              <p className="text-sm font-medium text-text-primary">Couldn't load this customer.</p>
+              <p className="text-body-medium text-text-primary">Couldn't load this customer.</p>
               <p className="text-body-2-regular text-text-secondary mt-1">Check the connection and try again.</p>
               <Button variant="secondary" className="mt-4" onClick={loadProfile}>Try again</Button>
             </div>
           ) : data && (
             <>
-              <CustomerTiles stats={data.stats} today={detail?.today} canCollect={!readOnly} collectable={collectable} onCollect={() => setCollecting(true)} />
-
-              <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="-ml-2.5 overflow-x-auto scrollbar-hide">
+              <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="overflow-x-auto scrollbar-hide">
                 <TabList aria-label="Customer sections">
                   {TABS.map((tab) => <Tab key={tab.key} id={tab.key} count={tab.count > 0 ? tab.count : undefined}>{tab.label}</Tab>)}
                 </TabList>

@@ -33,11 +33,12 @@ const ListSelect = ({
       isInvalid={error}
       compact={compact}
       className={`w-full ${className}`}
-      triggerClassName={`${error ? 'border-error!' : ''} ${size === 'lg' ? 'min-h-11' : ''} ${!selected ? 'text-text-secondary' : valueClassName}`}
-      popoverClassName="z-popover min-w-[max(120px,var(--trigger-width))]"
+      triggerClassName={`aria-expanded:rounded-b-none aria-expanded:border-b-transparent ${error ? 'border-error!' : ''} ${size === 'lg' ? 'min-h-11' : size === 'md' ? 'h-9 max-md:h-11' : ''} ${!selected ? 'text-text-secondary' : valueClassName}`}
+      // The open list joins the field as one box (no gap, no second outline); the 4px popover offset is pulled back with -mt-1.
+      popoverClassName="z-popover min-w-[max(120px,var(--trigger-width))] data-[placement=bottom]:-mt-1 data-[placement=bottom]:rounded-t-none data-[placement=bottom]:border-t-0"
       renderValue={({ isPlaceholder, defaultChildren }) => (isPlaceholder || !selected ? defaultChildren : rowContent(selected))}
     >
-      {(o) => <SelectItem id={o.id} textValue={o.label}>{rowContent(o)}</SelectItem>}
+      {(o) => <SelectItem id={o.id} textValue={o.label} className={(st) => (st.isSelected && !st.isFocused ? 'bg-transparent!' : '')}>{rowContent(o)}</SelectItem>}
     </Select>
   );
 };

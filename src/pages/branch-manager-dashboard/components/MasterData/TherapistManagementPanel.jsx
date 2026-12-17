@@ -2,13 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Button from 'components/ui/Button';
 import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DndContext, closestCenter, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { HOLD_CONSTRAINT, MouseOnlyPointerSensor } from '../calendar/touchAwareSensor';
-import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { Button as DragHandle, useDragAndDrop } from 'react-aria-components';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 import Icon from '../../../../components/AppIcon';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
-import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
+import { FilterChip, Menu, MenuItem } from '../../../../components/ui/ListToolbarKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { friendlyError } from '../../../../utils/friendlyError';
 import {
@@ -19,7 +17,7 @@ import {
 } from '../../../../services/therapistsOverview';
 import NeedsYouNow from '../Bookings/NeedsYouNow';
 import {
-  useMinWidth, useSlashFocus, useStickyBlock, thClass, LifecycleStrip, ListTotal, SearchBox, SortMenu, ClearableChip, Avatar, RowSwitch, csvDownload,
+  useMinWidth, useSlashFocus, useStickyBlock, stickyThClass, LifecycleStrip, ListTotal, SearchBox, SortMenu, ClearableChip, Avatar, RowSwitch, csvDownload,
   EmptyBlock, ErrorBlock, CARD_TOP, CARD_BODY, CARD_FOOT, CardBottom,
 } from '../Area/listKit';
 import TransferFromCalendarModal from '../calendar/TransferFromCalendarModal';
@@ -36,25 +34,29 @@ import ModalShell from '../../../../components/ui/ModalShell';
 
 const positionParts = (p) => (p ? p.split('/').map((x) => x.trim()).filter(Boolean) : []);
 const NAME_MIN = 230;
-const CELL = 'h-[58px] border-b border-[#F1F1EF] pr-3';
 
-// One row. Sortable only in "Calendar order" with no filters (the grip appears on hover); clicking the row opens the peek.
-const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, branchName, nowAtName, menuItems, onOpen, onToggle, stickyOffset }) => {
+// A stop so a click / key inside a cell's own control (switch, ⋮ menu, grip) does not also open the row.
+const stop = { onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation(), onClick: (e) => e.stopPropagation() };
+
+// One row (a plain function, not a component: react-aria needs Row / Cell as direct collection children). The grip is react-aria's own
+// drag handle: only in "Calendar order" with no filters (`sortable`); on a visitor it is there but disabled, so the whole row never drags.
+const renderRow = ({ t, cols, rosterReadable, selected, sortable, handle, canManage, busy, branchName, nowAtName, menuItems, onOpen, onToggle, stickyOffset }) => {
   const visitor = !!t.visiting;
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id, disabled: !sortable });
-  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1, scrollMarginTop: stickyOffset };
   const dim = !t.isActive ? 'opacity-[.55]' : '';
   return (
-    <tr ref={setNodeRef} style={style} data-therapist-id={t.id} tabIndex={0} aria-selected={selected || undefined}
-      onClick={() => onOpen(t.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(t.id); }}
-      className={`group cursor-pointer focus:outline-hidden ${selected ? 'bg-[#F2F6F0]' : 'hover:bg-[#FAFAF9] focus-visible:bg-[#FAFAF9]'}`}>
-      <td className={`${CELL} pr-0 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
-        {sortable && !visitor && (
-          <Tooltip label="Drag to change the Calendar order" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="GripVertical" {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} aria-label={`Drag ${t.name} to reorder`}
-            className="ml-1 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 focus-visible:opacity-100" /></Tooltip>
+    <TableRow key={t.id} id={t.id} data-therapist-id={t.id} onAction={() => onOpen(t.id)} style={{ scrollMarginTop: stickyOffset }}
+      className={`group cursor-pointer h-[58px] ${selected ? 'bg-[#F2F6F0]' : ''}`}>
+      <TableCell className={`relative w-7 p-0 ${selected ? 'shadow-[inset_3px_0_0_0_#2D5A27]' : ''}`}>
+        {(sortable || handle) && (
+          <Tooltip label={visitor ? undefined : 'Drag to change the Calendar order'} className="contents">
+            <DragHandle slot="drag" isDisabled={visitor || !sortable} aria-label={`Drag ${t.name} to reorder`}
+              className={`absolute inset-y-0 left-0 w-7 grid place-items-center cursor-grab active:cursor-grabbing outline-hidden text-text-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100 ${visitor ? 'pointer-events-none invisible' : ''}`}>
+              <Icon name="GripVertical" size={14} />
+            </DragHandle>
+          </Tooltip>
         )}
-      </td>
-      <td className={CELL}>
+      </TableCell>
+      <TableCell>
         <div className={`flex items-center gap-3 min-w-0 ${dim}`}>
           <Avatar name={t.name} size={34} />
           <div className="min-w-0">
@@ -67,39 +69,44 @@ const Row = ({ t, cols, rosterReadable, selected, sortable, canManage, busy, bra
             </div>
           </div>
         </div>
-      </td>
-      {cols.branch && <td className={`${CELL} text-body-2-regular text-text-primary truncate`}>{branchName || '—'}</td>}
-      {cols.nowAt && <td className={`${CELL} text-body-2-regular truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-text-tertiary' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</td>}
-      {cols.today && <td className={CELL}>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-body-2-regular text-text-tertiary">Inactive</span>}</td>}
-      {cols.bookings && <td className={CELL}>{t.isActive ? <BookingsCell t={t} /> : <span className="text-body-2-regular text-text-tertiary">—</span>}</td>}
+      </TableCell>
+      {cols.branch && <TableCell className="truncate">{branchName || '—'}</TableCell>}
+      {cols.nowAt && <TableCell className={`truncate ${t.nowAtBranchId && t.nowAtBranchId === t.branchId ? 'text-text-tertiary' : 'text-text-primary'}`} data-now-at>{nowAtName || '—'}{t.nowAtBranchId && t.nowAtBranchId !== t.branchId && t.transfer?.input?.revertAt ? ` until ${formatClockTime(toKathmanduParts(t.transfer.input.revertAt)?.time, false)}` : ''}</TableCell>}
+      {cols.today && <TableCell>{t.isActive ? <TodayCell t={t} rosterReadable={rosterReadable} /> : <span className="text-text-tertiary">Inactive</span>}</TableCell>}
+      {cols.bookings && <TableCell>{t.isActive ? <BookingsCell t={t} /> : <span className="text-text-tertiary">—</span>}</TableCell>}
       {cols.services && (
-        <td className={`${CELL} text-body-2-regular tabular-nums whitespace-nowrap`}>
+        <TableCell className="tabular-nums whitespace-nowrap">
           {t.isServiceStaff ? <><b className="font-semibold">{t.serviceCount}</b> <span className="text-text-tertiary">of {cols.totalServices}</span></> : <span className="text-text-tertiary">—</span>}
-        </td>
+        </TableCell>
       )}
       {cols.commission && (
-        <td className={`${CELL} text-body-2-regular tabular-nums`} data-commission>
+        <TableCell className="tabular-nums" data-commission>
           {!visitor && t.rates && t.rates.servicePct != null ? (
             <><div className="font-medium">{t.rates.servicePct}%</div><div className="text-caption-1-regular text-text-tertiary">{t.rates.productPct ? `${t.rates.productPct}% products` : '—'}</div></>
           ) : <span className="text-text-tertiary">—</span>}
-        </td>
+        </TableCell>
       )}
-      {cols.phone && <td className={`${CELL} text-body-2-regular tabular-nums text-text-primary truncate`}>{t.phone || <span className="text-text-tertiary">—</span>}</td>}
-      <td className={`${CELL} pr-2`} onClick={(e) => e.stopPropagation()}>
-        {visitor ? <span className="text-caption-1-regular text-text-tertiary">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
-          : <span className={`text-caption-1-regular ${t.isActive ? 'text-primary' : 'text-text-tertiary'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
-      </td>
-      <td className={`${CELL} pr-1`} onClick={(e) => e.stopPropagation()}>
-        <Menu title={`Actions for ${t.name}`} trigger={(open, toggle) => (
-          <Button variant="secondary" size="sm" iconOnly iconName="MoreVertical" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.name}`} data-row-menu />)}>
-          {(close) => menuItems(t).map((it, i) => (it.divider
-            ? <div key={`d${i}`} className="border-t border-border my-1" />
-            : (
-              <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button variant="ghost" size="sm" disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key} iconName={it.icon}
-                className={`w-full justify-start ${it.danger ? 'text-error' : ''}`}>{it.label}</Button></Tooltip>)))}
-        </Menu>
-      </td>
-    </tr>
+      {cols.phone && <TableCell className="tabular-nums truncate">{t.phone || <span className="text-text-tertiary">—</span>}</TableCell>}
+      <TableCell>
+        <span {...stop} className="inline-flex">
+          {visitor ? <span className="text-caption-1-regular text-text-tertiary">—</span> : canManage ? <RowSwitch checked={t.isActive} busy={busy} onChange={() => onToggle(t)} label={`${t.isActive ? 'Deactivate' : 'Activate'} ${t.name}`} />
+            : <span className={`text-caption-1-regular ${t.isActive ? 'text-primary' : 'text-text-tertiary'}`}>{t.isActive ? 'Active' : 'Inactive'}</span>}
+        </span>
+      </TableCell>
+      <TableCell className="text-end">
+        <span {...stop} className="inline-flex">
+          <Menu title={`Actions for ${t.name}`} trigger={(open, toggle) => (
+            <Button variant="secondary" size="sm" iconOnly iconName="MoreVertical" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.name}`} data-row-menu />)}>
+            {(close) => <div role="menu" className="min-w-[220px] p-1">{menuItems(t).map((it, i) => (it.divider
+              ? <div key={`d${i}`} role="separator" className="border-t border-separator-border my-1" />
+              : (
+                <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents">
+                  <MenuItem icon={it.icon} danger={it.danger} disabled={it.disabled} onClick={() => { close(); it.run(); }} data-menu-item={it.key}>{it.label}</MenuItem>
+                </Tooltip>)))}</div>}
+          </Menu>
+        </span>
+      </TableCell>
+    </TableRow>
   );
 };
 
@@ -217,7 +224,6 @@ const TherapistManagementPanel = ({
   const [transferFor, setTransferFor] = useState(null);
   const [returnFor, setReturnFor] = useState(null); // admin: end a visitor's stay early (the same panel the profile uses)
   const [rowError, setRowError] = useState(null);
-  const sensors = useSensors(useSensor(MouseOnlyPointerSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: HOLD_CONSTRAINT })); // ZNLY-666: a swipe scrolls; a finger holds, then drags
 
   const doToggle = async (t, isActive) => {
     setBusy(true);
@@ -280,18 +286,28 @@ const TherapistManagementPanel = ({
     ];
   };
 
-  const handleDragEnd = async ({ active: a, over }) => {
-    if (!over || a.id === over.id) return;
-    const reordered = arrayMove(filtered, filtered.findIndex((t) => t.id === a.id), filtered.findIndex((t) => t.id === over.id));
-    // Put the reordered active people back into the slots the active people held; inactive people keep their places.
+  // react-aria drag and drop: `keys` = the dragged row ids, `target` = a row id + before / after. Visitors and anything else not in the
+  // list are ignored. The reordered active people go back into the slots the active people held; inactive people keep their places.
+  const handleReorder = async ({ keys, target }) => {
+    const ids = filtered.map((t) => t.id);
+    const moved = ids.filter((id) => keys.has(id));
+    if (!moved.length || !ids.includes(target.key)) return;
+    const rest = ids.filter((id) => !keys.has(id));
+    const at = rest.indexOf(target.key) + (target.dropPosition === 'after' ? 1 : 0);
+    const reordered = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+    if (reordered.every((id, i) => id === ids[i])) return;
     const everyone = all.slice().sort((x, y) => x.index - y.index);
     let k = 0;
-    const orderedIds = everyone.map((t) => (t.isActive ? reordered[k++].id : t.id));
+    const orderedIds = everyone.map((t) => (t.isActive ? reordered[k++] : t.id));
     const res = await updateTherapistOrder({ branchId: isOverall ? null : ov.therapists[0]?.branchId, orderedIds });
     if (res.error) setRowError(friendlyError(res.error, 'Could not save the new order.'));
     else notify('Calendar order saved');
     onChanged();
   };
+  const { dragAndDropHooks } = useDragAndDrop({
+    getItems: (keys) => [...keys].map((k) => ({ 'text/plain': String(k) })),
+    onReorder: handleReorder,
+  });
 
   // ── export ───────────────────────────────────────────────────────────────────────────────────────────────────
   const exportCsv = useCallback(() => {
@@ -316,15 +332,18 @@ const TherapistManagementPanel = ({
   // Table is table-fixed with Name as the only flexible column, so optional columns are added by the width actually available (Name keeps >= NAME_MIN):
   // a viewport breakpoint can't know the sidebar and page padding, which is how Name collapsed to zero on a wide Overall window.
   const OPT = [ // in the order they are given up room, first = kept longest
-    ['today', active && isSm, isLg ? 210 : 170], ['bookings', active && isMd, isLg ? 190 : 150], ['nowAt', isOverall && isMd, 150],
-    ['services', isLg, 90], ['commission', isLg && canSeeRates, 120], ['phone', isXl, 130],
+    ['today', active && isSm, 150], ['bookings', active && isMd, 150], ['nowAt', isOverall && isMd, 150],
+    ['services', isLg, 150], ['commission', isLg && canSeeRates, 150], ['phone', isXl, 150],
   ];
   const fit = {};
-  let room = (tableW || (typeof window !== 'undefined' ? window.innerWidth : 1280)) - NAME_MIN - 28 - 70 - 40 - (isOverall ? 120 : 0);
+  let room = (tableW || (typeof window !== 'undefined' ? window.innerWidth : 1280)) - 150 - 28 - 60 - 150 - (isOverall ? 150 : 0);
   OPT.forEach(([id, want, w]) => { fit[id] = !!want && room >= w; if (fit[id]) room -= w; });
   const cols = { branch: isOverall, ...fit, totalServices: ov?.totalServices ?? 0 };
   const colCount = 3 + (cols.branch ? 1 : 0) + (cols.nowAt ? 1 : 0) + (cols.today ? 1 : 0) + (cols.bookings ? 1 : 0) + (cols.services ? 1 : 0) + (cols.commission ? 1 : 0) + (cols.phone ? 1 : 0) + 1;
-  const th = thClass(stuck);
+  // Every column but Name and the two edge ones shares one width, so the gaps between them are equal; Name takes the rest (the same share).
+  const dataCols = colCount - 3; // everything but grip, Name and actions (Active included)
+  const dataColStyle = tableW ? { width: Math.floor((tableW - 28 - 60) / (1 + dataCols)) } : undefined;
+  const th = `h-[34px] ${stickyThClass(stuck)}`;
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const chipLabel = (opts, v) => opts.find((o) => o.id === v)?.label;
 
@@ -345,22 +364,19 @@ const TherapistManagementPanel = ({
 
   const peekT = openId ? (all.find((t) => t.id === openId) || (ov?.visitors || []).find((t) => t.id === openId)) : null;
 
+  const rowProps = { cols, rosterReadable: ov?.rosterReadable !== false, canManage: canManage && !isOverall, menuItems, stickyOffset: stickyTop + blockH + 40, onOpen };
   let body = null;
   if (loading) {
-    body = Array.from({ length: 7 }).map((_, i) => <tr key={i}><td colSpan={colCount} className="h-[58px] border-b border-[#F1F1EF]"><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></td></tr>);
+    body = Array.from({ length: 7 }).map((_, i) => <TableRow key={`sk${i}`} id={`sk${i}`} className="h-[58px]"><TableCell colSpan={colCount}><div className="h-8 rounded-sm bg-[#F1F1EF] animate-pulse" /></TableCell></TableRow>);
   } else if (!error) {
-    const rows = filtered.map((t) => (
-      <Row key={t.id} t={t} cols={cols} rosterReadable={ov.rosterReadable !== false} selected={t.id === openId} sortable={sortable} canManage={canManage && !isOverall} busy={busy} menuItems={menuItems}
-        branchName={branchNameById?.[t.branchId]} nowAtName={branchNameById?.[t.nowAtBranchId]} onOpen={onOpen} onToggle={onToggle} stickyOffset={stickyTop + blockH + 40} />
-    ));
-    body = sortable
-      ? <SortableContext items={filtered.map((t) => t.id)} strategy={verticalListSortingStrategy}>{rows}</SortableContext>
-      : rows;
+    body = [
+      ...filtered.map((t) => renderRow({ ...rowProps, t, selected: t.id === openId, sortable, busy, branchName: branchNameById?.[t.branchId], nowAtName: branchNameById?.[t.nowAtBranchId], onToggle })),
+      ...(visitors.length > 0 ? [
+        <TableRow key="visiting-head" id="visiting-head" data-visiting-group className="h-9"><TableCell colSpan={colCount} className="pt-3 text-caption-2-medium uppercase tracking-wider text-text-tertiary">Visiting today · {visitors.length}</TableCell></TableRow>,
+        ...visitors.map((t) => renderRow({ ...rowProps, t, selected: t.id === openId, sortable: false, handle: sortable, canManage: false, busy: false, branchName: branchNameById?.[t.branchId], onToggle: () => {} })),
+      ] : []),
+    ];
   }
-  const visitorRows = visitors.map((t) => (
-    <Row key={t.id} t={t} cols={cols} rosterReadable={ov.rosterReadable !== false} selected={t.id === openId} sortable={false} canManage={false} busy={false} menuItems={menuItems}
-      branchName={branchNameById?.[t.branchId]} onOpen={onOpen} onToggle={() => {}} stickyOffset={stickyTop + blockH + 40} />
-  ));
 
   return (
     <div>
@@ -386,45 +402,24 @@ const TherapistManagementPanel = ({
 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
-        <div ref={wrapRef}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <table className="bui-closed bui-table bui-table-sm">
-            <colgroup>
-              <col style={{ width: 56 }} />
-              <col />
-              {cols.branch && <col />}
-              {cols.nowAt && <col />}
-              {cols.today && <col />}
-              {cols.bookings && <col />}
-              {cols.services && <col />}
-              {cols.commission && <col />}
-              {cols.phone && <col />}
-              <col style={{ width: 90 }} />
-              <col style={{ width: 68 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" className={th} style={thTop}><span className="sr-only">Reorder</span></th>
-                <th scope="col" className={`${th} text-left`} style={thTop}>Name</th>
-                {cols.branch && <th scope="col" className={`${th} text-left`} style={thTop}>{wordBranchCap()}</th>}
-                {cols.nowAt && <th scope="col" className={`${th} text-left`} style={thTop}>Now at</th>}
-                {cols.today && <th scope="col" className={`${th} text-left`} style={thTop}>Today</th>}
-                {cols.bookings && <th scope="col" className={`${th} text-left`} style={thTop}>Bookings today</th>}
-                {cols.services && <th scope="col" className={`${th} text-left`} style={thTop}>Services</th>}
-                {cols.commission && <th scope="col" className={`${th} text-left`} style={thTop}>Commission</th>}
-                {cols.phone && <th scope="col" className={`${th} text-left`} style={thTop}>Phone</th>}
-                <th scope="col" className={`${th} text-left`} style={thTop}>Active</th>
-                <th scope="col" className={th} style={thTop}><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>{body}</tbody>
-            {!loading && !error && visitors.length > 0 && (
-              <tbody data-visiting-group>
-                <tr><td colSpan={colCount} className="h-9 pt-3 border-b border-[#F1F1EF] text-caption-2-medium uppercase tracking-wider text-text-tertiary">Visiting today · {visitors.length}</td></tr>
-                {visitorRows}
-              </tbody>
-            )}
-          </table>
-        </DndContext></div>
+        <div ref={wrapRef}>
+          <Table aria-label={staffLabelPlural} size="sm" className="table-fixed" containerClassName="overflow-visible" dragAndDropHooks={sortable ? dragAndDropHooks : undefined}>
+            <TableHeader>
+              <TableColumn id="grip" className={th} style={{ ...thTop, width: 28 }}><span className="sr-only">Reorder</span></TableColumn>
+              <TableColumn id="name" isRowHeader className={th} style={thTop}>Name</TableColumn>
+              {cols.branch && <TableColumn id="branch" className={th} style={{ ...thTop, ...dataColStyle }}>{wordBranchCap()}</TableColumn>}
+              {cols.nowAt && <TableColumn id="nowAt" className={th} style={{ ...thTop, ...dataColStyle }}>Now at</TableColumn>}
+              {cols.today && <TableColumn id="today" className={th} style={{ ...thTop, ...dataColStyle }}>Today</TableColumn>}
+              {cols.bookings && <TableColumn id="bookings" className={th} style={{ ...thTop, ...dataColStyle }}>Bookings today</TableColumn>}
+              {cols.services && <TableColumn id="services" className={th} style={{ ...thTop, ...dataColStyle }}>Services</TableColumn>}
+              {cols.commission && <TableColumn id="commission" className={th} style={{ ...thTop, ...dataColStyle }}>Commission</TableColumn>}
+              {cols.phone && <TableColumn id="phone" className={th} style={{ ...thTop, ...dataColStyle }}>Phone</TableColumn>}
+              <TableColumn id="active" className={th} style={{ ...thTop, ...dataColStyle }}>Active</TableColumn>
+              <TableColumn id="actions" className={th} style={{ ...thTop, width: 60 }}><span className="sr-only">Actions</span></TableColumn>
+            </TableHeader>
+            <TableBody>{body}</TableBody>
+          </Table>
+        </div>
       )}
 
       {!loading && !error && filtered.length === 0 && (tabList.length === 0

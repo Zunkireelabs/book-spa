@@ -35,22 +35,22 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
   return (
     <ModalShell onClose={onClose} aria-labelledby="merge-customer-title" className="max-w-lg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
-            <h2 id="merge-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Merge Customer</h2>
+            <h2 id="merge-customer-title" className="font-heading font-heading-semibold text-headline-medium text-text-primary">Merge Customer</h2>
             <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           <div className="px-5 py-4 space-y-4">
             {error && (
-              <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+              <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-regular">
                 <Icon name="AlertCircle" size={16} />
                 <span>{error}</span>
               </div>
             )}
 
             <div className="rounded-spa border-2 border-primary bg-primary/5 p-3">
-              <p className="font-caption text-[10px] text-text-tertiary uppercase tracking-wide mb-1">Keeps this record</p>
-              <p className="font-body font-body-medium text-sm text-text-primary">{customer.fullName}</p>
-              <p className="font-caption text-xs text-text-secondary mt-0.5">{customer.phone || '—'}</p>
+              <p className="text-caption-1-medium text-text-tertiary uppercase tracking-wide mb-1">Keeps this record</p>
+              <p className="font-body font-body-medium text-body-medium text-text-primary">{customer.fullName}</p>
+              <p className="text-caption-1-medium text-text-secondary mt-0.5">{customer.phone || '—'}</p>
             </div>
 
             <div className="flex justify-center">
@@ -60,9 +60,9 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
             {duplicate ? (
               <div className="rounded-spa border border-border p-3 flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-caption text-[10px] text-text-tertiary uppercase tracking-wide mb-1">Will be merged in and removed</p>
-                  <p className="font-body font-body-medium text-sm text-text-primary truncate">{duplicate.full_name}</p>
-                  <p className="font-caption text-xs text-text-secondary mt-0.5">{duplicate.phone || '—'}</p>
+                  <p className="text-caption-1-medium text-text-tertiary uppercase tracking-wide mb-1">Will be merged in and removed</p>
+                  <p className="font-body font-body-medium text-body-medium text-text-primary truncate">{duplicate.full_name}</p>
+                  <p className="text-caption-1-medium text-text-secondary mt-0.5">{duplicate.phone || '—'}</p>
                 </div>
                 <Button variant="ghost" size="xs" className="shrink-0" iconOnly iconName="X" aria-label="Clear" onClick={() => setDuplicate(null)} />
               </div>
@@ -78,7 +78,7 @@ const CustomerMergeModal = ({ customer, onClose, onSaved }) => {
             )}
 
             {duplicate && !confirming && (
-              <p className="font-caption text-xs text-text-tertiary">
+              <p className="text-caption-1-medium text-text-tertiary">
                 This moves {duplicate.full_name}'s bookings, memberships, packages, and vouchers onto {customer.fullName}, then permanently removes the {duplicate.full_name} record. This can't be undone.
               </p>
             )}

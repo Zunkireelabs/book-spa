@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { TableColumn, TableCell } from 'components/base/table/table';
 import { Checkbox } from 'components/base/checkbox/checkbox';
 import Button from 'components/ui/Button';
-import { Menu } from 'components/ui/ListToolbarKit';
+import { Menu, MenuItem } from 'components/ui/ListToolbarKit';
 import { csvDownload } from 'pages/branch-manager-dashboard/components/Area/listKit';
 
 // Every list table outside the Calendar: a leading checkbox column (header = select all), a selected-row highlight (tailwind.css),
@@ -33,8 +33,8 @@ export function useRowSelection(allIds = []) {
 export const selectColumn = (className = '') => (
   <TableColumn id={SELECT_ID} className={`w-12 bui-col-skip ${className}`}><Checkbox slot="selection" aria-label="Select all rows" /></TableColumn>
 );
-export const selectCell = (label = 'row') => (
-  <TableCell className="w-12"><Checkbox slot="selection" aria-label={`Select ${label}`} /></TableCell>
+export const selectCell = (label = 'row', className = '') => (
+  <TableCell className={`w-12 ${className}`}><Checkbox slot="selection" aria-label={`Select ${label}`} /></TableCell>
 );
 // n = how many buttons the row shows (1: the ⋮ only; 2: one quick action + ⋮; 3: delete, edit and ⋮). The header and its cells must pass the same n.
 const ACTION_W = { 1: 'w-14', 2: 'w-24', 3: 'w-32' };
@@ -65,8 +65,7 @@ export const RowMenu = ({ label, items }) => {
         <Menu title={label ? `Actions for ${label}` : 'Actions'} trigger={(open, toggle) => (
           <Button variant="secondary" size="sm" iconOnly className="size-7! min-h-0!" iconName="MoreVertical" aria-label={`Actions for ${label || 'row'}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />)}>
           {(close) => rest.map((i) => (
-            <Button key={i.label} variant="ghost" size="sm" role="menuitem" iconName={i.icon} className={`w-full justify-start ${i.danger ? 'text-text-error-primary' : ''}`}
-              onClick={() => { close(); i.onClick(); }}>{i.label}</Button>
+            <MenuItem key={i.label} icon={i.icon} danger={i.danger} onClick={() => { close(); i.onClick(); }}>{i.label}</MenuItem>
           ))}
         </Menu>
       )}

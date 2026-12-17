@@ -1,4 +1,5 @@
 import NumberField from './NumberField';
+import { NumberField as BuiNumberField } from 'components/base/number-field/number-field';
 import { nepalToday } from '../../utils/nepalTime';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Icon from '../AppIcon';
@@ -154,27 +155,12 @@ export const SwitchRow = ({ label, description, checked, onChange, id, disabled 
   </div>
 );
 
-// Quantity stepper: − n +, bounded by min / max, typing digits is allowed.
-export const Stepper = ({ value, onChange, onBlur, min = 1, max, id, ariaLabel = 'Quantity', error }) => {
-  const n = Number(value) || 0;
-  const clamp = (v) => Math.max(min, max != null ? Math.min(max, v) : v);
-  return (
-    <div className={`inline-flex items-stretch h-10 max-md:h-11 border rounded-xl overflow-hidden ${error ? 'border-error' : 'border-border'}`}>
-      <Button variant="ghost" size="md" iconOnly iconName="Minus" aria-label="Decrease" disabled={n <= min} onClick={() => onChange(String(clamp(n - 1)))} />
-      <input
-        id={id}
-        aria-label={ariaLabel}
-        aria-invalid={error ? true : undefined}
-        inputMode="numeric"
-        value={value}
-        onBlur={onBlur}
-        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 5))}
-        className="w-14 text-center text-body-medium font-data tabular-nums text-text-primary bg-surface border-x border-border focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-accent-500/30"
-      />
-      <Button variant="ghost" size="md" iconOnly iconName="Plus" aria-label="Increase" disabled={max != null && n >= max} onClick={() => onChange(String(clamp(n + 1)))} />
-    </div>
-  );
-};
+// Quantity stepper: the BoardUI NumberField (− n +), bounded by min / max; value and onChange stay strings for the callers.
+export const Stepper = ({ value, onChange, onBlur, min = 1, max, id, ariaLabel = 'Quantity', error }) => (
+  <BuiNumberField id={id} aria-label={ariaLabel} className="w-40" value={value === '' ? NaN : Number(value)} minValue={min} maxValue={max} step={1}
+    formatOptions={{ useGrouping: false, maximumFractionDigits: 0 }} isInvalid={!!error} onBlur={onBlur}
+    onChange={(v) => onChange(Number.isNaN(v) ? '' : String(v))} />
+);
 
 // "⋯" overflow menu for a panel header: items [{ key, label, icon, run, disabled, reason, danger }]. Same menu behaviour as elsewhere
 // (↑ ↓ Home End, Esc / outside click / Tab close, focus returns to the trigger). Renders nothing when there are no items.
@@ -199,7 +185,7 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
       />
       {open && (
         <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-xl shadow-spa-elevated py-1 z-dropdown">
-          {items.map((it) => (
+          {items.map((it, i) => (it.divider ? <div key={`d${i}`} role="separator" className="border-t border-separator-border my-1" /> : (
             <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button
               variant="ghost"
               size="sm"
@@ -211,7 +197,7 @@ export const OverflowMenu = ({ items, label = 'More actions' }) => {
               {it.icon && <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />}
               <span className="flex-1 text-left">{it.label}</span>
             </Button></Tooltip>
-          ))}
+          )))}
         </div>
       )}
     </div>

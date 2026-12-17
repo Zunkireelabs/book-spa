@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import Icon from '../../../../components/AppIcon';
+import React, { useRef } from 'react';
+import { FileUpload } from 'components/base/file-upload/file-upload';
 import Button from 'components/ui/Button';
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 // Plain-language error for a chosen file, or null when it is fine.
@@ -17,10 +18,6 @@ export const validateImageFile = (file) => {
 // `previewUrl` is the current image (an existing URL or an object URL); `onPick(file)` gets only valid files.
 const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disabled }) => {
   const inputRef = useRef(null);
-  const [over, setOver] = useState(false);
-
-  // Object URLs are created by the caller; nothing to revoke here.
-  useEffect(() => { setOver(false); }, [previewUrl]);
 
   const handleFile = (file) => {
     if (!file) return;
@@ -56,26 +53,10 @@ const ImageDropzone = ({ id, previewUrl, onPick, onRemove, error, onError, disab
     );
   }
 
+  // BoardUI's FileUpload draws the drop box; the picked file still goes through handleFile (type and size checks).
   return (
-    <div
-      id={id}
-      role="button"
-      tabIndex={0}
-      aria-label="Add an image"
-      aria-invalid={error ? true : undefined}
-      onClick={() => !disabled && inputRef.current?.click()}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!disabled) inputRef.current?.click(); } }}
-      onDragOver={(e) => { e.preventDefault(); if (!disabled) setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) handleFile(e.dataTransfer?.files?.[0]); }}
-      className={`flex flex-col items-center justify-center gap-1 h-24 border border-dashed rounded-spa cursor-pointer text-center spa-transition-fast focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/30 ${
-        error ? 'border-error' : over ? 'border-primary bg-primary/5' : 'border-border hover:border-text-tertiary hover:bg-background'
-      }`}
-    >
-      <Icon name="Upload" size={18} className="text-text-tertiary" />
-      <span className="text-body-2-regular text-text-secondary">Drop an image here, or <span className="text-primary font-body-medium">browse</span></span>
-      <span className="text-xs text-text-tertiary">JPEG, PNG, WebP or GIF · up to 5 MB</span>
-      {input}
+    <div id={id} aria-invalid={error ? true : undefined} className={disabled ? 'pointer-events-none opacity-60' : undefined}>
+      <FileUpload allowedExtensions={IMAGE_EXTENSIONS} maxBytes={IMAGE_MAX_BYTES} onUploadComplete={handleFile} />
     </div>
   );
 };

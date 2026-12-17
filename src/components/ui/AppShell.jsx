@@ -75,7 +75,8 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
               <div
                 ref={scrollerRef}
                 className={fill
-                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1'
+                  // -mr/pr gutter: the box reaches the window-side margin but its content width is unchanged, so a page's own scroller (AreaPage) can pull its scrollbar into the margin like the page scroller does.
+                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[var(--page-gutter)]'
                   // pb-20: the floating Assistant button never covers the last row. pt-4 = the 16px the pages' sticky blocks cancel with top:-16px (more leaves a see-through gap).
                   : `content-scroll flex-1 min-h-0 lg:overflow-y-auto pb-20 lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))] ${padded ? 'pt-4' : ''}`}
               >

@@ -31,18 +31,17 @@ const CustomerNotesTab = ({ customer, onSaved }) => {
   return (
     <div className="space-y-3">
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-2-regular">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
         </div>
       )}
-      <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} isReadOnly={viewOnly} placeholder={viewOnly ? 'No notes yet' : 'Add a note about this customer...'} rows={6} />
+      <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} isReadOnly={viewOnly} placeholder={viewOnly ? 'No notes yet' : 'Add a note about this customer...'} rows={3} />
       {!viewOnly && (
         <div className="flex items-center gap-3">
-          <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>
-            Save
-          </Button>
-          {saved && <span className="font-caption text-xs text-success">Saved</span>}
+          <Button variant="secondary" size="sm" onClick={() => { setNotes(customer.notes || ''); setSaved(false); }} disabled={saving || !dirty}>Cancel</Button>
+          <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>Save note</Button>
+          {saved && <span className="text-caption-1-regular text-success">Saved</span>}
         </div>
       )}
     </div>

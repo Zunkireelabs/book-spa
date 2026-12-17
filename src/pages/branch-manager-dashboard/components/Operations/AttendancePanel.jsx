@@ -1,5 +1,6 @@
 import Toast from 'components/ui/Toast';
-import { Checkbox } from 'components/base/checkbox/checkbox';
+import { useRowSelection, selectColumn, selectCell, RowMenu, BulkBar, ACTIONS_ID } from 'components/ui/TableKit';
+import { TableColumn as Col } from 'components/base/table/table';
 import { NEPAL_TZ } from '../../../../utils/nepalTime';
 import { friendlyError } from '../../../../utils/friendlyError';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -11,8 +12,8 @@ import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 
 import TransferFitText from '../../../../components/ui/TransferFitText';
 import TransferPill from '../../../../components/ui/TransferPill';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
-import { DateField } from '../../../../components/ui/PanelFormKit';
-import { Menu } from '../../../../components/ui/ListToolbarKit';
+import DateNavigator from '../Bookings/DateNavigator';
+import { makeRange } from '../../../../utils/bookingsList';
 import { describeTransfer, toTransferInput, transferState } from '../../../../utils/transferText';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -29,7 +30,7 @@ import { leaveChange } from '../../../../services/availabilityConflicts';
 import {
   deriveRow, KINDS, ATTENTION_KINDS, bulkPresentTime, durationText, toMin, minToHm, isHalfDayStatus, diffPatch, awayWholeShift, clipVisitWindow, visitWindowOn, summarizePunches, minutesText,
 } from '../../../../services/attendanceView';
-import { useStickyBlock, ListTotal, SearchBox, useSlashFocus, Avatar, EmptyBlock, ErrorBlock } from '../Area/listKit';
+import { useStickyBlock, stickyThClass, CARD_TOP, CARD_BODY, ListFooter, ListTotal, SearchBox, useSlashFocus, Avatar, EmptyBlock, ErrorBlock } from '../Area/listKit';
 import AttendanceSidePanel from './AttendanceSidePanel';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { formatClockTime, formatClockRange } from '../../../../utils/clockTime';
@@ -130,7 +131,6 @@ const AttendancePanel = ({ branchId }) => {
 
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState('all');
-  const [selectedIds, setSelectedIds] = useState([]);
   const [awayOpen, setAwayOpen] = useState(false);
   const [panel, setPanel] = useState(null);       // { therapistId, date, mode, focus, forceReason, person? }
   const [confirmAbsent, setConfirmAbsent] = useState(null);
@@ -232,7 +232,7 @@ const AttendancePanel = ({ branchId }) => {
       const by = {}; (tr || []).forEach((r) => { (by[r.therapist_id] = by[r.therapist_id] || []).push(r); });
       setVisitTransfers(by);
     } else setVisitTransfers({});
-    if (!hasLoadedRef.current) setSelectedIds([]);
+    if (!hasLoadedRef.current) sel.clear();
     hasLoadedRef.current = true;
     loadedKeyRef.current = key;
     setLoading(false);
@@ -359,6 +359,11 @@ const AttendancePanel = ({ branchId }) => {
     return { attention, service, support, vis, away };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, visitorRows, awayRows, q, chip]);
+
+  const selectableIds = useMemo(() => (dayClosed || selectedDate !== today ? [] : [...groups.attention, ...groups.service, ...groups.support].map((r) => r.id)), [groups, dayClosed, selectedDate, today]);
+  const sel = useRowSelection(selectableIds);
+  const selectedIds = [...sel.selected];
+  const tableRef = useRef(null);
   const shownCount = groups.attention.length + groups.service.length + groups.support.length + groups.vis.length + groups.away.length;
 
   // End-of-day confirm (both modes): after the last shift ends (or any past, unclosed day), people with nothing saved.
@@ -488,7 +493,7 @@ const AttendancePanel = ({ branchId }) => {
       if (err) { if (err.code === 'ATTENDANCE_DAY_LOCKED') { setDayClosed(true); break; } continue; }
       done.push({ type: 'day', therapistId: r.id, date: selectedDate, prev: null });
     }
-    setSelectedIds([]);
+    sel.clear();
     await loadData();
     const label = kind === 'present' ? 'present' : kind === 'absent' ? 'absent' : 'off';
     const extra = [skippedSaved ? `${skippedSaved} already marked` : '', later ? `${later} not started yet` : ''].filter(Boolean).join(', ');
@@ -653,7 +658,6 @@ const AttendancePanel = ({ branchId }) => {
     else if (r.d.kind === 'no_checkout') bits.push('check-out missing');
     else if (r.d.kind === 'present_default') bits.push('counts as present');
     else if (r.d.kind === 'present_saved') bits.push('confirmed, no times');
-    else if (r.d.lateMin > 0) bits.push(<span key="l" className="px-1.5 rounded-sm bg-[#FEF3E2] text-[#B45309] text-caption-2-medium">Late {minText(r.d.lateMin)}{r.lateDue ? ` (due ${fmt(r.lateDue.start)} at ${branchNameById[r.lateDue.branchId] || 'this branch'})` : ''}</span>);
     else if (r.d.minAfterStart > 0) bits.push(`${r.d.minAfterStart} min after start · within grace`);
     else if (r.d.kind === 'later' && r.shift) bits.push(`Starts ${fmt(r.shift.start)}`);
     else if (isHalfDayStatus(r.status) && r.offStart) bits.push(`Half day · off ${fmtRange(r.offStart, r.offEnd)}`);
@@ -724,23 +728,27 @@ const AttendancePanel = ({ branchId }) => {
       item(`Transfer…`, () => setTransferTarget({ therapistId: r.id, therapistName: r.name })),
       item('Open profile', () => navigate(`/${orgSlug}/staff/${r.id}`)),
     ];
-    return (
-      <Menu title={`Actions for ${r.name}`} trigger={(open, toggle) => (
-        <Button variant="secondary" size="sm" iconOnly iconName="MoreVertical" aria-label={`More for ${r.name}`} aria-expanded={open} onClick={toggle} />
-      )}>
-        {(close) => items.map((it, i) => (it.divider ? <div key={i} className="my-1 border-t border-border" /> : (
-          <Button key={it.label} variant="ghost" size="small" onClick={() => { close(); it.run(); }} className="w-full justify-start">{it.label}</Button>
-        )))}
-      </Menu>
-    );
+    return <RowMenu label={r.name} items={items.filter((it) => !it.divider).map((it) => ({ label: it.label, onClick: it.run }))} />;
   };
 
-  const th = 'h-[34px] text-caption-1-medium whitespace-nowrap bg-white md:sticky z-5';
-  const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(0);
-  const thTop = { top: blockH - 16 }; // the block sits 16px up, over the scroller's padding
+  const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(-16);
+  const th = `${stickyThClass(stuck)} md:sticky`;
+  const thTop = { top: blockH - 22 }; // same as Bookings: block sticks 16px up, heads sit 6px under it (no see-through seam)
 
   // A collection row can't sit inside an error boundary; a throw while building one row drops just that row.
   const safe = (fn) => (x) => { try { return fn(x); } catch (e) { console.error('[Attendance] row failed to render:', e); return null; } };
+  // Late has its own column: the pill, and where the shift was due.
+  const lateCell = (r) => {
+    const isLate = !r.visitor && !r.gap && r.d.lateMin > 0 && !['no_show', 'no_checkout', 'present_default', 'present_saved'].includes(r.d.kind);
+    if (!isLate) return <span className="text-text-tertiary">—</span>;
+    return (
+      <span className="flex flex-col gap-0.5">
+        <span className="self-start px-1.5 rounded-sm bg-[#FEF3E2] text-[#B45309] text-caption-2-medium">Late {minText(r.d.lateMin)}</span>
+        {r.lateDue && <span className="text-caption-2-regular text-text-tertiary">due {fmt(r.lateDue.start)} at {branchNameById[r.lateDue.branchId] || 'this branch'}</span>}
+      </span>
+    );
+  };
+
   const renderRow = safe((r) => {
     const selectable = !r.visitor && !dayClosed && selectedDate === today;
     const k = KINDS[r.d.kind] || KINDS.not_scheduled;
@@ -748,9 +756,9 @@ const AttendancePanel = ({ branchId }) => {
     const shiftText = r.shift ? `${fmtRange(r.shift.start, r.shift.end)}` : '—';
     const showIn = r.gap ? `${dayWord(r.gap.date).split(' ')[0]} ${fmt(r.gap.checkInTime)}` : fmt(r.checkInTime);
     return (
-      <TableRow key={r.id} id={r.id} className={selectedIds.includes(r.id) ? 'bg-primary/4' : ''} data-attendance-row={r.id} data-kind={pillKind}>
-        <TableCell className="pl-3 py-2 w-[34px]">{selectable ? <Checkbox size="sm" slot={null} aria-label={`Select ${r.name}`} isSelected={selectedIds.includes(r.id)} onChange={() => setSelectedIds((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} /> : null}</TableCell>
-        <TableCell className="py-2 pr-3 min-w-0">
+      <TableRow key={r.id} id={r.id} isDisabled={!selectable} className="h-11 hover:bg-background-secondary-hover" data-attendance-row={r.id} data-kind={pillKind}>
+        {selectCell(r.name)}
+        <TableCell className="min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Avatar name={r.name} size={28} />
             <div className="min-w-0">
@@ -759,12 +767,12 @@ const AttendancePanel = ({ branchId }) => {
             </div>
           </div>
         </TableCell>
-        <TableCell className="py-2 pr-3 text-text-secondary whitespace-nowrap">{shiftText}</TableCell>
-        <TableCell className="py-2 pr-3"><Pill kind={pillKind} label={r.d.kind === 'half' ? 'Half day' : undefined} /></TableCell>
-        <TableCell className="py-2 pr-3 whitespace-nowrap">{showIn || <span className="text-text-tertiary">—</span>}{r.punchCount > 1 && <span className="block font-body text-text-tertiary" data-punch-count>{r.punchCount} punches</span>}</TableCell>
-        <TableCell className="py-2 pr-3 whitespace-nowrap">{r.checkOutTime ? fmt(r.checkOutTime) : <span className="text-text-tertiary">—</span>}</TableCell>
-        <TableCell className="py-2 pr-2 text-end whitespace-nowrap">{action(r)}</TableCell>
-        <TableCell className="py-2 pr-2 w-[34px]">{rowMenu(r)}</TableCell>
+        <TableCell className="text-text-secondary whitespace-nowrap">{shiftText}</TableCell>
+        <TableCell><Pill kind={pillKind} label={r.d.kind === 'half' ? 'Half day' : undefined} /></TableCell>
+        <TableCell>{lateCell(r)}</TableCell>
+        <TableCell className="whitespace-nowrap">{showIn || <span className="text-text-tertiary">—</span>}{r.punchCount > 1 && <span className="block font-body text-text-tertiary" data-punch-count>{r.punchCount} punches</span>}</TableCell>
+        <TableCell className="whitespace-nowrap">{r.checkOutTime ? fmt(r.checkOutTime) : <span className="text-text-tertiary">—</span>}</TableCell>
+        <TableCell className="w-[210px] text-end"><div className="flex items-center justify-end gap-1.5 -my-[5px]" onClick={(e) => e.stopPropagation()}>{action(r)}{rowMenu(r)}</div></TableCell>
       </TableRow>
     );
   });
@@ -788,7 +796,7 @@ const AttendancePanel = ({ branchId }) => {
     return (
       <TableRow key={`away-${s.id}`} id={`away-${s.id}`} data-attendance-away={s.id}>
         <TableCell />
-        <TableCell className="py-2 pr-3">
+        <TableCell>
           <button type="button" onClick={() => setTransferTarget({ therapistId: s.therapistId, therapistName: s.therapistName })} className="flex items-center gap-2.5 min-w-0 text-start">
             <Avatar name={s.name} size={28} />
             <span className="min-w-0"><span className="block text-text-primary">{s.name}</span>
@@ -801,11 +809,12 @@ const AttendancePanel = ({ branchId }) => {
             </span>
           </button>
         </TableCell>
-        <TableCell className="py-2 pr-3 text-text-tertiary">Away</TableCell>
-        <TableCell className="py-2 pr-3"><Pill kind="not_scheduled" label="Away" /></TableCell>
-        <TableCell className="py-2 pr-3">{s.attendance?.checkInTime ? fmt(s.attendance.checkInTime) : '—'}</TableCell>
-        <TableCell className="py-2 pr-3">{s.attendance?.checkOutTime ? fmt(s.attendance.checkOutTime) : '—'}</TableCell>
-        <TableCell /><TableCell />
+        <TableCell className="text-text-tertiary">Away</TableCell>
+        <TableCell><Pill kind="not_scheduled" label="Away" /></TableCell>
+        <TableCell />
+        <TableCell>{s.attendance?.checkInTime ? fmt(s.attendance.checkInTime) : '—'}</TableCell>
+        <TableCell>{s.attendance?.checkOutTime ? fmt(s.attendance.checkOutTime) : '—'}</TableCell>
+        <TableCell />
       </TableRow>
     );
   });
@@ -858,22 +867,25 @@ const AttendancePanel = ({ branchId }) => {
         </div>
       );
     }
-    const allIds = [...groups.attention, ...groups.service, ...groups.support].filter((r) => !dayClosed && selectedDate === today).map((r) => r.id);
-    const allOn = allIds.length > 0 && allIds.every((id) => selectedIds.includes(id));
     return (
-      // Phone: the fixed columns need ~860px, so the table scrolls sideways there; md+ keeps overflow visible so the sticky header still sticks.
-      // Phone: the fixed columns need ~860px, so the table scrolls sideways there; md+ keeps overflow visible so the sticky header still sticks.
-      <div className="mt-3 rounded-2xl border border-border [&_thead_th:first-child]:rounded-tl-2xl [&_thead_th:last-child]:rounded-tr-2xl">
-      <Table aria-label="Attendance" size="sm" data-testid="attendance-table" className="min-w-[860px] md:min-w-0" containerClassName="overflow-x-auto md:overflow-visible">
+      <>
+      {/* Phone: the fixed columns need ~860px, so the table scrolls sideways there; md+ keeps overflow visible so the sticky header still sticks. */}
+      <div className={CARD_BODY}>
+      <BulkBar sel={sel} tableRef={tableRef} name="attendance" actions={!dayClosed && (<>
+        <Button variant="primary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('present')}>Mark present</Button>
+        <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('absent')}>Mark absent</Button>
+        <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('off')}>Day off</Button>
+      </>)} />
+      <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Attendance" size="sm" data-testid="attendance-table" className="min-w-[980px] md:min-w-0" containerClassName="overflow-x-auto md:overflow-visible">
         <TableHeader>
-          <TableColumn id="select" className={`${th} pl-3 w-[34px]`} style={thTop}>{allIds.length > 0 && <Checkbox size="sm" slot={null} aria-label="Select everyone" isSelected={allOn} isIndeterminate={!allOn && selectedIds.length > 0} onChange={() => setSelectedIds(allOn ? [] : allIds)} />}</TableColumn>
-          <TableColumn id="name" isRowHeader className={`${th} md:w-[28%]`} style={thTop}>Name</TableColumn>
+          {selectColumn(th)}
+          <TableColumn id="name" isRowHeader className={`${th} md:w-[22%]`} style={thTop}>Name</TableColumn>
           <TableColumn id="shift" className={`${th} md:w-[16%]`} style={thTop}>Shift</TableColumn>
-          <TableColumn id="status" className={`${th} md:w-[16%]`} style={thTop}>Status</TableColumn>
+          <TableColumn id="status" className={`${th} md:w-[14%]`} style={thTop}>Status</TableColumn>
+          <TableColumn id="late-col" className={`${th} md:w-[16%]`} style={thTop}>Late</TableColumn>
           <TableColumn id="in" className={`${th} md:w-[10%]`} style={thTop}>In</TableColumn>
           <TableColumn id="out" className={`${th} md:w-[10%]`} style={thTop}>Out</TableColumn>
-          <TableColumn id="action" className={`${th} w-[166px]`} style={thTop}><span className="block text-end">Actions</span></TableColumn>
-          <TableColumn id="menu" className={`${th} w-[38px]`} style={thTop} />
+          <Col id={ACTIONS_ID} className={`${th} w-[210px] bui-col-skip`} style={thTop}><span className="block text-end">Actions</span></Col>
         </TableHeader>
         <TableBody>
           {groups.attention.length > 0 && groupHead({ key: 'h-attention', title: 'Needs attention', tone: 'err', count: groups.attention.length, note: "stays at the top until it's sorted", action: startPresentRows.length > 0 ? <Button variant="secondary" size="sm" className="ml-auto" onClick={markAttentionPresent}>Mark all present at shift start ({startPresentRows.length})</Button> : null })}
@@ -889,58 +901,15 @@ const AttendancePanel = ({ branchId }) => {
         </TableBody>
       </Table>
       </div>
+      {/* shortcut: one page (a branch's staff list is short); the footer is the same one every list shows. Page it if a branch passes ~100 staff. */}
+      <ListFooter page={1} pageCount={1} onPage={() => {}}>{shownCount} {staffLabelPlural.toLowerCase()}</ListFooter>
+      </>
     );
   })();
 
   const closedLabel = dayWord(selectedDate);
   return (
     <div className="pb-6" data-testid="attendance-page">
-      <div ref={sentinelRef} aria-hidden="true" className="h-px" />
-      <div ref={blockRef} className="sticky -top-4 -mt-4 z-sticky-filter bg-white pt-4 pb-1">
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-1.5">
-          <Button variant="secondary" size="sm" iconOnly iconName="ChevronLeft" aria-label="Previous day" onClick={() => setSelectedDate(addDays(selectedDate, -1))} />
-          <div className="w-[170px] [&_button]:h-8"><DateField value={selectedDate} onChange={setSelectedDate} /></div>
-          <Button variant="secondary" size="sm" iconOnly iconName="ChevronRight" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))} />
-          <Button variant="secondary" size="sm" onClick={() => setSelectedDate(today)} disabled={selectedDate === today}>Today</Button>
-        </div>
-      </div>
-      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-body-2-regular text-text-primary mt-2 tabular-nums" data-testid="attendance-summary">{!loading && summary}</div>
-
-      {focusTherapistId && (
-        <div className="flex items-center gap-2 pt-2 text-body-2-regular" data-attendance-focus>
-          <span className="text-text-secondary">Showing only <b className="text-text-primary font-medium">{rows.find((r) => r.id === focusTherapistId)?.name || 'one person'}</b></span>
-          <Button variant="ghost" size="sm" onClick={clearFocusTherapist}>Show everyone</Button>
-        </div>
-      )}
-
-        <div className="flex items-center gap-2 flex-wrap mt-2">
-          <ListTotal count={loading ? null : shownCount} noun={staffLabelPlural.toLowerCase()} />
-          {chipsFor(!!settings.expectCheckIn, selectedDate < today).map((c) => {
-            const n = counts[c.id] ?? 0;
-            if (c.id === 'attention' && n === 0 && chip !== 'attention') return null;
-            const on = chip === c.id;
-            return (
-              <Button key={c.id} variant={on ? 'ghost' : 'secondary'} size="sm" aria-pressed={on} onClick={() => setChip(on && c.id !== 'all' ? 'all' : c.id)}>
-                {c.label}<span className="tabular-nums opacity-70 ml-1.5">{n}</span>
-              </Button>
-            );
-          })}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-            <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
-          </div>
-        </div>
-        {selectedIds.length > 0 && !dayClosed && (
-          <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-[#E8F3E6] border border-[#CFDCCC]" data-testid="bulk-bar">
-            <span className="text-body-2-medium">{selectedIds.length} selected</span>
-            <Button variant="primary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('present')}>Mark present</Button>
-            <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('absent')}>Mark absent</Button>
-            <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('off')}>Day off</Button>
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelectedIds([])}>Clear</Button>
-          </div>
-        )}
-      </div>
-
       {dayClosed && (
         <div className="mt-2 flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#F1F1EF] text-body-2-regular text-text-primary" data-testid="closed-banner">
           <Icon name="Lock" size={14} /> {closedLabel} is closed. Attendance can't be changed.
@@ -956,7 +925,7 @@ const AttendancePanel = ({ branchId }) => {
       )}
 
       {confirmRows.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5 rounded-lg bg-[#F6F6F4] border border-border text-body-2-regular text-text-primary" data-testid="eod-bar">
+        <div className="mt-2 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5 rounded-lg bg-[#F6F6F4] border border-border text-body-2-regular text-text-primary" data-testid="eod-bar">
           <Icon name="ClipboardCheck" size={15} className="text-text-secondary shrink-0" />
           <span className="flex-1 min-w-[200px]">{plural(confirmRows.length, 'person has', 'people have')} no attendance saved for {dayWord(selectedDate)}. Confirm present?</span>
           <span className="sm:ml-auto flex items-center gap-2">
@@ -965,6 +934,38 @@ const AttendancePanel = ({ branchId }) => {
           </span>
         </div>
       )}
+
+      <div ref={sentinelRef} aria-hidden="true" className="h-px -mb-px" />
+      <div ref={blockRef} className="sticky z-sticky-filter bg-white -mt-3 pt-3" style={{ top: -16 }}>
+      <div className={`flex flex-col gap-3 pt-3 pb-3 ${CARD_TOP}`}>
+      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-body-2-regular text-text-primary tabular-nums" data-testid="attendance-summary">{!loading && summary}</div>
+
+      {focusTherapistId && (
+        <div className="flex items-center gap-2 pt-2 text-body-2-regular" data-attendance-focus>
+          <span className="text-text-secondary">Showing only <b className="text-text-primary font-medium">{rows.find((r) => r.id === focusTherapistId)?.name || 'one person'}</b></span>
+          <Button variant="ghost" size="sm" onClick={clearFocusTherapist}>Show everyone</Button>
+        </div>
+      )}
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateNavigator range={makeRange('day', selectedDate)} today={today} onChange={(rg) => setSelectedDate(rg.from)} dayOnly />
+          <ListTotal count={loading ? null : shownCount} noun={staffLabelPlural.toLowerCase()} />
+          {chipsFor(!!settings.expectCheckIn, selectedDate < today).map((c) => {
+            const n = counts[c.id] ?? 0;
+            if (c.id === 'attention' && n === 0 && chip !== 'attention') return null;
+            const on = chip === c.id;
+            return (
+              <Button key={c.id} variant={on ? 'ghost' : 'secondary'} size="sm" aria-pressed={on} onClick={() => setChip(on && c.id !== 'all' ? 'all' : c.id)}>
+                {c.label}<span className="tabular-nums opacity-70 ml-1.5">{n}</span>
+              </Button>
+            );
+          })}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+            <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
+          </div>
+        </div>
+      </div>
+      </div>
 
       {body}
 

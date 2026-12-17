@@ -154,7 +154,9 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
 };
 
 // Lifecycle strip (Customers pattern): one button per segment with a count, a sub-line and a hint. `onPick(id, on)`.
-export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' }) => (
+// One column per card (up to 5) from lg up, so 3 cards fill the row instead of leaving the right side empty.
+const STRIP_COLS = { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5' };
+export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = `grid-cols-2 sm:grid-cols-3 ${STRIP_COLS[Math.min(Math.max(segments.length, 1), 5)]}` }) => (
   // BoardUI KPI card: soft grey tile, white icon chip (the segment colour), label, big figure + pill. Same look on every list page.
   <div className={`grid ${gridClass} gap-3 mt-3 mb-3`} role="group" aria-label={ariaLabel}>
     {segments.map((s) => {
@@ -254,7 +256,7 @@ export const useStickyBlock = (stickyTop) => {
     const io = new IntersectionObserver(([entry]) => {
       const rootTop = entry.rootBounds ? entry.rootBounds.top : 0;
       setStuck(!entry.isIntersecting && entry.boundingClientRect.top < rootTop + stickyTop + 1);
-    }, { root, rootMargin: `-${stickyTop}px 0px 0px 0px`, threshold: 0 });
+    }, { root, rootMargin: `${-stickyTop}px 0px 0px 0px`, threshold: 0 });
     io.observe(el);
     return () => io.disconnect();
   }, [stickyTop]);

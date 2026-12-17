@@ -9,6 +9,7 @@ import { canAddOne, capQty, lineTotal, netLineTotal, productsTotalOf, round2, st
 import { useIndustry } from '../../hooks/useIndustry';
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
+import { Select, SelectItem } from 'components/base/select/select';
 import NumberField from './NumberField';
 import { Checkbox as BoardCheckbox } from 'components/base/checkbox/checkbox';
 
@@ -160,42 +161,30 @@ const Thumb = ({ image, name, size = 28, faded }) => (
 );
 
 // "Sold by" listbox: the team, then "No one". Focus returns to the trigger on close. `current` is an id, null (No one) or 'section'.
-const SellerMenu = ({ rect, sellers, current, sectionName, allowSection, onPick, onClose, returnFocus }) => {
-  const options = [
-    ...(allowSection ? [{ id: 'section', label: `Same as the sale${sectionName ? ` (${shortName(sectionName)})` : ''}`, note: '' }] : []),
-    ...sellers.map((s) => ({ id: s.id, label: s.name, note: '' })),
-    { id: null, label: 'No one', note: 'no commission' },
+// Who sold it (they earn the commission): BoardUI's Select. On a line, "Same as the sale" hands it back to the section's seller.
+const SELLER_NONE = '__none';
+const SellerSelect = ({ cp, variantId = null, sectionName, disabled, size, className }) => {
+  const isLine = variantId != null;
+  const line = isLine ? cp.lines.find((x) => x.variantId === variantId) : null;
+  const current = isLine ? (line?.soldBy ?? 'section') : cp.seller;
+  const selectedKey = current === 'section' ? 'section' : current == null ? SELLER_NONE : String(current);
+  const items = [
+    ...(isLine ? [{ id: 'section', label: `Same as the sale${sectionName ? ` (${shortName(sectionName)})` : ''}` }] : []),
+    ...cp.sellers.map((x) => ({ id: String(x.id), label: x.name })),
+    { id: SELLER_NONE, label: 'No one' },
   ];
-  const [hi, setHi] = useState(Math.max(0, options.findIndex((o) => o.id === current)));
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.focus(); }, []);
-  const close = () => { onClose(); setTimeout(() => returnFocus?.focus?.(), 0); };
-  const pick = (o) => { onPick(o.id); setTimeout(() => returnFocus?.focus?.(), 0); };
+  const credited = isLine ? cp.sellerOf(line) : cp.seller;
+  const name = credited ? shortName(cp.sellerName(credited)) : null;
+  const onPick = (k) => {
+    const id = k === SELLER_NONE ? null : k === 'section' ? 'section' : cp.sellers.find((x) => String(x.id) === k)?.id;
+    if (isLine) cp.setItemSeller(variantId, id); else cp.chooseSeller(id);
+  };
   return (
-    <Floating rect={rect} width={240} onClose={onClose} label="Who sold these">
-      <div ref={ref} role="listbox" aria-label="Who sold these? They earn the commission" tabIndex={-1} aria-activedescendant={`seller-opt-${hi}`}
-        className="p-1 outline-hidden max-h-64 overflow-y-auto"
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => (i + 1) % options.length); }
-          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => (i - 1 + options.length) % options.length); }
-          else if (e.key === 'Home') { e.preventDefault(); setHi(0); }
-          else if (e.key === 'End') { e.preventDefault(); setHi(options.length - 1); }
-          else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pick(options[hi]); }
-          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-          else if (e.key === 'Tab') close();
-        }}>
-        <div className="px-2.5 pt-1.5 pb-1 text-caption-2-regular text-text-tertiary">Who sold these? They earn the commission</div>
-        {options.map((o, i) => (
-          <div key={String(o.id)} id={`seller-opt-${i}`} role="option" aria-selected={o.id === current}
-            onMouseEnter={() => setHi(i)} onClick={() => pick(o)}
-            className={`flex items-center gap-2 px-2.5 h-9 rounded-md cursor-pointer ${i === hi ? 'bg-background-primary-hover' : ''} ${o.id === null ? 'border-t border-separator-border mt-1 rounded-t-none' : ''}`}>
-            <span className="w-4 flex-none">{o.id === current && <Icon name="Check" size={13} strokeWidth={2.4} className="text-primary" />}</span>
-            <span className="flex-1 truncate">{o.label}</span>
-            {o.note && <span className="text-caption-2-regular text-text-tertiary">{o.note}</span>}
-          </div>
-        ))}
-      </div>
-    </Floating>
+    <Select size={size} className={className} popoverClassName="z-popover min-w-56" isDisabled={disabled} items={items} selectedKey={selectedKey} onSelectionChange={onPick}
+      aria-label={isLine ? `${line?.name}: credited to ${name || 'no one'}. Change` : `Sold by ${name || 'no one'}. Change who sold these`}
+      renderValue={() => <><StaffIcon size={12} /><span className="truncate">{isLine ? (name || 'No one') : `Sold by ${name || 'no one'}`}</span></>}>
+      {(o) => <SelectItem id={o.id} textValue={o.label}>{o.label}</SelectItem>}
+    </Select>
   );
 };
 
@@ -309,10 +298,7 @@ const Picker = ({ rect, cp, guestName, onClose, returnFocus }) => {
 /** The "Products" section of the left column. */
 export const ProductsBlock = ({ cp, guestName, disabled }) => {
   const [picker, setPicker] = useState(null); // rect
-  const [sellerMenu, setSellerMenu] = useState(null); // { rect, variantId | null (section) }
   const addRef = useRef(null);
-  const sectionRef = useRef(null);
-  const lineRefs = useRef({});
 
   const openPicker = useCallback(() => { if (addRef.current) setPicker(addRef.current.getBoundingClientRect()); }, []);
   // "P" opens the picker anywhere in the dialog when nothing is being typed.
@@ -337,13 +323,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
       <div className="flex items-center justify-between mb-2">
         <span className="text-caption-2-medium text-text-tertiary tracking-[.04em] uppercase">Products</span>
         {hasLines ? (
-          <Button variant="secondary" size="xs" data-floating-trigger aria-haspopup="listbox" aria-label={`Sold by ${cp.seller ? sectionSeller : 'no one'}. Change who sold these`} disabled={disabled}
-            ref={sectionRef} onClick={(e) => setSellerMenu({ rect: e.currentTarget.getBoundingClientRect(), variantId: null, trigger: e.currentTarget })}
-            className="max-w-[170px]">
-            <StaffIcon size={12} />
-            <span className="truncate">{cp.seller ? `Sold by ${shortName(sectionSeller)}` : 'Sold by no one'}</span>
-            <Icon name="ChevronDown" size={12} className="flex-none text-text-tertiary" />
-          </Button>
+          <SellerSelect cp={cp} sectionName={sectionSeller} disabled={disabled} size="sm" className="max-w-[190px]" />
         ) : <span className="text-caption-2-regular text-text-tertiary">Optional</span>}
       </div>
 
@@ -353,8 +333,8 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
         const seller = cp.sellerOf(l);
         const overridden = l.soldBy !== undefined && l.soldBy !== cp.seller;
         return (
-          <div key={l.variantId} data-line={l.variantId} className={`flex items-start gap-2 py-2 border-b border-separator-border last:border-b-0 ${busy ? 'bg-warning/10 -mx-2 px-2 rounded-lg border-b-0' : ''}`}>
-            <span className="pt-1.5 flex-none"><BoardCheckbox size="md" aria-label={`Include ${l.name} in the discount`} isSelected={l.picked !== false} isDisabled={disabled} onChange={() => cp.togglePick(l.variantId)} /></span>
+          <div key={l.variantId} data-line={l.variantId} className={`flex items-center gap-2 py-2 border-b border-separator-border last:border-b-0 ${busy ? 'bg-warning/10 -mx-2 px-2 rounded-lg border-b-0' : ''}`}>
+            <span className="flex-none"><BoardCheckbox size="md" aria-label={`Include ${l.name} in the discount`} isSelected={l.picked !== false} isDisabled={disabled} onChange={() => cp.togglePick(l.variantId)} /></span>
             <Thumb image={l.image} name={l.name} />
             <div className="min-w-0 flex-1">
               <Tooltip label={`${l.name}${l.size ? ` · ${l.size}` : ''}`} className="contents"><div className="font-medium truncate">{l.name}{l.size ? ` · ${l.size}` : ''}</div></Tooltip>
@@ -363,14 +343,7 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
                   ? <span className="text-warning truncate inline-flex items-center gap-1" role="status"><Icon name="AlertCircle" size={11} />Only {busy.left} left now</span>
                   : <span className="whitespace-nowrap">{l.stock == null ? 'Not counted' : `${left} left`}</span>}
                 <span aria-hidden="true">·</span>
-                <Button variant="ghost" size="xs" data-floating-trigger aria-haspopup="listbox" disabled={disabled}
-                  aria-label={`${l.name}: credited to ${seller ? cp.sellerName(seller) : 'no one'}. Change`}
-                  ref={(el) => { lineRefs.current[l.variantId] = el; }}
-                  onClick={(e) => setSellerMenu({ rect: e.currentTarget.getBoundingClientRect(), variantId: l.variantId, trigger: e.currentTarget })}
-                  className="min-w-0 gap-0.5">
-                  {seller ? <><StaffIcon size={10} /><span className="truncate">{shortName(cp.sellerName(seller))}</span></> : <span className="truncate">No one</span>}
-                  <Icon name="ChevronDown" size={10} className="flex-none" />
-                </Button>
+                <SellerSelect cp={cp} variantId={l.variantId} sectionName={sectionSeller} disabled={disabled} size="sm" className="min-w-0" />
               </div>
             </div>
             <div className="flex items-center h-8 border border-separator-border rounded-[7px] bg-background-primary-default flex-none" role="group" aria-label={`Quantity of ${l.name}`}>
@@ -392,14 +365,6 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
       <Button ref={addRef} variant={hasLines ? 'ghost' : 'secondary'} size="sm" iconName="Plus" data-floating-trigger data-add-product aria-haspopup="listbox" aria-expanded={!!picker} disabled={disabled} onClick={openPicker} className={hasLines ? 'mt-2' : undefined}>Add a product{!hasLines && <kbd className="ml-1 max-[959px]:hidden text-[10.5px] font-medium text-text-tertiary border border-separator-border rounded-sm px-1.5 py-px bg-white font-sans">P</kbd>}</Button>
 
       {picker && <Picker rect={picker} cp={cp} guestName={guestName} onClose={() => setPicker(null)} returnFocus={addRef.current} />}
-      {sellerMenu && (
-        <SellerMenu rect={sellerMenu.rect} sellers={cp.sellers} returnFocus={sellerMenu.trigger}
-          allowSection={sellerMenu.variantId != null}
-          sectionName={sectionSeller}
-          current={sellerMenu.variantId == null ? cp.seller : (cp.lines.find((x) => x.variantId === sellerMenu.variantId)?.soldBy ?? 'section')}
-          onPick={(id) => { if (sellerMenu.variantId == null) cp.chooseSeller(id); else cp.setItemSeller(sellerMenu.variantId, id); setSellerMenu(null); }}
-          onClose={() => setSellerMenu(null)} />
-      )}
     </div>
   );
 };
@@ -407,13 +372,27 @@ export const ProductsBlock = ({ cp, guestName, disabled }) => {
 /** "Discount all": one % applied to every product line (each line can be changed after). */
 const AllDiscount = ({ cp, disabled }) => {
   const [pct, setPct] = useState('');
+  const [open, setOpen] = useState(false);
+  // Once a ticked product carries a discount the field is replaced by one button that takes it off again.
+  if (cp.lines.some((l) => l.picked !== false && l.discount > 0)) return (
+    <div className="flex items-center gap-2 py-2 border-b border-separator-border text-caption-1-regular text-text-secondary" data-all-discount>
+      <span className="flex-1 min-w-0 truncate">Discount on ticked products</span>
+      <Button variant="secondary" disabled={disabled} onClick={() => cp.setAllDiscountPercent(0)}>Remove discount</Button>
+    </div>
+  );
+  if (!open) return (
+    <div className="flex items-center gap-2 py-2 border-b border-separator-border text-caption-1-regular text-text-secondary" data-all-discount>
+      <span className="flex-1 min-w-0 truncate">Discount on ticked products</span>
+      <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>Add discount</Button>
+    </div>
+  );
   return (
     <div className="flex items-center gap-2 py-2 border-b border-separator-border text-caption-1-regular text-text-secondary" data-all-discount>
       <span className="flex-1 min-w-0 truncate">Discount on ticked products</span>
       <span className="w-16"><NumberField hideSteppers min="0" max="100" value={pct} placeholder="0" disabled={disabled} aria-label="Discount for the ticked products in percent" onChange={(e) => setPct(e.target.value)} /></span>
       <span>%</span>
-      <Button variant="outline" size="xs" onClick={() => setPct('')} disabled={disabled}>Cancel</Button>
-      <Button size="xs" disabled={disabled} onClick={() => Number(pct) > 0 && cp.setAllDiscountPercent(pct)}>Apply</Button>
+      <Button variant="secondary" onClick={() => { setPct(''); setOpen(false); }} disabled={disabled}>Cancel</Button>
+      <Button disabled={disabled} onClick={() => { if (Number(pct) > 0) { cp.setAllDiscountPercent(pct); setPct(''); setOpen(false); } }}>Apply</Button>
     </div>
   );
 };

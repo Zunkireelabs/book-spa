@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { fetchPackagesForCustomer } from '../../../services/api';
+import { Chip } from 'components/base/badges/chip';
+import { Inner, Circle, EmptyRow } from './CustomerVisitRow';
 
 const formatShort = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
 
@@ -9,10 +11,10 @@ function formatDate(d) {
 }
 
 const STATUS_CONFIG = {
-  unused:         { label: 'Not started',  pill: 'bg-background text-text-secondary border border-border' },
-  partially_used: { label: 'In progress',  pill: 'bg-warning/10 text-warning' },
-  fully_redeemed: { label: 'Completed',    pill: 'bg-success/10 text-success' },
-  expired:        { label: 'Expired',      pill: 'bg-error/10 text-error' },
+  unused:         { label: 'Not started',  color: 'neutral' },
+  partially_used: { label: 'In progress',  color: 'yellow' },
+  fully_redeemed: { label: 'Completed',    color: 'lime' },
+  expired:        { label: 'Expired',      color: 'rose' },
 };
 
 const CustomerPackagesTab = ({ customerId }) => {
@@ -34,45 +36,25 @@ const CustomerPackagesTab = ({ customerId }) => {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loading) {
+  if (loading) return <EmptyRow>Loading…</EmptyRow>;
+  if (error) return <Inner className="bg-error/10"><Icon name="AlertCircle" size={16} className="text-error" /><span className="text-body-2-regular text-error">{error}</span></Inner>;
+  if (packages.length === 0) return <EmptyRow>No packages for this customer.</EmptyRow>;
+
+  return packages.map((p) => {
+    const cfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.unused;
+    const used = p.sessionsTotal ? Math.max(0, Math.min(100, ((p.sessionsTotal - p.sessionsRemaining) / p.sessionsTotal) * 100)) : 0;
     return (
-      <div className="py-6 text-center">
-        <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
-      </div>
+      <Inner key={p.id} className="flex-col items-stretch gap-2">
+        <div className="flex items-center gap-3">
+          <Circle icon="Ticket" fill="bg-primary" />
+          <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{p.packageTypeName}</span>
+            <span className="block truncate text-body-2-regular text-text-secondary">{p.packageCode}{p.issuedDate ? ` · bought ${formatShort(p.issuedDate)}` : ''}{p.expiryDate ? ` · until ${formatDate(p.expiryDate)}` : ''}</span></span>
+          <Chip variant="bold" color={cfg.color}>{cfg.label}</Chip>
+        </div>
+        <div className="flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-background-tertiary-default"><div className="h-full rounded-full bg-primary" style={{ width: `${used}%` }} /></div><span className="text-caption-1-medium tabular-nums text-text-secondary">{p.sessionsRemaining} of {p.sessionsTotal} left</span></div>
+      </Inner>
     );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-        <Icon name="AlertCircle" size={16} />
-        <span>{error}</span>
-      </div>
-    );
-  }
-
-  if (packages.length === 0) {
-    return <p className="text-body-2-regular text-text-secondary">No packages for this customer.</p>;
-  }
-
-  return (
-    <div className="space-y-3">
-      {packages.map((p) => {
-        const cfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.unused;
-        return (
-          <div key={p.id} className="border border-border rounded-spa-lg p-4">
-            <div className="flex items-center gap-2 mb-1">
-              <b className="text-sm font-semibold text-text-primary">{p.packageTypeName}</b>
-              <span className={`h-[22px] px-2.5 rounded-full text-xs inline-flex items-center ${cfg.pill}`}>{cfg.label}</span>
-            </div>
-            <p className="text-body-2-regular text-text-secondary">
-              {p.packageCode} · {p.sessionsRemaining} of {p.sessionsTotal} sessions left{p.issuedDate ? ` · bought ${formatShort(p.issuedDate)}` : ''}{p.expiryDate ? ` · until ${formatDate(p.expiryDate)}` : ''}
-            </p>
-          </div>
-        );
-      })}
-    </div>
-  );
+  });
 };
 
 export default CustomerPackagesTab;

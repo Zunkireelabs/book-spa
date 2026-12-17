@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import Button from 'components/ui/Button';
 import { dbDowOfDate, DB_DOW_LABELS, formatMinutes, dayWorkingMinutes, NO_HOURS_LABEL } from '../../../utils/staffDay';
 import { buildTimeline } from '../profileModel';
-import { Loading, Problem, Fig, Figs, npr } from './ui';
+import { Loading, Problem, Fig, Figs } from './ui';
+import { Panel } from '../components/ProfileDashboard';
 import { SHADE_STYLES } from '../../../services/availabilityShading';
 import { formatClockNow, formatClockRange } from '../../../utils/clockTime';
 import { readUse24h } from '../../../utils/clockPref';
@@ -25,7 +26,7 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
   const n = model.ticks.length - 1;
   const hatch = 'bg-[repeating-linear-gradient(135deg,#F3F3F1_0_6px,#ECECEA_6px_12px)]';
   return (
-    <div className="mt-4">
+    <div>
       <div
         className={`relative rounded-xl border border-border bg-background ${model.lanes === 2 ? 'h-24' : 'h-16'}`}
         style={{ backgroundImage: `repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/${n} - 1px),#EEEEEC calc(100%/${n} - 1px),#EEEEEC calc(100%/${n}))` }}
@@ -86,18 +87,6 @@ const TodayTimeline = ({ model, onOpenBooking, openCalendar }) => {
   );
 };
 
-const Spark = ({ now = [], last = [] }) => {
-  if (now.length < 2) return null;
-  const max = Math.max(1, ...now, ...last); const w = 64; const h = 18;
-  const pts = (a) => a.map((v, i) => `${(i / (a.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden className="ml-1.5">
-      {last.length > 1 && <polyline points={pts(last)} fill="none" stroke="#C9C9CE" strokeWidth="1.5" strokeLinejoin="round" />}
-      <polyline points={pts(now)} fill="none" stroke="#2D5A27" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
-};
-
 // Small bars, one per day: hatched where a break is taken off, amber where the roster changed the day, dark green for today.
 const WeekBars = ({ week, today }) => (
   <div className="grid grid-cols-7 gap-1.5 items-end h-24 mt-3">
@@ -130,9 +119,6 @@ const OverviewSection = ({ data, loading, error, onRetry, today, nowTime, isServ
   const week = data.week || [];
   const weekMinutes = week.reduce((sum, d) => sum + dayWorkingMinutes({ startTime: d.hours?.startTime, endTime: d.hours?.endTime, isDayOff: d.hours?.isDayOff || d.hours?.openNoHours, breaks: d.hours?.breaks }), 0);
   const monthName = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
-  const prev = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-  prev.setUTCMonth(prev.getUTCMonth() - 1);
-  const lastName = prev.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
 
   // Support staff: attendance figures only. No bookings, revenue or commission anywhere.
   if (!isServiceStaff) {
@@ -153,47 +139,35 @@ const OverviewSection = ({ data, loading, error, onRetry, today, nowTime, isServ
   }
 
   const model = buildTimeline({ bookings: data.todayBookings, shift: week.find((d) => d.date === today)?.hours, nowTime, transfer: transferToday });
-  const delta = m.bookingsLastMonthSameDays != null ? m.bookings - m.bookingsLastMonthSameDays : null;
-  const avgVisit = m.paidVisits ? m.serviceRevenue / m.paidVisits : null;
   const top = data.topServices || [];
   const topMax = Math.max(1, ...top.map((s) => s.count));
 
+  // The four figures (bookings, revenue, commission, on time) are the cards at the top of the page, so this tab holds only what they don't: the day's track, the week's hours, the most booked services.
   return (
-    <div>
-      {model ? <TodayTimeline model={model} onOpenBooking={onOpenBooking} openCalendar={openCalendar} />
-        : <p className="mt-4 text-sm text-text-secondary">No bookings or shift today.</p>}
-
-      <Figs>
-        <Fig
-          label={`Bookings · ${monthName}`} value={m.bookings ?? '—'}
-          detail={<>{delta != null && <span className={delta >= 0 ? 'text-success font-medium' : 'text-error font-medium'}>{delta >= 0 ? '↑' : '↓'} {Math.abs(delta)} vs {lastName}</span>}<Spark now={data.series?.thisMonth} last={data.series?.lastMonth} /></>}
-        />
-        <Fig label="Service revenue" unit="NPR" value={Math.round(Number(m.serviceRevenue) || 0).toLocaleString('en-IN')} detail={avgVisit ? `avg ${npr(avgVisit)} / visit` : 'completed and paid'} />
-        {showCommission && m.commissionEarned != null && <Fig label="Commission" unit="NPR" value={Math.round(Number(m.commissionEarned) || 0).toLocaleString('en-IN')} detail={m.commissionNote || "Payroll's figure"} />}
-        <Fig label="On time" value={m.onTimePct != null ? `${Math.round(m.onTimePct)}%` : '—'} detail={m.onTimeSample ? `${m.onTimeSample} shift${m.onTimeSample === 1 ? '' : 's'} checked` : 'no attendance this month'} />
-      </Figs>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-8 mt-8">
+    <div className="space-y-4">
+      <Panel label="Today">
+        {model ? <TodayTimeline model={model} onOpenBooking={onOpenBooking} openCalendar={openCalendar} />
+          : <p className="text-body-regular text-text-secondary">No bookings or shift today.</p>}
+      </Panel>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {!hoursHidden && (
-          <div>
-            <p className="text-sm font-medium text-text-primary">This week · {formatMinutes(weekMinutes)}</p>
+          <Panel label="This week" headline={formatMinutes(weekMinutes)} sub="of work">
             <WeekBars week={week} today={today} />
-          </div>
+          </Panel>
         )}
-        <div>
-          <p className="text-sm font-medium text-text-primary">Most booked · {monthName}</p>
-          {top.length === 0 ? <p className="mt-3 text-sm text-text-secondary">No bookings yet this month.</p> : (
-            <ul className="mt-2">
+        <Panel label={`Most booked · ${monthName}`}>
+          {top.length === 0 ? <p className="text-body-regular text-text-secondary">No bookings yet this month.</p> : (
+            <ul>
               {top.map((s, i) => (
-                <li key={`${s.name}-${i}`} className="flex items-center gap-3 h-[30px] text-sm">
+                <li key={`${s.name}-${i}`} className="flex items-center gap-3 h-[34px] text-body-regular">
                   <span className="w-36 truncate text-text-primary">{s.name}</span>
-                  <span className="flex-1 h-1 rounded-full bg-[#EFEFED] overflow-hidden"><span className="block h-full rounded-full bg-[#7FA877]" style={{ width: `${(s.count / topMax) * 100}%` }} /></span>
+                  <span className="flex-1 h-1.5 rounded-full bg-background-tertiary-default overflow-hidden"><span className="block h-full rounded-full bg-accent-300" style={{ width: `${(s.count / topMax) * 100}%` }} /></span>
                   <span className="w-6 text-right tabular-nums text-text-secondary">{s.count}</span>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </Panel>
       </div>
     </div>
   );

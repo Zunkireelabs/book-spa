@@ -22,7 +22,7 @@ const mount = () => {
   const more = screen.getByLabelText('More');
   fireEvent.click(more);
 };
-const WRITES = ['Edit', 'Merge', 'Block', 'Delete', 'Send a message', 'Save'];
+const WRITES = ['Edit', 'Merge', 'Block', 'Delete', 'Send a message', 'Save note'];
 
 describe('customer profile write controls', () => {
   it('a viewer sees none', () => {

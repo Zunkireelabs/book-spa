@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 import { useMediaQuery } from 'components/ui/BottomSheet';
@@ -58,7 +58,25 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
 };
 
 // A page inside an area: slim header (back link on mobile, title, optional ☆, description) over a `.content-scroll` body.
+// Same right gutter as the page scroller in AppShell (Customers etc.): the scrollbar sits in the page margin, never on the cards' edge.
+// --sbw = this scroller's classic scrollbar width (0 for overlay scrollbars), so the content keeps one right edge either way.
+const SCROLL_GUTTER = 'lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))]';
+const useScrollbarWidth = () => {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const set = () => el.style.setProperty('--sbw', `${el.offsetWidth - el.clientWidth}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return ref;
+};
+
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, scrollHeader = false, children }) => {
+  const scrollRef = useScrollbarWidth();
   // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [slot, setSlot] = useState(null);
@@ -105,7 +123,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   // The scroller itself is unpadded, so a page's sticky block rests flush at top: 0.
   if (scrollHeader) {
     return (
-      <div className="content-scroll flex-1 min-h-0 overflow-y-auto">
+      <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto ${SCROLL_GUTTER}`}>
         {header}
         <div className="py-3">{children}</div>
       </div>
@@ -114,7 +132,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   return (
     <>
       {header}
-      <div className="content-scroll flex-1 min-h-0 overflow-y-auto py-3">
+      <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto py-3 ${SCROLL_GUTTER}`}>
         {children}
       </div>
     </>

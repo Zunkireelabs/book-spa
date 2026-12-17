@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Button from 'components/ui/Button';
-import { Link, useParams } from 'react-router-dom';
+import { Chip } from 'components/base/badges/chip';
+import { TagGroup, Tag } from 'components/base/tag-group/tag-group';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
-import SidePanel from '../../../../components/ui/SidePanel';
+import { Drawer } from 'components/base/drawer/drawer';
 import { OverflowMenu } from '../../../../components/ui/PanelFormKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { Avatar, npr } from '../Area/listKit';
@@ -42,6 +44,7 @@ const PAY_ROW = 'flex items-center justify-between px-3.5 h-[38px] text-body-2-r
 // their home branch, the services they can be booked for here, and no pay (the home branch pays them). `branchName` is then the branch visited.
 const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canSeeRates, ratesReadable, rosterReadable = true, nowTime, today, menuItems, onOpenCalendar, onClose }) => {
   const { orgSlug } = useParams();
+  const navigate = useNavigate();
   const { staffLabel, locationLabel } = useIndustry();
   const profileHref = `/${orgSlug}/staff/${t.id}`;
   const { profile } = useAuth();
@@ -109,41 +112,42 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
   const chips = serviceList.slice(0, 6);
   const more = serviceList.length - chips.length;
 
+  // Same look as the full profile: a soft cover band, the round photo straddling its edge, name and status under it.
   const header = (
-    <div className="px-5 pt-4 pb-4 border-b border-border">
-      <div className="flex items-center justify-between h-7 -mt-1">
-        <p className="text-caption-1-regular text-text-tertiary truncate">{visitor ? `${staffLabel} · From ${homeName}` : `${staffLabel}${branchName ? ` · ${branchName}` : ''}`}</p>
+    <div className="relative px-5 pt-3 pb-4 border-b border-border">
+      <div aria-hidden className="absolute inset-x-0 top-0 h-[84px] bg-linear-to-br from-primary/20 via-accent/15 to-secondary/20" />
+      <div className="relative flex items-center justify-between">
+        <p className="text-caption-1-regular text-text-secondary truncate">{visitor ? `${staffLabel} · From ${homeName}` : `${staffLabel}${branchName ? ` · ${branchName}` : ''}`}</p>
         <div className="flex items-center gap-1">
           <OverflowMenu items={menuItems} />
           <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
         </div>
       </div>
-      <div className="flex items-center gap-3 mt-1">
-        <Avatar name={t.name} size={52} />
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 id="therapist-peek-title" className="text-[18px] font-semibold tracking-[-0.3px] text-text-primary truncate">{t.name}</h2>
-            {visitor && visit && <TransferPill state={visit.state}>{visit.pill}</TransferPill>}
-            {!visitor && t.isActive && <TodayCell t={t} pill />}
-            {!t.isActive && <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-text-tertiary inline-flex items-center">Inactive</span>}
-          </div>
-          <p className="text-caption-1-regular text-text-tertiary mt-0.5">
-            {[subLine(t), extra].filter(Boolean).join(' · ') || '—'}
-            {t.rating != null && <span className="ml-1.5 inline-flex items-center gap-0.5 text-[#515152]"><Icon name="Star" size={11} className="text-[#D4A017]" />{t.rating.toFixed(1)}</span>}
-          </p>
+      <div className="relative mt-5 w-fit rounded-full ring-4 ring-background-primary-default"><Avatar name={t.name} size={56} /></div>
+      <div className="relative mt-2 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <h2 id="therapist-peek-title" className="text-headline-medium text-text-primary truncate">{t.name}</h2>
+          {visitor && visit && <TransferPill state={visit.state}>{visit.pill}</TransferPill>}
+          {!visitor && t.isActive && <TodayCell t={t} pill />}
+          {!t.isActive && <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-text-tertiary inline-flex items-center">Inactive</span>}
         </div>
+        <p className="text-caption-1-regular text-text-tertiary mt-0.5">
+          {[subLine(t), extra].filter(Boolean).join(' · ') || '—'}
+          {t.rating != null && <span className="ml-1.5 inline-flex items-center gap-0.5 text-[#515152]"><Icon name="Star" size={11} className="text-[#D4A017]" />{t.rating.toFixed(1)}</span>}
+        </p>
       </div>
-      <div className="flex items-center gap-2 mt-4 flex-wrap">
-        <Link to={profileHref} className="h-9 px-3.5 rounded-md bg-primary text-white text-body-2-medium inline-flex items-center gap-2 hover:bg-primary/95"><Icon name="User" size={14} />Open full profile</Link>
+      <div className="relative grid grid-cols-2 gap-2 mt-3">
         <Button variant="secondary" iconName="Calendar" onClick={onOpenCalendar}>Calendar</Button>
-        {t.phone && <a href={`tel:${t.phone.replace(/[^\d+]/g, '')}`} className="h-9 px-3 rounded-md border border-border bg-white text-body-2-medium inline-flex items-center gap-2 hover:bg-[#FAFAF9]"><Icon name="Phone" size={14} />{t.phone}</a>}
+        <Button variant="primary" iconName="User" onClick={() => navigate(profileHref)}>Open full profile</Button>
+        {t.phone && <Button variant="secondary" iconName="Phone" className="col-span-2" onClick={() => { window.location.href = `tel:${t.phone.replace(/[^\d+]/g, '')}`; }}>{t.phone}</Button>}
       </div>
     </div>
   );
 
   return (
-    <SidePanel isOpen title={t.name} header={header} titleId="therapist-peek-title" onClose={editingAccess ? undefined : onClose} width="min(460px, 100vw)">
-      <div className="px-5 py-5 space-y-6" data-peek={t.id}>
+    <Drawer overlayClassName="pointer-events-none [&>[aria-hidden]]:hidden" className="pointer-events-auto py-0 gap-0" isOpen onOpenChange={(open) => { if (!open && !editingAccess) onClose(); }} aria-labelledby="therapist-peek-title" aria-label={staffLabel}>
+      {header}
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 divide-y divide-separator-border [&>*]:py-5" data-peek={t.id}>
         <section>
           <div className="flex items-baseline justify-between mb-2">
             <h3 className={SECTION}>Today · {t.bookings.count} booking{t.bookings.count === 1 ? '' : 's'}</h3>
@@ -152,16 +156,16 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
               : rosterReadable && shift && <span className="text-caption-1-regular text-[#515152] tabular-nums">{shift}</span>}
           </div>
           {t.bookings.entries.length === 0 ? (
-            <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">Nothing booked today.</p>
+            <p className="text-body-2-regular text-text-tertiary border border-border rounded-xl px-3.5 py-3">Nothing booked today.</p>
           ) : (
-            <ul className="border border-border rounded-lg divide-y divide-[#F1F1EF]">
+            <ul className="border border-border rounded-xl divide-y divide-[#F1F1EF]">
               {t.bookings.entries.map((e, i) => (
                 <li key={`${e.bookingId}-${i}`} className="flex items-center gap-3 px-3.5 py-2.5 text-body-2-regular">
                   <span className="font-semibold tabular-nums w-touch">{e.start}</span>
                   <span className="min-w-0 flex-1 truncate">{[e.service || 'Booking', minutesOf(e) ? `${minutesOf(e)} min` : null, e.customer].filter(Boolean).join(' · ')}</span>
-                  {e.status === 'Completed' && <span className="h-[20px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-[#515152] inline-flex items-center">Done</span>}
-                  {e.status === 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-caption-2-medium text-primary inline-flex items-center">Now</span>}
-                  {nextId === e && e.status !== 'In-Progress' && <span className="h-[20px] px-2 rounded-full bg-[#E7F1E4] text-caption-2-medium text-primary inline-flex items-center">Next</span>}
+                  {e.status === 'Completed' && <Chip variant="caption" color="neutral">Done</Chip>}
+                  {e.status === 'In-Progress' && <Chip variant="caption" color="lime">Now</Chip>}
+                  {nextId === e && e.status !== 'In-Progress' && <Chip variant="caption" color="lime">Next</Chip>}
                 </li>
               ))}
             </ul>
@@ -181,7 +185,7 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
               const off = visitor ? !windowHours : (d.missing || d.isDayOff);
               const here = !!windowHours;
               return (
-                <div key={d.date} data-week-day={d.date} data-visit-here={here || undefined} className={`rounded-lg border px-1 py-1.5 text-center ${isToday ? 'border-primary border-2 py-[5px]' : 'border-border'} ${off ? 'bg-[#FAFAF9] text-[#B4B4BA]' : here ? 'bg-[#F2F6F0]' : ''}`}>
+                <div key={d.date} data-week-day={d.date} data-visit-here={here || undefined} className={`rounded-xl border px-1 py-2.5 text-center ${isToday ? 'border-primary border-2 py-[9px]' : 'border-border'} ${off ? 'bg-background-secondary-default text-text-tertiary' : here ? 'bg-background-secondary-default' : ''}`}>
                   <p className="text-caption-2-semibold text-inherit">{DB_DOW_LABELS[i].slice(0, 3)}</p>
                   <p className="text-caption-2-regular tabular-nums text-text-tertiary truncate">{visitor ? (windowHours || '—') : d.missing ? '—' : d.isDayOff ? 'Off' : d.openNoHours ? 'Open' : shortRange(d)}</p>
                   {d.source === 'override' && <p className="text-[9.5px] text-[#B45309] font-medium leading-none mt-0.5">changed</p>}
@@ -197,10 +201,9 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
             {!visitor && <Link to={profileHref} className="text-caption-1-regular text-text-tertiary hover:text-text-primary">Manage</Link>}
           </div>
           {visitor && !hereServices ? <p className="text-body-2-regular text-text-tertiary">Loading…</p> : serviceList.length === 0 ? <p className="text-body-2-regular text-text-tertiary">{visitor ? `None of ${t.name.split(' ')[0]}'s services are offered here.` : 'No services yet.'}</p> : (
-            <div className="flex flex-wrap gap-1.5">
-              {chips.map((n) => <span key={n} className="h-[26px] px-2.5 rounded-full border border-border text-caption-1-regular inline-flex items-center bg-white">{n}</span>)}
-              {more > 0 && <span className="h-[26px] px-2.5 rounded-full border border-border text-caption-1-regular inline-flex items-center bg-white text-[#515152]">+{more} more</span>}
-            </div>
+            <TagGroup aria-label="Services">
+              {[...chips.map((n) => <Tag key={n} id={n}>{n}</Tag>), ...(more > 0 ? [<Tag key="__more" id="__more" color="soft">+{more} more</Tag>] : [])]}
+            </TagGroup>
           )}
         </section>
 
@@ -222,11 +225,11 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
               <span className="text-caption-1-regular text-text-tertiary">Admins only</span>
             </div>
             {!ratesReadable ? (
-              <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">Pay rates aren't available to your role yet.</p>
+              <p className="text-body-2-regular text-text-tertiary border border-border rounded-xl px-3.5 py-3">Pay rates aren't available to your role yet.</p>
             ) : !t.rates ? (
-              <p className="text-body-2-regular text-text-tertiary border border-border rounded-lg px-3.5 py-3">No pay set up yet. Add it in their profile.</p>
+              <p className="text-body-2-regular text-text-tertiary border border-border rounded-xl px-3.5 py-3">No pay set up yet. Add it in their profile.</p>
             ) : (
-              <div className="border border-border rounded-lg" data-peek-pay>
+              <div className="border border-border rounded-xl" data-peek-pay>
                 <div className={PAY_ROW}><span>Monthly salary</span><b className="tabular-nums font-semibold">{t.rates.monthlySalary != null ? npr(t.rates.monthlySalary) : '—'}</b></div>
                 <div className={PAY_ROW}><span>Service commission</span><b className="tabular-nums font-semibold">{t.rates.servicePct != null ? `${t.rates.servicePct}%` : '—'}</b></div>
                 <div className={PAY_ROW}><span>Product commission</span><b className="tabular-nums font-semibold">{t.rates.productPct != null ? `${t.rates.productPct}%` : '—'}</b></div>
@@ -236,7 +239,7 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
           </section>
         )}
       </div>
-    </SidePanel>
+    </Drawer>
   );
 };
 

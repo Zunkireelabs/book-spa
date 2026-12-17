@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Icon from '../../../components/AppIcon';
 import { fetchCustomerLog } from '../../../services/api';
 import { formatStampNow } from '../../../utils/clockTime';
+import { Inner, Circle, DatePill, EmptyRow } from './CustomerVisitRow';
 
 const FIELD_LABELS = {
   full_name: 'Name',
@@ -24,9 +25,9 @@ const FIELD_LABELS = {
 };
 
 const ACTION_CONFIG = {
-  UPDATE: { icon: 'Pencil', color: 'bg-primary/10 text-primary' },
-  DELETE: { icon: 'Trash2', color: 'bg-error/10 text-error' },
-  MERGE:  { icon: 'GitMerge', color: 'bg-accent/10 text-accent' },
+  UPDATE: { icon: 'Pencil', color: 'bg-primary', label: 'Profile updated' },
+  DELETE: { icon: 'Trash2', color: 'bg-error', label: 'Deleted' },
+  MERGE:  { icon: 'GitMerge', color: 'bg-accent', label: 'Merged' },
 };
 
 function formatValue(field, value) {
@@ -43,30 +44,32 @@ function formatDateTime(iso) {
 
 function EntryBody({ entry }) {
   if (entry.actionType === 'DELETE') {
-    return <p className="font-body text-sm text-text-primary">Customer record deleted</p>;
+    return <p className="text-body-2-regular text-text-primary">Customer record deleted</p>;
   }
   if (entry.actionType === 'MERGE') {
     const name = entry.newData?.merged_customer_name;
     const phone = entry.newData?.merged_customer_phone;
     return (
-      <p className="font-body text-sm text-text-primary">
-        Merged {name ? <span className="font-body-medium">{name}</span> : 'a duplicate customer'}
+      <p className="text-body-2-regular text-text-primary">
+        Merged {name ? <span className="font-medium">{name}</span> : 'a duplicate customer'}
         {phone ? ` (${phone})` : ''} into this record
       </p>
     );
   }
-  // UPDATE — one line per changed field
+  // UPDATE — a label | change grid: "— → value" when it was empty, else "old → new"
   const fields = Object.keys(entry.newData || {});
   return (
-    <div className="space-y-1">
-      {fields.map((f) => (
-        <p key={f} className="font-body text-sm text-text-primary">
-          <span className="font-body-medium">{FIELD_LABELS[f] || f}</span> changed from{' '}
-          <span className="text-text-secondary line-through">{formatValue(f, entry.oldData?.[f])}</span> to{' '}
-          <span className="text-text-secondary">{formatValue(f, entry.newData?.[f])}</span>
-        </p>
-      ))}
-    </div>
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-2-regular">
+      {fields.map((f) => {
+        const before = formatValue(f, entry.oldData?.[f]);
+        return (
+          <React.Fragment key={f}>
+            <dt className="text-text-secondary">{FIELD_LABELS[f] || f}</dt>
+            <dd className="min-w-0 break-words text-text-primary">{before !== '—' && <span className="text-text-tertiary line-through">{before} </span>}{before !== '—' && '→ '}{formatValue(f, entry.newData?.[f])}</dd>
+          </React.Fragment>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -89,56 +92,25 @@ const CustomerLogTab = ({ customerId }) => {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loading) {
-    return (
-      <div className="text-center py-8">
-        <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
-      </div>
-    );
-  }
+  if (loading) return <EmptyRow>Loading…</EmptyRow>;
+  if (error) return <Inner className="bg-error/10"><Icon name="AlertCircle" size={16} className="text-error" /><span className="text-body-2-regular text-error">{error}</span></Inner>;
+  if (entries.length === 0) return <EmptyRow>No log entries yet. Profile edits, blocks, and merges touching this customer will show up here.</EmptyRow>;
 
-  if (error) {
+  return entries.map((entry) => {
+    const cfg = ACTION_CONFIG[entry.actionType] || ACTION_CONFIG.UPDATE;
     return (
-      <div className="flex items-center gap-2 p-4 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-        <Icon name="AlertCircle" size={16} />
-        <span>{error}</span>
-      </div>
+      <Inner key={entry.id} className="items-start">
+        <Circle icon={cfg.icon} fill={cfg.color} />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-body-medium text-text-primary">{cfg.label} · <span className="text-text-secondary">{entry.actorName || 'System'}</span></p>
+            <DatePill>{formatDateTime(entry.changedAt)}</DatePill>
+          </div>
+          <EntryBody entry={entry} />
+        </div>
+      </Inner>
     );
-  }
-
-  if (entries.length === 0) {
-    return (
-      <div className="text-center py-8">
-        <Icon name="History" size={24} className="text-text-tertiary mx-auto mb-2" />
-        <p className="font-body text-sm text-text-tertiary">No log entries yet</p>
-        <p className="font-caption text-xs text-text-tertiary mt-1">
-          Profile edits, blocks, and merges touching this customer will show up here.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative pl-6">
-      <div className="absolute left-[7px] top-2 bottom-2 w-px bg-border" aria-hidden="true" />
-      <div className="space-y-5">
-        {entries.map((entry) => {
-          const cfg = ACTION_CONFIG[entry.actionType] || ACTION_CONFIG.UPDATE;
-          return (
-            <div key={entry.id} className="relative">
-              <span className={`absolute -left-6 top-0.5 w-3.5 h-3.5 rounded-full flex items-center justify-center ${cfg.color}`}>
-                <Icon name={cfg.icon} size={9} />
-              </span>
-              <EntryBody entry={entry} />
-              <p className="font-caption text-xs text-text-tertiary mt-1">
-                {entry.actorName || 'System'} · {formatDateTime(entry.changedAt)}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  });
 };
 
 export default CustomerLogTab;

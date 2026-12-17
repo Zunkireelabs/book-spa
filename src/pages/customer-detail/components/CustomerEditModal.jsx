@@ -1,18 +1,17 @@
 import React, { useState } from 'react';
 import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import Icon from '../../../components/AppIcon';
-import Input from '../../../components/ui/Input';
+import { CONTROL } from '../../../components/ui/control';
 import Select from '../../../components/ui/Select';
 import Button from '../../../components/ui/Button';
 import { parsePhone } from '../../../components/ui/CountryCodeSelect';
 import PhoneField, { usePhoneState, phoneFieldProblem, phoneFieldValue } from '../../../components/ui/PhoneField';
-import CustomerPhotosTab from './CustomerPhotosTab';
 import { updateCustomerContact, updateCustomerProfileDetails } from '../../../services/api';
 import ModalShell from '../../../components/ui/ModalShell';
 
 const GENDER_OPTIONS = [
-  { value: 'Male', label: 'Male', icon: 'Male' },
-  { value: 'Female', label: 'Female', icon: 'Female' },
+  { value: 'Male', label: 'Male' },
+  { value: 'Female', label: 'Female' },
 ];
 
 const PRONOUN_OPTIONS = [
@@ -34,7 +33,6 @@ const MORE_INFO_FIELDS = [
 const SUB_TABS = [
   { key: 'details', label: 'Details' },
   { key: 'moreInfo', label: 'More Info' },
-  { key: 'photo', label: 'Photo' },
 ];
 
 // Pops up when "Edit" is clicked on the customer detail page, matching
@@ -135,7 +133,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
   return (
     <ModalShell onClose={onClose} aria-labelledby="edit-customer-title" className="max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="sticky top-0 bg-surface border-b border-border px-5 py-3 flex items-center justify-between z-header">
-            <h2 id="edit-customer-title" className="font-heading font-heading-semibold text-base text-text-primary">Edit Customer</h2>
+            <h2 id="edit-customer-title" className="font-heading font-heading-semibold text-headline-medium text-text-primary">Edit Customer</h2>
             <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
@@ -149,7 +147,7 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
 
           <div className="px-5 py-4">
             {error && (
-              <div className="flex items-center gap-2 p-3 mb-4 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+              <div className="flex items-center gap-2 p-3 mb-4 bg-error/10 border border-error/20 rounded-spa text-error text-body-medium">
                 <Icon name="AlertCircle" size={16} />
                 <span>{error}</span>
               </div>
@@ -158,11 +156,11 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
             {subTab === 'details' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="block font-body font-body-medium text-sm text-text-primary">Full Name</label>
-                  <Input value={form.fullName} onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))} />
+                  <label className="block font-body font-body-medium text-body-medium text-text-primary">Full Name</label>
+                  <input className={CONTROL} value={form.fullName} onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))} />
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-body font-body-medium text-sm text-text-primary">Telephone</label>
+                  <label className="block font-body font-body-medium text-body-medium text-text-primary">Telephone</label>
                   <PhoneField
                     id="edit-customer-phone" original={customer.phone || ''}
                     dial={form.countryCode} national={form.phone}
@@ -170,8 +168,8 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block font-body font-body-medium text-sm text-text-primary">Email</label>
-                  <Input type="email" value={form.email} onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))} />
+                  <label className="block font-body font-body-medium text-body-medium text-text-primary">Email</label>
+                  <input className={CONTROL} type="email" value={form.email} onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))} />
                 </div>
                 <Select
                   label="Gender"
@@ -195,8 +193,8 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {MORE_INFO_FIELDS.map(({ key, label, placeholder }) => (
                     <div key={key} className="space-y-1">
-                      <label className="block font-body font-body-medium text-sm text-text-primary">{label}</label>
-                      <Input
+                      <label className="block font-body font-body-medium text-body-medium text-text-primary">{label}</label>
+                      <input className={CONTROL}
                         value={form[key]}
                         onChange={(e) => setForm(f => ({ ...f, [key]: e.target.value }))}
                         placeholder={placeholder}
@@ -205,42 +203,40 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
                   ))}
                   <PhoneField {...additionalPhone.field} id="edit-customer-additional-phone" label="Additional Phone" className="space-y-1" />
                   <div className="space-y-1">
-                    <label className="block font-body font-body-medium text-sm text-text-primary">Date of Birth</label>
+                    <label className="block font-body font-body-medium text-body-medium text-text-primary">Date of Birth</label>
                     <input
                       type="date"
                       value={form.dateOfBirth || ''}
                       onChange={(e) => setForm(f => ({ ...f, dateOfBirth: e.target.value }))}
-                      className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary spa-transition-fast"
+                      className={CONTROL}
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-body font-body-medium text-sm text-text-primary">Tags</label>
-                  <div className="flex flex-wrap items-center gap-2 p-2 border border-border rounded-spa bg-background min-h-[42px]">
-                    {form.tags.map(tag => (
-                      <span key={tag} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-caption bg-primary/10 text-primary">
-                        {tag}
-                        <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)} />
-                      </span>
-                    ))}
-                    <input
-                      type="text"
-                      value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } }}
-                      onBlur={addTag}
-                      placeholder="Add tag..."
-                      className="flex-1 min-w-[100px] bg-transparent text-sm font-body text-text-primary focus:outline-hidden"
-                    />
-                  </div>
-                  <p className="font-caption text-xs text-text-secondary">Press Enter or comma to add a tag</p>
+                  <label className="block font-body font-body-medium text-body-medium text-text-primary">Tags</label>
+                  {form.tags.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pb-1">
+                      {form.tags.map(tag => (
+                        <span key={tag} className="inline-flex items-center gap-1 pl-2 pr-0.5 py-0.5 rounded-md text-caption-1-medium bg-background-secondary-default text-text-secondary">
+                          {tag}
+                          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)} />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={tagInput}
+                    onChange={(e) => setTagInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); } }}
+                    onBlur={addTag}
+                    placeholder="Add tag..."
+                    className={CONTROL}
+                  />
+                  <p className="text-caption-1-medium text-text-secondary">Press Enter or comma to add a tag</p>
                 </div>
               </div>
-            )}
-
-            {subTab === 'photo' && (
-              <CustomerPhotosTab customerId={customer.id} branchId={customer.branchId} compact />
             )}
           </div>
 

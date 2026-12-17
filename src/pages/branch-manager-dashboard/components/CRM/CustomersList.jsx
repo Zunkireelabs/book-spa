@@ -405,7 +405,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   const sortMenu = <SortMenu sorts={Object.fromEntries(Object.entries(SORTS).filter(([id]) => id !== 'spent' || isMgrUp))} value={sort} onChange={(id) => patchParams({ sort: id, dir: '' })} />;
   const columnsMenu = (
     <Menu title="Columns" trigger={(open, toggle) => (
-      <Button variant="secondary" size="sm" iconOnly iconName="Columns" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>
+      <Button variant="secondary" size="sm" iconOnly iconName="Filter" onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} />)}>
       {() => ['visits', 'spent', 'balance'].filter((k) => k !== 'spent' || isMgrUp).map((k) => (
         <label key={k} className="flex items-center gap-2 px-3 py-1.5 text-body-2-regular hover:bg-[#FAFAF9] cursor-pointer capitalize">
           <input type="checkbox" checked={columns[k]} onChange={() => setColumns((c) => ({ ...c, [k]: !c[k] }))} />{k}
@@ -460,8 +460,8 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
       return (
         <TableRow key={c.id} id={c.id} data-customer-id={c.id} style={{ scrollMarginTop: 'calc(var(--cust-edge) + var(--cust-block) + 42px)' }} onAction={() => patchParams({ open: c.id })}
           className={`group h-11 cursor-pointer ${c.id === openId ? 'bg-primary/10' : 'hover:bg-background-secondary-hover'}`}>
-          {selectCell(c.fullName)}
-          <TableCell className={c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : ''}>
+          {selectCell(c.fullName, c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : '')}
+          <TableCell>
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-caption-2-semibold grid place-items-center shrink-0">{initials(c.fullName)}</div>
               <div className="min-w-0">

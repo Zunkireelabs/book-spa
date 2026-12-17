@@ -4,10 +4,12 @@ import BillActions from '../../../components/ui/Bill/BillActions';
 import { fetchCustomerBillUnits } from '../../../services/api';
 import { buildBill, billDate } from '../../../utils/buildBill';
 import { useOrg } from '../../../contexts/OrgContext';
-import { Card, npr } from './CustomerVisitRow';
+import { Chip } from 'components/base/badges/chip';
+import { Card, Inner, Circle, DatePill, npr } from './CustomerVisitRow';
 
 const SHOWN = 5;
-const CHIP = { paid: 'bg-success/10 text-success', due: 'bg-warning/10 text-warning', refunded: 'bg-background text-text-secondary' };
+const CHIP = { paid: 'lime', due: 'yellow', refunded: 'neutral' };
+const FILL = { paid: 'bg-success', due: 'bg-warning', refunded: 'bg-text-tertiary' };
 
 // ZNLY-410: one row per visit (or per booking when "Several services in one booking" is off) once money was taken or a service was completed.
 const CustomerBills = ({ customerId, canViewCustomerDetails }) => {
@@ -29,27 +31,29 @@ const CustomerBills = ({ customerId, canViewCustomerDetails }) => {
   const owed = bills.reduce((n, { b }) => n + b.stillToPay, 0);
   const list = all ? bills : bills.slice(0, SHOWN);
   return (
-    <Card title="Bills">
-      <p className="px-4 pt-2.5 text-body-2-regular text-text-secondary">{bills.length} {bills.length === 1 ? 'bill' : 'bills'}{owed > 0 && <> · <b className="text-warning tabular-nums">{npr(owed)}</b> still to pay</>}</p>
-      <div data-bills-list>
+    <Card title="Bills" headline={owed > 0 ? npr(owed) : String(bills.length)} sub={owed > 0 ? `still to pay · ${bills.length} ${bills.length === 1 ? 'bill' : 'bills'}` : bills.length === 1 ? 'bill, all settled' : 'bills, all settled'} className="xl:flex-1">
+      <div data-bills-list className="flex flex-col gap-2.5">
         {list.map(({ u, b }) => {
           const names = [...new Set(b.lines.filter((l) => !l.cancelled).map((l) => l.service))].join(', ') || 'Cancelled';
           const staff = [...new Set(u.rows.map((r) => r.staff).filter(Boolean))].join(', ');
           return (
-            <div key={u.rows[0].id} className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_150px_auto] gap-x-3 gap-y-2 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary" data-bill-row>
-              <div className="min-w-0">
-                <b className="font-medium text-text-primary">{billDate(u.rows[0].date, false)}</b> <span className="text-text-primary">{names}</span>
-                <span className="block text-xs">Bill {b.bookingNumber}{b.serviceCount > 1 ? ` · ${b.serviceCount} services` : ''}{staff ? ` · ${staff}` : ''}{u.invoiceNumber ? ` · Tax invoice ${u.invoiceNumber}` : ''}</span>
+            <Inner key={u.rows[0].id} data-bill-row className="flex-wrap">
+              <Circle icon="Receipt" fill={FILL[b.status.kind]} />
+              <span className="min-w-0 flex-1 basis-40">
+                <span className="block truncate text-body-medium text-text-primary">{names}</span>
+                <span className="block truncate text-body-2-regular text-text-secondary">Bill {b.bookingNumber}{b.serviceCount > 1 ? ` · ${b.serviceCount} services` : ''}{staff ? ` · ${staff}` : ''}{u.invoiceNumber ? ` · Tax invoice ${u.invoiceNumber}` : ''}</span>
+              </span>
+              <DatePill>{billDate(u.rows[0].date, false)}</DatePill>
+              <div className="flex w-full flex-wrap items-center gap-2 ps-11">
+                <Chip variant="bold" color={CHIP[b.status.kind]}>{b.status.kind === 'due' ? `${npr(b.status.amount)} still to pay` : b.status.kind === 'refunded' ? `Refunded ${npr(b.status.amount)}` : 'Paid'}</Chip>
+                <span className="ms-auto text-body-medium tabular-nums text-text-primary">{npr(b.total)}</span>
+                <BillActions bookingId={u.rows[0].id} className="flex-nowrap!" />
               </div>
-              <div className="text-right tabular-nums"><span className="font-medium text-text-primary">{npr(b.total)}</span>
-                <span className={`ml-auto mt-0.5 flex w-fit text-caption-2-semibold rounded-full px-2 py-0.5 ${CHIP[b.status.kind]}`}>{b.status.kind === 'due' ? `${npr(b.status.amount)} still to pay` : b.status.kind === 'refunded' ? `Refunded ${npr(b.status.amount)}` : 'Paid'}</span>
-              </div>
-              <div className="col-span-2 sm:col-span-1"><BillActions bookingId={u.rows[0].id} /></div>
-            </div>
+            </Inner>
           );
         })}
       </div>
-      {bills.length > SHOWN && <div className="border-t border-border px-4 py-2.5"><LinkButton size="xs" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${bills.length} bills`}</LinkButton></div>}
+      {bills.length > SHOWN && <div className="px-1.5 pb-1"><LinkButton size="xs" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${bills.length} bills`}</LinkButton></div>}
     </Card>
   );
 };

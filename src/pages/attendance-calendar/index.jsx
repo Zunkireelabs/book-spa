@@ -13,6 +13,7 @@ import { fetchAttendanceReport } from 'services/api';
 import { useAutoRefresh } from 'hooks/useAutoRefresh';
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -788,93 +789,63 @@ const AttendanceCalendarPage = ({ embedded = false }) => {
 
             {/* Grid */}
             <div className="bg-surface border border-border rounded-spa-lg overflow-hidden shadow-spa-resting">
-              <div className="overflow-x-auto">
-                <table className="border-collapse" style={{ minWidth: `${220 + dates.length * 44}px` }}>
-                  <thead>
-                    {/* Weekly navigation row */}
-                    {mode === 'preset' && activePreset === 'weekly' && dates.length > 0 && (
-                      <tr className="bg-background border-b border-border/50">
-                        <td className="sticky left-0 z-10 bg-background border-r border-border min-w-[200px]" />
-                        <td colSpan={dates.length} className="bg-background px-3 py-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <Tooltip label="Previous week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronLeft" aria-label="Previous week" onClick={() => setWeekOffset((o) => o + 1)} /></Tooltip>
-                            <span className="font-body text-xs font-medium text-text-primary whitespace-nowrap">
-                              {fmtShort(range.startDate)} – {fmtShort(range.endDate)}
-                            </span>
-                            <Tooltip label="Next week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" aria-label="Next week" onClick={() => setWeekOffset((o) => o - 1)} disabled={weekOffset === 0} /></Tooltip>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                    <tr className="bg-background border-b border-border">
-                      <th className="sticky left-0 z-10 bg-background px-5 py-3 text-left font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide whitespace-nowrap min-w-[200px] border-r border-border">
-                        Staff member
-                      </th>
-                      {dates.map((iso) => {
-                        const d = parseLocalDate(iso);
-                        const dayIdx = d.getDay();
-                        const isWeekend = dayIdx === 0 || dayIdx === 6;
-                        return (
-                          <th key={iso} className={`px-1 py-2 text-center min-w-[40px] ${isWeekend ? 'bg-background/60' : ''}`}>
-                            <div className={`font-caption text-[10px] font-semibold uppercase leading-none ${isWeekend ? 'text-text-tertiary' : 'text-text-secondary'}`}>
-                              {DAY_ABBR[dayIdx]}
-                            </div>
-                            <div className={`font-data text-sm font-semibold mt-0.5 ${isWeekend ? 'text-text-tertiary' : 'text-text-primary'}`}>
-                              {d.getDate()}
-                            </div>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {staffRows.length === 0 ? (
-                      <tr>
-                        <td colSpan={dates.length + 1} className="px-5 py-16 text-center">
-                          <Icon name="CalendarX" size={32} className="text-text-tertiary mx-auto mb-3" />
-                          <p className="font-body text-sm text-text-tertiary">
-                            {totals.marked === 0
-                              ? 'No attendance recorded in this period.'
-                              : `No staff match "${searchQuery.trim()}".`}
-                          </p>
-                        </td>
-                      </tr>
-                    ) : (
-                      staffRows.map((s, rowIdx) => {
-                        const byDate = lookup[s.therapistId] || {};
-                        const isEven = rowIdx % 2 === 0;
-                        const rowBg = isEven ? 'bg-surface' : 'bg-background/40';
-                        return (
-                          <tr key={s.therapistId} className={`border-b border-border last:border-b-0 ${rowBg}`}>
-                            <td className={`sticky left-0 z-10 px-5 py-3 min-w-[200px] border-r border-border ${rowBg}`}>
-                              <Tooltip label={s.therapistName} className="contents"><p className="font-body font-body-medium text-sm text-text-primary truncate max-w-[180px]">
-                                {s.therapistName}
-                              </p></Tooltip>
-                              <p className="font-caption text-[10px] text-text-tertiary mt-0.5">
-                                {s.isServiceStaff ? 'Service' : 'Support'}
-                              </p>
-                            </td>
-                            {dates.map((iso) => {
-                              const st = byDate[iso];
-                              const cell = cellStyle(st);
-                              const d = parseLocalDate(iso);
-                              const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-                              return (
-                                <td
-                                  key={iso}
-                                  className={`px-1 py-2.5 text-center ${isWeekend ? 'bg-background/20' : ''}`}
-                                ><Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
-                                  <span className={`inline-block w-7 h-7 rounded-xs ${cell.bg}`} />
-                                </Tooltip></td>
-                              );
-                            })}
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              {mode === 'preset' && activePreset === 'weekly' && dates.length > 0 && (
+                <div className="flex items-center justify-center gap-2 px-3 py-1.5 bg-background border-b border-border">
+                  <Tooltip label="Previous week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronLeft" aria-label="Previous week" onClick={() => setWeekOffset((o) => o + 1)} /></Tooltip>
+                  <span className="font-body text-xs font-medium text-text-primary whitespace-nowrap">
+                    {fmtShort(range.startDate)} – {fmtShort(range.endDate)}
+                  </span>
+                  <Tooltip label="Next week" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="ChevronRight" aria-label="Next week" onClick={() => setWeekOffset((o) => o - 1)} disabled={weekOffset === 0} /></Tooltip>
+                </div>
+              )}
+              <Table aria-label="Attendance by day" size="sm" containerClassName="border-0 rounded-none shadow-none" style={{ minWidth: `${220 + dates.length * 44}px` }}>
+                <TableHeader>
+                  <TableColumn id="staff" isRowHeader className="sticky left-0 z-10 min-w-[200px]">Staff member</TableColumn>
+                  {dates.map((iso) => {
+                    const d = parseLocalDate(iso);
+                    const dayIdx = d.getDay();
+                    const isWeekend = dayIdx === 0 || dayIdx === 6;
+                    return (
+                      <TableColumn key={iso} id={iso} className="min-w-[40px] !px-1 text-center">
+                        <div className={`font-caption text-[10px] font-semibold uppercase leading-none ${isWeekend ? 'text-text-tertiary' : 'text-text-secondary'}`}>{DAY_ABBR[dayIdx]}</div>
+                        <div className={`font-data text-sm font-semibold mt-0.5 ${isWeekend ? 'text-text-tertiary' : 'text-text-primary'}`}>{d.getDate()}</div>
+                      </TableColumn>
+                    );
+                  })}
+                </TableHeader>
+                <TableBody
+                  renderEmptyState={() => (
+                    <div className="px-5 py-16 text-center">
+                      <Icon name="CalendarX" size={32} className="text-text-tertiary mx-auto mb-3" />
+                      <p className="font-body text-sm text-text-tertiary">
+                        {totals.marked === 0 ? 'No attendance recorded in this period.' : `No staff match "${searchQuery.trim()}".`}
+                      </p>
+                    </div>
+                  )}
+                >
+                  {staffRows.map((s) => {
+                    const byDate = lookup[s.therapistId] || {};
+                    return (
+                      <TableRow key={s.therapistId} id={s.therapistId}>
+                        <TableCell className="sticky left-0 z-10 min-w-[200px] bg-background-primary-default">
+                          <Tooltip label={s.therapistName} className="contents"><span className="block text-text-primary truncate max-w-[180px]">{s.therapistName}</span></Tooltip>
+                          <span className="block text-caption-1-regular text-text-tertiary">{s.isServiceStaff ? 'Service' : 'Support'}</span>
+                        </TableCell>
+                        {dates.map((iso) => {
+                          const cell = cellStyle(byDate[iso]);
+                          return (
+                            <TableCell key={iso} className="!px-1 text-center">
+                              <Tooltip label={`${s.therapistName} · ${iso} · ${cell.title}`} className="contents">
+                                <span className={`inline-block w-7 h-7 rounded-xs ${cell.bg}`} />
+                              </Tooltip>
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
             </div>
           </>
         )}

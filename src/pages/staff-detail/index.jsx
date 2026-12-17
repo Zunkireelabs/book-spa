@@ -6,6 +6,7 @@ import { useDirtyGuard, useGuardedNavigate } from '../../contexts/DirtyGuardCont
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import AppShell from '../../components/ui/AppShell';
+import ProfileDashboard from './components/ProfileDashboard';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
@@ -46,11 +47,12 @@ import { describeTransfer, transferState } from '../../utils/transferText';
 import { toKathmanduParts } from '../branch-manager-dashboard/components/calendar/calendarDates';
 import { formatClockTime } from '../../utils/clockTime';
 import { useUse24h } from '../../hooks/useUse24h';
-import { Problem, Loading, Section, EditBar } from './sections/ui';
+import { Problem, Loading, Section, EditBar, npr } from './sections/ui';
 import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
 import useScreenReady from 'hooks/useScreenReady';
 import { LinkButton } from 'components/base/buttons/link-button';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 
 // Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
 const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
@@ -119,7 +121,7 @@ const StaffDetailPage = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(null);       // one section open at a time: profile | services | hours | pay
   const [ask, setAsk] = useState(null);               // { next, field } while the switch dialog is up
-  const [current, setCurrent] = useState('overview'); // scroll-spy
+  const [current, setCurrent] = useState(isEdit ? 'overview' : 'profile'); // the open tab (the new-staff form starts on Profile)
   const [compact, setCompact] = useState(false);
   const [openBooking, setOpenBooking] = useState(null);
   const rootRef = useRef(null); // the shell's inner `.content-scroll` is found from here (AppShell's context is below this component)
@@ -370,11 +372,28 @@ const StaffDetailPage = () => {
   const setFormError = (message) => (message ? fail('profile', message) : setSectionError(null));
 
   const handlePhotoChange = (e) => {
-    const file = e.target.files?.[0];
+    const file = e.target?.files?.[0] || e; // BoardUI's FileUpload passes the File, the old input passed an event
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) { setFormError('Only JPEG, PNG, WebP, and GIF images are allowed.'); return; }
     if (file.size > 2 * 1024 * 1024) { setFormError('Image must be less than 2.0MB.'); return; }
     setPhotoFile(file); setPhotoPreview(URL.createObjectURL(file)); setSectionError(null);
+  };
+  // Existing staff: the header photo saves on its own (a picture is one click, not a section edit). Not while the Profile section is open: it has its own drop box.
+  const setPhotoNow = async (e) => {
+    const file = e.target?.files?.[0];
+    if (e.target) e.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) { fail('profile', 'Only JPEG, PNG, WebP, and GIF images are allowed.'); return; }
+    if (file.size > 2 * 1024 * 1024) { fail('profile', 'Image must be less than 2.0MB.'); return; }
+    setUploadingPhoto(true); setSectionError(null);
+    try {
+      const up = await uploadStaffPhoto(file);
+      if (up.error) throw new Error(shown(up.error));
+      const updated = await updateTherapist({ therapistId: staffId, ...(await profilePayload()), photoUrl: up.url });
+      if (updated.error) throw new Error(shown(updated.error));
+      await loadTherapist();
+    } catch (err) { fail('profile', shown(err)); }
+    setUploadingPhoto(false);
   };
   const handleRemovePhoto = () => { setPhotoFile(null); setPhotoPreview(null); setForm((f) => ({ ...f, photoUrl: '' })); };
 
@@ -486,6 +505,7 @@ const StaffDetailPage = () => {
   }, 60);
   const openSection = (id, field) => { setSectionError(null); setEditing(id); focusField(id, field); };
   const requestEdit = (id, field) => {
+    if (tabbed && id !== current) setCurrent(id);
     if (!sectionsEditable[id] || editing === id) { if (editing === id) focusField(id, field); return; }
     if (editing && dirtySection(editing)) { setAsk({ next: id, field }); return; }
     if (editing) cancelSection(editing);
@@ -521,6 +541,7 @@ const StaffDetailPage = () => {
   const PHONE_TOP = 48; // below lg the window scrolls under the shell's sticky h-12 header
   const spyLock = useRef(0); // a rail click scrolls smoothly; the spy stays quiet until it lands
   const sectionIds = visibleSections.map((s) => s.id);
+  const tabbed = true; // one section per tab, a saved person and the new-staff form alike (like the customer profile)
   useEffect(() => {
     if (pageLoading || loadError) return undefined;
     const sc = getScroller();
@@ -538,7 +559,7 @@ const StaffDetailPage = () => {
       const maxScroll = sc ? sc.scrollHeight - sc.clientHeight : document.documentElement.scrollHeight - window.innerHeight;
       const atEnd = maxScroll > 8 && (sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4 : window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4);
       if (atEnd) cur = sectionIds[sectionIds.length - 1];
-      setCurrent(cur);
+      if (!tabbed) setCurrent(cur);
     };
     target.addEventListener('scroll', spy, { passive: true });
     window.addEventListener('resize', spy);
@@ -548,6 +569,7 @@ const StaffDetailPage = () => {
   }, [pageLoading, loadError, sectionIds.join(','), overview, matrix, activity]);
 
   const scrollToSection = (id, smooth = true) => {
+    if (tabbed) { setCurrent(id); return; }
     const el = document.getElementById(`sec-${id}`);
     if (!el) return;
     if (smooth) { setCurrent(id); spyLock.current = Date.now() + 900; setTimeout(() => window.dispatchEvent(new Event('resize')), 950); }
@@ -595,15 +617,28 @@ const StaffDetailPage = () => {
   const positionText = form.positions[0] || (form.isServiceStaff ? staffLabel : `Support ${staffLabel.toLowerCase()}`);
   const savedPhoto = photoPreview || saved.form.photoUrl;
   const servicesCount = matrix ? matrix.categories.reduce((n, c) => n + c.services.filter((s) => s.openToAll || ticked.has(s.id)).length, 0) : null;
+  const todayHrs = overview?.week?.find((d) => d.date === today)?.hours;
+  const todayHoursText = !todayHrs ? '—' : todayHrs.isDayOff ? 'Off' : todayHrs.startTime && todayHrs.endTime ? `${String(todayHrs.startTime).slice(0, 5)}–${String(todayHrs.endTime).slice(0, 5)}` : '—';
   const displayName = isEdit ? saved.form.name : `New ${staffLabel.toLowerCase()}`;
   const dotClass = !isEdit ? 'bg-[#C9C9CE]' : therapist?.is_active === false ? 'bg-[#C9C9CE]' : checkedIn ? 'bg-[#3E9A4E]' : 'bg-[#C9C9CE]';
 
-  const Avatar = ({ size }) => (
-    <div className={`relative shrink-0 rounded-full bg-linear-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-16 h-16 text-xl' : 'w-[30px] h-[30px] text-xs'}`}>
-      {savedPhoto ? <img src={savedPhoto} alt="" className="w-full h-full object-cover rounded-full" /> : initialsOf(form.name)}
-      {isEdit && <i className={`absolute right-0 bottom-0 rounded-full ${dotClass} ${size === 'lg' ? 'w-3.5 h-3.5 right-0.5 bottom-0.5 ring-[3px] ring-white' : 'w-2 h-2 ring-2 ring-white'}`} />}
-    </div>
-  );
+  const Avatar = ({ size }) => {
+    const body = (
+      <div className={`relative shrink-0 rounded-full bg-linear-to-br from-[#E3ECE0] to-[#CFDDCB] text-primary font-heading font-heading-semibold flex items-center justify-center ${size === 'lg' ? 'w-20 h-20 @3xl:w-24 @3xl:h-24 text-2xl ring-4 ring-background-primary-default' : 'w-[30px] h-[30px] text-xs'}`}>
+        {savedPhoto ? <img src={savedPhoto} alt="" className="w-full h-full object-cover rounded-full" /> : initialsOf(form.name)}
+        {isEdit && <i className={`absolute right-0 bottom-0 rounded-full ${dotClass} ${size === 'lg' ? 'w-3.5 h-3.5 right-0.5 bottom-0.5 ring-[3px] ring-white' : 'w-2 h-2 ring-2 ring-white'}`} />}
+      </div>
+    );
+    // New staff: the round picture in the header takes the photo directly (same file checks as the Profile section's drop box).
+    if (size !== 'lg' || !canEdit || (isEdit && editing === 'profile')) return body;
+    return (
+      <label className="relative block w-fit shrink-0 cursor-pointer rounded-full group focus-within:ring-2 focus-within:ring-border-focus-ring" aria-label={savedPhoto ? 'Change photo' : 'Add a photo'}>
+        {body}
+        <span aria-hidden className="absolute bottom-0 left-0 size-7 rounded-full bg-surface border border-border-button-default shadow-xs grid place-items-center text-text-secondary group-hover:text-text-primary"><Icon name="Camera" size={14} /></span>
+        <input id="staff-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhotoChange} className="sr-only" />
+      </label>
+    );
+  };
   // Compact bar only; hidden on phone, where the actions leave it no room (the avatar dot and the page header carry the status).
   const StatusPill = () => statusText ? (
     <span className={`hidden sm:inline-flex min-w-0 items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${therapist?.is_active === false ? 'bg-background text-text-secondary border border-border' : 'bg-primary/10 text-primary'}`}>
@@ -613,7 +648,7 @@ const StaffDetailPage = () => {
     </span>
   ) : null;
   const HeaderActions = ({ small }) => isEdit ? (
-    <div className="flex items-center gap-2 relative">
+    <div className="flex flex-wrap items-center justify-end gap-2 relative">
       <Button variant="outline" size="sm" iconName="Calendar" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)}>{small ? <span className="hidden sm:inline">Calendar</span> : 'Calendar'}</Button>
       <Button variant="outline" size="sm" iconName="Clock" onClick={() => go(dash('attendance') + `&therapist=${staffId}`)}>{small ? <span className="hidden sm:inline">Attendance</span> : 'Attendance'}</Button>
       <Button variant="outline" size="sm" aria-label="More" onClick={() => setMenuOpen((v) => !v)}><Icon name="MoreHorizontal" size={16} /></Button>
@@ -628,6 +663,11 @@ const StaffDetailPage = () => {
         </>
       )}
     </div>
+  ) : canEdit ? (
+    <div className="flex items-center gap-2">
+      <Button variant="secondary" size="sm" iconName="Camera" onClick={() => document.getElementById('staff-photo-input')?.click()}>{savedPhoto ? 'Change photo' : 'Add photo'}</Button>
+      {savedPhoto && <Button variant="ghost" size="sm" onClick={handleRemovePhoto}>Remove</Button>}
+    </div>
   ) : null;
 
   // ── sections ──────────────────────────────────────────────────────────────
@@ -635,6 +675,9 @@ const StaffDetailPage = () => {
   const isOpen = (id) => !isEdit || editing === id;
   const sectionProps = (id) => ({
     id,
+    first: tabbed,
+    tight: !isEdit, // the create form: nothing between the last card and the Create button
+    card: !isEdit && id !== 'profile', // the create form: Services and Hours are white cards; Profile draws its own cards
     title: TITLES[id],
     editing: isEdit && editing === id,
     dimmed: isEdit && !!editing && editing !== id,
@@ -713,25 +756,39 @@ const StaffDetailPage = () => {
 
           {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} onRetry={loadTherapist} /></div> : (
             <>
-              <header ref={headerRef} className="flex flex-wrap items-center gap-[18px] pt-5 pb-5 lg:pt-1">
-                <Avatar size="lg" />
-                <div className="flex-1 min-w-[220px]">
-                  <h1 className="font-heading font-heading-semibold text-2xl text-text-primary">{displayName}</h1>
-                  <p className="mt-1 text-sm text-text-secondary">
-                    {[positionText, (shownBranchName || (!isEdit ? 'pick a branch' : null)), isEdit && sinceText(therapist?.created_at) ? `Since ${sinceText(therapist.created_at)}` : null].filter(Boolean).join(' · ')}
-                  </p>
-                  {isEdit && (statusText || shiftText) && (
-                    <p className="mt-2 text-sm text-text-secondary flex flex-wrap items-center gap-x-2">
-                      {statusText && (activeTemp || isVisitor) && <TransferPill state="now">{statusText}</TransferPill>}
-                      {statusText && !activeTemp && !isVisitor && <span className="inline-flex items-center gap-1.5 text-text-primary font-medium"><span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />{statusText}</span>}
-                      {shiftText && <span>· {shiftText}</span>}
-                      {breakText && <span>· next break {breakText}</span>}
-                      {therapist?.is_active === false && <span className="font-medium text-text-primary">· Inactive</span>}
-                    </p>
-                  )}
+              {isEdit ? (
+                <div className="mt-3 mb-5">
+                  <div ref={headerRef} className="mb-4 flex items-center justify-between gap-3">
+                    <h1 className="sr-only">{displayName}</h1>
+                    <div className="ml-auto"><HeaderActions /></div>
+                  </div>
+                  <ProfileDashboard
+                    avatar={<Avatar size="lg" />} name={displayName}
+                    statusNode={(statusText || shiftText || therapist?.is_active === false) ? (
+                      <p className="flex flex-wrap items-center justify-center gap-x-2 text-body-regular text-text-secondary">
+                        {statusText && (activeTemp || isVisitor) && <TransferPill state="now">{statusText}</TransferPill>}
+                        {statusText && !activeTemp && !isVisitor && <span className="inline-flex items-center gap-1.5 text-body-medium text-text-primary"><span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />{statusText}</span>}
+                        {shiftText && <span>· {shiftText}</span>}
+                        {breakText && <span>· next break {breakText}</span>}
+                        {therapist?.is_active === false && <span className="text-body-medium text-text-primary">· Inactive</span>}
+                      </p>
+                    ) : null}
+                    rows={[['Position', positionText], ['Gender', form.gender], ['Branch', shownBranchName], ['Phone', form.phone ? `${form.countryCode} ${form.phone}` : ''], ['Since', sinceText(therapist?.created_at)]]}
+                    isServiceStaff={form.isServiceStaff} overview={overview} today={today} activityItems={activity?.items} activityLoading={activityLoading}
+                    hoursText={todayHoursText} canSeePay={canSeePay}
+                    onOpenCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} onOpenBooking={setOpenBooking} />
                 </div>
-                <HeaderActions />
-              </header>
+              ) : (
+              <div className="@container mt-3 mb-5 rounded-2xl border border-border-button-default bg-background-primary-default p-4 @3xl:p-5">
+                <header ref={headerRef} className="flex flex-wrap items-center gap-[18px]">
+                  <Avatar size="lg" />
+                  <div className="flex-1 min-w-[220px]">
+                    <h1 className="font-heading font-heading-semibold text-2xl text-text-primary truncate">{displayName}</h1>
+                    <p className="mt-1 text-sm text-text-secondary">{[positionText, shownBranchName || 'pick a branch'].filter(Boolean).join(' · ')}</p>
+                  </div>
+                </header>
+              </div>
+              )}
 
               {isEdit && isVisitor && (
                 <div data-visitor-banner className="mb-5 rounded-spa border border-border bg-surface px-4 py-3">
@@ -754,25 +811,17 @@ const StaffDetailPage = () => {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-[180px_minmax(0,1fr)] gap-x-12 border-t border-border pt-7">
-                <nav aria-label="Profile sections" className="hidden lg:block sticky top-20 self-start pl-3.5">
-                  <span aria-hidden className="absolute left-0 top-1 bottom-1 w-px bg-border" />
-                  <span aria-hidden className="absolute left-0 top-0 w-0.5 h-5 rounded-sm bg-text-primary transition-transform duration-300" style={{ transform: `translateY(${Math.max(0, sectionIds.indexOf(current)) * 28 + 4}px)` }} />
-                  {visibleSections.map((s) => {
-                    const label = s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label;
-                    return (
-                      <LinkButton key={s.id} size="small" variant={current === s.id ? 'primary' : 'secondary'} onClick={() => scrollToSection(s.id)} aria-current={current === s.id ? 'true' : undefined}
-                        className="w-full h-7 justify-start">
-                        {label}
-                        {s.id === 'services' && servicesCount != null && <span className="ml-auto text-xs font-normal text-text-tertiary">{servicesCount}</span>}
-                        {isEdit && dirtySection(s.id) && editing === s.id && <Tooltip label="Unsaved changes" className="contents"><span className="ml-2 w-1.5 h-1.5 rounded-full bg-amber-500" /></Tooltip>}
-                      </LinkButton>
-                    );
-                  })}
-                </nav>
+              {tabbed && (
+                <Tabs selectedKey={sectionIds.includes(current) ? current : sectionIds[0]} onSelectionChange={(k) => scrollToSection(String(k))} disabledKeys={editing ? sectionIds.filter((id) => id !== editing) : []} className="mb-4 overflow-x-auto scrollbar-hide">
+                  <TabList aria-label="Profile sections">
+                    {visibleSections.map((s) => <Tab key={s.id} id={s.id} count={s.id === 'services' && servicesCount != null ? servicesCount : undefined}>{s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label}</Tab>)}
+                  </TabList>
+                </Tabs>
+              )}
+              <div>
 
                 <div className="min-w-0">
-                  {isEdit && (
+                  {isEdit && (!tabbed || current === 'overview' || !sectionIds.includes(current)) && (
                     <Section id="overview" first title={form.isServiceStaff ? 'Today' : 'Overview'} sub={overviewSub} dimmed={!!editing}
                       right={form.isServiceStaff ? <Button variant="ghost" size="sm" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)}>Open calendar</Button> : null}>
                       <OverviewSection data={overview} loading={overviewLoading} error={overviewError} onRetry={loadOverview} today={today} nowTime={nowTime}
@@ -786,17 +835,17 @@ const StaffDetailPage = () => {
                     </Section>
                   )}
 
-                  <Section {...sectionProps('profile')} first={!isEdit} sub={isEdit ? subs.profile : `Who this ${staffLabel.toLowerCase()} is, and what customers see when they book online.`}>
+                  {(!tabbed || current === 'profile') && <Section {...sectionProps('profile')} first={!isEdit || tabbed} sub={isEdit ? subs.profile : `Who this ${staffLabel.toLowerCase()} is, and what customers see when they book online.`}>
                     {profileEl}{errorIn('profile')}
-                  </Section>
+                  </Section>}
 
-                  {(form.isServiceStaff || !isEdit) && (
+                  {(form.isServiceStaff || !isEdit) && (!tabbed || current === 'services') && (
                     <Section {...sectionProps('services')} sub={isEdit ? subs.services : null}>{servicesEl}{errorIn('services')}</Section>
                   )}
 
-                  <Section {...sectionProps('hours')} sub={subs.hours}>{hoursEl}{errorIn('hours')}</Section>
+                  {(!tabbed || current === 'hours') && <Section {...sectionProps('hours')} sub={subs.hours}>{hoursEl}{errorIn('hours')}</Section>}
 
-                  {isEdit && canSeePay && (
+                  {isEdit && canSeePay && (!tabbed || current === 'pay') && (
                     <Section {...sectionProps('pay')} sub={subs.pay}>
                       <PaySection editing={editing === 'pay'} pay={pay} setPay={setPay} savedPay={saved.pay} canEdit={canEditPay} loading={payLoading} error={payError} onRetry={loadPay}
                         earnings={earnings} earningsLoading={earningsLoading} earningsError={earningsError} periodMonth={periodMonth}
@@ -805,8 +854,8 @@ const StaffDetailPage = () => {
                     </Section>
                   )}
 
-                  {isEdit && !(isVisitor && attendanceError) && (
-                    <Section id="history" title="History" sub={attendance?.length ? attendanceSummary(attendance) || null : null} dimmed={!!editing}>
+                  {isEdit && !(isVisitor && attendanceError) && (!tabbed || current === 'history') && (
+                    <Section id="history" first={tabbed} title="History" sub={attendance?.length ? attendanceSummary(attendance) || null : null} dimmed={!!editing}>
                       <div className="mt-4">
                         <HistorySection month={periodMonth} attendance={attendance} attendanceLoading={attendanceLoading} attendanceError={attendanceError}
                           activity={activity} activityLoading={activityLoading} activityError={activityError} onRetry={loadActivity}
@@ -816,7 +865,7 @@ const StaffDetailPage = () => {
                   )}
 
                   {!isEdit && canEdit && (
-                    <EditBar message={!effectiveBranchId ? `Pick a branch and add a name to create this ${staffLabel.toLowerCase()}` : form.name.trim() ? `New ${staffLabel.toLowerCase()}` : `Add a name to create this ${staffLabel.toLowerCase()}`} hint={false} onSave={handleCreate} saving={saving} canSave={!!form.name.trim() && !!effectiveBranchId} saveLabel={`Create ${staffLabel.toLowerCase()}`} />
+                    <EditBar docked className={current === 'profile' ? 'xl:pe-[304px]' : ''} message={!effectiveBranchId ? `Pick a branch and add a name to create this ${staffLabel.toLowerCase()}` : form.name.trim() ? `New ${staffLabel.toLowerCase()}` : `Add a name to create this ${staffLabel.toLowerCase()}`} hint={false} onSave={handleCreate} saving={saving} canSave={!!form.name.trim() && !!effectiveBranchId} saveLabel={`Create ${staffLabel.toLowerCase()}`} />
                   )}
                 </div>
               </div>

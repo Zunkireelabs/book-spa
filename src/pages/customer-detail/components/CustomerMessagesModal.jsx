@@ -51,20 +51,20 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
   return (
     <ModalShell onClose={onClose} aria-labelledby="customer-messages-title" className="max-w-4xl max-h-[90vh] overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
           <div className="px-5 py-3 border-b border-border flex items-center justify-between">
-            <h2 id="customer-messages-title" className="font-heading font-heading-semibold text-base text-text-primary">Contact {customer.fullName}</h2>
+            <h2 id="customer-messages-title" className="font-heading font-heading-semibold text-headline-medium text-text-primary">Contact {customer.fullName}</h2>
             <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Close" onClick={onClose} />
           </div>
 
           <div className="px-5 py-4">
             <div className="space-y-3">
               {sendError && (
-                <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+                <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-regular">
                   <Icon name="AlertCircle" size={16} />
                   <span>{sendError}</span>
                 </div>
               )}
               {sent && (
-                <div className="flex items-center gap-2 p-3 bg-success/10 border border-success/20 rounded-spa text-success text-sm">
+                <div className="flex items-center gap-2 p-3 bg-success/10 border border-success/20 rounded-spa text-success text-body-regular">
                   <Icon name="CheckCircle2" size={16} />
                   <span>Message sent.</span>
                 </div>
@@ -89,21 +89,21 @@ const CustomerMessagesModal = ({ customer, onClose }) => {
                       {expanded && (
                         <div className="px-4 pb-4 space-y-3">
                           <div className="space-y-1">
-                            <label className="block font-body font-body-medium text-sm text-text-primary">
+                            <label className="block font-body font-body-medium text-body-medium text-text-primary">
                               {c.value === 'email' ? 'Email address' : 'Phone number'}
                             </label>
                             <input
                               type={c.value === 'email' ? 'email' : 'tel'}
                               value={toAddress}
                               onChange={(e) => setToAddress(e.target.value)}
-                              className="w-full px-3 py-2 border border-border rounded-spa font-body text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                              className="w-full px-3 py-2 border border-border rounded-spa text-body-regular text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/20 focus:border-primary"
                             />
                           </div>
 
                           <div className="space-y-1">
-                            <label className="block font-body font-body-medium text-sm text-text-primary">Enter your message</label>
+                            <label className="block font-body font-body-medium text-body-medium text-text-primary">Enter your message</label>
                             <Textarea value={body} aria-label="Message" onChange={(v) => setBody(v.slice(0, MAX_BODY_LENGTH))} rows={5} maxLength={MAX_BODY_LENGTH} />
-                            <p className="font-caption text-xs text-text-tertiary">Characters left: {MAX_BODY_LENGTH - body.length}</p>
+                            <p className="text-caption-1-medium text-text-tertiary">Characters left: {MAX_BODY_LENGTH - body.length}</p>
                           </div>
                         </div>
                       )}

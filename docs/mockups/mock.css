@@ -1,0 +1,4 @@
+@import "../../src/styles/tailwind.css";
+@source "./*.tsx";
+/* Token gap: theme.css maps --color-background-inner-default to itself, so BoardUI inner rows are transparent. Preview only. */
+:root{--color-background-inner-default:#fff}

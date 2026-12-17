@@ -1,14 +1,12 @@
 import React from 'react';
+import { AgentThinking } from 'components/application/agent-thinking/agent-thinking';
 import { AssistantLabel } from './ChatMessage';
 
+// BoardUI Agent Thinking (dot-grid wave, shimmering label, elapsed timer) while the assistant works on a reply.
 const TypingIndicator = () => (
-  <div className="self-start" aria-label="Assistant is typing">
+  <div className="self-start" aria-label="Assistant is thinking">
     <AssistantLabel />
-    <div className="flex items-center gap-1 py-1">
-      <span className="size-1.5 rounded-full bg-text-tertiary animate-bounce" />
-      <span className="size-1.5 rounded-full bg-text-tertiary animate-bounce [animation-delay:150ms]" />
-      <span className="size-1.5 rounded-full bg-text-tertiary animate-bounce [animation-delay:300ms]" />
-    </div>
+    <AgentThinking variant="wave" label="Thinking" className="py-1" />
   </div>
 );
 

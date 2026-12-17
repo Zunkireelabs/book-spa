@@ -72,7 +72,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
     return (
       <section data-peek-access="loading" aria-busy="true">
         {head(null)}
-        <div className="border border-border rounded-lg p-4 space-y-2.5 animate-pulse">
+        <div className="border border-border rounded-xl p-4 space-y-2.5 animate-pulse">
           <div className="h-3.5 rounded-sm bg-[#EFEFEC] w-3/5" /><div className="h-3.5 rounded-sm bg-[#EFEFEC] w-[85%]" /><div className="h-3.5 rounded-sm bg-[#EFEFEC] w-[45%]" />
         </div>
       </section>
@@ -99,7 +99,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
     return (
       <section data-peek-access="none">
         {head(readOnlyTag)}
-        <div className="border border-border rounded-lg px-3.5 py-3 space-y-2.5">
+        <div className="border border-border rounded-xl px-4 py-4 space-y-3">
           <p className="text-body-2-regular text-[#515152] leading-relaxed">{first} has no login yet. They are on the calendar, but cannot sign in.</p>
           {editable && <div><Button variant="secondary" onClick={() => setEditing(true)} data-access-give>Give login access</Button></div>}
         </div>
@@ -116,7 +116,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
           <h3 className={SECTION}>Access</h3>
           <span className="h-[22px] px-2 rounded-full bg-[#F1F1EF] text-caption-2-medium text-[#5F5F64] inline-flex items-center">Login off</span>
         </div>
-        <div className="border border-border rounded-lg px-3.5 py-3 space-y-2.5">
+        <div className="border border-border rounded-xl px-4 py-4 space-y-3">
           <p className="text-body-2-regular text-[#515152] leading-relaxed">{first} cannot sign in, by password or PIN. They are still bookable on the calendar. Their email, role and settings are kept.</p>
           {editable && (
             <div className="flex gap-2 flex-wrap">
@@ -134,7 +134,7 @@ const StaffAccessSection = ({ therapistId, personName, branchNameById, onEditing
   return (
     <section data-peek-access="on">
       {head(readOnlyTag)}
-      <div className="border border-border rounded-lg">
+      <div className="border border-border rounded-xl">
         <div className={ROW}><span>Login</span><b className="font-semibold text-text-primary inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-success" />On</b></div>
         <div className={ROW}><span>Signs in with</span><b className="font-semibold text-text-primary text-right break-all">{u.email}</b></div>
         <div className={ROW}><span>PIN</span><b className={`font-semibold ${access.hasPin === false ? 'text-[#8A4B06]' : 'text-text-primary'}`}>{access.hasPin == null ? '—' : access.hasPin ? 'Set' : 'Not set'}</b></div>

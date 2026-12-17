@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
-import { PanelShell, FormBody, Field, TextInput, SwitchRow, InlineError, controlA11y } from '../../../../components/ui/PanelFormKit';
+import { PanelShell, FormBody, Field, TextInput, SwitchRow, InlineError, controlA11y, CONTROL } from '../../../../components/ui/PanelFormKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { saveProduct, uploadProductImage, fetchActiveProductCategories } from '../../../../services/api';
 import { marginPct, marginRange, makeSku } from '../../../../services/productsView';
@@ -18,7 +18,7 @@ let keySeq = 0;
 const newKey = () => { keySeq += 1; return `k${keySeq}`; };
 const blankSize = () => ({ key: newKey(), id: null, name: '', sku: '', barcode: '', cost: '', price: '', low: '', reorder: '' });
 const numStr = (v) => (v == null ? '' : String(v));
-const cell = 'w-full h-9 px-2 text-body-2-regular border border-border rounded-md bg-white focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary tabular-nums';
+const cell = `${CONTROL} tabular-nums min-w-0`; // the same input as every other form
 
 // New / edit product (V25): the right-hand form. Photo, name, brand, category, supplier; "Sizes differ by" + a sizes table (one row = a
 // plain single product); margins live; Sell at checkout / Count stock / Tell me when it runs low; and, on create only, the opening
@@ -167,12 +167,12 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
           <div className="flex items-baseline justify-between mb-1.5">
             <p className="font-body font-body-medium text-body-2-regular text-text-primary">Sizes <span className="ml-1.5 text-xs font-normal text-text-tertiary"><Icon name="Lock" size={11} className="inline -mt-0.5 mr-0.5" />cost: managers</span></p>
           </div>
-          <div className="border border-border rounded-spa overflow-hidden">
-            <div className="grid grid-cols-[1.1fr_1.2fr_.8fr_.9fr_.6fr_28px] gap-1.5 px-2 py-1.5 bg-background text-caption-2-medium text-text-tertiary">
+          <div className="border border-border-button-default rounded-xl overflow-hidden">
+            <div className="grid grid-cols-[1.1fr_1.2fr_.8fr_.9fr_.6fr_28px] gap-1.5 px-2 h-9 items-center bg-background-secondary-default border-b border-separator-border text-caption-1-medium text-text-tertiary">
               <span>{multi ? form.optionLabel : 'Size'}</span><span>SKU</span><span>Cost</span><span>Price</span><span>Low at</span><span />
             </div>
             {visibleSizes.map((s) => (
-              <div key={s.key} className="px-2 py-1.5 border-t border-border" data-size-row>
+              <div key={s.key} className="px-2 py-2 border-t border-separator-border first:border-t-0" data-size-row>
                 <div className="grid grid-cols-[1.1fr_1.2fr_.8fr_.9fr_.6fr_28px] gap-1.5 items-start">
                   <div>
                     <input aria-label="Size name" value={s.name} onChange={(e) => setSize(s.key, { name: e.target.value })} placeholder={multi ? '500 ml' : 'Optional'}
@@ -217,17 +217,17 @@ const ProductFormPanel = ({ product = null, branches, suppliers, branchId, onClo
         {!editing && form.track && (
           <div>
             <div className="flex items-baseline justify-between mb-1.5">
-              <p className="font-body font-body-medium text-body-2-regular text-text-primary">Opening stock</p>
-              <span className="text-xs text-text-tertiary">what&apos;s on the shelf now</span>
+              <p className="text-body-medium text-text-primary">Opening stock</p>
+              <span className="text-caption-1-regular text-text-tertiary">what&apos;s on the shelf now</span>
             </div>
-            <div className="border border-border rounded-spa overflow-hidden" data-opening>
-              <div className="grid items-center gap-2 px-3 py-1.5 bg-background text-caption-2-medium text-text-tertiary" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
+            <div className="border border-border-button-default rounded-xl overflow-hidden" data-opening>
+              <div className="grid items-center gap-2 px-3 h-9 bg-background-secondary-default border-b border-separator-border text-caption-1-medium text-text-tertiary" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
                 <span>{wordBranchCap()}</span>
                 {visibleSizes.map((s) => <Tooltip key={s.key} label={s.name} className="contents"><span className="text-right truncate">{multi ? (s.name || 'Size') : 'Qty'}</span></Tooltip>)}
               </div>
               {branches.map((b) => (
-                <div key={b.id} className="grid items-center gap-2 px-3 py-2 border-t border-border" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
-                  <span className="text-body-2-regular text-text-primary truncate">{b.name}{b.id === branchId && <HereTag />}</span>
+                <div key={b.id} className="grid items-center gap-2 px-3 py-2 border-t border-separator-border first:border-t-0" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${visibleSizes.length}, 76px)` }}>
+                  <span className="text-body-regular text-text-primary truncate">{b.name}{b.id === branchId && <HereTag />}</span>
                   {visibleSizes.map((s) => (
                     <input key={s.key} aria-label={`${b.name} ${s.name || 'opening stock'}`} inputMode="numeric" value={opening[`${b.id}:${s.key}`] || ''} placeholder="0"
                       onChange={(e) => setOpening((o) => ({ ...o, [`${b.id}:${s.key}`]: e.target.value.replace(/\D/g, '').slice(0, 6) }))} className={`${cell} text-right`} />

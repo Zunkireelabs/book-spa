@@ -1,17 +1,18 @@
 import { CardIconList, CardIconsSummaryRow } from './CardIconLegend';
+import { ListFilter } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import { SearchField } from 'components/base/search-field/search-field';
 import AppIcon from '../../../../components/AppIcon';
 import {
   RiPlayListAddLine, RiEqualizerLine, RiAddLine, RiCalendarLine, RiCalendarCheckLine, RiCalendarEventLine, RiLayoutGridLine,
-  RiForbidLine, RiFilter3Line, RiInformationLine, RiLockLine, RiPrinterLine, RiSettings3Line, RiUserLine, RiUserUnfollowLine,
+  RiForbidLine, RiInformationLine, RiLockLine, RiPrinterLine, RiSettings3Line, RiUserLine, RiUserUnfollowLine,
   RiTeamLine, RiCheckLine, RiArrowDownSLine, RiZoomInLine, RiZoomOutLine,
 } from '@remixicon/react';
 
 // Same icon family as the sidebar and the desktop toolbar (Remix line). Names not listed fall back to the app icon set.
 const REMIX = {
   Calendar: RiCalendarLine, CalendarRange: RiCalendarEventLine, CalendarDays: RiCalendarCheckLine, LayoutGrid: RiLayoutGridLine,
-  Ban: RiForbidLine, Filter: RiFilter3Line, Info: RiInformationLine, ListOrdered: RiPlayListAddLine, Lock: RiLockLine,
+  Ban: RiForbidLine, Filter: ListFilter, Info: RiInformationLine, ListOrdered: RiPlayListAddLine, Lock: RiLockLine,
   Printer: RiPrinterLine, Settings: RiSettings3Line, User: RiUserLine, UserX: RiUserUnfollowLine, Users: RiTeamLine,
   Check: RiCheckLine, ChevronDown: RiArrowDownSLine, ZoomIn: RiZoomInLine, ZoomOut: RiZoomOutLine,
 };

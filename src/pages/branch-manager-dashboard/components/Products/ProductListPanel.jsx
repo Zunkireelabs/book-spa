@@ -285,7 +285,6 @@ const ProductListPanel = ({
       {!loading && !error && filtered.length > 0 ? (
         <ListFooter page={page} pageCount={pageCount} onPage={setPage}>
           {filtered.length} product{filtered.length === 1 ? '' : 's'}
-          {canManage && !isOverall && <span className="ml-1">· Selling and refunds update stock by themselves; everything else is Receive, Remove, Move or Count.</span>}
         </ListFooter>
       ) : <CardBottom />}
     </div>

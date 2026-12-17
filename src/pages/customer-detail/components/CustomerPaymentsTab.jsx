@@ -2,7 +2,7 @@ import { NEPAL_TZ } from '../../../utils/nepalTime';
 import React from 'react';
 import CustomerBills from './CustomerBills';
 import { modeLabel } from '../../../utils/buildBill';
-import { Card, npr } from './CustomerVisitRow';
+import { Card, Inner, Circle, DatePill, EmptyRow, npr } from './CustomerVisitRow';
 import { shortDate } from '../../../utils/customerDirectory';
 
 // Money received on this customer's bookings (was Sales). One line per booking that took payment, and a separate
@@ -15,31 +15,31 @@ const CustomerPaymentsTab = ({ data, detail, canViewCustomerDetails = true, onOp
     ...(h.refundEvents || []).map((e) => ({ type: 'refund', h, ...e })),
   ]).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const moneyDay = (at) => (at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: NEPAL_TZ }) : '');
-  const Row = ({ e }) => {
+  const row = (e, i) => {
     const h = e.h;
     const upcoming = h.date >= today && ['Pending', 'Confirmed'].includes(h.status);
+    const refund = e.type === 'refund';
     return (
-      <div className="grid grid-cols-[72px_minmax(0,1fr)_auto] sm:grid-cols-[86px_minmax(0,1fr)_150px] gap-3 items-center px-4 py-3 border-b border-border last:border-b-0 text-body-2-regular text-text-secondary">
-        <span className="tabular-nums text-text-primary font-semibold">{moneyDay(e.at)}</span>
-        <button type="button" onClick={() => onOpenBooking(h.bookingId)} className="min-w-0 text-left hover:underline">
-          <b className="font-medium text-text-primary">{e.type === 'refund' ? 'Refund' : upcoming ? 'Deposit' : h.serviceName}</b>
-          {` · ${upcoming || e.type === 'refund' ? `${h.serviceName} · ` : ''}${shortDate(h.date)} visit · ${h.bookingNumber}`}
-          {e.type === 'pay' && h.discountAmount > 0 && <span className="block text-xs">−{npr(h.discountAmount)} discount</span>}
+      <Inner key={i} className="flex-wrap sm:flex-nowrap">
+        <Circle icon={refund ? 'RotateCcw' : 'Wallet'} fill={refund ? 'bg-error' : 'bg-success'} />
+        <button type="button" onClick={() => onOpenBooking(h.bookingId)} className="min-w-0 flex-1 text-start hover:underline">
+          <span className="block truncate text-body-medium text-text-primary">{refund ? 'Refund' : upcoming ? 'Deposit' : h.serviceName}</span>
+          <span className="block truncate text-body-2-regular text-text-secondary">{`${upcoming || refund ? `${h.serviceName} · ` : ''}${shortDate(h.date)} visit · ${h.bookingNumber}`}{!refund && h.discountAmount > 0 ? ` · −${npr(h.discountAmount)} discount` : ''}</span>
         </button>
-        <span className="text-right tabular-nums">
-          <span className={`font-medium ${e.type === 'refund' ? 'text-text-secondary' : 'text-text-primary'}`}>{e.type === 'refund' ? `Refunded ${npr(e.amount)}` : npr(e.amount)}</span>
-          {e.type === 'pay' && <span className="block text-xs">{modeLabel(e.mode)}</span>}
+        <DatePill>{moneyDay(e.at)}</DatePill>
+        <span className="flex w-[104px] shrink-0 flex-col items-end gap-0.5">
+          <span className={`text-body-medium tabular-nums ${refund ? 'text-error' : 'text-text-primary'}`}>{refund ? '− ' : ''}{npr(e.amount)}</span>
+          {!refund && <span className="text-caption-1-regular text-text-tertiary">{modeLabel(e.mode)}</span>}
         </span>
-      </div>
+      </Inner>
     );
   };
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
       <CustomerBills customerId={data.customer?.id} canViewCustomerDetails={canViewCustomerDetails} />
-      <p className="text-body-2-regular text-text-secondary">Paid <b className="text-text-primary tabular-nums">{npr(data.stats.totalRevenue)}</b>{data.stats.amountOwing > 0 && <> · owed <b className="text-warning tabular-nums">{npr(data.stats.amountOwing)}</b></>}</p>
-      <Card title="Payments">
-        {events.length === 0 ? <p className="px-4 py-4 text-body-2-regular text-text-secondary">No payments yet</p> : events.map((e, i) => <Row key={i} e={e} />)}
+      <Card title="Payments" headline={npr(data.stats.totalRevenue)} sub={`paid, after refunds · ${events.length} ${events.length === 1 ? 'entry' : 'entries'}`} className="xl:flex-1">
+        {events.length === 0 ? <EmptyRow>No payments yet</EmptyRow> : events.map(row)}
       </Card>
     </div>
   );

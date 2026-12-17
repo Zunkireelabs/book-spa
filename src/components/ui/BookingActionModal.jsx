@@ -4096,7 +4096,7 @@ const BookingActionModal = ({
               </div>
             );
           }}
-          onDiscountRow={(id) => { setDiscountFocusId(id || null); setPerService(true); setDiscountError(null); }}
+          onDiscountRow={(id) => { setDiscountFocusId(id || null); setPerService(mvEligible.length > 1); setDiscountError(null); }} // one service has no per-service rows: keep the single Discount field
           onDiscountAll={() => { setDiscountFocusId(null); setPerService(false); setDiscountError(null); }}
           showBill={canViewCustomerDetails}
           savesProducts

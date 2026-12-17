@@ -107,6 +107,15 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   );
 };
 
+// One row of a Menu: regular text, muted icon, soft hover; `danger` is red. Use this in every row-actions menu, never a ghost Button.
+export const MenuItem = ({ icon, danger = false, disabled = false, className = '', children, ...props }) => (
+  <button type="button" role="menuitem" disabled={disabled} {...props}
+    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 h-9 text-start text-body-regular outline-none transition-colors disabled:cursor-not-allowed disabled:text-text-disabled focus-visible:ring-2 focus-visible:ring-border-focus-ring ${danger ? 'text-text-error-primary enabled:hover:bg-error/10' : 'text-text-primary enabled:hover:bg-background-secondary-hover'} ${className}`}>
+    {icon && <Icon name={icon} size={16} className={`shrink-0 ${danger || disabled ? '' : 'text-foreground-icon-secondary'}`} />}
+    <span className="truncate">{children}</span>
+  </button>
+);
+
 // `title` is required: it heads the phone sheet, so say what the menu chooses ("Sort by", "Columns"); never a generic "Options".
 export const Menu = ({ trigger, children, title }) => {
   if (!title && import.meta.env?.DEV) console.error('ListToolbarKit Menu: `title` is required (it heads the phone sheet).');

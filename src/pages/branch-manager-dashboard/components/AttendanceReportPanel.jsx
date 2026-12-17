@@ -203,6 +203,13 @@ const AttendanceGrid = ({ rankedStaff, data }) => {
 
 // ── Main panel ────────────────────────────────────────────────────────────────
 
+const EmptyNote = ({ icon, text }) => (
+  <div className="bg-surface rounded-spa-lg border border-border p-8 text-center">
+    <Icon name={icon} size={32} className="text-text-tertiary mx-auto mb-3" />
+    <p className="font-body text-sm text-text-tertiary">{text}</p>
+  </div>
+);
+
 const AttendanceReportPanel = ({ branchId }) => {
   const { orgSlug } = useParams();
   const today = getTodayISO();
@@ -444,68 +451,41 @@ const AttendanceReportPanel = ({ branchId }) => {
 
       {/* Table view */}
       {displayMode === 'table' && (
-        <div className={`bg-surface rounded-spa-lg border border-border ${rankedStaff.length > 10 ? 'max-h-[640px] overflow-y-auto' : ''}`}>
-          <div className="hidden lg:grid lg:grid-cols-[1.6fr_90px_90px_90px_110px_110px_110px] gap-3 px-5 py-3 bg-background border-b border-border rounded-t-spa-lg sticky top-0 z-sticky-filter">
-            {['Staff', 'Present', 'Absent', 'Leave', 'Half Day', 'Days Marked', 'Attendance %'].map((h, i) => (
-              <span key={h} className={`font-body font-body-medium text-xs text-text-secondary uppercase tracking-wide ${i === 0 ? '' : 'text-center'}`}>{h}</span>
-            ))}
-          </div>
-
-          {perStaff.length === 0 ? (
-            <div className="p-8 text-center">
-              <Icon name="CalendarCheck" size={32} className="text-text-tertiary mx-auto mb-3" />
-              <p className="font-body text-sm text-text-tertiary">No active staff for this {wordBranch()}.</p>
-            </div>
-          ) : totals.marked === 0 ? (
-            <div className="p-8 text-center">
-              <Icon name="CalendarX" size={32} className="text-text-tertiary mx-auto mb-3" />
-              <p className="font-body text-sm text-text-tertiary">No attendance recorded in this period.</p>
-            </div>
-          ) : rankedStaff.length === 0 ? (
-            <div className="p-8 text-center">
-              <Icon name="SearchX" size={32} className="text-text-tertiary mx-auto mb-3" />
-              <p className="font-body text-sm text-text-tertiary">No staff match "{searchQuery.trim()}".</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {rankedStaff.map(s => (
-                <div
-                  key={s.therapistId}
-                  className="grid grid-cols-2 lg:grid-cols-[1.6fr_90px_90px_90px_110px_110px_110px] gap-2 lg:gap-3 px-5 py-3 lg:items-center"
-                >
-                  <div className="min-w-0 col-span-2 lg:col-span-1">
-                    <p className="font-body font-body-medium text-sm text-text-primary truncate">{s.therapistName}</p>
-                    <p className="font-caption text-caption-2-regular text-text-tertiary">{s.isServiceStaff ? 'Service staff' : 'Support staff'}</p>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Present:</span>
-                    <span className="font-data text-sm text-success">{s.present}</span>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Absent:</span>
-                    <span className="font-data text-sm text-error">{s.absent}</span>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Leave:</span>
-                    <span className="font-data text-sm text-warning">{s.leave}</span>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Half Day:</span>
-                    <span className="font-data text-sm text-secondary">{s.halfDay}</span>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Days:</span>
-                    <span className="font-data text-sm text-text-primary">{s.marked}</span>
-                  </div>
-                  <div className="lg:text-center">
-                    <span className="lg:hidden font-caption text-caption-2-regular text-text-tertiary uppercase mr-1">Rate:</span>
-                    <span className="font-data text-sm text-text-primary">{s.marked > 0 ? `${s.attendanceRate}%` : '—'}</span>
-                  </div>
-                </div>
+        perStaff.length === 0 ? (
+          <EmptyNote icon="CalendarCheck" text={`No active staff for this ${wordBranch()}.`} />
+        ) : totals.marked === 0 ? (
+          <EmptyNote icon="CalendarX" text="No attendance recorded in this period." />
+        ) : rankedStaff.length === 0 ? (
+          <EmptyNote icon="SearchX" text={`No staff match "${searchQuery.trim()}".`} />
+        ) : (
+          <Table aria-label="Attendance by staff" size="sm" className="min-w-[720px]">
+            <TableHeader>
+              <TableColumn id="staff" isRowHeader>Staff</TableColumn>
+              <TableColumn id="present" className="text-end"><span className="block text-end">Present</span></TableColumn>
+              <TableColumn id="absent" className="text-end"><span className="block text-end">Absent</span></TableColumn>
+              <TableColumn id="leave" className="text-end"><span className="block text-end">Leave</span></TableColumn>
+              <TableColumn id="half" className="text-end"><span className="block text-end">Half day</span></TableColumn>
+              <TableColumn id="marked" className="text-end"><span className="block text-end">Days marked</span></TableColumn>
+              <TableColumn id="rate" className="text-end"><span className="block text-end">Attendance %</span></TableColumn>
+            </TableHeader>
+            <TableBody>
+              {rankedStaff.map((s) => (
+                <TableRow key={s.therapistId} id={s.therapistId}>
+                  <TableCell>
+                    <span className="block text-text-primary truncate">{s.therapistName}</span>
+                    <span className="block text-caption-1-regular text-text-tertiary">{s.isServiceStaff ? 'Service staff' : 'Support staff'}</span>
+                  </TableCell>
+                  <TableCell className="text-end tabular-nums text-success">{s.present}</TableCell>
+                  <TableCell className="text-end tabular-nums text-error">{s.absent}</TableCell>
+                  <TableCell className="text-end tabular-nums text-warning">{s.leave}</TableCell>
+                  <TableCell className="text-end tabular-nums text-secondary">{s.halfDay}</TableCell>
+                  <TableCell className="text-end tabular-nums text-text-primary">{s.marked}</TableCell>
+                  <TableCell className="text-end tabular-nums text-text-primary">{s.marked > 0 ? `${s.attendanceRate}%` : '—'}</TableCell>
+                </TableRow>
               ))}
-            </div>
-          )}
-        </div>
+            </TableBody>
+          </Table>
+        )
       )}
 
       {/* Grid view */}

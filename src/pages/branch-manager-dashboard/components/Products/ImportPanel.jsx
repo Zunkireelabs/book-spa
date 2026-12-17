@@ -2,6 +2,7 @@ import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
+import { FileUpload } from 'components/base/file-upload/file-upload';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { PanelShell, FormBody, Field, InlineError } from '../../../../components/ui/PanelFormKit';
 import { importProducts, createSupplier, createProductCategory } from '../../../../services/api';
@@ -27,7 +28,6 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
   const [error, setError] = useState(null);
   const [fixing, setFixing] = useState('');
   const inputRef = useRef(null);
-  const [over, setOver] = useState(false);
 
   const check = useCallback(async (rows, br) => {
     setBusy(true); setError(null);
@@ -86,14 +86,7 @@ const ImportPanel = ({ branches, branchId, onClose, onDone, width }) => {
       <FormBody>
         <InlineError message={error} />
         {!file ? (
-          <div
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); readFile(e.dataTransfer.files?.[0]); }}
-            className={`rounded-xl border border-dashed px-5 py-9 text-center ${over ? 'border-primary bg-[#F2F6F0]' : 'border-[#D3D5D0]'}`}>
-            <Icon name="Upload" size={24} className="text-text-tertiary mx-auto mb-2" />
-            <p className="text-body-2-medium text-text-primary">Drop a CSV or Excel file here</p>
-            <Button variant="ghost" size="sm" className="mt-2" onClick={() => inputRef.current?.click()} data-choose-file>or choose a file</Button>
-          </div>
+          <FileUpload allowedExtensions={['csv', 'xlsx', 'xls']} onUploadComplete={readFile} />
         ) : (
           <div className="flex items-center gap-3 border border-border rounded-[10px] px-3.5 py-3">
             <Icon name="FileText" size={18} className="text-text-tertiary shrink-0" />

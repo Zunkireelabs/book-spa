@@ -105,9 +105,9 @@ const ProductsPage = ({ view, readOnly = false }) => {
   const startReceive = () => act('receive', {});
   const header = (
     <>
-      {canManage && view === 'products' && <Button variant="secondary" size="sm" iconName="Upload" onClick={() => act('import')} data-import>Import</Button>}
+      {canManage && view === 'products' && <Button variant="secondary" iconName="Upload" onClick={() => act('import')} data-import>Import</Button>}
       {canCost && (view === 'products' || view === 'stock-history' || view === 'suppliers') && <ExportButton onClick={runExport} disabled={!exportReady} />}
-      {canManage && view !== 'product-categories' && <Button variant="secondary" size="sm" iconName="Download" onClick={startReceive} data-receive-stock>Receive stock</Button>}
+      {canManage && view !== 'product-categories' && <Button variant="secondary" iconName="PackagePlus" onClick={startReceive} data-receive-stock>Receive stock</Button>}
       {canManage && view !== 'product-categories' && <PrimaryButton onClick={() => act('form', {})} data-new-product>New product</PrimaryButton>}
     </>
   );

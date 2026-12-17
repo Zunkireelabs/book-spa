@@ -459,6 +459,8 @@ export async function fetchTherapistOverview({ therapistId, branchId, today, rol
         todayBookings: all.filter((b) => b.date === todayStr).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)))
           .map((b) => ({ id: b.id, bookingNumber: b.booking_number, startTime: hm(b.start_time), endTime: hm(b.end_time), customerName: b.customer_name, serviceName: b.service_name_snapshot, status: b.status })),
         topServices,
+        // Bookings per day, last month start to today (the profile's Week / Month bars).
+        daily: all.reduce((m, b) => { m[b.date] = (m[b.date] || 0) + 1; return m; }, {}),
         // Cumulative bookings per day (1..today) this month and last month, for the figure's sparkline.
         series: {
           thisMonth: runningTotal(thisMonth.map((b) => b.date), dayNo),

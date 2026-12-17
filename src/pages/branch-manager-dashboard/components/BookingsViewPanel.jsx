@@ -618,7 +618,7 @@ const BookingsViewPanel = ({ branchId }) => {
   );
   const columnsMenu = (
       <Menu title="Columns" trigger={(open, toggle) => (
-        <Button variant="secondary" iconOnly icon={<Icon name="Columns" />} onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-background-primary-hover!' : ''} />)}>
+        <Button variant="secondary" iconOnly icon={<Icon name="Filter" />} onClick={toggle} aria-label="Columns" aria-haspopup="menu" aria-expanded={open} className={open ? 'bg-background-primary-hover!' : ''} />)}>
         {() => COLUMN_DEFS.map((c) => (
           <label key={c.id} className={`${MENU_ITEM} cursor-pointer`}>
             <input type="checkbox" className={MENU_BOX} checked={columns[c.id]} onChange={() => setColumns((s) => ({ ...s, [c.id]: !s[c.id] }))} />{c.label}

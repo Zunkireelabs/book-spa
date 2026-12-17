@@ -5,6 +5,9 @@ import { useViewOnly } from '../../../contexts/AuthContext';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerDocuments, uploadCustomerDocument, deleteCustomerDocument } from '../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
+import { FileUpload } from 'components/base/file-upload/file-upload';
+
+const DOC_TYPES = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'webp'];
 
 function formatDate(d) {
   return d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -29,7 +32,7 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
   useEffect(() => { load(); }, [load]);
 
   const handleUpload = async (e) => {
-    const file = e.target.files?.[0];
+    const file = e.target?.files?.[0] || e; // BoardUI's FileUpload passes the File
     if (!file) return;
     setUploading(true);
     setError(null);
@@ -63,37 +66,24 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-2-regular">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
         </div>
       )}
 
-      {!viewOnly && (
-        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-background hover:bg-background/80 spa-transition-fast text-sm text-text-secondary">
-          <Icon name="Upload" size={14} />
-          {uploading ? 'Uploading...' : 'Upload document'}
-          <input
-            type="file"
-            accept=".pdf,.doc,.docx,image/jpeg,image/png,image/webp"
-            onChange={handleUpload}
-            disabled={uploading}
-            className="hidden"
-          />
-        </label>
-      )}
+      {!viewOnly && <FileUpload allowedExtensions={DOC_TYPES} onUploadComplete={handleUpload} />}
 
       {documents.length === 0 ? (
-        <div className="text-center py-8">
-          <Icon name="FileText" size={24} className="text-text-tertiary mx-auto mb-2" />
-          <p className="font-body text-sm text-text-tertiary">No documents yet</p>
+        <div>
+          <p className="text-caption-1-regular text-text-tertiary">No documents yet. PDF, Word or image files, up to 8 MB.</p>
         </div>
       ) : (
         <div className="space-y-2">
           {documents.map((d) => (
-            <div key={d.id} className="bg-background rounded-spa p-3 flex items-center justify-between gap-3">
+            <div key={d.id} className="flex items-center justify-between gap-3 rounded-2lg border border-separator-border p-3">
               <a
                 href={d.file_url}
                 target="_blank"
@@ -101,10 +91,10 @@ const CustomerDocumentsTab = ({ customerId, branchId }) => {
                 className="flex items-center gap-2 min-w-0 hover:underline"
               >
                 <Icon name="FileText" size={16} className="text-text-tertiary shrink-0" />
-                <span className="font-body text-sm text-text-primary truncate">{d.file_name}</span>
+                <span className="text-body-2-regular text-text-primary truncate">{d.file_name}</span>
               </a>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="font-caption text-xs text-text-tertiary">{formatDate(d.created_at)}</span>
+                <span className="text-caption-1-regular text-text-tertiary">{formatDate(d.created_at)}</span>
                 {!viewOnly && <Tooltip label="Remove document" className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Trash2" aria-label="Remove document" onClick={() => setConfirmId(d.id)} disabled={deletingId === d.id} /></Tooltip>}
               </div>
             </div>

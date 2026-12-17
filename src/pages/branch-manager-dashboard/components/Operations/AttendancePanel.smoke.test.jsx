@@ -168,7 +168,7 @@ describe('AttendancePanel', () => {
     ];
     mount();
     await waitFor(() => expect(screen.getByText('Govind V')).toBeTruthy());
-    fireEvent.click(screen.getByLabelText('More for Govind V'));
+    fireEvent.click(screen.getByLabelText('Actions for Govind V'));
     fireEvent.click(screen.getByText('Check-ins & times…'));
     await waitFor(() => expect(screen.getByTestId('attendance-punches')).toBeTruthy());
     const rows = document.querySelectorAll('[data-punch-row]');
@@ -182,14 +182,14 @@ describe('AttendancePanel', () => {
     mocks.punches = [{ id: 'p2', therapistId: 'gov', branchId: 'b2', checkIn: '10:13', checkOut: null }];
     mount();
     await waitFor(() => expect(screen.getByText('Govind V')).toBeTruthy());
-    expect(document.querySelector('[data-attendance-row="gov"]').textContent).toContain('Late 1h 13m (due 9:00am at Lazimpat)');
+    expect(document.querySelector('[data-attendance-row="gov"]').textContent).toMatch(/Late 1h 13m.*due 9:00am at Lazimpat/);
   });
 
   it('the ⋯ menu has Add punch… (opens the new-punch box), and a punch edit keeps its Reason inside the box, cleared once typed', async () => {
     mocks.punches = [{ id: 'p1', therapistId: 'gov', branchId: 'b1', checkIn: '09:00', checkOut: '10:00' }];
     mount();
     await waitFor(() => expect(screen.getByText('Govind V')).toBeTruthy());
-    fireEvent.click(screen.getByLabelText('More for Govind V'));
+    fireEvent.click(screen.getByLabelText('Actions for Govind V'));
     fireEvent.click(screen.getByText('Add punch…'));
     await waitFor(() => expect(screen.getByTestId('add-punch')).toBeTruthy());
     fireEvent.click(within(screen.getByTestId('add-punch')).getByRole('button', { name: 'Cancel' }));

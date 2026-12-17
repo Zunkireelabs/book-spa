@@ -28,6 +28,8 @@ const StaffDetailPage = lazy(() => import("pages/staff-detail"));
 const LocationDetailPage = lazy(() => import("pages/location-detail"));
 const ServiceDetailPage = lazy(() => import("pages/service-detail"));
 const CustomerDetailPage = lazy(() => import("pages/customer-detail"));
+const StaffProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/StaffProfilePreview")) : null; // dev-only look, sample data
+const CustomerProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/CustomerProfilePreview")) : null; // dev-only look, sample data
 const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages"));
 const BranchManagerDashboard = lazy(() => import("pages/branch-manager-dashboard"));
 const AttendanceCalendarPage = lazy(() => import("pages/attendance-calendar"));
@@ -178,6 +180,9 @@ const AppRoutes = () => {
             <ServiceDetailPage />
           </ProtectedRoute>
         } />
+
+        {CustomerProfilePreview && <Route path="/preview/customer-profile" element={<CustomerProfilePreview />} />}
+        {StaffProfilePreview && <Route path="/preview/staff-profile" element={<StaffProfilePreview />} />}
 
         {/* Org-scoped customer detail */}
         <Route path="/:orgSlug/customers/:customerId" element={

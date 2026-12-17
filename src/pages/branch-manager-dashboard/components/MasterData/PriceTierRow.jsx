@@ -44,7 +44,7 @@ const PriceTierRow = ({ therapistId }) => {
             value={state.tierId || NONE}
             onChange={change}
             disabled={saving}
-            size="sm"
+            size="md"
             options={[{ value: NONE, label: 'No tier' }, ...state.tiers.map((t) => ({ value: t.id, label: t.name }))]}
           />
         </div>

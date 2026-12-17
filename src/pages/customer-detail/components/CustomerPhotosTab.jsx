@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Button from 'components/ui/Button';
 import Icon from '../../../components/AppIcon';
 import { useViewOnly } from '../../../contexts/AuthContext';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerPhotos, uploadCustomerPhoto, deleteCustomerPhoto } from '../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
+import { FileUpload } from 'components/base/file-upload/file-upload';
+
+const PHOTO_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
 // `compact` is used inside CustomerEditModal's Photo sub-tab (small space,
 // keeps the dashed-tile-in-grid pattern). The default (full Photos tab)
@@ -17,7 +20,6 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   const [deletingId, setDeletingId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [error, setError] = useState(null);
-  const fileInputRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -29,7 +31,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   useEffect(() => { load(); }, [load]);
 
   const handleUpload = async (e) => {
-    const file = e.target.files?.[0];
+    const file = e.target?.files?.[0] || e; // the hidden input passes an event, BoardUI's FileUpload passes the File
     if (!file) return;
     setUploading(true);
     setError(null);
@@ -62,52 +64,20 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     );
   }
 
-  const hiddenInput = (
-    <input
-      ref={fileInputRef}
-      type="file"
-      accept="image/jpeg,image/png,image/webp,image/gif"
-      onChange={handleUpload}
-      disabled={uploading}
-      className="hidden"
-    />
-  );
-
-  if (viewOnly && photos.length === 0) return <p className="py-8 text-center font-body text-sm text-text-tertiary">No photos yet</p>;
-
-  if (!compact && photos.length === 0) {
-    return (
-      <div className="space-y-3">
-        {error && (
-          <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-            <Icon name="AlertCircle" size={16} />
-            <span>{error}</span>
-          </div>
-        )}
-        <div className="flex flex-col items-center text-center py-16">
-          <Icon name="Camera" size={48} className="text-text-tertiary mb-5" />
-          <h3 className="font-accent text-2xl text-text-primary mb-2">Let's add some photos</h3>
-          <p className="font-body text-sm text-text-secondary max-w-sm mb-5">
-            Keep a record of this customer's progress to help you provide a consistent service and evidence of your great work.
-          </p>
-          <Button variant="secondary" loading={uploading} onClick={() => fileInputRef.current?.click()} disabled={uploading}>{uploading ? 'Uploading...' : 'Add photo'}</Button>
-          <p className="font-caption text-xs text-text-tertiary mt-3">JPEG, PNG, WebP, GIF (max 2.0MB)</p>
-          {hiddenInput}
-        </div>
-      </div>
-    );
-  }
+  if (viewOnly && photos.length === 0) return <p className="py-8 text-center text-body-2-regular text-text-tertiary">No photos yet</p>;
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
+        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-body-2-regular">
           <Icon name="AlertCircle" size={16} />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
+      {!viewOnly && !compact && <FileUpload allowedExtensions={PHOTO_TYPES} maxBytes={2 * 1024 * 1024} onUploadComplete={handleUpload} />}
+      {photos.length === 0 && !compact && !viewOnly && <p className="text-caption-1-regular text-text-tertiary">No photos yet. Keep a record of this customer's progress. JPEG, PNG, WebP or GIF, up to 2 MB.</p>}
+      {(photos.length > 0 || (compact && !viewOnly)) && <div className="flex flex-wrap gap-3">
         {photos.map((p) => (
           <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
             <img src={p.photo_url} alt="" className="w-full h-full object-cover" />
@@ -119,14 +89,14 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           </div>
         ))}
 
-        {!viewOnly && (
+        {!viewOnly && compact && (
           <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
             <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
-            <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
+            <span className="text-caption-1-regular text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleUpload} disabled={uploading} className="hidden" />
           </label>
         )}
-      </div>
+      </div>}
       {confirmId && (
         <ConfirmDialog
           title="Delete this photo?"

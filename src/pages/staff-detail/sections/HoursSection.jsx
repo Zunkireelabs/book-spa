@@ -52,7 +52,7 @@ const HoursSection = ({
     <div>
       {editing ? (
         <div className="mt-4">
-          <WorkingHoursSection rows={rows} onChange={onChange} readOnly={readOnly} changedDays={changedHourDays(savedRows, rows)} />
+          <WorkingHoursSection rows={rows} onChange={onChange} readOnly={readOnly} changedDays={isCreate ? [] : changedHourDays(savedRows, rows)} />
           <div className="mt-4"><Note icon="AlertTriangle">
             {enforceStaffAvailability
               ? `The availability rule is on: a booking can only be made inside these hours and outside breaks. Staff and online booking can't book outside them; managers and admins can book anyway with a reason.`

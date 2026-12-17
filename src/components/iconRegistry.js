@@ -2,9 +2,9 @@
 // Regenerate with: node scripts/gen-icon-registry.mjs
 //
 // Explicit allowlist of the lucide-react icons this app uses, so the bundler can
-// tree-shake the other 5,080 exports away. See the script header for why.
+// tree-shake the other 5,079 exports away. See the script header for why.
 //
-// 213 icons of 5,293 lucide exports.
+// 214 icons of 5,293 lucide exports.
 import {
   Activity,
   AlarmClock,
@@ -139,6 +139,7 @@ import {
   Move,
   Package,
   PackageCheck,
+  PackagePlus,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -355,6 +356,7 @@ const iconRegistry = {
   Move,
   Package,
   PackageCheck,
+  PackagePlus,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,

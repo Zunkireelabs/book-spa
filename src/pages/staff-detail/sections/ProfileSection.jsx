@@ -9,6 +9,9 @@ import PositionSpecialtiesFields from '../components/PositionSpecialtiesFields';
 import { FormRow, Changed, Note, KV, Tag } from './ui';
 import { SwitchRow } from '../../../components/ui/PanelFormKit';
 import { LinkButton } from 'components/base/buttons/link-button';
+import { FileUpload } from 'components/base/file-upload/file-upload';
+
+const PHOTO_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
 import { Textarea } from 'components/base/textarea/textarea';
 const GENDER_OPTIONS = [{ value: 'Male', label: 'Male', icon: 'Male' }, { value: 'Female', label: 'Female', icon: 'Female' }];
@@ -20,6 +23,41 @@ const PRONOUN_OPTIONS = [
 ];
 
 const Label = ({ children }) => <label className="block font-body font-body-medium text-sm text-text-primary mb-1">{children}</label>;
+
+// New staff: each group is its own card (title + hint on top), instead of a ruled row.
+const CardRow = ({ title, hint, children }) => (
+  <section className="mb-4 rounded-xl border border-border-button-default bg-background-primary-default">
+    <div className="border-b border-border/60 px-5 py-3.5">
+      <h3 className="font-body font-body-medium text-sm text-text-primary">{title}</h3>
+      {hint && <p className="mt-0.5 text-xs text-text-secondary">{hint}</p>}
+    </div>
+    <div className="p-5">{children}</div>
+  </section>
+);
+
+// What the booking page will show, live as the form is filled in (new staff only).
+const CustomerPreview = ({ form, photoPreview, staffLabel }) => {
+  const chips = form.specialties.split(',').map((x) => x.trim()).filter(Boolean);
+  return (
+    <aside className="hidden xl:block sticky top-20">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-tertiary">How customers see them</p>
+      <div className="rounded-xl border border-border-button-default bg-background-primary-default p-4">
+        {!form.isServiceStaff ? <p className="text-sm text-text-secondary">Support staff don't appear on the booking page.</p>
+          : !form.showOnline ? <p className="text-sm text-text-secondary">Hidden from online booking.</p> : (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <div className="w-20 h-20 rounded-full overflow-hidden bg-primary/10 text-primary text-xl font-medium flex items-center justify-center">
+              {photoPreview ? <img src={photoPreview} alt="" className="w-full h-full object-cover" /> : initialsOf(form.name)}
+            </div>
+            <p className="text-sm font-medium text-text-primary">{form.name.trim() || 'Full name'}</p>
+            <p className="text-sm text-text-secondary">{form.positions[0] || staffLabel}{form.experienceYears !== '' ? ` · ${form.experienceYears} yr` : ''}</p>
+            {form.bio && <p className="text-sm text-text-secondary">{form.bio}</p>}
+            {chips.length > 0 && <div className="flex flex-wrap justify-center">{chips.map((c) => <Tag key={c}>{c}</Tag>)}</div>}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};
 
 const initialsOf = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '?';
 
@@ -64,12 +102,13 @@ const ProfileEdit = ({
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const ch = (k) => changed.includes(k);
   const showRating = form.isServiceStaff && enableStaffRatings;
+  const Row = isCreate ? CardRow : FormRow;
 
   return (
-    <div className="mt-2">
+    <div className={isCreate ? 'mt-2 xl:grid xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-6 xl:items-start' : 'mt-2'}>
       <div>
         {branchField && (isCreate || branchField.name) && (
-          <FormRow title={branchField.label} hint={isCreate ? 'Where they work. Their hours and bookings follow this branch.' : null}>
+          <Row title={branchField.label} hint={isCreate ? 'Where they work. Their hours and bookings follow this branch.' : null}>
             {branchField.editable ? (
               <div className="max-w-xs"><Select options={branchField.options} value={branchField.value} onChange={branchField.onChange} placeholder={`Pick a ${branchField.label.toLowerCase()}`} /></div>
             ) : (
@@ -79,17 +118,17 @@ const ProfileEdit = ({
                 {branchField.onTransfer && <> · <LinkButton type="button" onClick={branchField.onTransfer} variant="primary" size="small">Transfer to branch…</LinkButton></>}
               </p>
             )}
-          </FormRow>
+          </Row>
         )}
-        <FormRow title="Type" hint={`Service staff can be booked. Support staff (front desk, cleaning) can't.`}>
+        <Row title="Type" hint={`Service staff can be booked. Support staff (front desk, cleaning) can't.`}>
           <Changed on={ch('isServiceStaff')} field="type">
             <div className={readOnly ? 'pointer-events-none opacity-70' : ''}>
               <StaffTypeToggle isServiceStaff={form.isServiceStaff} onChange={(v) => set({ isServiceStaff: v })} />
             </div>
           </Changed>
-        </FormRow>
+        </Row>
 
-        <FormRow title="Basics">
+        <Row title="Basics">
           <fieldset disabled={readOnly} className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
             <Changed on={ch('name')} field="name">
               <Label>Full name</Label>
@@ -105,9 +144,9 @@ const ProfileEdit = ({
               <PositionSpecialtiesFields formData={form} setFormData={setForm} allPositionNames={allPositionNames} showSpecialties={false} needsBranch={isCreate && !!branchField && !branchField.value} />
             </Changed>
           </fieldset>
-        </FormRow>
+        </Row>
 
-        <FormRow title="Contact" hint="Only staff see this.">
+        <Row title="Contact" hint="Only staff see this.">
           <fieldset disabled={readOnly} className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
             <Changed on={ch('phone') || ch('countryCode')} field="phone">
               <Label>Phone</Label>
@@ -130,9 +169,9 @@ const ProfileEdit = ({
               <Input value={form.city} onChange={(e) => set({ city: e.target.value })} />
             </Changed>
           </fieldset>
-        </FormRow>
+        </Row>
 
-        <FormRow title="Online profile" hint="Shown to customers on the booking page." last>
+        <Row title="Online profile" hint="Shown to customers on the booking page." last>
           <div className="space-y-4 max-w-2xl">
             {form.isServiceStaff && (
               <Changed on={ch('showOnline')} field="showOnline">
@@ -141,24 +180,20 @@ const ProfileEdit = ({
                   onChange={(v) => set({ showOnline: v })} />
               </Changed>
             )}
-            <Changed on={ch('photoUrl') || ch('photo')} field="photo">
-              <div className="flex items-center gap-3">
-                <div className="w-16 h-16 rounded-full overflow-hidden bg-primary/10 flex items-center justify-center shrink-0 text-primary font-medium">
-                  {photoPreview ? <img src={photoPreview} alt="" className="w-full h-full object-cover" /> : initialsOf(form.name)}
-                </div>
-                {!readOnly && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-surface hover:bg-background text-sm text-text-primary">
-                      <Icon name="Upload" size={14} />{photoPreview ? 'Replace photo' : 'Upload photo'}
-                      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={onPhotoChange} className="hidden" />
-                    </label>
-                    {photoPreview && <Button variant="ghost" size="sm" onClick={onRemovePhoto}>Remove</Button>}
-                    <span className="text-xs text-text-tertiary">JPG, PNG, WebP or GIF · up to 2 MB</span>
+            {!isCreate && (<Changed on={ch('photoUrl') || ch('photo')} field="photo">
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-full overflow-hidden bg-primary/10 flex items-center justify-center shrink-0 text-primary font-medium">
+                    {photoPreview ? <img src={photoPreview} alt="" className="w-full h-full object-cover" /> : initialsOf(form.name)}
                   </div>
-                )}
-                {uploadingPhoto && <span className="text-xs text-text-secondary">Uploading…</span>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!readOnly && photoPreview && <Button variant="secondary" size="sm" onClick={onRemovePhoto}>Remove photo</Button>}
+                    {uploadingPhoto && <span className="text-xs text-text-secondary">Uploading…</span>}
+                  </div>
+                </div>
+                {!readOnly && <FileUpload allowedExtensions={PHOTO_TYPES} maxBytes={2 * 1024 * 1024} onUploadComplete={onPhotoChange} />}
               </div>
-            </Changed>
+            </Changed>)}
             <Changed on={ch('bio')} field="bio">
               <Label>Bio</Label>
               <Textarea value={form.bio ?? ''} onChange={(v) => set({ bio: v })} isDisabled={readOnly} rows={3} placeholder="A short bio shown on the booking page" />
@@ -182,9 +217,10 @@ const ProfileEdit = ({
               </Changed>
             )}
           </div>
-        </FormRow>
+        </Row>
       </div>
       {readOnly && <div className="mt-3"><Note icon="Lock">You can view this profile but not change it.</Note></div>}
+      {isCreate && <CustomerPreview form={form} photoPreview={photoPreview} staffLabel={staffLabel} />}
     </div>
   );
 };
