@@ -474,7 +474,7 @@ const BookingActionModal = ({
     // The same refresh triggers as the panel's own read, so a save elsewhere (drag, status change) reloads the steps.
   }, [isOpen, activeTab, booking?.bookingId, booking?.status, booking?.startTime, booking?.therapist?.id, blockReload]); // eslint-disable-line react-hooks/exhaustive-deps
   const comboId = booking?.bookingId;
-  const comboSteps = comboLoad?.id === comboId ? comboLoad.steps : [];
+  const comboSteps = comboId && comboLoad?.id === comboId ? comboLoad.steps : [];
   const comboLoading = activeTab === 'assign' && !!comboId && comboLoad?.id !== comboId;
   const [perService, setPerService] = useState(false); // Discount tab: "Set a different discount per service"
   const pendingTabRef = useRef(null); // a click on another service keeps the tab you are on
