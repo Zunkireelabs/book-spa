@@ -469,13 +469,15 @@ const BookingActionModal = ({
   const [comboRetry, setComboRetry] = useState(0);       // the Retry link on a failed steps read
   const [stepPicks, setStepPicks] = useState({});      // { [itemId]: { therapistId, roomId, start } }
   useEffect(() => { setStepPicks({}); }, [booking?.bookingId]);
-  // ZNLY-791: only a COMBO is asked for its steps (nothing is requested for any other booking). A combo is known from signals already in hand, no request:
-  // the calendar card's own `isCombo` (true / false), else the service's `is_combo` from the shared services list (lib/pickerData, warmed at login).
-  // An entry point with neither (list still loading) waits on the list rather than guessing.
+  // ZNLY-791: only a COMBO is asked for its steps (nothing is requested for any other booking). A combo is known from signals already in hand, no request: the calendar card's
+  // `isCombo` when it is true, or `is_combo` of the booking's service in the shared services list (lib/pickerData, warmed at login). A card saying `false` does not settle it:
+  // a login with customer details / prices hidden gets no step rows in the calendar data, so its combo cards read false. While the list is still loading, wait on it, never guess.
   const pickerSvc = usePickerList('services', booking?.branchId || branchId, isOpen && activeTab === 'assign');
-  const svcIsCombo = (pickerSvc.data || []).find((x) => x.id === booking?.serviceId)?.is_combo === true;
-  const comboKnown = booking?.isCombo === true || (booking?.isCombo == null && svcIsCombo);
-  const comboUndecided = booking?.isCombo == null && !pickerSvc.ready;
+  // The booking's service: the opened booking's own, else the one the panel's own read of this booking reports (a calendar card carries no service id).
+  const ownServiceId = booking?.serviceId || (blockRows || []).find((x) => x.id === booking?.bookingId)?.service_id || null;
+  const svcIsCombo = (pickerSvc.data || []).find((x) => x.id === ownServiceId)?.is_combo === true;
+  const comboKnown = booking?.isCombo === true || svcIsCombo;
+  const comboUndecided = booking?.isCombo !== true && (!pickerSvc.ready || !ownServiceId);
   const comboWantedId = isOpen && activeTab === 'assign' && comboKnown ? booking?.bookingId : null;
   // Re-read the steps when the page's own data says a step changed (a drag on the calendar changes no booking-level field).
   const stepsSig = comboKnown ? ((effDayBookings || []).find((x) => x.id === booking?.bookingId)?.booking_combo_items || []).map((i) => [i.id, i.therapist_id, i.room_id, i.start_time].join(':')).join('|') : '';

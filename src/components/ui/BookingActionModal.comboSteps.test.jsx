@@ -16,6 +16,8 @@ vi.mock('../../hooks/useBlockOverlap', () => ({ useBlockOverlap: () => ({ messag
 vi.mock('../../hooks/useDayAvailability', () => ({ useDayAvailability: () => ({ ready: false, bookings: [], offById: {} }) }));
 // steps.byId[bookingId] = the steps, or 'pending' (a read that has not answered yet; steps.release[bookingId]() answers it)
 const steps = vi.hoisted(() => ({ byId: {}, release: {} }));
+// the service id the (mocked) panel read reports for the booking; null = the booking's own serviceId
+const panelSvc = vi.hoisted(() => ({ id: null }));
 const save = vi.hoisted(() => ({ calls: [], results: {} }));
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -44,11 +46,11 @@ beforeAll(() => {
   window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   window.HTMLElement.prototype.scrollIntoView = window.HTMLElement.prototype.scrollIntoView || (() => {});
 });
-beforeEach(() => { picker.ready = true; vi.mocked(fetchComboSteps).mockClear(); steps.byId = {}; steps.release = {}; steps.late = {}; steps.failNext = false; save.calls = []; save.results = {}; });
+beforeEach(() => { picker.ready = true; vi.mocked(fetchComboSteps).mockClear(); steps.byId = {}; steps.release = {}; steps.late = {}; steps.failNext = false; panelSvc.id = null; save.calls = []; save.results = {}; });
 afterEach(cleanup);
 
 function rowOf(b) {
-  return { id: b.bookingId, booking_number: b.id, visit_id: 'v', status: b.status === 'in-progress' ? 'In-Progress' : 'Confirmed', payment_status: 'unpaid', date: '2026-12-17', start_time: '11:00:00', end_time: '12:00:00', base_amount: 100, discount_amount: 0, final_amount: 100, service_id: 's', therapist_id: null, service: { name: 'Combo', duration_minutes: 60 }, booking_therapists: [], payments: [], payment_refunds: [] };
+  return { id: b.bookingId, booking_number: b.id, visit_id: 'v', status: b.status === 'in-progress' ? 'In-Progress' : 'Confirmed', payment_status: 'unpaid', date: '2026-12-17', start_time: '11:00:00', end_time: '12:00:00', base_amount: 100, discount_amount: 0, final_amount: 100, service_id: panelSvc.id ?? b.serviceId, therapist_id: null, service: { name: 'Combo', duration_minutes: 60 }, booking_therapists: [], payments: [], payment_refunds: [] };
 }
 const view = (id, status = 'confirmed', extra = {}) => ({
   id: `BK-${id}`, bookingId: id, visitId: 'v', customerName: 'Sita', customerPhone: '+9779800000000', service: 'Combo', serviceId: 'svc-combo', isCombo: true, duration: '60 min', serviceMinutes: 60,
@@ -242,5 +244,25 @@ describe('combo Assign tab in the booking panel (ZNLY-791)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^try again$/i })[0]);
     await waitFor(() => expect(save.calls.length).toBe(2));
     expect(save.calls[1]).toMatchObject({ itemId: 'b', startTime: '09:30' });
+  });
+
+  it('a combo whose calendar card says isCombo:false (a login with details hidden gets no step rows) is still recognised from its service', async () => {
+    steps.byId.c1 = [step('a', 'Face', '11:00:00', 't1')];
+    render(ui(view('c1', 'confirmed', { isCombo: false })));   // serviceId svc-combo = is_combo in the services list
+    await rowsReady(1);
+    expect(document.querySelector('[data-staff-rows]')).toBeNull();
+  });
+
+  it('a calendar card carries no service id: the panel\'s own read supplies it (details-hidden login, card says isCombo:false)', async () => {
+    steps.byId.c1 = [step('a', 'Face', '11:00:00', 't1')];
+    panelSvc.id = 'svc-combo';
+    render(ui(view('c1', 'confirmed', { isCombo: false, serviceId: undefined })));
+    await rowsReady(1);
+    expect(document.querySelector('[data-staff-rows]')).toBeNull();
+    // and a plain booking in the same situation makes no steps read
+    cleanup(); fetchComboSteps.mockClear(); panelSvc.id = 'svc-plain';
+    render(ui(view('n1', 'confirmed', { isCombo: false, serviceId: undefined })));
+    await waitFor(() => expect(document.querySelector('[data-staff-rows]')).toBeTruthy());
+    expect(fetchComboSteps).not.toHaveBeenCalled();
   });
 });
