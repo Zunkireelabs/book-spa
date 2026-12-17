@@ -1,6 +1,7 @@
--- Rollback of migration 524 (ZNLY-791): drop assign_combo_line, restore the 449 body of enforce_therapist_for_active_bookings, delete the ledger row.
+-- Rollback of migration 524 (ZNLY-791): drop assign_combo_line and get_combo_steps, restore the 449 body of enforce_therapist_for_active_bookings, delete the ledger row.
 BEGIN;
 DROP FUNCTION IF EXISTS public.assign_combo_line(uuid, jsonb, text);
+DROP FUNCTION IF EXISTS public.get_combo_steps(uuid);
 
 CREATE OR REPLACE FUNCTION public.enforce_therapist_for_active_bookings()
  RETURNS trigger

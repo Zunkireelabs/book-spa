@@ -3,6 +3,8 @@
 --   C3 time-only move overfills the room   C4 time-only move after check-out   D overlap follows the booking's stamp   E paid / partial / terminal / locked refused
 --   F other org / other branch refused (+ staff role allowed)   F2 staff who do not do the service   G time change derives end, booking window unchanged   H unassign reprices
 --   I override reason saved then cleared   J start rule (combo of no-staff steps, step needing staff, single service/room combinations)
+--   K access: details-off / prices-off / own-only / view-only / other org / other branch / anon (assign_combo_line + get_combo_steps are SECURITY DEFINER)   M In-Progress keeps a person per step
+--   N the stored end is kept unless the start changes   P bad p_changes
 -- Scratch / CI database only. ONE transaction, ROLLS BACK. Modelled on znly-787.sql. Last line: FAILS: 0.
 \set ON_ERROR_STOP on
 \pset format unaligned
@@ -69,6 +71,17 @@ INSERT INTO user_branches (user_id, branch_id) VALUES
   ('79100000-0000-0000-0000-000000000201', '79100000-0000-0000-0000-0000000000a1'), ('79100000-0000-0000-0000-000000000202', '79100000-0000-0000-0000-0000000000a1'),
   ('79100000-0000-0000-0000-000000000203', '79100000-0000-0000-0000-0000000000a2'), ('79100000-0000-0000-0000-000000000204', '79100000-0000-0000-0000-0000000000b1'),
   ('79100000-0000-0000-0000-000000000205', '79100000-0000-0000-0000-0000000000a1');
+-- extra logins for the access cases (K): 206 staff with customer details hidden, 207 staff with prices hidden, 208 an own-only staff login (is T1), 209 a view-only admin
+INSERT INTO auth.users (id, email) VALUES
+  ('79100000-0000-0000-0000-000000000206', 'zz791-nodetails@example.test'), ('79100000-0000-0000-0000-000000000207', 'zz791-noprices@example.test'),
+  ('79100000-0000-0000-0000-000000000208', 'zz791-own@example.test'), ('79100000-0000-0000-0000-000000000209', 'zz791-viewer@example.test');
+INSERT INTO users (id, email, full_name, role, branch_id, org_id, login_access, calendar_visibility, can_view_customer_details, can_view_prices) VALUES
+  ('79100000-0000-0000-0000-000000000206', 'zz791-nodetails@example.test', 'ZZ Staff no details', 'staff', '79100000-0000-0000-0000-0000000000a1', '79100000-0000-0000-0000-00000000000a', 'email', 'all', false, true),
+  ('79100000-0000-0000-0000-000000000207', 'zz791-noprices@example.test',  'ZZ Staff no prices',  'staff', '79100000-0000-0000-0000-0000000000a1', '79100000-0000-0000-0000-00000000000a', 'email', 'all', true, false),
+  ('79100000-0000-0000-0000-000000000208', 'zz791-own@example.test',       'ZZ Staff own only',   'staff', '79100000-0000-0000-0000-0000000000a1', '79100000-0000-0000-0000-00000000000a', 'email', 'own', true, true),
+  ('79100000-0000-0000-0000-000000000209', 'zz791-viewer@example.test',    'ZZ Viewer A',         'admin_viewer', '79100000-0000-0000-0000-0000000000a1', '79100000-0000-0000-0000-00000000000a', 'email', 'all', true, true);
+INSERT INTO user_branches (user_id, branch_id) SELECT ('79100000-0000-0000-0000-000000000' || n)::uuid, '79100000-0000-0000-0000-0000000000a1' FROM unnest(ARRAY[206, 207, 208, 209]) n;
+UPDATE therapists SET user_id = '79100000-0000-0000-0000-000000000208' WHERE id = '79100000-0000-0000-0000-000000000101';
 
 -- ids: pg_temp.u(n) = a user (201 manager A1, 202 staff A1, 203 manager A2, 204 manager B1, 205 admin A1), pg_temp.t(n) = a therapist, pg_temp.s(n) = a service, pg_temp.cb(n) = a combo
 CREATE FUNCTION pg_temp.u(n int) RETURNS uuid LANGUAGE sql AS $$ SELECT ('79100000-0000-0000-0000-000000000' || n)::uuid $$;
@@ -125,6 +138,24 @@ BEGIN
   END;
 END $$;
 
+-- get_combo_steps as user p_who (role authenticated): the jsonb list; and how many step rows that user can read straight from the table (RLS)
+CREATE FUNCTION pg_temp.gcs(p_who uuid, p_n int) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', p_who, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  r := public.get_combo_steps(pg_temp.b(p_n));
+  RESET ROLE; RETURN r;
+END $$;
+CREATE FUNCTION pg_temp.direct(p_who uuid, p_n int) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE c bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', p_who, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO c FROM public.booking_combo_items WHERE booking_id = pg_temp.b(p_n);
+  RESET ROLE; RETURN c;
+END $$;
+
 -- ── fixture bookings (Pending; a case changes what it needs) ──
 SELECT pg_temp.mkab(1, 1, NULL, NULL);                                                       -- A: both steps unassigned
 SELECT pg_temp.mk(2, 2, pg_temp.cb(2), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(     -- B: a + tiered step (800 unassigned / 700 on T1's tier)
@@ -166,6 +197,17 @@ SELECT pg_temp.mk1(28, -3, pg_temp.s(7), NULL, '79100000-0000-0000-0000-0000000e
 -- org B: its own combo booking (made by B's manager)
 SELECT pg_temp.mk(29, 25, pg_temp.cb(6), '79100000-0000-0000-0000-0000000000b1', pg_temp.u(204), jsonb_build_array(
   pg_temp.ln('79100000-0000-0000-0000-0000000f0008', NULL, NULL, 0, 25, '10:00')));
+-- K (access): 30 = a booking T1 is on (so the own-only login may open it), 31 = nobody's, 32 / 33 / 34 for the details-off / prices-off / view-only logins
+SELECT pg_temp.mkab(30, 26, NULL, NULL); UPDATE bookings SET therapist_id = pg_temp.t(1) WHERE id = pg_temp.b(30);
+SELECT pg_temp.mkab(31, 27, NULL, NULL); SELECT pg_temp.mkab(32, 28, NULL, NULL); SELECT pg_temp.mkab(33, 29, NULL, NULL); SELECT pg_temp.mkab(34, 30, NULL, NULL);
+-- M (a booking that has started keeps a person on every step that needs one): all dated today, started with a person on each step
+SELECT pg_temp.mkab(35, -3, pg_temp.t(2), pg_temp.t(3));
+SELECT pg_temp.mk(36, -3, pg_temp.cb(1), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(    -- step 0 sits in the self-service room (12:00, other times than 35 so nobody clashes)
+  pg_temp.ln(pg_temp.s(1), pg_temp.t(2), '79100000-0000-0000-0000-0000000e00a3', 0, -3, '12:00'), pg_temp.ln(pg_temp.s(2), pg_temp.t(3), NULL, 1, -3, '12:30')));
+SELECT pg_temp.mk(37, -3, pg_temp.cb(4), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(    -- step 0 needs no staff, step 1 does
+  pg_temp.ln(pg_temp.s(4), NULL, NULL, 0, -3, '14:00'), pg_temp.ln(pg_temp.s(1), pg_temp.t(3), NULL, 1, -3, '14:30')));
+-- N (end time is kept unless the start changes) and P (bad p_changes)
+SELECT pg_temp.mkab(39, 31, NULL, NULL); SELECT pg_temp.mkab(40, 32, NULL, NULL);
 CREATE TEMP TABLE snap AS SELECT b.id, b.start_time, b.end_time, b.base_amount, b.therapist_id FROM bookings b WHERE b.id IN (pg_temp.b(22), pg_temp.b(2));
 GRANT ALL ON res, snap TO authenticated;
 
@@ -325,6 +367,115 @@ DO $$ DECLARE r text; BEGIN
   PERFORM pg_temp.rec('J5', 'single booking, service AND room need staff, none: THERAPIST_REQUIRED (P0003)', r LIKE '03%' AND r LIKE '%THERAPIST_REQUIRED%' OR r LIKE 'P0003%', r);
   r := pg_temp.setst(pg_temp.u(201), 28, 'In-Progress');
   PERFORM pg_temp.rec('J6', 'single booking, service needs staff, room does not: starts (as before)', r = 'OK', r);
+END $$;
+
+
+-- ── K: who may assign a step and read a booking's steps (assign_combo_line / get_combo_steps are SECURITY DEFINER with explicit checks) ──
+DO $$ DECLARE r text; g jsonb; BEGIN
+  -- the restricted logins cannot read the steps from the table (migration 393), but both functions work for them
+  PERFORM pg_temp.rec('K1', 'staff with customer details OFF: no direct read of the steps (the reason for the DEFINER functions)', pg_temp.direct(pg_temp.u(206), 32) = 0 AND pg_temp.direct(pg_temp.u(202), 32) = 2, '');
+  g := pg_temp.gcs(pg_temp.u(206), 32);
+  PERFORM pg_temp.rec('K2', 'details-OFF staff: get_combo_steps returns both steps', jsonb_array_length(g) = 2, g::text);
+  r := pg_temp.call(pg_temp.u(206), pg_temp.item(32, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));
+  PERFORM pg_temp.rec('K3', 'details-OFF staff: assign succeeds', r = 'OK' AND pg_temp.tid(32, 0) = pg_temp.t(2)::text, r);
+  g := pg_temp.gcs(pg_temp.u(207), 33);
+  PERFORM pg_temp.rec('K4', 'prices-OFF staff: steps visible', jsonb_array_length(g) = 2 AND pg_temp.direct(pg_temp.u(207), 33) = 0, g::text);
+  r := pg_temp.call(pg_temp.u(207), pg_temp.item(33, 1), jsonb_build_object('therapist_id', pg_temp.t(3)));
+  PERFORM pg_temp.rec('K5', 'prices-OFF staff: assign succeeds', r = 'OK' AND pg_temp.tid(33, 1) = pg_temp.t(3)::text, r);
+  -- own-only login (T1): its own booking only
+  g := pg_temp.gcs(pg_temp.u(208), 30);
+  PERFORM pg_temp.rec('K6', 'own-only login: the steps of a booking it is on are returned', jsonb_array_length(g) = 2, g::text);
+  r := pg_temp.call(pg_temp.u(208), pg_temp.item(30, 0), jsonb_build_object('therapist_id', pg_temp.t(1)));
+  PERFORM pg_temp.rec('K7', 'own-only login: may assign a step of its own booking', r = 'OK', r);
+  g := pg_temp.gcs(pg_temp.u(208), 31);
+  PERFORM pg_temp.rec('K8', 'own-only login: someone else''s booking returns no steps', g = '[]'::jsonb, g::text);
+  r := pg_temp.call(pg_temp.u(208), pg_temp.item(31, 0), jsonb_build_object('therapist_id', pg_temp.t(1)));
+  PERFORM pg_temp.rec('K9', 'own-only login: someone else''s booking is refused (COMBO_LINE_NOT_FOUND), nothing written', r LIKE '%COMBO_LINE_NOT_FOUND%' AND pg_temp.tid(31, 0) IS NULL, r);
+  -- other org / other branch
+  g := pg_temp.gcs(pg_temp.u(204), 19);
+  PERFORM pg_temp.rec('K10', 'a manager of ANOTHER org reads no steps', g = '[]'::jsonb, g::text);
+  g := pg_temp.gcs(pg_temp.u(203), 19);
+  PERFORM pg_temp.rec('K11', 'a manager of ANOTHER BRANCH of the same org reads no steps', g = '[]'::jsonb, g::text);
+  PERFORM pg_temp.rec('K12', 'the same-branch manager reads them', jsonb_array_length(pg_temp.gcs(pg_temp.u(201), 19)) = 2, '');
+  -- view-only admin: reads, cannot write
+  g := pg_temp.gcs(pg_temp.u(209), 34);
+  PERFORM pg_temp.rec('K13', 'a view-only admin may read the steps', jsonb_array_length(g) = 2, g::text);
+  r := pg_temp.call(pg_temp.u(209), pg_temp.item(34, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));
+  PERFORM pg_temp.rec('K14', 'a view-only admin cannot assign (role refused), nothing written', r LIKE '%role required%' AND pg_temp.tid(34, 0) IS NULL, r);
+  -- no login at all
+  PERFORM set_config('request.jwt.claims', '', true);
+  SET LOCAL ROLE authenticated;
+  g := public.get_combo_steps(pg_temp.b(34));
+  RESET ROLE;
+  PERFORM pg_temp.rec('K15', 'no signed-in user: get_combo_steps returns no steps', g = '[]'::jsonb, g::text);
+  PERFORM pg_temp.rec('K16', 'anon has no EXECUTE on either function; authenticated has it',
+    NOT has_function_privilege('anon', 'public.assign_combo_line(uuid,jsonb,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.get_combo_steps(uuid)', 'EXECUTE')
+    AND has_function_privilege('authenticated', 'public.assign_combo_line(uuid,jsonb,text)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.get_combo_steps(uuid)', 'EXECUTE'), '');
+  -- what get_combo_steps returns: only the step fields, no customer / price / note fields
+  g := pg_temp.gcs(pg_temp.u(201), 19) -> 0;
+  PERFORM pg_temp.rec('K17', 'get_combo_steps returns only step fields (no customer, price or notes)',
+    (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(g) k) = ARRAY['display_order','end_time','id','room','room_id','service','service_id','start_time','therapist','therapist_id']
+    AND (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(g -> 'service') k) = ARRAY['duration_minutes','name','requires_therapist'], g::text);
+END $$;
+
+-- ── M: a booking that has started keeps a person on every step that needs one ──
+DO $$ DECLARE r text; BEGIN
+  PERFORM pg_temp.setst(pg_temp.u(201), 35, 'In-Progress'); PERFORM pg_temp.setst(pg_temp.u(201), 36, 'In-Progress'); PERFORM pg_temp.setst(pg_temp.u(201), 37, 'In-Progress');
+  PERFORM pg_temp.rec('M0', 'the three fixtures are In-Progress', (SELECT count(*) FROM bookings WHERE id IN (pg_temp.b(35), pg_temp.b(36), pg_temp.b(37)) AND status = 'In-Progress') = 3, '');
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(35, 0), jsonb_build_object('therapist_id', NULL));
+  PERFORM pg_temp.rec('M1', 'In-Progress: unassigning a step whose service and room need staff is refused (COMBO_LINE_STAFF_REQUIRED), person kept', r LIKE '%COMBO_LINE_STAFF_REQUIRED%' AND r LIKE 'P0003%' AND pg_temp.tid(35, 0) = pg_temp.t(2)::text, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(35, 0), jsonb_build_object('therapist_id', pg_temp.t(1)));
+  PERFORM pg_temp.rec('M2', 'In-Progress: moving the step to another person is fine', r = 'OK' AND pg_temp.tid(35, 0) = pg_temp.t(1)::text, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(36, 0), jsonb_build_object('therapist_id', NULL));
+  PERFORM pg_temp.rec('M3', 'In-Progress: a step in a self-service room may lose its person', r = 'OK' AND pg_temp.tid(36, 0) IS NULL, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(36, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00a1'));
+  PERFORM pg_temp.rec('M4', 'In-Progress: moving that person-less step into a room that needs staff is refused', r LIKE '%COMBO_LINE_STAFF_REQUIRED%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(37, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00a1'));
+  PERFORM pg_temp.rec('M5', 'In-Progress: a step whose SERVICE needs no staff may stay person-less in a staffed room', r = 'OK', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(1, 0), jsonb_build_object('therapist_id', NULL));
+  PERFORM pg_temp.rec('M6', 'a Pending booking may still unassign (assign-later model)', r = 'OK', r);
+END $$;
+
+-- ── N: assigning a person / room keeps the stored end; only a start change derives it ──
+UPDATE services SET duration_minutes = 45 WHERE id = pg_temp.s(1);    -- the service got longer AFTER booking 39 was made (its step 0 is stored 10:00-10:30)
+DO $$ DECLARE r text; BEGIN
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(39, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));
+  PERFORM pg_temp.rec('N1', 'assigning a person keeps the stored end (10:30, not re-stretched to 10:45)',
+    r = 'OK' AND (SELECT (start_time, end_time) FROM booking_combo_items WHERE id = pg_temp.item(39, 0)) = ('10:00'::time, '10:30'::time), r);
+  PERFORM pg_temp.rec('N2', 'and the end_datetime is unchanged too', (SELECT end_datetime = (pg_temp.day(31) + time '10:30') AT TIME ZONE 'Asia/Kathmandu' FROM booking_combo_items WHERE id = pg_temp.item(39, 0)), '');
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(39, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00a1'));
+  PERFORM pg_temp.rec('N3', 'a room-only change keeps the end', r = 'OK' AND (SELECT end_time FROM booking_combo_items WHERE id = pg_temp.item(39, 0)) = '10:30', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(39, 0), jsonb_build_object('start_time', '11:00'));
+  PERFORM pg_temp.rec('N4', 'a real start change derives the end from the service''s current length (11:00 + 45)',
+    r = 'OK' AND (SELECT (start_time, end_time) FROM booking_combo_items WHERE id = pg_temp.item(39, 0)) = ('11:00'::time, '11:45'::time), r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(39, 1), jsonb_build_object('start_time', '10:30:00'));
+  PERFORM pg_temp.rec('N5', 'the SAME start sent again (HH:MM:SS) counts as no change: end kept', r = 'OK' AND (SELECT end_time FROM booking_combo_items WHERE id = pg_temp.item(39, 1)) = '11:00', r);
+END $$;
+UPDATE services SET duration_minutes = 30 WHERE id = pg_temp.s(1);
+
+-- ── P: a bad p_changes is refused with COMBO_LINE_BAD_CHANGES (never a raw cast error, never a silent clear) ──
+DO $$ DECLARE r text; BEGIN
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));   -- give step 0 someone to lose
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('start_time', ''));
+  PERFORM pg_temp.rec('P1', 'start_time "" is COMBO_LINE_BAD_CHANGES', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('start_time', '25:99'));
+  PERFORM pg_temp.rec('P2', 'start_time "25:99" is COMBO_LINE_BAD_CHANGES (not a 22007 / 22008 cast error)', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('start_time', 'abc'));
+  PERFORM pg_temp.rec('P3', 'start_time "abc" is COMBO_LINE_BAD_CHANGES', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('start_time', 1030));
+  PERFORM pg_temp.rec('P4', 'start_time as a number is COMBO_LINE_BAD_CHANGES', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('therapist_id', ''));
+  PERFORM pg_temp.rec('P5', 'therapist_id "" is COMBO_LINE_BAD_CHANGES and does NOT clear the person', r LIKE '%COMBO_LINE_BAD_CHANGES%' AND pg_temp.tid(40, 0) = pg_temp.t(2)::text, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('therapist_id', 'not-a-uuid'));
+  PERFORM pg_temp.rec('P6', 'therapist_id "not-a-uuid" is COMBO_LINE_BAD_CHANGES (not a 22P02)', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('room_id', ''));
+  PERFORM pg_temp.rec('P7', 'room_id "" is COMBO_LINE_BAD_CHANGES', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('room_id', 5));
+  PERFORM pg_temp.rec('P8', 'room_id as a number is COMBO_LINE_BAD_CHANGES', r LIKE '%COMBO_LINE_BAD_CHANGES%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('room_id', NULL, 'therapist_id', NULL));
+  PERFORM pg_temp.rec('P9', 'JSON null still clears the person and the room (Pending booking)', r = 'OK' AND pg_temp.tid(40, 0) IS NULL, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(40, 0), jsonb_build_object('start_time', '09:15'));
+  PERFORM pg_temp.rec('P10', 'a well-formed HH:MM works', r = 'OK' AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(40, 0)) = '09:15', r);
 END $$;
 
 SELECT n || ' | ' || what || ' | ' || CASE WHEN ok THEN 'PASS' ELSE 'FAIL' END || ' | ' || COALESCE(evidence, '') FROM res ORDER BY n;
