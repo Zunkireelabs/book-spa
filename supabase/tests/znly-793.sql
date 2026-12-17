@@ -593,6 +593,9 @@ BEGIN
   PERFORM pg_temp.mk(114, 1, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
   r := pg_temp.mv(114, 6, '10:00', 1, 113);
   PERFORM pg_temp.eq('TOO_FAR_AHEAD by the pre-check and, with it removed, by the trigger mapping', 'TOO_FAR_AHEAD', r->>'error_code');
+  -- a too-far date with a WRONG expected price is still TOO_FAR_AHEAD (the pre-check runs before the price promise; the trigger mapping alone would answer PRICE_CHANGED first), nothing written
+  s := pg_temp.snap();
+  PERFORM pg_temp.refused('TOO_FAR_AHEAD wins over a wrong price (the pre-check is not redundant)', 'TOO_FAR_AHEAD', pg_temp.mv(114, 6, '10:00', 1, 113, 1), s);
   UPDATE branches SET advance_booking_days = 200 WHERE id = '79300000-0000-0000-0000-0000000000a1';
 
   -- the new time is in the past (today, earlier than "now" given by p_now), the old time still ahead
