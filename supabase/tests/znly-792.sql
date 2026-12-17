@@ -188,7 +188,7 @@ BEGIN
   UPDATE bookings SET marketplace_owner_email = NULL WHERE id = pg_temp.b(3);
   PERFORM pg_temp.eq('AC1 NOT_MARKETPLACE pre-518 booking', 'NOT_MARKETPLACE', pg_temp.why(3));
   PERFORM pg_temp.eq('AC1 NOT_MARKETPLACE unknown booking', 'NOT_MARKETPLACE', (public.marketplace_reschedule_check(gen_random_uuid(), 'alice@zz792.test', now()))->>'reason');
-  -- (a visit with two different owners is refused by the move itself, as the cancel does; the check, like the cancel's, only asks "does this email own a row of the visit")
+  -- (a visit with two different owners: see "QE fixes" below)
 
   -- ALREADY_CANCELLED
   PERFORM pg_temp.mk(6, 6); PERFORM pg_temp.force(6, 'Cancelled');
@@ -390,6 +390,101 @@ BEGIN
   PERFORM pg_temp.eq('AC18 moved twice: the middle row is not listed', 'null', COALESCE(pg_temp.row_of(61)::text, 'null'));
   -- a row that was never moved stays null next to moved ones
   PERFORM pg_temp.eq('AC18 untouched neighbour still null', 'null', jsonb_typeof(pg_temp.row_of(1)->'previous_booking_number'));
+END $$;
+
+-- ── QE fixes (ZNLY-792 QE report): two owners, a NULL clock, paid-then-cancelled, the lookup shortcut ──
+-- 1. a visit with two different marketplace owners is nobody's to move (the cancel's rule; 521's reader answers BOOKING_NOT_FOUND for it)
+DO $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM pg_temp.switch(true);
+  PERFORM pg_temp.mk(70, 70, 70, '10:00', 'alice@zz792.test'); PERFORM pg_temp.mk(71, 70, 70, '12:00', 'bob@zz792.test');
+  PERFORM pg_temp.eq('two owners: alice''s row', 'alice@zz792.test,bob@zz792.test', (SELECT string_agg(marketplace_owner_email, ',' ORDER BY start_time) FROM bookings WHERE visit_id = pg_temp.v(70)));
+  PERFORM pg_temp.eq('two owners: alice asking about her row', 'NOT_MARKETPLACE', pg_temp.why(70, 'alice@zz792.test'));
+  PERFORM pg_temp.eq('two owners: alice asking about bob''s row', 'NOT_MARKETPLACE', pg_temp.why(71, 'alice@zz792.test'));
+  PERFORM pg_temp.eq('two owners: bob asking about his row', 'NOT_MARKETPLACE', pg_temp.why(71, 'bob@zz792.test'));
+  PERFORM pg_temp.eq('two owners: bob asking about alice''s row', 'NOT_MARKETPLACE', pg_temp.why(70, 'bob@zz792.test'));
+  r := pg_temp.ck(70, 'alice@zz792.test');
+  PERFORM pg_temp.eq('two owners: nothing leaks', '{"mode": null, "reason": "NOT_MARKETPLACE", "deadline": null, "moves_left": null, "can_reschedule": false}', r::text);
+  PERFORM pg_temp.eq('two owners: the lookup says the same to alice', 'NOT_MARKETPLACE', (SELECT x->'reschedule'->>'reason' FROM jsonb_array_elements(public.marketplace_lookup_customer('zz792-a', 'email', 'alice@zz792.test')->'bookings') x WHERE x->>'booking_number' = pg_temp.num(70)));
+  -- a row staff added (no owner) does NOT make a second owner: the visit stays alice's
+  PERFORM pg_temp.mk(72, 72, 72, '10:00', 'alice@zz792.test'); PERFORM pg_temp.mk(73, 72, 72, '12:00', 'staff-added@zz792.test');
+  UPDATE bookings SET marketplace_owner_email = NULL WHERE id = pg_temp.b(73);
+  PERFORM pg_temp.eq('one owner + an ownerless row: still alice''s', 'OK', pg_temp.why(72));
+  -- the same email on both rows (case / spaces) is one owner
+  PERFORM pg_temp.mk(74, 74, 74, '10:00', 'alice@zz792.test'); PERFORM pg_temp.mk(75, 74, 74, '12:00', 'alice@zz792.test');
+  PERFORM pg_temp.eq('the same owner on two rows: still alice''s', 'OK', pg_temp.why(74, '  ALICE@zz792.test'));
+END $$;
+
+-- 2. a NULL clock means now(): it must not switch NOT_UPCOMING / TOO_LATE off
+DO $$
+BEGIN
+  PERFORM pg_temp.switch(true, 168);
+  PERFORM pg_temp.mk(80, 0);                           -- starts in 3 days; 168 h before its start was 4 days ago: too late
+  PERFORM pg_temp.eq('NULL p_now: TOO_LATE still fires', 'TOO_LATE', COALESCE(public.marketplace_reschedule_check(pg_temp.b(80), 'alice@zz792.test', NULL)->>'reason', 'OK'));
+  PERFORM pg_temp.eq('NULL p_now = the same answer as now()', public.marketplace_reschedule_check(pg_temp.b(80), 'alice@zz792.test', now())::text, public.marketplace_reschedule_check(pg_temp.b(80), 'alice@zz792.test', NULL)::text);
+  PERFORM pg_temp.switch(true);
+  PERFORM pg_temp.mk(81, 81);
+  ALTER TABLE bookings DISABLE TRIGGER USER;           -- a booking whose time has passed (the triggers would refuse the date)
+  UPDATE bookings SET date = pg_temp.day(-10), start_datetime = start_datetime - interval '91 days', end_datetime = end_datetime - interval '91 days' WHERE id = pg_temp.b(81);
+  ALTER TABLE bookings ENABLE TRIGGER USER;
+  PERFORM pg_temp.eq('NULL p_now: NOT_UPCOMING still fires for a booking in the past', 'NOT_UPCOMING', COALESCE(public.marketplace_reschedule_check(pg_temp.b(81), 'alice@zz792.test', NULL)->>'reason', 'OK'));
+  PERFORM pg_temp.eq('NULL p_now: a normal future booking is still OK', 'OK', COALESCE(public.marketplace_reschedule_check(pg_temp.b(1), 'alice@zz792.test', NULL)->>'reason', 'OK'));
+  PERFORM pg_temp.eq('the default clock (no third argument) is now()', public.marketplace_reschedule_check(pg_temp.b(81), 'alice@zz792.test')::text, public.marketplace_reschedule_check(pg_temp.b(81), 'alice@zz792.test', now())::text);
+END $$;
+
+-- 3. only OPEN rows count for PAID: a refunded-and-cancelled service next to an open unpaid one does not block the move
+DO $$
+DECLARE pay text;
+BEGIN
+  PERFORM pg_temp.switch(true);
+  FOREACH pay IN ARRAY ARRAY['paid', 'partial'] LOOP
+    PERFORM pg_temp.mk(90, 90, 90, '10:00'); PERFORM pg_temp.mk(91, 90, 90, '12:00');
+    PERFORM pg_temp.force(90, 'Cancelled', pay);       -- paid, then cancelled
+    PERFORM pg_temp.eq('paid-then-cancelled (' || pay || ') + an open unpaid row: asked by the open row', 'OK', pg_temp.why(91));
+    PERFORM pg_temp.eq('paid-then-cancelled (' || pay || ') + an open unpaid row: asked by the cancelled row', 'OK', pg_temp.why(90));
+    PERFORM pg_temp.force(91, 'Pending', pay);         -- now the OPEN row is the paid one
+    PERFORM pg_temp.eq('an open ' || pay || ' row still blocks', 'PAID', pg_temp.why(91));
+    DELETE FROM bookings WHERE visit_id = pg_temp.v(90);
+  END LOOP;
+END $$;
+
+-- 4. the lookup answers a single-row Cancelled / Completed / No Show booking from the row: it must equal the check on every such state
+--    (status x owned-or-not x switch on/off x 0/1/2 recorded moves)
+DO $$
+DECLARE st text; own int; sw boolean; mv int; n int := 100; r jsonb; want jsonb; got jsonb; cnt int := 0; reasons text[] := '{}';
+BEGIN
+  INSERT INTO customers (id, org_id, branch_id, full_name, email, phone)
+  VALUES ('79200000-0000-0000-0000-00000000c001', '79200000-0000-0000-0000-00000000000a', '79200000-0000-0000-0000-0000000000a1', 'ZZ792 Alice', 'alice@zz792.test', '9800079299');
+  FOREACH st IN ARRAY ARRAY['Cancelled', 'Completed', 'No Show', 'In-Progress'] LOOP   -- In-Progress is NOT shortcut: it has a deadline
+    FOREACH own IN ARRAY ARRAY[1, 0] LOOP            -- 1 = alice owns it, 0 = bob owns it but it sits on alice's customer record (listed to her, not hers to move)
+      FOREACH mv IN ARRAY ARRAY[0, 1, 2] LOOP
+        n := n + 1;
+        PERFORM pg_temp.mk(n, 100 + (n - 101) / 12, NULL, (time '08:00' + ((n - 101) % 12) * interval '1 hour')::time, CASE WHEN own = 1 THEN 'alice@zz792.test' ELSE 'bob@zz792.test' END);
+        UPDATE bookings SET customer_id = '79200000-0000-0000-0000-00000000c001' WHERE id = pg_temp.b(n);
+        PERFORM pg_temp.force(n, st);
+        FOR i IN 1..mv LOOP PERFORM pg_temp.moved(n, 1000 + n * 10 + i); END LOOP;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  FOREACH sw IN ARRAY ARRAY[true, false] LOOP
+    PERFORM pg_temp.switch(sw, 6);
+    FOR n IN 101..124 LOOP
+      want := public.marketplace_reschedule_check(pg_temp.b(n), 'alice@zz792.test');
+      got := (SELECT x->'reschedule' FROM jsonb_array_elements(pg_temp.lk()->'bookings') x WHERE x->>'booking_number' = pg_temp.num(n));
+      PERFORM pg_temp.eq('shortcut = check, booking ' || n || ' (' || (SELECT status FROM bookings WHERE id = pg_temp.b(n)) || ', switch ' || sw || ')', want::text, got::text);
+      cnt := cnt + 1; reasons := reasons || (want->>'reason');
+    END LOOP;
+  END LOOP;
+  PERFORM pg_temp.eq('shortcut parity: every state compared', '48', cnt::text);
+  PERFORM pg_temp.eq('shortcut parity: all four reasons were seen', 'ALREADY_CANCELLED,NOT_MARKETPLACE,NOT_UPCOMING,SELF_SERVICE_OFF', (SELECT string_agg(DISTINCT x, ',' ORDER BY x) FROM unnest(reasons) x));
+  PERFORM pg_temp.eq('shortcut parity: moves_left was seen at 2, 1, 0 and null', '0,1,2,null', (SELECT string_agg(DISTINCT COALESCE(x->'reschedule'->>'moves_left', 'null'), ',' ORDER BY COALESCE(x->'reschedule'->>'moves_left', 'null'))
+    FROM jsonb_array_elements(pg_temp.lk()->'bookings') x WHERE x->>'booking_number' IN (SELECT booking_number FROM bookings WHERE id IN (SELECT pg_temp.b(g) FROM generate_series(101, 124) g))));
+  -- a terminal row inside a visit is NOT shortcut: it takes the visit's answer (open sibling -> the visit can still move)
+  PERFORM pg_temp.switch(true);
+  PERFORM pg_temp.mk(160, 120, 160, '10:00'); PERFORM pg_temp.mk(161, 120, 160, '12:00'); PERFORM pg_temp.force(160, 'Completed');
+  PERFORM pg_temp.eq('a Completed row of a visit that still has an open row: the lookup gives the check''s answer', public.marketplace_reschedule_check(pg_temp.b(160), 'alice@zz792.test')::text,
+    (SELECT x->'reschedule' FROM jsonb_array_elements(pg_temp.lk()->'bookings') x WHERE x->>'booking_number' = pg_temp.num(160))::text);
 END $$;
 
 ROLLBACK;

@@ -9,8 +9,13 @@
 --     moves_left = 2 minus the customer's own moves of the visit (the requests table); staff moves do not count. mode = 'date_time_only' if ANY open row of the visit has combo lines,
 --     is a couple service, has more than one booking_therapists row (the main person has one too), or the visit has more than one open row; else 'full'.
 --     For NOT_MARKETPLACE nothing but the reason is given (mode / moves_left null). mode is null when no row is open (nothing to move).
+--     NOT_MARKETPLACE also covers a visit with a SECOND marketplace owner (the cancel's own rule, 519: "a second owner makes it nobody's to cancel"; 521's reader answers
+--     BOOKING_NOT_FOUND for it), so the check never says yes to a visit the move would refuse. A NULL p_now means now() (a NULL clock must not switch off NOT_UPCOMING / TOO_LATE).
 --   * marketplace_lookup_customer (body = 519): each booking gets reschedule (= the check) beside self_service and previous_booking_number (the booking_number of the row whose
 --     moved_to_id points at it, null if never moved); self_service at org level adds reschedule_enabled and reschedule_cutoff_hours. Additive only.
+--     Speed (ZNLY-792 QE, rule 10): a single-row booking that is Cancelled / Completed / No Show can never move, so the lookup answers it from the row itself, with exactly the
+--     answer the check gives (same reason, deadline, mode, moves_left), and calls the check only for the other rows. A history of hundreds of visits no longer pays a check per row.
+--     The two rules (the check's CASE and the lookup's shortcut) are one rule written twice: supabase/tests/znly-792.sql compares them on every such state.
 --   * idx_bookings_moved_to_id: partial index for previous_booking_number. Built inside this transaction (no CONCURRENTLY possible), so bookings takes a SHARE lock while it builds.
 -- Idempotent. Rollback: supabase/rollback/524-customer-reschedule-read-side.sql.
 -- Applied: stage - / prod -.
@@ -179,6 +184,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'publi
 AS $fn$
 DECLARE
   v_visit uuid; v_cfg jsonb; v record; v_deadline timestamptz; v_reason text; v_moves int; v_mode text;
+  v_now timestamptz := COALESCE(p_now, now());   -- NULL would make "v_now > x" unknown and switch NOT_UPCOMING / TOO_LATE off
 BEGIN
   SELECT b.visit_id, public._customer_reschedule_settings(o.settings) INTO v_visit, v_cfg
   FROM public.bookings b JOIN public.branches br ON br.id = b.branch_id JOIN public.organizations o ON o.id = br.org_id
@@ -186,6 +192,7 @@ BEGIN
 
   -- the visit = the booking itself (no visit_id) or every row sharing its visit_id; "open" = Pending / Confirmed (the cancel's word)
   SELECT COALESCE(bool_or(b.marketplace_owner_email = lower(btrim(p_email))), false) AS owned,
+         COALESCE(bool_or(b.marketplace_owner_email <> lower(btrim(p_email))), false) AS other_owner,   -- a second owner: nobody's to move (the cancel's rule)
          bool_and(b.status = 'Cancelled') AS all_cancelled,
          bool_or(b.status IN ('In-Progress', 'Completed', 'No Show')) AS any_started,
          bool_or(b.status IN ('Pending', 'Confirmed')) AS any_open,
@@ -202,7 +209,7 @@ BEGIN
   LEFT JOIN public.services sv ON sv.id = b.service_id
   WHERE (v_visit IS NULL AND b.id = p_booking_id) OR b.visit_id = v_visit;
 
-  IF NOT v.owned THEN
+  IF NOT v.owned OR v.other_owner THEN
     RETURN jsonb_build_object('can_reschedule', false, 'reason', 'NOT_MARKETPLACE', 'deadline', NULL, 'mode', NULL, 'moves_left', NULL);
   END IF;
 
@@ -218,10 +225,10 @@ BEGIN
     WHEN NOT (v_cfg->>'enabled')::boolean                 THEN 'SELF_SERVICE_OFF'
     WHEN v.any_started AND v.any_open                     THEN 'STARTED'
     -- "no open row" also covers a row started early (In-Progress before its start time): it is never movable
-    WHEN NOT v.any_open OR p_now > v.first_start          THEN 'NOT_UPCOMING'
+    WHEN NOT v.any_open OR v_now > v.first_start          THEN 'NOT_UPCOMING'
     WHEN v.paid                                           THEN 'PAID'
     WHEN v.locked                                         THEN 'LOCKED'
-    WHEN p_now > v_deadline                               THEN 'TOO_LATE'
+    WHEN v_now > v_deadline                               THEN 'TOO_LATE'
     WHEN v_moves >= 2                                     THEN 'MOVE_LIMIT'
   END;
   RETURN jsonb_build_object('can_reschedule', v_reason IS NULL, 'reason', v_reason, 'deadline', v_deadline, 'mode', v_mode, 'moves_left', GREATEST(0, 2 - v_moves));
@@ -344,7 +351,17 @@ BEGIN
       jsonb_build_object('id', br.id, 'name', br.name, 'phone', br.phone) AS branch,
       public.marketplace_cancel_check(bk.id, p_identifier_value) AS self_service,
       -- ZNLY-792: can the customer move it, and how (full / date_time_only)
-      public.marketplace_reschedule_check(bk.id, p_identifier_value) AS reschedule,
+      -- A single-row booking that is Cancelled / Completed / No Show can never move: answered from the row (= what the check gives for it), no check call.
+      CASE WHEN bk.visit_id IS NULL AND bk.status IN ('Cancelled', 'Completed', 'No Show') THEN
+        jsonb_build_object('can_reschedule', false,
+          'reason', CASE WHEN bk.marketplace_owner_email IS DISTINCT FROM v_owner THEN 'NOT_MARKETPLACE'
+                         WHEN bk.status = 'Cancelled' THEN 'ALREADY_CANCELLED'
+                         WHEN NOT (v_resched->>'enabled')::boolean THEN 'SELF_SERVICE_OFF'
+                         ELSE 'NOT_UPCOMING' END,
+          'deadline', NULL, 'mode', NULL,
+          'moves_left', CASE WHEN bk.marketplace_owner_email IS DISTINCT FROM v_owner THEN NULL
+                             ELSE GREATEST(0, 2 - (SELECT count(*) FROM public.marketplace_reschedule_requests r WHERE r.visit_key = bk.id))::int END)
+      ELSE public.marketplace_reschedule_check(bk.id, p_identifier_value) END AS reschedule,
       -- ZNLY-792: the number this booking had before the last move (staff or customer); null if never moved. Index: idx_bookings_moved_to_id.
       (SELECT pv.booking_number FROM public.bookings pv WHERE pv.moved_to_id = bk.id LIMIT 1) AS previous_booking_number
     FROM public.bookings bk
