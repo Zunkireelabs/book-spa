@@ -424,7 +424,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
     if (booking.isCombo && columnMode === 'therapist') {
       // ZNLY-791: ONE step of a combo moves (staff and/or start time); the step keeps its date and length, the booking row and the sibling steps are not touched.
       if (newDate !== oldDate) {
-        showToast("A combo step can't move to another day by dragging.", 'info');
+        showToast("A service in a combo can't move to another day by dragging.", 'info');
         return;
       }
       stage({
@@ -495,10 +495,10 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
           ...(!timeOnly ? { therapistId: targetColId === 'unassigned' ? null : targetColId } : {}),
         }));
         if (result.error) {
-          failWith(result.error, 'Failed to move this step.');
+          failWith(result.error, 'Failed to move this service.');
         } else {
           saved = true;
-          showToast(timeOnly ? `Step moved to ${newStartTime}` : `Step moved to ${targetColName}`, 'success');
+          showToast(timeOnly ? `Service moved to ${newStartTime}` : `Service moved to ${targetColName}`, 'success');
         }
       } else if (isSharedReassign) {
         // Shared booking: swap therapist in junction table
