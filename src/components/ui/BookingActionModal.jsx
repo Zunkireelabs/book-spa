@@ -467,10 +467,12 @@ const BookingActionModal = ({
   const [stepMsg, setStepMsg] = useState('');           // the failing step's own refusal text (the guide card may reword it)
   const [stepPicks, setStepPicks] = useState({});      // { [itemId]: { therapistId, roomId, start } }
   useEffect(() => { setStepPicks({}); }, [booking?.bookingId]);
+  // The booking whose steps this panel wants: only while the Assign tab is showing (one small read per such open, never on the other tabs).
+  const comboWantedId = isOpen && activeTab === 'assign' ? booking?.bookingId : null;
   useEffect(() => {
-    if (!isOpen || activeTab !== 'assign' || !booking?.bookingId) return undefined;
+    if (!comboWantedId) return undefined;
     let live = true;
-    const id = booking.bookingId;
+    const id = comboWantedId;
     fetchComboSteps(id).then(({ data, error }) => {
       if (!live) return;
       setComboLoad({ id, steps: data || [], error });
@@ -481,7 +483,7 @@ const BookingActionModal = ({
     });
     return () => { live = false; };
     // The same refresh triggers as the panel's own read, so a save elsewhere (drag, status change) reloads the steps.
-  }, [isOpen, activeTab, booking?.bookingId, booking?.status, booking?.startTime, booking?.therapist?.id, blockReload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [comboWantedId, booking?.status, booking?.startTime, booking?.therapist?.id, blockReload]); // eslint-disable-line react-hooks/exhaustive-deps
   const comboId = booking?.bookingId;
   const comboSteps = comboId && comboLoad?.id === comboId ? comboLoad.steps : [];
   const comboLoading = activeTab === 'assign' && !!comboId && comboLoad?.id !== comboId;
