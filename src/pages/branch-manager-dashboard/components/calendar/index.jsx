@@ -839,6 +839,7 @@ const OperationalCalendar = ({ branchId }) => {
         staffLabelPlural={staffLabelPlural}
         locationLabel={locationLabel}
         onAssigned={handleAssigned}
+        onOpenCombo={(id) => { setOpenTab('assign'); handleBookingClick({ bookingId: id }); }}
       />
 
       {assignedToast && (
