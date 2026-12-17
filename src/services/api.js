@@ -3578,6 +3578,33 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
   }
 }
 
+// ZNLY-791 (migration 524): move ONE step of a combo booking to another person / start time / room. A key left undefined is not sent (unchanged); null unassigns / clears.
+// The database applies every guard (paid, locked, busy, availability, room capacity); a refusal changes nothing. Errors come back the way assignTherapist's do.
+export async function assignComboLine({ itemId, therapistId, startTime, roomId, overrideReason }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const changes = {};
+    if (therapistId !== undefined) changes.therapist_id = therapistId;
+    if (startTime !== undefined) changes.start_time = startTime;
+    if (roomId !== undefined) changes.room_id = roomId;
+    const { data, error } = await supabase.rpc('assign_combo_line', { p_item_id: itemId, p_changes: changes, p_override_reason: overrideReasonOf(overrideReason) });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      if (error.code === '23P01') {
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
+      }
+      const code = /^\s*([A-Z][A-Z0-9_]{2,}):/.exec(error.message || '')?.[1];
+      return { data: null, error: plainError(code ? { ...error, code } : error) };
+    }
+    return { data: { bookingId: data?.booking_id, itemId: data?.item_id }, error: null };
+  } catch (error) {
+    console.error('[API] assignComboLine error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
 // ZNLY-615 (migration 492): change one checkout line's team member and/or price in ONE all-or-nothing call. The database decides (limits, paid floor,
 // availability, who may do it); the messages come back in plain words. A busy / on-leave person is refused with the guard's own message.
 export async function editCheckoutLine({ bookingId, therapistIds = null, price = null, reason = null, overrideReason = null }) {
