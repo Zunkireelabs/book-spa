@@ -8,7 +8,7 @@ const mins = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).
 const dayNo = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 
 /** Open booking with nobody on it whose service needs staff. A combo has no booking-level person: it counts only while a step with no person needs one
- *  (ZNLY-791; the start rule of migration 524: the step's service AND its room need staff, the step's room falling back to the booking's). */
+ *  (ZNLY-791; the start rule of migration 525: the step's service AND its room need staff, the step's room falling back to the booking's). */
 // `ref` = { services: Map(id -> { requires_therapist }), rooms: Map(id -> { requires_therapist }) }: get_calendar_screen sends a step's service and a room without that flag,
 // so the page's own services / rooms lists fill it in (a row that carries the flag, like the tray query's, never needs it).
 export const needsStaff = (b, ref) => {

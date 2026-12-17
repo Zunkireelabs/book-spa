@@ -1,4 +1,4 @@
--- Migration 524 (ZNLY-791): move ONE step of a combo booking to another staff member / start time / room, and start a combo whose unassigned steps need no staff.
+-- Migration 525 (ZNLY-791): move ONE step of a combo booking to another staff member / start time / room, and start a combo whose unassigned steps need no staff.
 --   1. assign_combo_line(p_item_id, p_changes, p_override_reason): SECURITY DEFINER (a staff login with customer details / prices hidden cannot read bookings, migration 393) with explicit access
 --      checks (_booking_staff_edit_access, the helper assign_booking_staff uses), plpgsql + force_custom_plan (G2). get_combo_steps(p_booking_id) is its read twin for the booking panel.
 --      p_changes keys (any subset; an absent key = unchanged): therapist_id (JSON null = unassign), start_time ('HH:MM'), room_id (JSON null = no room).
@@ -10,8 +10,8 @@
 --        other booking  -> THERAPIST_REQUIRED only if the booking has no therapist AND its service requires one AND its room requires one (was: room only).
 -- shortcut: the booking row's start/end/duration are NOT re-derived when a step moves (the calendar draws from the steps; writing bookings.start_time would also fire the room
 --   capacity trigger for the whole booking). Upgrade if a report needs a booking window that follows its steps.
--- Rollback: supabase/rollback/524-combo-line-assign.sql (drops both functions, restores the 449 body, deletes the ledger row).
--- Applied: stage - / prod -.
+-- Rollback: supabase/rollback/525-combo-line-assign.sql (drops both functions, restores the 449 body, deletes the ledger row).
+-- Applied: stage - / prod -. (Numbered 525: 524 is claimed by open PR #648, ZNLY-792.)
 
 BEGIN;
 
@@ -216,7 +216,7 @@ END;
 $function$;
 
 INSERT INTO public.schema_migrations (version, name)
-VALUES ('524', 'combo-line-assign')
+VALUES ('525', 'combo-line-assign')
 ON CONFLICT (version) DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';

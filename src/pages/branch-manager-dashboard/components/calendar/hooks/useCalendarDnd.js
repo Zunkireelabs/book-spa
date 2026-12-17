@@ -489,7 +489,7 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
 
     try {
       if (isComboLine) {
-        // ZNLY-791: one step of a combo (migration 524): staff (unless a time-only move) and the dropped start time, in one call
+        // ZNLY-791: one step of a combo (migration 525): staff (unless a time-only move) and the dropped start time, in one call
         const result = await go((overrideReason) => assignComboLine({
           itemId: comboItemId, startTime: newStartTime, overrideReason,
           ...(!timeOnly ? { therapistId: targetColId === 'unassigned' ? null : targetColId } : {}),

@@ -1,4 +1,4 @@
--- ZNLY-791 (migration 524): assign_combo_line moves ONE step of a combo booking; the start rule is combo-aware.
+-- ZNLY-791 (migration 525): assign_combo_line moves ONE step of a combo booking; the start rule is combo-aware.
 --   Cases: A assign + sibling untouched   B tier price follows the staff, shares = base   C busy staff (standalone booking)   C2 time-only move onto a standalone booking / a shared booking
 --   C3 time-only move overfills the room   C4 time-only move after check-out   D overlap follows the booking's stamp   E paid / partial / terminal / locked refused
 --   F other org / other branch refused (+ staff role allowed)   F2 staff who do not do the service   G time change derives end, booking window unchanged   H unassign reprices

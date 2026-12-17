@@ -24,10 +24,10 @@
 - Hold logic is per **booking row**: `holdBooking(bookingId, patch)` → `applyHolds` patches `data.bookings`; `heldPatchFor` → `movePatch` shifts the booking row, but combo cards are built from `booking_combo_items`, so a combo drag needs its own patch (Task 3).
 - `bookingLengthMinutes(card)` uses the card's own start/end, which for a combo card are the step's: correct as is.
 - DB tests: `scripts/ci/db-up.sh` then `scripts/ci/run-db-tests.sh` (local Supabase, `PGHOST` local; each `supabase/tests/*.sql` runs in a fresh DB copy; an `ERROR` or printed `FAIL` fails it).
-- Migration **524** is free (stage 520/522/523; PR #646 claims 521).
+- Migration **525** (524 is claimed by open PR #648; stage tops at 523; PR #646 claims 521).
 
 ## Global Constraints
-- Migration 524, idempotent, self-records into `schema_migrations`, has `supabase/rollback/524-combo-line-assign.sql`, passes `scripts/check-migrations.sh`. Re-check stage + open PRs for number collisions right before pushing.
+- Migration 525, idempotent, self-records into `schema_migrations`, has `supabase/rollback/525-combo-line-assign.sql`, passes `scripts/check-migrations.sh`. Re-check stage + open PRs for number collisions right before pushing.
 - `CustomSelect` only (no native `<select>`); semantic z-index tokens; Nepal timezone; `booking.bookingId` for API calls.
 - Never apply to prod (CI does on merge to `main`). Push/merge need the user's explicit OK.
 - Commits: co-author line `Co-Authored-By: sthasadin <sthasadin@users.noreply.github.com>`; PR footer `Created by @sthasadin`; no Claude branding.
@@ -45,9 +45,9 @@
 
 ---
 
-### Task 1: Migration 524 `assign_combo_line` + start rule
+### Task 1: Migration 525 `assign_combo_line` + start rule
 
-**Files:** Create `supabase/migration-524-combo-line-assign.sql`, `supabase/rollback/524-combo-line-assign.sql`, `supabase/tests/znly-791.sql` (copy the harness style of `znly-787.sql`). Read first: `reschedule_booking` latest body (error codes, paid/locked/status checks), `_combo_write_lines` (`availability_override_reason` handling, lines ~360-375), migration 449 function body.
+**Files:** Create `supabase/migration-525-combo-line-assign.sql`, `supabase/rollback/525-combo-line-assign.sql`, `supabase/tests/znly-791.sql` (copy the harness style of `znly-787.sql`). Read first: `reschedule_booking` latest body (error codes, paid/locked/status checks), `_combo_write_lines` (`availability_override_reason` handling, lines ~360-375), migration 449 function body.
 
 **Interfaces:**
 - Produces: `public.assign_combo_line(p_item_id uuid, p_changes jsonb, p_override_reason text DEFAULT NULL) RETURNS jsonb` → `{ "booking_id": uuid, "item_id": uuid }`. `p_changes` keys (any subset): `therapist_id` (JSON null = unassign), `start_time` ("HH:MM"), `room_id` (JSON null = no room). An absent key means unchanged. `SECURITY INVOKER`, `SET search_path = public`; `REVOKE ALL FROM PUBLIC, anon; GRANT EXECUTE TO authenticated`.
@@ -57,9 +57,9 @@
 - [ ] **Step 2:** `scripts/ci/db-up.sh` then `scripts/ci/run-db-tests.sh` (with the user's OK to start the local stack). Expected: `znly-791.sql` FAIL (function missing), all others PASS.
 - [ ] **Step 3: Implement** `assign_combo_line`: load the step and its booking (RLS limits to caller's org; no row → `COMBO_LINE_NOT_FOUND`); mirror `reschedule_booking`'s checks and codes exactly (522 body): refuse a `Completed`/`Cancelled`/`No Show` booking, `is_locked` → `DAY_LOCKED`, `payment_status IN ('paid','partial')` → `BOOKING_PAID`; and its role + branch checks ("staff, manager, or admin role required", "booking is not at one of your branches"), because the RLS policy is org-wide and an INVOKER function must not widen who may move a step to other branches (copy the branch check; do not rely on RLS for it). An In-Progress booking's steps may be moved (same as `reschedule_booking`); the UI still blocks dragging In-Progress cards via `NON_DRAGGABLE_STATUSES`, so this only matters for direct calls; if `p_override_reason` is given set it on the row first; ONE `UPDATE booking_combo_items` whose SET list always names `therapist_id`, `room_id` and `start_time` (the new value where `p_changes` has the key, the row's current value otherwise, so every `UPDATE OF` trigger fires; one-line comment saying why); clear `availability_override_reason` after. Do not write `bookings`. Add the `shortcut:` comment.
 - [ ] **Step 4: Rewrite the start rule** (`CREATE OR REPLACE`, copy 449 including the `app.copy_sync` early return): when `NEW.status IN ('In-Progress','Completed')` and the booking has combo lines → raise `THERAPIST_REQUIRED` only if some line has `therapist_id IS NULL` and its service `requires_therapist` and its room `requires_therapist` (room NULL counts as true); when it has no combo lines → raise only if `NEW.therapist_id IS NULL` and service `requires_therapist` and room `requires_therapist`. Keep the same message and `ERRCODE P0003`.
-- [ ] **Step 5:** `schema_migrations` insert (`'524','combo-line-assign'`), `NOTIFY pgrst, 'reload schema'`, rollback file (drop function; restore the 449 body). `scripts/check-migrations.sh` passes.
+- [ ] **Step 5:** `schema_migrations` insert (`'525','combo-line-assign'`), `NOTIFY pgrst, 'reload schema'`, rollback file (drop function; restore the 449 body). `scripts/check-migrations.sh` passes.
 - [ ] **Step 6:** Full DB suite passes (`znly-791.sql` + all existing, especially `znly-787*.sql`, `combo-offer-*`).
-- [ ] **Step 7: Commit** `ZNLY-791: assign_combo_line and combo-aware start rule (migration 524)`.
+- [ ] **Step 7: Commit** `ZNLY-791: assign_combo_line and combo-aware start rule (migration 525)`.
 
 ### Task 2: API wrapper
 
@@ -96,7 +96,7 @@
 
 ### Task 5: Verify and land
 - [ ] **Step 1:** `npm test`, `npm run build`, `scripts/ci/db-up.sh` + `run-db-tests.sh`, `scripts/check-migrations.sh`: all pass; record the counts in the session log.
-- [ ] **Step 2:** Re-check `origin/stage` and open PRs: 524 still free.
+- [ ] **Step 2:** Re-check `origin/stage` and open PRs: 525 still free.
 - [ ] **Step 3:** Write `docs/session-logs/2026-12-17.md`; add `tasks/lessons.md` only if the user corrected something.
 - [ ] **Step 4 (needs the user's OK):** push the branch, open the PR to `stage` (`ZNLY-791: ...`, footer `Created by @sthasadin`), move ZNLY-791 to In Review with the PR link; after merge spot-check on staging, then On Stage.
 

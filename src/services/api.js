@@ -3579,7 +3579,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
   }
 }
 
-// ZNLY-791 (migration 524): move ONE step of a combo booking to another person / start time / room. A key left undefined is not sent (unchanged); null unassigns / clears.
+// ZNLY-791 (migration 525): move ONE step of a combo booking to another person / start time / room. A key left undefined is not sent (unchanged); null unassigns / clears.
 // The database applies every guard (paid, locked, busy, availability, room capacity); a refusal changes nothing. Errors come back the way assignTherapist's do.
 export async function assignComboLine({ itemId, therapistId, startTime, roomId, overrideReason }) {
   try {
@@ -3606,7 +3606,7 @@ export async function assignComboLine({ itemId, therapistId, startTime, roomId, 
   }
 }
 
-// ZNLY-791 (migration 524): the steps of one combo booking (empty for any other booking, or one the caller may not open), in display order. The panel's Assign tab uses
+// ZNLY-791 (migration 525): the steps of one combo booking (empty for any other booking, or one the caller may not open), in display order. The panel's Assign tab uses
 // "non-empty" as its combo test. Read through get_combo_steps (SECURITY DEFINER with its own access checks), because a login with customer details or prices hidden cannot
 // read booking_combo_items directly. The rows come back in the shape the panel already uses (service / room / therapist embedded).
 export async function fetchComboSteps(bookingId) {
