@@ -21,7 +21,7 @@ CREATE TEMP TABLE fx AS SELECT gen_random_uuid() AS ca, gen_random_uuid() AS cb,
 GRANT SELECT ON fx TO anon, authenticated, service_role;
 
 INSERT INTO public.services (id, org_id, name, duration_minutes, price_npr, is_combo, offer_enabled, offer_type, offer_value)
-  SELECT ca, org, 'Zz 611 combo fixed', 90, 100, true, true, 'percent', 50 FROM fx
+  SELECT ca, org, 'Zz 611 combo fixed', 90, 100, true, false, NULL::text, NULL::numeric FROM fx  -- migration 522: a combo's % offer now applies, so this "no offer" case must not have one (offers are tested in combo-offer-517.sql)
   UNION ALL SELECT cb, org, 'Zz 611 combo tiered', 90, 100, true, false, NULL, NULL FROM fx
   UNION ALL SELECT cc, org, 'Zz 611 combo unpriced', 90, 100, true, false, NULL, NULL FROM fx
   UNION ALL SELECT cd, org, 'Zz 611 combo empty', 90, 100, true, false, NULL, NULL FROM fx
