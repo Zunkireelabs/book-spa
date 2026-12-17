@@ -1,7 +1,7 @@
 -- Migration 525 (ZNLY-793, customer reschedule 2/3: the MOVE). Needs 518, 519 and 524 (the check, the request table); the AC5 property test also needs 521. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
 --   * _reschedule_booking_impl(..., p_actor, p_customer): the whole body of reschedule_booking WITHOUT its role / organization / branch checks. REVOKED from PUBLIC, anon, authenticated AND service_role
 --     (a free p_actor would be a spoof): only the two wrappers call it. The customer path (p_customer = true) writes created_by NULL (the "online booking" marker, so the online caps still apply),
---     keeps the status the booking had (Confirmed stays Confirmed), and gives a NULL-visit booking's new row visit_id = the OLD booking id (the move cap's key COALESCE(visit_id, id) survives every move).
+--     keeps the status the booking had (Confirmed stays Confirmed), and gives a NULL-visit booking's new row a FRESH visit_id; the request row stores it as visit_key, so the cap key survives every move.
 --     The staff path is unchanged: a new Pending row, created_by = auth.uid(), visit_id carried as is.
 --   * reschedule_booking (staff): keeps its role / org / branch checks and calls the impl. Same signature, grants, errors and order of errors as 522. The price rule is now ONE function
 --     (_reschedule_base_amount) used by the impl and by the customer's move for its price promise: a tiered, non-combo service takes the NEW person's tier price, anything else keeps its base.
@@ -219,10 +219,12 @@ BEGIN
   PERFORM set_config('app.overlap_stamp', v_orig.allows_overlap::text, true);
   PERFORM set_config('app.extra_ok', 'on', true);  -- ZNLY-407: the copy keeps the original's extra minutes
   PERFORM set_config('app.owner_carry', 'on', true);  -- ZNLY-777: the copy keeps the original's owner, including "no owner" (no backfill)
-  -- 525: the customer's move keeps the status it had (Confirmed stays Confirmed) and, for a booking with no visit_id, sets the new row's visit_id to the OLD booking id (the
-  -- 430 / 521 key COALESCE(visit_id, id) then survives every move: the move cap cannot reset). The staff path stays as it was: a new Pending row, visit_id carried as is.
+  -- 525: the customer's move keeps the status it had (Confirmed stays Confirmed) and, for a booking with no visit_id, gives the new row a FRESH visit_id (later copies carry it), and the
+  -- request row stores THAT as its visit_key, so the cap key COALESCE(visit_id, id) is the same on every later move and the cap cannot reset. A fresh uuid, NOT the old booking's id: visit
+  -- functions resolve a key that equals a booking id as that booking (_visit_rows, 430), so a visit_id equal to the cancelled old row's id would make a staff visit edit land on the cancelled row.
+  -- The staff path stays as it was: a new Pending row, visit_id carried as is.
   v_status := CASE WHEN p_customer AND v_orig.status IN ('Pending', 'Confirmed') THEN v_orig.status ELSE 'Pending' END;
-  v_visit  := CASE WHEN p_customer AND v_orig.visit_id IS NULL THEN v_orig.id ELSE v_orig.visit_id END;
+  v_visit  := CASE WHEN p_customer AND v_orig.visit_id IS NULL THEN gen_random_uuid() ELSE v_orig.visit_id END;
   IF p_customer THEN PERFORM set_config('app.skip_online_notify', 'on', true); END IF;   -- the move writes ONE "Customer rescheduled" item itself; the new row must not also say "New online booking"
 
   -- New booking: same branch/service/customer/pricing/discount as the original;
@@ -635,7 +637,7 @@ BEGIN
   INTO v_out FROM n LIMIT 1;
 
   INSERT INTO public.marketplace_reschedule_requests (idempotency_key, visit_key, old_booking_ids, new_booking_ids, response)
-  VALUES (p_idempotency_key, v_key, (SELECT array_agg(b.id) FROM public.bookings b WHERE b.moved_to_id = ANY (v_new_ids)), v_new_ids, v_out);
+  VALUES (p_idempotency_key, (SELECT COALESCE(b.visit_id, b.id) FROM public.bookings b WHERE b.id = v_new_ids[1]), (SELECT array_agg(b.id) FROM public.bookings b WHERE b.moved_to_id = ANY (v_new_ids)), v_new_ids, v_out);
 
   BEGIN
     SELECT concat_ws(' · ',

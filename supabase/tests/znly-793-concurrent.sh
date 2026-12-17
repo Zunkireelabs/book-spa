@@ -64,7 +64,7 @@ R=$(mv "$N1" a1@zz793c.test "$(K)" 43 10:00 "'$T1'"); [ "$(code "$R")" = OK ] ||
 [ "$(jq -r '.moves_left' <<<"$R")" = 0 ] || fail "(1) moves_left after two moves"
 R=$(mv "$N1" a1@zz793c.test "$(K)" 44 10:00 "'$T1'"); [ "$(code "$R")" = MOVE_LIMIT ] || fail "(1) a third move must be MOVE_LIMIT: $R"
 [ "$($P -c "select count(*) from bookings where branch_id='$BR' and customer_email='a1@zz793c.test' and status='Confirmed'")" = 1 ] || fail "(1) exactly one open row"
-[ "$($P -c "select count(*) from marketplace_reschedule_requests r where visit_key = '79399000-0000-0000-0000-0000000b0001'")" = 2 ] || fail "(1) two request rows"
+[ "$($P -c "select count(*) from marketplace_reschedule_requests r where visit_key = (select visit_id from bookings where branch_id='$BR' and customer_email='a1@zz793c.test' and status='Confirmed')")" = 2 ] || fail "(1) two request rows under the one live visit key"
 
 # (2) one key twice at once: one booking number, one request row
 N2=$(mk 2 50 10:00 a2@zz793c.test "'$T1'" NULL); KEY=$(K)

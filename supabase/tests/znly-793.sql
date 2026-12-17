@@ -167,9 +167,10 @@ BEGIN
   PERFORM pg_temp.eq('AC2 source and owner are carried', 'marketplace|alice@zz793.test', n.booking_source || '|' || n.marketplace_owner_email);
   PERFORM pg_temp.eq('AC2 new date and time', pg_temp.day(2)::text || ' 11:30:00', n.date::text || ' ' || n.start_time::text);
   PERFORM pg_temp.eq('AC2 same person, same price, same discount', '1|1000.00|100.00|900.00', COALESCE(pg_temp.th_n(n.therapist_id), '?') || '|' || n.base_amount || '|' || n.discount_amount || '|' || n.final_amount);
-  PERFORM pg_temp.eq('AC2 the new row has visit_id = the old booking id (the NULL-visit cap key survives)', o.id::text, n.visit_id::text);
+  PERFORM pg_temp.eq('AC2 a NULL-visit booking: the new row gets a FRESH visit_id (not the old booking id), the old row stays NULL', 'true|true',
+                     (n.visit_id IS NOT NULL AND n.visit_id <> o.id)::text || '|' || (SELECT (visit_id IS NULL)::text FROM bookings WHERE id = o.id));
   PERFORM pg_temp.eq('AC2 unpaid', 'unpaid', n.payment_status);
-  PERFORM pg_temp.eq('AC2 reply: visit_id', o.id::text, r->>'visit_id');
+  PERFORM pg_temp.eq('AC2 reply: visit_id', n.visit_id::text, r->>'visit_id');
   PERFORM pg_temp.eq('AC2 reply: start has the studio zone', to_char(n.start_datetime AT TIME ZONE 'Asia/Kathmandu', 'YYYY-MM-DD"T"HH24:MI:SS') || '+05:45', r->>'start');
   PERFORM pg_temp.eq('AC2 reply: end', to_char(n.end_datetime AT TIME ZONE 'Asia/Kathmandu', 'YYYY-MM-DD"T"HH24:MI:SS') || '+05:45', r->>'end');
   PERFORM pg_temp.eq('AC2 reply: professional', 'Asha', r->'professional'->>'name');
@@ -178,7 +179,7 @@ BEGIN
   PERFORM pg_temp.eq('AC2 reply: services start', r->>'start', r->'services'->0->>'start');
   PERFORM pg_temp.eq('AC2 reply: price', '900.00|900.00|false', (r->'price'->>'old') || '|' || (r->'price'->>'new') || '|' || (r->'price'->>'changed'));
   PERFORM pg_temp.eq('AC2 reply: one move used, one left', '1', r->>'moves_left');
-  PERFORM pg_temp.eq('AC2 one request row, keyed to the visit', '1|' || o.id::text, (SELECT count(*) || '|' || min(visit_key::text) FROM marketplace_reschedule_requests));
+  PERFORM pg_temp.eq('AC2 one request row, keyed to the NEW row''s visit key (what the next check counts by)', '1|' || n.visit_id::text, (SELECT count(*) || '|' || min(visit_key::text) FROM marketplace_reschedule_requests));
   PERFORM pg_temp.eq('AC2 the request stores the old and the new id', o.id::text || '/' || n.id::text, (SELECT old_booking_ids[1]::text || '/' || new_booking_ids[1]::text FROM marketplace_reschedule_requests));
   -- history: the cancellation text is what the studio reads; the actor is "System" (auth.uid() is NULL), the spec's product call 2
   PERFORM pg_temp.eq('AC2 history: a status change is logged for the old row', '1', (SELECT count(*)::text FROM audit_logs WHERE record_id = o.id AND action_type = 'STATUS_CHANGE' AND new_data->>'status' = 'Cancelled'));
@@ -486,7 +487,7 @@ BEGIN
   n2 := r->>'booking_number';
   PERFORM pg_temp.eq('AC16 staff move gave a number', 'true', (n2 IS NOT NULL)::text);
   PERFORM pg_temp.eq('AC16 the staff move used no customer move', '1', (public.marketplace_reschedule_check((pg_temp.cur(71)).id, 'alice@zz793.test', now())->>'moves_left'));
-  PERFORM pg_temp.eq('AC16 a staff-moved row stays in the visit keyed by the first booking (GAP A)', pg_temp.b(71)::text, (pg_temp.cur(71)).visit_id::text);
+  PERFORM pg_temp.eq('AC16 a staff-moved row stays in the visit the first customer move made (GAP A)', (SELECT visit_id::text FROM bookings WHERE booking_number = n1), (pg_temp.cur(71)).visit_id::text);
   -- the customer calls with the MIDDLE number (N1: cancelled, points to N2)
   r := pg_temp.mv(71, 67, '10:00', 1, 72, NULL, NULL, 'alice@zz793.test', NULL, n1);
   PERFORM pg_temp.eq('AC16 a number from the middle of the chain resolves to the current row', 'true', r->>'success');
@@ -507,7 +508,13 @@ BEGIN
   PERFORM pg_temp.eq('GAP A: after a staff move the cap is still spent', 'false|MOVE_LIMIT|0', (chk->>'can_reschedule') || '|' || (chk->>'reason') || '|' || (chk->>'moves_left'));
   s := pg_temp.snap();
   PERFORM pg_temp.refused('GAP A: the third customer move after a staff move is MOVE_LIMIT', 'MOVE_LIMIT', pg_temp.mv(72, 73, '10:00', 1, 76), s);
-  PERFORM pg_temp.eq('GAP A: every row of the chain shares one cap key (the first booking id)', '1', (SELECT count(DISTINCT COALESCE(visit_id, id))::text FROM bookings WHERE id = pg_temp.b(72) OR visit_id = pg_temp.b(72) OR id = ANY (ARRAY(SELECT unnest(old_booking_ids) FROM marketplace_reschedule_requests WHERE visit_key = pg_temp.b(72)))));
+  PERFORM pg_temp.eq('GAP A: both customer moves of this booking were counted under ONE cap key, which is the live row''s key', '2|' || (pg_temp.cur(72)).visit_id::text, (SELECT count(*) || '|' || min(visit_key::text) FROM marketplace_reschedule_requests WHERE idempotency_key IN (pg_temp.k(74), pg_temp.k(75))));
+  -- the reason for a fresh id: a staff VISIT edit with the key the calendar sends (the row's visit_id) must land on the live row, not on the cancelled first booking
+  PERFORM pg_temp.as_user(102);
+  SET LOCAL ROLE authenticated;
+  r2 := public.visit_reschedule((pg_temp.cur(72)).visit_id, pg_temp.day(74), '10:00', true, NULL, 'x');
+  RESET ROLE;
+  PERFORM pg_temp.eq('GAP A: visit_reschedule(visit_id) finds the live row (a visit_id equal to the old booking id would hit the cancelled one)', 'true|' || (pg_temp.cur(72)).id::text, (r2->>'ok') || '|' || (SELECT string_agg(e->>'booking_id', ',') FROM jsonb_array_elements(r2->'rows') e WHERE e->>'verdict' = 'change'));
   -- a customer move after a staff move FIRST (no customer move yet): its key is the staff-made row, still capped at 2 from then on
   PERFORM pg_temp.mk(73, 74, NULL, '10:00', 'alice@zz793.test', 'marketplace', 1, 1, 'Confirmed');
   PERFORM pg_temp.staff_move(73, 75, '10:00', 1);
