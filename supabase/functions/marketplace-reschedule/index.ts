@@ -1,10 +1,10 @@
-// Server-to-server reschedule of a marketplace booking by its customer (ZNLY-793, migrations 521 and 525). Thin like marketplace-cancel-booking: it verifies the
+// Server-to-server reschedule of a marketplace booking by its customer (ZNLY-793, migrations 521 and 527). Thin like marketplace-cancel-booking: it verifies the
 // caller, checks the body's shape, calls ONE database function and passes its answer through. Every business rule and error code lives in the database.
 //
 //   { action: 'busy_times',  org_slug, booking_number, email, branch_id, start_date, end_date }                          -> marketplace_reschedule_busy_times (521)
 //   { action: 'branch_busy', org_slug, booking_number, email, branch_id, start_date, end_date, service_id?, duration_minutes? } -> marketplace_reschedule_branch_busy (521)
 //   { action: 'open_times',  org_slug, booking_number, email, branch_id, date, rows:[{service_id, therapist_id?}], step_min? } -> marketplace_reschedule_open_times (521)
-//   { action: 'move',        org_slug, booking_number, email, idempotency_key, new_date, new_start, professional_id?, expected_price, expected_starts? } -> marketplace_reschedule_booking (525)
+//   { action: 'move',        org_slug, booking_number, email, idempotency_key, new_date, new_start, professional_id?, expected_price, expected_starts? } -> marketplace_reschedule_booking (527)
 //
 // Auth: MARKETPLACE_SELF_SERVICE_SECRET (Bearer, timing-safe), the cancel's secret. The caller vouches for `email` being the signed-in customer's verified address,
 // so a leaked secret lets a caller move bookings: rotate it on any suspected leak.

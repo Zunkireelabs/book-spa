@@ -1,5 +1,5 @@
--- Rollback of migration 525 (ZNLY-793, customer reschedule move): reschedule_booking goes back to its 522 body (the whole logic inline, no impl), notify_new_online_booking back to its 361 body,
--- the move, the impl and the two helpers are dropped, the ledger row is removed so 525 can be applied again. Same signatures and grants (CREATE OR REPLACE). One transaction.
+-- Rollback of migration 527 (ZNLY-793, customer reschedule move): reschedule_booking goes back to its 522 body (the whole logic inline, no impl), notify_new_online_booking back to its 361 body,
+-- the move, the impl and the two helpers are dropped, the ledger row is removed so 527 can be applied again. Same signatures and grants (CREATE OR REPLACE). One transaction.
 -- Data note: rows a customer's move already wrote stay (new Confirmed/Pending rows, old rows Cancelled with 'Rescheduled by customer on Zennly', moved_to_id links, the request rows in
 -- marketplace_reschedule_requests and the 'booking_rescheduled_by_guest' inbox items). Nothing is deleted. A new row of a booking that had no visit_id carries a visit_id of its own: harmless
 -- (it behaves like an online visit of one service).
@@ -307,7 +307,7 @@ DROP FUNCTION IF EXISTS public._reschedule_booking_impl(uuid, date, time without
 DROP FUNCTION IF EXISTS public._reschedule_base_amount(uuid, uuid, numeric, uuid);
 DROP FUNCTION IF EXISTS public._reschedule_refusal(text, text, jsonb);
 
-DELETE FROM public.schema_migrations WHERE version = '525';
+DELETE FROM public.schema_migrations WHERE version = '527';
 
 NOTIFY pgrst, 'reload schema';
 

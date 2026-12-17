@@ -1,4 +1,4 @@
--- Migration 525 (ZNLY-793, customer reschedule 2/3: the MOVE). Needs 518, 519 and 524 (the check, the request table); the AC5 property test also needs 521. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
+-- Migration 527 (ZNLY-793, customer reschedule 2/3: the MOVE). Needs 518, 519 and 524 (the check, the request table); the AC5 property test also needs 521. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
 --   * _reschedule_booking_impl(..., p_actor, p_customer): the whole body of reschedule_booking WITHOUT its role / organization / branch checks. REVOKED from PUBLIC, anon, authenticated AND service_role
 --     (a free p_actor would be a spoof): only the two wrappers call it. The customer path (p_customer = true) writes created_by NULL (the "online booking" marker, so the online caps still apply),
 --     keeps the status the booking had (Confirmed stays Confirmed), and gives a NULL-visit booking's new row a FRESH visit_id; the request row stores it as visit_key, so the cap key survives every move.
@@ -11,7 +11,7 @@
 --     One shift for the whole visit (430). Writes inside BEGIN..EXCEPTION: time-taken SQLSTATEs -> TIME_GONE, the beyond-window trigger -> TOO_FAR_AHEAD, a failed price promise -> PRICE_CHANGED;
 --     everything else (40001, 23505, ...) is raised. Only the customer's own moves are counted (marketplace_reschedule_requests, by visit_key); a staff move never uses a move.
 --     History text: cancellation_reason 'Rescheduled by customer on Zennly' (the actor reads "System" until ZNLY-781). Inbox: booking_rescheduled_by_guest, same recipients as the cancel's item.
--- Idempotent. Rollback: supabase/rollback/525-customer-reschedule-move.sql.
+-- Idempotent. Rollback: supabase/rollback/527-customer-reschedule-move.sql.
 -- g2-ok: every jsonb-returning function here is plpgsql with plan_cache_mode = force_custom_plan (the refusal helper is plain sql over constants).
 -- Applied: stage - / prod -.
 
@@ -44,7 +44,7 @@ DECLARE
   v_org   uuid;
   v_body  text;
 BEGIN
-  -- 525: a customer's own reschedule (marketplace_reschedule_booking) writes one "Customer rescheduled" item; the moved row must not also announce a NEW online booking
+  -- 527: a customer's own reschedule (marketplace_reschedule_booking) writes one "Customer rescheduled" item; the moved row must not also announce a NEW online booking
   IF current_setting('app.skip_online_notify', true) = 'on' THEN
     RETURN NEW;
   END IF;
@@ -196,7 +196,7 @@ BEGIN
   -- ZNLY-208: a tiered service is priced from the NEW team member's tier (nobody assigned / no tier = the standard price). Combo
   -- bookings keep their per-part prices. Nothing is paid here (guard above), so the price is free to move. A rupee discount stays
   -- a discount on top of the new price and never exceeds it.
-  v_base := public._reschedule_base_amount(v_orig.id, v_orig.service_id, v_orig.base_amount, p_therapist_id);   -- 525: the one pricing rule, shared with the customer's move
+  v_base := public._reschedule_base_amount(v_orig.id, v_orig.service_id, v_orig.base_amount, p_therapist_id);   -- 527: the one pricing rule, shared with the customer's move
   v_discount := LEAST(v_orig.discount_amount, v_base);
 
   -- Cancel the original BEFORE inserting the new row: this releases its room and
@@ -219,7 +219,7 @@ BEGIN
   PERFORM set_config('app.overlap_stamp', v_orig.allows_overlap::text, true);
   PERFORM set_config('app.extra_ok', 'on', true);  -- ZNLY-407: the copy keeps the original's extra minutes
   PERFORM set_config('app.owner_carry', 'on', true);  -- ZNLY-777: the copy keeps the original's owner, including "no owner" (no backfill)
-  -- 525: the customer's move keeps the status it had (Confirmed stays Confirmed) and, for a booking with no visit_id, gives the new row a FRESH visit_id (later copies carry it), and the
+  -- 527: the customer's move keeps the status it had (Confirmed stays Confirmed) and, for a booking with no visit_id, gives the new row a FRESH visit_id (later copies carry it), and the
   -- request row stores THAT as its visit_key, so the cap key COALESCE(visit_id, id) is the same on every later move and the cap cannot reset. A fresh uuid, NOT the old booking's id: visit
   -- functions resolve a key that equals a booking id as that booking (_visit_rows, 430), so a visit_id equal to the cancelled old row's id would make a staff visit edit land on the cancelled row.
   -- The staff path stays as it was: a new Pending row, visit_id carried as is.
@@ -228,7 +228,7 @@ BEGIN
   IF p_customer THEN PERFORM set_config('app.skip_online_notify', 'on', true); END IF;   -- the move writes ONE "Customer rescheduled" item itself; the new row must not also say "New online booking"
 
   -- New booking: same branch/service/customer/pricing/discount as the original;
-  -- date/start_time/therapist/room take the new values. Status starts Pending (staff) or as before (customer, 525) —
+  -- date/start_time/therapist/room take the new values. Status starts Pending (staff) or as before (customer, 527) —
   -- triggers compute end_time, start/end_datetime, final_amount, booking_number.
   INSERT INTO public.bookings (
     id, branch_id, room_id, service_id, therapist_id,
@@ -358,7 +358,7 @@ BEGIN
     RAISE EXCEPTION 'reschedule_booking: booking is not at one of your branches';
   END IF;
 
-  -- 525: everything after the caller's role / organization / branch is _reschedule_booking_impl (the same body the customer's move runs)
+  -- 527: everything after the caller's role / organization / branch is _reschedule_booking_impl (the same body the customer's move runs)
   RETURN public._reschedule_booking_impl(p_booking_id, p_date, p_start_time, p_therapist_id, p_room_id, p_reason, p_override_reason, auth.uid(), false);
 END;
 $function$;
@@ -669,7 +669,7 @@ REVOKE ALL ON FUNCTION public.marketplace_reschedule_booking(text, text, text, u
 GRANT EXECUTE ON FUNCTION public.marketplace_reschedule_booking(text, text, text, uuid, date, time without time zone, uuid, numeric, text[], timestamptz) TO service_role;
 COMMENT ON FUNCTION public.marketplace_reschedule_booking(text, text, text, uuid, date, time without time zone, uuid, numeric, text[], timestamptz) IS 'ZNLY-793: the customer''s own move. service_role only (the edge function marketplace-reschedule). Refusals are returned, only 40001 / 23505 are raised.';
 
-INSERT INTO public.schema_migrations (version, name) VALUES ('525', 'customer-reschedule-move') ON CONFLICT (version) DO NOTHING;
+INSERT INTO public.schema_migrations (version, name) VALUES ('527', 'customer-reschedule-move') ON CONFLICT (version) DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';
 

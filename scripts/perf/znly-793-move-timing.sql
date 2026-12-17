@@ -1,6 +1,6 @@
 -- ZNLY-793 AC11: speed of the customer move on a largest-tenant-sized day table (22,400 bookings in one branch). Scratch database only, ends in ROLLBACK.
--- Run after migrations 521, 524 and 525:  psql -v ON_ERROR_STOP=1 -f scripts/perf/znly-793-move-timing.sql   (it starts with the same fixtures and helpers as supabase/tests/znly-793.sql)
--- ZNLY-793 (migration 525): customer reschedule 2/3, the MOVE: _reschedule_booking_impl + marketplace_reschedule_booking. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
+-- Run after migrations 521, 524 and 527:  psql -v ON_ERROR_STOP=1 -f scripts/perf/znly-793-move-timing.sql   (it starts with the same fixtures and helpers as supabase/tests/znly-793.sql)
+-- ZNLY-793 (migration 527): customer reschedule 2/3, the MOVE: _reschedule_booking_impl + marketplace_reschedule_booking. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
 -- Scratch / CI database only. Everything runs in ONE transaction and ROLLS BACK.
 -- Needs 524 (the check and the requests table) and 521 (the free-time readers, for the AC5 property test).
 -- Two-session cases (two keys at once, a desk insert racing a move) need committed data: supabase/tests/znly-793-concurrent.sh.

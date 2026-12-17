@@ -10,7 +10,7 @@ P="psql $PGURL -v ON_ERROR_STOP=1 -At -q"
 CONN=$($P -c '\conninfo') || { echo "refusing: cannot connect"; exit 2; }
 SERVER=$(printf '%s\n' "$CONN" | awk -F'|' '$1 == "Host Address" { a = $2 } $1 == "Host" { h = $2 } END { print (a != "" ? a : h) }')
 case "$SERVER" in 127.0.0.1|::1) ;; *) echo "refusing: psql connected to '$SERVER', not a loopback address"; exit 2;; esac
-[ "$($P -c "select to_regprocedure('public.marketplace_reschedule_booking(text,text,text,uuid,date,time without time zone,uuid,numeric,text[],timestamptz)') is not null")" = t ] || { echo "refusing: migration 525 is not applied here"; exit 2; }
+[ "$($P -c "select to_regprocedure('public.marketplace_reschedule_booking(text,text,text,uuid,date,time without time zone,uuid,numeric,text[],timestamptz)') is not null")" = t ] || { echo "refusing: migration 527 is not applied here"; exit 2; }
 TMP=$(mktemp -d)
 ORG=79399000-0000-0000-0000-00000000000a; BR=79399000-0000-0000-0000-0000000000a1; RM=79399000-0000-0000-0000-0000000e00a1; SV=79399000-0000-0000-0000-0000000f00a1
 T1=79399000-0000-0000-0000-000000000001; T2=79399000-0000-0000-0000-000000000002; MGR=79399000-0000-0000-0000-000000000102

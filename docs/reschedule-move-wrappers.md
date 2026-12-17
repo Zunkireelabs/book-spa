@@ -1,10 +1,10 @@
-# Customer reschedule: the move and its edge function (ZNLY-793, migration 525)
+# Customer reschedule: the move and its edge function (ZNLY-793, migration 527)
 
-For the marketplace lead. Everything goes through ONE edge function, `marketplace-reschedule` (this repo, `supabase/functions/marketplace-reschedule/`). It is thin: it checks the caller and the shape of the body, calls one database function and returns its answer. Deployed by hand after migration 525 is in the target's ledger (not before: the function calls 525).
+For the marketplace lead. Everything goes through ONE edge function, `marketplace-reschedule` (this repo, `supabase/functions/marketplace-reschedule/`). It is thin: it checks the caller and the shape of the body, calls one database function and returns its answer. Deployed by hand after migration 527 is in the target's ledger (not before: the function calls 527).
 
 - **URL**: `POST <supabase url>/functions/v1/marketplace-reschedule`, header `Authorization: Bearer <MARKETPLACE_SELF_SERVICE_SECRET>` (the cancel's secret). The caller vouches that `email` is the signed-in customer's verified address.
 - **Case and spaces**: `org_slug` and `booking_number` are matched exactly (the number is only trimmed; `bk-...` in lower case is NOT found). `email` is trimmed and lower-cased.
-- **Marketplace must not show "Reschedule" until 525 is live** on that studio's database, and only when the lookup says `reschedule.can_reschedule` (524).
+- **Marketplace must not show "Reschedule" until 527 is live** on that studio's database, and only when the lookup says `reschedule.can_reschedule` (524).
 
 ## HTTP answers (all actions)
 | HTTP | body | when |

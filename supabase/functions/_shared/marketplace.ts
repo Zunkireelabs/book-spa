@@ -205,7 +205,7 @@ export function isRetryableRpcError(error: { code?: string } | null | undefined)
   return error?.code === '40P01' || error?.code === '40001' || error?.code === '23505';
 }
 
-// ZNLY-793: the customer's reschedule (marketplace-reschedule). One function, four actions: the three free-time readers of migration 521 and the move of 525.
+// ZNLY-793: the customer's reschedule (marketplace-reschedule). One function, four actions: the three free-time readers of migration 521 and the move of 527.
 export type RescheduleAction = 'busy_times' | 'branch_busy' | 'open_times' | 'move';
 export const RESCHEDULE_ACTIONS: readonly RescheduleAction[] = ['busy_times', 'branch_busy', 'open_times', 'move'];
 export interface RescheduleBody {

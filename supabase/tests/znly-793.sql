@@ -1,4 +1,4 @@
--- ZNLY-793 (migration 525): customer reschedule 2/3, the MOVE: _reschedule_booking_impl + marketplace_reschedule_booking. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
+-- ZNLY-793 (migration 527): customer reschedule 2/3, the MOVE: _reschedule_booking_impl + marketplace_reschedule_booking. Spec: temp_ss/SPEC-customer-reschedule-slices-2-3.md.
 -- Scratch / CI database only. Everything runs in ONE transaction and ROLLS BACK.
 -- Needs 524 (the check and the requests table) and 521 (the free-time readers, for the AC5 property test).
 -- Two-session cases (two keys at once, a desk insert racing a move) need committed data: supabase/tests/znly-793-concurrent.sh.
