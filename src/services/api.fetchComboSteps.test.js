@@ -1,33 +1,28 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// ZNLY-791: fetchComboSteps reads one booking's steps in display order; any other booking comes back as an empty list.
+// ZNLY-791: fetchComboSteps reads one booking's steps through get_combo_steps (a DEFINER function, so a restricted login gets them too); any other booking is an empty list.
 let result;
 const calls = [];
-vi.mock('../lib/supabase', () => {
-  const chain = (name) => ({
-    select: (cols) => { calls.push({ name, cols }); return chain(name); },
-    eq: (col, val) => { calls.push({ eq: [col, val] }); return chain(name); },
-    order: async (col, opts) => { calls.push({ order: [col, opts] }); return result; },
-  });
-  return { supabase: { from: (t) => chain(t) }, default: {} };
-});
+vi.mock('../lib/supabase', () => ({
+  supabase: { rpc: async (fn, args) => { calls.push({ fn, args }); return result; } },
+  default: {},
+}));
 
 import { fetchComboSteps } from './api';
 
 beforeEach(() => { calls.length = 0; });
 
 describe('fetchComboSteps (ZNLY-791)', () => {
-  it('reads booking_combo_items for the booking, ordered by display_order', async () => {
-    result = { data: [{ id: 'i1' }, { id: 'i2' }], error: null };
+  it('calls get_combo_steps for the booking and returns its rows as they come', async () => {
+    result = { data: [{ id: 'i1', service: { name: 'Face' } }, { id: 'i2' }], error: null };
     const r = await fetchComboSteps('b1');
-    expect(calls[0].name).toBe('booking_combo_items');
-    expect(calls[0].cols).toMatch(/service:services\(name, duration_minutes, requires_therapist\)/);
-    expect(calls).toContainEqual({ eq: ['booking_id', 'b1'] });
-    expect(calls).toContainEqual({ order: ['display_order', { ascending: true }] });
-    expect(r).toEqual({ data: [{ id: 'i1' }, { id: 'i2' }], error: null });
+    expect(calls).toEqual([{ fn: 'get_combo_steps', args: { p_booking_id: 'b1' } }]);
+    expect(r).toEqual({ data: [{ id: 'i1', service: { name: 'Face' } }, { id: 'i2' }], error: null });
   });
 
-  it('a booking with no steps is an empty list, not null', async () => {
+  it('a booking with no steps (or one the caller may not open) is an empty list, not null', async () => {
+    result = { data: [], error: null };
+    expect(await fetchComboSteps('b2')).toEqual({ data: [], error: null });
     result = { data: null, error: null };
     expect(await fetchComboSteps('b2')).toEqual({ data: [], error: null });
   });

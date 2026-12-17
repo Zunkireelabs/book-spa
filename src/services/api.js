@@ -3606,16 +3606,14 @@ export async function assignComboLine({ itemId, therapistId, startTime, roomId, 
   }
 }
 
-// ZNLY-791: the steps of one combo booking (empty for any other booking), in display order. The panel's Assign tab uses "non-empty" as its combo test.
+// ZNLY-791 (migration 524): the steps of one combo booking (empty for any other booking, or one the caller may not open), in display order. The panel's Assign tab uses
+// "non-empty" as its combo test. Read through get_combo_steps (SECURITY DEFINER with its own access checks), because a login with customer details or prices hidden cannot
+// read booking_combo_items directly. The rows come back in the shape the panel already uses (service / room / therapist embedded).
 export async function fetchComboSteps(bookingId) {
   try {
-    const { data, error } = await supabase
-      .from('booking_combo_items')
-      .select('id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, requires_therapist), room:rooms(id, requires_therapist), therapist:therapists(id, name)')
-      .eq('booking_id', bookingId)
-      .order('display_order', { ascending: true });
+    const { data, error } = await supabase.rpc('get_combo_steps', { p_booking_id: bookingId });
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: Array.isArray(data) ? data : [], error: null };
   } catch (error) {
     console.error('[API] fetchComboSteps error:', error.message);
     return { data: null, error: plainError(error) };

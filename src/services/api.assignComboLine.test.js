@@ -44,4 +44,18 @@ describe('assignComboLine (ZNLY-791)', () => {
     expect(r.error.code).toBe('THERAPIST_CONFLICT');
     expect(r.error.message).toMatch(/already booked/i);
   });
+
+  it('an In-Progress refusal keeps its code and reads in plain words (no code prefix, no database text)', async () => {
+    rpcResult = { data: null, error: { code: 'P0003', message: 'COMBO_LINE_STAFF_REQUIRED: This booking has started, so every step that needs someone must keep a team member. Pick one for this step.' } };
+    const r = await assignComboLine({ itemId: 'i', therapistId: null });
+    expect(r.error.code).toBe('COMBO_LINE_STAFF_REQUIRED');
+    expect(r.error.message).toBe('This booking has started, so every step that needs someone must keep a team member. Pick one for this step.');
+  });
+
+  it('a malformed change is refused with its code and a plain sentence', async () => {
+    rpcResult = { data: null, error: { code: 'P0001', message: 'COMBO_LINE_BAD_CHANGES: start_time must be HH:MM.' } };
+    const r = await assignComboLine({ itemId: 'i', startTime: '' });
+    expect(r.error.code).toBe('COMBO_LINE_BAD_CHANGES');
+    expect(r.error.message).toBe("That change isn't valid. Reload the booking and try again.");
+  });
 });
