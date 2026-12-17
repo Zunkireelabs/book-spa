@@ -277,7 +277,10 @@ DECLARE
 BEGIN
   PERFORM count(*) FROM public.public_check_therapist_bookings_range('zz786-a', a1::uuid, pg_temp.day(0), pg_temp.day(3));
   PERFORM count(*) FROM public.public_check_branch_bookings_range(a1::uuid, pg_temp.day(0), pg_temp.day(3));
+  -- the no_staff set (enforce on; day 0 has bookings, so OVERLAP rows exist for it to test against)
+  UPDATE organizations SET enforce_staff_availability = true WHERE slug = 'zz786-a';
   PERFORM count(*) FROM public.public_check_branch_bookings_range(a1::uuid, pg_temp.day(0), pg_temp.day(3), '78600000-0000-0000-0000-0000000f00a1', 60);
+  UPDATE organizations SET enforce_staff_availability = false WHERE slug = 'zz786-a';
   PERFORM public.public_get_open_any_times('zz786-a', a1::uuid, pg_temp.day(0), '[{"service_id": "78600000-0000-0000-0000-0000000f00a1"}]');
   PERFORM public._online_busy_day('zz786-a', a1::uuid, pg_temp.day(0));
   calls := COALESCE(pg_stat_get_xact_function_calls(fn), 0);

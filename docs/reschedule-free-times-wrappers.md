@@ -56,9 +56,11 @@ Everyone else's bookings, blocks, leave, shifts and closed days count exactly as
 argument, `p_exclude_visit uuid` (a visit key: `bookings.visit_id`, or the booking's own id when it has no visit). The old signature is kept as a
 one-line call of the variant with NULL, so every other caller, grant and test is unchanged. `_online_open_any_times` is the body of
 `public_get_open_any_times` with the exclude; the public function calls it with NULL. The new signatures are executable by `service_role` only.
-With `p_exclude_visit` NULL (every public read) nothing is looked up: the two plpgsql readers skip the visit lookup (`v_ex` is `'{}'`), and the
-branch reader's `NOT EXISTS (... ex ...)` sits behind `p_exclude_visit IS NULL OR`, so the CTE is never read and no anti-join is built. Results are
-byte-identical to stage's; `supabase/tests/znly-786.sql` counts the lookups (`pg_stat_get_xact_function_calls`) and fails if a public read makes one.
+With `p_exclude_visit` NULL (every public read) the visit is never looked up (`_public_visit_rows` is not called): the two plpgsql readers set `v_ex` to
+`'{}'`, and in the branch reader both uses of its `ex` CTE (the room-row `NOT EXISTS`, and the `no_staff` set's OVERLAP-label test) sit behind a
+`p_exclude_visit IS NULL OR` / `p_exclude_visit IS NOT NULL AND` guard, so the CTE is never read and no anti-join is built. Results are byte-identical
+to stage's; `supabase/tests/znly-786.sql` counts the lookups (`pg_stat_get_xact_function_calls`) over the therapist, branch, `no_staff` (enforce on),
+Any-day and busy-day public reads and fails if one makes a lookup.
 
 ## Speed (CLAUDE.md rule 10), local, ~200k bookings in one org (3 branches, 36 staff, 2 years), warm, mean of 60 runs
 | Read | before (stage) | after, nothing excluded | after, visit excluded |
