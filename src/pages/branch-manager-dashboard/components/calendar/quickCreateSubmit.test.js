@@ -104,11 +104,11 @@ describe('combo save is one request (ZNLY-590)', () => {
     { serviceId: 's1', componentId: 'c1', defaultTiming: 'sequential', therapistId: 't1', roomId: null, durationMinutes: 60 },
     { serviceId: 's2', componentId: 'c2', defaultTiming: 'sequential', therapistId: 't2', roomId: 'r2', durationMinutes: 30 },
   ], roomId: 'r1' };
-  it('sends the lines with the booking (offsets from comboLineItems) and writes nothing else', async () => {
+  it('sends the lines with the booking (back to back, ZNLY-791) and writes nothing else', async () => {
     const r = await submitQuickCreate({ formData: comboForm, branchId: 'br', guard });
     expect(createBooking).toHaveBeenCalledTimes(1);
     const items = createBooking.mock.calls[0][0].comboItems;
-    expect(items.map((i) => [i.service_id, i.room_id, i.start_time, i.display_order])).toEqual([['s1', 'r1', '10:00:00', 0], ['s2', 'r2', '11:00:00', 1]]);
+    expect(items.map((i) => [i.service_id, i.start_time, i.display_order])).toEqual([['s1', '10:00:00', 0], ['s2', '11:00:00', 1]]);
     expect(r.toast.msg).toBe('Booking created successfully');
   });
   it('a refused save returns the error (form stays filled) and no "booking created" toast', async () => {
@@ -116,6 +116,12 @@ describe('combo save is one request (ZNLY-590)', () => {
     const r = await submitQuickCreate({ formData: comboForm, branchId: 'br', guard });
     expect(r.toast).toBeUndefined();
     expect(r.error).toMatch(/too few places/);
+  });
+  it('ZNLY-791: steps are sent back to back in the chosen order with no staff or room', async () => {
+    await submitQuickCreate({ formData: { ...comboForm, comboAssignments: [
+      { serviceId: 's2', componentId: 'c2', durationMinutes: 90 }, { serviceId: 's1', componentId: 'c1', durationMinutes: 60 }] }, branchId: 'br', guard });
+    const items = createBooking.mock.calls[0][0].comboItems;
+    expect(items.map((i) => [i.service_id, i.start_time, i.display_order, i.therapist_id, i.room_id])).toEqual([['s2', '10:00:00', 0, null, null], ['s1', '11:30:00', 1, null, null]]);
   });
   it('a plain booking sends no lines', async () => {
     await submitQuickCreate({ formData: form, branchId: 'br', guard });
