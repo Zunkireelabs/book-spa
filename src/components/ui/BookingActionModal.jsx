@@ -465,6 +465,8 @@ const BookingActionModal = ({
   // ZNLY-791: a combo's Assign tab is one row per step. A booking with steps IS a combo, so the tab asks once when it opens (no flag needed).
   const [comboLoad, setComboLoad] = useState(null);    // { id, steps, error } for the booking last read; null = not read yet
   const [stepMsg, setStepMsg] = useState('');           // the failing step's own refusal text (the guide card may reword it)
+  const saveStepsRef = useRef(null);
+  const [comboRetry, setComboRetry] = useState(0);       // the Retry link on a failed steps read
   const [stepPicks, setStepPicks] = useState({});      // { [itemId]: { therapistId, roomId, start } }
   useEffect(() => { setStepPicks({}); }, [booking?.bookingId]);
   // ZNLY-791: only a COMBO is asked for its steps (nothing is requested for any other booking). A combo is known from signals already in hand, no request:
@@ -483,7 +485,8 @@ const BookingActionModal = ({
     const id = comboWantedId;
     fetchComboSteps(id).then(({ data, error }) => {
       if (!live) return;
-      setComboLoad({ id, steps: data || [], error });
+      // A failed RE-read keeps the steps already on screen for this booking (and says so); wiping them would drop the panel to the booking-level rows.
+      setComboLoad((prev) => (error && prev?.id === id ? { ...prev, error } : { id, steps: data || [], error }));
       // A step with no start (should not exist) is pre-filled with the booking's own start so Save sends a real one.
       const fill = {};
       for (const st of data || []) if (!st.start_time) fill[st.id] = { start: String(booking.startTime || booking.time || '').slice(0, 5) };
@@ -491,10 +494,12 @@ const BookingActionModal = ({
     });
     return () => { live = false; };
     // The same refresh triggers as the panel's own read, so a save elsewhere (drag, status change) reloads the steps.
-  }, [comboWantedId, booking?.status, booking?.startTime, booking?.therapist?.id, stepsSig, blockReload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [comboWantedId, booking?.status, booking?.startTime, booking?.therapist?.id, stepsSig, blockReload, comboRetry]); // eslint-disable-line react-hooks/exhaustive-deps
   const comboId = booking?.bookingId;
   const comboSteps = comboId && comboLoad?.id === comboId ? comboLoad.steps : [];
   const comboLoading = activeTab === 'assign' && !!comboId && ((comboKnown && comboLoad?.id !== comboId) || comboUndecided);
+  // A combo whose steps could not be read: no step rows, and NOT the booking-level rows either (their Save would put ONE person on every step).
+  const comboFailed = comboKnown && !comboLoading && comboSteps.length === 0 && comboLoad?.id === comboId && !!comboLoad.error;
   const [perService, setPerService] = useState(false); // Discount tab: "Set a different discount per service"
   const pendingTabRef = useRef(null); // a click on another service keeps the tab you are on
   const holdTabRef = useRef(null);    // ZNLY-402 A4: Apply / Remove discount re-opens the panel on each saved row; this keeps the Discount tab through the whole loop
@@ -1515,13 +1520,15 @@ const BookingActionModal = ({
       const { error, failed } = await saveSteps(stepsChanged, (st) => stepGuard((overrideReason) => assignComboLine({
         itemId: st.itemId, therapistId: st.therapistId, roomId: st.roomId, startTime: st.startTime, overrideReason,
       })));
-      if (error) { retryRef.current = () => handleSaveSteps(); setFailedName(failed?.name || null); setStepMsg(error.message || ''); setActionError(guideFor(error)); }
+      if (error) { retryRef.current = () => saveStepsRef.current?.(); setFailedName(failed?.name || null); setStepMsg(error.message || ''); setActionError(guideFor(error)); }
       else setStepPicks({});
       await onRefreshBooking?.(booking.bookingId); // also after a refusal: the earlier steps did save
       setBlockReload((n) => n + 1);
     } catch (e) { setActionError(guideFor(e)); } finally { setIsLoading(false); }
   };
+  saveStepsRef.current = handleSaveSteps; // the retry calls the LATEST handler, so picks edited after a failure are what it sends
   const handleAssignAll = async () => {
+    if (comboFailed) return;
     if (comboSteps.length) return handleSaveSteps();
     if (!multiStaffChanged.length) return;
     setIsLoading(true); setActionError(null); setFailedName(null);
@@ -2018,7 +2025,7 @@ const BookingActionModal = ({
             )}
           </div>
           <div className="flex-1" />
-          {activeTab === 'assign' && (comboSteps.length ? stepsEditable : block.rows.some(multiStaffEditable)) ? (
+          {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) ? (
             <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete) : (!multiStaffChanged.length || multiStaffIncomplete)}>Save assignment</Button>
           ) : null}
         </>
@@ -2904,14 +2911,17 @@ const BookingActionModal = ({
                 isWithinBranchHours={isWithinBranchHours}
                 branchHoursLabel={formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)}
                 error={(<>
+                  {comboLoad?.error && <p data-combo-stale className="text-[12px] text-warning">Could not refresh the steps; showing what was loaded. <button type="button" className="underline" onClick={() => setComboRetry((n) => n + 1)}>Retry</button></p>}
                   {stepsMissing && <p data-steps-missing className="text-[12px] text-warning">Pick a {(staffLabel || 'team member').toLowerCase()} for {stepsMissing.service?.name || 'this step'}.</p>}
                   {actionError && <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{failedName && <p className="mt-1.5 text-xs text-text-secondary">Not saved for {failedName}{stepMsg ? `: ${stepMsg}` : '.'} Steps saved before it stay saved.</p>}</>}
                 </>)}
               />
             )}
-            {activeTab === 'assign' && !comboLoading && comboSteps.length === 0 && (
+            {activeTab === 'assign' && comboFailed && (
+              <p data-combo-failed className="text-[13px] text-text-secondary">Could not load the steps of this booking. <button type="button" className="underline" onClick={() => setComboRetry((n) => n + 1)}>Retry</button></p>
+            )}
+            {activeTab === 'assign' && !comboLoading && !comboFailed && comboSteps.length === 0 && (
               <>
-              {comboLoad?.error && <p className="text-[12px] text-text-secondary">Could not check for combo steps. <button type="button" className="underline" onClick={() => setBlockReload((n) => n + 1)}>Retry</button></p>}
               <BookingStaffRows
                 rows={block.rows.filter((r) => !r.dead)}
                 picks={rowPicks}
@@ -4360,7 +4370,7 @@ const BookingActionModal = ({
                   <Button variant="outline" onClick={showAdminCorrection ? requestCorrectionClose : onClose} className="min-h-touch sm:min-h-0">
                     Close
                   </Button>
-                  {activeTab === 'assign' && (comboSteps.length ? stepsEditable : block.rows.some(multiStaffEditable)) && (
+                  {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) && (
                     <Button
                       variant="primary"
                       onClick={handleAssignAll}

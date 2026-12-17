@@ -26,6 +26,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   acknowledgeBooking: vi.fn(async () => ({ data: null, error: null })),
   fetchBookingCreator: vi.fn(async () => ({ data: null, error: null })),
   fetchComboSteps: vi.fn((id) => {
+    if (steps.failNext) return Promise.resolve({ data: null, error: { message: 'Failed to fetch' } });
     const r = steps.byId[id];
     if (r === 'pending') return new Promise((res) => { steps.release[id] = () => res({ data: steps.late[id], error: null }); });
     return Promise.resolve({ data: r || [], error: null });
@@ -43,7 +44,7 @@ beforeAll(() => {
   window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   window.HTMLElement.prototype.scrollIntoView = window.HTMLElement.prototype.scrollIntoView || (() => {});
 });
-beforeEach(() => { picker.ready = true; vi.mocked(fetchComboSteps).mockClear(); steps.byId = {}; steps.release = {}; steps.late = {}; save.calls = []; save.results = {}; });
+beforeEach(() => { picker.ready = true; vi.mocked(fetchComboSteps).mockClear(); steps.byId = {}; steps.release = {}; steps.late = {}; steps.failNext = false; save.calls = []; save.results = {}; });
 afterEach(cleanup);
 
 function rowOf(b) {
@@ -195,5 +196,51 @@ describe('combo Assign tab in the booking panel (ZNLY-791)', () => {
     await waitFor(() => expect(save.calls.length).toBe(1));
     // only the edited field is sent: the stale person / room are not written back over the drag
     expect(save.calls[0]).toEqual({ itemId: 'a', therapistId: undefined, roomId: undefined, startTime: '09:00', overrideReason: 'because' });
+  });
+
+  it('a failed RE-read keeps the steps and Save; the booking-level rows are never shown for a combo', async () => {
+    const day = (start) => [{ id: 'c1', booking_combo_items: [{ id: 'a', therapist_id: 't1', room_id: null, start_time: start }] }];
+    steps.byId.c1 = [step('a', 'Face', '11:00:00', 't1')];
+    const { rerender } = render(ui(view('c1'), day('11:00:00')));
+    await rowsReady(1);
+    setHour('a', '9');
+    steps.failNext = true;
+    const reads = fetchComboSteps.mock.calls.length;
+    rerender(ui(view('c1'), day('11:15:00'))); // the day data changed -> a re-read, which fails
+    await waitFor(() => expect(fetchComboSteps.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(document.querySelector('[data-combo-stale]')).toBeTruthy());
+    expect(document.querySelectorAll('[data-combo-step]').length).toBe(1);   // rows kept
+    expect(document.querySelector('[data-staff-rows]')).toBeNull();           // never the booking-level rows
+    expect(saveBtn().disabled).toBe(false);                                   // Save kept, with the edit
+  });
+
+  it('a combo whose FIRST read fails shows a retry line, no booking-level rows and no Save; Retry recovers', async () => {
+    steps.failNext = true;
+    steps.byId.c1 = [step('a', 'Face', '11:00:00', 't1')];
+    render(ui(view('c1')));
+    await waitFor(() => expect(document.querySelector('[data-combo-failed]')).toBeTruthy());
+    expect(document.querySelector('[data-staff-rows]')).toBeNull();
+    expect(screen.queryAllByText(/Save assignment/i).length).toBe(0);
+    steps.failNext = false;
+    fireEvent.click(screen.getByText('Retry'));
+    await rowsReady(1);
+    expect(document.querySelector('[data-combo-failed]')).toBeNull();
+  });
+
+  it('Retry after a failed Save sends the CURRENT picks, not the ones from the failed attempt', async () => {
+    steps.byId.c1 = [step('a', 'Face', '11:00:00', 't1'), step('b', 'Foot', '11:30:00', 't1')];
+    save.results.b = { data: null, error: { code: 'SOMETHING_ODD', message: 'boom' } };   // an unknown code: the guide card offers "Try again"
+    render(ui(view('c1')));
+    await rowsReady(2);
+    setHour('b', '10');
+    await waitFor(() => expect(saveBtn().disabled).toBe(false));
+    fireEvent.click(saveBtn());
+    await screen.findByText(/Not saved for Foot/);
+    expect(save.calls.map((c) => [c.itemId, c.startTime])).toEqual([['b', '10:30']]);
+    setHour('b', '9');                                    // edited AFTER the failure
+    save.results.b = undefined;
+    fireEvent.click(screen.getAllByRole('button', { name: /^try again$/i })[0]);
+    await waitFor(() => expect(save.calls.length).toBe(2));
+    expect(save.calls[1]).toMatchObject({ itemId: 'b', startTime: '09:30' });
   });
 });
