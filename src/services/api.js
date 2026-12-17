@@ -7100,19 +7100,21 @@ export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
     const vis = await resolveVisibility(profile);
-    let query = supabase
-      .from('bookings')
-      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), room:rooms(requires_therapist), booking_therapists(therapist_id), booking_combo_items(id, therapist_id, room_id, service:services(requires_therapist), room:rooms(requires_therapist))')
-      .gte('date', fromDate)
-      .lte('date', toDate)
-      .is('therapist_id', null)
+    const cols = 'id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), room:rooms(requires_therapist), booking_therapists(therapist_id), booking_combo_items(id, therapist_id, room_id, service:services(requires_therapist), room:rooms(requires_therapist))';
+    const base = (select) => withBranch(supabase.from('bookings').select(select)
+      .gte('date', fromDate).lte('date', toDate)
       .not('status', 'in', '("Cancelled","No Show","Completed")')
-      .order('date')
-      .order('start_time')
-      .limit(300);
-    query = withBranch(query, branchId);
-    const { data, error } = await query;
-    if (error) throw error;
+      .order('date').order('start_time').limit(300), branchId);
+    // A combo's people live on its steps, so a combo with a booking-level person can still have an open step (legacy rows): read combos by service, not by therapist_id.
+    const [plain, combos] = await Promise.all([
+      base(cols).is('therapist_id', null),
+      base(cols.replace('service:services(', 'service:services!inner(')).eq('service.is_combo', true),
+    ]);
+    if (plain.error) throw plain.error;
+    if (combos.error) throw combos.error;
+    const seen = new Set();
+    const data = [...(plain.data || []), ...(combos.data || [])].filter((b) => !seen.has(b.id) && seen.add(b.id))
+      .sort((x, y) => x.date.localeCompare(y.date) || String(x.start_time).localeCompare(String(y.start_time)));
     let rows = (data || []).filter(needsStaff); // ZNLY-791: one rule for the badge and the tray (a combo counts while a step needs a person)
     if (!vis.canViewCustomerDetails) rows = rows.map((b) => ({ ...b, customer_name: maskCustomerName(b.customer_name), customer_phone: maskPhone(b.customer_phone) }));
     return { data: rows, error: null };
