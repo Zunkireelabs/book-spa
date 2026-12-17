@@ -230,11 +230,11 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Give it to Asha/);
     expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
   });
-  // ZNLY-791: a combo is created by choosing only the ORDER of its steps: they run back to back (even one that used to run alongside), unassigned, no staff
+  // ZNLY-791: a combo is created by choosing only the ORDER of its steps: they run back to back, unassigned, no staff
   // or room pick per step; the up / down buttons reorder them and Create stays enabled.
   it('ZNLY-791: combo steps are listed back to back with up / down, no staff pick; moving one down swaps the order', async () => {
-    const comp = (id, minutes, timing) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, defaultTiming: timing, defaultSameStaff: true, defaultSameRoom: true, service: { id, name: id === 'x1' ? 'Hot stone' : 'Foot spa', durationMinutes: minutes, priceNpr: 1 } });
-    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 60, 'sequential'), comp('x2', 30, 'concurrent')], error: null });
+    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, service: { id, name: id === 'x1' ? 'Hot stone' : 'Foot spa', durationMinutes: minutes, priceNpr: 1 } });
+    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 60), comp('x2', 30)], error: null });
     const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 90, requires_therapist: true, is_combo: true }];
     const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's2', walkIn: true };
     const { container } = render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }, { id: 't2', name: 'Asha Rai' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
@@ -249,7 +249,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.getByRole('button', { name: /move foot spa up/i }).disabled).toBe(true);
   });
   it('ZNLY-791: a combo that would run past midnight blocks Create with the plain reason', async () => {
-    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true, service: { id, name: id, durationMinutes: minutes } });
+    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, service: { id, name: id, durationMinutes: minutes } });
     fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 90), comp('x2', 90)], error: null });
     const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 180, requires_therapist: true, is_combo: true }];
     const slot = { day: '2026-11-22', hour: 23, minute: 0, defaultServiceId: 's2', walkIn: true };

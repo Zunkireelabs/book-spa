@@ -49,8 +49,8 @@ describe('past midnight (ZNLY-791): never wrap onto the same date', () => {
   });
 });
 
-describe('comboLines.js stays as the online flow uses it', () => {
-  it('still exports its helpers', () => {
-    expect(Object.keys(comboLines).sort()).toEqual(['comboInheritProblems', 'comboLineItems', 'comboOffsets', 'comboRoomPlan']);
+describe('comboLines.js keeps what the booking paths use', () => {
+  it('exports the line builder (back to back); the inherited-staff and room-plan helpers went with the per-step settings (migration 526)', () => {
+    expect(Object.keys(comboLines).sort()).toEqual(['comboLineItems', 'comboOffsets']);
   });
 });

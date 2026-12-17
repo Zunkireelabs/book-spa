@@ -102,7 +102,7 @@ const ServiceDetailPage = () => {
   const [allServices, setAllServices] = useState([]);
   // ZNLY-611: a combo's price is the sum of its steps (what the booking charges); tier prices of every service, read once when the page shows a combo.
   const [stepTiers, setStepTiers] = useState(null);
-  // comboComponents: [{ serviceId, defaultTiming: 'sequential'|'concurrent', defaultSameStaff: bool }]
+  // comboComponents: [{ serviceId }] in step order (the steps run back to back; migration 526 removed the per-step timing / staff / room settings)
   const [comboComponents, setComboComponents] = useState([]);
   const [comboSearchQuery, setComboSearchQuery] = useState('');
 
@@ -541,20 +541,14 @@ const ServiceDetailPage = () => {
                   <SettingsRow title="Combo Components" description="Which services make up this combo. Who does each one, where and when is set on the booking.">
                     <div className="space-y-3">
                       {comboComponents.length > 0 && (() => {
-                        // Walk components in the order they were added, computing each one's
-                        // start offset: "concurrent" starts alongside the previous component
-                        // (parallel — needs its own staff to actually happen at once);
-                        // "sequential" starts once everything so far has finished. The
-                        // running total is the furthest end point reached.
+                        // Walk components in step order, computing each one's start offset: every step starts when the one before it ends.
                         let cursor = 0;
-                        let previousStart = 0;
                         const schedule = comboComponents.map((c) => {
                           const svc = allServices.find((s) => s.id === c.serviceId);
                           const duration = svc?.duration_minutes || 0;
-                          const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
+                          const start = cursor;
                           const end = start + duration;
-                          cursor = Math.max(cursor, end);
-                          previousStart = start;
+                          cursor = end;
                           return { ...c, name: svc?.name || 'Service', duration, start, end };
                         });
                         const totalDuration = cursor;

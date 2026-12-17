@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// ZNLY-791: a save of a combo (the page shows no timing / staff / room toggles any more) sends each step's stored defaults unchanged.
+// ZNLY-791 (migration 526): a combo save sends each step's service and its position; the per-step settings no longer exist.
 const calls = [];
 vi.mock('../lib/supabase', () => ({
   supabase: {
@@ -16,18 +16,15 @@ import { toComboState, newComboComponent } from '../utils/comboComponents';
 
 beforeEach(() => { calls.length = 0; });
 
-describe('setServiceComboComponents round trip (ZNLY-791)', () => {
-  it('writes back concurrent / different staff / different room exactly as loaded', async () => {
-    const loaded = [{ serviceId: 's1', defaultTiming: 'concurrent', defaultSameStaff: false, defaultSameRoom: false }, { serviceId: 's2', defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true }];
+describe('setServiceComboComponents (ZNLY-791)', () => {
+  it('sends the service and the array position, and nothing else per step', async () => {
+    const loaded = [{ serviceId: 's2', displayOrder: 1, legacy: true }, { serviceId: 's1', displayOrder: 0 }];
     await setServiceComboComponents('combo', toComboState(loaded));
     expect(calls[0].fn).toBe('set_service_combo_components');
-    expect(calls[0].args.p_components).toEqual([
-      { service_id: 's1', display_order: 0, default_timing: 'concurrent', default_same_staff: false, default_same_room: false },
-      { service_id: 's2', display_order: 1, default_timing: 'sequential', default_same_staff: true, default_same_room: true },
-    ]);
+    expect(calls[0].args.p_components).toEqual([{ service_id: 's1', display_order: 0 }, { service_id: 's2', display_order: 1 }]);
   });
-  it('a step added on the page is written with the defaults', async () => {
-    await setServiceComboComponents('combo', [newComboComponent('s3')]);
-    expect(calls[0].args.p_components).toEqual([{ service_id: 's3', display_order: 0, default_timing: 'sequential', default_same_staff: true, default_same_room: true }]);
+  it('a step added on the page is appended in order', async () => {
+    await setServiceComboComponents('combo', [...toComboState([{ serviceId: 's1', displayOrder: 0 }]), newComboComponent('s3')]);
+    expect(calls[0].args.p_components).toEqual([{ service_id: 's1', display_order: 0 }, { service_id: 's3', display_order: 1 }]);
   });
 });

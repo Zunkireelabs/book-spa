@@ -8474,9 +8474,8 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
         components: (components || []).map((c) => ({
           serviceId: c.serviceId,
           componentId: c.componentId,
-          defaultTiming: c.defaultTiming,
           durationMinutes: c.service?.durationMinutes,
-          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+          therapistId: person.therapistId || null, // the person chosen for the booking does every step (back to back)
         })),
       }),
       error: null,
@@ -11376,17 +11375,14 @@ export async function deleteCustomerDocument(documentId) {
   }
 }
 
-// Combo bundle membership (migration-288/289) — which services make up a combo
-// service, plus the per-component defaults (default_timing: does this component
-// start alongside the previous one or only after it ends; default_same_staff:
-// prefill the booking's primary therapist for this component, or require picking
-// a separate one) the booking flow uses to prefill `booking_combo_items` rows.
+// Combo bundle membership (migration-288/289) — which services make up a combo service, in step order (the steps run back to back; migration 526 removed
+// the per-component timing / same-staff / same-room settings).
 export async function fetchServiceComboComponents(serviceId) {
   try {
     if (!serviceId) return { data: [], error: null };
     const { data, error } = await supabase
       .from('combo_package_components')
-      .select('id, service_id, display_order, default_timing, default_same_staff, default_same_room, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
+      .select('id, service_id, display_order, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
       .eq('combo_service_id', serviceId)
       .order('display_order', { ascending: true });
     if (error) throw error;
@@ -11395,9 +11391,6 @@ export async function fetchServiceComboComponents(serviceId) {
         componentId: r.id,
         serviceId: r.service_id,
         displayOrder: r.display_order,
-        defaultTiming: r.default_timing,
-        defaultSameStaff: r.default_same_staff,
-        defaultSameRoom: r.default_same_room,
         service: r.service ? { id: r.service.id, name: r.service.name, durationMinutes: r.service.duration_minutes, priceNpr: Number(r.service.price_npr) } : null,
       })),
       error: null,
@@ -11410,7 +11403,7 @@ export async function fetchServiceComboComponents(serviceId) {
 
 // Atomic replace of a combo service's component list. Delegates to
 // set_service_combo_components (migration-289), mirroring setServiceTherapists.
-// components: [{ serviceId, displayOrder, defaultTiming, defaultSameStaff, defaultSameRoom }]
+// components: [{ serviceId, displayOrder }] (the array order is the step order)
 export async function setServiceComboComponents(comboServiceId, components) {
   try {
     const { error: authError } = await getAuthenticatedUser();
@@ -11419,9 +11412,6 @@ export async function setServiceComboComponents(comboServiceId, components) {
     const payload = (components || []).map((c, index) => ({
       service_id: c.serviceId,
       display_order: c.displayOrder != null ? c.displayOrder : index,
-      default_timing: c.defaultTiming || 'sequential',
-      default_same_staff: c.defaultSameStaff !== false,
-      default_same_room: c.defaultSameRoom !== false,
     }));
 
     const { data, error } = await supabase.rpc('set_service_combo_components', {

@@ -1,10 +1,9 @@
-// ZNLY-791: the combo service page keeps each step's stored defaults (timing / same staff / same room) in its state so a save writes them back
-// unchanged, although the page no longer shows controls for them (the booking panel assigns each step itself).
+// ZNLY-791 (migration 526): a combo is its services in an order; the per-step timing / staff / room settings no longer exist. The service page keeps
+// the list as [{ serviceId }] in step order, and a save writes the array position as the order.
 
-// Rows from fetchServiceComboComponents -> page state. Values are copied as stored, never normalised.
-export const toComboState = (rows) => (rows || []).map((c) => ({
-  serviceId: c.serviceId, defaultTiming: c.defaultTiming, defaultSameStaff: c.defaultSameStaff, defaultSameRoom: c.defaultSameRoom,
-}));
+// Rows from fetchServiceComboComponents (any order) -> page state, in step order.
+export const toComboState = (rows) => [...(rows || [])]
+  .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+  .map((c) => ({ serviceId: c.serviceId }));
 
-// A step added on the page starts with the defaults the database column defaults use.
-export const newComboComponent = (serviceId) => ({ serviceId, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true });
+export const newComboComponent = (serviceId) => ({ serviceId });

@@ -101,8 +101,8 @@ describe('Edit refusal wording (ZNLY-461)', () => {
 
 describe('combo save is one request (ZNLY-590)', () => {
   const comboForm = { ...form, comboAssignments: [
-    { serviceId: 's1', componentId: 'c1', defaultTiming: 'sequential', therapistId: 't1', roomId: null, durationMinutes: 60 },
-    { serviceId: 's2', componentId: 'c2', defaultTiming: 'sequential', therapistId: 't2', roomId: 'r2', durationMinutes: 30 },
+    { serviceId: 's1', componentId: 'c1', therapistId: 't1', roomId: null, durationMinutes: 60 },
+    { serviceId: 's2', componentId: 'c2', therapistId: 't2', roomId: 'r2', durationMinutes: 30 },
   ], roomId: 'r1' };
   it('sends the lines with the booking (back to back, ZNLY-791) and writes nothing else', async () => {
     const r = await submitQuickCreate({ formData: comboForm, branchId: 'br', guard });

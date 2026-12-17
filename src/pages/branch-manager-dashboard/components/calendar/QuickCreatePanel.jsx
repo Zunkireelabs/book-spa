@@ -106,8 +106,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // the companion's name/phone. Not used by the Group flow.
   const [therapistRoomOverrides, setTherapistRoomOverrides] = useState({});
   const [companionName, setCompanionName] = useState('');
-  // Combo service: each component carries default_same_staff / default_same_room — true auto-uses the therapist/room picked
-  // below, false means staff pick a separate one for that component here.
+  // Combo service: its components in step order (ZNLY-791: back to back, assigned later in the booking panel).
   const [comboComponents, setComboComponents] = useState([]);
   const [comboComponentsLoading, setComboComponentsLoading] = useState(false);
   const companionPhone = usePhoneState('');
