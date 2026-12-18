@@ -102,6 +102,58 @@ const RolloutCheck = ({ check, staffLabel, staffLabelPlural, branchWord = 'branc
   );
 };
 
+// ZNLY-779 / ZNLY-800: a customer self-service rule = a switch (<keyBase>_enabled, off until set) + hours (<keyBase>_cutoff_hours, 0..168, 2 until set).
+// Used for Cancel and Reschedule: each has its own draft, and saving one never touches the other.
+const OnlineRuleRows = ({ idBase, keyBase, title, description, hoursAriaLabel, settings, saving, onSave }) => {
+  const enabledKey = `${keyBase}_enabled`;
+  const hoursKey = `${keyBase}_cutoff_hours`;
+  const on = settings?.[enabledKey] === true;
+  const savedHours = Number.isInteger(settings?.[hoursKey]) ? settings[hoursKey] : 2;
+  const [draft, setDraft] = useState(null);   // null = showing the saved value
+  const text = draft ?? String(savedHours);
+  const num = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+  const valid = num >= 0 && num <= 168;
+  return (
+    <>
+      <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid={`${idBase}-row`}>
+        <div className="pr-4">
+          <span className="font-body font-body-medium text-sm text-text-primary">{title}</span>
+          <p className="font-caption text-xs text-text-secondary">{description}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={title}
+          disabled={saving === enabledKey}
+          onClick={() => onSave(enabledKey, !on)}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${
+            on ? 'bg-success' : 'bg-border'
+          } ${saving === enabledKey ? 'opacity-50' : ''}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
+            on ? 'translate-x-6' : 'translate-x-1'
+          }`} />
+        </button>
+      </label>
+      <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid={`${idBase}-cutoff-row`}>
+        <div className="pr-4">
+          <div className="flex items-center gap-2 font-body font-body-medium text-sm text-text-primary">
+            <label htmlFor={`${idBase}-cutoff`} className="shrink-0">Up to</label>
+            <div className="w-20 shrink-0">
+              <Input id={`${idBase}-cutoff`} type="number" inputMode="numeric" min={0} max={168} step={1} value={text} onChange={(e) => setDraft(e.target.value)} disabled={!on || saving === hoursKey} aria-invalid={on && !valid} aria-label={hoursAriaLabel} />
+            </div>
+            <span>hours before the appointment</span>
+          </div>
+          <p className="font-caption text-xs text-text-secondary mt-1">Changing this also changes the deadline for bookings already made.</p>
+          {on && !valid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 0 to 168.</p>}
+        </div>
+        <Button variant="primary" className="self-end sm:self-auto shrink-0" onClick={async () => { if (await onSave(hoursKey, num)) setDraft(null); }} disabled={!on || !valid || draft === null || num === savedHours || saving === hoursKey}>Save</Button>
+      </div>
+    </>
+  );
+};
+
 const BookingSettingsPanel = () => {
   const org = useOrg();
   const { refreshOrg, orgId, orgSettings, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
@@ -121,20 +173,14 @@ const BookingSettingsPanel = () => {
     if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else { await refreshOrg(); setMaxDraft(null); }
     setSaving(null);
   };
-  // ZNLY-779: customer self-cancel (settings.customer_cancel_enabled, off until set; settings.customer_cancel_cutoff_hours, 0..168, 2 until set).
-  const cancelOn = orgSettings?.customer_cancel_enabled === true;
-  const savedCutoff = Number.isInteger(orgSettings?.customer_cancel_cutoff_hours) ? orgSettings.customer_cancel_cutoff_hours : 2;
-  const [cutoffDraft, setCutoffDraft] = useState(null);   // null = showing the saved value
-  const cutoffText = cutoffDraft ?? String(savedCutoff);
-  const cutoffNum = /^\d+$/.test(cutoffText.trim()) ? Number(cutoffText) : NaN;
-  const cutoffValid = cutoffNum >= 0 && cutoffNum <= 168;
-  const saveCancel = async (key, value) => {
+  // Saves one customer-rule key (Cancel or Reschedule, see OnlineRuleRows). True when it saved, so the row can drop its draft.
+  const saveOnlineRule = async (key, value) => {
     setError(null);
     setSaving(key);
     const r = await updateOrgProfileSetting(key, value);
-    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.'));
-    else { await refreshOrg(); if (key === 'customer_cancel_cutoff_hours') setCutoffDraft(null); }
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else await refreshOrg();
     setSaving(null);
+    return !r.error;
   };
   const [rollout, setRollout] = useState(null);   // the rollout check shown before switching ON
 
@@ -355,41 +401,8 @@ const BookingSettingsPanel = () => {
             </label>
           );
         })}
-        <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid="customer-cancel-row">
-          <div className="pr-4">
-            <span className="font-body font-body-medium text-sm text-text-primary">Customers can cancel online</span>
-            <p className="font-caption text-xs text-text-secondary">Customers can cancel a booking they made on Zennly, if it isn't paid yet.</p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={cancelOn}
-            aria-label="Customers can cancel online"
-            disabled={saving === 'customer_cancel_enabled'}
-            onClick={() => saveCancel('customer_cancel_enabled', !cancelOn)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${
-              cancelOn ? 'bg-success' : 'bg-border'
-            } ${saving === 'customer_cancel_enabled' ? 'opacity-50' : ''}`}
-          >
-            <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
-              cancelOn ? 'translate-x-6' : 'translate-x-1'
-            }`} />
-          </button>
-        </label>
-        <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid="customer-cancel-cutoff-row">
-          <div className="pr-4">
-            <div className="flex items-center gap-2 font-body font-body-medium text-sm text-text-primary">
-              <label htmlFor="customer-cancel-cutoff" className="shrink-0">Up to</label>
-              <div className="w-20 shrink-0">
-                <Input id="customer-cancel-cutoff" type="number" inputMode="numeric" min={0} max={168} step={1} value={cutoffText} onChange={(e) => setCutoffDraft(e.target.value)} disabled={!cancelOn || saving === 'customer_cancel_cutoff_hours'} aria-invalid={cancelOn && !cutoffValid} />
-              </div>
-              <span>hours before the appointment</span>
-            </div>
-            <p className="font-caption text-xs text-text-secondary mt-1">Changing this also changes the deadline for bookings already made.</p>
-            {cancelOn && !cutoffValid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 0 to 168.</p>}
-          </div>
-          <Button variant="primary" className="self-end sm:self-auto shrink-0" onClick={() => saveCancel('customer_cancel_cutoff_hours', cutoffNum)} disabled={!cancelOn || !cutoffValid || cutoffDraft === null || cutoffNum === savedCutoff || saving === 'customer_cancel_cutoff_hours'}>Save</Button>
-        </div>
+        <OnlineRuleRows idBase="customer-cancel" keyBase="customer_cancel" title="Customers can cancel online" description="Customers can cancel a booking they made on Zennly, if it isn't paid yet." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
+        <OnlineRuleRows idBase="customer-reschedule" keyBase="customer_reschedule" title="Customers can reschedule online" hoursAriaLabel="Hours before the appointment customers can reschedule" description="Customers can move a booking they made on Zennly to another day or time, if it isn't paid yet. They can move it up to 2 times." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
       </div>
       {rollout && (
         <RolloutCheck check={rollout} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural} branchWord={branchWord} onCancel={() => setRollout(null)} onConfirm={confirmEnforce} confirming={saving === 'enforce_staff_availability'} />
