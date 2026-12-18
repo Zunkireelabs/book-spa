@@ -2,7 +2,10 @@
 --   1. assign_combo_line(p_item_id, p_changes, p_override_reason): SECURITY DEFINER (a staff login with customer details / prices hidden cannot read bookings, migration 393) with explicit access
 --      checks (_booking_staff_edit_access, the helper assign_booking_staff uses), plpgsql + force_custom_plan (G2). get_combo_steps(p_booking_id) is its read twin for the booking panel.
 --      p_changes keys (any subset; an absent key = unchanged): therapist_id (JSON null = unassign), start_time ('HH:MM'), room_id (JSON null = no room).
---      Same status / lock / paid checks and error codes as reschedule_booking (522 body); an In-Progress booking keeps a person on every step that needs one (COMBO_LINE_STAFF_REQUIRED);
+--      Same status / lock checks and error codes as reschedule_booking (522 body), but a paid or part-paid booking MAY be staffed ("book first, assign staff later" for a combo with a deposit):
+--      the price lock follows payments ROWS (_booking_price_locked, 382), so once a deposit exists a person change cannot move the amounts or base_share_amount (the only paid booking with
+--      no rows is a zero-final one, which re-derives from the new person's tier; nothing was paid). A person must be an active member of the caller's org (INVALID_STAFF / THERAPIST_INACTIVE),
+--      a room an active room of the booking's branch (INVALID_ROOM / ROOM_INACTIVE), checked only for a key this call sends; an In-Progress booking keeps a person on every step that needs one (COMBO_LINE_STAFF_REQUIRED);
 --      a bad p_changes value is COMBO_LINE_BAD_CHANGES; the stored end time is kept unless the start changes.
 --      The step's own triggers do the rest: end time (compute_combo_item_datetimes), staff conflict, availability / eligibility, room capacity, tier price (382).
 --   2. enforce_therapist_for_active_bookings: the 449 body, except a booking is refused a start only for a step / service that really needs staff:
@@ -27,6 +30,8 @@ DECLARE
   v_item     record;
   v_bid      uuid;
   v_b        record;
+  v_me       record;
+  v_rm       record;
   v_override text := NULLIF(btrim(COALESCE(p_override_reason, '')), '');
   v_tid      uuid;
   v_room     uuid;
@@ -65,7 +70,7 @@ BEGIN
   -- Caller access, locking the booking row: the same helper assign_booking_staff / edit_checkout_line use (active staff / manager / admin, same org, one of the caller's branches
   -- (an admin: any), and an own-only login only for its own bookings). A refusal is reported as "not found" so another org's step ids are not confirmed.
   BEGIN
-    PERFORM public._booking_staff_edit_access(v_bid);
+    SELECT * INTO v_me FROM public._booking_staff_edit_access(v_bid);
   EXCEPTION WHEN insufficient_privilege OR no_data_found THEN
     RAISE EXCEPTION 'COMBO_LINE_NOT_FOUND: step % not found.', p_item_id USING ERRCODE = 'P0002';
   END;
@@ -81,15 +86,27 @@ BEGIN
   IF v_b.is_locked THEN
     RAISE EXCEPTION 'DAY_LOCKED: This day has been closed. No further modifications allowed.' USING ERRCODE = 'P0001';
   END IF;
-  IF v_b.payment_status IN ('paid', 'partial') THEN
-    RAISE EXCEPTION 'BOOKING_PAID: This booking is already paid — cancel and refund it explicitly, or collect the difference, before moving a step.' USING ERRCODE = 'P0006';
-  END IF;
 
   v_tid   := CASE WHEN p_changes ? 'therapist_id' THEN (p_changes ->> 'therapist_id')::uuid ELSE v_item.therapist_id END;
   v_room  := CASE WHEN p_changes ? 'room_id'      THEN (p_changes ->> 'room_id')::uuid      ELSE v_item.room_id END;
   v_start := CASE WHEN p_changes ? 'start_time'   THEN (p_changes ->> 'start_time')::time   ELSE v_item.start_time END;
   IF v_start IS NULL THEN
     RAISE EXCEPTION 'COMBO_LINE_BAD_CHANGES: start_time cannot be empty.' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- The person / room must belong to the caller's org / the booking's branch (the step triggers do not check this). Only a key this call SENDS is checked (JSON null = clear: nothing to check);
+  -- shortcut: a key left out is not re-validated, so a time-only move of a legacy step still works; upgrade if stale ids on old steps must be refused too.
+  IF p_changes ? 'therapist_id' AND v_tid IS NOT NULL THEN
+    PERFORM public._assert_staff_pickable(ARRAY[v_tid], v_me.org_id);
+  END IF;
+  IF p_changes ? 'room_id' AND v_room IS NOT NULL THEN
+    SELECT rm.name, rm.is_active INTO v_rm FROM public.rooms rm WHERE rm.id = v_room AND rm.branch_id = v_b.branch_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'INVALID_ROOM: Selected room is not available in this branch.' USING ERRCODE = '22023';
+    END IF;
+    IF NOT v_rm.is_active THEN
+      RAISE EXCEPTION 'ROOM_INACTIVE: % is not active.', v_rm.name USING ERRCODE = '22023';
+    END IF;
   END IF;
 
   -- A booking that has started must keep a person on every step that needs one (the start rule below only watches the booking row, so it would not see this update).

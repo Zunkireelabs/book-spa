@@ -1,8 +1,9 @@
 -- ZNLY-791 (migration 525): assign_combo_line moves ONE step of a combo booking; the start rule is combo-aware.
 --   Cases: A assign + sibling untouched   B tier price follows the staff, shares = base   C busy staff (standalone booking)   C2 time-only move onto a standalone booking / a shared booking
---   C3 time-only move overfills the room   C4 time-only move after check-out   D overlap follows the booking's stamp   E paid / partial / terminal / locked refused
+--   C3 time-only move overfills the room   C4 time-only move after check-out   D overlap follows the booking's stamp   E paid / partial / zero-final may be staffed, price locked by payment rows; terminal / locked refused
 --   F other org / other branch refused (+ staff role allowed)   F2 staff who do not do the service   G time change derives end, booking window unchanged   H unassign reprices
 --   I override reason saved then cleared   J start rule (combo of no-staff steps, step needing staff, single service/room combinations)
+--   V person / room checks: another org's / inactive staff, another branch's / inactive room refused with nothing saved; null clears; an absent key is not re-validated
 --   K access: details-off / prices-off / own-only / view-only / other org / other branch / anon (assign_combo_line + get_combo_steps are SECURITY DEFINER)   M In-Progress keeps a person per step
 --   N the stored end is kept unless the start changes   P bad p_changes
 -- Scratch / CI database only. ONE transaction, ROLLS BACK. Modelled on znly-787.sql. Last line: FAILS: 0.
@@ -51,7 +52,12 @@ INSERT INTO combo_package_components (combo_service_id, service_id, display_orde
   ('79100000-0000-0000-0000-0000000f00c6', '79100000-0000-0000-0000-0000000f0008', 0);
 INSERT INTO price_tiers (id, org_id, name) VALUES ('79100000-0000-0000-0000-0000000a0001', '79100000-0000-0000-0000-00000000000a', 'ZZ791 tier');
 INSERT INTO service_tier_prices (service_id, price_tier_id, price_npr) VALUES ('79100000-0000-0000-0000-0000000f0003', '79100000-0000-0000-0000-0000000a0001', 700);
+INSERT INTO rooms (id, branch_id, name, capacity, is_active, requires_therapist) VALUES
+  ('79100000-0000-0000-0000-0000000e00a4', '79100000-0000-0000-0000-0000000000a1', 'ZZ791 Soon inactive', 20, true, true),   -- switched off after step 44 is booked in it (V)
+  ('79100000-0000-0000-0000-0000000e00a5', '79100000-0000-0000-0000-0000000000a2', 'ZZ791 Branch A2 room', 20, true, true);
 INSERT INTO therapists (id, branch_id, name, gender, org_id, is_active, is_service_staff, show_online, price_tier_id) VALUES
+  ('79100000-0000-0000-0000-000000000104', '79100000-0000-0000-0000-0000000000a1', 'ZZ T4 inactive', 'Female', '79100000-0000-0000-0000-00000000000a', false, true, true, NULL),
+  ('79100000-0000-0000-0000-000000000105', '79100000-0000-0000-0000-0000000000b1', 'ZZ T5 org B',    'Female', '79100000-0000-0000-0000-00000000000b', true, true, true, NULL),
   ('79100000-0000-0000-0000-000000000101', '79100000-0000-0000-0000-0000000000a1', 'ZZ T1 Asha',  'Female', '79100000-0000-0000-0000-00000000000a', true, true, true, '79100000-0000-0000-0000-0000000a0001'),
   ('79100000-0000-0000-0000-000000000102', '79100000-0000-0000-0000-0000000000a1', 'ZZ T2 Bina',  'Female', '79100000-0000-0000-0000-00000000000a', true, true, true, NULL),
   ('79100000-0000-0000-0000-000000000103', '79100000-0000-0000-0000-0000000000a1', 'ZZ T3 Chitra','Female', '79100000-0000-0000-0000-00000000000a', true, true, true, NULL);
@@ -176,7 +182,7 @@ SELECT pg_temp.mkab(11, 7, pg_temp.t(1), pg_temp.t(1));                         
 UPDATE organizations SET allow_staff_overlap = true WHERE id = '79100000-0000-0000-0000-00000000000a';
 SELECT pg_temp.mkab(12, 8, pg_temp.t(1), pg_temp.t(1));                                      --    overlap ON (stamped true)
 UPDATE organizations SET allow_staff_overlap = false WHERE id = '79100000-0000-0000-0000-00000000000a';
-SELECT pg_temp.mkab(13, 9, NULL, NULL); SELECT pg_temp.mkab(14, 10, NULL, NULL); SELECT pg_temp.mkab(15, 11, NULL, NULL);   -- E: paid / partial / Cancelled
+SELECT pg_temp.mkab(15, 11, NULL, NULL);   -- E: Cancelled (13 / 14 / 41 are paid / partial / zero-final tiered combos, built just below)
 SELECT pg_temp.mkab(16, 12, NULL, NULL); SELECT pg_temp.mkab(17, 13, NULL, NULL); SELECT pg_temp.mkab(18, 14, NULL, NULL);  --    No Show / Completed / day locked
 SELECT pg_temp.mkab(19, 15, NULL, NULL);                                                     -- F: other org / other branch / staff role
 SELECT pg_temp.mk(20, 16, pg_temp.cb(5), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(    -- F2: step x is done by T1 only
@@ -208,6 +214,17 @@ SELECT pg_temp.mk(37, -3, pg_temp.cb(4), '79100000-0000-0000-0000-0000000000a1',
   pg_temp.ln(pg_temp.s(4), NULL, NULL, 0, -3, '14:00'), pg_temp.ln(pg_temp.s(1), pg_temp.t(3), NULL, 1, -3, '14:30')));
 -- N (end time is kept unless the start changes) and P (bad p_changes)
 SELECT pg_temp.mkab(39, 31, NULL, NULL); SELECT pg_temp.mkab(40, 32, NULL, NULL);
+-- E (paid / partial / zero-final): a + tiered step, both steps unassigned (the tiered step is 800 unassigned / 700 on T1's tier; base 1800)
+SELECT pg_temp.mk(13, 9, pg_temp.cb(2), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(
+  pg_temp.ln(pg_temp.s(1), NULL, NULL, 0, 9, '10:00'), pg_temp.ln(pg_temp.s(3), NULL, NULL, 1, 9, '10:30')));
+SELECT pg_temp.mk(14, 10, pg_temp.cb(2), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(
+  pg_temp.ln(pg_temp.s(1), NULL, NULL, 0, 10, '10:00'), pg_temp.ln(pg_temp.s(3), NULL, NULL, 1, 10, '10:30')));
+SELECT pg_temp.mk(41, 33, pg_temp.cb(2), '79100000-0000-0000-0000-0000000000a1', pg_temp.u(201), jsonb_build_array(
+  pg_temp.ln(pg_temp.s(1), NULL, NULL, 0, 33, '10:00'), pg_temp.ln(pg_temp.s(3), NULL, NULL, 1, 33, '10:30')));
+-- V (person / room checks): 42 = unassigned steps; 43 = steps with a person and a room; 44 = step 0 in a room that is then switched off
+SELECT pg_temp.mkab(42, 34, NULL, NULL); SELECT pg_temp.mkab(43, 35, pg_temp.t(1), pg_temp.t(2), '79100000-0000-0000-0000-0000000e00a2');
+SELECT pg_temp.mkab(44, 36, NULL, NULL, '79100000-0000-0000-0000-0000000e00a4');
+UPDATE rooms SET is_active = false WHERE id = '79100000-0000-0000-0000-0000000e00a4';
 CREATE TEMP TABLE snap AS SELECT b.id, b.start_time, b.end_time, b.base_amount, b.therapist_id FROM bookings b WHERE b.id IN (pg_temp.b(22), pg_temp.b(2));
 GRANT ALL ON res, snap TO authenticated;
 
@@ -273,21 +290,74 @@ DO $$ DECLARE r text; BEGIN
   PERFORM pg_temp.rec('D2', 'booking stamped overlap-allowed: the same move works', r = 'OK' AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(12, 1)) = '10:00', r);
 END $$;
 
--- ── E: paid, partly paid, terminal, day-locked bookings cannot have a step moved ──
-SET LOCAL session_replication_role = replica;   -- fixture only: put bookings in states the app reaches through payments / the day close, past the future-status guards
-UPDATE bookings SET payment_status = 'paid' WHERE id = pg_temp.b(13);
-UPDATE bookings SET payment_status = 'partial' WHERE id = pg_temp.b(14);
+-- ── E: a paid / part-paid / zero-final booking MAY be staffed (the price lock follows payments ROWS, 382); terminal and day-locked bookings may not ──
+-- 13 paid and 14 partly paid by real payments rows (the trigger sets payment_status); a person change must leave the amounts and every step's base_share_amount where they were.
+SELECT set_config('request.jwt.claims', json_build_object('sub', pg_temp.u(201), 'role', 'authenticated')::text, true);
+INSERT INTO payments (booking_id, amount, payment_mode, recorded_by) VALUES
+  (pg_temp.b(13), (SELECT final_amount FROM bookings WHERE id = pg_temp.b(13)), 'cash', pg_temp.u(201)),
+  (pg_temp.b(14), 500, 'cash', pg_temp.u(201));
+CREATE TEMP TABLE esnap AS SELECT b.id, b.base_amount, b.final_amount, b.payment_status::text AS ps,
+  (SELECT string_agg(ci.base_share_amount::text, ',' ORDER BY ci.display_order) FROM booking_combo_items ci WHERE ci.booking_id = b.id) AS shares
+  FROM bookings b WHERE b.id IN (pg_temp.b(13), pg_temp.b(14));
+SET LOCAL session_replication_role = replica;   -- fixture only: put bookings in states the app reaches through the day close / the future-status guards
+-- 41: a 100% discount (the only way to be 'paid' with NO payments rows: paid >= final is true for final = 0)
+UPDATE bookings SET discount_amount = base_amount, final_amount = 0, payment_status = 'paid' WHERE id = pg_temp.b(41);
 UPDATE bookings SET status = 'Cancelled' WHERE id = pg_temp.b(15);
 UPDATE bookings SET status = 'No Show' WHERE id = pg_temp.b(16);
 UPDATE bookings SET status = 'Completed' WHERE id = pg_temp.b(17);
 UPDATE bookings SET is_locked = true WHERE id = pg_temp.b(18);
 SET LOCAL session_replication_role = origin;
-DO $$ DECLARE r text; n int; BEGIN
-  FOREACH n IN ARRAY ARRAY[13, 14, 15, 16, 17, 18] LOOP
-    r := pg_temp.call(pg_temp.u(201), pg_temp.item(n, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));
-    PERFORM pg_temp.rec('E' || (n - 12), CASE n WHEN 13 THEN 'paid' WHEN 14 THEN 'partial' WHEN 15 THEN 'Cancelled' WHEN 16 THEN 'No Show' WHEN 17 THEN 'Completed' ELSE 'day-locked' END || ' booking: refused, nothing saved',
-      r <> 'OK' AND pg_temp.tid(n, 0) IS NULL AND CASE n WHEN 13 THEN r LIKE '%BOOKING_PAID%' WHEN 14 THEN r LIKE '%BOOKING_PAID%' WHEN 18 THEN r LIKE '%DAY_LOCKED%' ELSE r LIKE '%cannot move a step of a%' END, r);
+CREATE TEMP TABLE esnap3 AS SELECT b.id, b.base_amount, b.final_amount,
+  (SELECT string_agg(ci.base_share_amount::text, ',' ORDER BY ci.display_order) FROM booking_combo_items ci WHERE ci.booking_id = b.id) AS shares
+  FROM bookings b WHERE b.id = pg_temp.b(41);
+DO $$ DECLARE r text; n int; s0 record; b record; sh text; BEGIN
+  PERFORM pg_temp.rec('E0', 'fixture: 13 is paid and 14 partial through real payments rows', (SELECT ps FROM esnap WHERE id = pg_temp.b(13)) = 'paid'
+    AND (SELECT ps FROM esnap WHERE id = pg_temp.b(14)) = 'partial'
+    AND (SELECT count(*) FROM payments WHERE booking_id IN (pg_temp.b(13), pg_temp.b(14))) = 2, (SELECT string_agg(id::text || ':' || ps, ',') FROM esnap));
+  -- E1 / E2: the tiered step moves to T1 (700 on T1's tier): allowed, and the money does not move
+  FOREACH n IN ARRAY ARRAY[13, 14] LOOP
+    r := pg_temp.call(pg_temp.u(201), pg_temp.item(n, 1), jsonb_build_object('therapist_id', pg_temp.t(1)));
+    SELECT * INTO b FROM bookings WHERE id = pg_temp.b(n);
+    SELECT * INTO s0 FROM esnap WHERE id = pg_temp.b(n);
+    SELECT string_agg(ci.base_share_amount::text, ',' ORDER BY ci.display_order) INTO sh FROM booking_combo_items ci WHERE ci.booking_id = pg_temp.b(n);
+    PERFORM pg_temp.rec('E' || (n - 12), CASE n WHEN 13 THEN 'paid' ELSE 'part-paid' END || ' booking (real payments row): the step is staffed, base / final / every step share unchanged',
+      r = 'OK' AND pg_temp.tid(n, 1) = pg_temp.t(1)::text AND b.base_amount = s0.base_amount AND b.final_amount = s0.final_amount AND b.payment_status::text = s0.ps AND sh = s0.shares,
+      r || ' | base ' || s0.base_amount || '->' || b.base_amount || ' final ' || s0.final_amount || '->' || b.final_amount || ' shares ' || s0.shares || '->' || sh);
   END LOOP;
+  -- E3: 'paid' with NO payments rows (100% discount): nothing is locked, so the price re-derives from T1's tier (base 1800 -> 1700); the discount is capped at the new base, so final stays 0.
+  --     Pinned so a change to this behaviour is visible.
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(41, 1), jsonb_build_object('therapist_id', pg_temp.t(1)));
+  SELECT * INTO b FROM bookings WHERE id = pg_temp.b(41);
+  SELECT string_agg(ci.base_share_amount::text, ',' ORDER BY ci.display_order) INTO sh FROM booking_combo_items ci WHERE ci.booking_id = pg_temp.b(41);
+  SELECT * INTO s0 FROM esnap3;
+  PERFORM pg_temp.rec('E3', 'zero-final booking (paid, NO payments rows): staffed; base re-derives to the new tier (1800 -> 1700), final stays 0',
+    r = 'OK' AND pg_temp.tid(41, 1) = pg_temp.t(1)::text AND s0.base_amount = 1800 AND b.base_amount = 1700 AND b.final_amount = 0 AND b.payment_status::text = 'paid' AND NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = pg_temp.b(41)),
+    r || ' | base ' || s0.base_amount || '->' || b.base_amount || ' final ' || s0.final_amount || '->' || b.final_amount || ' shares ' || s0.shares || '->' || sh);
+  FOREACH n IN ARRAY ARRAY[15, 16, 17, 18] LOOP
+    r := pg_temp.call(pg_temp.u(201), pg_temp.item(n, 0), jsonb_build_object('therapist_id', pg_temp.t(2)));
+    PERFORM pg_temp.rec('E' || (n - 11), CASE n WHEN 15 THEN 'Cancelled' WHEN 16 THEN 'No Show' WHEN 17 THEN 'Completed' ELSE 'day-locked' END || ' booking: refused, nothing saved',
+      r <> 'OK' AND pg_temp.tid(n, 0) IS NULL AND CASE n WHEN 18 THEN r LIKE '%DAY_LOCKED%' ELSE r LIKE '%cannot move a step of a%' END, r);
+  END LOOP;
+END $$;
+
+-- ── V: the person must be an active member of the caller's org, the room an active room of the booking's branch (a refusal saves nothing; the start_time sent with it is not saved either) ──
+DO $$ DECLARE r text; BEGIN
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('therapist_id', pg_temp.t(5), 'start_time', '11:00'));
+  PERFORM pg_temp.rec('V1', 'staff from ANOTHER org: INVALID_STAFF, nothing saved', r LIKE '%INVALID_STAFF%' AND pg_temp.tid(42, 0) IS NULL AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) = '10:00', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('therapist_id', pg_temp.t(4), 'start_time', '11:00'));
+  PERFORM pg_temp.rec('V2', 'inactive staff: THERAPIST_INACTIVE, nothing saved', r LIKE '%THERAPIST_INACTIVE%' AND pg_temp.tid(42, 0) IS NULL AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) = '10:00', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00a5', 'start_time', '11:00'));
+  PERFORM pg_temp.rec('V3', 'a room of ANOTHER branch: INVALID_ROOM, nothing saved', r LIKE '%INVALID_ROOM%' AND (SELECT room_id FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) IS NULL AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) = '10:00', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00a4', 'start_time', '11:00'));
+  PERFORM pg_temp.rec('V4', 'an inactive room: ROOM_INACTIVE, nothing saved', r LIKE '%ROOM_INACTIVE%' AND (SELECT room_id FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) IS NULL AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) = '10:00', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('room_id', '79100000-0000-0000-0000-0000000e00b9'));
+  PERFORM pg_temp.rec('V5', 'a room id that does not exist: INVALID_ROOM', r LIKE '%INVALID_ROOM%', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(43, 0), jsonb_build_object('therapist_id', NULL, 'room_id', NULL));
+  PERFORM pg_temp.rec('V6', 'null person and null room still clear the step (nothing to check)', r = 'OK' AND pg_temp.tid(43, 0) IS NULL AND (SELECT room_id FROM booking_combo_items WHERE id = pg_temp.item(43, 0)) IS NULL, r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(44, 0), jsonb_build_object('start_time', '09:00'));
+  PERFORM pg_temp.rec('V7', 'a time-only move of a step whose room was switched off later still works (an absent key is not re-validated)', r = 'OK' AND (SELECT start_time FROM booking_combo_items WHERE id = pg_temp.item(44, 0)) = '09:00', r);
+  r := pg_temp.call(pg_temp.u(201), pg_temp.item(42, 0), jsonb_build_object('therapist_id', pg_temp.t(2), 'room_id', '79100000-0000-0000-0000-0000000e00a1'));
+  PERFORM pg_temp.rec('V8', 'an active same-org person and an active same-branch room are saved', r = 'OK' AND pg_temp.tid(42, 0) = pg_temp.t(2)::text AND (SELECT room_id FROM booking_combo_items WHERE id = pg_temp.item(42, 0)) = '79100000-0000-0000-0000-0000000e00a1', r);
 END $$;
 
 -- ── F: another org, another branch, and the staff role ──
