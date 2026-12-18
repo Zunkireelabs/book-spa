@@ -563,27 +563,41 @@ const ServiceDetailPage = () => {
 
                         return (
                           <div className="border border-border rounded-spa bg-surface overflow-hidden">
+                            {/* Phone: each step is a two-line item (name + price, then duration and start); >= md: the table, whose long names truncate (max-w-0) instead of widening it past the card (ZNLY-802). */}
+                            <ul className="md:hidden">
+                              {schedule.map((c) => (
+                                <li key={c.serviceId} className="px-3 py-2 border-b border-border/60 last:border-b-0">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <span className="min-w-0 break-words font-body text-text-primary">{c.name}</span>
+                                    <span className="shrink-0 whitespace-nowrap font-data text-text-primary">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</span>
+                                  </div>
+                                  <div className="mt-0.5 font-data text-xs text-text-secondary">{c.duration}min · starts +{c.start}min</div>
+                                </li>
+                              ))}
+                            </ul>
+                            <div className="hidden md:block overflow-x-auto">
                             <table className="w-full text-sm">
                               <thead>
                                 <tr className="bg-background border-b border-border">
                                   <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Duration</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Starts at</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Price</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Duration</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Starts at</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Price</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {schedule.map((c) => (
                                   <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
-                                    <td className="px-3 py-1.5 font-body text-text-primary truncate">{c.name}</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">{c.duration}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">+{c.start}min</td>
+                                    <td className="px-3 py-1.5 font-body text-text-primary w-full max-w-0 truncate">{c.name}</td>
+                                    <td className="px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">{c.duration}min</td>
+                                    <td className="px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">+{c.start}min</td>
                                     <td className="px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
                                   </tr>
                                 ))}
                               </tbody>
                             </table>
-                            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 bg-background border-t border-border">
                               <span className="font-body font-body-medium text-sm text-text-primary">
                                 Total combo duration: <span className="font-data">{totalDuration}min</span>
                               </span>
