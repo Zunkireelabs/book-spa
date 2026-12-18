@@ -67,6 +67,11 @@ const SettingsRow = ({ id, title, description, children }) => (
 
 const formatNPR = (amount) => `NPR ${Number(amount).toLocaleString('en-IN')}`;
 
+// Scroll cue for a sideways-scrolling box with no JS: a shadow shows only at an edge that has more to scroll to (covers scroll with the content, shadows stay put).
+const SCROLL_CUE_STYLE = {
+  background: 'linear-gradient(to right,#fff 30%,transparent) 0 0/40px 100% no-repeat local, linear-gradient(to left,#fff 30%,transparent) 100% 0/40px 100% no-repeat local, radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.28),transparent) 0 0/14px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.28),transparent) 100% 0/14px 100% no-repeat scroll',
+};
+
 // Dedicated Add/Edit Service page, mirroring staff-detail's page structure (one page,
 // :serviceId present = edit, absent (/services/new) = create) instead of the cramped
 // max-w-md modal this replaced.
@@ -563,27 +568,30 @@ const ServiceDetailPage = () => {
 
                         return (
                           <div className="border border-border rounded-spa bg-surface overflow-hidden">
-                            <table className="w-full text-sm">
+                            {/* Phone: the table keeps a readable minimum width and scrolls sideways in its own box (shadow cue at the edge that has more). A long name truncates (max-w-0) instead of widening the table past the card (ZNLY-802). */}
+                            <div className="overflow-x-auto" style={SCROLL_CUE_STYLE}>
+                            <table className="w-full min-w-[380px] text-sm">
                               <thead>
                                 <tr className="bg-background border-b border-border">
-                                  <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Duration</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Starts at</th>
-                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Price</th>
+                                  <th className="text-left px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
+                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Duration</th>
+                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Starts at</th>
+                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Price</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {schedule.map((c) => (
                                   <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
-                                    <td className="px-3 py-1.5 font-body text-text-primary truncate">{c.name}</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">{c.duration}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-secondary">+{c.start}min</td>
-                                    <td className="px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
+                                    <td className="px-2 md:px-3 py-1.5 font-body text-text-primary w-full max-w-0 truncate">{c.name}</td>
+                                    <td className="px-2 md:px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">{c.duration}min</td>
+                                    <td className="px-2 md:px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">+{c.start}min</td>
+                                    <td className="px-2 md:px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
                                   </tr>
                                 ))}
                               </tbody>
                             </table>
-                            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 bg-background border-t border-border">
                               <span className="font-body font-body-medium text-sm text-text-primary">
                                 Total combo duration: <span className="font-data">{totalDuration}min</span>
                               </span>
