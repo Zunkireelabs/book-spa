@@ -67,11 +67,6 @@ const SettingsRow = ({ id, title, description, children }) => (
 
 const formatNPR = (amount) => `NPR ${Number(amount).toLocaleString('en-IN')}`;
 
-// Scroll cue for a sideways-scrolling box with no JS: a shadow shows only at an edge that has more to scroll to (covers scroll with the content, shadows stay put).
-const SCROLL_CUE_STYLE = {
-  background: 'linear-gradient(to right,#fff 30%,transparent) 0 0/40px 100% no-repeat local, linear-gradient(to left,#fff 30%,transparent) 100% 0/40px 100% no-repeat local, radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.28),transparent) 0 0/14px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.28),transparent) 100% 0/14px 100% no-repeat scroll',
-};
-
 // Dedicated Add/Edit Service page, mirroring staff-detail's page structure (one page,
 // :serviceId present = edit, absent (/services/new) = create) instead of the cramped
 // max-w-md modal this replaced.
@@ -568,24 +563,35 @@ const ServiceDetailPage = () => {
 
                         return (
                           <div className="border border-border rounded-spa bg-surface overflow-hidden">
-                            {/* Phone: the table keeps a readable minimum width and scrolls sideways in its own box (shadow cue at the edge that has more). A long name truncates (max-w-0) instead of widening the table past the card (ZNLY-802). */}
-                            <div className="overflow-x-auto" style={SCROLL_CUE_STYLE}>
-                            <table className="w-full min-w-[380px] text-sm">
+                            {/* Phone: each step is a two-line item (name + price, then duration and start); >= md: the table, whose long names truncate (max-w-0) instead of widening it past the card (ZNLY-802). */}
+                            <ul className="md:hidden">
+                              {schedule.map((c) => (
+                                <li key={c.serviceId} className="px-3 py-2 border-b border-border/60 last:border-b-0">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <span className="min-w-0 break-words font-body text-text-primary">{c.name}</span>
+                                    <span className="shrink-0 whitespace-nowrap font-data text-text-primary">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</span>
+                                  </div>
+                                  <div className="mt-0.5 font-data text-xs text-text-secondary">{c.duration}min · starts +{c.start}min</div>
+                                </li>
+                              ))}
+                            </ul>
+                            <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full text-sm">
                               <thead>
                                 <tr className="bg-background border-b border-border">
-                                  <th className="text-left px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
-                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Duration</th>
-                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Starts at</th>
-                                  <th className="text-right px-2 md:px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Price</th>
+                                  <th className="text-left px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium">Service</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Duration</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Starts at</th>
+                                  <th className="text-right px-3 py-1.5 font-caption text-[11px] uppercase tracking-wide text-text-tertiary font-caption-medium whitespace-nowrap">Price</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {schedule.map((c) => (
                                   <tr key={c.serviceId} className="border-b border-border/60 last:border-b-0">
-                                    <td className="px-2 md:px-3 py-1.5 font-body text-text-primary w-full max-w-0 truncate">{c.name}</td>
-                                    <td className="px-2 md:px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">{c.duration}min</td>
-                                    <td className="px-2 md:px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">+{c.start}min</td>
-                                    <td className="px-2 md:px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
+                                    <td className="px-3 py-1.5 font-body text-text-primary w-full max-w-0 truncate">{c.name}</td>
+                                    <td className="px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">{c.duration}min</td>
+                                    <td className="px-3 py-1.5 font-data text-right whitespace-nowrap text-text-secondary">+{c.start}min</td>
+                                    <td className="px-3 py-1.5 font-data text-right text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</td>
                                   </tr>
                                 ))}
                               </tbody>
