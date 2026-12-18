@@ -144,7 +144,7 @@ book-spa/
 ├── src/
 │   ├── components/         # Shared components (ErrorBoundary, ProtectedRoute, ScrollToTop)
 │   │   └── ui/             # Reusable UI: Button, Input, Select, CustomSelect, FilterBar,
-│   │                       #   Modal components, StaffSidebar, StatusLegend
+│   │                       #   Modal components, StaffSidebar, CustomerHeader, StatusLegend
 │   ├── contexts/           # AuthContext → OrgContext → BranchContext → AIAssistantContext
 │   ├── hooks/              # useIndustry, usePersistentNotifications (Realtime feed)
 │   ├── lib/                # supabase.js (client singleton), analytics.js (PostHog wrapper)
@@ -177,12 +177,12 @@ book-spa/
     <BranchProvider>    ← Active branch selection
       <AIAssistantProvider>  ← AI assistant state
         <Routes />      ← BrowserRouter + route definitions
-          <TenantProvider>  ← Wraps staff login (/:orgSlug/login)
+          <TenantProvider>  ← Wraps customer-facing routes (/:orgSlug/book)
 ```
 
 ### Routing Map
 
-All app routes are org-scoped: `/:orgSlug/login`, `/:orgSlug/dashboard`, etc. Source of truth is `src/Routes.jsx` — keep this table in sync.
+All staff/customer routes are org-scoped: `/:orgSlug/login`, `/:orgSlug/dashboard`, etc. Source of truth is `src/Routes.jsx` — keep this table in sync.
 
 | Path | Component | Access |
 |------|-----------|--------|
@@ -193,15 +193,15 @@ All app routes are org-scoped: `/:orgSlug/login`, `/:orgSlug/dashboard`, etc. So
 | `/:orgSlug/attendance-calendar` | AttendanceCalendarPage | manager, admin |
 | `/:orgSlug/bookings/:bookingId` | BookingDetailsAssignmentModal | staff, manager, admin |
 | `/:orgSlug/bill/:token` | PublicBill (the customer's bill link: one bill by its token, no login, noindex) | Public |
-| `/:orgSlug/book`, `/:orgSlug/manage` | Redirects to `https://zennly.io/go/:orgSlug` (marketplace) | Public |
-| `/:orgSlug/customer-login`, `/:orgSlug/signup`, `/:orgSlug/account` | Redirects to `https://zennly.io/account` (marketplace) | Public |
-| `/:orgSlug` | Redirects to `https://zennly.io/go/:orgSlug` (marketplace) | Public |
+| `/:orgSlug/book` | CustomerBookingFlow (via TenantProvider) | Public |
+| `/:orgSlug/manage` | Redirects to `/:orgSlug/book` (self-service booking search moved to staff-only "Check Booking") | Public |
+| `/:orgSlug` | CustomerBookingFlow (shortcut) | Public |
 
 **Important:** there is no separate `/staff-dashboard` / `/manager-dashboard` — both roles land on `/:orgSlug/dashboard` and `UnifiedDashboard` renders the right view.
 
 Legacy paths (`/branch-staff-dashboard`, `/branch-manager-dashboard`, `/booking-details/:bookingId`) auto-redirect to their org-scoped equivalents for the logged-in user's own org. Protected routes use `<ProtectedRoute allowedRoles={[...]}>`.
 
-bookX has no customer-facing pages (ZNLY-768): booking and customer accounts live in the marketplace (`zennly.io`), and the old customer URLs above leave the app via `location.replace`. `/customer-booking-flow` and `/booking-management-portal` (pre-multi-tenancy links, no org) go to `https://zennly.io`. The one public page left is the bill link. Staff **Check booking** still renders components from `src/pages/booking-management-portal/components/`.
+`/customer-booking-flow` and `/booking-management-portal` predate multi-tenancy and have no logged-in user to infer an org from — they render `CustomerOrgFinder` (`src/pages/customer-org-finder`), a customer-facing "which spa?" picker that resolves a typed org name to a slug and sends the customer to `/:orgSlug/book`. (Previously hardcoded to redirect straight to `nuad-thai-spa` — fixed once a second production tenant went live.)
 
 ### Data Flow
 
@@ -266,7 +266,7 @@ Frontend → POST /functions/v1/pin-login (email, pin, org_slug)
 ### Service Enrichment (`services/serviceEnrichment.js`)
 
 - Static UI data (images, benefits, categories) keyed by service name
-- Used to enrich DB service records with display metadata
+- Used to enrich DB service records with display metadata for the customer booking flow
 
 ### Transformers (`services/bookingTransformers.js`)
 
@@ -281,7 +281,7 @@ Frontend → POST /functions/v1/pin-login (email, pin, org_slug)
 Thin PostHog wrapper — every export (`init / identify / reset / capture / setGroup / isFeatureEnabled`) no-ops if `VITE_POSTHOG_KEY` is unset. **Staging is intentionally silent** — the `VITE_POSTHOG_KEY`/`VITE_POSTHOG_HOST` GitHub Environment secrets are only set on `production`, not `staging`. The prod image is built by CI (`deploy.yml`'s `build-push` job) with those secrets as Docker `build-args`, pushed to GHCR, and the VPS only pulls — it is not built on the server anymore.
 
 - `autocapture: false`, `capture_pageview: false` — explicit captures only
-- `session_recording.maskAllInputs: true` + `[data-ph-mask]` selector for PII (email, phone, special-requests inputs)
+- `session_recording.maskAllInputs: true` + `[data-ph-mask]` selector for PII (email, phone, special-requests inputs in the customer flow)
 - `respect_dnt: true`
 - `phc_` project keys are publishable (same posture as Supabase `anon` keys) and safe to hold as GitHub Actions secrets/build-args
 
