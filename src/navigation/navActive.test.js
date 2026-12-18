@@ -104,12 +104,12 @@ describe('every /:orgSlug/<page> app route is owned or deliberately excluded', (
   const OWNED = ['attendance-calendar', 'bookings', 'customers', 'inbox', 'locations', 'services', 'staff'];
   // Not part of the staff nav at all: the staff sidebar is never rendered on them.
   const EXCLUDED = {
-    book: 'public customer booking flow',
-    manage: 'public redirect to /book',
+    book: 'redirect to the marketplace',
+    manage: 'redirect to the marketplace',
     login: 'staff login (no nav yet)',
-    signup: 'customer signup',
-    'customer-login': 'customer login',
-    account: 'CUSTOMER account page (TenantWrapper), not the staff profile menu, which opens ?view=settings',
+    signup: 'redirect to the marketplace',
+    'customer-login': 'redirect to the marketplace',
+    account: 'redirect to the marketplace (not the staff profile menu, which opens ?view=settings)',
     dashboard: 'the ?view= route, resolved by view',
   };
   it.each(OWNED)('%s has a ROUTE_OWNER', (page) => { expect(ROUTE_OWNER[page]).toBeTruthy(); });

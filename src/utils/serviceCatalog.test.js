@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, comboPriceText, comboSummaryFromSteps, searchServices } from './serviceCatalog';
+import { shouldShowFillFree, mostBooked, categoryGroups, showCategoryHeaders, priceLine, comboPriceText, comboOriginalText, comboSummaryFromSteps, comboOverrideFromInput, comboPriceFieldValue, applyOffer, searchServices } from './serviceCatalog';
 
 const svc = (id, name, extra = {}) => ({ id, name, duration_minutes: 60, price_npr: 3499, category: 'Hair', ...extra });
 const list = [svc('a', 'Alpha'), svc('b', 'Beta'), svc('c', 'Gamma'), svc('d', 'Delta'), svc('e', 'Eps')];
@@ -57,6 +57,35 @@ describe('combo price (ZNLY-611)', () => {
   it('no steps (no row): says so', () => { expect(comboPriceText(undefined)).toBe('no steps yet'); expect(comboPriceText(sum({ step_count: 0 }))).toBe('no steps yet'); });
   it('summaries not loaded yet: duration only, not the combo own 100', () => expect(priceLine(combo, undefined, true, null)).toBe('60 min'));
   it('hidden prices: duration only', () => expect(priceLine(combo, undefined, false, { k: sum() })).toBe('60 min'));
+  it('a % offer: the price shown is after the offer, the original is the pre-offer sum', () => {
+    const o = sum({ min_total: 6200, max_total: 6200, offer_percent: 20 });
+    expect(comboPriceText(o)).toBe('NPR 4,960');
+    expect(comboOriginalText(o)).toBe('NPR 6,200');
+    expect(priceLine(combo, undefined, true, { k: o })).toBe('60 min · NPR 4,960');
+  });
+  it('a % offer on a tiered combo: "from" is the offer applied to the lowest sum', () => {
+    const o = sum({ min_total: 5800, max_total: 6200, offer_percent: 10 });
+    expect(comboPriceText(o)).toBe('from NPR 5,220');
+    expect(comboOriginalText(o)).toBe('from NPR 5,800');
+  });
+  it('an odd total rounds to the paisa, the same rule as the server (ROUND(total*(1-pct/100),2))', () => {
+    expect(applyOffer(1801, 12.5)).toBe(1575.88); // 1575.875 -> half up
+    expect(applyOffer(1001, 33)).toBe(670.67);   // 670.67
+    expect(applyOffer(1800, null)).toBe(1800);
+  });
+  it('a flat price is the whole price and never raises it (the same as combo_offer_price in SQL)', () => {
+    expect(applyOffer(6200, null, 4500)).toBe(4500);
+    expect(applyOffer(4000, null, 4500)).toBe(4000); // flat >= the sum: no offer
+    expect(applyOffer(6200, null, null)).toBe(6200);
+  });
+  it('a flat price: exact "NPR F" even for a tiered combo, original = the lowest sum, struck through', () => {
+    const o = sum({ min_total: 5800, max_total: 6500, offer_flat: 5000 });
+    expect(comboPriceText(o)).toBe('NPR 5,000');
+    expect(comboOriginalText(o)).toBe('from NPR 5,800');
+  });
+  it('a flat price on a combo with missing steps hides nothing it should show', () => { expect(comboPriceText(sum({ missing_steps: 1, offer_flat: 5000 }))).toBe('price needs setting'); expect(comboOriginalText(sum({ missing_steps: 1, offer_flat: 5000 }))).toBeNull(); });
+  it('no offer: no original text', () => { expect(comboOriginalText(sum())).toBeNull(); expect(comboOriginalText(sum({ offer_percent: null }))).toBeNull(); });
+  it('an offer never hides "price needs setting"', () => { expect(comboPriceText(sum({ missing_steps: 1, offer_percent: 20 }))).toBe('price needs setting'); expect(comboOriginalText(sum({ missing_steps: 1, offer_percent: 20 }))).toBeNull(); });
   it('a plain service ignores combos', () => expect(priceLine(svc('a', 'A'), undefined, true, { a: sum() })).toBe('60 min · NPR 3,499'));
 });
 
@@ -65,6 +94,61 @@ describe('comboSummaryFromSteps (the editor, unsaved steps)', () => {
   it('a tiered step: from the lowest sum', () => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]))).toBe('from NPR 5,800'));
   it('a step with no price set is flagged', () => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 0, price_type: 'no_default' }]))).toBe('price needs setting'));
   it('no steps', () => expect(comboPriceText(comboSummaryFromSteps([]))).toBe('no steps yet'));
+  it('with the offer being edited: after-offer price, original kept', () => {
+    const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], 25);
+    expect(comboPriceText(sm)).toBe('NPR 4,650');
+    expect(comboOriginalText(sm)).toBe('NPR 6,200');
+  });
+  it('with a flat price being edited: it is the price, original kept', () => {
+    const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], null, 5000);
+    expect(comboPriceText(sm)).toBe('NPR 5,000');
+    expect(comboOriginalText(sm)).toBe('NPR 6,200');
+  });
+  it('an override is the price, above or below the sum, exact "NPR X" and no original (not an offer)', () => {
+    const steps = [{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]; // sum "from 5,800"
+    [4000, 7500].forEach((o) => {
+      const sm = comboSummaryFromSteps(steps, null, null, o);
+      expect(comboPriceText(sm)).toBe(`NPR ${o.toLocaleString('en-IN')}`);
+      expect(comboOriginalText(sm)).toBeNull();
+      expect(sm.steps_min_total).toBe(5800);
+    });
+  });
+  it('an override with a % offer: the percent comes off the override, the original is the override', () => {
+    const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], 10, null, 4000);
+    expect(comboPriceText(sm)).toBe('NPR 3,600');
+    expect(comboOriginalText(sm)).toBe('NPR 4,000');
+  });
+  it('an override with a flat offer: the flat price must be below the OVERRIDE, not the sum', () => {
+    const steps = [{ price_npr: 3000 }, { price_npr: 3200 }]; // sum 6200
+    expect(comboSummaryFromSteps(steps, null, 3500, 4000).offer_flat).toBe(3500);
+    expect(comboSummaryFromSteps(steps, null, 4500, 4000).offer_flat).toBeNull(); // 4500 < the sum 6200 but not below the override
+    expect(comboPriceText(comboSummaryFromSteps(steps, null, 4500, 4000))).toBe('NPR 4,000');
+  });
+  it('an empty or 0 override is no override', () => { [null, 0, ''].forEach((o) => expect(comboPriceText(comboSummaryFromSteps([{ price_npr: 3000 }], null, null, o))).toBe('NPR 3,000')); });
+  it('a flat price at or above the lowest sum, or 0, is not an offer (the server rule)', () => {
+    [6200, 7000, 0].forEach((f) => {
+      const sm = comboSummaryFromSteps([{ price_npr: 3000 }, { price_npr: 3200 }], null, f);
+      expect(sm.offer_flat).toBeNull();
+      expect(comboOriginalText(sm)).toBeNull();
+      expect(comboPriceText(sm)).toBe('NPR 6,200');
+    });
+  });
+});
+
+describe('combo price field (save rule)', () => {
+  const sum = (steps) => comboSummaryFromSteps(steps).min_total;
+  it('untouched (null) or cleared: no override, the combo follows its steps', () => { [null, undefined, '', '  '].forEach((v) => expect(comboOverrideFromInput(v, 4000)).toBeNull()); });
+  it('a value equal to the sum is NOT stored as an override (even typed, or "4000.00")', () => { expect(comboOverrideFromInput('4000', 4000)).toBeNull(); expect(comboOverrideFromInput('4000.00', 4000)).toBeNull(); expect(comboOverrideFromInput(4000, 4000)).toBeNull(); });
+  it('a different value is the override, above or below the sum', () => { expect(comboOverrideFromInput('5000', 4000)).toBe(5000); expect(comboOverrideFromInput('2500.5', 4000)).toBe(2500.5); });
+  it('zero, negative or text is no override (the form blocks it before saving)', () => { ['0', '-5', 'abc'].forEach((v) => expect(comboOverrideFromInput(v, 4000)).toBeNull()); });
+  it('tiered steps: the sum to compare with is the lowest-tier sum', () => {
+    const lo = sum([{ price_npr: 3000 }, { price_npr: 3200, tiers: [2800, 3500] }]); // 5800
+    expect(lo).toBe(5800);
+    expect(comboOverrideFromInput('5800', lo)).toBeNull();
+    expect(comboOverrideFromInput('6200', lo)).toBe(6200); // the highest-tier sum is still an override
+  });
+  it('if the steps change so the sum equals the old override, it is no longer an override', () => { expect(comboOverrideFromInput('5000', sum([{ price_npr: 3000 }, { price_npr: 2000 }]))).toBeNull(); });
+  it('the field shows what was typed, else the sum, else empty', () => { expect(comboPriceFieldValue(null, 4000)).toBe('4000'); expect(comboPriceFieldValue('5000', 4000)).toBe('5000'); expect(comboPriceFieldValue('', 4000)).toBe(''); expect(comboPriceFieldValue(null, 0)).toBe(''); });
 });
 
 describe('searchServices', () => {

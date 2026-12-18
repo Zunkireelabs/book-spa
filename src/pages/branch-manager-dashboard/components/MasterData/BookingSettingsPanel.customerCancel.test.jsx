@@ -2,7 +2,7 @@
 // ZNLY-779: customer self-cancel switch and cut-off hours.
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 
 let settings = {};
 const save = vi.fn();
@@ -13,7 +13,7 @@ vi.mock('../../../../hooks/useIndustry', () => ({ useIndustry: () => ({ staffLab
 import BookingSettingsPanel from './BookingSettingsPanel';
 
 const sw = () => screen.getByRole('switch', { name: 'Customers can cancel online' });
-const field = () => screen.getByLabelText('Up to');
+const field = () => within(screen.getByTestId('customer-cancel-cutoff-row')).getByLabelText('Up to');
 const saveBtn = () => screen.getByTestId('customer-cancel-cutoff-row').querySelector('button');
 
 beforeEach(() => { settings = {}; save.mockReset().mockResolvedValue({ error: null }); });
