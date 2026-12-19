@@ -38,11 +38,11 @@ const CustomerNotesTab = ({ customer, onSaved }) => {
       )}
       <Textarea value={notes} onChange={(v) => { setNotes(v); setSaved(false); }} isReadOnly={viewOnly} placeholder={viewOnly ? 'No notes yet' : 'Add a note about this customer...'} rows={3} />
       {!viewOnly && (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center justify-end gap-3">
+          {saved && <span className="me-auto text-body-regular text-success">Saved</span>}
           <Button variant="secondary" size="sm" onClick={() => { setNotes(customer.notes || ''); setSaved(false); }} disabled={saving || !dirty}>Cancel</Button>
           <Button variant="primary" size="sm" onClick={handleSave} loading={saving} disabled={!dirty}>Save note</Button>
-          {saved && <span className="text-caption-1-regular text-success">Saved</span>}
-        </div>
+                  </div>
       )}
     </div>
   );

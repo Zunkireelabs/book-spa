@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { fetchCustomerProfile, fetchOutreachMessages } from '../../services/api';
 import { formatStampNow } from '../../utils/clockTime';
 import { LinkButton } from 'components/base/buttons/link-button';
+import PageCrumbs from 'components/ui/PageCrumbs';
 
 const STATUS_COLORS = {
   sent: 'bg-success/10 text-success',
@@ -84,12 +85,7 @@ const CustomerSentMessagesPage = () => {
   return (
     <AppShell variant="page" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="space-y-4 pb-6">
-        <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary" aria-label="Breadcrumb">
-          <LinkButton size="small" variant="secondary" onClick={goBack}><Icon name="ChevronLeft" size={14} />{customer ? customer.fullName : 'Customer'}</LinkButton>
-          <span>/</span>
-          <span className="text-text-primary truncate">Sent messages</span>
-        </nav></HeaderSlot>
-        <h1 className="text-title-2-medium text-text-primary">Sent messages</h1>
+        <HeaderSlot><PageCrumbs title="Sent messages" /></HeaderSlot>
 
         <div className="space-y-4">
           <div className="flex items-center gap-2 max-w-md">

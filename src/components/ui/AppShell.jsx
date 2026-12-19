@@ -6,8 +6,8 @@ import AppHeader from './AppHeader';
 import { useMediaQuery } from './BottomSheet';
 import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
-import { AIAssistantPanel } from './AIAssistant';
-import { useAIAssistant } from 'contexts/AIAssistantContext';
+import AssistantDock from './AIAssistant/AssistantDock';
+import AIAssistantContext from 'contexts/AIAssistantContext';
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -22,14 +22,12 @@ export const useAppScroller = () => useContext(ScrollerContext);
 //
 // Variants: "page" (padded scroller), "flush" (scroller without padding, for pages that bring their own), "fill".
 // Props: sidebar (StaffSidebar props), header (AppHeader props), banner (between header and frame), floating (toasts etc.),
-//        aside (stays fixed beside the frame; the Assistant panel by default, so a chat picked in the sidebar opens on any page),
-//        asideOpen (adds the gap while it is open; the Assistant's open state by default).
+//        aside (stays fixed beside the frame; none by default: the Assistant is its own page, /:orgSlug/assistant),
+//        asideOpen (adds the gap while it is open).
 const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asideOpen, variant = 'page', children }) => {
-  const assistant = useAIAssistant();
   const [crumbTo, setCrumbTo] = useState(null); // where the current sidebar item's breadcrumb links
   const [crumb, setCrumb] = useState(null); // current sidebar item, shown as the header breadcrumb
   const [menuOpen, setMenuOpen] = useState(false); // the phone drawer: ☰ in the header opens it
-  if (aside === undefined) { aside = <AIAssistantPanel />; asideOpen = assistant.isOpen; }
   const [collapsed] = useSidebarCollapsed();
   const scrollerRef = useRef(null);
   const { pathname, search } = useLocation();
@@ -53,6 +51,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
     return () => ro.disconnect();
   }, []);
 
+  const dockOpen = !!useContext(AIAssistantContext)?.isOpen && !pathname.endsWith('/assistant');
   const desktop = useMediaQuery('(min-width: 1024px)'); // lg+: the header bar sits inside the page box (mockup 2A), phone keeps it on top
   const headerBar = <AppHeader {...header} crumb={crumb} crumbTo={crumbTo} inFrame={desktop} onOpenMenu={() => setMenuOpen(true)} />;
   const fill = variant === 'fill';
@@ -68,7 +67,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
         {banner}
         {floating}
 
-        <div className={`relative z-0 flex lg:pt-2 ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
+        <div className={`relative z-0 flex lg:pt-2 ${asideOpen || (dockOpen && desktop) ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
           <main className="app-shell-frame px-gutter relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-dim">
             {desktop && headerBar}
             <ScrollerContext.Provider value={scrollerRef}>
@@ -76,7 +75,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
                 ref={scrollerRef}
                 className={fill
                   // -mr/pr gutter: the box reaches the window-side margin but its content width is unchanged, so a page's own scroller (AreaPage) can pull its scrollbar into the margin like the page scroller does.
-                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[var(--page-gutter)]'
+                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[var(--page-gutter)] lg:pb-[var(--page-gutter)]' // pb: the same gap below as at the sides, on every full-height page
                   // pb-20: the floating Assistant button never covers the last row. pt-4 = the 16px the pages' sticky blocks cancel with top:-16px (more leaves a see-through gap).
                   : `content-scroll flex-1 min-h-0 lg:overflow-y-auto pb-20 lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))] ${padded ? 'pt-4' : ''}`}
               >
@@ -84,7 +83,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
               </div>
             </ScrollerContext.Provider>
           </main>
-          {aside}
+          {aside ?? <AssistantDock />}
         </div>
       </div>
     </div>

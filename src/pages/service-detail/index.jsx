@@ -41,6 +41,7 @@ import {
 } from '../../services/api';
 import { wordBranch } from '../../utils/industryTerms';
 import { LinkButton } from 'components/base/buttons/link-button';
+import PageCrumbs from 'components/ui/PageCrumbs';
 
 import { Textarea } from 'components/base/textarea/textarea';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
@@ -433,11 +434,7 @@ const ServiceDetailPage = () => {
   return (
     <AppShell variant="page" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="space-y-4 pb-24">
-        <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary" aria-label="Breadcrumb">
-          <LinkButton size="small" variant="secondary" onClick={goBack}><Icon name="ChevronLeft" size={14} />Services</LinkButton>
-          <span>/</span>
-          <span className="text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</span>
-        </nav></HeaderSlot>
+        <HeaderSlot><PageCrumbs title={isEdit ? (formData.name || 'Edit service') : 'New service'} /></HeaderSlot>
         <header className="flex flex-wrap items-center gap-3">
           <h1 className="flex-1 min-w-[200px] text-title-2-medium text-text-primary truncate">{isEdit ? (formData.name || 'Edit service') : 'New service'}</h1>
           <div className="flex items-center gap-2">

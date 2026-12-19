@@ -9,7 +9,8 @@ import BottomSheet, { useMediaQuery } from './BottomSheet';
 export const MENU_ITEM = 'w-full flex items-center gap-2 px-2 py-1.5 rounded-[10px] text-body-medium font-medium text-left hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent';
 export const MENU_DIVIDER = <div className="-mx-1 h-px bg-border" />;
 
-const SideMenu = ({ label, children }) => {
+// `shift`: px to slide the menu right of the ⋮ (a menu beside a close button lines up with the button's right edge).
+const SideMenu = ({ label, children, shift = 0 }) => {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef(null);
   const popRef = React.useRef(null);
@@ -23,7 +24,7 @@ const SideMenu = ({ label, children }) => {
     const { width, height } = popRef.current.getBoundingClientRect();
     const below = b.bottom + 4;
     const top = below + height <= window.innerHeight - 8 ? below : Math.max(8, b.top - 4 - height);
-    setPos({ left: Math.min(Math.max(8, b.right - width), window.innerWidth - width - 8), top });
+    setPos({ left: Math.min(Math.max(8, b.right + shift - width), window.innerWidth - width - 8), top });
   }, [open, phone]);
   React.useEffect(() => {
     if (!open || phone) return undefined;

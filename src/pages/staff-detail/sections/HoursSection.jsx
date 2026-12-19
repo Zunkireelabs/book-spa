@@ -2,6 +2,9 @@ import React from 'react';
 import Button from 'components/ui/Button';
 import WorkingHoursSection from '../components/WorkingHoursSection';
 import { Note, Loading, Problem } from './ui';
+import { Panel, Inner, Circle } from '../components/ProfileDashboard';
+import { Chip } from 'components/base/badges/chip';
+import { RiHistoryLine } from '@remixicon/react';
 import { changedHourDays } from '../profileModel';
 import { formatMinutes, dayWorkingMinutes, DB_DOW_LABELS } from '../../../utils/staffDay';
 import { SHADE_STYLES } from '../../../services/availabilityShading';
@@ -17,27 +20,29 @@ const dayParts = (dateStr) => {
   return { day: d.getUTCDate(), month: d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).toUpperCase(), weekday: d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) };
 };
 
-// "Mon 10:00 – 19:00 · lunch 13:00–14:00 · 8 h", one row per day, then the week's total.
+// One card, a row per day (hours, breaks, hours that day), the week's total on top.
 const HoursView = ({ rows }) => {
   const total = rows.reduce((n, r) => n + dayWorkingMinutes(r), 0);
   const days = rows.filter((r) => !r.isDayOff).length;
   return (
-    <div className="mt-3">
+    <Panel label="Weekly hours" headline={formatMinutes(total)} sub={`${days} working day${days === 1 ? '' : 's'} · breaks taken off`}>
       {rows.map((r) => {
         const working = !r.isDayOff && r.startTime && r.endTime;
         const breaks = r.breaks || [];
         return (
-          <div key={r.dayOfWeek} className={`grid grid-cols-[56px_1fr_auto] gap-3 py-2.5 border-b border-border/60 text-sm items-baseline ${working ? '' : 'text-text-secondary'}`}>
-            <span className="font-medium">{DB_DOW_LABELS[r.dayOfWeek].slice(0, 3)}</span>
-            <span className="tabular-nums">
-              {working ? <>{formatClockRange(String(r.startTime || '').slice(0, 5), String(r.endTime || '').slice(0, 5), readUse24h())}{breaks.length > 0 && <span style={{ color: SHADE_STYLES.break.color }}> · {breaks.map((b) => `${(b.name || 'break').toLowerCase()} ${short(b.startTime)}–${short(b.endTime)}`).join(', ')}</span>}</> : 'Day off'}
-            </span>
-            <span className="text-right text-text-secondary tabular-nums">{working ? formatMinutes(dayWorkingMinutes(r)) : ''}</span>
-          </div>
+          <Inner key={r.dayOfWeek} className="flex-wrap">
+            <span className="w-10 text-body-medium text-text-primary">{DB_DOW_LABELS[r.dayOfWeek].slice(0, 3)}</span>
+            {working ? (
+              <>
+                <span className="text-body-regular tabular-nums text-text-primary">{formatClockRange(String(r.startTime || '').slice(0, 5), String(r.endTime || '').slice(0, 5), readUse24h())}</span>
+                {breaks.map((b, i) => <Chip key={i} variant="caption" color="gray">{(b.name || 'Break')} {short(b.startTime)}–{short(b.endTime)}</Chip>)}
+                <span className="ml-auto text-body-regular tabular-nums text-text-secondary">{formatMinutes(dayWorkingMinutes(r))}</span>
+              </>
+            ) : <span className="flex-1 text-body-regular text-text-tertiary">Day off</span>}
+          </Inner>
         );
       })}
-      <div className="flex justify-between pt-3 text-sm"><span className="text-text-secondary">{days} working day{days === 1 ? '' : 's'} · breaks taken off</span><b className="font-semibold tabular-nums">{formatMinutes(total)}</b></div>
-    </div>
+    </Panel>
   );
 };
 
@@ -62,25 +67,24 @@ const HoursSection = ({
       ) : <HoursView rows={rows} />}
 
       {!isCreate && (
-        <div className="mt-6">
-          <div className="flex items-baseline gap-2 text-sm font-medium text-text-primary">
-            <span>Date changes · from the roster</span>
-            {canOpenRoster && <Button variant="ghost" size="xs" className="ml-auto" onClick={openRoster}>Open roster</Button>}
-          </div>
-          {overridesLoading ? <Loading /> : overridesError ? <Problem message={overridesError} /> : overrides.length === 0 ? (
-            <p className="mt-2 text-sm text-text-secondary">No date changes coming up.</p>
-          ) : overrides.map((o) => {
-            const p = dayParts(o.date);
-            return (
-              <div key={o.date} className="flex items-center gap-3 py-2.5 border-b border-border/60">
-                <div className="w-11 text-center"><b className="block text-base font-semibold leading-tight">{p.day}</b><span className="text-xs font-semibold tracking-wide text-text-secondary">{p.month}</span></div>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-text-primary">{p.weekday} · {o.isDayOff ? 'Day off' : `${formatClockRange(String(o.startTime || '').slice(0, 5), String(o.endTime || '').slice(0, 5), readUse24h())}`}</p>
-                  <p className="text-xs text-text-secondary">{o.isDayOff ? 'Instead of the usual hours' : `${formatMinutes(dayWorkingMinutes(o))} that day, instead of the usual hours`}</p>
-                </div>
-              </div>
-            );
-          })}
+        <div className="mt-4">
+          <Panel label="Date changes · from the roster" headline={overridesLoading || overridesError ? undefined : String(overrides.length)} sub={overrides.length ? 'coming up' : undefined}
+            action={canOpenRoster ? <Button variant="secondary" size="sm" onClick={openRoster}>Open roster</Button> : null}>
+            {overridesLoading ? <Loading /> : overridesError ? <Problem message={overridesError} /> : overrides.length === 0 ? (
+              <p className="px-[11px] text-body-regular text-text-secondary">No date changes coming up.</p>
+            ) : overrides.map((o) => {
+              const p = dayParts(o.date);
+              return (
+                <Inner key={o.date} className="items-start">
+                  <Circle icon={RiHistoryLine} bg="bg-amber-400" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body-medium text-text-primary">{p.weekday} {p.day} {p.month.charAt(0) + p.month.slice(1).toLowerCase()} · {o.isDayOff ? 'Day off' : formatClockRange(String(o.startTime || '').slice(0, 5), String(o.endTime || '').slice(0, 5), readUse24h())}</p>
+                    <p className="text-body-2-regular text-text-secondary">{o.isDayOff ? 'Instead of the usual hours' : `${formatMinutes(dayWorkingMinutes(o))} that day, instead of the usual hours`}</p>
+                  </div>
+                </Inner>
+              );
+            })}
+          </Panel>
         </div>
       )}
     </div>

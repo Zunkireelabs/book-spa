@@ -76,7 +76,7 @@ export function canDragBooking(booking, viewOnly = false, ownOnly = false) {
   return true;
 }
 
-const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate, onClientActivate, onClientDeactivate, sameClient = false, hideSensitive = false, use24h = false, outsideHours = null, phone = false, narrow = false, chipWidth = 0, extendEnabled = false, onExtend, pxPerMin = 2 }) => {
+const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist', onResize, isSelected = false, onSelect, isPanelSelected = false, isLinkedActive = false, onSharedActivate, onSharedDeactivate, onClientActivate, onClientDeactivate, sameClient = false, hideSensitive = false, use24h = false, outsideHours = null, phone = false, stackTime = false, narrow = false, chipWidth = 0, extendEnabled = false, onExtend, pxPerMin = 2 }) => {
   // ZNLY-414: switch OFF = exactly the status colours; ON = category fill, status stays the (5 px) left border.
   const { flagOn: byCategory, colorsFor } = useCategoryColors();
   const colors = colorsFor(booking, isNoShow(booking) ? 'No Show' : booking.status);
@@ -186,7 +186,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const cardHeight = typeof style?.height === 'number' ? style.height : parseFloat(style?.height) || 0;
   // Phone day view (ZNLY-299): its own tiers (phoneCalendarLayout.js); `narrow` = one of two lanes side by side in a column.
   const phonePlan = phone ? phoneCardPlan(cardHeight) : null;
-  const tier = phone ? (phonePlan.mode === 'one' ? 'tiny' : 'full') : cardTier(cardHeight);
+  const tier = phone ? (phonePlan.mode === 'one' ? 'tiny' : 'full') : (stackTime && cardTier(cardHeight) === 'tiny' ? 'short' : cardTier(cardHeight)); // stackTime (Week / 4-Day): time on its own line, name under it, never one clipped line
   // ZNLY-487: one width rule for desktop and phone: a card narrower than LANE_BELOW (80 px) uses the lane form (time + initials, top icon as a
   // corner badge listing every flag). The plan can also force it when the "+N" chip would not fit whole (noFit = that card width + content).
   const [cardW, setCardW] = useState(0);
@@ -218,8 +218,9 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const timeOpts = [rangeLabel, rangeShort, startOnly]; // start AND end always show, and am/pm is never dropped: range → range with one am/pm → start only (lane cards under 80 px)
   const WORDS = { wordBreak: 'keep-all', overflowWrap: 'normal' }; // whole words only; overflow ends in an ellipsis
   const CLAMP2 = { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', ...WORDS };
-  const nameCls = `font-body font-semibold ${phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
-  const timeCls = 'font-data text-[11px] text-text-secondary whitespace-nowrap shrink-0';
+  const squeezed = tier === 'tiny' && cardHeight > 0 && cardHeight < 18; // a 10-min card next to the booking after it: the line shrinks to fit, nothing is cut
+  const nameCls = `font-body font-semibold ${squeezed ? 'text-[10px] leading-none' : phone ? 'text-[12.5px]' : 'text-[13px]'} text-text-primary`;
+  const timeCls = `font-data ${squeezed ? 'text-[10px] leading-none' : 'text-[11px]'} text-text-secondary whitespace-nowrap shrink-0`;
 
   // ONE measuring pass per card (same cost class as before): widths of the 3 time forms, 4 name forms and the status word go to the
   // pure rules in calendarCardLayout.js, which return how much of each fits. Icon widths are fixed numbers (13 px glyphs).
@@ -240,8 +241,8 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     return () => ro.disconnect();
   }, [tier, booking.serviceName, tag, outsideHours]);
   // ZNLY-487 option 1: a short (30-min) card that is not narrow reads "start time · name · icons" on line 1 and the service on line 2 (phone: also a full-tier card too short for the service).
-  const short1Want = !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
-  const planKey = `${tier}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}${i.pos || ''}`).join(',')}`;
+  const short1Want = !stackTime && !lane && cardW >= NARROW_BELOW && (phone ? phonePlan.mode === 'full' && !phonePlan.showService : tier === 'short');
+  const planKey = `${tier}|${stackTime}|${squeezed}|${lane}|${short1Want}|${fitKey}|${phone}|${nameOpts[0]}|${timeOpts[0]}|${tag || ''}|${icons.map((i) => `${i.key}${i.state || ''}${i.count || ''}${i.pos || ''}`).join(',')}`;
   useLayoutEffect(() => {
     const line = lineRef.current;
     const m = measureRef.current;
@@ -249,7 +250,10 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
     if (!line || !m || !card) return undefined;
     const run = () => {
       const w = [...m.children].map((c) => c.getBoundingClientRect().width); // [3 times, 4 names, status word?]
-      const [t0, t1, t2, n0, n1, n2, n3, tagW = 0] = w; // 3 time forms, 4 name forms
+      const k = squeezed ? 10 / 11 : 1, kn = squeezed ? 10 / 13 : 1; // the measurer spans are 11 px / 13 px; a squeezed card draws both at 10 px
+      const [t0, t1, t2] = w.slice(0, 3).map((x) => x * k); // 3 time forms
+      const [n0, n1, n2, n3] = w.slice(3, 7).map((x) => x * kn); // 4 name forms
+      const tagW = w[7] || 0;
       const iconWidths = icons.map(iconWidth);
       const lineWidth = line.clientWidth;
       // option 1: the same one ladder as a one-line card, with the start time only; when it does not fit, the two-line layout below
@@ -261,14 +265,18 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         next = { timeIdx: 1, nameIdx: short1.nameIdx, k: short1.k, inline: true, short1: true };
       } else if (tier === 'tiny') {
         const lim = tinyIconLimits(icons, !!tag);
-        const p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
+        let p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
+        // Start AND end are never cut (desktop): before the time drops to the start alone, every icon folds into the "+N" chip.
+        if (!phone && p.timeIdx > 0) { const q = planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, kMin: 0, kCap: lim.kCap }); if (q.fits) p = q; }
         next = { ...p, timeIdx: phone ? 2 : p.timeIdx + 1, inline: true };
       } else {
-        const p = planLine1({ lineWidth, timeWidths: [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && card.offsetWidth >= NARROW_BELOW });
+        const p = planLine1({ lineWidth, timeWidths: stackTime ? [t0, t1] : [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && !stackTime && card.offsetWidth >= NARROW_BELOW });
         next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2, n3], lineWidth) };
-        if (!p.fits) setNoFit(fitKey); // the chip cannot fit whole: use the lane form
+        // stackTime: start AND end always show. When the icons do not fit beside the time they are left out of line 1; the name is on line 2.
+        if (stackTime && !p.fits) next = { timeIdx: t0 <= lineWidth ? 0 : 1, k: 0, inline: false, nameIdx: pickFit([n0, n1, n2, n3], lineWidth), noIcons: true };
+        else if (!p.fits) setNoFit(fitKey); // the chip cannot fit whole: use the lane form
       }
-      setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline && prev.short1 === next.short1 ? prev : next));
+      setPlan((prev) => (prev && prev.timeIdx === next.timeIdx && prev.nameIdx === next.nameIdx && prev.k === next.k && prev.inline === next.inline && prev.short1 === next.short1 && prev.noIcons === next.noIcons ? prev : next));
     };
     run();
     // Re-measure once the webfont has loaded: the first pass may have used the fallback font's widths.
@@ -284,7 +292,7 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
   const shownIcons = icons.slice(0, P.k);
   const hiddenIcons = icons.slice(P.k);
   // Icons are always on line 1, top right (ZNLY-487). A lane card (phone, two side by side) shows the top icon as a corner badge instead.
-  const iconGroup = icons.length > 0 && !lane ? (
+  const iconGroup = icons.length > 0 && !lane && !P.noIcons ? (
     <span className="ml-auto flex items-center gap-[5px] shrink-0 text-[rgba(45,90,39,0.75)]">
       {shownIcons.map((i) => <CardIcon key={i.key} icon={i} uid={uid} />)}
       {hiddenIcons.length > 0 && <MoreChip hidden={hiddenIcons} />}

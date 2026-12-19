@@ -16,9 +16,9 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const fmtShort = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kathmandu' });
 
 const Panel = ({ label, headline, sub, action, children, className }) => (
-  <section className={cx('flex w-full min-w-0 flex-col gap-3 rounded-[20px] border border-border-button-default bg-background-primary-default p-2.5', className)}>
+  <section className={cx('flex h-full w-full min-w-0 flex-col gap-2.5 rounded-[20px] border border-border-button-default bg-background-primary-default p-2.5', className)}>
     {(label || headline || action) && (
-      <div className={cx('flex justify-between gap-2 px-1.5 pt-1', headline ? 'items-start' : 'items-center')}>
+      <div className={cx('flex justify-between gap-2 px-[11px] pt-[3px]', headline ? 'items-start' : 'items-center')}>
         <div className="flex min-w-0 flex-col gap-0.5">
           {label && <p className="text-body-medium text-text-secondary">{label}</p>}
           {headline && <div className="flex items-baseline gap-1"><p className="whitespace-nowrap text-title-1-medium tabular-nums text-text-primary">{headline}</p>{sub && <span className="text-caption-1-medium text-text-secondary">{sub}</span>}</div>}
@@ -26,7 +26,7 @@ const Panel = ({ label, headline, sub, action, children, className }) => (
         {action}
       </div>
     )}
-    <div className="flex flex-col gap-2.5">{children}</div>
+    <div className="flex flex-1 flex-col gap-2.5">{children}</div>
   </section>
 );
 const Inner = ({ children, className, ...rest }) => <div className={cx('flex items-center gap-3 rounded-2lg border border-border-button-default bg-background-primary-default p-2.5', className)} {...rest}>{children}</div>;
@@ -54,7 +54,7 @@ const BarsCard = ({ daily, today }) => {
   return (
     <Panel label="Bookings" headline={String(total)} sub={range === 'Week' ? 'this week' : 'this month'}
       action={<div className="flex items-center gap-1 rounded-lg border border-border-button-default p-0.5 text-body-medium">{['Week', 'Month'].map((r) => <button key={r} type="button" aria-pressed={r === range} onClick={() => setRange(r)} className={cx('rounded-md px-2.5 py-0.5', r === range ? 'bg-background-tertiary-default text-text-primary' : 'text-text-secondary hover:text-text-primary')}>{r}</button>)}</div>}>
-      <div className={cx('flex h-[200px] items-stretch', range === 'Week' ? 'gap-2' : 'gap-[3px]')} role="img" aria-label={`Bookings per day, ${range === 'Week' ? 'this week' : 'this month'}`}>
+      <div className={cx('flex min-h-[200px] flex-1 items-stretch', range === 'Week' ? 'gap-2' : 'gap-[3px]')} role="img" aria-label={`Bookings per day, ${range === 'Week' ? 'this week' : 'this month'}`}>
         {bars.map((b) => (
           <div key={b.d} className="flex min-w-0 flex-1 flex-col items-center gap-2">
             <div className="flex w-full flex-1 flex-col justify-end overflow-hidden rounded-xl bg-background-tertiary-default"><div className="w-full rounded-xl bg-accent-300" style={{ height: `${(b.n / max) * 100}%` }} /></div>
@@ -85,7 +85,7 @@ const OnTimeCard = ({ month }) => {
   const word = pct == null ? 'No data yet' : pct >= 90 ? 'Excellent' : pct >= 75 ? 'Good' : 'Needs attention';
   return (
     <Panel label="On time" headline={word} action={<Pill>This month</Pill>}>
-      <Ring pct={pct ?? 0}>{pct != null ? `${pct}%` : '—'}</Ring>
+      <div className="flex flex-1 items-center justify-center"><Ring pct={pct ?? 0}>{pct != null ? `${pct}%` : '—'}</Ring></div>
       <div className="flex flex-col rounded-2lg border border-border-button-default bg-background-primary-default px-2.5">
         <div className="flex items-center gap-2 py-2.5"><span className="size-3 rounded-sm bg-emerald-500" /><span className="flex-1 text-body-regular text-text-secondary">Checked in on time</span><span className="text-body-medium tabular-nums text-text-primary">{n ? `${onTime} of ${n}` : '—'}</span></div>
         <div className="flex items-center gap-2 border-t border-separator-border py-2.5"><span className="size-3 rounded-sm bg-amber-400" /><span className="flex-1 text-body-regular text-text-secondary">Late</span><span className="text-body-medium tabular-nums text-text-primary">{n ? n - onTime : '—'}</span></div>
@@ -94,15 +94,21 @@ const OnTimeCard = ({ month }) => {
   );
 };
 
-const ProfileCard = ({ avatar, name, statusNode, rows }) => (
-  <Panel>
-    <div className="flex flex-col items-center gap-2 pt-1">
-      {avatar}
-      <h2 className="text-title-2-medium text-text-primary text-center">{name}</h2>
-      {statusNode}
+const ProfileCard = ({ avatar, name, statusNode, rows, onEdit }) => (
+  <section className="flex flex-col overflow-hidden rounded-[20px] border border-border-button-default bg-background-primary-default">
+    <div className="h-[52px] bg-linear-to-r from-accent-100 to-accent-300" />
+    <div className="flex flex-col px-5 pb-5">
+      <div className="flex items-start justify-between">
+        <div className="-mt-9 shrink-0">{avatar}</div>
+        {onEdit && <Button variant="secondary" size="sm" iconName="Pencil" className="mt-3" onClick={onEdit}>Edit profile</Button>}
+      </div>
+      <h2 className="mt-2 text-title-2-medium text-text-primary">{name}</h2>
+      {statusNode && <div className="mt-1.5">{statusNode}</div>}
+      <ul className="mt-4 divide-y divide-separator-border">
+        {rows.filter(([, v]) => v).map(([k, v]) => <li key={k} className="flex items-center gap-3 py-2.5"><span className="text-body-regular text-text-secondary">{k}</span><span className="ms-auto min-w-0 truncate text-body-medium text-text-primary">{v}</span></li>)}
+      </ul>
     </div>
-    {rows.filter(([, v]) => v).map(([k, v]) => <Inner key={k} className="justify-between"><span className="text-body-regular text-text-secondary">{k}</span><span className="min-w-0 truncate text-body-medium text-text-primary">{v}</span></Inner>)}
-  </Panel>
+  </section>
 );
 
 // This month, a small ring per day: the more bookings, the fuller the ring.
@@ -178,37 +184,36 @@ const ChangesCard = ({ items, loading }) => {
   );
 };
 
-const ProfileDashboard = ({ avatar, name, statusNode, rows, isServiceStaff, overview, today, activityItems, activityLoading, hoursText, canSeePay, onOpenCalendar, onOpenBooking }) => {
+// Left column: who they are, and the month at a glance.
+export const StaffSide = ({ avatar, name, statusNode, rows, onEdit, isServiceStaff, overview, today }) => (
+  <>
+    <ProfileCard avatar={avatar} name={name} statusNode={statusNode} rows={rows} onEdit={onEdit} />
+    {isServiceStaff && overview?.daily && <MonthCard daily={overview.daily} today={today} total={overview.month?.bookings} />}
+  </>
+);
+
+// Overview tab: the four figures, then two rows of two cards (every card in a row the same height).
+export const StaffOverview = ({ isServiceStaff, overview, today, activityItems, activityLoading, hoursText, canSeePay, onOpenCalendar, onOpenBooking }) => {
   const m = overview?.month;
   const delta = m?.bookingsLastMonthSameDays != null ? m.bookings - m.bookingsLastMonthSameDays : null;
   const avg = m?.paidVisits ? m.serviceRevenue / m.paidVisits : null;
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        <div className="flex flex-col gap-4">
-          <ProfileCard avatar={avatar} name={name} statusNode={statusNode} rows={rows} />
-          {isServiceStaff && overview?.daily && <MonthCard daily={overview.daily} today={today} total={m?.bookings} />}
-        </div>
-        <div className="flex flex-col gap-4">
-          {isServiceStaff && overview?.daily && <BarsCard daily={overview.daily} today={today} />}
-          {overview && <TodayCard overview={overview} today={today} hoursText={hoursText} onOpenCalendar={onOpenCalendar} onOpenBooking={onOpenBooking} />}
-        </div>
-        <div className="flex flex-col gap-4">
-          {isServiceStaff && m && <OnTimeCard month={m} />}
-          <ChangesCard items={activityItems} loading={activityLoading} />
-        </div>
-      </div>
+    <div className="flex flex-col gap-4">
       {isServiceStaff && m && (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 items-stretch gap-4 lg:grid-cols-4">
           <Stat icon={RiCalendarCheckFill} tone="from-blue-500 to-blue-600" label="Bookings this month" value={m.bookings ?? '—'} caption={delta != null ? `${delta >= 0 ? '↑' : '↓'} ${Math.abs(delta)} vs last month` : ' '} />
           <Stat icon={RiWalletFill} tone="from-emerald-500 to-emerald-600" label="Service revenue" value={npr(m.serviceRevenue)} caption={avg ? `avg ${npr(avg)} / visit` : 'completed and paid'} />
           {canSeePay && m.commissionEarned != null && <Stat icon={RiCoinsFill} tone="from-orange-400 to-orange-500" label="Commission" value={npr(m.commissionEarned)} caption={m.commissionNote || "Payroll's figure"} />}
           <Stat icon={RiTimeFill} tone="from-purple-500 to-purple-600" label="On time" value={m.onTimePct != null ? `${Math.round(m.onTimePct)}%` : '—'} caption={m.onTimeSample ? `${m.onTimeSample} shift${m.onTimeSample === 1 ? '' : 's'} checked` : 'no attendance this month'} />
         </div>
       )}
+      {isServiceStaff && m && overview?.daily && <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2"><BarsCard daily={overview.daily} today={today} /><OnTimeCard month={m} /></div>}
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+        {overview && <TodayCard overview={overview} today={today} hoursText={hoursText} onOpenCalendar={onOpenCalendar} onOpenBooking={onOpenBooking} />}
+        <ChangesCard items={activityItems} loading={activityLoading} />
+      </div>
     </div>
   );
 };
 
-export { Panel };
-export default ProfileDashboard;
+export { Panel, Inner, Circle, Pill };

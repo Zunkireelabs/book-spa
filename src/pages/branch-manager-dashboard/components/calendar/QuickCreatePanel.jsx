@@ -193,6 +193,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const [walkSaved, setWalkSaved] = useState(false); // a walk-in's typed first name was saved (no name typed = nothing to save)
   const [newSaved, setNewSaved] = useState(false); // a NEW customer's details were saved with the Save button: the form folds into the picked-customer line
   const [addingService, setAddingService] = useState(false);   // step 2: the inline list is re-opened by Add service
+  const [savedRows, setSavedRows] = useState({});   // row key -> that service as it was when Save was pressed ('first' = Service 1). A service is unsaved until its row matches this again
   const [sideEdit, setSideEdit] = useState(null);             // 'dob' | 'notes': the card opened from the side buttons next to the drawer
   const [editDate, setEditDate] = useState(false);              // step 3: Change on the date line shows the date and time fields
   const [pickedCustomerId, setPickedCustomerId] = useState(null);  // the customer picked from search (their saved birthday shows as a read-only chip)
@@ -975,10 +976,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const indiv = bookingMode === 'individual';
   const draftName = !indiv ? '' : customerKind === 'walkin' ? (walkInLabel.trim() || 'Walk-in') : customerName.trim();
   const draftService = indiv ? selectedService?.name || '' : '';
+  const rowSig = (sid, staff, start) => JSON.stringify([sid, staff || '', start || '']);
+  const curRowSigs = { first: serviceId ? rowSig(serviceId, selectedTherapistIds[0], bookingTime) : '', ...Object.fromEntries(activeRows.map((x, i) => [x.key, x.serviceId ? rowSig(x.serviceId, x.therapistId, extraTimes[i]?.start || x.start) : ''])) };
+  const rowUnsaved = (key) => !!curRowSigs[key] && savedRows[key] !== curRowSigs[key];
   // As a string: activeRows / extraTimes can be new arrays every render, and this is an effect dependency that sets parent state.
   const draftExtras = JSON.stringify(indiv ? activeRows.flatMap((r, i) => {
     const svc = (services || []).find((x) => x.id === r.serviceId);
-    return svc ? [{ startTime: extraTimes[i].start, durationMinutes: svc.duration_minutes, serviceName: svc.name, therapistId: r.therapistId || null, roomId: r.roomId || roomId || null }] : [];
+    return svc ? [{ saved: !!curRowSigs[r.key] && !rowUnsaved(r.key), startTime: extraTimes[i].start, durationMinutes: svc.duration_minutes, serviceName: svc.name, therapistId: r.therapistId || null, roomId: r.roomId || roomId || null }] : [];
   }) : []);
   useEffect(() => {
     if (!isOpen || edit) { onDraftChange?.(null); return; }   // Edit: the booking's own cards are already on the grid, no ghost
@@ -991,11 +995,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       overlap: !!blockOverlapMsg,
       name: draftName,
       serviceName: draftService,
+      saved: !!curRowSigs.first && !rowUnsaved('first'),   // saved, not confirmed: the grid ghost turns yellow
       extras: JSON.parse(draftExtras),
       // Opened from the toolbar (no column): don't draw the ghost until a therapist/room is chosen.
       hidden: !slotInfo?.colType && !selectedTherapistIds[0] && !roomId,
     });
-  }, [isOpen, bookingDate, bookingTime, draftDuration, selectedTherapistIds, roomId, blockOverlapMsg, draftName, draftService, draftExtras, onDraftChange, slotInfo?.colType]);
+  }, [isOpen, bookingDate, bookingTime, draftDuration, selectedTherapistIds, roomId, blockOverlapMsg, draftName, draftService, draftExtras, savedRows, onDraftChange, slotInfo?.colType]);
 
   // ── Retarget: clicking another empty slot while the panel is open moves the draft there ──
   const lastRetargetRef = useRef(null);
@@ -1288,8 +1293,20 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // Combo / couple services draw no card (useCard false), so their Confirm stays in the footer.
   // No warning: Confirm sits on the last service card beside the price (like a row's step button), not in the footer.
   const inlineConfirm = wizard && step < 3 && wizCheckout && useCard && !(precheck.warn || anyRowOverride);
-  const confirmBtn = inlineConfirm ? <Tooltip label="Confirm booking" className="contents"><Button key="create" variant="ghost" size="sm" type="submit" form="quick-create-form" iconOnly iconName="CheckCircle" className="text-primary" aria-label="Confirm booking" disabled={createDisabled} loading={submitting} /></Tooltip> : null;
-  const globalConfirm = inlineConfirm && tick ? <Button key="create-all" size="sm" type="submit" form="quick-create-form" iconName="Check" aria-label="Confirm booking (all ticked services)" data-qc-confirm-all disabled={createDisabled} loading={submitting}>Confirm</Button> : null;
+  // A new booking: Save (below the last service card) saves the services; Confirm stays off while any service is unsaved. Each service is judged on its own:
+  // a saved Service 1 keeps its tick when Service 2 is added, and only the new one carries the dot.
+  const needsSave = inlineConfirm && !edit && !addMode && Object.keys(curRowSigs).some(rowUnsaved);
+  // Unsaved: Confirm is off; an amber dot sits on the unsaved service's button. Save turns the dots off and Confirm on.
+  // Saved but not confirmed yet: the tick is yellow (pending). It turns green only in the booking that Confirm creates.
+  // While anything is unsaved, every row's disabled tick reads as "done": a label says which row is saved and which is not.
+  const rowStateLabel = (key) => !(inlineConfirm && needsSave) ? null : rowUnsaved(key)
+    ? <span className="text-caption-1-medium text-warning" data-qc-row-label>Not saved</span>
+    : curRowSigs[key] ? <span className="text-caption-1-medium text-primary" data-qc-row-label>Saved</span> : null;
+  const confirmFor = (key) => inlineConfirm ? <>{rowStateLabel(key)}<Tooltip label={needsSave ? 'Save the services first' : 'Saved, not confirmed yet. Confirm booking'} className="contents"><span className="relative inline-flex" data-qc-row-state={rowUnsaved(key) ? 'unsaved' : curRowSigs[key] ? 'saved' : undefined}><Button key="create" variant="ghost" size="sm" type="submit" form="quick-create-form" iconOnly iconName="CheckCircle" className={curRowSigs[key] && !rowUnsaved(key) ? 'text-warning' : 'text-primary'} aria-label="Confirm booking" disabled={createDisabled || needsSave} loading={submitting} />{rowUnsaved(key) && <span role="img" aria-label="Not saved yet" className="pointer-events-none absolute end-1 top-1 size-2.5 rounded-full bg-warning ring-2 ring-white" />}</span></Tooltip></> : null;
+  const confirmBtn = inlineConfirm ? confirmFor : null;
+  const showAddService = wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId));
+  const showSave = needsSave && !addingService;
+  const globalConfirm = inlineConfirm && tick && !needsSave ? <Button key="create-all" size="sm" type="submit" form="quick-create-form" iconName="Check" aria-label="Confirm booking (all ticked services)" data-qc-confirm-all disabled={createDisabled} loading={submitting}>Confirm</Button> : null;
   const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
@@ -1672,8 +1689,12 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
             {addingService && pickBlock}
-            {wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId)) && (
-              <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} onClick={() => setAddingService(true)} data-add-service>Add service</Button>
+            {/* Add service on the left, Save on the right corner of the same row (Save only while the services are unsaved). */}
+            {(showAddService || showSave) && (
+              <div className="flex w-full items-center justify-between gap-2">
+                {showAddService ? <Button variant="secondary" size="medium" iconName="Plus" iconSize={15} className="min-w-[8.5rem]" onClick={() => setAddingService(true)} data-add-service>Add service</Button> : <span />}
+                {showSave && <Button size="medium" iconName="Check" iconSize={15} className="min-w-[8.5rem]" onClick={() => setSavedRows(curRowSigs)} data-qc-save-services>Save</Button>}
+              </div>
             )}
             {wizard && wizTotal.count > 1 && (
               <div className="flex items-baseline justify-between rounded-xl bg-accent-50 px-3 py-2 text-body-medium font-medium text-text-primary" data-booking-total>

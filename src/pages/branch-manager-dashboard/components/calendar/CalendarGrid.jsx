@@ -49,10 +49,14 @@ import {
   PHONE_HOUR_BASE, PHONE_MAX_LANES, phoneColumnCount, phoneColumnWidth, clampPhoneZoom, assignPhoneLanes, coupleName, shortName, avatarColor,
 } from './phoneCalendarLayout';
 import Tooltip from 'components/ui/Tooltip';
+import { useStaffPhotos } from 'lib/staffPhotos';
 
 // Export these constants for time calculation in parent
 export const SLOT_HEIGHT = 36; // px per 30-min slot (72px per hour) - for visual grid lines
 export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 72px per hour
+const STACK_CARD_PX = 36; // two lines: time, then name
+const MULTI_DAY_COL_PX = 460; // Week / 4-Day column width
+const SHOW_ALL_LANE_PX = 140; // width of one side-by-side card when every card is shown (long enough for start–end)
 const TIME_COL_WIDTH_DESKTOP = 44; // one gutter width for phone and desktop (see PHONE_TIME_COL)
 // Phone (< md): 100px-minimum staff columns (3 at 360-430), taller hours, Unassigned becomes a bar above the grid (ZNLY-299, phoneCalendarLayout.js).
 const PHONE_TIME_COL = 44; // keep equal to TIME_COL_WIDTH_DESKTOP
@@ -235,6 +239,7 @@ const CalendarGrid = ({
   onEditTransfer,
   staffDayActions, // { changeHours(col), usualHours(col), profile(col) } — manager/admin only; undefined hides the header menu
   hideSensitive = false,
+  showAll = false, // opened from the Month's "+N more": every card gets its own lane (columns widen, the grid scrolls sideways), nothing hidden in "+N"
   hoverCard = null, // booking card props for the hover popover (mockup 2B)
   startHour,
   endHour,
@@ -247,6 +252,7 @@ const CalendarGrid = ({
   assignCount = null, // therapist view: the Assign list's first-group count for the day shown (needsStaff), so bar, link and list agree
   onOpenAssignList, // desktop: "Assign ›" link under the count in the Unassigned column header
 }) => {
+  const photos = useStaffPhotos();
   const { locationLabel } = useIndustry();
   const scrollRef = useRef(null);
   const gridBodyRef = useRef(null);
@@ -319,6 +325,8 @@ const CalendarGrid = ({
   const isMultiDay = days.length > 1;
   const viewportW = useViewportWidth();
   const isPhone = viewportW <= PHONE_MAX;
+  const fitMulti = days.length > 1 && !isPhone; // Week / 4-Day on desktop: cards show their whole start–end, name under it, at least STACK_CARD_PX tall
+  const cardMinPx = fitMulti ? STACK_CARD_PX : 24; // the shortest a booking card is drawn
   const TIME_COL_WIDTH = isPhone ? PHONE_TIME_COL : TIME_COL_WIDTH_DESKTOP;
   const snapCols = nested && !isMultiDay; // native column snap: the header cells are the snap targets
   const phoneDay = isPhone && !isMultiDay; // single-day phone grid: 100px-min staff columns, 96px hours, Unassigned as a bar
@@ -701,8 +709,9 @@ const CalendarGrid = ({
     return ((h - openHour) * 60 + m) / 60 * eHH + TOP_PAD;
   };
 
+  const LANE_MIN_PX = 12; // the shortest a card may be squeezed when it shares a lane with the next booking
   const CARD_GAP = 2; // px a booking card is drawn shorter than its time span (start stays exact)
-  const timeToHeight = (startStr, endStr) => {
+  const timeToHeight = (startStr, endStr, min = 24) => {
     if (!startStr || !endStr) return eSlot;
     const [sh, sm] = startStr.split(':').map(Number);
     const [eh, em] = endStr.split(':').map(Number);
@@ -710,7 +719,7 @@ const CalendarGrid = ({
     // A manual block spanning exactly 1440 minutes (whole-day holiday from 00:00) has identical start/end clock times:
     // treat 0 like a negative (wrapped past midnight) so it renders full-day, not as a sliver.
     if (rawMinutes <= 0) rawMinutes += 1440;
-    return Math.max(rawMinutes / 60 * eHH, 24);
+    return Math.max(rawMinutes / 60 * eHH, min);
   };
 
   const openHourStr = `${String(openHour).padStart(2, '0')}:00`;
@@ -926,13 +935,14 @@ const CalendarGrid = ({
     const tiny = ghostHeight < 22;
     const name = draftGhost.name ? (hideSensitive ? '•••••' : draftGhost.name) : 'New booking';
     const title = d.serviceName ? `${name} · ${d.serviceName}` : name;
-    const tone = draftGhost.overlap ? 'text-error' : 'text-primary';
+    const bad = draftGhost.overlap, pending = !bad && d.saved;   // saved but not confirmed: yellow
+    const tone = bad ? 'text-error' : pending ? 'text-warning' : 'text-primary';
     return (
       <div
         key={`draft-${i}`}
         data-draft-ghost="true"
         className={`absolute inset-x-0.5 rounded-spa pointer-events-none px-2 overflow-hidden z-4 border-dashed ${tiny ? 'border flex flex-col justify-center' : `border-[1.5px] ${ghostHeight >= 36 ? 'py-1' : 'py-px'}`} ${
-          draftGhost.overlap ? 'border-error bg-error/6' : 'border-primary bg-primary/6'
+          bad ? 'border-error bg-error/6' : pending ? 'border-warning bg-warning/10' : 'border-primary bg-primary/6'
         }`}
         style={{ top: timeToTop(d.startTime), height: ghostHeight }}
       >
@@ -1116,7 +1126,20 @@ const CalendarGrid = ({
   const perScreen = viewportW >= 1024 ? 5 : 2;
   const fitCols = !isPhone && !isMultiDay && bodyW > 0 && staffCount > perScreen;
   const fitColW = fitCols ? Math.max(120, Math.floor((bodyW - TIME_COL_WIDTH) / (perScreen + (hideUnassigned || !freezeUnassigned ? 0 : 1)))) : 0;
-  const minColWidth = phoneDay ? phoneColumnWidth(viewportW) : fitCols ? fitColW : Math.round((isMultiDay ? 80 : 200) * zoomScale);
+  const baseColWidth = phoneDay ? phoneColumnWidth(viewportW) : fitCols ? fitColW : Math.round((isMultiDay ? 80 : 200) * zoomScale);
+  // showAll: the most lanes any one column needs, so each column is wide enough for SHOW_ALL_LANE_PX per lane
+  const showAllLanes = useMemo(() => {
+    if (!showAll || isMultiDay || phoneDay) return 0;
+    let most = 1;
+    for (const list of Object.values(bookingsByDayAndCol[currentDate] || {})) {
+      for (const cluster of clusterOverlapping(list, (24 / eHH) * 60)) most = Math.max(most, assignPhoneLanes(cluster, 0, 50).placed.reduce((m, x) => Math.max(m, x.lane + 1), 1));
+    }
+    return most;
+  }, [showAll, isMultiDay, phoneDay, bookingsByDayAndCol, currentDate, eHH]);
+  const minColWidth = showAllLanes > 1 ? Math.max(baseColWidth, showAllLanes * SHOW_ALL_LANE_PX + 4) : baseColWidth;
+  // Week / 4-Day on desktop: every day column is the same fixed width (a card needs ~140 px for its whole start–end, so 3 side by side); a moment
+  // with more cards than that keeps the "+N" box. The grid scrolls sideways when the days are wider than the screen.
+  const dayWidth = () => (fitMulti ? Math.max(minColWidth, MULTI_DAY_COL_PX) : minColWidth);
   const pinUnassigned = !hideUnassigned && !phoneDay && freezeUnassigned;
   lockCfgRef.current = { phoneDay, colW: minColWidth };
   const unassignedW = minColWidth;
@@ -1253,7 +1276,7 @@ const CalendarGrid = ({
               <>
                 <span className="relative flex items-center shrink-0">
                   <span className={`${phoneDay ? 'w-7 h-7' : rowHeader ? 'w-5 h-5 text-[8.5px]!' : 'w-[30px] h-[30px]'} rounded-full text-white flex items-center justify-center text-[11px] font-semibold`} style={{ background: isUnassigned ? '#9CA3AF' : avatarColor(col.id) }}>
-                    {col.type === 'therapist' ? initials : <Icon name={col.icon} size={14} />}
+                    {col.type === 'therapist' ? (photos[col.id] ? <img src={photos[col.id]} alt="" className="size-full rounded-full object-cover" /> : initials) : <Icon name={col.icon} size={14} />}
                   </span>
                   {col.type === 'therapist' && !rowHeader && (
                     <Tooltip label={col.attendance === 'Absent' ? 'Absent' : col.attendance === 'Leave' ? 'On leave' : 'Present'} className="contents"><span
@@ -1288,7 +1311,7 @@ const CalendarGrid = ({
         ) : (
         <div className="flex items-center gap-2 overflow-hidden min-w-0">
           <span className="w-6 h-6 rounded-full bg-gray-100 text-gray-700 flex items-center justify-center shrink-0 text-[10px] font-medium">
-            {col.type === 'therapist' ? initials : <Icon name={isUnassigned ? 'AlertCircle' : col.icon} size={12} />}
+            {col.type === 'therapist' ? (photos[col.id] ? <img src={photos[col.id]} alt="" className="size-full rounded-full object-cover" /> : initials) : <Icon name={isUnassigned ? 'AlertCircle' : col.icon} size={12} />}
           </span>
           <span className="min-w-0 flex flex-col">
             <span
@@ -1634,23 +1657,30 @@ const CalendarGrid = ({
   // Booking cards for a column with overlap handling: overlapping bookings are clustered side by side, with a
   // "+N" overflow badge past MAX_VISIBLE_OVERLAP and a hover "+" to add a booking at the cluster's start.
   const renderClusteredCards = (col, day, colBookings, v) => {
-    const clusters = clusterOverlapping(colBookings, (24 / eHH) * 60); // 24px = the shortest a card is drawn (timeToHeight)
+    const clusters = clusterOverlapping(colBookings, (cardMinPx / eHH) * 60); // cardMinPx = the shortest a card is drawn
     return clusters.map(cluster => {
       // Phone: at most 2 lanes; a 3rd+ overlapping booking collapses into a "+N" tile that opens the list (ZNLY-299).
       const phoneLanes = phoneDay ? assignPhoneLanes(cluster, (24 / eHH) * 60) : null;
-      const layout = phoneLanes ? { cards: [], badge: null } : getOverlapLayout(cluster.length);
+      // Desktop: bookings that do not overlap in time share a lane (a 10-min card sits under the one before it, full lane width) instead of
+      // each taking its own column, so a card gets the widest slot it can and its start–end time is not cut. Needs more than 3 lanes: the old
+      // one-column-per-card + "+N" layout.
+      const deskLanes = !phoneDay && cluster.length > 1 ? assignPhoneLanes(cluster, fitMulti ? (cardMinPx / eHH) * 60 : 0, showAll ? 50 : MAX_VISIBLE_OVERLAP) : null;
+      const laneCount = deskLanes && deskLanes.hidden.length === 0 ? Math.max(...deskLanes.placed.map((x) => x.lane)) + 1 : 0;
+      const useLanes = laneCount > 0;
+      const layout = phoneLanes || useLanes ? { cards: [], badge: null } : getOverlapLayout(cluster.length);
       const clusterTop = timeToTop(cluster[0].startTime);
       // Phone "+N" tile (ZNLY-487): sits just under the last drawn card, never on one; the cluster grows by its height.
       const tileTop = phoneLanes && phoneLanes.hidden.length
-        ? Math.max(...phoneLanes.placed.map(({ booking }) => timeToTop(booking.startTime) - timeToTop(cluster[0].startTime) + timeToHeight(booking.startTime, booking.endTime))) + 2
+        ? Math.max(...phoneLanes.placed.map(({ booking }) => timeToTop(booking.startTime) - timeToTop(cluster[0].startTime) + timeToHeight(booking.startTime, booking.endTime, cardMinPx))) + 2
         : 0;
       const clusterHeight = Math.max(
-        timeToHeight(cluster[0].startTime, clusterEndTime(cluster)),
+        timeToHeight(cluster[0].startTime, clusterEndTime(cluster), cardMinPx),
         layout.badge ? BADGE_MIN_HEIGHT : 0,
         tileTop ? tileTop + 28 : 0
       );
-      const cardsToDraw = phoneLanes ? phoneLanes.placed : cluster.slice(0, MAX_VISIBLE_OVERLAP).map((booking, idx) => ({ booking, idx }));
+      const cardsToDraw = phoneLanes ? phoneLanes.placed : useLanes ? deskLanes.placed : cluster.slice(0, MAX_VISIBLE_OVERLAP).map((booking, idx) => ({ booking, idx }));
       const laneW = `calc((100% - ${OVERLAP_PADDING * 2 + 2}px) / ${PHONE_MAX_LANES})`;
+      const deskLaneW = `calc((100% - ${OVERLAP_PADDING * 2}px - ${(laneCount - 1) * 2}px) / ${laneCount || 1})`;
       const clusterKey = `${day}|${col.id}|cluster-${cluster[0].id}${cluster[0]._comboIndex != null ? `-c${cluster[0]._comboIndex}` : ''}`;
       return (
         <div
@@ -1664,7 +1694,11 @@ const CalendarGrid = ({
             const cardKey = (booking._colTherapistId || booking._colRoomId) ? `${booking.id}__${booking._colTherapistId || booking._colRoomId}${booking._comboIndex != null ? `__c${booking._comboIndex}` : ''}` : booking.id;
             const pos = phoneLanes
               ? (phoneLanes.lanes > 1 ? { left: `calc(${OVERLAP_PADDING}px + ${lane} * (${laneW} + 2px))`, width: laneW } : null)
+              : useLanes ? { left: `calc(${OVERLAP_PADDING}px + ${lane} * (${deskLaneW} + 2px))`, width: deskLaneW }
               : layout.cards[idx];
+            // A card that shares its lane with a later one stops just above it (never under it), at least LANE_MIN_PX tall.
+            const nextInLane = useLanes ? deskLanes.placed.find((x) => x.lane === lane && x.booking.startTime > booking.startTime) : null;
+            const laneCap = nextInLane ? Math.max(timeToTop(nextInLane.booking.startTime) - timeToTop(booking.startTime) - CARD_GAP, fitMulti ? cardMinPx - CARD_GAP : LANE_MIN_PX) : Infinity;
             return (
               <CalendarBookingCard
                 isPanelSelected={!!selectedBookingId && (booking.bookingId || booking.id) === selectedBookingId}
@@ -1683,6 +1717,7 @@ const CalendarGrid = ({
                 })()}
                 columnMode={columnMode}
                 phone={phoneDay}
+                stackTime={fitMulti}
                 narrow={!!phoneLanes && phoneLanes.lanes > 1}
                 chipWidth={phoneLanes && phoneLanes.lanes > 1 ? (minColWidth - OVERLAP_PADDING * 2 - 2) / PHONE_MAX_LANES : minColWidth - OVERLAP_PADDING * 2}
                 hideSensitive={hideSensitive}
@@ -1690,7 +1725,7 @@ const CalendarGrid = ({
                 outsideHours={outsideOf(col, day, booking)?.text || null}
                 style={{
                   top: timeToTop(booking.startTime) - clusterTop,
-                  height: timeToHeight(booking.startTime, booking.endTime) - CARD_GAP, // ZNLY-487: back-to-back cards stay visibly apart; the card's tier is chosen from this drawn height
+                  height: Math.min(timeToHeight(booking.startTime, booking.endTime, cardMinPx) - CARD_GAP, laneCap), // ZNLY-487: back-to-back cards stay visibly apart; the card's tier is chosen from this drawn height
                   ...(pos ? { left: pos.left, width: pos.width, right: 'auto' } : {}),
                 }}
                 onClick={onBookingClick}
@@ -2025,7 +2060,7 @@ const CalendarGrid = ({
   );
 
   // ── Multi-day (4-day) view ────────────────────────────────
-  const daysMinWidth = days.length * minColWidth;
+  const daysMinWidth = days.reduce((sum, d) => sum + dayWidth(d), 0);
 
   const renderMultiDayView = () => (
     <div className={`flex flex-col h-full overflow-hidden isolate ${tray}`}>
@@ -2057,7 +2092,7 @@ const CalendarGrid = ({
                 <div
                   key={day}
                   className={`flex-1 text-center ${isPhone ? `py-1.5 border-r border-border last:border-r-0 ${isCurrentDay ? 'bg-primary/5' : ''}` : 'h-[46px] flex items-center justify-center gap-1 text-[13px] text-[#8a8a90]'}`}
-                  style={{ minWidth: minColWidth }}
+                  style={{ minWidth: dayWidth(day) }}
                 >
                   {isPhone ? (
                     <span className={`font-heading text-xs font-semibold ${isCurrentDay ? 'text-primary' : 'text-text-secondary'}`}>
@@ -2112,7 +2147,7 @@ const CalendarGrid = ({
                 <div
                   key={day}
                   className={`flex-1 relative cursor-pointer ${di < days.length - 1 ? `border-r ${isPhone ? 'border-border' : 'border-[#ececef]'}` : ''} ${isCurrentDay && isPhone ? 'bg-primary/2' : ''}`}
-                  style={{ minWidth: minColWidth }}
+                  style={{ minWidth: dayWidth(day) }}
                   data-cal-column="true"
                   data-day={day} data-col-id={dayCol.id} data-col-type={dayCol.type} data-col-name={dayCol.name}
                   onClick={(e) => handleColumnClick(e, day, dayCol)}

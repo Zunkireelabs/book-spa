@@ -42,6 +42,8 @@ beforeAll(() => {
 });
 afterEach(() => { cleanup(); precheckMock.value = { blocked: false, warn: false }; orgMock.multi = false; });
 
+// A new booking's services are saved (Save below the last service card) before Confirm turns on; some tests start with one already picked.
+const saveServices = () => { const b = screen.queryByRole('button', { name: 'Save' }); if (b) fireEvent.click(b); };
 describe('QuickCreatePanel smoke', () => {
   it('renders closed without crashing', () => {
     expect(() => render(<QuickCreatePanel {...props} slotInfo={null} />)).not.toThrow();
@@ -186,6 +188,7 @@ describe('QuickCreatePanel smoke', () => {
     const onSubmit = vi.fn(async () => result);
     const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's1', walkIn: true, defaultTherapistIds: ['t1'] };
     const { container } = render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
+    saveServices();
     fireEvent.click(screen.getByRole('button', { name: /^(confirm|create booking)/i }));
     await vi.waitFor(() => expect(container.ownerDocument.querySelector('[data-guide-card],[data-system-error]')).toBeTruthy());
     return { container, onSubmit };
@@ -263,6 +266,7 @@ describe('QuickCreatePanel smoke', () => {
     const onSubmit = vi.fn(async () => ({ message: 'x', code: 'BOOKING_CONFIRMATION_UNAVAILABLE', raw: { code: 'BOOKING_CONFIRMATION_UNAVAILABLE' } }));
     const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's1', walkIn: true, defaultTherapistIds: ['t1'] };
     const { container } = render(<QuickCreatePanel {...props} onClose={onClose} onRefreshCalendar={onRefreshCalendar} onSubmit={onSubmit} slotInfo={slot} />);
+    saveServices();
     fireEvent.click(screen.getByRole('button', { name: /^(confirm|create booking)/i }));
     await vi.waitFor(() => expect(container.ownerDocument.querySelector('[data-guide-card]')).toBeTruthy());
     expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true);
@@ -297,7 +301,58 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.getByLabelText('Search services')).toBeTruthy(); // the list is open
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(screen.queryByLabelText('Search services')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm booking' }).disabled).toBe(true); // unsaved: a dot, Confirm off
+    expect(screen.getByRole('img', { name: 'Not saved yet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm booking' }).disabled).toBe(false);
+  });
+  it('a service added after Save: Service 1 stays saved, only the new one has the dot, Save returns, then Add service is offered again', () => {
+    orgMock.multi = true;
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    const two = { ...props, services: [...props.services, { id: 's2', name: 'Facial', duration_minutes: 45, requires_therapist: true }] };
+    render(<QuickCreatePanel {...two} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
+    expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(1); // saved, not confirmed: the tick is yellow (text-warning)
+    expect(document.querySelector('[data-qc-row-state="saved"] button').className).toMatch(/text-warning/);
+    fireEvent.click(document.querySelector('[data-add-service]'));
+    fireEvent.click(screen.getByRole('button', { name: /Facial/ }));
+    expect(screen.getAllByRole('img', { name: 'Not saved yet' })).toHaveLength(1); // only the new service
+    expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(1); // Service 1 keeps its saved tick
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(document.querySelector('[data-add-service]')).toBeTruthy(); // Add service is offered again
+  });
+  it('two services added together without saving: both carry the dot and one Save saves both', () => {
+    orgMock.multi = true;
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    const two = { ...props, services: [...props.services, { id: 's2', name: 'Facial', duration_minutes: 45, requires_therapist: true }] };
+    render(<QuickCreatePanel {...two} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    fireEvent.click(document.querySelector('[data-add-service]'));
+    fireEvent.click(screen.getByRole('button', { name: /Facial/ }));
+    expect(screen.getAllByRole('img', { name: 'Not saved yet' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('img', { name: 'Not saved yet' })).toBeNull();
+    expect(document.querySelectorAll('[data-qc-row-state="saved"]')).toHaveLength(2);
+  });
+  it('no service picked: no Save button', () => {
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    render(<QuickCreatePanel {...props} slotInfo={slot} />);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
   it('a new customer: Save appears when the details are filled and folds the form; the services stay on screen, and Confirm only after a service', () => {
     render(<QuickCreatePanel {...props} slotInfo={{ day: '2026-11-20', hour: 17, minute: 20, colType: 'therapist', colId: 't1', dragMinutes: 0 }} />);
@@ -311,6 +366,7 @@ describe('QuickCreatePanel smoke', () => {
     expect(screen.queryByPlaceholderText('Enter customer name')).toBeNull(); // the form folded into the customer line
     expect(screen.getByLabelText('Search services')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' })); // the services are saved before Confirm
     expect(screen.getByRole('button', { name: 'Confirm booking' })).toBeTruthy();
   });
   it('Edit customer keeps the picked services on screen (and editable) below the customer picker', () => {
@@ -333,6 +389,7 @@ describe('QuickCreatePanel smoke', () => {
     render(<QuickCreatePanel {...props} onSubmit={onSubmit} slotInfo={slot} />);
     fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
     expect(document.querySelector('[data-qc-review]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm booking' }));
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
   });

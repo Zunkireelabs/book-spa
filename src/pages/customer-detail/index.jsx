@@ -8,6 +8,7 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import AppShell from '../../components/ui/AppShell';
 import CustomerHeader from './components/CustomerHeader';
 import CustomerTiles from './components/CustomerTiles';
+import { CustomerProfileCard, CustomerPlansCard } from './components/CustomerProfileCard';
 import CustomerOverviewTab from './components/CustomerOverviewTab';
 import CustomerVisitsTab from './components/CustomerVisitsTab';
 import CustomerPaymentsTab from './components/CustomerPaymentsTab';
@@ -110,48 +111,58 @@ const CustomerDetailPage = () => {
   return (
     <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="bg-surface min-h-full">
-        <div className="pt-3 pb-44 sm:pb-6 space-y-5">
-          <section className="@container rounded-[20px] border border-separator-border bg-background-primary-default p-3 space-y-5">
+        <div className="pt-3 pb-44 sm:pb-6">
           <CustomerHeader
-            loading={loading} data={data} readOnly={readOnly} isAdmin={userRole === 'admin'} showMessages={OUTREACH_ENABLED}
-            onBack={goBack} onNewBooking={newBooking} onEdit={() => setShowEditModal(true)}
+            data={data} readOnly={readOnly} isAdmin={userRole === 'admin'} showMessages={OUTREACH_ENABLED}
+            onBack={goBack} onNewBooking={newBooking} onEdit={() => setShowEditModal(true)} onEditNote={() => setActiveTab('notes')}
             onSendMessage={() => setShowMessagesModal(true)} onSentMessages={() => navigate(`/${orgSlug}/customers/${customerId}/messages`)}
             onMerge={() => setShowMergeModal(true)}
             onBlock={() => { setActionError(null); setConfirmAction(data?.customer?.isActive === false ? 'unblock' : 'block'); }}
             onDelete={() => { setActionError(null); setConfirmAction('delete'); }}
           />
-          </section>
-          {data && !error && <CustomerTiles stats={data.stats} today={detail?.today} canCollect={!readOnly} collectable={collectable} onCollect={() => setCollecting(true)} />}
 
-          {notice && <p role="status" className="flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
+          {notice && <p role="status" className="mb-4 flex items-start gap-2 border border-success/30 bg-success/5 rounded-spa px-3 py-2 text-body-2-regular text-success"><Icon name="CheckCircle2" size={14} className="mt-0.5 shrink-0" /><span>{notice}</span></p>}
 
-          {loading && !data ? (
-            <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading customer">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[104px] rounded-spa-lg bg-border/60" />)}</div>
-              <div className="h-10 border-b border-border" />
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-5"><div className="h-64 rounded-spa-lg bg-border/60" /><div className="h-64 rounded-spa-lg bg-border/60" /></div>
-            </div>
-          ) : error ? (
+          {error ? (
             <div role="alert" className="text-center py-16">
               <p className="text-body-medium text-text-primary">Couldn't load this customer.</p>
               <p className="text-body-2-regular text-text-secondary mt-1">Check the connection and try again.</p>
               <Button variant="secondary" className="mt-4" onClick={loadProfile}>Try again</Button>
             </div>
-          ) : data && (
-            <>
-              <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="overflow-x-auto scrollbar-hide">
-                <TabList aria-label="Customer sections">
-                  {TABS.map((tab) => <Tab key={tab.key} id={tab.key} count={tab.count > 0 ? tab.count : undefined}>{tab.label}</Tab>)}
-                </TabList>
-              </Tabs>
+          ) : (
+            // Who they are on the left, the tabs and their content on the right; the whole page scrolls as one.
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
+              <div className="flex flex-col gap-4">
+                <CustomerProfileCard loading={loading} data={data} readOnly={readOnly} onEdit={() => setShowEditModal(true)} />
+                <CustomerPlansCard detail={detail} onManage={() => setActiveTab('plans')} />
+              </div>
 
-              {activeTab === 'overview' && <CustomerOverviewTab data={data} detail={detail} onOpenBooking={setOpenBookingId} onNavigateTab={setActiveTab} onEdit={() => setShowEditModal(true)} onNewBooking={newBooking} readOnly={readOnly} />}
-              {activeTab === 'visits' && <CustomerVisitsTab data={data} detail={detail} onOpenBooking={setOpenBookingId} />}
-              {activeTab === 'payments' && <CustomerPaymentsTab data={data} detail={detail} canViewCustomerDetails={canViewCustomerDetails} onOpenBooking={setOpenBookingId} />}
-              {activeTab === 'plans' && <CustomerPlansTab data={data} />}
-              {activeTab === 'files' && <CustomerFilesTab customer={data.customer} />}
-              {activeTab === 'notes' && <CustomerNotesHistoryTab customer={data.customer} onSaved={loadProfile} onSentMessages={OUTREACH_ENABLED ? () => navigate(`/${orgSlug}/customers/${customerId}/messages`) : null} />}
-            </>
+              {loading && !data ? (
+                <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading customer">
+                  <div className="h-10 border-b border-border" />
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-[76px] rounded-2xl bg-border/60" />)}</div>
+                  <div className="h-64 rounded-spa-lg bg-border/60" />
+                </div>
+              ) : data && (
+                <div className="flex min-w-0 flex-col gap-4">
+                  <Tabs selectedKey={activeTab} onSelectionChange={(k) => setActiveTab(String(k))} className="overflow-x-auto scrollbar-hide">
+                    <TabList aria-label="Customer sections">
+                      {TABS.map((tab) => <Tab key={tab.key} id={tab.key} count={tab.count > 0 ? tab.count : undefined}>{tab.label}</Tab>)}
+                    </TabList>
+                  </Tabs>
+
+                  {activeTab === 'overview' && <>
+                    <CustomerTiles stats={data.stats} today={detail?.today} canCollect={!readOnly} collectable={collectable} onCollect={() => setCollecting(true)} />
+                    <CustomerOverviewTab data={data} detail={detail} onOpenBooking={setOpenBookingId} onNavigateTab={setActiveTab} onNewBooking={newBooking} readOnly={readOnly} />
+                  </>}
+                  {activeTab === 'visits' && <CustomerVisitsTab data={data} detail={detail} onOpenBooking={setOpenBookingId} />}
+                  {activeTab === 'payments' && <CustomerPaymentsTab data={data} detail={detail} canViewCustomerDetails={canViewCustomerDetails} onOpenBooking={setOpenBookingId} />}
+                  {activeTab === 'plans' && <CustomerPlansTab data={data} />}
+                  {activeTab === 'files' && <CustomerFilesTab customer={data.customer} />}
+                  {activeTab === 'notes' && <CustomerNotesHistoryTab customer={data.customer} onSaved={loadProfile} onSentMessages={OUTREACH_ENABLED ? () => navigate(`/${orgSlug}/customers/${customerId}/messages`) : null} />}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

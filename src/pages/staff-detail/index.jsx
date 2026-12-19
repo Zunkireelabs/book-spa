@@ -6,7 +6,7 @@ import { useDirtyGuard, useGuardedNavigate } from '../../contexts/DirtyGuardCont
 import Icon from '../../components/AppIcon';
 import Button from '../../components/ui/Button';
 import AppShell from '../../components/ui/AppShell';
-import ProfileDashboard from './components/ProfileDashboard';
+import { StaffSide, StaffOverview } from './components/ProfileDashboard';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch } from '../../contexts/BranchContext';
@@ -52,7 +52,9 @@ import { friendlyError } from '../../utils/friendlyError';
 import Tooltip from 'components/ui/Tooltip';
 import useScreenReady from 'hooks/useScreenReady';
 import { LinkButton } from 'components/base/buttons/link-button';
+import PageCrumbs from 'components/ui/PageCrumbs';
 import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from 'components/base/drawer/drawer';
 
 // Every error on this page reaches the screen through shown(): friendly words in the UI, the raw error kept in the console.
 const shown = (err, fallback) => { console.error('[staff-detail]', err?.message || err); return friendlyError(err, fallback); };
@@ -69,6 +71,7 @@ const DEFAULT_WORKING_HOURS = Array.from({ length: 7 }, (_, dayOfWeek) => ({
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview', slug: 'overview' },
+  { id: 'today', label: 'Today', slug: 'today' },
   { id: 'profile', label: 'Profile', slug: 'profile' },
   { id: 'services', label: 'Services', slug: 'services' },
   { id: 'hours', label: 'Working hours', slug: 'working-hours' },
@@ -167,8 +170,9 @@ const StaffDetailPage = () => {
 
   const visibleSections = useMemo(() => SECTIONS.filter((s) => {
     if (!isEdit) return ['profile', 'services', 'hours'].includes(s.id);
+    if (s.id === 'profile') return false; // a saved person edits the profile in a drawer from the profile card, not in a tab
     if (s.id === 'pay') return canSeePay;
-    if (s.id === 'services') return form.isServiceStaff;
+    if (s.id === 'services' || s.id === 'today') return form.isServiceStaff;
     return true;
   }), [isEdit, canSeePay, form.isServiceStaff]);
   useEffect(() => { setVisitorHome(!!(isEdit && therapist?.branch_id && branchId && !isOverall && therapist.branch_id !== branchId)); }, [isEdit, therapist?.branch_id, branchId, isOverall]);
@@ -505,7 +509,7 @@ const StaffDetailPage = () => {
   }, 60);
   const openSection = (id, field) => { setSectionError(null); setEditing(id); focusField(id, field); };
   const requestEdit = (id, field) => {
-    if (tabbed && id !== current) setCurrent(id);
+    if (tabbed && id !== current && !(isEdit && id === 'profile')) setCurrent(id);
     if (!sectionsEditable[id] || editing === id) { if (editing === id) focusField(id, field); return; }
     if (editing && dirtySection(editing)) { setAsk({ next: id, field }); return; }
     if (editing) cancelSection(editing);
@@ -683,6 +687,7 @@ const StaffDetailPage = () => {
     dimmed: isEdit && !!editing && editing !== id,
     canEdit: isEdit && sectionsEditable[id],
     onEdit: () => requestEdit(id),
+    onCancel: () => cancelSection(id), onSave: () => saveSection(id), saving,
     editBar: isEdit && editing === id ? <EditBar message={msgFor(id)} onCancel={() => cancelSection(id)} onSave={() => saveSection(id)} saving={saving} /> : null,
   });
   const errorIn = (id) => sectionError?.section === id ? <div className="mt-3"><Problem message={sectionError.message} /></div> : null;
@@ -738,45 +743,17 @@ const StaffDetailPage = () => {
   return (
     <AppShell variant="flush" sidebar={{ userRole: role }} header={{ realtimeStatus: 'connected' }}>
       <div ref={rootRef} className="bg-surface min-h-full pb-24">
-        {isEdit && !pageLoading && !loadError && (
-          <div aria-hidden={!compact} className={`sticky top-12 lg:top-0 z-sticky-filter h-14 -mb-14 flex items-center gap-3 px-4 sm:px-6 lg:px-10 bg-surface border-b transition-opacity duration-200 ${compact ? 'opacity-100 border-border' : 'opacity-0 pointer-events-none border-transparent'}`}>
-            <Avatar size="sm" />
-            <span className="font-heading font-heading-semibold text-[15px] text-text-primary truncate">{displayName}</span>
-            <StatusPill />
-            <div className="ml-auto"><HeaderActions small /></div>
-          </div>
-        )}
-
         <div>
-          <HeaderSlot><nav className="flex items-center gap-1.5 text-body-medium text-text-secondary pt-5 lg:pt-0" aria-label="Breadcrumb">
-            <LinkButton size="small" variant="secondary" onClick={goList}><Icon name="ChevronLeft" size={14} />{staffLabelPlural}</LinkButton>
-            <span>/</span>
-            <span className="text-text-primary truncate">{isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`}</span>
-          </nav></HeaderSlot>
+          <HeaderSlot><PageCrumbs title={isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`} /></HeaderSlot>
 
           {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} onRetry={loadTherapist} /></div> : (
             <>
               {isEdit ? (
-                <div className="mt-3 mb-5">
-                  <div ref={headerRef} className="mb-4 flex items-center justify-between gap-3">
+                <div className="mb-4">
+                  <div ref={headerRef} className="sticky top-12 lg:top-0 z-sticky-filter flex items-center justify-between gap-3 border-b border-separator-border bg-surface py-3">
                     <h1 className="sr-only">{displayName}</h1>
                     <div className="ml-auto"><HeaderActions /></div>
                   </div>
-                  <ProfileDashboard
-                    avatar={<Avatar size="lg" />} name={displayName}
-                    statusNode={(statusText || shiftText || therapist?.is_active === false) ? (
-                      <p className="flex flex-wrap items-center justify-center gap-x-2 text-body-regular text-text-secondary">
-                        {statusText && (activeTemp || isVisitor) && <TransferPill state="now">{statusText}</TransferPill>}
-                        {statusText && !activeTemp && !isVisitor && <span className="inline-flex items-center gap-1.5 text-body-medium text-text-primary"><span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />{statusText}</span>}
-                        {shiftText && <span>· {shiftText}</span>}
-                        {breakText && <span>· next break {breakText}</span>}
-                        {therapist?.is_active === false && <span className="text-body-medium text-text-primary">· Inactive</span>}
-                      </p>
-                    ) : null}
-                    rows={[['Position', positionText], ['Gender', form.gender], ['Branch', shownBranchName], ['Phone', form.phone ? `${form.countryCode} ${form.phone}` : ''], ['Since', sinceText(therapist?.created_at)]]}
-                    isServiceStaff={form.isServiceStaff} overview={overview} today={today} activityItems={activity?.items} activityLoading={activityLoading}
-                    hoursText={todayHoursText} canSeePay={canSeePay}
-                    onOpenCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} onOpenBooking={setOpenBooking} />
                 </div>
               ) : (
               <div className="@container mt-3 mb-5 rounded-2xl border border-border-button-default bg-background-primary-default p-4 @3xl:p-5">
@@ -811,10 +788,30 @@ const StaffDetailPage = () => {
                 </div>
               )}
 
+              <div className={isEdit ? 'grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start' : ''}>
+              {isEdit && (
+                <div className="flex flex-col gap-4">
+                  <StaffSide
+                    avatar={<Avatar size="lg" />} name={displayName}
+                    statusNode={(statusText || shiftText || therapist?.is_active === false) ? (
+                      <p className="flex flex-wrap items-center gap-x-2 text-body-regular text-text-secondary">
+                        {statusText && (activeTemp || isVisitor) && <TransferPill state="now">{statusText}</TransferPill>}
+                        {statusText && !activeTemp && !isVisitor && <span className="inline-flex items-center gap-1.5 text-body-medium text-text-primary"><span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} style={statusLine ? { background: STATUS_DOT_COLOR[statusLine.dot] } : undefined} />{statusText}</span>}
+                        {shiftText && <span>· {shiftText}</span>}
+                        {breakText && <span>· next break {breakText}</span>}
+                        {therapist?.is_active === false && <span className="text-body-medium text-text-primary">· Inactive</span>}
+                      </p>
+                    ) : null}
+                    rows={[['Position', positionText], ['Gender', form.gender], ['Branch', shownBranchName], ['Phone', form.phone ? `${form.countryCode} ${form.phone}` : ''], ['Email', form.email], ['Since', sinceText(therapist?.created_at)]]}
+                    onEdit={canEdit ? () => requestEdit('profile') : null}
+                    isServiceStaff={form.isServiceStaff} overview={overview} today={today} />
+                </div>
+              )}
+              <div className="min-w-0">
               {tabbed && (
                 <Tabs selectedKey={sectionIds.includes(current) ? current : sectionIds[0]} onSelectionChange={(k) => scrollToSection(String(k))} disabledKeys={editing ? sectionIds.filter((id) => id !== editing) : []} className="mb-4 overflow-x-auto scrollbar-hide">
                   <TabList aria-label="Profile sections">
-                    {visibleSections.map((s) => <Tab key={s.id} id={s.id} count={s.id === 'services' && servicesCount != null ? servicesCount : undefined}>{s.id === 'overview' ? (form.isServiceStaff ? 'Today' : 'Overview') : s.label}</Tab>)}
+                    {visibleSections.map((s) => <Tab key={s.id} id={s.id} count={s.id === 'services' && servicesCount != null ? servicesCount : undefined}>{s.label}</Tab>)}
                   </TabList>
                 </Tabs>
               )}
@@ -822,20 +819,27 @@ const StaffDetailPage = () => {
 
                 <div className="min-w-0">
                   {isEdit && (!tabbed || current === 'overview' || !sectionIds.includes(current)) && (
-                    <Section id="overview" first title={form.isServiceStaff ? 'Today' : 'Overview'} sub={overviewSub} dimmed={!!editing}
-                      right={form.isServiceStaff ? <Button variant="ghost" size="sm" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)}>Open calendar</Button> : null}>
-                      <OverviewSection data={overview} loading={overviewLoading} error={overviewError} onRetry={loadOverview} today={today} nowTime={nowTime}
-                        isServiceStaff={form.isServiceStaff} attendanceRows={(attendance || []).map((r) => ({ ...r, status: r.status }))}
-                        onOpenBooking={setOpenBooking} openCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} showCommission={canSeePay} transferToday={transferToday} />
+                    <div id="sec-overview" data-section="overview" className={editing ? 'opacity-45 transition-opacity' : ''}>
+                      <StaffOverview isServiceStaff={form.isServiceStaff} overview={overview} today={today} activityItems={activity?.items} activityLoading={activityLoading}
+                        hoursText={todayHoursText} canSeePay={canSeePay} onOpenCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} onOpenBooking={setOpenBooking} />
                       {!form.isServiceStaff && (
                         <p className="mt-4 flex items-start gap-2 text-sm text-text-secondary"><Icon name="AlertTriangle" size={14} className="mt-0.5 shrink-0" />
                           <span>{firstName || 'This person'} is support staff, so bookings, revenue and commission don't apply.{canEdit && <> <LinkButton type="button" onClick={() => requestEdit('profile', 'type')} variant="primary" size="small">Make bookable</LinkButton></>}</span>
                         </p>
                       )}
+                    </div>
+                  )}
+
+                  {isEdit && form.isServiceStaff && (!tabbed || current === 'today') && (
+                    <Section id="today" first title="Today" sub={overviewSub} dimmed={!!editing}
+                      right={<Button variant="ghost" size="sm" onClick={() => go(dash('calendar') + `&therapist=${staffId}`)}>Open calendar</Button>}>
+                      <OverviewSection data={overview} loading={overviewLoading} error={overviewError} onRetry={loadOverview} today={today} nowTime={nowTime}
+                        isServiceStaff attendanceRows={(attendance || []).map((r) => ({ ...r, status: r.status }))}
+                        onOpenBooking={setOpenBooking} openCalendar={() => go(dash('calendar') + `&therapist=${staffId}`)} showCommission={canSeePay} transferToday={transferToday} />
                     </Section>
                   )}
 
-                  {(!tabbed || current === 'profile') && <Section {...sectionProps('profile')} first={!isEdit || tabbed} sub={isEdit ? subs.profile : `Who this ${staffLabel.toLowerCase()} is, and what customers see when they book online.`}>
+                  {(!isEdit && (!tabbed || current === 'profile')) && <Section {...sectionProps('profile')} first={!isEdit || tabbed} sub={isEdit ? subs.profile : `Who this ${staffLabel.toLowerCase()} is, and what customers see when they book online.`}>
                     {profileEl}{errorIn('profile')}
                   </Section>}
 
@@ -869,6 +873,8 @@ const StaffDetailPage = () => {
                   )}
                 </div>
               </div>
+              </div>
+              </div>
             </>
           )}
         </div>
@@ -885,6 +891,18 @@ const StaffDetailPage = () => {
         )}
 
         {conflictModal}
+
+        {isEdit && (
+          <Drawer isOpen={editing === 'profile'} onOpenChange={(o) => { if (!o && !saving) cancelSection('profile'); }} size="lg" placement="end">
+            <DrawerHeader title="Edit profile" description={[displayName, shownBranchName].filter(Boolean).join(' · ')} />
+            <DrawerBody>{profileEl}{errorIn('profile')}</DrawerBody>
+            <DrawerFooter className="flex items-center justify-end gap-2">
+              <span className="mr-auto text-body-regular text-text-secondary">{dirtySection('profile') ? `${countOf.profile} unsaved change${countOf.profile === 1 ? '' : 's'}` : 'No changes yet'}</span>
+              <Button variant="outline" onClick={() => cancelSection('profile')} disabled={saving}>Cancel</Button>
+              <Button variant="primary" onClick={() => saveSection('profile')} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+            </DrawerFooter>
+          </Drawer>
+        )}
 
         {transferPanel && openTransfer && (
           <TransferManagementModal

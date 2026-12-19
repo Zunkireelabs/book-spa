@@ -447,7 +447,7 @@ const WaitlistPanel = ({ wl, branchId, services = [], therapists = [], collapsed
 
   return (
     <>
-      <aside aria-label="Waitlist" className="max-lg:hidden shrink-0 w-[340px] mr-4 mt-3 h-[calc(100%-0.75rem)] rounded-2xl border border-border-button-default bg-background-primary-default shadow-xs overflow-hidden flex flex-col">
+      <aside aria-label="Waitlist" className="max-lg:hidden shrink-0 w-[340px] ml-3 mt-3 h-[calc(100%-0.75rem)] rounded-2xl border border-border-button-default bg-background-primary-default shadow-xs overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2.5">
           <div>
             <b className="text-headline-medium text-text-primary">Waitlist</b>

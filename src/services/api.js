@@ -11330,6 +11330,28 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
   }
 }
 
+// The newest gallery photo per customer is their picture (the profile and the Edit form use the same rule). One query for a page of ids,
+// one batch signing call; a customer with no photo, or one this login cannot read, is simply absent from the map.
+export async function fetchCustomerAvatarUrls(customerIds) {
+  try {
+    const ids = [...new Set(customerIds || [])].filter(Boolean);
+    if (!ids.length) return { data: {}, error: null };
+    const { data, error } = await supabase
+      .from('customer_photos')
+      .select('customer_id, photo_url, storage_path, created_at')
+      .in('customer_id', ids)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    const newest = new Map();
+    (data || []).forEach((r) => { if (!newest.has(r.customer_id)) newest.set(r.customer_id, r); });
+    const signed = await withSignedCustomerFileUrls([...newest.values()], 'photo_url');
+    return { data: Object.fromEntries(signed.filter((r) => r.photo_url).map((r) => [r.customer_id, r.photo_url])), error: null };
+  } catch (error) {
+    console.error('[API] fetchCustomerAvatarUrls error:', error.message);
+    return { data: {}, error };
+  }
+}
+
 export async function fetchCustomerPhotos(customerId) {
   try {
     if (!customerId) return { data: [], error: null };

@@ -201,6 +201,8 @@ export interface DashboardNavTab {
   label: string;
   icon: IconComponent;
   items: DashboardNavItem[];
+  /** Runs when this tab is picked (a screen can also move to another page). */
+  onOpen?: () => void;
   /** Titled groups under the rows, 24px apart. */
   sections?: DashboardNavSection[];
   /**
@@ -445,7 +447,7 @@ function NavTabsRoot({ tabs, selected, children }: { tabs: DashboardNavTab[]; se
       value={{
         tabs,
         active,
-        open: (key) => setPick({ tab: key, selected }),
+        open: (key) => { tabs.find((tab) => tab.key === key)?.onOpen?.(); setPick({ tab: key, selected }); },
         idFor: (part, key) => `${baseId}-${part}-${key}`,
       }}
     >

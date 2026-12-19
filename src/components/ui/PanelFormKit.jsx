@@ -4,7 +4,7 @@ import { nepalToday } from '../../utils/nepalTime';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Icon from '../AppIcon';
 import SidePanel, { PANEL_WIDTH_BOOKING } from './SidePanel';
-import { useMenuNav } from './useMenuNav';
+import SideMenu, { MENU_DIVIDER } from './SideMenu';
 import CustomSelect from './CustomSelect';
 import usePopoverIntoView from '../../hooks/usePopoverIntoView';
 import MiniMonthCalendar from '../../pages/branch-manager-dashboard/components/calendar/MiniMonthCalendar';
@@ -164,43 +164,19 @@ export const Stepper = ({ value, onChange, onBlur, min = 1, max, id, ariaLabel =
 
 // "⋯" overflow menu for a panel header: items [{ key, label, icon, run, disabled, reason, danger }]. Same menu behaviour as elsewhere
 // (↑ ↓ Home End, Esc / outside click / Tab close, focus returns to the trigger). Renders nothing when there are no items.
-export const OverflowMenu = ({ items, label = 'More actions' }) => {
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef(null);
-  const triggerRef = useRef(null);
-  useMenuNav({ open, onClose: () => setOpen(false), menuRef, triggerRef });
+// The ⋮ on a panel header: the shared SideMenu (portalled, so the panel can't clip it; a phone gets a bottom sheet).
+export const OverflowMenu = ({ items, label = 'More actions', shift }) => {
   if (!items || items.length === 0) return null;
   return (
-    <div className="relative">
-      <Button
-        ref={triggerRef}
-        variant="ghost"
-        size="sm"
-        iconOnly
-        iconName="MoreHorizontal"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      />
-      {open && (
-        <div ref={menuRef} role="menu" className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-xl shadow-spa-elevated py-1 z-dropdown">
-          {items.map((it, i) => (it.divider ? <div key={`d${i}`} role="separator" className="border-t border-separator-border my-1" /> : (
-            <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button
-              variant="ghost"
-              size="sm"
-              role="menuitem"
-              disabled={it.disabled}
-              onClick={() => { setOpen(false); it.run(); }}
-              className={`w-full justify-start ${it.danger ? 'text-error' : ''}`}
-            >
-              {it.icon && <Icon name={it.icon} size={14} className={it.danger ? 'text-error' : 'text-text-tertiary'} />}
-              <span className="flex-1 text-left">{it.label}</span>
-            </Button></Tooltip>
-          )))}
-        </div>
-      )}
-    </div>
+    <SideMenu label={label} shift={shift}>{(close) => items.map((it, i) => (it.divider ? <React.Fragment key={`d${i}`}>{MENU_DIVIDER}</React.Fragment> : (
+      <Tooltip key={it.key} label={it.disabled ? it.reason : undefined} className="contents"><Button
+        variant="ghost" size="sm" fullWidth role="menuitem" disabled={it.disabled}
+        onClick={() => { close(); it.run(); }} className="justify-start gap-2"
+      >
+        {it.icon && <Icon name={it.icon} size={18} className={it.danger ? 'text-error' : undefined} />}
+        {it.danger ? <span className="text-error">{it.label}</span> : it.label}
+      </Button></Tooltip>
+    )))}</SideMenu>
   );
 };
 

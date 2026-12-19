@@ -47,7 +47,7 @@ export type DrawerPlacement = "start" | "end" | "top" | "bottom";
 export type DrawerSize = "sm" | "md" | "lg";
 
 const styles = sortCx({
-  overlay: "group/drawer fixed inset-x-0 top-0 z-100 flex h-(--visual-viewport-height) p-2 sm:p-3",
+  overlay: "group/drawer fixed inset-x-0 top-0 z-modal-overlay flex h-(--visual-viewport-height) p-2 sm:p-3",
   backdrop: [
     "absolute inset-0 bg-black/40",
     "transition-opacity duration-300 ease-out",

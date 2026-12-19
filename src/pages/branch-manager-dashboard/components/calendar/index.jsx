@@ -102,6 +102,7 @@ const OperationalCalendar = ({ branchId }) => {
   // View state
   // ?date=YYYY-MM-DD deep-links a day (the "falls outside" list's "Open in calendar").
   const [currentDate, setCurrentDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('date') || '') ? searchParams.get('date') : todayStr()));
+  const [showAllDate, setShowAllDate] = useState(null); // the day opened from the Month's "+N more": Day view shows every card side by side
   const [viewMode, setViewMode] = useState('day'); // day | 4day | week | month
   const [printReportOpen, setPrintReportOpen] = useState(false);
 
@@ -117,6 +118,7 @@ const OperationalCalendar = ({ branchId }) => {
   });
   const [use24h, setUse24h] = useUse24h();
   const isPhoneView = useViewportWidth() <= PHONE_MAX;
+  const hoverCardProps = { branchId, use24h, hideSensitive, canViewCustomerDetails, onOpen: (tab, b) => { setOpenTab(tab); handleBookingClick(b); } };
   const [zoomSaved, setZoomScaleState] = useState(() => {
     const raw = parseFloat(readPref('zoom', null));
     return Number.isFinite(raw) ? clampZoom(raw) : 1;
@@ -598,7 +600,9 @@ const OperationalCalendar = ({ branchId }) => {
                     hideSensitive={hideSensitive}
                     use24h={use24h}
                     onDayClick={(date) => { setCurrentDate(date); setViewMode('day'); }}
+                    onMoreClick={(date) => { setShowAllDate(date); setCurrentDate(date); setViewMode('day'); }}
                     onBookingClick={handleBookingClick}
+                    hoverCard={hoverCardProps}
                     phone={isPhoneView}
                   />
                 ) : (
@@ -614,7 +618,8 @@ const OperationalCalendar = ({ branchId }) => {
                   shiftsByTherapist={shiftsByTherapist}
                   checkedOutByTherapistAndDate={calendarData.checkedOutByTherapistAndDate}
                   onBookingClick={handleBookingClick}
-                  hoverCard={{ branchId, use24h, hideSensitive, canViewCustomerDetails, onOpen: (tab, b) => { setOpenTab(tab); handleBookingClick(b); } }}
+                  hoverCard={hoverCardProps}
+                  showAll={viewMode === 'day' && showAllDate === currentDate}
                   onBookingResize={viewOnly ? undefined : handleBookingResize}
                   canExtend={canExtend && !viewOnly}
                   onExtendBooking={handleExtendBooking}

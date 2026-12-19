@@ -9,6 +9,7 @@ import Icon from '../../components/AppIcon';
 import { Field, TextInput, InlineError } from '../../components/ui/PanelFormKit';
 import AppShell from '../../components/ui/AppShell';
 import HeaderSlot from '../../components/ui/HeaderSlot';
+import PageCrumbs from '../../components/ui/PageCrumbs';
 import BranchHoursEditor, { closesBeforeOpens } from './components/BranchHoursEditor';
 import LocationPhotoField from './components/LocationPhotoField';
 import { useAuth } from '../../contexts/AuthContext';
@@ -187,13 +188,7 @@ const LocationDetailPage = () => {
     <AppShell variant="flush" sidebar={{ userRole }} header={{ realtimeStatus: 'connected' }}>
       <div className="bg-background min-h-full">
         <HeaderSlot><div className="w-full flex items-center justify-between gap-3 max-lg:sticky max-lg:top-0 max-lg:z-header max-lg:bg-surface max-lg:border-b max-lg:border-border max-lg:px-4 max-lg:py-3">
-          <div className="flex items-center gap-1.5 min-w-0 text-body-2-regular font-body">
-            <LinkButton size="small" onClick={goBack} className="h-9 max-lg:h-11 px-1 shrink-0">
-              <Icon name="ChevronLeft" size={16} />Locations
-            </LinkButton>
-            <Icon name="ChevronRight" size={14} className="text-text-tertiary shrink-0" />
-            <h1 className="text-headline-medium text-text-primary truncate">{pageTitle}</h1>
-          </div>
+          <div className="min-w-0"><PageCrumbs title={pageTitle} /></div>
           <div className="flex items-center gap-2 shrink-0">
             <Button variant="secondary" onClick={goBack} disabled={saving}>Cancel</Button>
             <Button loading={saving} onClick={handleSave} disabled={saving || pageLoading || !!loadError}>{saving ? 'Saving…' : 'Save'}</Button>

@@ -39,6 +39,8 @@ const CustomerLoginAuthentication = lazy(() => import("pages/customer-login"));
 const CustomerSignup = lazy(() => import("pages/customer-signup"));
 const CustomerAccount = lazy(() => import("pages/customer-account"));
 const InboxPage = lazy(() => import("pages/inbox"));
+const MessagesPage = lazy(() => import("pages/messages"));
+const AssistantPage = lazy(() => import("pages/assistant"));
 const NotFound = lazy(() => import("pages/NotFound"));
 const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
 const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
@@ -121,6 +123,18 @@ const AppRoutes = () => {
         <Route path="/:orgSlug/inbox" element={
           <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
             <InboxPage />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/:orgSlug/messages" element={
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <MessagesPage />
+          </ProtectedRoute>
+        } />
+
+        <Route path="/:orgSlug/assistant" element={
+          <ProtectedRoute allowedRoles={['staff', 'manager', 'admin', 'admin_viewer']}>
+            <AssistantPage />
           </ProtectedRoute>
         } />
 

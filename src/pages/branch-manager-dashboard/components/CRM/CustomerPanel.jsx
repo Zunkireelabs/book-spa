@@ -12,6 +12,7 @@ import { getCustomerPanelDetail } from '../../../../services/api';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { initials, monthYear, dayBlock, relativeDayLabel, shortDate } from '../../../../utils/customerDirectory';
 import { InSpaTag } from './customerBits';
+import { useCustomerAvatars } from '../../../../lib/customerPhotos';
 import { formatClockNow } from '../../../../utils/clockTime';
 
 const npr = (n) => `NPR ${Number(n || 0).toLocaleString('en-IN')}`;
@@ -81,6 +82,7 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
   const [shown, setShown] = useState(customer);
   useEffect(() => { if (customer) setShown(customer); }, [customer]);
   const c = customer || shown;
+  const photo = useCustomerAvatars(useMemo(() => (c?.id ? [c.id] : []), [c?.id]))[c?.id];
 
   const refresh = () => { setReloadKey((k) => k + 1); onChanged?.(); };
 
@@ -100,7 +102,7 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
         <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
       </div>
       <div className="flex gap-3.5 items-center">
-        <div className="w-11 h-11 rounded-full bg-background-tertiary-default text-text-secondary text-body-medium grid place-items-center shrink-0">{initials(c.fullName)}</div>
+        <div className="w-11 h-11 rounded-full bg-background-tertiary-default text-text-secondary text-body-medium grid place-items-center shrink-0 overflow-hidden">{photo ? <img src={photo} alt="" className="size-full object-cover" /> : initials(c.fullName)}</div>
         <div className="min-w-0">
           <h3 id="customer-panel-title" className="text-headline-medium text-text-primary flex items-center gap-2 flex-wrap">
             <span className="truncate">{c.fullName}</span>
@@ -113,9 +115,6 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
       <div className="flex gap-2 mt-3">
         {!readOnly && (
           <Button variant="secondary" iconName="Plus" onClick={onNewBooking}>New booking</Button>
-        )}
-        {!readOnly && collectable > 0 && (
-          <Button variant="secondary" onClick={() => setView('collect')}>Collect {npr(collectable)}</Button>
         )}
         <Button variant="primary" iconName="FileText" className="ml-auto" onClick={onOpenProfile}>Open profile</Button>
       </div>
@@ -171,6 +170,9 @@ const CustomerPanel = ({ customer, today, readOnly, branchId, isAdmin, onClose, 
                 <Stat label="Balance" value={c.balance > 0 ? npr(c.balance) : '—'} amber={c.balance > 0} divider />
                 <Stat label="Spent" value={npr(c.spent)} divider />
               </div>
+              {!readOnly && collectable > 0 && (
+                <Button variant="secondary" fullWidth className="mt-2" onClick={() => setView('collect')}>Collect {npr(collectable)}</Button>
+              )}
               <ClosedDayNote lockedDue={lockedDue} />
             </div>
 

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { Card, EmptyRow, VisitRow, visitMoney, npr, clock } from './CustomerVisitRow';
+import { VisitActivity } from './CustomerCharts';
+import { nepalToday } from '../../../utils/nepalTime';
 import { shortDate } from '../../../utils/customerDirectory';
 
 const UPCOMING_STATUS = ['Pending', 'Confirmed'];
@@ -16,6 +18,7 @@ const CustomerVisitsTab = ({ data, detail, onOpenBooking }) => {
   const owedById = Object.fromEntries((detail?.owed || []).map((o) => [o.bookingId, o]));
   const rows = which === 'upcoming' ? upcoming : past;
   return (
+    <div className="flex flex-col gap-4">
     <Card title={which === 'upcoming' ? 'Upcoming' : 'Past bookings'} headline={String(rows.length)} sub={rows.length === 1 ? 'booking' : 'bookings'}
       action={(
         <SegmentedControl aria-label="Visits" selectedKeys={[which]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setWhich(v); }}>
@@ -32,6 +35,8 @@ const CustomerVisitsTab = ({ data, detail, onOpenBooking }) => {
         );
       })}
     </Card>
+    <section className="rounded-[20px] border border-separator-border bg-background-primary-default px-3 py-2.5"><VisitActivity history={data.history} today={detail?.today || nepalToday()} /></section>
+    </div>
   );
 };
 

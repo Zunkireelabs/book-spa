@@ -17,7 +17,7 @@ import { useViewOnly, useOwnBookingsOnly } from '../../../../contexts/AuthContex
 // without first opening it. Reports its dragging state up so the popover can
 // fade out (not unmount — unmounting mid-drag would tear down dnd-kit's
 // active drag) while it's in flight, then close once the drag ends.
-const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensitive }) => {
+export const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensitive, compact = false }) => {
   const viewOnly = useViewOnly();
   const ownOnly = useOwnBookingsOnly();
   const isDraggable = canDragBooking(booking, viewOnly, ownOnly);
@@ -60,7 +60,7 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
         ref={(node) => { rowRef.current = node; setNodeRef(node); }}
         type="button"
         data-hold-drag="true"
-        className={`w-full text-left px-2.5 py-1.5 border-b border-border/50 last:border-b-0 hover:bg-background/80 transition-colors ${
+        className={`w-full text-left ${compact ? 'px-1.5 py-1' : 'px-2.5 py-1.5'} border-b border-border/50 last:border-b-0 hover:bg-background/80 transition-colors ${
           isDraggable ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
         onClick={() => {
@@ -73,9 +73,14 @@ const OverflowPopoverRow = ({ booking, onClick, onDragChange, use24h, hideSensit
         onKeyDown={hoverHandlers.onKeyDown}
         {...(isDraggable ? { ...listeners, ...attributes } : refuseHandlers)}
       >
+        {compact ? (
+          // one month-style line: start–end whole, the name takes what is left
+          <div className="flex items-center gap-1.5 text-[11px] leading-tight"><span className="font-data text-text-secondary whitespace-nowrap shrink-0">{formatClockRange(booking.startTime, booking.endTime, use24h)}</span><span className="font-medium text-text-primary truncate">{hideSensitive ? '•••••' : (booking.customerName || 'Guest')}</span></div>
+        ) : (<>
         <div className="text-[11px] font-medium text-text-primary truncate">{hideSensitive ? '•••••' : (booking.customerName || 'Guest')}</div>
         <div className="text-[10px] text-text-secondary truncate">{booking.serviceName || 'Service'}</div>
         <div className="text-[10px] font-data text-text-secondary/80">{formatClockRange(booking.startTime, booking.endTime, use24h)}</div>
+        </>)}
       </button>
     </>
   );

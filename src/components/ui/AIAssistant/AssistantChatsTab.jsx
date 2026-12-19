@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { CUSTOMER_MESSAGES_ENABLED } from 'lib/featureFlags';
 import Icon from '../../AppIcon';
 import Button from 'components/ui/Button';
 import { useAIAssistant, STARTER_QUESTIONS } from 'contexts/AIAssistantContext';
@@ -29,7 +31,15 @@ export const chatAge = (iso, now = Date.now()) => {
 const rowCls = 'justify-start gap-2 text-start';
 
 const AssistantChatsTab = () => {
-  const { isOpen, chatId, savedAt, newChat, suggest, openChat } = useAIAssistant();
+  const { isOpen, chatId, savedAt, newChat: startChat, suggest: startSuggest, openChat: pickChat } = useAIAssistant();
+  const navigate = useNavigate();
+  const { orgSlug } = useParams();
+  const onMessages = useLocation().pathname.endsWith('/messages');
+  // Each of these ends on the full Assistant page.
+  const toPage = (fn) => (...a) => { fn(...a); navigate(`/${orgSlug}/assistant`); };
+  const newChat = toPage(startChat);
+  const suggest = toPage(startSuggest);
+  const openChat = toPage(pickChat);
   const searchRef = useRef(null);
   const [search, setSearch] = useState('');
   const [chats, setChats] = useState(null); // null until the first read
@@ -69,7 +79,7 @@ const AssistantChatsTab = () => {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search chats"
           aria-label="Search chats"
-          className="min-w-0 flex-1 bg-transparent text-body-medium text-text-primary outline-none placeholder:text-text-secondary"
+          className="h-auto! min-w-0 flex-1 appearance-none rounded-none! border-0! bg-transparent! p-0! shadow-none! text-body-medium text-text-primary outline-none placeholder:text-text-secondary"
         />
         <Kbd>{SHORTCUT_LABEL}</Kbd>
       </label>
@@ -86,9 +96,15 @@ const AssistantChatsTab = () => {
         <span className="flex-1 text-start text-text-secondary">Suggestions</span>
         <Counter color="neutral">{STARTER_QUESTIONS.length}</Counter>
       </Button>
+      {CUSTOMER_MESSAGES_ENABLED && orgSlug && (
+        <Button variant={onMessages ? 'primary' : 'ghost'} size="sm" fullWidth onClick={() => navigate(`/${orgSlug}/messages`)} aria-current={onMessages ? 'page' : undefined} className={rowCls}>
+          <Icon name="MessageSquare" size={20} className={`shrink-0 ${onMessages ? 'text-white' : 'text-foreground-icon-secondary'}`} />
+          <span className={`flex-1 text-start ${onMessages ? '' : 'text-text-secondary'}`}>Customer messages</span>
+        </Button>
+      )}
 
       {chats?.length === 0 && (
-        <p className="px-2 py-3 text-body-regular text-text-tertiary">{search ? 'No chats match' : 'No saved chats yet'}</p>
+        <p className="px-2 py-3 text-caption-1-regular text-text-tertiary">{search ? 'No chats match' : 'No saved chats yet'}</p>
       )}
       {chats?.map((c, i) => {
         const group = chatGroup(c.updated_at, now);

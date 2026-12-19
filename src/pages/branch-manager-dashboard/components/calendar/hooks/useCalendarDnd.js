@@ -325,6 +325,23 @@ export function useCalendarDnd({ calendarData, rawCalendarData, setCalendarData,
       return;
     }
 
+    // A booking dropped on another day of the Month / Week / 4-Day lists: same time and staff, new date (the usual confirm dialog follows).
+    const dayDrop = over?.data?.current?.type === 'day-cell' ? over.data.current.day : null;
+    if (dayDrop && active.data.current?.booking) {
+      const booking = active.data.current.booking;
+      setActiveDragId(null); setActiveDragBooking(null); setOverSlotData(null); setDragGrabOffset(0);
+      if (booking.date === dayDrop) return;
+      if (booking.isShared) { showToast("A booking with more than one staff member can't change day by dragging yet.", 'info'); return; }
+      const sourceColId = columnMode === 'therapist' ? (booking.therapistId || 'unassigned') : (booking.roomId || 'unassigned');
+      setPendingReassign({
+        booking, bookingId: booking.bookingId || booking.id, newDate: dayDrop,
+        newStartTime: booking.startTime.slice(0, 5), newEndTime: booking.endTime.slice(0, 5), durationMinutes: bookingLengthMinutes(booking),
+        targetColId: sourceColId, sourceColId, targetColName: colNameMap[sourceColId] || sourceColId, sourceColName: colNameMap[sourceColId] || sourceColId,
+        type: columnMode, timeChanged: true, timeOnly: true,
+      });
+      return;
+    }
+
     // Capture final position before clearing state
     // Fallback to last overSlotData if over is null (same-column drag may not trigger new over)
     const finalTimeData = over?.data?.current

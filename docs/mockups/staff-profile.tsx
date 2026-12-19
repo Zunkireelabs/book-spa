@@ -2,7 +2,7 @@
 // on the REAL installed BoardUI parts (Avatar, Chip, Button, Tabs, Switch, Dropdown) + recharts for the bars. Sample data. Not imported by the app.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { RiAddLine, RiArrowLeftSLine, RiCalendarLine, RiCoinsFill, RiMore2Fill, RiPencilLine, RiPhoneLine, RiScissors2Fill, RiTimeFill, RiUserSmileFill, RiWalletFill, RiHistoryLine, RiCalendarCheckFill } from "@remixicon/react";
+import { RiAddLine, RiMailLine, RiMapPinLine, RiArrowLeftSLine, RiCalendarLine, RiCoinsFill, RiMore2Fill, RiPencilLine, RiPhoneLine, RiScissors2Fill, RiTimeFill, RiUserSmileFill, RiWalletFill, RiHistoryLine, RiCalendarCheckFill } from "@remixicon/react";
 import type { ComponentType } from "react";
 import { Focusable } from "react-aria-components";
 import { Chip } from "@/components/base/badges/chip";
@@ -17,21 +17,22 @@ import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from "@/components/bas
 import { Textarea } from "@/components/base/textarea/textarea";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/base/tabs/tabs";
 import { cx } from "@/utils/cx";
+import { AppShellMock } from "./AppShellMock";
 
 type Icon = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 const npr = (n: number) => `NPR ${n.toLocaleString("en-IN")}`;
 
 function Panel({ label, headline, sub, action, children, className }: { label: string; headline?: string; sub?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cx("flex w-full min-w-0 flex-col gap-3 rounded-[20px] border border-border-button-default bg-background-primary-default p-2.5", className)}>
-      <div className={cx("flex justify-between gap-2 px-1.5 pt-1", headline ? "items-start" : "items-center")}>
+    <section className={cx("flex h-full w-full min-w-0 flex-col gap-2.5 rounded-[20px] border border-border-button-default bg-background-primary-default p-2.5", className)}>
+      <div className={cx("flex justify-between gap-2 px-[11px] pt-[3px]", headline ? "items-start" : "items-center")}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <p className="text-body-medium text-text-secondary">{label}</p>
           {headline && <div className="flex items-baseline gap-1"><p className="whitespace-nowrap text-title-1-medium tabular-nums text-text-primary">{headline}</p>{sub && <span className="text-caption-1-medium text-text-secondary">{sub}</span>}</div>}
         </div>
         {action}
       </div>
-      <div className="flex flex-col gap-2.5">{children}</div>
+      <div className="flex flex-1 flex-col gap-2.5">{children}</div>
     </section>
   );
 }
@@ -87,7 +88,7 @@ function TodayTab() {
         <div className="flex justify-between text-caption-1-regular tabular-nums text-text-tertiary">{["09:00", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19:00"].map((t) => <span key={t}>{t}</span>)}</div>
         <p className="text-body-regular text-text-secondary"><b className="text-body-medium text-text-primary">0</b> done · <b className="text-body-medium text-text-primary">1</b> to come, next at 11:20am · <b className="text-body-medium text-text-primary">1h 15m</b> free after 12:05</p>
       </Panel>
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <Panel label="This week" headline="60h" sub="of work">
           <div className="flex h-28 items-end gap-2">{week.map(([d, m, today]) => <div key={d} className="flex flex-1 flex-col items-center gap-1.5"><div className={cx("w-full rounded-md", m === 0 ? "h-1.5 border border-dashed border-border-button-default" : today ? "h-20 bg-primary" : "h-20 bg-accent-100")} /><span className={cx("text-caption-1-regular", today ? "text-body-medium text-primary" : "text-text-tertiary")}>{d}</span></div>)}</div>
         </Panel>
@@ -109,7 +110,8 @@ function EditProfileDrawer({ open, setOpen }: { open: boolean; setOpen: (v: bool
       <DrawerHeader title="Edit profile" description="QC Demo Asha · Lazimpat Studio" />
       <DrawerBody className="flex flex-col gap-3">
         <Group title="Basics">
-          <SegmentedControl aria-label="Type" selectedKeys={new Set(["service"])}><SegmentedControlItem id="service">Service staff</SegmentedControlItem><SegmentedControlItem id="support">Support staff</SegmentedControlItem></SegmentedControl>
+          <div className="flex items-center gap-4"><div className="relative"><span className="grid size-16 place-items-center rounded-full bg-avatar-neutral-background text-title-2-medium text-text-secondary">QA</span><button type="button" aria-label="Add a photo" className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary shadow-xs"><RiAddLine className="size-4" aria-hidden /></button></div><div className="flex flex-col items-start gap-1"><p className="text-body-medium text-text-primary">Photo</p><p className="text-body-2-regular text-text-secondary">Optional. Tap the + to add one. JPG, PNG or WebP, up to 2 MB.</p></div></div>
+          <SegmentedControl aria-label="Type" className="w-fit" selectedKeys={new Set(["service"])}><SegmentedControlItem id="service">Service staff</SegmentedControlItem><SegmentedControlItem id="support">Support staff</SegmentedControlItem></SegmentedControl>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input label="Full name" defaultValue="QC Demo Asha" className="sm:col-span-2" />
             <Select label="Gender" defaultSelectedKey="Female"><SelectItem id="Male" textValue="Male">Male</SelectItem><SelectItem id="Female" textValue="Female">Female</SelectItem></Select>
@@ -154,7 +156,7 @@ function ServicesTab() {
     <div className="flex flex-col gap-4">
       <TabHead title="Services" note="What Asha can be booked for. Unticked services won't offer her on the calendar or online."
         action={<div className="flex flex-wrap items-center gap-2"><SegmentedControl aria-label="Filter" selectedKeys={new Set([f])} onSelectionChange={(k) => { const n = [...k][0]; if (n) setF(String(n)); }}><SegmentedControlItem id="all">All {all.length}</SegmentedControlItem><SegmentedControlItem id="on">Ticked {ticked.size}</SegmentedControlItem><SegmentedControlItem id="off">Not ticked {all.length - ticked.size}</SegmentedControlItem></SegmentedControl><EditActions editing={editing} setEditing={setEditing} /></div>} />
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         {CATS.map(([c, items]) => {
           const rows = items.filter((i) => f === "all" || (f === "on") === ticked.has(i[0]));
           if (!rows.length) return null;
@@ -175,7 +177,7 @@ function HoursTab() {
   const days: [string, string, string, string, boolean][] = [["Mon", "09:00", "19:00", "13:00–13:30", true], ["Tue", "09:00", "19:00", "13:00–13:30", true], ["Wed", "09:00", "19:00", "13:00–13:30", true], ["Thu", "09:00", "19:00", "13:00–13:30", true], ["Fri", "09:00", "19:00", "13:00–13:30", true], ["Sat", "09:00", "19:00", "", true], ["Sun", "", "", "", false]];
   const [editing, setEditing] = useState(false);
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Panel label="Weekly hours" headline="60h" sub="a week" action={<div className="flex gap-2">{editing && <Button variant="secondary" size="small">Copy Mon to all</Button>}<EditActions editing={editing} setEditing={setEditing} /></div>}>
         {days.map(([d, a, b, br, on]) => (
           <Inner key={d}>
@@ -206,7 +208,7 @@ function PayTab() {
         <Stat icon={RiCoinsFill} tone="from-orange-400 to-orange-500" label="Service commission" value="10%" caption="of completed, paid services" />
         <Stat icon={RiCoinsFill} tone="from-blue-500 to-blue-600" label="Product commission" value="5%" caption="of products sold" />
       </div>
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <Panel label="Earned this month" headline={npr(31846)} sub="so far" action={<Button variant="secondary" size="small">Open payroll</Button>}>
           {earn.map(([k, v]) => <Inner key={k} className="justify-between"><span className="text-body-regular text-text-secondary">{k}</span><span className="text-body-medium tabular-nums text-text-primary">{npr(v)}</span></Inner>)}
         </Panel>
@@ -226,7 +228,7 @@ function HistoryTab() {
   const tone = ["bg-emerald-500", "bg-emerald-500", "bg-amber-400", "bg-emerald-500", "bg-border-button-default", "bg-emerald-500", "bg-rose-500", "bg-emerald-500", "bg-emerald-500", "bg-emerald-500", "bg-sky-400", "bg-emerald-500", "bg-emerald-500", "bg-border-button-default", "bg-emerald-500", "bg-emerald-500", "bg-emerald-500", ...Array(14).fill("bg-background-tertiary-default")];
   const log = [["profile", "Today", "Phone changed to +977 981-110-0102", "Anita (manager)", RiPhoneLine, "bg-blue-400"], ["hours", "16 Dec", "Hours changed: Sat 9–19", "Anita (manager)", RiHistoryLine, "bg-amber-400"], ["profile", "02 Dec", "Added to Lazimpat Studio", "Sami Rai", RiUserSmileFill, "bg-emerald-500"]] as const;
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
       <Panel label="Attendance · December" headline="92%" sub="on time" action={<Button variant="secondary" size="small">Open attendance</Button>}>
         <Inner className="flex-col items-stretch gap-3">
           <div className="flex flex-wrap gap-1">{tone.map((c, i) => <span key={i} className={cx("h-7 w-7 rounded-md", c)} />)}</div>
@@ -249,7 +251,7 @@ function BarsCard() {
   return (
     <Panel label="Bookings" headline={String(total)} sub={range === "Week" ? "this week" : "this month"}
       action={<div className="flex items-center gap-1 rounded-lg border border-border-button-default p-0.5 text-body-medium">{(["Week", "Month"] as const).map((r) => <button key={r} type="button" aria-pressed={r === range} onClick={() => setRange(r)} className={cx("rounded-md px-2.5 py-0.5", r === range ? "bg-background-tertiary-default text-text-primary" : "text-text-secondary hover:text-text-primary")}>{r}</button>)}</div>}>
-      <div className={cx("flex h-[200px] items-stretch", range === "Week" ? "gap-2" : "gap-[3px]")}>
+      <div className={cx("flex min-h-[200px] flex-1 items-stretch", range === "Week" ? "gap-2" : "gap-[3px]")}>
         {data.map((d) => (
           <div key={d.label} className="flex min-w-0 flex-1 flex-col items-center gap-2">
             <div className="flex w-full flex-1 flex-col justify-end overflow-hidden rounded-xl bg-background-tertiary-default"><div className="w-full rounded-xl bg-accent-300" style={{ height: `${(d.n / max) * 100}%` }} title={`${d.label}: ${d.n}`} /></div>
@@ -275,7 +277,7 @@ function OnTimeCard() {
   const rows = [["Checked in on time", "11 of 12", "bg-emerald-500"], ["Late by under 10 min", "1", "bg-amber-400"], ["Missed check-in", "0", "bg-rose-500"]];
   return (
     <Panel label="On time" headline="Excellent" action={<Pill>This month</Pill>}>
-      <Ring pct={92} />
+      <div className="flex flex-1 items-center justify-center"><Ring pct={92} /></div>
       <div className="flex flex-col rounded-2lg border border-border-button-default bg-background-primary-default px-2.5">{rows.map(([k, v, c], i) => <div key={k} className={cx("flex items-center gap-2 py-2.5", i > 0 && "border-t border-separator-border")}><span className={cx("size-3 rounded-sm", c)} /><span className="flex-1 text-body-regular text-text-secondary">{k}</span><span className="text-body-medium tabular-nums text-text-primary">{v}</span></div>)}</div>
     </Panel>
   );
@@ -284,14 +286,23 @@ function OnTimeCard() {
 function ProfileCard({ onEdit }: { onEdit: () => void }) {
   const rows: [string, string][] = [["Position", "Beautician"], ["Gender", "Female"], ["Branch", "Lazimpat Studio"], ["Phone", "+977 981-110-0102"], ["Email", "—"], ["Experience", "8 years"]];
   return (
-    <Panel label="" action={<Button variant="secondary" size="small" leadingIcon={RiPencilLine} onClick={onEdit}>Edit profile</Button>}>
-      <div className="-mt-6 flex flex-col items-center gap-2">
-        <div className="relative"><span className="grid size-[88px] place-items-center rounded-full bg-avatar-neutral-background text-title-1-medium text-text-secondary">QA</span><button type="button" aria-label="Add a photo" className="absolute -right-0.5 top-0 grid size-7 place-items-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary shadow-xs"><RiAddLine className="size-4" aria-hidden /></button></div>
-        <h2 className="text-title-2-medium text-text-primary">QC Demo Asha</h2>
-        <Chip variant="bold" color="lime">Shift ended 7:00pm</Chip>
+    <section className="flex flex-col overflow-hidden rounded-[20px] border border-border-button-default bg-background-primary-default">
+      <div className="h-[52px] bg-linear-to-r from-accent-100 to-accent-300" />
+      <div className="flex flex-col px-5 pb-5">
+        <div className="flex items-start justify-between">
+          <div className="relative -mt-9 shrink-0">
+            <span className="grid size-[76px] place-items-center overflow-hidden rounded-full bg-avatar-neutral-background text-title-2-medium text-text-secondary ring-4 ring-background-primary-default">QA</span>
+            <button type="button" aria-label="Add a photo" className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary shadow-xs"><RiAddLine className="size-4" aria-hidden /></button>
+          </div>
+          <Button variant="secondary" size="small" leadingIcon={RiPencilLine} className="mt-3" onClick={onEdit}>Edit profile</Button>
+        </div>
+        <h2 className="mt-2 text-title-2-medium text-text-primary">QC Demo Asha</h2>
+        <div className="mt-1.5 flex flex-wrap gap-1.5"><Chip variant="bold" color="lime">Shift ended 7:00pm</Chip></div>
+        <ul className="mt-4 divide-y divide-separator-border">
+          {rows.map(([k, v]) => <li key={k} className="flex items-center gap-3 py-2.5"><span className="text-body-regular text-text-secondary">{k}</span><span className="ms-auto min-w-0 truncate text-body-medium text-text-primary">{v}</span></li>)}
+        </ul>
       </div>
-      {rows.map(([k, v]) => <Inner key={k} className="justify-between"><span className="text-body-regular text-text-secondary">{k}</span><span className="text-body-medium text-text-primary">{v}</span></Inner>)}
-    </Panel>
+    </section>
   );
 }
 
@@ -330,9 +341,9 @@ function TodayCard() {
 }
 
 function AlertsCard() {
-  const items = [["Today", "Next break 13:00–13:30", "Lunch is booked into the calendar, nothing to change.", RiTimeFill, "bg-blue-400"], ["16 Dec", "Hours changed: Sat 9–19", "Updated by Anita (manager).", RiHistoryLine, "bg-amber-400"], ["02 Dec", "Added to Lazimpat Studio", "Joined from the Patan studio.", RiUserSmileFill, "bg-emerald-500"]] as const;
+  const items = [["Today", "Next break 13:00–13:30", "Lunch is booked into the calendar, nothing to change.", RiTimeFill, "bg-blue-400"], ["16 Dec", "Hours changed: Sat 9–19", "Updated by Anita (manager).", RiHistoryLine, "bg-amber-400"], ["10 Dec", "Commission set to 10%", "Service commission, set by Sadin (admin).", RiCoinsFill, "bg-orange-400"], ["05 Dec", "Added 2 services", "Lash Extensions and Brow Tint.", RiScissors2Fill, "bg-emerald-500"], ["02 Dec", "Added to Lazimpat Studio", "Joined from the Patan studio.", RiUserSmileFill, "bg-emerald-500"]] as const;
   return (
-    <Panel label="Recent changes" headline="3" sub="this month">
+    <Panel label="Recent changes" headline="5" sub="this month">
       {items.map(([d, t, m, I, bg]) => (
         <Inner key={t} className="items-start">
           <Circle icon={I} bg={bg} />
@@ -343,42 +354,50 @@ function AlertsCard() {
   );
 }
 
-function Page() {
-  const [tab, setTab] = useState("today");
-  const [editOpen, setEditOpen] = useState(false);
+/* The earlier staff overview: three stacks, then the four figures. Each card is only as tall as its content. */
+/* Equal-height cards: the four figures, then two rows of three, every card in a row the same height. */
+function OverviewTab() {
   return (
-    <div className="mx-auto max-w-[1280px] px-8 pb-16 pt-6">
-      <p className="text-caption-1-regular text-text-tertiary">PREVIEW · editing: Edit profile opens a drawer; Services, Working hours and Pay each have Edit on their own card · for approval · nothing is wired into the app · layout from the BoardUI medical-profile template, on white</p>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <div><Button variant="secondary" size="small" leadingIcon={RiArrowLeftSLine}>Staff</Button></div>
-        <div className="flex items-center gap-2"><Button variant="secondary" size="small" leadingIcon={RiCalendarLine}>Calendar</Button><Button variant="secondary" size="small" leadingIcon={RiTimeFill}>Attendance</Button><Menu items={["Open roster", "Transfer to branch…", "Deactivate"]} /></div>
-      </div>
-      <h1 className="mt-3 text-title-1-medium text-text-primary">Staff profile</h1>
-
-      {/* Three stacks, not a stretched grid: every card is only as tall as its content, so no card carries empty space. */}
-      <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
-        <div className="flex flex-col gap-4"><ProfileCard onEdit={() => setEditOpen(true)} /><MonthCard /></div>
-        <div className="flex flex-col gap-4"><BarsCard /><TodayCard /></div>
-        <div className="flex flex-col gap-4"><OnTimeCard /><AlertsCard /></div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 items-stretch gap-4 lg:grid-cols-4">
         <Stat icon={RiCalendarCheckFill} tone="from-blue-500 to-blue-600" label="Bookings this month" value="24" caption="↑ 24 vs last month" />
         <Stat icon={RiWalletFill} tone="from-emerald-500 to-emerald-600" label="Service revenue" value="NPR 56,460" caption="completed and paid" />
         <Stat icon={RiCoinsFill} tone="from-orange-400 to-orange-500" label="Commission" value="NPR 0" caption="Payroll's figure" />
         <Stat icon={RiTimeFill} tone="from-purple-500 to-purple-600" label="On time" value="92%" caption="12 shifts checked" />
       </div>
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2"><BarsCard /><OnTimeCard /></div>
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2"><TodayCard /><AlertsCard /></div>
+    </div>
+  );
+}
 
-      <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(String(k))} className="mt-4">
-        <TabList aria-label="Profile sections"><Tab id="today">Today</Tab><Tab id="services" count={9}>Services</Tab><Tab id="hours">Working hours</Tab><Tab id="pay">Pay</Tab><Tab id="history">History</Tab></TabList>
-        <TabPanel id="today" className="pt-3"><TodayTab /></TabPanel>
-        <TabPanel id="services" className="pt-3"><ServicesTab /></TabPanel>
-        <TabPanel id="hours" className="pt-3"><HoursTab /></TabPanel>
-        <TabPanel id="pay" className="pt-3"><PayTab /></TabPanel>
-        <TabPanel id="history" className="pt-3"><HistoryTab /></TabPanel>
-      </Tabs>
+function Page() {
+  const [tab, setTab] = useState("overview");
+  const [editOpen, setEditOpen] = useState(false);
+  return (
+    <div className="mx-auto flex max-w-[1600px] flex-col px-8 pb-4 pt-6 lg:h-[calc(100vh-1rem)] lg:overflow-hidden">
+      <div className="sticky top-0 z-10 -mx-8 shrink-0 border-b border-separator-border bg-background-primary-default px-8 pb-3">
+        <p className="text-caption-1-regular text-text-tertiary">PREVIEW · for approval · nothing is wired into the app · who they are on the left, tabs and figures on the right</p>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <Button variant="ghost" size="small" leadingIcon={RiArrowLeftSLine} className="-ms-3">Staff</Button>
+          <div className="flex items-center gap-2"><Button variant="secondary" size="small" leadingIcon={RiCalendarLine}>Calendar</Button><Button variant="secondary" size="small" leadingIcon={RiTimeFill}>Attendance</Button><Menu items={["Open roster", "Transfer to branch…", "Deactivate"]} /></div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto [&>*]:shrink-0"><ProfileCard onEdit={() => setEditOpen(true)} /><MonthCard /></div>
+        <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(String(k))} className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
+          <TabList aria-label="Profile sections"><Tab id="overview">Overview</Tab><Tab id="today">Today</Tab><Tab id="services" count={9}>Services</Tab><Tab id="hours">Working hours</Tab><Tab id="pay">Pay</Tab><Tab id="history">History</Tab></TabList>
+          <TabPanel id="overview" className="pt-0"><OverviewTab /></TabPanel>
+          <TabPanel id="today" className="pt-0"><TodayTab /></TabPanel>
+          <TabPanel id="services" className="pt-0"><ServicesTab /></TabPanel>
+          <TabPanel id="hours" className="pt-0"><HoursTab /></TabPanel>
+          <TabPanel id="pay" className="pt-0"><PayTab /></TabPanel>
+          <TabPanel id="history" className="pt-0"><HistoryTab /></TabPanel>
+        </Tabs>
+      </div>
       <EditProfileDrawer open={editOpen} setOpen={setEditOpen} />
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<Page />);
+createRoot(document.getElementById("root")!).render(<AppShellMock active="Staff"><Page /></AppShellMock>);

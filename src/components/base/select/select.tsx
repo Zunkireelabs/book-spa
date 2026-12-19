@@ -143,6 +143,8 @@ export function Select<T extends object>({
               size === "sm"
                 ? "gap-1 px-[7px] py-1 text-body-2-medium"
                 : "gap-1.5 px-2.5 py-2 text-body-medium",
+              // The open list joins the field as one box (the app's dropdown look): the trigger's bottom edge opens into the list.
+              "aria-expanded:rounded-b-none aria-expanded:border-b-transparent",
               triggerClassName,
             )}
           >
@@ -174,6 +176,7 @@ export function Select<T extends object>({
                 : // Listbox rows already space themselves 4px apart, so the
                   // surface sits a touch tighter than the action-menu Dropdown.
                   [MENU_POPOVER_WIDTH, "p-2"],
+              "data-[placement=bottom]:-mt-1 data-[placement=bottom]:rounded-t-none data-[placement=bottom]:border-t-0", // joined to the field, no gap
               popoverClassName,
             )}
           >

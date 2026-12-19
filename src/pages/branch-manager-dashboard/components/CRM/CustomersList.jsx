@@ -6,6 +6,7 @@ import Button from 'components/ui/Button';
 import { Select, SelectItem } from 'components/base/select/select';
 import { getCustomerDirectoryPage, getCustomerDirectoryScreen, fetchDuplicateCandidates } from '../../../../services/api';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useCustomerAvatars } from '../../../../lib/customerPhotos';
 import { TABS, SORTS, LIFECYCLE, relativeDayLabel, monthsSince, initials } from '../../../../utils/customerDirectory';
 import { formatPhoneGrouped } from '../../../../utils/phone';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -225,6 +226,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
   }, []);
 
   const rows = pageData?.rows || EMPTY_ROWS;
+  const avatars = useCustomerAvatars(useMemo(() => rows.map((r) => r.id), [rows]));
   const sel = useRowSelection(useMemo(() => rows.map((r) => r.id), [rows]));
   const tableRef = useRef(null);
   const filteredCount = pageData?.total ?? 0;
@@ -463,7 +465,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
           {selectCell(c.fullName, c.id === openId ? 'shadow-[inset_3px_0_0_0_var(--color-primary)]' : '')}
           <TableCell>
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-caption-2-semibold grid place-items-center shrink-0">{initials(c.fullName)}</div>
+              <div className="w-8 h-8 rounded-full bg-[#F1F1EF] text-[#4A4A4F] text-caption-2-semibold grid place-items-center shrink-0 overflow-hidden">{avatars[c.id] ? <img src={avatars[c.id]} alt="" className="size-full object-cover" /> : initials(c.fullName)}</div>
               <div className="min-w-0">
                 <div className=" tracking-[-0.1px] flex items-center gap-1.5 text-text-primary">
                   <span className="truncate">{c.fullName}</span>

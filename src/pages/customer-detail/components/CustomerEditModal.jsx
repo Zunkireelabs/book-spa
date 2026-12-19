@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import Icon from '../../../components/AppIcon';
 import { CONTROL } from '../../../components/ui/control';
@@ -6,7 +6,8 @@ import Select from '../../../components/ui/Select';
 import Button from '../../../components/ui/Button';
 import { parsePhone } from '../../../components/ui/CountryCodeSelect';
 import PhoneField, { usePhoneState, phoneFieldProblem, phoneFieldValue } from '../../../components/ui/PhoneField';
-import { updateCustomerContact, updateCustomerProfileDetails } from '../../../services/api';
+import { updateCustomerContact, updateCustomerProfileDetails, fetchCustomerPhotos, uploadCustomerPhoto } from '../../../services/api';
+import { useCanAddCustomerPhoto } from '../../../contexts/AuthContext';
 import ModalShell from '../../../components/ui/ModalShell';
 
 const GENDER_OPTIONS = [
@@ -53,6 +54,24 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
   const genderOpt = optionFor(GENDER_OPTIONS, customer.gender);
   const pronounOpt = optionFor(PRONOUN_OPTIONS, customer.pronouns);
   const [subTab, setSubTab] = useState('details');
+  // Optional photo: uploads at once (like the Files tab), not part of Save/Cancel. The first photo on file is the header picture.
+  const canPhoto = useCanAddCustomerPhoto();
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState(null);
+  const photoInput = useRef(null);
+  useEffect(() => { fetchCustomerPhotos(customer.id).then((r) => setPhotoUrl((r.data || [])[0]?.photo_url || null)); }, [customer.id]);
+  const handlePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true); setPhotoError(null);
+    const r = await uploadCustomerPhoto(customer.id, customer.branchId, file);
+    setPhotoBusy(false);
+    if (r.error) { setPhotoError(r.error.message || 'Failed to upload photo.'); return; }
+    setPhotoUrl(r.data.photo_url);
+    onSaved?.(); // refresh the page behind so the header picture updates even if this is cancelled
+  };
   const initialPhone = parsePhone(customer.phone);
   const additionalPhone = usePhoneState(customer.additionalPhone || '');
   const [form, setForm] = useState({
@@ -155,6 +174,22 @@ const CustomerEditModal = ({ customer, onClose, onSaved }) => {
 
             {subTab === 'details' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {canPhoto && (
+                  <div className="sm:col-span-2 flex items-center gap-4">
+                    <div className="relative shrink-0">
+                      <div className="w-16 h-16 rounded-full bg-primary/10 text-primary text-title-2-medium grid place-items-center overflow-hidden">
+                        {photoUrl ? <img src={photoUrl} alt="" className="w-full h-full object-cover" /> : (form.fullName || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                      </div>
+                      <button type="button" aria-label="Add a photo" disabled={photoBusy} onClick={() => photoInput.current?.click()} className="absolute -top-1 -right-1 w-6 h-6 rounded-full border border-border bg-surface text-text-secondary grid place-items-center shadow-sm"><Icon name="Plus" size={14} /></button>
+                    </div>
+                    <div className="flex flex-col items-start gap-1">
+                      <p className="text-body-2-regular text-text-primary">{photoBusy ? 'Uploading…' : 'Photo'}</p>
+                      <p className="text-caption-1-regular text-text-tertiary">Optional. Tap the + to add one. JPEG, PNG, WebP or GIF, up to 2 MB.</p>
+                      {photoError && <p className="text-caption-1-regular text-error">{photoError}</p>}
+                    </div>
+                    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhoto} className="hidden" />
+                  </div>
+                )}
                 <div className="space-y-1 sm:col-span-2">
                   <label className="block font-body font-body-medium text-body-medium text-text-primary">Full Name</label>
                   <input className={CONTROL} value={form.fullName} onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))} />

@@ -5,9 +5,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
 let viewOnly = true;
-vi.mock('../../../contexts/AuthContext', () => ({ useViewOnly: () => viewOnly }));
+vi.mock('../../../contexts/AuthContext', () => ({ useViewOnly: () => viewOnly, useCanAddCustomerPhoto: () => !viewOnly }));
 vi.mock('../../../services/api', () => ({
-  fetchCustomerPhotos: async () => ({ data: [] }), updateCustomerProfileDetails: vi.fn(),
+  fetchCustomerPhotos: async () => ({ data: [] }), uploadCustomerPhoto: vi.fn(), updateCustomerProfileDetails: vi.fn(),
   fetchDuplicateCandidates: async () => ({ data: [{ customer_id_a: 'a', customer_id_b: 'b', name_a: 'Sita Rai', name_b: 'Sita R' }] }),
   mergeCustomers: vi.fn(), dismissDuplicateCandidate: vi.fn(),
 }));

@@ -1,14 +1,14 @@
 import React from 'react';
-import Input from '../../../components/ui/Input';
-import { FormRow, Changed, Loading, Problem, Note, KV, npr } from './ui';
+import { Input } from 'components/base/input/input';
+import { Changed, Loading, Problem, Note, npr } from './ui';
 import { LinkButton } from 'components/base/buttons/link-button';
+import { Panel, Inner } from '../components/ProfileDashboard';
 
+// BoardUI Input (the mockup's "NPR" / "%" add-ons); the value stays the string the page keeps.
 const NumberBox = ({ value, onChange, suffix, prefix, disabled, ariaLabel }) => (
-  <div className="flex items-center">
-    {prefix && <span className="h-10 px-3 inline-flex items-center border border-r-0 border-border rounded-l-spa bg-background text-sm text-text-secondary">{prefix}</span>}
-    <Input type="number" min="0" step="any" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-label={ariaLabel} className={prefix ? 'rounded-l-none' : ''} />
-    {suffix && <span className="ml-2 text-sm text-text-secondary">{suffix}</span>}
-  </div>
+  <Input type="number" inputMode="decimal" min="0" step="any" value={String(value ?? '')} onChange={onChange} isDisabled={disabled} aria-label={ariaLabel} className="w-40"
+    {...(prefix ? { leadingAddon: <span className="ps-3 text-body-medium text-text-secondary">{prefix}</span> } : {})}
+    {...(suffix ? { trailingAddon: <span className="pe-3 text-body-medium text-text-secondary">{suffix}</span> } : {})} />
 );
 
 const monthText = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
@@ -29,35 +29,31 @@ const PaySection = ({
   return (
     <div>
       {editing ? (
-        <div className="mt-2">
-          <FormRow title="Salary" hint="Paid monthly in the pay run.">
-            <Changed on={c('monthlySalary')} className="max-w-xs" field="monthlySalary">
-              <NumberBox prefix="NPR" value={pay.monthlySalary} onChange={set('monthlySalary')} disabled={!canEdit} ariaLabel="Monthly salary" />
-            </Changed>
-          </FormRow>
-          <FormRow title="Commission" hint="Earned on completed, paid visits and on product sales." last>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-md">
-              <Changed on={c('commissionRate')} field="commissionRate">
-                <label className="block text-sm text-text-primary mb-1">Services</label>
-                <NumberBox suffix="%" value={pay.commissionRate} onChange={set('commissionRate')} disabled={!canEdit} ariaLabel="Service commission percent" />
-              </Changed>
-              <Changed on={c('productCommissionRate')} field="productCommissionRate">
-                <label className="block text-sm text-text-primary mb-1">Products</label>
-                <NumberBox suffix="%" value={pay.productCommissionRate} onChange={set('productCommissionRate')} disabled={!canEdit} ariaLabel="Product commission percent" />
-              </Changed>
-            </div>
-          </FormRow>
-        </div>
+        <Panel label="Rates">
+          <Inner className="justify-between">
+            <span className="text-body-regular text-text-secondary">Monthly salary <span className="text-body-2-regular text-text-tertiary">· paid monthly in the pay run</span></span>
+            <Changed on={c('monthlySalary')} field="monthlySalary"><NumberBox prefix="NPR" value={pay.monthlySalary} onChange={set('monthlySalary')} disabled={!canEdit} ariaLabel="Monthly salary" /></Changed>
+          </Inner>
+          <Inner className="justify-between">
+            <span className="text-body-regular text-text-secondary">Service commission</span>
+            <Changed on={c('commissionRate')} field="commissionRate"><NumberBox suffix="%" value={pay.commissionRate} onChange={set('commissionRate')} disabled={!canEdit} ariaLabel="Service commission percent" /></Changed>
+          </Inner>
+          <Inner className="justify-between">
+            <span className="text-body-regular text-text-secondary">Product commission</span>
+            <Changed on={c('productCommissionRate')} field="productCommissionRate"><NumberBox suffix="%" value={pay.productCommissionRate} onChange={set('productCommissionRate')} disabled={!canEdit} ariaLabel="Product commission percent" /></Changed>
+          </Inner>
+        </Panel>
       ) : (
-        <KV items={[
-          { label: 'Monthly salary', value: Number(pay.monthlySalary) ? npr(pay.monthlySalary) : null },
-          ...(isServiceStaff ? [{ label: 'Commission', value: `${Number(pay.commissionRate) || 0}% on services · ${Number(pay.productCommissionRate) || 0}% on products` }] : []),
-        ]} />
+        <Panel label="Rates">
+          <Inner className="justify-between"><span className="text-body-regular text-text-secondary">Monthly salary</span><span className="text-body-medium text-text-primary">{Number(pay.monthlySalary) ? npr(pay.monthlySalary) : '—'}</span></Inner>
+          {isServiceStaff && <Inner className="justify-between"><span className="text-body-regular text-text-secondary">Service commission</span><span className="text-body-medium text-text-primary">{Number(pay.commissionRate) || 0}%</span></Inner>}
+          {isServiceStaff && <Inner className="justify-between"><span className="text-body-regular text-text-secondary">Product commission</span><span className="text-body-medium text-text-primary">{Number(pay.productCommissionRate) || 0}%</span></Inner>}
+        </Panel>
       )}
       {!canEdit && <div className="mt-3"><Note icon="Lock">You can see pay but only an admin can change it.</Note></div>}
 
       {isServiceStaff && !editing && (
-        <div className="mt-6 rounded-xl bg-background px-[18px] py-4">
+        <div className="mt-4"><Panel label={`Earned in ${monthText(periodMonth)}`} headline={e ? npr(e.total) : undefined} sub="so far">
           {earningsLoading ? <Loading /> : earningsError ? <Problem message={earningsError} /> : e ? (
             <>
               {[
@@ -66,12 +62,11 @@ const PaySection = ({
                 [`Product commission${rates.product != null ? ` · ${rates.product}%${e.productRevenue != null ? ` of ${npr(e.productRevenue)}` : ''}` : ''}`, e.productCommission],
                 ...(deduction ? [['Product refunds deducted', -deduction]] : []),
               ].map(([k, v]) => (
-                <div key={k} className="flex justify-between py-1.5 text-sm text-text-secondary tabular-nums"><span>{k}</span><b className="font-medium text-text-primary">{v < 0 ? `− ${npr(-v)}` : npr(v)}</b></div>
+                <Inner key={k} className="justify-between"><span className="text-body-regular text-text-secondary">{k}</span><span className="text-body-medium tabular-nums text-text-primary">{v < 0 ? `− ${npr(-v)}` : npr(v)}</span></Inner>
               ))}
-              <div className="flex justify-between border-t border-border mt-1.5 pt-2.5 text-sm text-text-primary tabular-nums"><span>Commission so far in {monthText(periodMonth)}</span><b className="font-semibold">{npr(e.total)}</b></div>
             </>
           ) : null}
-        </div>
+        </Panel></div>
       )}
       {!editing && <p className="mt-2 text-xs text-text-secondary">Salary and attendance deductions are not part of the commission total; Payroll applies them in the pay run.</p>}
       {!editing && e?.lastPayRun ? (

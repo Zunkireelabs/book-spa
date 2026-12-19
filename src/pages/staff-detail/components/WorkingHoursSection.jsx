@@ -5,6 +5,8 @@ import Icon from '../../../components/AppIcon';
 import TimeBoxInput from '../../../components/ui/TimeBoxInput';
 import { dayWorkingMinutes, weekWorkingMinutes, formatMinutes } from '../../../utils/staffDay';
 import Tooltip from 'components/ui/Tooltip';
+import { Input } from 'components/base/input/input';
+import { Panel, Inner } from './ProfileDashboard';
 
 // Display only. These hours and breaks are shown on the staff calendar as
 // per-column shading (see calendar/CalendarGrid's roster overlay, resolved via
@@ -53,81 +55,50 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
 
   return (
     <fieldset disabled={readOnly} className={readOnly ? 'opacity-80' : ''}>
-      <div className="divide-y divide-border">
+      <Panel label="Weekly hours" headline={formatMinutes(weekWorkingMinutes(rows))} sub={`${rows.filter((r) => !r.isDayOff).length} working day${rows.filter((r) => !r.isDayOff).length === 1 ? '' : 's'} · breaks taken off`}>
         {rows.map(row => {
           const working = !row.isDayOff;
           const breaks = row.breaks || [];
           return (
-            <div key={row.dayOfWeek} className={`py-3 first:pt-0 last:pb-0 ${changedDays.includes(row.dayOfWeek) ? 'border-l-2 border-warning pl-3 -ml-3' : ''}`}>
-              <div className="flex items-start gap-3">
-                <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><Switch
-                  className="shrink-0"
-                  aria-label={`${row.dayLabel}: ${working ? 'working' : 'day off'}`}
-                  isSelected={working}
-                  onChange={() => toggleWorking(row)}
-                /></Tooltip>
-                <span className="w-24 shrink-0 font-body font-body-medium text-sm text-text-primary">{row.dayLabel}</span>
-
-                {working ? (
-                  <div key={`${row.dayOfWeek}-on`} className="space-y-2 animate-settle-in origin-left min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <TimeBoxInput
-                        value={row.startTime}
-                        onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })}
-                      />
-                      <span className="font-caption text-xs text-text-tertiary">to</span>
-                      <TimeBoxInput
-                        value={row.endTime}
-                        onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })}
-                      />
-
-                      <Button variant="ghost" size="xs" onClick={() => addBreak(row)}>+ break</Button>
-                    </div>
-
-                    {breaks.map((brk, index) => (
-                      <div key={index} className="flex flex-wrap items-center gap-2 animate-settle-in origin-left">
-                        <input
-                          type="text"
-                          placeholder="Break name"
-                          value={brk.name}
-                          onChange={(e) => updateBreak(row, index, { name: e.target.value })}
-                          className="w-32 px-2 py-1.5 rounded-spa border border-border bg-surface font-body text-sm text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30"
-                        />
-                        <TimeBoxInput
-                          value={brk.startTime}
-                          onChange={(v) => updateBreak(row, index, { startTime: v })}
-                        />
-                        <span className="font-caption text-xs text-text-tertiary">to</span>
-                        <TimeBoxInput
-                          value={brk.endTime}
-                          onChange={(v) => updateBreak(row, index, { endTime: v })}
-                        />
-                        <Tooltip label="Remove break" className="contents"><Button variant="ghost" size="xs" className="shrink-0" iconOnly iconName="Trash2" aria-label="Remove break" onClick={() => removeBreak(row, index)} /></Tooltip>
-                      </div>
-                    ))}
+            <Inner key={row.dayOfWeek} className="items-start">
+              <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><Switch
+                className="mt-1.5 shrink-0" size="sm"
+                aria-label={`${row.dayLabel}: ${working ? 'working' : 'day off'}`}
+                isSelected={working}
+                onChange={() => toggleWorking(row)}
+              /></Tooltip>
+              <span className="w-24 shrink-0 pt-1.5 text-body-medium text-text-primary">{row.dayLabel}</span>
+              {working ? (
+                <div key={`${row.dayOfWeek}-on`} className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TimeBoxInput value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />
+                    <span className="text-caption-1-regular text-text-tertiary">to</span>
+                    <TimeBoxInput value={row.endTime} onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })} />
+                    <Button variant="ghost" size="xs" onClick={() => addBreak(row)}>+ break</Button>
                   </div>
-                ) : (
-                  <span key={`${row.dayOfWeek}-off`} className="font-caption text-sm text-text-tertiary animate-fade-in">
-                    Not working on this day
-                  </span>
-                )}
-                {working && (
-                  <Tooltip label="Working time with breaks taken off" className="contents"><span className="ml-auto shrink-0 text-right font-data text-xs text-text-secondary pt-2">
-                    {formatMinutes(dayWorkingMinutes(row))}
-                    {breaks.length > 0 && <span className="block text-text-tertiary">{breaks.length} break{breaks.length === 1 ? '' : 's'}</span>}
-                  </span></Tooltip>
-                )}
-              </div>
-            </div>
+                  {breaks.map((brk, index) => (
+                    <div key={index} className="flex flex-wrap items-center gap-2">
+                      <Input aria-label="Break name" placeholder="Break name" value={brk.name} onChange={(v) => updateBreak(row, index, { name: v })} className="w-36" />
+                      <TimeBoxInput value={brk.startTime} onChange={(v) => updateBreak(row, index, { startTime: v })} />
+                      <span className="text-caption-1-regular text-text-tertiary">to</span>
+                      <TimeBoxInput value={brk.endTime} onChange={(v) => updateBreak(row, index, { endTime: v })} />
+                      <Tooltip label="Remove break" className="contents"><Button variant="ghost" size="xs" className="shrink-0" iconOnly iconName="Trash2" aria-label="Remove break" onClick={() => removeBreak(row, index)} /></Tooltip>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span key={`${row.dayOfWeek}-off`} className="flex-1 pt-1.5 text-body-regular text-text-tertiary">Day off</span>
+              )}
+              {working && (
+                <Tooltip label="Working time with breaks taken off" className="contents"><span className="ml-auto shrink-0 pt-1.5 text-right text-body-regular tabular-nums text-text-secondary">
+                  {formatMinutes(dayWorkingMinutes(row))}
+                  {breaks.length > 0 && <span className="block text-caption-1-regular text-text-tertiary">{breaks.length} break{breaks.length === 1 ? '' : 's'}</span>}
+                </span></Tooltip>
+              )}
+            </Inner>
           );
         })}
-      </div>
-      <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-border text-sm">
-        <span className="text-text-secondary">
-          Week · {rows.filter((r) => !r.isDayOff).length} working day{rows.filter((r) => !r.isDayOff).length === 1 ? '' : 's'}
-        </span>
-        <span className="font-data font-medium text-text-primary">{formatMinutes(weekWorkingMinutes(rows))}</span>
-      </div>
+      </Panel>
     </fieldset>
   );
 };

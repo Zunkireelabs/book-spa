@@ -1,23 +1,23 @@
 import React from 'react';
-import Icon from '../../AppIcon';
+import { RiSparklingLine } from '@remixicon/react';
+import { AgentMessage } from 'components/application/agent-chat/agent-chat-message';
 
-// Mockup 1B / 3E: my message is a light-green bubble on the right; the Assistant's is plain text under a small "Assistant" label.
+// The Assistant's small label above its reply.
 export const AssistantLabel = () => (
-  <div className="mb-1 flex items-center gap-1.5 text-xs text-text-tertiary">
-    <i className="flex size-5 items-center justify-center rounded-full bg-accent-50 text-accent-500"><Icon name="Sparkles" size={12} /></i>
+  <div className="mb-1 flex items-center gap-1.5 px-1 text-caption-1-regular text-text-tertiary">
+    <i className="flex size-5 items-center justify-center rounded-full bg-background-secondary-default text-primary"><RiSparklingLine className="size-3" aria-hidden /></i>
     Assistant
   </div>
 );
 
+// BoardUI Agent Message: my message is a white card on the right; the Assistant's reply is plain text with copy / read-aloud on hover.
 const ChatMessage = ({ message }) => (
   message.role === 'user' ? (
-    <div className="max-w-[82%] self-end whitespace-pre-wrap rounded-[16px_16px_4px_16px] bg-accent-50 px-[13px] py-[9px] text-[#173f22]">
-      {message.content}
-    </div>
+    <AgentMessage role="user" text={message.content} />
   ) : (
-    <div className="max-w-[92%] self-start text-text-primary">
+    <div className="max-w-[92%] self-start">
       <AssistantLabel />
-      <p className="whitespace-pre-wrap">{message.content}</p>
+      <AgentMessage role="assistant" text={message.content} at={message.timestamp ? new Date(message.timestamp).getTime() : undefined} />
     </div>
   )
 );

@@ -119,11 +119,11 @@ const TherapistPeekPanel = ({ t, branchName, branchNameById, totalServices, canS
       <div className="relative flex items-center justify-between">
         <p className="text-caption-1-regular text-text-secondary truncate">{visitor ? `${staffLabel} · From ${homeName}` : `${staffLabel}${branchName ? ` · ${branchName}` : ''}`}</p>
         <div className="flex items-center gap-1">
-          <OverflowMenu items={menuItems} />
+          <OverflowMenu items={menuItems} shift={48} />
           <Button variant="ghost" size="sm" iconOnly iconName="X" onClick={onClose} aria-label="Close" />
         </div>
       </div>
-      <div className="relative mt-5 w-fit rounded-full ring-4 ring-background-primary-default"><Avatar name={t.name} size={56} /></div>
+      <div className="relative mt-5 w-fit rounded-full ring-4 ring-background-primary-default"><Avatar name={t.name} size={56} src={t.photoUrl} /></div>
       <div className="relative mt-2 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <h2 id="therapist-peek-title" className="text-headline-medium text-text-primary truncate">{t.name}</h2>

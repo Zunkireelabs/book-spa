@@ -366,11 +366,14 @@ export const initialsOf = (name) => {
   return ((w[0][0] || '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase();
 };
 
-export const Avatar = ({ name, size = 32 }) => (
-  <div className="rounded-full bg-[#F1F1EF] text-[#4A4A4F] font-semibold grid place-items-center shrink-0" style={{ width: size, height: size, fontSize: size >= 40 ? 15 : 11.5 }}>
-    {initialsOf(name)}
-  </div>
-);
+export const Avatar = ({ name, size = 32, src }) => {
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <div className="rounded-full bg-[#F1F1EF] text-[#4A4A4F] font-semibold grid place-items-center shrink-0 overflow-hidden" style={{ width: size, height: size, fontSize: size >= 40 ? 15 : 11.5 }}>
+      {src && !failed ? <img src={src} alt="" className="size-full object-cover" onError={() => setFailed(true)} /> : initialsOf(name)}
+    </div>
+  );
+};
 
 /** Status pill from a `{ [status]: { label, dot, pill } }` config. */
 /** Active / Inactive (is_active) for StatusPill. */

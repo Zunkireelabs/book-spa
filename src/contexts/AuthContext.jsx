@@ -47,6 +47,8 @@ export const useOptionalAuth = () => useContext(AuthContext);
 
 // ZNLY-697: a view-only admin never sees a write action as available (the database refuses it too, migration 505).
 export const useViewOnly = () => useContext(AuthContext)?.profile?.role === 'admin_viewer';
+// Same rule as uploadCustomerPhoto in services/api.js. Safe without a provider (tests).
+export const useCanAddCustomerPhoto = () => ['manager', 'admin'].includes(useContext(AuthContext)?.profile?.role);
 // ZNLY-701: an own-bookings-only staff login reads through bookings_safe, so it cannot read a moved row back: it is not given a move (yet).
 export const useOwnBookingsOnly = () => viewerAccess(useContext(AuthContext)?.profile).ownOnly;
 

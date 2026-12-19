@@ -58,7 +58,7 @@ const renderRow = ({ t, cols, rosterReadable, selected, sortable, handle, canMan
       </TableCell>
       <TableCell>
         <div className={`flex items-center gap-3 min-w-0 ${dim}`}>
-          <Avatar name={t.name} size={34} />
+          <Avatar name={t.name} size={34} src={t.photoUrl} />
           <div className="min-w-0">
             <div className="text-body-2-medium tracking-[-0.1px] text-text-primary flex items-center gap-1.5 min-w-0">
               <span className="truncate">{t.name}</span>

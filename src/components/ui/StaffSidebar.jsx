@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Button from 'components/ui/Button';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
 import BrandMark from './BrandMark';
 import { useAuth } from 'contexts/AuthContext';
@@ -30,9 +30,10 @@ export const APPROVALS_POLL_MS = 120000;
 // mobileOpen / onMobileClose: the phone drawer (mockup 3B), opened by ☰ in AppHeader; AppShell holds the state.
 const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onActiveLabel }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { orgSlug: urlOrgSlug } = useParams();
   const { profile } = useAuth();
-  const { isOpen: assistantOpen, toggleAssistant, newChat } = useAIAssistant();
+  const { newChat, toggleAssistant, isOpen: dockOpen } = useAIAssistant();
   const { branchName: contextBranchName, branchId, isOverall } = useBranch();
   const [pendingApprovals, setPendingApprovals] = useState(() => pendingRead.count); // a remount shows the kept count, not 0, until it is re-read
   const { unreadCount: inboxUnread } = useNotifications();
@@ -45,14 +46,26 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   // The drawer closes when the page changes (a row was picked).
   useEffect(() => { onMobileClose?.(); }, [location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The Assistant is a full page (mockup 4), not a side panel.
+  const assistantPath = `/${urlOrgSlug || profile?.organizations?.slug}/assistant`;
+  const onAssistantPage = location.pathname.endsWith('/assistant');
+
+  // On the Assistant pages, Home goes to the Dashboard: fetch its code in idle time so the click does not wait for the download.
+  useEffect(() => {
+    if (!(onAssistantPage || location.pathname.endsWith('/messages'))) return undefined;
+    const load = () => (['manager', 'admin', 'admin_viewer'].includes(profile?.role) ? import('pages/branch-manager-dashboard') : import('pages/branch-staff-dashboard'));
+    const id = window.requestIdleCallback ? window.requestIdleCallback(load) : setTimeout(load, 500);
+    return () => (window.cancelIdleCallback ? window.cancelIdleCallback(id) : clearTimeout(id));
+  }, [onAssistantPage, location.pathname, profile?.role]);
+
   // ⌘J / Ctrl+J starts a new Assistant chat (the hint sits on the Assistant tab's New chat row).
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); newChat(); }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); newChat(); navigate(assistantPath); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [newChat]);
+  }, [newChat, navigate, assistantPath]);
 
   const userRole = profile?.role || propRole || 'staff';
   const userName = profile?.full_name || propName || 'Staff Member';
@@ -103,8 +116,10 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const active = resolveActiveNav({ pathname: location.pathname, view: onDashboard ? new URLSearchParams(location.search).get('view') : null, role: userRole, items: flatItems, primaryIds: [] });
 
   const activeItem = [...flatItems].find((i) => i.id === active.itemId);
-  const activeLabel = activeItem?.label;
-  const activePath = activeItem?.path;
+  // The Assistant pages are not registry items, so the breadcrumb would say Dashboard: name them here.
+  const assistantCrumb = onAssistantPage ? 'Assistant' : (location.pathname.endsWith('/messages') ? 'Customer messages' : null);
+  const activeLabel = assistantCrumb || activeItem?.label;
+  const activePath = assistantCrumb ? location.pathname : activeItem?.path;
   useEffect(() => { onActiveLabel?.(activeLabel || null, activePath); }, [activeLabel, activePath]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A registry item as a BoardUI row: the icon by name, the router path, a count badge (inbox unread, pending approvals).
@@ -124,14 +139,16 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   // Tabs under the logo (mockups 1A / 1B / 1D): Home holds every page but people work; Assistant lists past chats (ZNLY-580, icon
   // only); Team holds the People section (Staff, Attendance, Payroll) and is left out when the role sees none of it.
   const people = sections.find((sec) => sec.id === 'people');
+  const onTeamPage = !!people?.items.some((i) => i.id === active.itemId);
   const tabs = [
     // Settings is pinned above the profile card (footerItems below), so it stays put while the list scrolls (user 2026-12-10; it scrolled with the list on 2026-12-08).
-    { key: 'home', label: 'Home', icon: tabIcon('Home'), items: [], sections: [...sections.filter((sec) => sec !== people).map(toSection)] },
-    { key: 'assistant', label: 'Assistant', icon: tabIcon('Sparkles'), items: [], content: <AssistantChatsTab />, iconOnly: true },
-    ...(people ? [{ key: 'team', label: 'Team', icon: tabIcon('Users'), items: people.items.map(toBoardItem) }] : []),
+    { key: 'home', label: 'Home', icon: tabIcon('Home'), items: [], onOpen: () => { if (location.pathname.endsWith('/messages') || onAssistantPage || onTeamPage) navigate(basePath); }, // Home from the Assistant or Team pages goes to the Dashboard
+      sections: [...sections.filter((sec) => sec !== people).map(toSection)] },
+    { key: 'assistant', label: 'Assistant', icon: tabIcon('Sparkles'), items: [], content: <AssistantChatsTab />, onOpen: () => { if (!onAssistantPage && !location.pathname.endsWith('/messages')) navigate(assistantPath); } }, // the chat opens with the tab
+    ...(people ? [{ key: 'team', label: 'Team', icon: tabIcon('Users'), items: people.items.map(toBoardItem), onOpen: () => { if (!onTeamPage) navigate(navPath(people.items[0], basePath)); } }] : []), // Team opens its first page (Staff)
   ];
   const sidebarProps = {
-    selected: active.itemId,
+    selected: (location.pathname.endsWith('/messages') || onAssistantPage) ? 'assistant' : active.itemId, // Customer messages and the chat live in the Assistant tab
     tabs,
     onQuickSearch: openPalette,
     quickSearchHint: SHORTCUT_LABEL,
@@ -160,9 +177,9 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         </div>
       </div>
 
-      {/* The Assistant, icon only, floating bottom-right (mockups 1A / 3A); hidden while its chat is open. */}
-      {!assistantOpen && (
-        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={toggleAssistant} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-4 lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
+      {/* The Assistant, icon only, floating bottom-right (mockups 1A / 3A); hidden on the Assistant tab (chat and Customer messages). */}
+      {!onAssistantPage && !location.pathname.endsWith('/messages') && !(dockOpen && window.matchMedia('(min-width: 1024px)').matches) && ( // the open dock has its own ✕
+        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-4 lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
       )}
     </>
   );

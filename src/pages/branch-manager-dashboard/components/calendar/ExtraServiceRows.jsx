@@ -103,7 +103,7 @@ const ExtraRow = ({
           </div>
         )}
         </div>
-        {confirm}
+        {typeof confirm === 'function' ? confirm(r.key) : confirm}
         {price && <span className="w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
         <SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
@@ -135,7 +135,7 @@ const ExtraRow = ({
         <div className="flex items-center justify-between gap-3">
           {t.start ? <p className="inline-flex items-center gap-1.5 text-body-medium font-body-medium text-text-primary" data-service-time><Icon name="Clock" size={14} className="shrink-0 text-text-secondary" />{rangeLabel(t.startMin, t.endMin)}</p> : <span />}
           <span className="flex items-center gap-3">
-            {confirm}
+            {typeof confirm === 'function' ? confirm(r.key) : confirm}
             {canViewPrices && priceText && <span className="text-body-medium font-body-medium text-text-primary tabular-nums" data-service-summary>{priceText}</span>}
           </span>
         </div>

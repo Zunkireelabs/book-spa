@@ -20,9 +20,9 @@ export const FormRow = ({ title, hint, children, last = false }) => (
   </div>
 );
 
-// Amber outline around a control whose value differs from what is saved.
+// Wraps a control so the page can find it (data-field) and know it differs from what is saved (data-changed). No outline: a changed field is not highlighted.
 export const Changed = ({ on, children, className = '', field }) => (
-  <div data-field={field} className={`${on ? 'rounded-spa outline-solid outline-2 outline-offset-2 outline-warning/70' : ''} ${className}`} data-changed={on ? 'true' : undefined}>{children}</div>
+  <div data-field={field} className={className} data-changed={on ? 'true' : undefined}>{children}</div>
 );
 
 export const SectionHead = ({ title, sub, right }) => (
@@ -66,13 +66,14 @@ export const Pill = ({ children, tone = 'neutral' }) => {
 
 // One section of the single scroll page: title row (+ Edit), body, and while editing a sticky Cancel / Save bar.
 // Sections other than the one being edited dim and ignore the pointer.
-export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, first = false, card = false, tight = false, children }) => (
-  <section id={`sec-${id}`} data-section={id} className={`relative isolate scroll-mt-20 ${card ? 'rounded-xl border border-border-button-default bg-background-primary-default p-5 mb-4' : `${tight ? 'pb-0' : 'pb-11'} ${first ? '' : 'pt-9 border-t border-border/60'}`} ${dimmed ? 'opacity-45 transition-opacity' : ''}`}>
-    {editing && <div aria-hidden className="absolute -left-5 -right-5 top-5 bottom-4 -z-10 rounded-2xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_8px_28px_rgba(14,13,12,.06)]" />}
-    <div className="flex items-baseline gap-2.5 flex-wrap">
-      <h2 className="font-heading font-heading-semibold text-base text-text-primary">{title}</h2>
+export const Section = ({ id, title, sub, right, editing = false, dimmed = false, canEdit = false, onEdit, editBar = null, onCancel, onSave, saving = false, first = false, card = false, tight = false, children }) => (
+  <section id={`sec-${id}`} data-section={id} className={`relative isolate scroll-mt-20 ${card ? 'rounded-xl border border-border-button-default bg-background-primary-default p-5 mb-4' : first ? 'pb-4' : `${tight ? 'pb-0' : 'pb-11'} pt-9 border-t border-border/60`} ${dimmed ? 'opacity-45 transition-opacity' : ''}`}>
+    {editing && !first && <div aria-hidden className="absolute -left-5 -right-5 top-5 bottom-4 -z-10 rounded-2xl bg-surface shadow-[0_0_0_1px_#E7E8E6,0_8px_28px_rgba(14,13,12,.06)]" />}
+    {/* In a tab the tab already says the title: only the note, the Editing chip and the buttons, with a gap before the cards. */}
+    <div className={`flex items-center gap-2.5 flex-wrap ${first ? 'mb-4' : 'items-baseline'}`}>
+      <h2 className={first ? 'sr-only' : 'font-heading font-heading-semibold text-base text-text-primary'}>{title}</h2>
       {editing && <span className="text-xs font-medium text-amber-800 bg-amber-100 rounded-full px-2 py-0.5">Editing</span>}
-      {sub && <span className="text-sm text-text-secondary">{sub}</span>}
+      {sub && <span className="text-body-regular text-text-secondary">{sub}</span>}
       <span className="ml-auto flex items-center gap-2.5">
         {right}
         {canEdit && !editing && (
@@ -81,7 +82,9 @@ export const Section = ({ id, title, sub, right, editing = false, dimmed = false
       </span>
     </div>
     {children}
-    {editBar}
+    {first && editing && onSave
+      ? <div className="mt-4 flex items-center justify-end gap-2"><Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button><Button variant="primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button></div>
+      : editBar}
   </section>
 );
 
