@@ -35,3 +35,20 @@ describe('own-bookings-only staff (ZNLY-701): not given a move, by mouse or touc
     for (const o of [staff, manager, admin]) expect(canDragBooking(movable, false, o)).toBe(true);
   });
 });
+
+describe('combo step drag (ZNLY-791)', () => {
+  const step = { isCombo: true, status: 'Confirmed', paymentStatus: 'unpaid' };
+  it('a combo step is draggable in a staff column, but not in view-only, own-only, paid, finished, locked or shared-room cases', () => {
+    expect(canDragBooking(step)).toBe(true);
+    expect(canDragBooking(step, true)).toBe(false);
+    expect(canDragBooking(step, false, true)).toBe(false);
+    expect(canDragBooking({ ...step, paymentStatus: 'paid' })).toBe(false);
+    expect(canDragBooking({ ...step, status: 'Completed' })).toBe(false);
+    expect(canDragBooking({ ...step, isLocked: true })).toBe(false);
+    expect(canDragBooking({ ...step, isRoomShared: true })).toBe(false);
+  });
+  it('a combo step stays fixed in a room column', () => {
+    expect(canDragBooking(step, false, false, 'room')).toBe(false);
+    expect(canDragBooking({ status: 'Confirmed', paymentStatus: 'unpaid' }, false, false, 'room')).toBe(true);
+  });
+});

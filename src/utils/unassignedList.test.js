@@ -12,6 +12,27 @@ describe('unassignedList', () => {
     expect(needsStaff(b({ id: 1, status: 'Cancelled' }))).toBe(false);
     expect(needsStaff(b({ id: 1, service: { requires_therapist: false } }))).toBe(false);
   });
+  // ZNLY-791: a combo booking has no booking-level person, so it must count only while one of its steps still needs staff (step service AND room need one; a step's room falls back to the booking's).
+  it('a combo counts only while a step with no person needs one', () => {
+    const step = (o) => ({ id: 'i', therapist_id: null, service: { requires_therapist: true }, room: { requires_therapist: true }, ...o });
+    const combo = (steps, o = {}) => b({ id: 'c', service: { name: 'Combo', requires_therapist: true }, booking_combo_items: steps, ...o });
+    expect(needsStaff(combo([step({ therapist_id: 't1' }), step({})]))).toBe(true);                 // one step still unassigned
+    expect(needsStaff(combo([step({ therapist_id: 't1' }), step({ therapist_id: 't2' })]))).toBe(false); // every step has a person
+    expect(needsStaff(combo([step({ service: { requires_therapist: false } })]))).toBe(false);       // the unassigned step needs no staff
+    expect(needsStaff(combo([step({ room: { requires_therapist: false } })]))).toBe(false);          // ...or its room needs none
+    expect(needsStaff(combo([step({ room: null })], { room: { requires_therapist: false } }))).toBe(false); // step room falls back to the booking's room
+    expect(needsStaff(combo([step({})], { status: 'Cancelled' }))).toBe(false);
+  });
+  // The calendar screen RPC (get_calendar_screen) sends a step's service and a room WITHOUT requires_therapist: they come from the services / rooms lists the page already has.
+  it('a combo row from the screen RPC (no requires_therapist on steps) is judged from the services and rooms lists', () => {
+    const row = (steps, o = {}) => b({ id: 'c', service: { name: 'Combo' }, room_id: 'r1', room: { id: 'r1', name: 'R' }, booking_combo_items: steps, ...o });
+    const ref = { services: new Map([['free', { requires_therapist: false }], ['need', { requires_therapist: true }]]), rooms: new Map([['r1', { requires_therapist: true }], ['r2', { requires_therapist: false }]]) };
+    expect(needsStaff(row([{ service_id: 'need', therapist_id: null }]), ref)).toBe(true);
+    expect(needsStaff(row([{ service_id: 'free', therapist_id: null }]), ref)).toBe(false);
+    expect(needsStaff(row([{ service_id: 'need', therapist_id: null, room_id: 'r2' }]), ref)).toBe(false);
+    expect(needsStaff(row([{ service_id: 'need', therapist_id: 't' }]), ref)).toBe(false);
+    expect(dayAssignCount([row([{ service_id: 'free', therapist_id: null }]), row([{ service_id: 'need', therapist_id: null }], { id: 'd' })], '2026-11-20', ref)).toBe(1);
+  });
   it('late = today, past start, Pending/Confirmed', () => {
     expect(isLate(b({ id: 1, start_time: '09:00:00' }), ctx)).toBe(true);
     expect(isLate(b({ id: 1, start_time: '13:00:00' }), ctx)).toBe(false);

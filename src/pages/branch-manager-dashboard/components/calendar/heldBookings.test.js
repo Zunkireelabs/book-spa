@@ -1,6 +1,6 @@
 // ZNLY-546: the dropped / resized card is kept until the save is confirmed, and returns on a refusal or failure.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking, slotMainPerson } from './heldBookings';
+import { comboLinePatch, applyHolds, createHoldStore, movePatch, reassignPatch, resizePatch, heldPatchFor, swapSlice, spansBooking, slotMainPerson } from './heldBookings';
 
 const data = () => ({
   rooms: [],
@@ -125,5 +125,25 @@ describe('slotMainPerson', () => {
   it('a rebook from a room column has no person; a booking with none stays none', () => {
     expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { booking: { therapist: { id: 'tA' } } })).toBeNull();
     expect(slotMainPerson({ colType: 'room', colId: 'r1' }, { isReschedule: true, booking: {} })).toBeNull();
+  });
+});
+
+describe('combo step hold (ZNLY-791)', () => {
+  const combo = () => ({ id: 'c', date: '2026-12-08', start_time: '09:00', end_time: '10:00', therapist_id: null, booking_combo_items: [
+    { id: 'i0', therapist_id: null, start_time: '09:00', end_time: '09:30' }, { id: 'i1', therapist_id: null, start_time: '09:30', end_time: '10:00' }] });
+  it('changes that step only: the sibling and the booking row stay', () => {
+    const out = comboLinePatch({ itemId: 'i0', therapistId: 't1', start: '11:00' })(combo());
+    expect(out.booking_combo_items[0]).toMatchObject({ therapist_id: 't1', start_time: '11:00', end_time: '11:30' });
+    expect(out.booking_combo_items[1]).toEqual(combo().booking_combo_items[1]);
+    expect([out.start_time, out.end_time, out.therapist_id]).toEqual(['09:00', '10:00', null]);
+  });
+  it('a time-only patch leaves the person alone; heldPatchFor picks the combo patch for a combo line', () => {
+    const out = heldPatchFor({ isComboLine: true, comboItemId: 'i1', newStartTime: '12:00', timeOnly: true })(combo());
+    expect(out.booking_combo_items[1]).toMatchObject({ therapist_id: null, start_time: '12:00', end_time: '12:30' });
+    const un = heldPatchFor({ isComboLine: true, comboItemId: 'i1', newStartTime: '12:00', targetColId: 'unassigned' })(combo());
+    expect(un.booking_combo_items[1].therapist_id).toBe(null);
+  });
+  it('a shared reassign is unchanged', () => {
+    expect(heldPatchFor({ isSharedReassign: true, sourceColId: 't1', targetColId: 't3' })(find(data(), 's')).booking_therapists.map((bt) => bt.therapist_id)).toEqual(['t3', 't2']);
   });
 });

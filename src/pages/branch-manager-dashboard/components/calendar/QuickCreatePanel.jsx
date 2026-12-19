@@ -35,7 +35,7 @@ import { nepalNow } from '../../../../utils/customerDirectory';
 import { useDayAvailability } from '../../../../hooks/useDayAvailability';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import { staffPickIncomplete, staffDayRanges, arrangeByTime, staffHeldByOthers, pickProblems, fillFreeStaff, undoFill, rangeLabel, rangeClock, pillRange, clockShort, clockAmPm, overlapNote, overlapLine, ownRowBookings, pickedRowStatus, pickedRowStatusMulti, clockToMin, eligibleFor } from '../../../../utils/staffFit';
-import { comboInheritProblems, comboRoomPlan } from '../../../../utils/comboLines';
+import { moveStep, runsPastMidnight } from '../../../../utils/comboSequence';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
@@ -106,12 +106,9 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // the companion's name/phone. Not used by the Group flow.
   const [therapistRoomOverrides, setTherapistRoomOverrides] = useState({});
   const [companionName, setCompanionName] = useState('');
-  // Combo service: each component carries default_same_staff / default_same_room — true auto-uses the therapist/room picked
-  // below, false means staff pick a separate one for that component here.
+  // Combo service: its components in step order (ZNLY-791: back to back, assigned later in the booking panel).
   const [comboComponents, setComboComponents] = useState([]);
   const [comboComponentsLoading, setComboComponentsLoading] = useState(false);
-  const [comboTherapistOverrides, setComboTherapistOverrides] = useState({}); // serviceId -> therapistId
-  const [comboRoomOverrides, setComboRoomOverrides] = useState({}); // serviceId -> roomId
   const companionPhone = usePhoneState('');
   const [bookingDate, setBookingDate] = useState('');
   const [bookingTime, setBookingTime] = useState('');
@@ -271,8 +268,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     setCompanionName('');
     companionPhone.reset('');
     setComboComponents([]);
-    setComboTherapistOverrides({});
-    setComboRoomOverrides({});
     setBookingDate(slotInfo?.day || '');
     const slotTime = slotInfo && Number.isFinite(slotInfo.hour) && Number.isFinite(slotInfo.minute)
       ? `${String(slotInfo.hour).padStart(2, '0')}:${String(slotInfo.minute).padStart(2, '0')}`
@@ -337,7 +332,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ships hidden companion data.
   const isComboService = !!selectedService?.is_combo;
   // True once every component needs its own staff: the generic Therapist picker would go unused, so it is hidden.
-  const comboAllDifferentStaff = isComboService && comboComponents.length > 0 && comboComponents.every((c) => !c.defaultSameStaff);
   // Self-service amenity (sauna/steam/locker): no therapist picker; staff just allocate a room if one applies.
   const serviceRequiresTherapist = selectedService ? selectedService.requires_therapist !== false : true;
   const isCoupleBooking = bookingMode === 'individual' && selectedTherapistIds.length > 1 && !!selectedService?.is_couple;
@@ -395,7 +389,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
 
   // Everything a rejection could depend on. A saved rejection stays (and Create stays off) only while this is unchanged.
   const formKey = JSON.stringify([bookingMode, bookingDate, bookingTime, serviceId, selectedTherapistIds, roomId, customerName, customerPhone, knownCustomerId, customerKind, walkInLabel,
-    people, groupServiceId, groupRoomId, serviceMode, groupType, therapistRoomOverrides, comboTherapistOverrides, comboRoomOverrides, extraRows]);
+    people, groupServiceId, groupRoomId, serviceMode, groupType, therapistRoomOverrides, extraRows]);
 
   const svcDur = (sid) => (services || []).find((t) => t.id === sid)?.duration_minutes || 60;
 
@@ -479,36 +473,29 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   };
   const contactFirst = (people[0]?.name || '').trim().split(/\s+/)[0] || 'the contact';
   const staffNameOf = (id) => pickerPeople.find((t) => t.id === id)?.name || '';
-  // ZNLY-310: combo steps. Each step has its own window (same offset rule as comboLineItems), its own staff pick, and the
-  // shared staff list/row. A person picked on an overlapping step is held ("With step N") by the same rule as group guests.
+  // ZNLY-310 / ZNLY-791: combo steps run back to back in the order chosen here (layoutSequential); staff and room are set afterwards by dragging a step on the calendar.
   const comboSchedule = useMemo(() => {
-    let cursor = 0; let previousStart = 0;
+    let cursor = 0;
     const [bh, bm] = (bookingTime || '00:00').split(':').map(Number);
     const base = (Number.isFinite(bh) ? bh : 0) * 60 + (Number.isFinite(bm) ? bm : 0);
     return comboComponents.map((c) => {
       const duration = c.service?.durationMinutes || 0;
-      const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
+      const start = cursor; // ZNLY-791: steps run back to back, in the chosen order
       const end = start + duration;
-      cursor = Math.max(cursor, end);
-      previousStart = start;
+      cursor = end;
       return { ...c, duration, start, end, base };
     });
   }, [comboComponents, bookingTime]);
-  // ZNLY-582: a "same staff" step can't copy the booking's staff onto a step that overlaps another step they're on, or a step they don't
-  // do (the shared comboInheritProblems rule, the same one the DB applies online). Such a step gets its own staff pick instead.
+  // The booking-level person (if one was picked) goes only onto steps whose service they do; every other step stays unassigned.
   const comboEligibility = useServiceEligibility(isComboService);
-  const comboInherit = useMemo(() => comboInheritProblems(comboSchedule.map((c) => ({
-    serviceId: c.serviceId, defaultTiming: c.defaultTiming, durationMinutes: c.duration, inherited: c.defaultSameStaff,
-    therapistId: c.defaultSameStaff ? (selectedTherapistIds[0] || null) : (comboTherapistOverrides[c.serviceId] || null),
-  })), {
-    allowOverlap: allowStaffOverlap,
-    eligibleFor: comboEligibility ? (therapistId, sid) => eligibleFor(comboEligibility, { serviceId: sid, therapistId, branchId }).ok : null,
-  }), [comboSchedule, selectedTherapistIds, comboTherapistOverrides, allowStaffOverlap, comboEligibility, branchId]);
-  const comboOwnPick = (i) => !comboSchedule[i]?.defaultSameStaff || !!comboInherit[i];
-  const comboStaffOf = (c, i) => (comboOwnPick(i) ? (comboTherapistOverrides[c.serviceId] || '') : (selectedTherapistIds[0] || ''));
+  const comboStaffOf = (c) => {
+    const id = selectedTherapistIds[0];
+    return id && (!comboEligibility || eligibleFor(comboEligibility, { serviceId: c.serviceId, therapistId: id, branchId }).ok) ? id : '';
+  };
+  const comboPastMidnight = isComboService && runsPastMidnight(comboSchedule.map((c) => ({ durationMinutes: c.duration })), bookingTime);
   const comboSlots = useMemo(() => comboSchedule.map((c, i) => ({
-    idx: i, serviceId: c.serviceId, start: c.base + c.start, end: c.base + c.end, staffId: comboStaffOf(c, i),
-  })), [comboSchedule, selectedTherapistIds, comboTherapistOverrides, comboInherit]); // eslint-disable-line react-hooks/exhaustive-deps
+    idx: i, serviceId: c.serviceId, start: c.base + c.start, end: c.base + c.end, staffId: comboStaffOf(c),
+  })), [comboSchedule, selectedTherapistIds, comboEligibility]); // eslint-disable-line react-hooks/exhaustive-deps
   // ZNLY-611: a combo costs the sum of its steps, each priced for the staff doing it (the same number the booking charges). Re-read when a step's staff changes,
   // never on open; the combo's summed range comes from the preloaded picker store.
   const { combos: comboSums } = useServicePickerData(branchId);
@@ -534,56 +521,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     }
     return fallback;
   })();
-  const comboHeld = useMemo(() => staffHeldByOthers(comboSlots, { allowOverlap: allowStaffOverlap }), [comboSlots, allowStaffOverlap]);
-  const comboRanges = useMemo(() => (comboComponents.length && bookingDate && dayBookings ? staffDayRanges(dayBookings, { date: bookingDate }) : {}), [comboComponents, bookingDate, dayBookings]);
-  const comboOff = dayOff;
-  const comboProblems = useMemo(() => pickProblems(comboSlots, { rangesById: comboRanges, offById: comboOff, allowOverlap: allowStaffOverlap }), [comboSlots, comboRanges, comboOff, allowStaffOverlap]);
-  // A step that just lost the copied staff is filled once with a free person who does it (fillFreeStaff); "assign later" ('') is kept.
-  const comboLostKey = comboInherit.map((p, i) => (p && comboTherapistOverrides[comboSchedule[i]?.serviceId] === undefined ? i : '')).join(',');
-  useEffect(() => {
-    if (!comboLostKey.replace(/,/g, '') || !dayBookings) return;
-    const empty = comboSlots.map((g, i) => (comboInherit[i] && comboTherapistOverrides[g.serviceId] === undefined ? { ...g, staffId: '' } : g));
-    const { picks } = fillFreeStaff(empty, { people: pickerPeople, rangesById: comboRanges, offById: comboOff, eligibility: comboEligibility, branchId });
-    setComboTherapistOverrides((prev) => {
-      const next = { ...prev };
-      empty.forEach((g, i) => { if (comboInherit[i] && next[g.serviceId] === undefined) next[g.serviceId] = picks[i] || ''; });
-      return next;
-    });
-  }, [comboLostKey, dayBookings]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Create waits while a step's staff is on another overlapping step or busy then (the DB would refuse it). Off-shift stays overridable.
-  const comboBlockIdx = isComboService ? Object.keys(comboProblems).map(Number).find((i) => comboProblems[i].kind === 'clash' || (comboProblems[i].kind === 'busy' && comboOwnPick(i))) : undefined;
   const minToHHMM = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  // ZNLY-583: each step's room by the server's room rule (comboRoomPlan): a "same room" step that doesn't fit gets its own room pick, and
-  // Create waits while a step has no room left. Other bookings per step window come from roomStates, the same count the room picker shows.
-  const comboStepUsed = useMemo(() => (isComboService && rooms?.length && bookingDate
-    ? comboSchedule.map((c) => Object.fromEntries(roomStates({ rooms, bookings, date: bookingDate, startTime: minToHHMM(c.base + c.start), durationMin: c.duration })
-      .map((x) => [x.room.id, x.used])))
-    : []), [isComboService, rooms, bookings, bookingDate, comboSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
-  const comboRooms = useMemo(() => (isComboService ? comboRoomPlan(
-    comboSchedule.map((c) => ({ key: c.serviceId, start: c.base + c.start, end: c.base + c.end, sameRoom: c.defaultSameRoom !== false })),
-    { sharedRoomId: roomId && roomId !== 'none' ? roomId : null, overrides: comboRoomOverrides,
-      othersUsed: (r, i) => comboStepUsed[i]?.[r] || 0, capacityOf: (r) => capacityOf((rooms || []).find((x) => x.id === r)) },
-  ) : []), [isComboService, comboSchedule, roomId, comboRoomOverrides, comboStepUsed, rooms]);
-  const comboRoomBlockIdx = ((i) => (i < 0 ? undefined : i))(comboRooms.findIndex((x) => x.problem));
-  // A step's room list also counts the earlier steps of this draft (they hold their rooms too), so it shows what comboRoomPlan judges.
-  const comboStepBookings = (i) => [...(bookings || []), ...comboSchedule.slice(0, i).map((c, j) => ({
-    id: `draft-step-${j}`, date: bookingDate, status: 'Confirmed', room_id: comboRooms[j]?.roomId || null,
-    start_time: minToHHMM(c.base + c.start), end_time: minToHHMM(c.base + c.end),
-  }))];
-  const comboRoomText = (i) => (comboRooms[i]?.problem === 'lost' ? 'needs a room: the booking\'s room has no place left for it' : 'needs another room: that room is full then');
-  const comboPick = (i) => {
-    const g = comboSlots[i];
-    if (!g?.staffId) return { name: '', statusLine: '', pill: null, problem: '' };
-    return pickedRowStatus(pickerPeople.find((t) => t.id === g.staffId) || { id: g.staffId, name: staffNameOf(g.staffId) }, {
-      slot: dayBookings ? { start: g.start, end: g.end } : null, rangesById: comboRanges, offById: comboOff, date: bookingDate, today: nepalNow().today, busyOk: allowStaffOverlap,
-    });
-  };
-  const comboProblemText = (i) => {
-    const own = comboPick(i).problem; if (own) return own;
-    const pr = comboProblems[i];
-    const stepName = (k) => comboSchedule[k]?.service?.name || `step ${k + 1}`;
-    return pr?.kind === 'clash' ? `Runs at the same time as ${stepName(pr.withIdx)}: choose a different ${staffLabel.toLowerCase()}` : '';
-  };
   const guestLabel = (idx) => (people[idx]?.name?.trim() || (idx === 0 ? 'the booking contact' : `Person ${idx + 1}`));
   const problemText = (idx) => {
     const pr = groupProblems[idx]; if (!pr) return '';
@@ -780,9 +718,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             ? comboComponents.map((c, i) => ({
                 serviceId: c.serviceId,
                 componentId: c.componentId,
-                defaultTiming: c.defaultTiming,
-                therapistId: comboStaffOf(c, i) || null,
-                roomId: comboRooms[i]?.roomId || null,
+                therapistId: comboStaffOf(c) || null,
                 durationMinutes: c.service?.durationMinutes,
               }))
             : undefined,
@@ -935,7 +871,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       : groupType === 'couple' ? `Couple · 2 ${staffLabelPlural.toLowerCase()} picked`
         : `${peopleCount} bookings · ${clockAmPm(guestSlots[0]?.start ?? 0)}`)
     : '';
-  const couplePickIncomplete = bookingMode === 'individual' && !comboAllDifferentStaff && staffPickIncomplete({ isCouple: !!selectedService?.is_couple, optional: !serviceRequiresTherapist, count: selectedTherapistIds.length, zeroOk: true });
+  const couplePickIncomplete = bookingMode === 'individual' && staffPickIncomplete({ isCouple: !!selectedService?.is_couple, optional: !serviceRequiresTherapist, count: selectedTherapistIds.length, zeroOk: true });
   const activeError = error && errorKey === formKey ? error : null; // cleared the moment the user changes anything relevant
   // Guidance (ZNLY-365): the refused save's card, or a live card when the calendar already knows the clash (staff off / busy, room full).
   const activeCard = errorCard && errorKey === formKey && activeError ? errorCard : null;
@@ -1030,8 +966,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     ? (/^Overlaps '(Transferred|Visiting)/.test(blockOverlapMsg) ? `${staffLabel} unavailable` : 'Overlaps a block')
     : bookingMode === 'group'
       ? (!groupValid ? groupInvalidReason : groupProblemFooter || (groupStaffIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : ''))
-      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboBlockIdx != null ? `Step ${comboBlockIdx + 1} ${(comboProblemText(comboBlockIdx) || `has a ${staffLabel.toLowerCase()} who is busy then`).replace(/^R/, 'r')}` : comboRoomBlockIdx != null ? `Step ${comboRoomBlockIdx + 1} ${comboRoomText(comboRoomBlockIdx)}` : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
-  const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboBlockIdx != null || comboRoomBlockIdx != null)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
+      : customerMissing(customerFields) ? customerMissing(customerFields) : !serviceId ? 'Pick a service' : extraIncomplete ? extraIncomplete : firstRowProblem ? firstRowProblem : comboPastMidnight ? 'This would run past midnight. Choose an earlier start time.' : (isCoupleBooking && companionPhone.problem) ? `Companion's phone: ${companionPhone.problem}` : couplePickIncomplete ? `1 of 2 ${staffLabelPlural.toLowerCase()} picked. Pick one more, or clear to leave it unassigned.` : '';
+  const createDisabled = submitting || (!!activeError && !(activeCard?.kind === 'system' && activeCard.canRetry)) || !!liveCard?.blocking || !!blockOverlapMsg || precheck.blocked || couplePickIncomplete || (isCoupleBooking && !!companionPhone.problem) || (bookingMode === 'group' && (!!groupProblemFooter || groupStaffIncomplete)) || (bookingMode === 'individual' && (!!extraIncomplete || !!firstRowProblem || comboPastMidnight)) || (bookingMode === 'group' ? !groupValid : (!serviceId || !!customerMissing(customerFields)));
   const confirmSlotLabel = confirm?.type === 'move'
     ? [therapists.find((d) => d.id === confirm.slot.colId)?.name || rooms.find((c) => c.id === confirm.slot.colId)?.name || confirm.slot.colName,
        confirm.slot.day,
@@ -1327,7 +1263,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             )}
 
             {/* Therapist(s): hidden for a combo whose every component needs its own staff, and for self-service amenities */}
-            {!comboAllDifferentStaff && serviceRequiresTherapist && !useCard && (
+            {serviceRequiresTherapist && !useCard && (
             <div data-qc-field="staff" className={fieldRing('staff')}>
             {(() => {
               const s0 = clockToMin(bookingTime); const e0 = clockToMin(pickerSlotEnd);
@@ -1427,13 +1363,13 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               </div>
             )}
 
-            {/* Combo schedule & staff: when each component runs (same offset algorithm as comboLineItems) and who does it */}
+            {/* ZNLY-791 combo order: the steps run back to back in this order; staff and room come later, from the calendar */}
             {isComboService && (
               <div className="rounded-spa-lg border border-border bg-surface shadow-spa-resting">
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-primary/5 border-b border-border rounded-t-spa-lg">
                   <div className="flex items-center gap-2">
                     <Icon name="Layers" size={14} className="text-primary" />
-                    <span className="font-body font-body-medium text-[13px] text-text-primary">Combo schedule &amp; staff</span>
+                    <span className="font-body font-body-medium text-[13px] text-text-primary">Combo order</span>
                   </div>
                   {comboComponents.length > 0 && (
                     <span className="text-[11px] text-text-secondary bg-surface border border-border rounded-full px-2 py-0.5">{comboComponents.length} services</span>
@@ -1446,91 +1382,29 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                     <p className="text-xs text-text-secondary py-1">No components configured for this combo.</p>
                   ) : (
                     <div className="relative space-y-3.5">
-                      {comboSchedule.map((c, index) => {
-                        const toClock = (min) => clock(minToHHMM(c.base + min));
-                        const heldFor = comboHeld[index] || {};
-                        return (
-                          <div key={c.componentId} className="flex items-start gap-3">
-                            <div className="flex flex-col items-center shrink-0">
-                              <div className="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-data text-[11px]">{index + 1}</div>
-                              {index < comboSchedule.length - 1 && <div className="w-px flex-1 min-h-[22px] bg-border mt-1" />}
-                            </div>
-                            <div className="flex-1 min-w-0 pb-0.5">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
-                                  <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
-                                  {canViewPrices && stepPriceOf(comboSlots[index]) && (
-                                    <p className="font-data text-xs text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
-                                      {stepPriceOf(comboSlots[index]).hasTiers && !comboSlots[index].staffId ? 'price depends on who does it' : formatNPR(stepPriceOf(comboSlots[index]).price)}
-                                    </p>
-                                  )}
-                                </div>
-                                {c.defaultSameStaff && !comboInherit[index] && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 text-[11px] text-text-secondary bg-background border border-border rounded-full px-2 py-0.5">
-                                    <Icon name="Link" size={10} />
-                                    Same staff
-                                  </span>
-                                )}
-                              </div>
-                              {comboInherit[index] && (
-                                <p className="mt-1 text-xs text-text-secondary">
-                                  {comboInherit[index] === 'clash'
-                                    ? `Runs alongside another step, so it needs its own ${staffLabel.toLowerCase()}.`
-                                    : `${staffNameOf(selectedTherapistIds[0]) || 'The booking\'s ' + staffLabel.toLowerCase()} doesn't do ${c.service?.name || 'this step'}, so pick who does.`}
-                                </p>
-                              )}
-                              {comboOwnPick(index) && (
-                                <div className="mt-2">
-                                  <StaffPickRow
-                                    id={comboTherapistOverrides[c.serviceId] || null}
-                                    {...comboPick(index)}
-                                    problem={refusedStaff(comboPick(index).name, !!comboPick(index).name, comboProblemText(index))}
-                                    emptyLabel={`Pick ${staffLabel.toLowerCase()}`}
-                                    title={`${staffLabel} for step ${index + 1}`}
-                                    renderPicker={(close) => (
-                                      <StaffPicker
-                                        people={pickerPeople}
-                                        selectedIds={comboTherapistOverrides[c.serviceId] ? [comboTherapistOverrides[c.serviceId]] : []}
-                                        onChange={(ids) => { setComboTherapistOverrides((prev) => ({ ...prev, [c.serviceId]: ids[0] || '' })); close(); }}
-                                        max={1}
-                                        header={{ title: `${staffLabel} for step ${index + 1} · ${c.service?.name || 'Service'}`, sub: `${c.service?.name || 'Service'} · ${toClock(c.start)}–${toClock(c.end)}` }}
-                                        onNone={() => { setComboTherapistOverrides((prev) => ({ ...prev, [c.serviceId]: '' })); close(); }}
-                                        noneLabel={`No ${staffLabel.toLowerCase()} · assign later`}
-                                        staffLabel={staffLabel}
-                                        staffLabelPlural={staffLabelPlural}
-                                        slot={bookingDate ? { date: bookingDate, start: minToHHMM(c.base + c.start), end: minToHHMM(c.base + c.end) } : null}
-                                        serviceId={c.serviceId || null}
-                                        bookings={dayBookings}
-                                        offById={comboOff}
-                                        lockedById={Object.fromEntries(Object.entries(heldFor).map(([sid, oi]) => [sid, { pill: `With step ${oi + 1}`, line: `With step ${oi + 1} at this time` }]))}
-                                      />
-                                    )}
-                                  />
-                                </div>
-                              )}
-                              {comboRooms[index]?.own && c.defaultSameRoom !== false && (
-                                <p className="mt-1 text-xs text-text-secondary">
-                                  {`Runs alongside another step and ${(rooms || []).find((r) => r.id === roomId)?.name || 'the booking\'s room'} has no place left for it, so pick a room.`}
-                                </p>
-                              )}
-                              {comboRooms[index]?.own && (
-                                <div className="mt-2">
-                                  <RoomPickRow rooms={rooms} bookings={comboStepBookings(index)} date={bookingDate} startTime={minToHHMM(c.base + c.start)} durationMin={c.duration}
-                                    serviceName={c.service?.name}
-                                    value={comboRoomOverrides[c.serviceId] || ''}
-                                    invalid={!!comboRooms[index]?.problem}
-                                    onChange={(val) => setComboRoomOverrides(prev => ({ ...prev, [c.serviceId]: val }))}
-                                    anyLabel="Select room" anyHint="Pick the room for this part" title={`Room for step ${index + 1}`} />
-                                  {comboRooms[index]?.problem === 'full' && (
-                                    <p className="mt-1 text-xs text-error">That room is full at this time. Pick another room.</p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                      {comboSchedule.map((c, index) => (
+                        <div key={c.componentId} className="flex items-center gap-3">
+                          <div className="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-data text-[11px] shrink-0">{index + 1}</div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-body font-body-medium text-[13px] text-text-primary leading-tight">{c.service?.name || 'Service'}</p>
+                            <p className="font-data text-xs text-text-secondary mt-0.5">{formatClockRange(minToHHMM(c.base + c.start), minToHHMM(c.base + c.end), use24h)} <span className="text-text-tertiary">· {c.duration}min</span></p>
+                            {canViewPrices && stepPriceOf(comboSlots[index]) && (
+                              <p className="font-data text-xs text-text-secondary mt-0.5" data-testid={`combo-step-price-${index}`}>
+                                {stepPriceOf(comboSlots[index]).hasTiers && !comboSlots[index].staffId ? 'price depends on who does it' : formatNPR(stepPriceOf(comboSlots[index]).price)}
+                              </p>
+                            )}
                           </div>
-                        );
-                      })}
+                          <div className="flex shrink-0">
+                            <button type="button" aria-label={`Move ${c.service?.name || 'service'} up`} disabled={index === 0}
+                              onClick={() => setComboComponents((list) => moveStep(list, index, -1))}
+                              className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background disabled:opacity-30"><Icon name="ChevronUp" size={16} /></button>
+                            <button type="button" aria-label={`Move ${c.service?.name || 'service'} down`} disabled={index === comboSchedule.length - 1}
+                              onClick={() => setComboComponents((list) => moveStep(list, index, 1))}
+                              className="w-11 h-11 flex items-center justify-center rounded-spa text-text-secondary hover:bg-background disabled:opacity-30"><Icon name="ChevronDown" size={16} /></button>
+                          </div>
+                        </div>
+                      ))}
+                      <p className="text-xs text-text-secondary">Services run back to back, unassigned. Drag each one on the calendar to a {staffLabel.toLowerCase()} afterwards.</p>
                       {canViewPrices && (
                         <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-border" data-testid="combo-total">
                           <span className="font-body font-body-medium text-[13px] text-text-primary">Combo total</span>

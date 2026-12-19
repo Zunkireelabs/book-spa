@@ -1,4 +1,5 @@
 import { NEPAL_TZ, nepalToday, nepalDateOf, addDays } from '../utils/nepalTime';
+import { needsStaff } from '../utils/unassignedList';
 import { toRpcTenders, assertTendersCover } from '../utils/splitTenders';
 import { getCalendarStatic, setCalendarStatic } from '../lib/calendarStaticCache';
 import { buildQueue, needsOf } from '../lib/dashboardNeeds';
@@ -3578,6 +3579,47 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
   }
 }
 
+// ZNLY-791 (migration 525): move ONE step of a combo booking to another person / start time / room. A key left undefined is not sent (unchanged); null unassigns / clears.
+// The database applies every guard (paid, locked, busy, availability, room capacity); a refusal changes nothing. Errors come back the way assignTherapist's do.
+export async function assignComboLine({ itemId, therapistId, startTime, roomId, overrideReason }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const changes = {};
+    if (therapistId !== undefined) changes.therapist_id = therapistId;
+    if (startTime !== undefined) changes.start_time = startTime;
+    if (roomId !== undefined) changes.room_id = roomId;
+    const { data, error } = await supabase.rpc('assign_combo_line', { p_item_id: itemId, p_changes: changes, p_override_reason: overrideReasonOf(overrideReason) });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      if (error.code === '23P01') {
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
+      }
+      const code = /^\s*([A-Z][A-Z0-9_]{2,}):/.exec(error.message || '')?.[1];
+      return { data: null, error: plainError(code ? { ...error, code } : error) };
+    }
+    return { data: { bookingId: data?.booking_id, itemId: data?.item_id }, error: null };
+  } catch (error) {
+    console.error('[API] assignComboLine error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-791 (migration 525): the steps of one combo booking (empty for any other booking, or one the caller may not open), in display order. The panel's Assign tab uses
+// "non-empty" as its combo test. Read through get_combo_steps (SECURITY DEFINER with its own access checks), because a login with customer details or prices hidden cannot
+// read booking_combo_items directly. The rows come back in the shape the panel already uses (service / room / therapist embedded).
+export async function fetchComboSteps(bookingId) {
+  try {
+    const { data, error } = await supabase.rpc('get_combo_steps', { p_booking_id: bookingId });
+    if (error) throw error;
+    return { data: Array.isArray(data) ? data : [], error: null };
+  } catch (error) {
+    console.error('[API] fetchComboSteps error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
 // ZNLY-615 (migration 492): change one checkout line's team member and/or price in ONE all-or-nothing call. The database decides (limits, paid floor,
 // availability, who may do it); the messages come back in plain words. A busy / on-leave person is refused with the guard's own message.
 export async function editCheckoutLine({ bookingId, therapistIds = null, price = null, reason = null, overrideReason = null }) {
@@ -7056,20 +7098,22 @@ export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
     const vis = await resolveVisibility(profile);
-    let query = supabase
-      .from('bookings')
-      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), booking_therapists(therapist_id)')
-      .gte('date', fromDate)
-      .lte('date', toDate)
-      .is('therapist_id', null)
+    const cols = 'id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), room:rooms(requires_therapist), booking_therapists(therapist_id), booking_combo_items(id, therapist_id, room_id, service:services(requires_therapist), room:rooms(requires_therapist))';
+    const base = (select) => withBranch(supabase.from('bookings').select(select)
+      .gte('date', fromDate).lte('date', toDate)
       .not('status', 'in', '("Cancelled","No Show","Completed")')
-      .order('date')
-      .order('start_time')
-      .limit(300);
-    query = withBranch(query, branchId);
-    const { data, error } = await query;
-    if (error) throw error;
-    let rows = (data || []).filter((b) => !(b.booking_therapists || []).length && b.service?.requires_therapist !== false);
+      .order('date').order('start_time').limit(300), branchId);
+    // A combo's people live on its steps, so a combo with a booking-level person can still have an open step (legacy rows): read combos by service, not by therapist_id.
+    const [plain, combos] = await Promise.all([
+      base(cols).is('therapist_id', null),
+      base(cols.replace('service:services(', 'service:services!inner(')).eq('service.is_combo', true),
+    ]);
+    if (plain.error) throw plain.error;
+    if (combos.error) throw combos.error;
+    const seen = new Set();
+    const data = [...(plain.data || []), ...(combos.data || [])].filter((b) => !seen.has(b.id) && seen.add(b.id))
+      .sort((x, y) => x.date.localeCompare(y.date) || String(x.start_time).localeCompare(String(y.start_time)));
+    let rows = (data || []).filter(needsStaff); // ZNLY-791: one rule for the badge and the tray (a combo counts while a step needs a person)
     if (!vis.canViewCustomerDetails) rows = rows.map((b) => ({ ...b, customer_name: maskCustomerName(b.customer_name), customer_phone: maskPhone(b.customer_phone) }));
     return { data: rows, error: null };
   } catch (error) {
@@ -7135,10 +7179,10 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
         'special_requests', 'referred_by',
         'service:services(name, duration_minutes, requires_therapist, is_couple, category)',
         'therapist:therapists(id, name)',
-        'room:rooms(id, name)',
+        'room:rooms(id, name, requires_therapist)', // requires_therapist: ZNLY-791, the Unassigned count of a combo
         'creator:users!created_by(full_name)',
         'booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name))',
-        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category), therapist:therapists(id, name))',
+        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category, requires_therapist), room:rooms(id, requires_therapist), therapist:therapists(id, name))',
         vis.canViewPrices && 'payments(amount, payment_mode)',
         vis.canViewPrices && 'payment_refunds(amount)', // ZNLY-435: the instant card's paid = payments - refunds, exactly as the fetched card
       ].filter(Boolean).join(', ');
@@ -8430,9 +8474,8 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
         components: (components || []).map((c) => ({
           serviceId: c.serviceId,
           componentId: c.componentId,
-          defaultTiming: c.defaultTiming,
           durationMinutes: c.service?.durationMinutes,
-          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+          therapistId: person.therapistId || null, // the person chosen for the booking does every step (back to back)
         })),
       }),
       error: null,
@@ -11332,17 +11375,14 @@ export async function deleteCustomerDocument(documentId) {
   }
 }
 
-// Combo bundle membership (migration-288/289) — which services make up a combo
-// service, plus the per-component defaults (default_timing: does this component
-// start alongside the previous one or only after it ends; default_same_staff:
-// prefill the booking's primary therapist for this component, or require picking
-// a separate one) the booking flow uses to prefill `booking_combo_items` rows.
+// Combo bundle membership (migration-288/289) — which services make up a combo service, in step order (the steps run back to back; migration 526 removed
+// the per-component timing / same-staff / same-room settings).
 export async function fetchServiceComboComponents(serviceId) {
   try {
     if (!serviceId) return { data: [], error: null };
     const { data, error } = await supabase
       .from('combo_package_components')
-      .select('id, service_id, display_order, default_timing, default_same_staff, default_same_room, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
+      .select('id, service_id, display_order, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
       .eq('combo_service_id', serviceId)
       .order('display_order', { ascending: true });
     if (error) throw error;
@@ -11351,9 +11391,6 @@ export async function fetchServiceComboComponents(serviceId) {
         componentId: r.id,
         serviceId: r.service_id,
         displayOrder: r.display_order,
-        defaultTiming: r.default_timing,
-        defaultSameStaff: r.default_same_staff,
-        defaultSameRoom: r.default_same_room,
         service: r.service ? { id: r.service.id, name: r.service.name, durationMinutes: r.service.duration_minutes, priceNpr: Number(r.service.price_npr) } : null,
       })),
       error: null,
@@ -11366,7 +11403,7 @@ export async function fetchServiceComboComponents(serviceId) {
 
 // Atomic replace of a combo service's component list. Delegates to
 // set_service_combo_components (migration-289), mirroring setServiceTherapists.
-// components: [{ serviceId, displayOrder, defaultTiming, defaultSameStaff, defaultSameRoom }]
+// components: [{ serviceId, displayOrder }] (the array order is the step order)
 export async function setServiceComboComponents(comboServiceId, components) {
   try {
     const { error: authError } = await getAuthenticatedUser();
@@ -11375,9 +11412,6 @@ export async function setServiceComboComponents(comboServiceId, components) {
     const payload = (components || []).map((c, index) => ({
       service_id: c.serviceId,
       display_order: c.displayOrder != null ? c.displayOrder : index,
-      default_timing: c.defaultTiming || 'sequential',
-      default_same_staff: c.defaultSameStaff !== false,
-      default_same_room: c.defaultSameRoom !== false,
     }));
 
     const { data, error } = await supabase.rpc('set_service_combo_components', {
