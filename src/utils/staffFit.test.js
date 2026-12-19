@@ -18,6 +18,18 @@ describe('staffDayRanges', () => {
     expect(r.b).toBeUndefined();
     expect(Object.keys(r).sort()).toEqual(['a', 'c', 'd']);
   });
+
+  it('a combo holds each person for the step\'s own time, not the whole booking (ZNLY-791)', () => {
+    const r = staffDayRanges([
+      bk('1', null, '10:00:00', '11:00:00', { booking_combo_items: [
+        { therapist_id: 'a', start_time: '10:00:00', end_time: '10:30:00', service: { name: 'Face' } },
+        { therapist_id: 'b', start_time: '10:30:00', end_time: '11:00:00', service: { name: 'Foot' } },
+        { therapist_id: null, start_time: '10:30:00', end_time: '11:00:00' },
+      ] }),
+    ], { date: '2026-11-20' });
+    expect(r.a).toEqual([{ start: 600, end: 630, customer: '', service: 'Face' }]);
+    expect(r.b).toEqual([{ start: 630, end: 660, customer: '', service: 'Foot' }]);
+  });
 });
 
 describe('arrangeByTime', () => {

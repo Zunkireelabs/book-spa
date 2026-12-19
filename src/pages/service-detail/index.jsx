@@ -37,6 +37,7 @@ import {
   deleteService,
 } from '../../services/api';
 import { wordBranch } from '../../utils/industryTerms';
+import { toComboState, newComboComponent } from '../../utils/comboComponents';
 
 const EMPTY_FORM = {
   name: '', priceNpr: '', priceType: 'fixed', durationMinutes: '', description: '', imageUrl: '', category: '',
@@ -101,7 +102,7 @@ const ServiceDetailPage = () => {
   const [allServices, setAllServices] = useState([]);
   // ZNLY-611: a combo's price is the sum of its steps (what the booking charges); tier prices of every service, read once when the page shows a combo.
   const [stepTiers, setStepTiers] = useState(null);
-  // comboComponents: [{ serviceId, defaultTiming: 'sequential'|'concurrent', defaultSameStaff: bool }]
+  // comboComponents: [{ serviceId }] in step order (the steps run back to back; migration 526 removed the per-step timing / staff / room settings)
   const [comboComponents, setComboComponents] = useState([]);
   const [comboSearchQuery, setComboSearchQuery] = useState('');
 
@@ -232,9 +233,7 @@ const ServiceDetailPage = () => {
     setEligibleTherapistIds(ids);
     setRestrictStaff(ids.length > 0);
 
-    setComboComponents(
-      (comboResult.data || []).map((c) => ({ serviceId: c.serviceId, defaultTiming: c.defaultTiming, defaultSameStaff: c.defaultSameStaff, defaultSameRoom: c.defaultSameRoom }))
-    );
+    setComboComponents(toComboState(comboResult.data));
 
     const branchIds = branchScopeResult.data || [];
     setEligibleBranchIds(branchIds);
@@ -539,23 +538,17 @@ const ServiceDetailPage = () => {
                 </SettingsRow>
 
                 {formData.isCombo && (
-                  <SettingsRow title="Combo Components" description={`Which services make up this combo, how long each one takes, and whether each one needs its own staff member${enableRooms ? `, ${locationLabel.toLowerCase()},` : ''} and time slot.`}>
+                  <SettingsRow title="Combo Components" description="Which services make up this combo. Who does each one, where and when is set on the booking.">
                     <div className="space-y-3">
                       {comboComponents.length > 0 && (() => {
-                        // Walk components in the order they were added, computing each one's
-                        // start offset: "concurrent" starts alongside the previous component
-                        // (parallel — needs its own staff to actually happen at once);
-                        // "sequential" starts once everything so far has finished. The
-                        // running total is the furthest end point reached.
+                        // Walk components in step order, computing each one's start offset: every step starts when the one before it ends.
                         let cursor = 0;
-                        let previousStart = 0;
                         const schedule = comboComponents.map((c) => {
                           const svc = allServices.find((s) => s.id === c.serviceId);
                           const duration = svc?.duration_minutes || 0;
-                          const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
+                          const start = cursor;
                           const end = start + duration;
-                          cursor = Math.max(cursor, end);
-                          previousStart = start;
+                          cursor = end;
                           return { ...c, name: svc?.name || 'Service', duration, start, end };
                         });
                         const totalDuration = cursor;
@@ -631,8 +624,7 @@ const ServiceDetailPage = () => {
                             return <p className="text-xs text-text-secondary px-3 py-2">No services found.</p>;
                           }
                           return candidates.map((s) => {
-                            const component = comboComponents.find((c) => c.serviceId === s.id);
-                            const checked = !!component;
+                            const checked = comboComponents.some((c) => c.serviceId === s.id);
                             return (
                               <div key={s.id} className={`border-b border-border/60 last:border-b-0 ${checked ? 'bg-primary/5' : ''}`}>
                                 <label className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-primary/5">
@@ -642,7 +634,7 @@ const ServiceDetailPage = () => {
                                       checked={checked}
                                       onChange={(e) => {
                                         if (e.target.checked) {
-                                          setComboComponents((prev) => [...prev, { serviceId: s.id, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true }]);
+                                          setComboComponents((prev) => [...prev, newComboComponent(s.id)]);
                                         } else {
                                           setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
                                         }
@@ -653,75 +645,11 @@ const ServiceDetailPage = () => {
                                     <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
                                   </span>
                                 </label>
-                                {checked && (
-                                  <div className="px-3 pb-2.5 pl-9 flex flex-wrap items-center gap-4">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Timing:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => (
-                                          <button
-                                            key={val}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultTiming === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Staff:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameStaff === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                    {enableRooms && (
-                                      <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-[11px] text-text-tertiary">Room:</span>
-                                      <div className="inline-flex rounded-spa border border-border p-0.5 bg-surface">
-                                        {[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => (
-                                          <button
-                                            key={String(val)}
-                                            type="button"
-                                            onClick={() => setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c))}
-                                            className={`px-2 py-1 rounded text-[11px] font-body font-body-medium transition-colors ${
-                                              component.defaultSameRoom !== false === val ? 'bg-primary text-white' : 'text-text-secondary hover:text-text-primary'
-                                            }`}
-                                          >
-                                            {label}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                      )}
-                                  </div>
-                                )}
                               </div>
                             );
                           });
                         })()}
                       </div>
-                      <p className="font-caption text-[11px] text-text-tertiary">
-                        "Same time" components run alongside the one before them (needs a different staff member to
-                        actually happen in parallel). "After previous" starts once the prior component ends.
-                        "Different room" lets a component happen in its own physical space (e.g. a treatment room
-                        + a styling chair) instead of the combo booking's single room. These are defaults — staff
-                        can still adjust per booking.
-                      </p>
                     </div>
                   </SettingsRow>
                 )}

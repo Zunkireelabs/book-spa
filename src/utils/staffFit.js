@@ -27,6 +27,12 @@ export function staffDayRanges(bookings, { date, excludeBookingId = null, exclud
     const ids = b.booking_therapists?.length ? b.booking_therapists.map((bt) => bt.therapist_id) : b.therapist_id ? [b.therapist_id] : [];
     const customer = b.customer_name || b.walk_in_label || '';
     const service = b.service?.name || b.service_name_snapshot || '';
+    // ZNLY-791: a combo's person is held per STEP (booking_combo_items), at the step's own time, not for the whole booking.
+    const steps = (b.booking_combo_items || []).filter((i) => i.therapist_id && mins(i.start_time) != null);
+    if (steps.length) {
+      for (const i of steps) (out[i.therapist_id] ||= []).push({ start: mins(i.start_time), end: mins(i.end_time) ?? mins(i.start_time) + defaultMinutes, customer, service: i.service?.name || service });
+      continue;
+    }
     for (const id of ids) (out[id] ||= []).push({ start, end, customer, service });
   }
   return out;
