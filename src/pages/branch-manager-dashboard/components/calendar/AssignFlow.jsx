@@ -55,7 +55,7 @@ function useDayContext({ branchId, date, currentDate, calendarData, attendanceMa
 
 const AssignFlow = ({
   isOpen, onClose, branchId, startBookingId = null, currentDate, calendarData, attendanceMap, shiftsByTherapist,
-  staffLabel = 'Therapist', staffLabelPlural = 'Therapists', locationLabel = 'Room', onAssigned, onCountChange,
+  staffLabel = 'Therapist', staffLabelPlural = 'Therapists', locationLabel = 'Room', onAssigned, onCountChange, onOpenCombo,
 }) => {
   const isPhone = useMediaQuery(PHONE);
   const { guard } = useAvailabilityGuard();
@@ -88,7 +88,12 @@ const AssignFlow = ({
     return () => { live = false; };
   }, [isOpen, branchId, day]);
 
-  const choose = (it) => { setItem(it); setPicked([]); setRoomId(it.roomId || ''); setSaveError(null); setPickOpen(false); setStep('staff'); };
+  // ZNLY-791: a combo is assigned step by step in the booking panel (this flow picks one person for the whole booking), so hand it over.
+  // Every way in goes through here: a tap on a row, the bar's target, and the auto-pick of a single unassigned booking.
+  const choose = (it) => {
+    if (it.raw?.booking_combo_items?.length) { onOpenCombo?.(it.id); onClose(); return; }
+    setItem(it); setPicked([]); setRoomId(it.roomId || ''); setSaveError(null); setPickOpen(false); setStep('staff');
+  };
 
   // Exactly one unassigned today (or the bar's interim target) goes straight to the Staff step; "‹" still shows the list.
   const [autoDone, setAutoDone] = useState(false);

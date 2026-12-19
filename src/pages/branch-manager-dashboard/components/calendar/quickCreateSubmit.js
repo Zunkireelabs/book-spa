@@ -2,7 +2,7 @@ import { visitUpdate } from '../../../../services/visitApi';
 import { createBooking, createBookingGroup, joinVisitOfBooking } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
-import { comboLineItems } from '../../../../utils/comboLines';
+import { layoutSequential, runsPastMidnight } from '../../../../utils/comboSequence';
 
 /** The row a refusal is about: first row the server marks block / warn, else any row with a reason that is not a plain change / keep. */
 export const refusedRow = (rows) => {
@@ -119,13 +119,11 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
   }
 
   // ZNLY-590: a combo's lines ride on the booking's own INSERT (migration 487): one request, so a refused line saves nothing and the form stays filled.
+  if (formData.comboAssignments?.length > 0 && runsPastMidnight(formData.comboAssignments, startTime)) {
+    return { error: 'This would run past midnight. Please choose an earlier start time.', code: 'BOOKING_CROSSES_MIDNIGHT' };
+  }
   const comboItems = formData.comboAssignments?.length > 0
-    ? comboLineItems({
-      date,
-      startTime,
-      roomId: formData.roomId && formData.roomId !== 'none' ? formData.roomId : null,
-      components: formData.comboAssignments,
-    })
+    ? layoutSequential(formData.comboAssignments, startTime, date) // ZNLY-791: back to back, unassigned
     : undefined;
 
   const result = await guard((overrideReason) => createBooking({

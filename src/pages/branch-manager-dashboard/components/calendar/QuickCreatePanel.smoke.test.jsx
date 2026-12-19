@@ -230,19 +230,32 @@ describe('QuickCreatePanel smoke', () => {
     expect(card.textContent).toMatch(/Give it to Asha/);
     expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true);
   });
-  // ZNLY-582: a "same staff" step that runs alongside another step can't copy the booking's staff: it gets its own pick, filled with a
-  // free person; a clash someone picks by hand blocks Create with the in-place reason.
-  it('ZNLY-582: a concurrent same-staff combo step gets its own pick, auto-filled with a free person', async () => {
-    const comp = (id, minutes, timing) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, defaultTiming: timing, defaultSameStaff: true, defaultSameRoom: true, service: { id, name: id === 'x1' ? 'Hot stone' : 'Foot spa', durationMinutes: minutes, priceNpr: 1 } });
-    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 60, 'sequential'), comp('x2', 30, 'concurrent')], error: null });
-    const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 60, requires_therapist: true, is_combo: true }];
-    const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's2', walkIn: true, defaultTherapistIds: ['t1'] };
+  // ZNLY-791: a combo is created by choosing only the ORDER of its steps: they run back to back, unassigned, no staff
+  // or room pick per step; the up / down buttons reorder them and Create stays enabled.
+  it('ZNLY-791: combo steps are listed back to back with up / down, no staff pick; moving one down swaps the order', async () => {
+    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, service: { id, name: id === 'x1' ? 'Hot stone' : 'Foot spa', durationMinutes: minutes, priceNpr: 1 } });
+    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 60), comp('x2', 30)], error: null });
+    const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 90, requires_therapist: true, is_combo: true }];
+    const slot = { day: '2026-11-22', hour: 12, minute: 0, defaultServiceId: 's2', walkIn: true };
     const { container } = render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }, { id: 't2', name: 'Asha Rai' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
-    expect(await screen.findByText(/Runs alongside another step, so it needs its own therapist\./)).toBeTruthy();
-    const body = () => container.ownerDocument.body.textContent;
-    await vi.waitFor(() => expect(body()).toMatch(/Asha Rai/));
-    expect(screen.getAllByText('Same staff')).toHaveLength(1); // only the first step still copies the booking's staff
-    expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(false);
+    const order = () => [...container.ownerDocument.querySelectorAll('p.font-body-medium')].map((e) => e.textContent).filter((t) => t === 'Hot stone' || t === 'Foot spa');
+    await vi.waitFor(() => expect(order()).toEqual(['Hot stone', 'Foot spa']));
+    expect(screen.queryByText(/Runs alongside another step/)).toBeNull();
+    expect(screen.queryByText('Same staff')).toBeNull();
+    expect(container.ownerDocument.body.textContent).toMatch(/12:00–1:00pm.*1:00–1:30pm/s);
+    fireEvent.click(screen.getByRole('button', { name: /move hot stone down/i }));
+    await vi.waitFor(() => expect(order()).toEqual(['Foot spa', 'Hot stone']));
+    expect(container.ownerDocument.body.textContent).toMatch(/12:00–12:30pm.*12:30–1:30pm/s);
+    expect(screen.getByRole('button', { name: /move foot spa up/i }).disabled).toBe(true);
+  });
+  it('ZNLY-791: a combo that would run past midnight blocks Create with the plain reason', async () => {
+    const comp = (id, minutes) => ({ componentId: `c-${id}`, serviceId: id, displayOrder: 0, service: { id, name: id, durationMinutes: minutes } });
+    fetchServiceComboComponents.mockResolvedValueOnce({ data: [comp('x1', 90), comp('x2', 90)], error: null });
+    const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 180, requires_therapist: true, is_combo: true }];
+    const slot = { day: '2026-11-22', hour: 23, minute: 0, defaultServiceId: 's2', walkIn: true };
+    render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true));
+    expect(document.body.textContent).toMatch(/run past midnight/);
   });
   it('ZNLY-365: a part-created group shows "N of M bookings were already created", only Show on calendar, and Create stays disabled', async () => {
     const { container } = await refusedSave({ message: 'Failed for Ram: x (2 bookings already created)', code: 'ROOMS_FULL', raw: { code: 'ROOMS_FULL' }, partial: { created: 2, total: 3 } });

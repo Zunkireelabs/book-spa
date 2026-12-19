@@ -26,7 +26,7 @@ import { paymentStatusLabel } from '../../utils/paymentStatusLabel';
 const payTone = (b) => ({ success: 'text-success', neutral: 'text-text-secondary', warning: 'text-warning' })[paymentStatusLabel(b).tone];
 import BillActions from './Bill/BillActions';
 import { deleteBlockers } from '../../utils/deleteBlockers';
-import { getBookingPanel, extendBooking } from '../../services/api';
+import { getBookingPanel, extendBooking, fetchComboSteps, assignComboLine } from '../../services/api';
 import { buildBookingBlock } from '../../utils/bookingBlock';
 import { VisitStatusFlow } from './VisitStatusDialog';
 import RemoveServiceFlow from './RemoveServiceFlow';
@@ -35,6 +35,8 @@ import { buildEditSlot } from '../../pages/branch-manager-dashboard/components/c
 import { lockReason as lockReasonOf } from '../../pages/branch-manager-dashboard/components/calendar/editBookingSlot';
 import BookingServicesBlock, { waitingNote } from './BookingServicesBlock';
 import BookingStaffRows, { rowIds, rowRoom, rowChanged } from './BookingStaffRows';
+import ComboStepRows from './ComboStepRows';
+import { changedSteps, saveSteps, stepStaff, stepRoom } from '../../utils/comboStepSave';
 import BookingDiscountLines from './BookingDiscountLines';
 import { planBookingDiscount } from '../../utils/bookingDiscount';
 import { adminCorrectBooking, correctPaymentMode, adminDeleteBooking, correctPaymentAmount, fetchMemberDiscountContext, applyMemberDiscount,  fetchBookingCreator, acknowledgeBooking, fetchDueHolderNames, fetchCustomerReferralForBooking, resolveCustomerReferralReward, recordGroupPayment, fetchBookingProductSales, refundProductSale, fetchBookingPackageUseCount, staffCanRequestDiscountApproval } from '../../services/api';
@@ -327,6 +329,7 @@ const BookingActionModal = ({
   const { branchId } = useBranch();
   const { org: orgForNav, paymentMethods, orgSettings, staffLabel, staffLabelPlural, allowStaffOverlap, multiServiceBookings, canExtend } = useOrg();
   const { guard: lengthGuard, canOverride: canOverrideLength } = useAvailabilityGuard();
+  const { guard: stepGuard } = useAvailabilityGuard();
   const navigate = useNavigate();
   const cancelReasonOptions = orgSettings?.cancellation_reasons?.length
     ? orgSettings.cancellation_reasons
@@ -459,6 +462,46 @@ const BookingActionModal = ({
   const [panelReading, setPanelReading] = useState(false); // ZNLY-531: the rows are being re-read; their actions wait (a stale Confirm / Start must not be clickable)
   const [rowPicks, setRowPicks] = useState({});        // Staff tab of a multi-service booking: { [bookingId]: { ids, room } }
   const [failedName, setFailedName] = useState(null);
+  // ZNLY-791: a combo's Assign tab is one row per step. A booking with steps IS a combo, so the tab asks once when it opens (no flag needed).
+  const [comboLoad, setComboLoad] = useState(null);    // { id, steps, error } for the booking last read; null = not read yet
+  const [stepMsg, setStepMsg] = useState('');           // the failing step's own refusal text (the guide card may reword it)
+  const saveStepsRef = useRef(null);
+  const [comboRetry, setComboRetry] = useState(0);       // the Retry link on a failed steps read
+  const [stepPicks, setStepPicks] = useState({});      // { [itemId]: { therapistId, roomId, start } }
+  useEffect(() => { setStepPicks({}); }, [booking?.bookingId]);
+  // ZNLY-791: only a COMBO is asked for its steps (nothing is requested for any other booking). A combo is known from signals already in hand, no request: the calendar card's
+  // `isCombo` when it is true, or `is_combo` of the booking's service in the shared services list (lib/pickerData, warmed at login). A card saying `false` does not settle it:
+  // a login with customer details / prices hidden gets no step rows in the calendar data, so its combo cards read false. While the list is still loading, wait on it, never guess.
+  const pickerSvc = usePickerList('services', booking?.branchId || branchId, isOpen && activeTab === 'assign');
+  // The booking's service: the opened booking's own, else the one the panel's own read of this booking reports (a calendar card carries no service id).
+  const ownServiceId = booking?.serviceId || (blockRows || []).find((x) => x.id === booking?.bookingId)?.service_id || null;
+  const svcIsCombo = (pickerSvc.data || []).find((x) => x.id === ownServiceId)?.is_combo === true;
+  const comboKnown = booking?.isCombo === true || svcIsCombo;
+  const comboUndecided = booking?.isCombo !== true && (!pickerSvc.ready || !ownServiceId);
+  const comboWantedId = isOpen && activeTab === 'assign' && comboKnown ? booking?.bookingId : null;
+  // Re-read the steps when the page's own data says a step changed (a drag on the calendar changes no booking-level field).
+  const stepsSig = comboKnown ? ((effDayBookings || []).find((x) => x.id === booking?.bookingId)?.booking_combo_items || []).map((i) => [i.id, i.therapist_id, i.room_id, i.start_time].join(':')).join('|') : '';
+  useEffect(() => {
+    if (!comboWantedId) return undefined;
+    let live = true;
+    const id = comboWantedId;
+    fetchComboSteps(id).then(({ data, error }) => {
+      if (!live) return;
+      // A failed RE-read keeps the steps already on screen for this booking (and says so); wiping them would drop the panel to the booking-level rows.
+      setComboLoad((prev) => (error && prev?.id === id ? { ...prev, error } : { id, steps: data || [], error }));
+      // A step with no start (should not exist) is pre-filled with the booking's own start so Save sends a real one.
+      const fill = {};
+      for (const st of data || []) if (!st.start_time) fill[st.id] = { start: String(booking.startTime || booking.time || '').slice(0, 5) };
+      if (Object.keys(fill).length) setStepPicks((prev) => ({ ...fill, ...prev }));
+    });
+    return () => { live = false; };
+    // The same refresh triggers as the panel's own read, so a save elsewhere (drag, status change) reloads the steps.
+  }, [comboWantedId, booking?.status, booking?.startTime, booking?.therapist?.id, stepsSig, blockReload, comboRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comboId = booking?.bookingId;
+  const comboSteps = comboId && comboLoad?.id === comboId ? comboLoad.steps : [];
+  const comboLoading = activeTab === 'assign' && !!comboId && ((comboKnown && comboLoad?.id !== comboId) || comboUndecided);
+  // A combo whose steps could not be read: no step rows, and NOT the booking-level rows either (their Save would put ONE person on every step).
+  const comboFailed = comboKnown && !comboLoading && comboSteps.length === 0 && comboLoad?.id === comboId && !!comboLoad.error;
   const [perService, setPerService] = useState(false); // Discount tab: "Set a different discount per service"
   const pendingTabRef = useRef(null); // a click on another service keeps the tab you are on
   const holdTabRef = useRef(null);    // ZNLY-402 A4: Apply / Remove discount re-opens the panel on each saved row; this keeps the Discount tab through the whole loop
@@ -1327,6 +1370,7 @@ const BookingActionModal = ({
     || (selectedTherapists.slice().sort().join(',') !== bookingTherapistIdsStr)
     || ((selectedRoom || '') !== (booking.roomId || ''))
     || block.rows.some((r) => rowChanged(r, rowPicks))
+    || changedSteps(comboSteps, stepPicks).length > 0
     || Object.values(rowDiscountOverrides || {}).some((v) => String(v ?? '').trim())
   );
   useEffect(() => {
@@ -1461,7 +1505,33 @@ const BookingActionModal = ({
     const optional = rooms.find((x) => x.id === rowRoom(r, rowPicks))?.requires_therapist === false;
     return staffPickIncomplete({ isCouple: r.isCouple, optional, count: rowIds(r, rowPicks).length });
   });
+  // ZNLY-791: a combo's steps. Includes In-Progress (multiStaffEditable leaves it out): the drag path and assign_combo_line allow it too.
+  const stepsEditable = !isViewer && !isLocked && ['pending', 'confirmed', 'in-progress'].includes(booking.status);
+  const stepsChanged = changedSteps(comboSteps, stepPicks);
+  // The DB does not stop an In-Progress step from losing its person (its start rule only watches the booking row), so the panel does:
+  // a changed step whose service AND room need someone must have someone. Pending / confirmed steps may stay open (assign later).
+  const stepsMissing = booking.status === 'in-progress'
+    ? comboSteps.find((st) => stepsChanged.some((c) => c.itemId === st.id) && st.service?.requires_therapist !== false
+        && (rooms.find((x) => x.id === stepRoom(st, stepPicks)) || (st.room?.id === stepRoom(st, stepPicks) ? st.room : null))?.requires_therapist !== false && !stepStaff(st, stepPicks))
+    : null;
+  const stepsIncomplete = !!stepsMissing;
+  const handleSaveSteps = async () => {
+    if (!stepsChanged.length) return;
+    setIsLoading(true); setActionError(null); setFailedName(null); setStepMsg('');
+    try {
+      const { error, failed } = await saveSteps(stepsChanged, (st) => stepGuard((overrideReason) => assignComboLine({
+        itemId: st.itemId, therapistId: st.therapistId, roomId: st.roomId, startTime: st.startTime, overrideReason,
+      })));
+      if (error) { retryRef.current = () => saveStepsRef.current?.(); setFailedName(failed?.name || null); setStepMsg(error.message || ''); setActionError(guideFor(error)); }
+      else setStepPicks({});
+      await onRefreshBooking?.(booking.bookingId); // also after a refusal: the earlier steps did save
+      setBlockReload((n) => n + 1);
+    } catch (e) { setActionError(guideFor(e)); } finally { setIsLoading(false); }
+  };
+  saveStepsRef.current = handleSaveSteps; // the retry calls the LATEST handler, so picks edited after a failure are what it sends
   const handleAssignAll = async () => {
+    if (comboFailed) return;
+    if (comboSteps.length) return handleSaveSteps();
     if (!multiStaffChanged.length) return;
     setIsLoading(true); setActionError(null); setFailedName(null);
     const open = multiStaffChanged.filter((r) => r.id !== booking.bookingId); // open service last: it is the one the panel stays on
@@ -1957,8 +2027,8 @@ const BookingActionModal = ({
             )}
           </div>
           <div className="flex-1" />
-          {activeTab === 'assign' && block.rows.some(multiStaffEditable) ? (
-            <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={!multiStaffChanged.length || multiStaffIncomplete}>Save assignment</Button>
+          {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) ? (
+            <Button variant="primary" size="sm" onClick={handleAssignAll} loading={isLoading} disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete) : (!multiStaffChanged.length || multiStaffIncomplete)}>Save assignment</Button>
           ) : null}
         </>
       )}
@@ -2822,7 +2892,38 @@ const BookingActionModal = ({
             )}
 
             {/* Assigned Tab */}
-            {activeTab === 'assign' && (
+            {activeTab === 'assign' && comboLoading && <p data-combo-loading className="text-[13px] text-text-secondary">Loading steps…</p>}
+            {activeTab === 'assign' && !comboLoading && comboSteps.length > 0 && (
+              <ComboStepRows
+                steps={comboSteps}
+                picks={stepPicks}
+                setPicks={setStepPicks}
+                editable={stepsEditable}
+                readOnlyReason={isViewer ? null : isLocked ? 'This day is closed, so the steps cannot change.' : 'This booking is finished, so the steps cannot change.'}
+                date={booking.date}
+                bookingId={booking.bookingId}
+                therapists={therapists}
+                rooms={rooms}
+                dayBookings={effDayBookings}
+                offStaff={effOffStaff}
+                allowOverlap={allowStaffOverlap}
+                staffLabel={staffLabel}
+                staffLabelPlural={staffLabelPlural}
+                use24h={use24h}
+                isWithinBranchHours={isWithinBranchHours}
+                branchHoursLabel={formatClockRange(branchHours?.openTime?.slice(0, 5) || '09:00', branchHours?.closeTime?.slice(0, 5) || '21:00', use24h)}
+                error={(<>
+                  {comboLoad?.error && <p data-combo-stale className="text-[12px] text-warning">Could not refresh the steps; showing what was loaded. <button type="button" className="underline" onClick={() => setComboRetry((n) => n + 1)}>Retry</button></p>}
+                  {stepsMissing && <p data-steps-missing className="text-[12px] text-warning">Pick a {(staffLabel || 'team member').toLowerCase()} for {stepsMissing.service?.name || 'this step'}.</p>}
+                  {actionError && <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{failedName && <p className="mt-1.5 text-xs text-text-secondary">Not saved for {failedName}{stepMsg ? `: ${stepMsg}` : '.'} Steps saved before it stay saved.</p>}</>}
+                </>)}
+              />
+            )}
+            {activeTab === 'assign' && comboFailed && (
+              <p data-combo-failed className="text-[13px] text-text-secondary">Could not load the steps of this booking. <button type="button" className="underline" onClick={() => setComboRetry((n) => n + 1)}>Retry</button></p>
+            )}
+            {activeTab === 'assign' && !comboLoading && !comboFailed && comboSteps.length === 0 && (
+              <>
               <BookingStaffRows
                 rows={block.rows.filter((r) => !r.dead)}
                 picks={rowPicks}
@@ -2843,6 +2944,7 @@ const BookingActionModal = ({
                   <><InlineError error={actionError} onAction={onGuideAction} area="booking-panel" />{failedName && <p className="mt-1.5 text-xs text-text-secondary">Not saved for {failedName}. The services above it were saved.</p>}</>
                 )}
               />
+              </>
             )}
 
             {/* Discount Tab */}
@@ -4270,12 +4372,12 @@ const BookingActionModal = ({
                   <Button variant="outline" onClick={showAdminCorrection ? requestCorrectionClose : onClose} className="min-h-touch sm:min-h-0">
                     Close
                   </Button>
-                  {activeTab === 'assign' && block.rows.some(multiStaffEditable) && (
+                  {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) && (
                     <Button
                       variant="primary"
                       onClick={handleAssignAll}
                       loading={isLoading}
-                      disabled={!multiStaffChanged.length || multiStaffIncomplete}
+                      disabled={comboSteps.length ? (!stepsChanged.length || stepsIncomplete) : (!multiStaffChanged.length || multiStaffIncomplete)}
                       className="min-h-touch sm:min-h-0"
                     >
                       Save Assignment

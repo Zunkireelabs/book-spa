@@ -206,8 +206,8 @@ describe('submitGroupBooking', () => {
   // ZNLY-582: a combo person's lines ride on their own INSERT (never a second, swallowed request); a refusal surfaces and rolls back.
   it('sends a combo person\'s lines with the booking and surfaces a combo refusal', async () => {
     const components = [
-      { id: 'cp1', service_id: 'x1', display_order: 0, default_timing: 'sequential', default_same_staff: true, default_same_room: true, service: { id: 'x1', name: 'A', duration_minutes: 60, price_npr: 1 } },
-      { id: 'cp2', service_id: 'x2', display_order: 1, default_timing: 'concurrent', default_same_staff: false, default_same_room: true, service: { id: 'x2', name: 'B', duration_minutes: 30, price_npr: 1 } },
+      { id: 'cp1', service_id: 'x1', display_order: 0, service: { id: 'x1', name: 'A', duration_minutes: 60, price_npr: 1 } },
+      { id: 'cp2', service_id: 'x2', display_order: 1, service: { id: 'x2', name: 'B', duration_minutes: 30, price_npr: 1 } },
     ];
     const chain = { select: () => chain, eq: () => chain, order: async () => ({ data: components, error: null }) };
     vi.spyOn(supabase, 'from').mockReturnValue(chain);
@@ -226,7 +226,7 @@ describe('submitGroupBooking', () => {
     });
     expect(createBookingFn.mock.calls[0][0].comboItems).toBeNull();
     expect(createBookingFn.mock.calls[1][0].comboItems.map((r) => [r.service_id, r.therapist_id, r.start_time]))
-      .toEqual([['x1', 't1', '10:00:00'], ['x2', null, '10:00:00']]);
+      .toEqual([['x1', 't1', '10:00:00'], ['x2', 't1', '11:00:00']]); // back to back, the booking's person on every step (ZNLY-791)
     expect(result.error.code).toBe('COMBO_STAFF_CLASH');
     expect(supabase.rpc).toHaveBeenCalledWith('public_cancel_booking_group', expect.any(Object));
   });

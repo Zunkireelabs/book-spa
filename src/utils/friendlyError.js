@@ -53,6 +53,12 @@ const KNOWN = [
   [/OVERPAYMENT_PRICE_CHANGED|exceeds remaining balance/i, () => 'The price changed. Reopen checkout to see the new amount.'],
   // ZNLY-691 (migration 512): the payment named a price that is no longer the booking's price. Nothing was written.
   [/(?<!OVERPAYMENT_)PRICE_CHANGED/, () => 'The price changed while you were paying. Check the new total and pay again.'],
+  [/COMBO_LINE_BAD_CHANGES/, () => "That change isn't valid. Reload the booking and try again."], // ZNLY-791: assign_combo_line got a malformed time / person / room
+  // ZNLY-791: assign_combo_line refused a person / room that is not this business's, or is switched off.
+  [/INVALID_STAFF/, () => "That person isn't on your team. Pick someone else."],
+  [/THERAPIST_INACTIVE/, () => 'That team member is switched off. Pick someone else.'],
+  [/INVALID_ROOM/, () => "That room isn't available at this branch. Pick another room."],
+  [/ROOM_INACTIVE/, () => 'That room is switched off. Pick another room.'],
   [/COMBO_PRICE_MISSING/, () => 'A step in this combo has no price set. Set the service price first.'], // ZNLY-590
   [/COMBO_ROOM_FULL/, () => 'Steps of this combo run at the same time and the room has too few places. Choose another time or room.'], // ZNLY-583
   // set_user_pin (migration-416): a refused PIN save, in plain words.
