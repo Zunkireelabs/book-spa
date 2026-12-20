@@ -46,6 +46,7 @@ const normalize = (row) => ({
   category: row.category || categoryOf(row.type),
   read: row.read,
   createdAt: row.created_at,
+  booking: row.booking || null, move: row.move || null, // ZNLY-807: the "Customer rescheduled" lines
   // "Seen by Asha" once a teammate has opened the booking (new_online_booking items; from the embedded booking row).
   seenBy: row.booking?.acknowledged_at ? (row.booking.acknowledger?.full_name || 'a teammate') : null,
   seenAt: row.booking?.acknowledged_at || null,
@@ -205,7 +206,7 @@ export const NotificationsProvider = ({ children }) => {
         if (row.read) setPopups((p) => p.filter((x) => x.key !== row.id));
         const mine = itemsRef.current.find((n) => n.id === row.id);
         if (mine && mine.read === row.read) return; // nothing changed for us
-        setItems((prev) => prev.map((n) => (n.id === row.id ? { ...n, ...normalize(row), seenBy: n.seenBy, seenAt: n.seenAt } : n)));
+        setItems((prev) => prev.map((n) => (n.id === row.id ? { ...n, ...normalize(row), seenBy: n.seenBy, seenAt: n.seenAt, booking: n.booking, move: n.move } : n)));
         // A teammate acknowledging flips `read` on a new_online_booking row and the "seen by" name lives on the booking:
         // one debounced reload picks it up, however many rows flip at once (mark-all-read).
         clearTimeout(reloadTimer.current);
