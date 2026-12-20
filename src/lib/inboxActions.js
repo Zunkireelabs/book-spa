@@ -1,6 +1,7 @@
 import { NEPAL_TZ } from '../utils/nepalTime';
 import { formatClockIsoNow } from '../utils/clockTime';
 import { readUse24h } from '../utils/clockPref';
+import { moveChipText } from './movedBooking';
 // Inbox hover quick actions (ZNLY-140): which primary action a row offers, the "handled by" note, and the
 // Gmail-style delayed save behind Confirm. Pure (no React, no Supabase) so it is unit-tested (inboxActions.test.js).
 
@@ -68,6 +69,8 @@ export function noteFor(row, { userId } = {}) {
 export function statusChipFor(row, { userId, saving = false, now = new Date(), word = 'booking' } = {}) {
   if (isRemovedBooking(row)) return { kind: 'removed', text: `${word.charAt(0).toUpperCase()}${word.slice(1)} removed` };
   if (row?.type !== 'new_online_booking' || !row.booking?.status) return { kind: null, text: '' };
+  const moved = moveChipText(row, clockOf); // ZNLY-807 R4: a customer's move / own cancel is not "Cancelled by <whoever opened it>"
+  if (moved) return { kind: 'note', text: moved };
   if (row.booking.status === 'Pending') {
     return startedAlready(row.booking, now) ? { kind: 'late', text: 'Time passed · not confirmed' } : { kind: 'pending', text: 'Needs confirming' };
   }

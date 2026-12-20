@@ -9,6 +9,7 @@ import {
   categoryOf, categoriesForRole, groupNotifications, groupUnread, badgeText,
 } from '../../lib/notificationRules';
 import Tooltip from 'components/ui/Tooltip';
+import RescheduleBody from './RescheduleBody';
 
 export function timeAgo(date) {
   const diff = Date.now() - new Date(date).getTime();
@@ -72,7 +73,11 @@ const Row = ({ n, branchName, onClick }) => {
         <p className={`text-sm text-gray-900 flex items-center gap-1.5 flex-wrap ${n.read ? '' : 'font-body-medium'}`}>
           <span>{n.title}</span><BranchChip name={branchName} />
         </p>
-        {n.body && <p className="text-xs text-gray-500 line-clamp-2">{n.body}</p>}
+        {n.body && (
+          <RescheduleBody row={n} className="text-xs text-gray-500" headClassName="">
+            <p className="text-xs text-gray-500 line-clamp-2">{n.body}</p>
+          </RescheduleBody>
+        )}
         <p className="text-[11px] text-gray-400 mt-0.5">
           {n.seenBy ? <span className="text-gray-500">Seen by {n.seenBy} · {timeAgo(n.seenAt)}</span> : timeAgo(n.createdAt)}
         </p>
