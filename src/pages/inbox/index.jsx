@@ -23,6 +23,7 @@ import {
 import { fetchInbox, fetchInboxCounts, fetchLastNotificationAt, markInboxFilterRead, updateBookingStatus, acknowledgeBooking } from '../../services/api';
 import InboxBookingPanel from './InboxBookingPanel';
 import NotificationSettingsContent, { CATEGORY_META } from './NotificationSettingsPanel';
+import RescheduleBody from '../../components/ui/RescheduleBody';
 import { wordBranch, wordBranches } from '../../utils/industryTerms';
 import { formatClockIsoNow, formatStampNow } from '../../utils/clockTime';
 
@@ -39,7 +40,7 @@ const timeOf = (iso) => formatClockIsoNow(iso);
 const dateTimeOf = (iso) => formatStampNow(iso);
 
 const normalizeRow = (r) => ({
-  id: r.id, type: r.type, title: r.title, body: r.body, bookingId: r.booking_id, branchId: r.branch_id || null, actorId: r.actor_id || null, booking: r.booking || null,
+  id: r.id, type: r.type, title: r.title, body: r.body, bookingId: r.booking_id, branchId: r.branch_id || null, actorId: r.actor_id || null, booking: r.booking || null, move: r.move || null,
   category: r.category || categoryOf(r.type), read: r.read, createdAt: r.created_at,
 });
 
@@ -379,7 +380,11 @@ const InboxBody = () => {
                       return <span className={`text-[11px] font-normal rounded-sm px-1.5 py-px ${chip.kind === 'pending' ? 'bg-warning/10 text-warning' : chip.kind === 'late' ? 'bg-error/10 text-error' : 'bg-gray-100 text-text-secondary'}`}>{chip.text}</span>;
                     })()}
                   </p>
-                  {n.body && <p className={`text-[13px] mt-0.5 leading-snug truncate ${n.read ? 'text-text-tertiary' : 'text-text-secondary'}`}>{n.body}</p>}
+                  {n.body && (
+                    <RescheduleBody row={n} className={`text-[13px] leading-snug ${n.read ? 'text-text-tertiary' : 'text-text-secondary'}`}>
+                      <p className={`text-[13px] mt-0.5 leading-snug truncate ${n.read ? 'text-text-tertiary' : 'text-text-secondary'}`}>{n.body}</p>
+                    </RescheduleBody>
+                  )}
                   {/* Phone / touch: the type action sits under the text; read/mute live in the panel. */}
                   {(() => { const a = actionFor(n, { role }); return a === 'none' ? null : <div className="mt-2 hidden max-sm:block [@media(hover:none)]:block" onClick={(e) => e.stopPropagation()}>{typeAction(n, a)}</div>; })()}
                 </div>

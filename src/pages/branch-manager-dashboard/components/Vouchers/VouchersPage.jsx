@@ -64,7 +64,7 @@ const VouchersPage = ({ view, branchId, readOnly = false }) => {
 
   // Reminders: one WhatsApp template for the For and the Bought by person; opening it is logged (the row then shows
   // "reminded …" and leaves Needs you now for 7 days).
-  const bookUrl = orgSlug ? `https://zennly.io/go/${orgSlug}` : '';
+  const bookUrl = orgSlug ? `${window.location.origin}/${orgSlug}/book` : '';
   const remindUrl = useCallback((v, to = 'for') => {
     if (readOnly || !v) return null;
     const phone = to === 'buyer' ? buyerPhoneOf(v) : forPhone(v);

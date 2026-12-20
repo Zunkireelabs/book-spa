@@ -245,7 +245,7 @@ const VoucherDetailPanel = ({ voucherId, readOnly = false, width, initialView = 
   }
 
   // Reminders: For first (their phone), else the Bought by person. Opening the link is logged.
-  const bookUrl = orgSlug ? `https://zennly.io/go/${orgSlug}` : '';
+  const bookUrl = orgSlug ? `${window.location.origin}/${orgSlug}/book` : '';
   const urlFor = (to) => {
     if (!v || readOnly || !canManage) return null;
     const phone = to === 'buyer' ? buyerPhoneOf(v) : forPhone(v);
