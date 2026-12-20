@@ -92,11 +92,12 @@ const Form = ({ close, onCreated }) => {
           <HoursSection editing isCreate compact rows={hours} savedRows={DEFAULT_WORKING_HOURS} onChange={setHours} readOnly={false} locked={!effectiveBranchId} />
         </div>
       </DrawerBody>
-      <DrawerFooter className="flex flex-wrap items-center justify-end gap-2">
+      {/* One row on phone too: the stacked default took a sixth of the screen. */}
+      <DrawerFooter className="flex flex-row flex-wrap items-center justify-end gap-2">
         {/* The error sits by the buttons: the form is long and the top is usually scrolled away. */}
         {error && <div className="w-full"><InlineError message={error} /></div>}
         <Button variant="secondary" onClick={close} disabled={saving}>Cancel</Button>
-        <Button variant="secondary" onClick={() => save(true)} disabled={saving || !form.name.trim()}>Create and set up more</Button>
+        <Button variant="secondary" onClick={() => save(true)} disabled={saving || !form.name.trim()}><span className="sm:hidden">Set up more</span><span className="max-sm:hidden">Create and set up more</span></Button>
         <Button loading={saving} onClick={() => save(false)} disabled={saving || !form.name.trim()}>Create {word}</Button>
       </DrawerFooter>
     </>

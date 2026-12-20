@@ -65,7 +65,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
           const working = !row.isDayOff;
           const breaks = row.breaks || [];
           return (
-            <Inner key={row.dayOfWeek} className="items-start">
+            <Inner key={row.dayOfWeek} className="items-start max-sm:flex-wrap">
               <Tooltip label={working ? 'Mark as not working' : 'Mark as working'} className="contents"><Switch
                 className="mt-1.5 shrink-0" size="sm"
                 aria-label={`${row.dayLabel}: ${working ? 'working' : 'day off'}`}
@@ -74,11 +74,11 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
               /></Tooltip>
               <span className="w-24 shrink-0 pt-1.5 text-body-medium text-text-primary">{row.dayLabel}</span>
               {working ? (
-                <div key={`${row.dayOfWeek}-on`} className="min-w-0 flex-1 space-y-2">
+                <div key={`${row.dayOfWeek}-on`} className="min-w-0 flex-1 space-y-2 max-sm:order-last max-sm:basis-full">
                   <div className="flex flex-wrap items-center gap-2">
-                    <TimeBoxInput value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />
+                    <TimeBoxInput className="w-36 max-sm:w-30" value={row.startTime} onChange={(v) => updateRow(row.dayOfWeek, { startTime: v })} />
                     <span className="text-caption-1-regular text-text-tertiary">to</span>
-                    <TimeBoxInput value={row.endTime} onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })} />
+                    <TimeBoxInput className="w-36 max-sm:w-30" value={row.endTime} onChange={(v) => updateRow(row.dayOfWeek, { endTime: v })} />
                     <Button variant="ghost" size="xs" onClick={() => addBreak(row)}>+ break</Button>
                   </div>
                   {breaks.map((brk, index) => (
