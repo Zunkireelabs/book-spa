@@ -14,6 +14,7 @@ import { OVERALL_BRANCH_ID, isOverallBranch } from '../lib/branchIds';
 import { groupBillUnits, billExists } from '../utils/buildBill';
 import { BILL_TEMPLATE_KEYS, DEFAULT_BILL_MESSAGE, badBillPlaceholders } from '../utils/billMessage';
 import { isReadingViaSafeViews } from '../lib/restrictedReads';
+import { CUSTOMER_MOVE_REASON, isCustomerMove, isGuestCancel } from '../lib/movedBooking';
 import { maskCustomerName, maskPhone, viewerAccess, calendarColumnsFor } from './dataMasking';
 import { isOwnCalendar } from './staffAccessRules';
 import { transformMembership, transformMemberships, toTitleCase, isNoShow, futureBookingMessage } from './bookingTransformers';
@@ -819,6 +820,33 @@ const panelArgs = ({ booking, multi, branchId }) => {
     p_due_customer: key?.customerId || null, p_due_phone: key && !key.customerId ? key.phone : null,
   };
 };
+// ZNLY-807: the other side(s) of a customer move for the panel, from the booking row the panel read already returned. At most TWO small indexed reads, and none for most bookings:
+//  from = the customer-moved row whose moved_to_id is this booking (idx_bookings_moved_to_id). Only a customer's move writes created_by NULL, so a staff-made booking never asks.
+//  to   = the row this one was moved to, by id; only a row cancelled with the customer-move reason has one.
+// Kept 10 s like the panel read (a hover warms it, `fresh` re-reads). A restricted login (bookings_safe has no moved_to_id) and any failed read give null: the panel reads as before.
+const moveReads = new Map();
+const MOVE_COLS = 'id, booking_number, date, start_time, created_at';
+function readMoveLinks(row, fresh = false) {
+  if (!row?.id || isReadingViaSafeViews()) return null;
+  const wantFrom = row.created_by == null;
+  const wantTo = isCustomerMove(row);
+  if (!wantFrom && !wantTo) return null;
+  const key = `${row.id}|${row.moved_to_id || ''}`;
+  let read = moveReads.get(key);
+  if (read && fresh) read.invalidate();
+  if (!read) {
+    if (moveReads.size >= 30) moveReads.delete(moveReads.keys().next().value);
+    read = createSharedRead(async () => {
+      const [from, to] = await Promise.all([
+        wantFrom ? supabase.from('bookings').select(MOVE_COLS).eq('moved_to_id', row.id).eq('cancellation_reason', CUSTOMER_MOVE_REASON).limit(1).maybeSingle() : { data: null },
+        wantTo ? supabase.from('bookings').select(MOVE_COLS).eq('id', row.moved_to_id).maybeSingle() : { data: null },
+      ]);
+      return from.data || to.data ? { from: from.data || null, to: to.data || null, arrivedAt: row.created_at || null } : null;
+    }, 10000);
+    moveReads.set(key, read);
+  }
+  return read().catch(() => null);
+}
 export async function getBookingPanel({ booking, multi, branchId, fresh = false }) {
   try {
     if (!booking?.bookingId) return { data: null, error: null };
@@ -834,8 +862,8 @@ export async function getBookingPanel({ booking, multi, branchId, fresh = false 
     const raw = await read();
     if (!raw?.found) return { data: null, error: null };
     const parts = bookingPanelParts(raw, booking);
-    const fin = raw.booking ? await finishBookingRow(raw.booking) : { data: null, error: null };
-    return { data: { ...parts, bookingRow: fin.data, bookingError: fin.error }, error: null };
+    const [fin, move] = await Promise.all([raw.booking ? finishBookingRow(raw.booking) : { data: null, error: null }, readMoveLinks(raw.booking, fresh)]);
+    return { data: { ...parts, bookingRow: fin.data, bookingError: fin.error, move }, error: null };
   } catch (error) {
     console.error('[API] getBookingPanel error:', error.message);
     return { data: null, error };
@@ -4710,6 +4738,41 @@ async function notifyDiscountDecision(booking, decision) {
   }
 }
 
+// ── ZNLY-807: where a booking a customer moved came from / went to. A restricted login reads bookings only through bookings_safe, which has no moved_to_id
+// (and a select naming it would fail), so for them none of this runs and the screens read exactly as before. ──
+const MOVE_EMBED = () => (isReadingViaSafeViews() ? '' : ', cancellation_reason, moved_to_id');
+
+/**
+ * Adds `move` to inbox / bell rows with ONE batched read per list (never per row), both on indexes:
+ *  - "Customer rescheduled" items (booking_id = the NEW row): the old row (moved_to_id = that id) -> move.from { date, start_time }
+ *  - the old "New online booking" item of a customer move: the NEW row's created_at -> move.movedAt (the exact, never-changing time of the move)
+ *  - the old "New online booking" item of a guest cancel: that cancel's own inbox item (same booking, same person) -> move.cancelledAt. The booking's updated_at is not it: opening the booking ("Seen by") moves it.
+ * A failed read leaves the rows as they were: the items then read as they did before this feature.
+ */
+async function attachMoves(rows) {
+  if (isReadingViaSafeViews() || !rows.length) return rows;
+  const newIds = [...new Set(rows.filter((r) => r.type === 'booking_rescheduled_by_guest' && r.booking_id).map((r) => r.booking_id))];
+  const toIds = [...new Set(rows.filter((r) => isCustomerMove(r.booking)).map((r) => r.booking.moved_to_id))];
+  const cancelIds = [...new Set(rows.filter((r) => isGuestCancel(r.booking) && r.booking_id).map((r) => r.booking_id))];
+  if (!newIds.length && !toIds.length && !cancelIds.length) return rows;
+  const cancelSince = rows.filter((r) => isGuestCancel(r.booking)).map((r) => r.created_at).sort()[0];
+  const [oldRows, newRows, cancelRows] = await Promise.all([
+    newIds.length ? supabase.from('bookings').select('moved_to_id, date, start_time').in('moved_to_id', newIds).eq('cancellation_reason', CUSTOMER_MOVE_REASON) : { data: [] },
+    toIds.length ? supabase.from('bookings').select('id, created_at').in('id', toIds) : { data: [] },
+    // a guest's cancel comes after the booking was made: only this page's time window of the user's own items is read (idx_notifications_user_created)
+    cancelIds.length ? supabase.from('notifications').select('booking_id, created_at').eq('type', 'booking_cancelled_by_guest').in('booking_id', cancelIds).gte('created_at', cancelSince) : { data: [] },
+  ]);
+  const fromBy = new Map((oldRows.data || []).map((o) => [o.moved_to_id, o]));
+  const createdBy = new Map((newRows.data || []).map((n) => [n.id, n.created_at]));
+  const cancelledBy = new Map((cancelRows.data || []).map((n) => [n.booking_id, n.created_at]));
+  return rows.map((r) => {
+    const from = r.type === 'booking_rescheduled_by_guest' ? fromBy.get(r.booking_id) : null;
+    const movedAt = isCustomerMove(r.booking) ? createdBy.get(r.booking.moved_to_id) : null;
+    const cancelledAt = isGuestCancel(r.booking) ? cancelledBy.get(r.booking_id) : null;
+    return from || movedAt || cancelledAt ? { ...r, move: { from: from || null, movedAt: movedAt || null, cancelledAt: cancelledAt || null } } : r;
+  });
+}
+
 /**
  * Fetch the current user's in-app notifications (most recent first).
  */
@@ -4720,13 +4783,13 @@ export async function fetchNotifications(limit = 50) {
 
     const { data, error } = await supabase
       .from('notifications')
-      .select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(acknowledged_at, acknowledger:users!acknowledged_by(full_name))')
+      .select(`id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(date, start_time, acknowledged_at, acknowledger:users!acknowledged_by(full_name))`)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(limit);
 
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await attachMoves(data || []), error: null };
   } catch (error) {
     console.error('[API] fetchNotifications error:', error.message);
     return { data: null, error };
@@ -4826,13 +4889,13 @@ export async function fetchInbox(filter) {
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
     let q = applyInboxFilter(
-      supabase.from('notifications').select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(status, date, start_time, booking_number, customer_name, acknowledged_at, acknowledged_by, acknowledger:users!acknowledged_by(full_name))').eq('user_id', user.id),
+      supabase.from('notifications').select(`id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(status, date, start_time, booking_number, customer_name, acknowledged_at, acknowledged_by, acknowledger:users!acknowledged_by(full_name)${MOVE_EMBED()})`).eq('user_id', user.id),
       filter,
     );
     if (filter.before) q = q.lt('created_at', filter.before);
     const { data, error } = await q.order('created_at', { ascending: false }).limit(filter.limit);
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await attachMoves(data || []), error: null };
   } catch (error) {
     console.error('[API] fetchInbox error:', error.message);
     return { data: null, error };
