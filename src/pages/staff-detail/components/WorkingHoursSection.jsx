@@ -58,7 +58,7 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
   const days = `${n} working day${n === 1 ? '' : 's'}`;
 
   return (
-    <fieldset disabled={readOnly} className={readOnly ? 'opacity-80' : ''}>
+    <fieldset disabled={readOnly} className={readOnly ? 'min-w-0 opacity-80' : 'min-w-0'}>
       {/* compact (the Add drawer): the total sits in the title line, all one size. */}
       <Panel {...(compact ? { label: `Weekly hours · ${total} · ${days}` } : { label: 'Weekly hours', headline: total, sub: `${days} · breaks taken off` })}>
         {rows.map(row => {
