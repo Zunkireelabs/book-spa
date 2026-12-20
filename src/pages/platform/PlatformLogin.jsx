@@ -1,21 +1,21 @@
 import React, { useState } from 'react';
-import Button from 'components/ui/Button';
 import { useNavigate } from 'react-router-dom';
+import { AuthCard } from 'components/application/auth/auth-card';
+import { Chip } from 'components/base/badges/chip';
+import BrandMark from 'components/ui/BrandMark';
 import { usePlatformAuth } from 'contexts/PlatformAuthContext';
 
 const PlatformLogin = () => {
   const { signIn } = usePlatformAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (form) => {
+    if (loading) return;
     setLoading(true); setError('');
     try {
-      await signIn(email.trim(), password);
+      await signIn(String(form.get('email')).trim(), String(form.get('password')));
       navigate('/platform/dashboard', { replace: true });
     } catch (err) {
       setError(err.message === 'Invalid login credentials'
@@ -24,25 +24,10 @@ const PlatformLogin = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4">
-      <form onSubmit={handleSubmit}
-        className="w-full max-w-sm bg-surface rounded-spa-lg shadow-spa-elevated p-6 space-y-4">
-        <h1 className="font-heading font-heading-semibold text-lg text-text-primary">Platform Admin</h1>
-        {error && <p className="font-body text-sm text-error">{error}</p>}
-        <div className="space-y-1">
-          <label className="font-body text-sm text-text-secondary">Email</label>
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-            data-ph-mask
-            className="w-full border border-border rounded-spa px-3 py-2 font-body text-sm" />
-        </div>
-        <div className="space-y-1">
-          <label className="font-body text-sm text-text-secondary">Password</label>
-          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
-            data-ph-mask
-            className="w-full border border-border rounded-spa px-3 py-2 font-body text-sm" />
-        </div>
-        <Button fullWidth loading={loading} type="submit" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</Button>
-      </form>
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background-secondary-default p-4" data-ph-mask>
+      <div className="flex items-center gap-2"><BrandMark className="h-6 w-auto" /><Chip color="neutral">Platform</Chip></div>
+      <AuthCard providers={[]} switchHref={null} forgotHref={null} title="Sign in" description="For Zunkiree platform admins only." onSubmit={handleSubmit}
+        status={error ? <p role="alert" className="text-body-regular text-status-rose-text">{error}</p> : loading ? <p className="text-body-regular text-text-secondary">Signing in…</p> : null} />
     </div>
   );
 };

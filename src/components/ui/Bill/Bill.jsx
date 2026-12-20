@@ -72,16 +72,16 @@ export const Bill = ({ bill, layout = 'a4' }) => {
 
       <div className="meta">
         <div><div className="lbl">Billed to</div><b>{customer.name || 'Customer'}</b>{customer.phone && <div className="muted">{customer.phone}</div>}{customer.pan && <div className="muted">PAN {customer.pan}</div>}</div>
-        <div style={thermal ? { marginTop: 6 } : { textAlign: 'right' }}><div className="lbl">Visit</div><b>{bill.dateRange}</b>{bill.visitTimes && <div className="muted">{bill.visitTimes}</div>}</div>
+        <div style={thermal ? { marginTop: 6 } : { textAlign: 'right' }}><div className="lbl">{bill.periodLabel || 'Visit'}</div><b>{bill.dateRange}</b>{bill.visitTimes && <div className="muted">{bill.visitTimes}</div>}</div>
       </div>
 
       <table>
-        <thead><tr><th>Service</th>{!thermal && <th>Staff · time</th>}<th className="r">Price</th></tr></thead>
+        <thead><tr><th>{bill.itemLabel || 'Service'}</th>{!thermal && !bill.itemLabel && <th>Staff · time</th>}<th className="r">Price</th></tr></thead>
         <tbody>
           {bill.lines.map((l, i) => (
             <tr key={i} className={l.cancelled ? 'x' : ''}>
               <td><span className="s">{l.service}{l.qty ? ` × ${l.qty}` : ''}</span>{l.cancelled && <span className="muted" style={{ display: 'block' }}>Cancelled · not charged</span>}{thermal && (l.staff || l.time) && <span className="staff">{[l.staff, l.time].filter(Boolean).join(' · ')}</span>}</td>
-              {!thermal && <td className="muted">{[l.staff, l.time].filter(Boolean).join(' · ')}</td>}
+              {!thermal && !bill.itemLabel && <td className="muted">{[l.staff, l.time].filter(Boolean).join(' · ')}</td>}
               <td className="r">{formatNPR(l.price)}</td>
             </tr>
           ))}

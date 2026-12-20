@@ -1,95 +1,61 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import CustomSelect from 'components/ui/CustomSelect';
-import PlatformNav from './components/PlatformNav';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { RiShoppingBag3Line, RiPercentLine, RiBankCardLine, RiReceiptLine, RiSearchLine } from '@remixicon/react';
+import { Input } from 'components/base/input/input';
+import ListCard from 'components/ui/ListCard';
+import PeriodPicker, { usePeriod } from 'components/ui/PeriodPicker';
+import PlatformShell from './components/PlatformShell';
+import { Stats, stat, Grid, Section, Bold } from './components/kit';
 import { getRevenueRollup, formatNPR } from 'services/platformApi';
-import { PERIOD_PRESETS, getPeriodRange } from 'utils/periodPresets';
-import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
-import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
+const money = (v) => (v == null ? '—' : formatNPR(v));
+const pct = (v) => (v == null ? 'Not configured' : `${Number(v)}%`);
+const SALES_NOTE = 'Sales are counted once (non-wallet bookings + voucher & membership top-ups). Post-hoc voucher voids and membership-deposit refunds are not netted out.';
+
+// One component, two pages: /platform/dashboard (overview) and /platform/businesses (the full list).
 const PlatformDashboard = () => {
   const navigate = useNavigate();
-  const [preset, setPreset] = useState('monthly');
-  const range = useMemo(() => getPeriodRange(preset), [preset]);
+  const overview = useLocation().pathname === '/platform/dashboard';
+  const period = usePeriod('monthly');
+  const { from, to } = period;
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     let alive = true;
     setLoading(true); setError('');
-    getRevenueRollup(range.startDate, range.endDate)
+    getRevenueRollup(from, to)
       .then((data) => { if (alive) setRows(data || []); })
       .catch((e) => { if (alive) setError(e.message || 'Failed to load'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [range.startDate, range.endDate]);
+  }, [from, to]);
 
-  const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.org_id)), [rows]));
-  const tableRef = useRef(null);
-  const money = (v) => (v == null ? '—' : formatNPR(v));
-  const pct = (v) => (v == null ? 'Not configured' : `${Number(v)}%`);
+  const sum = (k) => rows.reduce((t, r) => t + Number(r[k] || 0), 0);
+  const open = (r) => r && navigate(`/platform/dashboard/${r.org_id}`);
+  const owing = rows.filter((r) => Number(r.net_owed) > 0).sort((a, b) => b.net_owed - a.net_owed);
+  const shown = rows.filter((r) => r.org_name.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
-    <div className="min-h-screen bg-background">
-      <PlatformNav />
-      <main className="max-w-6xl mx-auto px-6 py-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-heading-semibold text-xl text-text-primary">Revenue & Commission</h2>
-          <div className="w-48">
-            <CustomSelect value={preset} onChange={setPreset}
-              options={PERIOD_PRESETS.map((p) => ({ value: p.id, label: p.label }))} />
-          </div>
-        </div>
-        <p className="font-body text-sm text-text-secondary">{range.startDate} → {range.endDate}</p>
-        <p className="font-body text-xs text-text-secondary">
-          Sales are counted once (non-wallet bookings + voucher &amp; membership top-ups). Post-hoc voucher
-          voids and membership-deposit refunds are not netted out.
-        </p>
-
-        {error && <p className="font-body text-sm text-error">{error}</p>}
-        {loading ? (
-          <p className="font-body text-sm text-text-secondary">Loading…</p>
-        ) : (
-          <div className="bg-surface rounded-spa-lg shadow-spa-resting">
-            <BulkBar sel={sel} tableRef={tableRef} name="clients" />
-            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Clients" size="sm" className="font-data">
-              <TableHeader>
-                {selectColumn()}
-                <TableColumn id="client" isRowHeader>Client</TableColumn>
-                <TableColumn id="sales" className="text-end">Sales (range)</TableColumn>
-                <TableColumn id="rate" className="text-end">Rate</TableColumn>
-                <TableColumn id="commission" className="text-end">Commission (range)</TableColumn>
-                <TableColumn id="owed" className="text-end">Owed to date</TableColumn>
-                <TableColumn id="collected" className="text-end">Collected</TableColumn>
-                <TableColumn id="net" className="text-end">Net owed</TableColumn>
-                {actionColumn()}
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.org_id} id={r.org_id}
-                    onAction={() => navigate(`/platform/dashboard/${r.org_id}`)}
-                    className="cursor-pointer hover:bg-background-secondary-hover">
-                    {selectCell(r.org_name)}
-                    <TableCell className="font-body text-text-primary">{r.org_name}</TableCell>
-                    <TableCell className="text-end tabular-nums">{money(r.gross_total)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{pct(r.active_rate_percent)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{money(r.commission_for_range)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{money(r.commission_owed_to_date)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{money(r.collected_to_date)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{money(r.net_owed)}</TableCell>
-                    {actionCell(<RowMenu label={r.org_name} items={[{ label: 'Open', icon: 'ExternalLink', onClick: () => navigate(`/platform/dashboard/${r.org_id}`) }]} />)}
-                  </TableRow>
-                ))}
-                {rows.length === 0 && (
-                  <TableRow id="empty" isDisabled><TableCell colSpan={9} className="py-6 text-center font-body text-text-secondary">No orgs.</TableCell></TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </main>
-    </div>
+    <PlatformShell title={overview ? 'Overview' : 'Businesses'}>
+      <PeriodPicker period={period} />
+      {error && <p role="alert" className="text-body-regular text-status-rose-text">{error}</p>}
+      {!rows.length && (loading || error) ? loading && <p className="text-body-regular text-text-secondary">Loading…</p> : overview ? <>
+        <Stats stats={[stat(RiShoppingBag3Line, 'Total sales', money(sum('gross_total')), 'Period'), stat(RiPercentLine, 'Our commission', money(sum('commission_for_range')), 'Period'),
+          stat(RiBankCardLine, 'Collected', money(sum('collected_to_date')), 'All time', 'lime'), stat(RiReceiptLine, 'Still owed', money(sum('net_owed')), 'Today', 'rose')]} />
+        <Section title="Needs attention" note={owing.length ? `${owing.length} ${owing.length === 1 ? 'business owes' : 'businesses owe'} commission, largest first.` : 'Nobody owes commission.'}>
+          <Grid label="Owing" num={[1, 2, 3]} cols={['Business', 'Owed to date', 'Collected', 'Still owed']} empty="Nobody owes commission." onRow={(i) => open(owing[Number(i)])}
+            rows={owing.map((r) => [r.org_name, money(r.commission_owed_to_date), money(r.collected_to_date), <Bold>{money(r.net_owed)}</Bold>])} />
+        </Section>
+      </> : <ListCard count={shown.length} noun="business" plural="businesses" filters={<Input aria-label="Search businesses" placeholder="Search" leadingIcon={RiSearchLine} className="w-56" value={q} onChange={setQ} />}>
+        <Grid label="Businesses" num={[1, 2, 3, 4, 5, 6]} empty="No business matches." onRow={(i) => open(shown[Number(i)])}
+          cols={['Business', 'Sales', 'Rate', 'Commission', 'Owed to date', 'Collected', 'Still owed']}
+          rows={shown.map((r) => [r.org_name, money(r.gross_total), pct(r.active_rate_percent), money(r.commission_for_range), money(r.commission_owed_to_date), money(r.collected_to_date), money(r.net_owed)])} />
+      </ListCard>}
+      <p className="text-caption-1-medium text-text-tertiary">{SALES_NOTE}</p>
+    </PlatformShell>
   );
 };
 

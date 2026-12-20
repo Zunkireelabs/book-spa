@@ -618,3 +618,30 @@
     display: none;
   }
 }
+
+/* mockup only: chart tokens missing from this older theme copy */
+:root {
+  --color-chart-track: var(--color-neutral-200);
+  --color-chart-cursor: var(--color-neutral-300);
+  --color-chart-neutral: var(--color-neutral-300);
+  --color-chart-1: var(--color-teal-400);
+  --color-chart-1-active: var(--color-teal-500);
+  --color-chart-2: var(--color-lime-400);
+  --color-chart-2-active: var(--color-lime-500);
+  --color-chart-3: var(--color-pink-400);
+  --color-chart-3-active: var(--color-pink-500);
+  --color-chart-4: var(--color-sky-400);
+  --color-chart-4-active: var(--color-sky-500);
+  --color-chart-5: var(--color-purple-400);
+  --color-chart-5-active: var(--color-purple-500);
+  --color-chart-6: var(--color-blue-400);
+  --color-chart-6-active: var(--color-blue-500);
+  --color-chart-7: var(--color-emerald-400);
+  --color-chart-7-active: var(--color-emerald-500);
+  --color-chart-8: var(--color-yellow-400);
+  --color-chart-8-active: var(--color-yellow-500);
+  --color-chart-9: var(--color-indigo-400);
+  --color-chart-9-active: var(--color-indigo-500);
+  --color-chart-agents-bar: var(--color-purple-300);
+  --color-chart-agents-bar-active: var(--color-purple-400);
+}

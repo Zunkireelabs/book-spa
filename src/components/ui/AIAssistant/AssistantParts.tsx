@@ -19,7 +19,7 @@ function Pick({ icon: I, options, start, className, tone = "plain", align = "sta
   const [v, setV] = useState(start);
   return (
     <Dropdown isOpen={open} onOpenChange={setOpen}>
-      <DropdownTrigger aria-label={v} className={cx("flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-body-regular text-text-secondary hover:bg-background-primary-hover", tone === "fill" && "bg-background-secondary-default px-2 hover:bg-background-tertiary-default", open && "bg-background-primary-active", className)}>
+      <DropdownTrigger aria-label={v} className={cx("flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-body-regular text-text-secondary hover:bg-background-primary-hover", tone === "fill" && "bg-background-secondary-default px-2 hover:bg-background-tertiary-default", open && "bg-background-primary-active", className)}>
         {I && <I className="size-4" aria-hidden />}{v}{chevron && <RiArrowDownSLine className="size-3.5" aria-hidden />}
       </DropdownTrigger>
       <DropdownPopover aria-label={v} placement={align === "end" ? "bottom end" : "bottom start"} className="w-[180px] p-1.5"><DropdownGroup>{options.map((o) => <DropdownItem key={o} onSelect={() => { setV(o); setOpen(false); }} className="px-2 py-1.5"><span className={cx("truncate text-body-medium", o === v ? "text-primary" : "text-text-primary")}>{o}</span></DropdownItem>)}</DropdownGroup></DropdownPopover>
@@ -27,7 +27,7 @@ function Pick({ icon: I, options, start, className, tone = "plain", align = "sta
   );
 }
 
-export function AssistantComposer({ busy, className, onSend }: { busy?: boolean; className?: string; onSend: (text: string) => void }) {
+export function AssistantComposer({ busy, className, onSend, scopes = [["Lazimpat", "Patan", "All branches"], ["Today", "This week", "This month", "Last month"]] }: { busy?: boolean; className?: string; onSend: (text: string) => void; scopes?: string[][] }) {
   const [value, setValue] = useState("");
   const submit = (e: React.FormEvent) => { e.preventDefault(); const t = value.trim(); if (t && !busy) { onSend(t); setValue(""); } };
   return (
@@ -41,8 +41,8 @@ export function AssistantComposer({ busy, className, onSend }: { busy?: boolean;
           <Button type="submit" size="small" iconOnly leadingIcon={RiArrowUpLine} aria-label="Send" disabled={busy || !value.trim()} className="rounded-full" />
         </form>
       </ComposerLoader>
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex min-w-0 items-center gap-1"><Pick chevron={false} icon={RiBuilding2Line} start="Lazimpat" options={["Lazimpat", "Patan", "All branches"]} /><Pick chevron={false} icon={RiCalendarLine} start="Today" options={["Today", "This week", "This month", "Last month"]} /></div>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 px-1">
+        <div className="flex min-w-0 items-center gap-1"><Pick chevron={false} icon={RiBuilding2Line} start={scopes[0][0]} options={scopes[0]} /><Pick chevron={false} icon={RiCalendarLine} start={scopes[1][0]} options={scopes[1]} /></div>
         <div className="flex shrink-0 items-center gap-2"><Pick chevron={false} icon={RiSparklingLine} align="end" start="Ask" options={["Ask", "Agent"]} /><ContextRing pct={57} /></div>
       </div>
     </div>
@@ -62,12 +62,12 @@ export function AssistantHeader({ title, expanded, onNew, onHistory, onExpand, o
   );
 }
 
-export function AssistantWelcome({ name, left = false }: { name: string; left?: boolean }) {
+export function AssistantWelcome({ name, left = false, hint = "Ask about bookings, staff, sales or customers." }: { name: string; left?: boolean; hint?: string }) {
   return (
     <div className={cx("flex flex-col", left ? "items-start text-start" : "items-center text-center")}>
       <div className={cx("flex flex-col gap-3", left ? "items-start" : "items-center")}>
         <span className="grid size-10 place-items-center rounded-xl bg-background-secondary-default text-primary"><RiSparklingLine className="size-5" aria-hidden /></span>
-        <div><p className="text-title-2-medium text-text-primary">Hi {name}, how can I help?</p><p className="mt-1 text-body-regular text-text-secondary">Ask about bookings, staff, sales or customers.</p></div>
+        <div><p className="text-title-2-medium text-text-primary">Hi {name}, how can I help?</p><p className="mt-1 text-body-regular text-text-secondary">{hint}</p></div>
       </div>
     </div>
   );

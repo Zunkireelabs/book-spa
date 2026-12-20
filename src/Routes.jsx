@@ -30,6 +30,7 @@ const ServiceDetailPage = lazy(() => import("pages/service-detail"));
 const CustomerDetailPage = lazy(() => import("pages/customer-detail"));
 const StaffProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/StaffProfilePreview")) : null; // dev-only look, sample data
 const CustomerProfilePreview = import.meta.env.DEV ? lazy(() => import("pages/preview/CustomerProfilePreview")) : null; // dev-only look, sample data
+const PlatformAdminPreview = import.meta.env.DEV ? lazy(() => import("pages/preview/PlatformAdminPreview")) : null;
 const CustomerSentMessagesPage = lazy(() => import("pages/customer-sent-messages"));
 const BranchManagerDashboard = lazy(() => import("pages/branch-manager-dashboard"));
 const AttendanceCalendarPage = lazy(() => import("pages/attendance-calendar"));
@@ -43,9 +44,8 @@ const MessagesPage = lazy(() => import("pages/messages"));
 const AssistantPage = lazy(() => import("pages/assistant"));
 const NotFound = lazy(() => import("pages/NotFound"));
 const PlatformLogin = lazy(() => import("pages/platform/PlatformLogin"));
-const PlatformDashboard = lazy(() => import("pages/platform/PlatformDashboard"));
 const PlatformOrgDetail = lazy(() => import("pages/platform/PlatformOrgDetail"));
-const PlatformNotices = lazy(() => import("pages/platform/PlatformNotices"));
+const PlatformApp = lazy(() => import("pages/platform/PlatformApp"));
 
 // Wrapper component that provides tenant context
 const TenantWrapper = ({ children }) => (
@@ -197,6 +197,7 @@ const AppRoutes = () => {
 
         {CustomerProfilePreview && <Route path="/preview/customer-profile" element={<CustomerProfilePreview />} />}
         {StaffProfilePreview && <Route path="/preview/staff-profile" element={<StaffProfilePreview />} />}
+        {PlatformAdminPreview && <Route path="/preview/platform-admin" element={<PlatformAdminPreview />} />}
 
         {/* Org-scoped customer detail */}
         <Route path="/:orgSlug/customers/:customerId" element={
@@ -220,12 +221,22 @@ const AppRoutes = () => {
             } />
             <Route path="/platform/dashboard" element={
               <PlatformAuthProvider>
-                <ProtectedPlatformRoute><PlatformDashboard /></ProtectedPlatformRoute>
+                <ProtectedPlatformRoute><PlatformApp /></ProtectedPlatformRoute>
+              </PlatformAuthProvider>
+            } />
+            <Route path="/platform/businesses" element={
+              <PlatformAuthProvider>
+                <ProtectedPlatformRoute><PlatformApp /></ProtectedPlatformRoute>
               </PlatformAuthProvider>
             } />
             <Route path="/platform/notices" element={
               <PlatformAuthProvider>
-                <ProtectedPlatformRoute><PlatformNotices /></ProtectedPlatformRoute>
+                <ProtectedPlatformRoute><PlatformApp /></ProtectedPlatformRoute>
+              </PlatformAuthProvider>
+            } />
+            <Route path="/platform/billing" element={
+              <PlatformAuthProvider>
+                <ProtectedPlatformRoute><PlatformApp /></ProtectedPlatformRoute>
               </PlatformAuthProvider>
             } />
             <Route path="/platform/dashboard/:orgId" element={

@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import Button from 'components/ui/Button';
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import CustomSelect from 'components/ui/CustomSelect';
-import PlatformNav from './components/PlatformNav';
+import PlatformShell from './components/PlatformShell';
+import { Stats, stat, Section } from './components/kit';
+import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
+import { RiShoppingBag3Line, RiBankCardLine } from '@remixicon/react';
 import {
-  listRates, listCollections, collectCommission, getOrgBookings,
+  listRates, listCollections, getOrgBookings,
   getOrgMembershipDeposits, getOrgVoucherSales,
-  getRevenueRollup, previewBlendedCommission, formatNPR,
+  getRevenueRollup, formatNPR,
 } from 'services/platformApi';
 import { getTodayISO, toISO } from 'utils/periodPresets';
 import { exportRowsToExcel, exportSheetsToExcel } from 'utils/exportExcel';
@@ -15,11 +18,6 @@ import { PageNav } from '../branch-manager-dashboard/components/Area/listKit';
 import { canonicalMode } from 'lib/dayMoney';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
-
-const BASIS_OPTIONS = [
-  { value: 'vat_inclusive', label: 'VAT inclusive (rate on full amount)' },
-  { value: 'vat_exclusive', label: 'VAT exclusive (back VAT out first)' },
-];
 
 // Same exclusion list as migration-142's platform_org_sales_base (originally
 // migration-116) — these payment modes settle out of a wallet/membership/package
@@ -69,8 +67,6 @@ const ALL_TIME_FROM = '2000-01-01';
 // Hard mathematical ceiling — matches the chk_vat_rate_sane DB constraint
 // (migration-126). VAT backs out of gross sales as 1 + rate/100, so anything
 // above 100 has no sane interpretation.
-const VAT_RATE_MAX = 100;
-
 const PlatformOrgDetail = () => {
   const { orgId } = useParams();
 
@@ -82,11 +78,6 @@ const PlatformOrgDetail = () => {
   const [error, setError] = useState('');
 
   const [orgRollup, setOrgRollup] = useState(null);
-  const [rollupLoading, setRollupLoading] = useState(true);
-
-  const activeRate = rates.find((r) => !r.effective_to);
-  const lastCollection = collections[0]; // platform_list_collections orders by collected_at DESC
-
   // Uncollected-since date: day after the latest recorded collection's period end,
   // else the oldest rate's start date, else today (nothing to collect on yet).
   const uncollectedSince = useMemo(() => {
@@ -100,41 +91,13 @@ const PlatformOrgDetail = () => {
     return ALL_TIME_FROM;
   }, [collections, rates]);
 
-  // Collect-commission wizard — period always defaults to "last collection's end
-  // → today" so each cycle starts fresh from where the last one left off; the
-  // dates stay editable for a custom-range override.
+  // Dates default to "last collection's end → today" and stay editable.
   const [wizFrom, setWizFrom] = useState(uncollectedSince);
   const [wizTo, setWizTo] = useState(getTodayISO());
   useEffect(() => {
     setWizFrom(uncollectedSince);
     setWizTo(getTodayISO());
   }, [uncollectedSince]);
-
-  const [wizBasis, setWizBasis] = useState('vat_inclusive');
-  const [wizVat, setWizVat] = useState('13');
-  const [wizRate, setWizRate] = useState('');
-  const [wizNotes, setWizNotes] = useState('');
-  const [wizActualAmount, setWizActualAmount] = useState('');
-  const [confirming, setConfirming] = useState(false);
-  const [collecting, setCollecting] = useState(false);
-
-  // Prefill the wizard's basis/VAT%/cut% from the last collection's snapshot
-  // (what actually applied last cycle), falling back to the currently open
-  // rate row for orgs that have a rate but no collection yet. Runs once, the
-  // first time either list has data, so it never clobbers an in-progress edit.
-  const prefilledRef = useRef(false);
-  useEffect(() => {
-    if (prefilledRef.current) return;
-    const src = lastCollection?.rate_percent != null ? lastCollection : activeRate;
-    if (!src) return;
-    prefilledRef.current = true;
-    setWizBasis(src.commission_basis);
-    setWizVat(String(src.vat_rate_percent));
-    setWizRate(String(src.rate_percent));
-  }, [lastCollection, activeRate]);
-
-  const effectiveFrom = wizFrom;
-  const effectiveTo = wizTo;
 
   // Rates/collections aren't period-scoped (full history) — only refetch on
   // org change or after a commission is collected, never on a date edit.
@@ -164,13 +127,11 @@ const PlatformOrgDetail = () => {
 
   useEffect(() => {
     let alive = true;
-    setRollupLoading(true);
-    getRevenueRollup(effectiveFrom, effectiveTo)
+    getRevenueRollup(wizFrom, wizTo)
       .then((rows) => { if (alive) setOrgRollup((rows || []).find((r) => r.org_id === orgId) || null); })
-      .catch((e) => { if (alive) setError(e.message || 'Failed to load revenue'); })
-      .finally(() => { if (alive) setRollupLoading(false); });
+      .catch((e) => { if (alive) setError(e.message || 'Failed to load revenue'); });
     return () => { alive = false; };
-  }, [orgId, effectiveFrom, effectiveTo]);
+  }, [orgId, wizFrom, wizTo]);
 
   const bookingRows = useMemo(() => toBookingRows(bookings), [bookings]);
   const membershipRows = useMemo(() => toMembershipRows(membershipDeposits), [membershipDeposits]);
@@ -214,40 +175,8 @@ const PlatformOrgDetail = () => {
     { value: 'vouchers', label: 'Paid Vouchers' },
   ];
 
+  const [tab, setTab] = useState('history');
   const grossSales = Number(orgRollup?.gross_total || 0);
-  const wizVatNum = Number(wizVat || 0);
-  const wizRateNum = Number(wizRate || 0);
-  const commissionBase = wizBasis === 'vat_exclusive' ? grossSales / (1 + wizVatNum / 100) : grossSales;
-  const computedCommission = commissionBase * wizRateNum / 100;
-
-  // The rate row with the latest effective_from — the currently-open rate
-  // if one exists (an org's open row always has the latest effective_from
-  // by construction), otherwise the most recent closed segment for an org
-  // with no open rate at all.
-  const mostRecentRate = rates.length > 0
-    ? rates.reduce((latest, r) => (r.effective_from > latest.effective_from ? r : latest), rates[0])
-    : null;
-
-  // True when this period would hit platform_collect_commission's backdate
-  // guard (migration-123/144) — Period Start predates the most recent rate
-  // segment AND there's more than one historical rate segment, so the flat
-  // Basis/VAT%/Cut% inputs above don't apply: the backend will blend each
-  // overlapping segment's own rate instead of the typed-in one.
-  const willBlend = !!mostRecentRate && wizFrom < mostRecentRate.effective_from && rates.length > 1;
-
-  const [blendedPreview, setBlendedPreview] = useState(null);
-  const [blendedPreviewLoading, setBlendedPreviewLoading] = useState(false);
-  useEffect(() => {
-    if (!willBlend) { setBlendedPreview(null); return; }
-    let alive = true;
-    setBlendedPreviewLoading(true);
-    previewBlendedCommission(orgId, wizFrom, wizTo)
-      .then((res) => { if (alive) setBlendedPreview(res); })
-      .catch((e) => { if (alive) setError(e.message || 'Failed to preview blended commission'); })
-      .finally(() => { if (alive) setBlendedPreviewLoading(false); });
-    return () => { alive = false; };
-  }, [willBlend, orgId, wizFrom, wizTo]);
-
   const buildCollectionSummaryRows = (list) => list.map((c) => {
     const vatExclBase = c.gross_sales == null ? null
       : c.commission_basis === 'vat_exclusive' ? c.gross_sales / (1 + Number(c.vat_rate_percent || 0) / 100)
@@ -333,21 +262,6 @@ const PlatformOrgDetail = () => {
     }
   };
 
-  // Present-period export — the not-yet-collected numbers currently shown in
-  // the Collect Commission panel, for whatever Period start/end is selected.
-  const handleExportPresentPeriodSummary = async () => {
-    try {
-    await exportRowsToExcel(`commission-present-period-summary-${orgId}`, [{
-      'Period Start': wizFrom,
-      'Period End': wizTo,
-      'Sales (Period)': grossSales,
-      'Owed To Date': orgRollup?.commission_owed_to_date == null ? '' : Number(orgRollup.commission_owed_to_date),
-      'Collected To Date': orgRollup?.collected_to_date == null ? '' : Number(orgRollup.collected_to_date),
-      'Net Owed': orgRollup?.net_owed == null ? '' : Number(orgRollup.net_owed),
-    }], 'Present Period Summary');
-    } catch (e) { setError(e.message || 'Export failed'); }
-  };
-
   // Itemized export for the present period — exactly what's on screen in the
   // Paid Bookings/Memberships/Vouchers table below (already loaded, no extra
   // fetch), respecting the current branch/type filters (what you see is what
@@ -361,158 +275,30 @@ const PlatformOrgDetail = () => {
     } catch (e) { setError(e.message || 'Export failed'); }
   };
 
-  const submitCollect = async () => {
-    setCollecting(true);
-    try {
-      await collectCommission({
-        orgId, periodStart: wizFrom, periodEnd: wizTo,
-        ratePercent: wizRateNum, basis: wizBasis, vatRatePercent: wizVatNum,
-        collectedAt: getTodayISO(), notes: wizNotes, actualAmount: wizActualAmount,
-      });
-      setWizNotes('');
-      setWizActualAmount('');
-      setConfirming(false);
-      reloadRatesAndCollections();
-    } catch (err) { setError(err.message); }
-    finally { setCollecting(false); }
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      <PlatformNav />
-      <main className="max-w-6xl mx-auto px-6 py-6 space-y-4">
-        <Link to="/platform/dashboard" className="font-body text-sm text-primary hover:underline">← All clients</Link>
-        {error && <p className="font-body text-sm text-error">{error}</p>}
-
-        <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-6 items-start">
-          {/* Period filter — drives every section on this page (Collect Commission,
-              Collection history, and the Paid Bookings/Memberships/Vouchers drill-in) */}
-          <aside className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3 lg:sticky lg:top-6">
-            <h3 className="font-heading font-heading-semibold text-text-primary text-sm">Period</h3>
-            <label className="font-body text-sm text-text-secondary block">Start
-              <input type="date" value={wizFrom} onChange={(e) => setWizFrom(e.target.value)}
-                className="block border border-border rounded-spa px-2 py-1 w-full mt-1" />
-            </label>
-            <label className="font-body text-sm text-text-secondary block">End
-              <input type="date" value={wizTo} onChange={(e) => setWizTo(e.target.value)}
-                className="block border border-border rounded-spa px-2 py-1 w-full mt-1" />
-            </label>
-            <div className="pt-2 border-t border-border">
-              <span className="font-body text-sm text-text-secondary block mb-1">Branch</span>
-              <CustomSelect value={branchFilter} onChange={setBranchFilter} options={branchOptions} />
-            </div>
-          </aside>
-
-          <div className="space-y-6 min-w-0">
-
-        {/* Collect Commission wizard */}
-        <section className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="font-heading font-heading-semibold text-text-primary">Collect Commission</h3>
-            <Button variant="secondary" size="sm" onClick={handleExportPresentPeriodSummary} disabled={rollupLoading}>Export Excel (Present Period Summary)</Button>
-          </div>
-
-          {rollupLoading ? (
-            <p className="font-body text-sm text-text-secondary">Loading…</p>
-          ) : (
-            <>
-              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4 font-data text-sm pt-2 border-t border-border">
-                <div>
-                  <dt className="font-body text-xs text-text-secondary">Sales (period)</dt>
-                  <dd className="text-text-primary">{formatNPR(grossSales)}</dd>
-                </div>
-                <div>
-                  <dt className="font-body text-xs text-text-secondary">Owed to date</dt>
-                  <dd className="text-text-primary">{orgRollup?.commission_owed_to_date == null ? '—' : formatNPR(orgRollup.commission_owed_to_date)}</dd>
-                </div>
-                <div>
-                  <dt className="font-body text-xs text-text-secondary">Collected to date</dt>
-                  <dd className="text-text-primary">{formatNPR(orgRollup?.collected_to_date)}</dd>
-                </div>
-                <div>
-                  <dt className="font-body text-xs text-text-secondary">Net owed</dt>
-                  <dd className="text-text-primary font-heading-semibold">{orgRollup?.net_owed == null ? '—' : formatNPR(orgRollup.net_owed)}</dd>
-                </div>
-              </dl>
-
-              {willBlend && (
-                <p className="font-body text-xs text-text-secondary pt-2 border-t border-border">
-                  This period starts before the org's most recent rate ({mostRecentRate.effective_from}) and
-                  spans multiple historical rate changes — commission will be calculated per rate
-                  segment automatically. Basis/VAT%/Cut% below are ignored for this collection.
-                </p>
-              )}
-              <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-border">
-                <div className="w-64">
-                  <span className="font-body text-sm text-text-secondary">Basis</span>
-                  <CustomSelect value={wizBasis} onChange={setWizBasis} options={BASIS_OPTIONS} />
-                </div>
-                <label className="font-body text-sm text-text-secondary">VAT %
-                  <input type="number" step="0.01" value={wizVat} onChange={(e) => setWizVat(e.target.value)}
-                    className={`block border rounded-spa px-2 py-1 w-20 ${wizVatNum > VAT_RATE_MAX ? 'border-error' : 'border-border'}`} />
-                  {wizVatNum > VAT_RATE_MAX && (
-                    <span className="block text-xs text-error mt-0.5">Max {VAT_RATE_MAX}%</span>
-                  )}
-                </label>
-                <label className="font-body text-sm text-text-secondary">Cut %
-                  <input type="number" step="0.01" value={wizRate} onChange={(e) => setWizRate(e.target.value)}
-                    className="block border border-border rounded-spa px-2 py-1 w-24" />
-                </label>
-              </div>
-              <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-border">
-                <label className="font-body text-sm text-text-secondary">Actual amount collected (if different)
-                  <input type="number" step="0.01" placeholder="Use computed" value={wizActualAmount}
-                    onChange={(e) => setWizActualAmount(e.target.value)}
-                    className="block border border-border rounded-spa px-2 py-1 w-40" />
-                </label>
-                <label className="font-body text-sm text-text-secondary flex-1 min-w-40">Notes
-                  <input value={wizNotes} onChange={(e) => setWizNotes(e.target.value)}
-                    className="block border border-border rounded-spa px-2 py-1 w-full" />
-                </label>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-border">
-                <div>
-                  <p className="font-body text-xs text-text-secondary">Commission ({wizFrom} → {wizTo})</p>
-                  <p className="font-data text-lg font-heading-semibold text-text-primary">
-                    {willBlend
-                      ? (blendedPreviewLoading ? 'Loading…' : formatNPR(blendedPreview?.amount))
-                      : formatNPR(computedCommission)}
-                  </p>
-                  {willBlend && <p className="font-body text-xs text-text-secondary">Blended across historical rate periods</p>}
-                  {wizActualAmount !== '' && (
-                    <p className="font-body text-xs text-text-secondary">Will record actual: {formatNPR(Number(wizActualAmount))}</p>
-                  )}
-                </div>
-                {!confirming ? (
-                  <Button onClick={() => setConfirming(true)} disabled={willBlend
-                      ? (blendedPreviewLoading || blendedPreview == null)
-                      : (!wizRateNum || Number.isNaN(wizVatNum) || wizRateNum < 0 || wizVatNum < 0 || wizVatNum > VAT_RATE_MAX)}>Collect Commission</Button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="font-body text-sm text-text-secondary">
-                      {willBlend
-                        ? `Record ${wizActualAmount !== '' ? formatNPR(Number(wizActualAmount)) : formatNPR(blendedPreview?.amount)} (blended across historical rates)?`
-                        : `Record ${wizActualAmount !== '' ? formatNPR(Number(wizActualAmount)) : formatNPR(computedCommission)} at ${wizRateNum}% · ${wizBasis === 'vat_exclusive' ? `VAT-excl @ ${wizVatNum}%` : 'VAT-incl'}?`}
-                    </span>
-                    <Button variant="secondary" size="sm" onClick={() => setConfirming(false)} disabled={collecting}>Cancel</Button>
-                    <Button size="sm" loading={collecting} onClick={submitCollect} disabled={collecting}>{collecting ? 'Collecting…' : 'Confirm & Collect'}</Button>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </section>
+    <PlatformShell title={orgRollup?.org_name || 'Business'} crumbs={[['Businesses', '/platform/businesses'], [orgRollup?.org_name || 'Business']]}>
+        {error && <p role="alert" className="text-body-regular text-status-rose-text">{error}</p>}
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-body-regular text-text-secondary">From
+            <input type="date" value={wizFrom} onChange={(e) => setWizFrom(e.target.value)}
+              className="mt-1 block rounded-spa border border-border px-2 py-1" />
+          </label>
+          <label className="text-body-regular text-text-secondary">To
+            <input type="date" value={wizTo} onChange={(e) => setWizTo(e.target.value)}
+              className="mt-1 block rounded-spa border border-border px-2 py-1" />
+          </label>
+          <div className="w-48"><CustomSelect value={branchFilter} onChange={setBranchFilter} options={branchOptions} /></div>
+        </div>
+        <Stats stats={[stat(RiShoppingBag3Line, 'Sales', formatNPR(grossSales), 'Period'), stat(RiBankCardLine, 'Collected', formatNPR(orgRollup?.collected_to_date), 'Total', 'lime')]} />
+        <Tabs selectedKey={tab} onSelectionChange={setTab}>
+          <TabList aria-label="Business sections" className="overflow-x-auto"><Tab id="history">Collection history</Tab><Tab id="sales">Paid sales</Tab></TabList>
+        </Tabs>
 
         {/* Collection history */}
-        <section className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="font-heading font-heading-semibold text-text-primary">Collection history</h3>
-            <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={handleExportAllSummary} disabled={collections.length === 0}>Export All (Summary)</Button>
-              <Button variant="secondary" size="sm" onClick={handleExportAllDetail} disabled={collections.length === 0 || allDetailExporting}>{allDetailExporting ? 'Loading…' : 'Export All (Detail)'}</Button>
-            </div>
-          </div>
+        {tab === 'history' && <Section title="Collection history" action={<div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={handleExportAllSummary} disabled={collections.length === 0}>Export All (Summary)</Button>
+          <Button variant="secondary" size="sm" onClick={handleExportAllDetail} disabled={collections.length === 0 || allDetailExporting}>{allDetailExporting ? 'Loading…' : 'Export All (Detail)'}</Button>
+        </div>}>
           {collections.length === 0 ? (
             <p className="text-text-secondary font-body text-sm">Nothing collected yet.</p>
           ) : (
@@ -569,19 +355,15 @@ const PlatformOrgDetail = () => {
               </Table>
             </div>
           )}
-        </section>
+        </Section>}
 
         {/* Itemized paid drill-in */}
-        <section className="bg-surface rounded-spa-lg shadow-spa-resting p-4 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h3 className="font-heading font-heading-semibold text-text-primary">Paid Bookings, Memberships & Vouchers</h3>
-            <Button variant="secondary" size="sm" onClick={handleExportPresentPeriodDetail} disabled={drillRows.length === 0}>Export Excel (Detail)</Button>
-          </div>
+        {tab === 'sales' && <Section title="Paid bookings, memberships & vouchers" action={<Button variant="secondary" size="sm" onClick={handleExportPresentPeriodDetail} disabled={drillRows.length === 0}>Export Excel (Detail)</Button>}>
           <p className="font-body text-xs text-text-secondary">
             Paid only. Unpaid/refunded bookings are excluded (not new money, or not money yet), and
             wallet-funded portions of a booking (membership/referral/voucher redemption) are excluded
             here since they're already counted in Paid Memberships/Vouchers. Filtered by the Period
-            dates on the left — matches the "Sales (period)" figure above exactly.
+            dates above — matches the "Sales (period)" figure above exactly.
           </p>
 
           <SegmentedControl aria-label="Drill-down filter" className="max-w-full overflow-x-auto" selectedKeys={[drillFilter]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setDrillFilter(v); }}>
@@ -628,12 +410,8 @@ const PlatformOrgDetail = () => {
             <span className="font-body text-sm text-text-secondary">Subtotal</span>
             <span className="text-text-primary">{formatNPR(drillSubtotal)}</span>
           </div>
-        </section>
-
-          </div>
-        </div>
-      </main>
-    </div>
+        </Section>}
+    </PlatformShell>
   );
 };
 

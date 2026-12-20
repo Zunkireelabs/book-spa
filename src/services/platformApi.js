@@ -34,3 +34,6 @@ export const getOrgVoucherSales = (orgId, from, to) =>
   supabasePlatform.rpc('platform_get_org_voucher_sales', { p_org_id: orgId, p_from: from, p_to: to }).then(unwrap);
 
 export const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
+
+export const billingData = () => supabasePlatform.rpc('platform_billing_data').then(unwrap);
+export const billingRpc = (fn, args) => supabasePlatform.rpc(fn, args).then(unwrap);

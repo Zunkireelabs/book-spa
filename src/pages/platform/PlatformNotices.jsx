@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
-import PlatformNav from './components/PlatformNav';
+import PlatformShell from './components/PlatformShell';
 import NoticeContent from 'components/ui/NoticeContent';
 import ConfirmDialog from 'components/ui/ConfirmDialog';
 import { Checkbox } from 'components/ui/Checkbox';
@@ -33,7 +33,10 @@ const Field = ({ label, required, hint, error, children }) => (
   </div>
 );
 
-export default function PlatformNotices() {
+const Bare = ({ actions, children }) => <><div className="flex justify-end">{actions}</div>{children}</>;
+
+export default function PlatformNotices({ bare }) {
+  const Shell = bare ? Bare : PlatformShell;
   const [rows, setRows] = useState([]);
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -115,19 +118,8 @@ export default function PlatformNotices() {
   const preview = form && form.message.trim() ? { ...form, message: form.message.trim(), emoji: form.emoji.trim(), link_url: form.link_url.trim(), link_label: form.link_label.trim() } : null;
 
   return (
-    <div className="min-h-screen bg-background">
-      <PlatformNav />
-      <main className="max-w-6xl mx-auto px-6 py-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-heading font-heading-semibold text-xl text-text-primary">Notices</h2>
-            <p className="font-body text-sm text-text-secondary">Shown in the top strip of the staff app. One at a time; a version update shows first.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-body-2-semibold font-body">Now: {fmtNepal(new Date(now).toISOString())} Nepal</span>
-            {!form && <Button variant="primary" onClick={startNew}>+ New notice</Button>}
-          </div>
-        </div>
+    <Shell title="Notices" actions={!form && <Button variant="primary" onClick={startNew}>+ New notice</Button>}>
+        <p className="font-body text-sm text-text-secondary">Shown in the top strip of the staff app. One at a time; a version update shows first. Now: {fmtNepal(new Date(now).toISOString())} Nepal.</p>
         {error && <p role="alert" className="font-body text-sm text-error">{error}</p>}
 
         {form && (
@@ -202,7 +194,7 @@ export default function PlatformNotices() {
                     {actionCell(<RowMenu label={n.message} items={noticeItems(n)} />)}
                   </TableRow>
                 ))}
-                {rows.length === 0 && <TableRow id="empty" isDisabled><TableCell colSpan={6} className="py-6 text-center text-text-secondary">No notices yet.</TableCell></TableRow>}
+                {rows.length === 0 && <TableRow id="empty" isDisabled><TableCell colSpan={5} className="py-6 text-center text-text-secondary">No notices yet.</TableCell></TableRow>}
               </TableBody>
             </Table>
           </div>
@@ -219,7 +211,6 @@ export default function PlatformNotices() {
           </ul>
           </>
         )}
-      </main>
       {confirm && (
         <ConfirmDialog requireReason={false}
           title={confirm.kind === 'end' ? 'End this notice now?' : 'Remove this notice?'}
@@ -227,6 +218,6 @@ export default function PlatformNotices() {
           confirmLabel={confirm.kind === 'end' ? 'End now' : 'Remove'} confirmVariant={confirm.kind === 'end' ? 'primary' : 'danger'}
           onConfirm={runConfirm} onClose={() => setConfirm(null)} />
       )}
-    </div>
+    </Shell>
   );
 }

@@ -173,7 +173,7 @@ export function NotificationCenter({
       ref={ref}
       aria-label={title}
       className={cx(
-        "flex w-full max-w-[430px] flex-col overflow-hidden rounded-3xl border border-border-button-default bg-notification-center-background shadow-dropdown",
+        "flex w-full max-w-[430px] flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-dropdown",
         className,
       )}
       {...props}
@@ -217,11 +217,11 @@ export function NotificationCenter({
         </SegmentedControl>
       </div>
 
-      <div className="bg-notification-center-background p-1.5">
-        <div className="overflow-hidden rounded-2xl bg-background-secondary-default">
-          <div className="max-h-[516px] overflow-y-auto overscroll-contain bg-background-secondary-default p-2">
+      <div className="border-t border-separator-border">
+        <div>
+          <div className="max-h-[516px] overflow-y-auto overscroll-contain">
             {visibleNotifications.length === 0 ? (
-              <div className="flex min-h-64 flex-col items-center justify-center gap-2 rounded-2xl bg-background-primary-default px-6 text-center">
+              <div className="flex min-h-64 flex-col items-center justify-center gap-2 px-6 text-center">
                 <span className="flex size-11 items-center justify-center rounded-full bg-background-secondary-default text-foreground-icon-secondary">
                   <RiNotificationOffLine className="size-5" aria-hidden />
                 </span>
@@ -231,13 +231,13 @@ export function NotificationCenter({
                 </p>
               </div>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col divide-y divide-separator-border">
                 {visibleNotifications.map((item) => {
                   const unread = isUnread(item);
                   return (
                     <article
                       key={item.id}
-                      className="group/item relative flex gap-3 rounded-notification-card bg-background-primary-default px-3 py-3"
+                      className="group/item relative flex gap-3 px-4 py-3"
                     >
                       <NotificationVisual item={item} />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">

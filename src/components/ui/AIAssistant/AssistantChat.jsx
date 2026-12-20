@@ -1,9 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAIAssistant, STARTER_QUESTIONS } from 'contexts/AIAssistantContext';
-import ChatMessage from './ChatMessage';
-import { AssistantWelcome, AssistantComposer, AssistantStarters } from './AssistantParts';
+import AssistantView from './AssistantView';
 import { useAuth } from 'contexts/AuthContext';
-import TypingIndicator from './TypingIndicator';
 import { useActiveBranchId } from 'contexts/BranchContext';
 import { saveAssistantChat } from 'services/api';
 
@@ -58,12 +56,6 @@ const AssistantChat = ({ docked = false }) => {
   const { profile } = useAuth();
   const firstName = (profile?.full_name || '').split(' ')[0] || 'there';
   const [isTyping, setIsTyping] = useState(false);
-  const messagesEndRef = useRef(null);
-  const isNew = messages.length === 1 && messages[0].id === 'welcome' && !isTyping;
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
 
   const handleSendMessage = async (content) => {
     const userMessage = { id: `user-${Date.now()}`, role: 'user', content, timestamp: new Date() };
@@ -80,53 +72,7 @@ const AssistantChat = ({ docked = false }) => {
     setIsTyping(false);
   };
 
-  // The full page (mockup 4): the chat in one soft panel beside the sidebar, its text column centred.
-  if (docked) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col px-4 pb-3">
-        {isNew ? (
-          <>
-            <div className="flex flex-1 flex-col justify-end gap-5 overflow-y-auto pb-20">
-              <AssistantWelcome name={firstName} left />
-              <AssistantStarters questions={STARTER_QUESTIONS} onPick={handleSendMessage} />
-            </div>
-            <AssistantComposer busy={isTyping} onSend={handleSendMessage} />
-          </>
-        ) : (
-          <>
-            <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain py-4 text-sm leading-normal">
-              {messages.filter(m => m.id !== 'welcome').map(message => <ChatMessage key={message.id} message={message} />)}
-              {isTyping && <TypingIndicator />}
-              <div ref={messagesEndRef} />
-            </div>
-            <AssistantComposer busy={isTyping} onSend={handleSendMessage} />
-          </>
-        )}
-      </div>
-    );
-  }
-
-  return (
-        <div className="flex h-full min-h-0 bg-background-primary-default p-2.5">
-      <section className="flex min-w-0 flex-1 flex-col rounded-[20px] border border-separator-border bg-background-primary-default p-2.5">
-        {isNew ? (
-          <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col justify-center gap-20 overflow-y-auto px-3">
-            <AssistantWelcome name={firstName} />
-            <AssistantComposer busy={isTyping} onSend={handleSendMessage} className="border border-separator-border bg-background-primary-default" />
-          </div>
-        ) : (
-          <>
-            <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-3 py-3 text-sm leading-normal">
-              {messages.filter(m => m.id !== 'welcome').map(message => <ChatMessage key={message.id} message={message} />)}
-              {isTyping && <TypingIndicator />}
-              <div ref={messagesEndRef} />
-            </div>
-            <div className="mx-auto w-full max-w-[880px] shrink-0 px-3"><AssistantComposer busy={isTyping} onSend={handleSendMessage} className="mb-6 border border-separator-border bg-background-primary-default" /></div>
-          </>
-        )}
-      </section>
-    </div>
-  );
+  return <AssistantView docked={docked} name={firstName} questions={STARTER_QUESTIONS} messages={messages.filter(m => m.id !== 'welcome')} isTyping={isTyping} onSend={handleSendMessage} />;
 };
 
 export default AssistantChat;
