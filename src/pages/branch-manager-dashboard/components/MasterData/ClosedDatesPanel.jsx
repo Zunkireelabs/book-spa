@@ -1,3 +1,5 @@
+import { SettingsAction, SettingsError, settingsCard } from '../Settings/SettingsKit';
+import { Menu, MenuItem } from 'components/ui/ListToolbarKit';
 import { nepalToday } from '../../../../utils/nepalTime';
 import Button from 'components/ui/Button';
 import { friendlyError } from '../../../../utils/friendlyError';
@@ -9,7 +11,8 @@ import {
   createClosedDateRange,
   deleteClosedDateRange,
 } from '../../../../services/api';
-import Tooltip from 'components/ui/Tooltip';
+import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
+import { actionColumn, actionCell } from 'components/ui/TableKit';
 import ModalShell from '../../../../components/ui/ModalShell';
 
 import { Textarea } from 'components/base/textarea/textarea';
@@ -125,71 +128,68 @@ const ClosedDatesPanel = ({ branchId }) => {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          {/* No heading: the AreaPage title is already "Closed Dates". */}
-          <p className="font-body text-sm text-text-secondary max-w-xl">
-            List the dates your business is closed for public holidays, maintenance, or any other reason.
-            Customers won't be able to place online bookings during these dates.
-          </p>
-        </div>
-        <Button iconName="Plus" onClick={openAddModal}>Add closed date</Button>
-      </div>
+    <div className="space-y-3">
+      <SettingsAction><Button size="sm" iconName="Plus" onClick={openAddModal}>Add closed date</Button></SettingsAction>
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="shrink-0" />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
+
+      {loading ? (
+        <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-16 rounded-2xl bg-background-secondary-default animate-pulse" />)}</div>
+      ) : ranges.length === 0 ? (
+        <div className={`${settingsCard} border-dashed py-14 text-center`}>
+          <Icon name="CalendarX2" size={22} className="mx-auto mb-2 text-text-tertiary" />
+          <p className="text-body-medium text-text-primary">No closed dates yet</p>
+          <p className="text-caption-1-medium text-text-secondary">Add one for your next holiday or maintenance day.</p>
         </div>
+      ) : (
+        <>
+        <ul aria-label="Closed dates" className={`md:hidden ${settingsCard} divide-y divide-separator-border`}>
+          {ranges.map((range) => (
+            <li key={range.blockId} className="flex items-start gap-2 p-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-body-medium text-text-primary">{formatRangeLabel(range.startDate, range.endDate)}</p>
+                <p className="text-caption-1-medium text-text-secondary">{range.days} day{range.days === 1 ? '' : 's'}{range.description && ` · ${range.description}`}</p>
+              </div>
+              <Menu title={`Actions for ${formatRangeLabel(range.startDate, range.endDate)}`} trigger={(open, toggle) => <Button variant="ghost" size="sm" iconOnly iconName="MoreVertical" aria-label={`Actions for ${formatRangeLabel(range.startDate, range.endDate)}`} aria-expanded={open} onClick={toggle} />}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); openEditModal(range); }}>Edit</MenuItem>
+                <MenuItem danger onClick={() => { close(); handleDelete(range); }}>Remove</MenuItem>
+              </>
+            )}
+          </Menu>
+            </li>
+          ))}
+        </ul>
+        <div className={`hidden md:block ${settingsCard} overflow-x-auto`}>
+          <Table aria-label="Closed dates" size="sm">
+            <TableHeader>
+              <TableColumn id="dates" isRowHeader>Dates</TableColumn>
+              <TableColumn id="reason">Reason</TableColumn>
+              <TableColumn id="days">Days</TableColumn>
+              {actionColumn()}
+            </TableHeader>
+            <TableBody>
+              {ranges.map((range) => (
+                <TableRow key={range.blockId} id={String(range.blockId)} className={removingId === range.blockId ? 'opacity-40' : ''}>
+                  <TableCell>{formatRangeLabel(range.startDate, range.endDate)}</TableCell>
+                  <TableCell className="text-text-secondary">{range.description || '—'}</TableCell>
+                  <TableCell className="tabular-nums">{range.days}</TableCell>
+                  {actionCell(<Menu title={`Actions for ${formatRangeLabel(range.startDate, range.endDate)}`} trigger={(open, toggle) => <Button variant="ghost" size="sm" iconOnly iconName="MoreVertical" aria-label={`Actions for ${formatRangeLabel(range.startDate, range.endDate)}`} aria-expanded={open} onClick={toggle} />}>
+            {(close) => (
+              <>
+                <MenuItem onClick={() => { close(); openEditModal(range); }}>Edit</MenuItem>
+                <MenuItem danger onClick={() => { close(); handleDelete(range); }}>Remove</MenuItem>
+              </>
+            )}
+          </Menu>)}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        </>
       )}
-
-      <div className="flex items-start gap-2.5 p-3 bg-background border border-border rounded-spa">
-        <Icon name="Info" size={15} className="text-text-secondary shrink-0 mt-0.5" />
-        <p className="font-body text-xs text-text-secondary">Online bookings can't be placed during closed dates.</p>
-      </div>
-
-      <div className="space-y-2">
-        {loading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-16 rounded-spa-lg border border-border bg-background animate-pulse" />
-          ))
-        ) : ranges.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-14 text-center border border-dashed border-border rounded-spa-lg animate-fade-in">
-            <div className="w-12 h-12 rounded-full bg-background flex items-center justify-center mb-3">
-              <Icon name="CalendarX2" size={22} className="text-text-tertiary" />
-            </div>
-            <p className="font-body font-body-medium text-sm text-text-primary">No closed dates yet</p>
-            <p className="font-caption text-xs text-text-secondary mt-1">Add one for your next holiday or maintenance day.</p>
-          </div>
-        ) : (
-          ranges.map((range, i) => (
-            <div
-              key={range.blockId}
-              className={`flex items-center gap-4 p-5 border border-border rounded-spa-lg bg-surface shadow-spa-resting hover:shadow-spa-elevated spa-transition-fast animate-slide-in ${
-                removingId === range.blockId ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
-              }`}
-              style={{ animationDelay: `${Math.min(i, 8) * 40}ms`, transition: 'opacity 180ms ease, transform 180ms ease, box-shadow 150ms ease' }}
-            >
-              <div className="shrink-0 w-12 h-12 rounded-full bg-slate-700 text-white flex items-center justify-center">
-                <Icon name="Lock" size={18} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-body font-body-semibold text-lg text-text-primary">
-                  {formatRangeLabel(range.startDate, range.endDate)}
-                </div>
-                <div className="font-caption text-xs text-text-secondary mt-0.5">
-                  {range.days} day{range.days === 1 ? '' : 's'} · Business closed
-                  {range.description && <span className="text-text-tertiary"> — {range.description}</span>}
-                </div>
-              </div>
-              <Button variant="secondary" size="sm" onClick={() => openEditModal(range)}>Edit</Button>
-              <Tooltip label="Remove" className="contents"><Button variant="ghost" size="sm" iconOnly iconName="Trash2" aria-label="Remove" onClick={() => handleDelete(range)} /></Tooltip>
-            </div>
-          ))
-        )}
-      </div>
 
       {modalOpen && (
         <ModalShell closeOnEscape={false} onClose={closeModal} className="max-w-xl" onClick={(e) => { if (e.target === e.currentTarget) closeModal(); }}>

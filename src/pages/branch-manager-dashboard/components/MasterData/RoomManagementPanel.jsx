@@ -1,5 +1,6 @@
+import { SettingsAction, SettingsError, settingsCard } from '../Settings/SettingsKit';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import Icon from '../../../../components/AppIcon';
+import { SearchField } from 'components/base/search-field/search-field';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { useFlashRow, rowTone, rowBar } from '../../../../components/ui/PanelFormKit';
@@ -14,7 +15,7 @@ import {
 } from '../../../../services/api';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
-import { StatusPill, ACTIVE_STATUS, ListTotal, SearchBox } from '../Area/listKit';
+import { StatusPill, ACTIVE_STATUS } from '../Area/listKit';
 
 const RoomManagementPanel = ({ branchId }) => {
   const { enableRooms, locationLabel, locationLabelPlural } = useIndustry();
@@ -96,40 +97,21 @@ const RoomManagementPanel = ({ branchId }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="font-heading font-heading-semibold text-lg text-text-primary">{locationLabel} Management</h3>
-          <p className="font-body text-sm text-text-secondary">{rooms.length} {locationLabelPlural} configured</p>
-        </div>
-        <Button variant="primary" iconName="Plus" onClick={() => setPanel({})}>
-          Add {locationLabel}
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <ListTotal count={loading ? null : filteredRooms.length} noun={filteredRooms.length === 1 ? locationLabel.toLowerCase() : locationLabelPlural.toLowerCase()} />
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField className="w-full sm:w-72" size="small" aria-label={`Search ${locationLabelPlural}`} placeholder={`Search ${locationLabelPlural}`} value={searchQuery} onChange={setSearchQuery} />
         {allUniqueAmenities.length > 1 && (
-          <div className="flex flex-wrap gap-2 items-center">
-            <span className="text-[10px] text-text-secondary uppercase font-bold mr-1">Filter by Feature:</span>
+          <div className="flex flex-wrap gap-1.5 items-center">
             {allUniqueAmenities.map(amenity => (
               <Button key={amenity} size="xs" variant={selectedAmenity === amenity ? 'ghost' : 'secondary'} aria-pressed={selectedAmenity === amenity} onClick={() => setSelectedAmenity(amenity)}>{amenity}</Button>
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-          <SearchBox value={searchQuery} onChange={setSearchQuery} placeholder={"Search " + locationLabelPlural + "..."} className="w-full sm:w-[300px]" />
-        </div>
+        <SettingsAction><Button variant="primary" size="sm" iconName="Plus" onClick={() => setPanel({})}>Add {locationLabel}</Button></SettingsAction>
       </div>
 
-      {error && (
-        <div className="p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm flex items-center gap-2">
-          <Icon name="AlertCircle" size={16} />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
-        </div>
-      )}
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
 
-      <div className="bg-surface border border-border rounded-spa overflow-hidden">
+      <div className={`${settingsCard} overflow-hidden`}>
         <BulkBar sel={sel} tableRef={tableRef} name="rooms" />
         <Table ref={tableRef} {...sel.props} aria-label="Rooms" size="sm">
           <TableHeader>
@@ -158,8 +140,8 @@ const RoomManagementPanel = ({ branchId }) => {
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {room.amenities?.map((a, i) => (
-                        <span key={i} className="px-2 py-0.5 rounded-sm bg-primary/5 text-primary text-[10px] uppercase font-bold">{a}</span>
-                      )) || <span className="text-text-tertiary italic text-[10px]">No features added</span>}
+                        <span key={i} className="rounded-md bg-background-secondary-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary">{a}</span>
+                      )) || <span className="text-caption-1-medium text-text-tertiary">No features added</span>}
                     </div>
                   </TableCell>
                   <TableCell className="text-sm text-text-secondary">{room.capacity ?? 1}</TableCell>

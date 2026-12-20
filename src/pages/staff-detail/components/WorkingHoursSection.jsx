@@ -12,7 +12,7 @@ import { Panel, Inner } from './ProfileDashboard';
 // per-column shading (see calendar/CalendarGrid's roster overlay, resolved via
 // services/rosterSchedule), but they are still NOT read by booking-slot
 // availability or conflict checks — a booking can be made outside them.
-const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [] }) => {
+const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [], compact }) => {
   const updateRow = (dayOfWeek, patch) => {
     onChange(rows.map(r => r.dayOfWeek === dayOfWeek ? { ...r, ...patch } : r));
   };
@@ -53,9 +53,14 @@ const WorkingHoursSection = ({ rows, onChange, readOnly = false, changedDays = [
     });
   };
 
+  const total = formatMinutes(weekWorkingMinutes(rows));
+  const n = rows.filter((r) => !r.isDayOff).length;
+  const days = `${n} working day${n === 1 ? '' : 's'}`;
+
   return (
     <fieldset disabled={readOnly} className={readOnly ? 'opacity-80' : ''}>
-      <Panel label="Weekly hours" headline={formatMinutes(weekWorkingMinutes(rows))} sub={`${rows.filter((r) => !r.isDayOff).length} working day${rows.filter((r) => !r.isDayOff).length === 1 ? '' : 's'} · breaks taken off`}>
+      {/* compact (the Add drawer): the total sits in the title line, all one size. */}
+      <Panel {...(compact ? { label: `Weekly hours · ${total} · ${days}` } : { label: 'Weekly hours', headline: total, sub: `${days} · breaks taken off` })}>
         {rows.map(row => {
           const working = !row.isDayOff;
           const breaks = row.breaks || [];

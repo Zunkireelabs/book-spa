@@ -1,12 +1,13 @@
+import { SettingsAction, SettingsRow, SettingsError, settingsCard } from '../Settings/SettingsKit';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Switch } from 'components/base/switch/switch';
-import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { useFlashRow, rowTone, rowBar } from '../../../../components/ui/PanelFormKit';
 import CategoryFormPanel from './CategoryFormPanel';
 import { friendlyError } from '../../../../utils/friendlyError';
-import FilterBar from '../../../../components/ui/FilterBar';
+import { SearchField } from 'components/base/search-field/search-field';
+import { Select, SelectItem } from 'components/base/select/select';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useOrg } from '../../../../contexts/OrgContext';
 import { categoryFill, CATEGORY_PALETTE } from '../../../../utils/calendarCategoryColors';
@@ -133,67 +134,37 @@ const CategoryManagementPanel = () => {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-heading font-heading-semibold text-lg text-text-primary">Category Management</h3>
-          <p className="font-body text-sm text-text-secondary">
-            {categories.length} categor{categories.length !== 1 ? 'ies' : 'y'} configured — used to organize services
-          </p>
-        </div>
-        <Button variant="primary" iconName="Plus" onClick={() => setPanel({})}>
-          Add Category
-        </Button>
-      </div>
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
 
-      {/* Error Banner */}
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
-          <Icon name="AlertCircle" size={16} />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto" />
+      {/* ZNLY-414: colour calendar cards by category (default off) */}
+      {canSetColours && (
+        <div className={settingsCard}>
+          <SettingsRow data-testid="colour-by-category-row" title="Colour calendar cards by category" help="Off: cards show the booking status colour. On: cards show the category colour below, and the status stays as the card's left border.">
+            <Switch aria-label="Colour calendar cards by category" isSelected={calendarColorByCategory} isDisabled={savingSwitch} onChange={toggleColourSwitch} />
+          </SettingsRow>
         </div>
       )}
 
-      {/* ZNLY-414: colour calendar cards by category (default off) */}
-      {canSetColours && <div className="flex items-center justify-between p-3 border border-border rounded-spa" data-testid="colour-by-category-row">
-        <div className="pr-4">
-          <span className="font-body font-body-medium text-sm text-text-primary">Colour calendar cards by category</span>
-          <p className="font-caption text-xs text-text-secondary">
-            Off: cards show the booking status colour. On: cards show the category colour below, and the status stays as the card's left border.
-          </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField className="w-full sm:w-72" size="small" aria-label="Search by category name" placeholder="Search by category name" value={searchQuery} onChange={setSearchQuery} />
+        <Select aria-label="Status" selectedKey={statusFilter} onSelectionChange={(k) => setStatusFilter(String(k))}>
+          <SelectItem id="all">All status</SelectItem><SelectItem id="active">Active</SelectItem><SelectItem id="inactive">Inactive</SelectItem>
+        </Select>
+        {(searchQuery || statusFilter !== 'all') && (
+          <Button variant="ghost" size="sm" onClick={() => { setSearchQuery(''); setStatusFilter('all'); }}>Clear · {filteredCategories.length} of {categories.length}</Button>
+        )}
+        <SettingsAction><Button variant="primary" size="sm" iconName="Plus" onClick={() => setPanel({})}>Add Category</Button></SettingsAction>
+      </div>
+
+      {/* Table. Empty is a plain card: a table's empty row is as wide as its columns and gets cut off on a phone. */}
+      {filteredCategories.length === 0 ? (
+        <div className={`${settingsCard} px-4 py-8 text-center text-body-regular text-text-secondary`}>
+          {categories.length === 0 ? (
+            <>No categories yet. <Button variant="ghost" size="sm" onClick={() => setPanel({})}>Add the first category</Button></>
+          ) : 'No categories match your filters.'}
         </div>
-        <Switch aria-label="Colour calendar cards by category" isSelected={calendarColorByCategory} isDisabled={savingSwitch} onChange={toggleColourSwitch} />
-      </div>}
-
-      {/* Filter Bar */}
-      <FilterBar
-        search={{
-          value: searchQuery,
-          onChange: setSearchQuery,
-          placeholder: 'Search by category name...',
-        }}
-        filters={[
-          {
-            value: statusFilter,
-            onChange: setStatusFilter,
-            options: [
-              { value: 'all', label: 'All Status' },
-              { value: 'active', label: 'Active' },
-              { value: 'inactive', label: 'Inactive' },
-            ],
-          },
-        ]}
-        resultCount={{ filtered: filteredCategories.length, total: categories.length }}
-        hasActiveFilters={searchQuery || statusFilter !== 'all'}
-        onClear={() => {
-          setSearchQuery('');
-          setStatusFilter('all');
-        }}
-      />
-
-      {/* Table */}
-      <div className="bg-surface border border-border rounded-spa overflow-hidden">
+      ) : (
+      <div className={`${settingsCard} overflow-hidden`}>
         <BulkBar sel={sel} tableRef={tableRef} name="categories" />
         <Table ref={tableRef} {...sel.props} aria-label="Categories" size="sm">
           <TableHeader>
@@ -205,15 +176,7 @@ const CategoryManagementPanel = () => {
               <TableColumn id="c5">Status</TableColumn>
               {actionColumn('', 3)}
           </TableHeader>
-          <TableBody
-            renderEmptyState={() => (
-              <div className="px-4 py-8 text-center text-text-secondary font-body text-sm">
-                  {categories.length === 0 ? (
-                    <>No categories yet. <Button variant="ghost" size="sm" onClick={() => setPanel({})}>Add the first category</Button></>
-                  ) : 'No categories match your filters.'}
-              </div>
-            )}
-          >
+          <TableBody>
             {filteredCategories.map((c) => (
                 <TableRow key={c.id} id={String(c.id)} aria-selected={panel?.category?.id === c.id || undefined} className={`${rowTone(panel?.category?.id === c.id, flashId === c.id)}`}>
                   {selectCell(c.name)}
@@ -248,6 +211,7 @@ const CategoryManagementPanel = () => {
           </TableBody>
         </Table>
       </div>
+      )}
 
       {confirmToggle && (
         <ConfirmDialog

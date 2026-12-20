@@ -24,7 +24,6 @@ import {
 } from '../../services/api';
 import * as profileApi from '../../services/therapistProfileApi';
 import { parsePhone } from '../../components/ui/CountryCodeSelect';
-import { phoneFieldProblem, phoneFieldValue } from '../../components/ui/PhoneField';
 import { nepalNow } from '../../utils/customerDirectory';
 import { hoursFromShiftRow, timeToMinutes, DB_DOW_LABELS } from '../../utils/staffDay';
 import { todayStatusLine, STATUS_DOT_COLOR } from '../../utils/todayStatusLine';
@@ -33,6 +32,7 @@ import { hoursChange } from '../../services/availabilityConflicts';
 import { nepalClock } from '../../services/therapistsOverview';
 import {
   changedKeys, hoursChanged, changedHourDays, payChanged, diffServiceIds, monthOf, attendanceSummary,
+  EMPTY_FORM, DEFAULT_WORKING_HOURS, toProfileFields,
 } from './profileModel';
 import OverviewSection from './sections/OverviewSection';
 import ProfileSection from './sections/ProfileSection';
@@ -61,13 +61,9 @@ const shown = (err, fallback) => { console.error('[staff-detail]', err?.message 
 const LOAD_ERROR_COPY = "Couldn't load this team member. Please try again.";
 const SECTION_ERROR_COPY = "Couldn't load this section. Please try again.";
 
-const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, showOnline: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
 const FORM_KEYS = Object.keys(EMPTY_FORM);
 const EMPTY_PAY = { monthlySalary: '', commissionRate: '', productCommissionRate: '' };
 
-const DEFAULT_WORKING_HOURS = Array.from({ length: 7 }, (_, dayOfWeek) => ({
-  dayOfWeek, dayLabel: DB_DOW_LABELS[dayOfWeek], startTime: null, endTime: null, isDayOff: true, breaks: [],
-}));
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview', slug: 'overview' },
@@ -419,25 +415,7 @@ const StaffDetailPage = () => {
       if (up.error) throw new Error(shown(up.error));
       photoUrl = up.url;
     }
-    const phoneIssue = phoneFieldProblem({ dial: form.countryCode, national: form.phone, original: form.originalPhone });
-    if (phoneIssue) throw new Error(phoneIssue);
-    return {
-      name: form.name.trim(),
-      gender: form.gender,
-      position: form.positions.length > 0 ? form.positions[0] : null,
-      specialties: form.isServiceStaff ? form.specialties.split(',').map((s) => s.trim()).filter(Boolean) : [],
-      isServiceStaff: form.isServiceStaff,
-      showOnline: form.showOnline,
-      photoUrl,
-      bio: form.bio.trim(),
-      experienceYears: form.experienceYears === '' ? null : parseInt(form.experienceYears, 10),
-      rating: enableStaffRatings && isAdmin ? (form.rating === '' ? null : parseFloat(form.rating)) : undefined, // only admins may change a rating
-      phone: phoneFieldValue({ dial: form.countryCode, national: form.phone, original: form.originalPhone }) || '',
-      address: form.address.trim(),
-      city: form.city.trim(),
-      email: form.email.trim(),
-      pronouns: form.pronouns,
-    };
+    return toProfileFields(form, photoUrl, enableStaffRatings && isAdmin);
   };
 
   // Saves only the named section's data. Returns true when it went through.

@@ -1,3 +1,4 @@
+import { SettingsError, settingsCard } from '../Settings/SettingsKit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import Button from 'components/ui/Button';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -5,7 +6,6 @@ import Icon from '../../../../components/AppIcon';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { fetchBranchOnlineCapacity, updateBranchOnlineCapacity } from '../../../../services/api';
 import { wordBranch } from '../../../../utils/industryTerms';
-import SettingsSectionHeading from '../../../../components/ui/SettingsSectionHeading';
 
 // Per-branch cap on how many bookings customers can place online without a specific staff
 // member assigned (branches.online_booking_capacity, migration-138). The real enforcement is
@@ -61,38 +61,25 @@ const OnlineBookingCapacityPanel = ({ branchId }) => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <div>
-        <SettingsSectionHeading>Online booking limit</SettingsSectionHeading>
-        <p className="font-body text-sm text-text-secondary mt-1 max-w-xl">
+        <h3 className="text-body-medium text-text-primary">Online booking limit</h3>
+        <p className="text-caption-1-medium text-text-secondary">
           Caps how many bookings customers can place online at the same time for{' '}
           {branch?.name ? <span className="font-body-semibold text-text-primary">{branch.name}</span> : `this ${wordBranch()}`},
           since they don't pick a staff member themselves. Leave it blank for no limit.
         </p>
+        <p className="text-caption-1-medium text-text-secondary">Only counts bookings customers made themselves online. Bookings your team creates from the dashboard or calendar are never limited by this number, even when no staff member is assigned yet.</p>
       </div>
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="shrink-0" />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
-        </div>
-      )}
-
-      <div className="flex items-start gap-2.5 p-3 bg-background border border-border rounded-spa">
-        <Icon name="Info" size={15} className="text-text-secondary shrink-0 mt-0.5" />
-        <p className="font-body text-xs text-text-secondary">
-          Only counts bookings customers made themselves online. Bookings your team creates from the
-          dashboard or calendar are never limited by this number, even when no staff member is assigned yet.
-        </p>
-      </div>
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
 
       {loading ? (
-        <div className="h-32 rounded-spa-lg border border-border bg-background animate-pulse" />
+        <div className="h-32 rounded-2xl bg-background-secondary-default animate-pulse" />
       ) : (
-        <div className="p-5 border border-border rounded-spa-lg bg-surface shadow-spa-resting space-y-4 animate-fade-in">
+        <div className={`${settingsCard} p-4 space-y-3`}>
           <div className="space-y-1.5 max-w-xs">
-            <label htmlFor="online-capacity" className="block font-body font-body-medium text-base text-text-primary">
+            <label htmlFor="online-capacity" className="block text-body-medium text-text-primary">
               Bookings allowed at the same time
             </label>
             <input

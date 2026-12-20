@@ -13,7 +13,7 @@ export function MessagesList({ on, setOn }: { on: string; setOn: (id: string) =>
   const [q, setQ] = useState("");
   const [site, setSite] = useState<Src | "all">("all");
   return (
-    <section className="flex w-[300px] shrink-0 flex-col gap-3 rounded-[20px] border border-separator-border bg-background-primary-default p-2.5 max-lg:w-full">
+    <section className="flex w-[300px] shrink-0 flex-col gap-2 rounded-[20px] border border-separator-border bg-background-primary-default p-2.5 max-lg:w-full">
       <div className="flex items-center gap-2">
         <label className="flex h-8 min-w-0 flex-[2] items-center gap-1.5 rounded-full border border-border-button-default bg-background-primary-default px-2.5 text-text-secondary focus-within:border-primary"><RiSearchLine className="size-4 shrink-0" aria-hidden /><input aria-label="Search messages" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-regular text-text-primary shadow-none outline-none placeholder:text-text-tertiary" /></label>
         <Dropdown>
@@ -29,7 +29,7 @@ export function MessagesList({ on, setOn }: { on: string; setOn: (id: string) =>
         <SegmentedControlItem id="closed" className="flex-1 !text-body-medium">Closed</SegmentedControlItem>
         <SegmentedControlItem id="all" className="flex-1 !text-body-medium">All</SegmentedControlItem>
       </SegmentedControl>
-      <div className="-mx-0.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"><ConvoList on={on} onPick={setOn} site={site} q={q} /></div>
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"><ConvoList on={on} onPick={setOn} site={site} q={q} tab={tab} /></div>
       <Chip variant="caption" color="yellow" className="self-start">Sample data</Chip>
     </section>
   );

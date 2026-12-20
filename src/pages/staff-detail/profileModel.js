@@ -1,3 +1,6 @@
+import { phoneFieldProblem, phoneFieldValue } from '../../components/ui/PhoneField';
+import { DB_DOW_LABELS } from '../../utils/staffDay';
+
 // Pure helpers for the therapist profile page: what changed (dirty tracking), the tri-state service checkboxes, and the
 // service-list filters. No React, no network, so it is all unit-tested (profileModel.test.js).
 
@@ -178,3 +181,33 @@ export function buildTimeline({ bookings = [], shift = null, nowTime = '00:00', 
     ticks: Array.from({ length: span / 60 + 1 }, (_, i) => from + i * 60),
   };
 }
+
+// The new-staff form, shared by the profile page and the Add drawer.
+export const EMPTY_FORM = { name: '', gender: 'Male', positions: [], specialties: '', isServiceStaff: true, showOnline: true, photoUrl: '', bio: '', experienceYears: '', rating: '', phone: '', countryCode: '+977', address: '', city: '', email: '', pronouns: '' };
+
+export const DEFAULT_WORKING_HOURS = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+  dayOfWeek, dayLabel: DB_DOW_LABELS[dayOfWeek], startTime: null, endTime: null, isDayOff: true, breaks: [],
+}));
+
+// Form → createTherapist/updateTherapist fields. Throws on a bad phone number.
+export const toProfileFields = (form, photoUrl, canRate) => {
+  const phoneIssue = phoneFieldProblem({ dial: form.countryCode, national: form.phone, original: form.originalPhone });
+  if (phoneIssue) throw new Error(phoneIssue);
+  return {
+    name: form.name.trim(),
+    gender: form.gender,
+    position: form.positions.length > 0 ? form.positions[0] : null,
+    specialties: form.isServiceStaff ? form.specialties.split(',').map((s) => s.trim()).filter(Boolean) : [],
+    isServiceStaff: form.isServiceStaff,
+    showOnline: form.showOnline,
+    photoUrl,
+    bio: form.bio.trim(),
+    experienceYears: form.experienceYears === '' ? null : parseInt(form.experienceYears, 10),
+    rating: canRate ? (form.rating === '' ? null : parseFloat(form.rating)) : undefined, // only admins may change a rating
+    phone: phoneFieldValue({ dial: form.countryCode, national: form.phone, original: form.originalPhone }) || '',
+    address: form.address.trim(),
+    city: form.city.trim(),
+    email: form.email.trim(),
+    pronouns: form.pronouns,
+  };
+};

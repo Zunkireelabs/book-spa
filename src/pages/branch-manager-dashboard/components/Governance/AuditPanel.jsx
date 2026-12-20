@@ -3,6 +3,8 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import CustomSelect from '../../../../components/ui/CustomSelect';
+import { CONTROL } from '../../../../components/ui/control';
+import { SettingsError, settingsCard } from '../Settings/SettingsKit';
 import { ListTotal, ListFooter } from '../Area/listKit';
 import { fetchAuditLogs } from '../../../../services/api';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -20,9 +22,9 @@ const TABLE_OPTIONS = [
 ];
 
 const ACTION_BADGES = {
-  INSERT: 'bg-green-100 text-green-700',
-  UPDATE: 'bg-purple-100 text-purple-700',
-  AVAILABILITY_OVERRIDE: 'bg-amber-100 text-amber-700',
+  INSERT: 'bg-success/10 text-success',
+  UPDATE: 'bg-accent-50 text-accent-700',
+  AVAILABILITY_OVERRIDE: 'bg-warning/10 text-warning',
 };
 
 const PAGE_SIZE = 20;
@@ -51,7 +53,7 @@ function JsonViewer({ data, label }) {
 
 // A plain function (not a component): react-aria collections need rows as direct children.
 function auditRows(log, expanded, toggle) {
-  const badgeClass = ACTION_BADGES[log.action_type] || 'bg-gray-100 text-gray-700';
+  const badgeClass = ACTION_BADGES[log.action_type] || 'bg-background-secondary-default text-text-secondary';
   const rows = [
     <TableRow
       key={log.id}
@@ -223,20 +225,10 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h2 className="font-heading font-heading-semibold text-xl text-text-primary mb-1">
-          Audit Log
-        </h2>
-        <p className="font-body text-sm text-text-secondary">
-          Read-only governance view of all tracked changes. No data can be modified from this panel.
-        </p>
-      </div>
-
+    <div className="space-y-4">
       {/* Filters */}
-      <form onSubmit={handleSearch} className="bg-surface border border-border rounded-spa p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+      <form onSubmit={handleSearch}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           {/* Table filter */}
           <div>
             <label htmlFor="audit-table-filter" className="block font-body font-body-medium text-xs text-text-secondary mb-1">
@@ -259,7 +251,7 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded-spa text-sm font-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+              className={CONTROL}
             />
           </div>
 
@@ -272,7 +264,7 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded-spa text-sm font-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+              className={CONTROL}
             />
           </div>
 
@@ -286,7 +278,7 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
               value={recordId}
               onChange={(e) => setRecordId(e.target.value)}
               placeholder="UUID..."
-              className="w-full px-3 py-2 bg-background border border-border rounded-spa text-sm font-body text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-primary/30 focus:border-primary"
+              className={CONTROL}
             />
           </div>
 
@@ -304,16 +296,13 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
 
       {/* Error */}
       {error && (
-        <div className="bg-error/10 border border-error/20 rounded-spa p-4 flex items-center space-x-3">
-          <Icon name="AlertCircle" size={20} className="text-error shrink-0" />
-          <p className="font-body text-sm text-error">{error}</p>
-        </div>
+        <SettingsError>{error}</SettingsError>
       )}
 
       {/* Results */}
       {hasSearched && !error && (
-        <div className="bg-surface border border-border rounded-spa overflow-hidden">
-          <div className="px-4 py-3 border-b border-border">
+        <div className={`${settingsCard} overflow-hidden`}>
+          <div className="px-4 py-3 border-b border-separator-border">
             <ListTotal count={totalCount} noun={totalCount === 1 ? 'entry' : 'entries'} className="mr-0" />
           </div>
 
@@ -368,7 +357,7 @@ const AuditPanel = ({ branchId, initialRecordId = '' }) => {
 
       {/* Initial state — before first search */}
       {!hasSearched && !loading && (
-        <div className="bg-surface border border-border rounded-spa px-4 py-12 text-center">
+        <div className={`${settingsCard} px-4 py-12 text-center`}>
           <Icon name="Shield" size={40} className="text-text-tertiary mx-auto mb-3" />
           <p className="font-body font-body-medium text-text-secondary">Audit Log Viewer</p>
           <p className="font-body text-sm text-text-tertiary mt-1">

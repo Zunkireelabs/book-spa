@@ -1,14 +1,19 @@
 import Toast from 'components/ui/Toast';
+import { SettingsAction } from '../Settings/SettingsKit';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Switch } from 'components/base/switch/switch';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import AddServiceDrawer from '../../../service-detail/components/AddServiceDrawer';
 import BottomSheet, { SheetRow, useMediaQuery } from '../../../../components/ui/BottomSheet';
 import Icon from '../../../../components/AppIcon';
 import Button from '../../../../components/ui/Button';
 import ConfirmDialog from '../../../../components/ui/ConfirmDialog';
 import { useFlashRow, rowTone, rowBar } from '../../../../components/ui/PanelFormKit';
 import { friendlyError } from '../../../../utils/friendlyError';
-import FilterBar from '../../../../components/ui/FilterBar';
+import { SearchField } from 'components/base/search-field/search-field';
+import { Select, SelectItem } from 'components/base/select/select';
+import { Input } from 'components/base/input/input';
+import { Menu, MenuItem } from 'components/ui/ListToolbarKit';
 import {
   fetchServicesForManagement,
   fetchServiceStaffIndex,
@@ -17,13 +22,14 @@ import {
   deleteService,
   fetchTierPricesByService,
   fetchServiceComboPrices,
+  updateServicePricing,
 } from '../../../../services/api';
 import { usePaged, ListFooter } from '../Area/listKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { comboPriceText } from '../../../../utils/serviceCatalog';
 import { useActiveBranchId, OVERALL_BRANCH_ID } from '../../../../contexts/BranchContext';
-import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // "NPR 2,500 – NPR 4,000" for a tiered service: its standard price and every tier price (a blank tier charges the standard price).
@@ -38,6 +44,31 @@ const tierRangeLabel = (service, tiers) => {
 const offerBadge = (s) => (s.offer_enabled
   ? (s.offer_type === 'percent' ? `-${s.offer_value}%` : 'Offer')
   : s.category_offer_percent ? `-${s.category_offer_percent}%` : 'Offer');
+
+// Click a price to change it: Enter or leaving the box saves, Escape cancels.
+const PriceEdit = ({ name, value, onSave }) => {
+  const [draft, setDraft] = useState(null);
+  const done = useRef(false); // Enter/Escape also blur the box: act once
+  const finish = (save) => {
+    if (done.current) return;
+    done.current = true;
+    const n = Number(draft);
+    if (save && n > 0 && n !== Number(value)) onSave(n);
+    setDraft(null);
+  };
+  const keep = (e) => e.stopPropagation(); // the table row must not react
+  return (
+    <span onClick={keep} onPointerDown={keep} onKeyDown={keep}>
+      {draft === null ? (
+        <Button variant="ghost" size="sm" className="-ml-2.5" aria-label={`Change price of ${name}, now ${formatNPR(value)}`} onClick={() => { done.current = false; setDraft(String(Math.round(value))); }}>{formatNPR(value)}</Button>
+      ) : (
+        <Input autoFocus onFocus={(e) => e.target.select()} aria-label={`New price for ${name} (NPR)`} size="small" className="w-28" inputMode="numeric" value={draft}
+          onChange={(v) => setDraft(v.replace(/\D/g, ''))} onBlur={() => finish(true)}
+          onKeyDown={(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); }} />
+      )}
+    </span>
+  );
+};
 
 const ServiceManagementPanel = () => {
   const navigate = useNavigate();
@@ -140,8 +171,20 @@ const ServiceManagementPanel = () => {
     loadServices();
   }, [loadCategories, loadServices]);
 
-  const handleOpenCreate = () => navigate(`/${orgSlug}/services/new`);
+  const [params, setParams] = useSearchParams();
+  const adding = params.get('add') === '1'; // /services/new redirects here
+  const setAdding = (o) => setParams((p) => { const n = new URLSearchParams(p); o ? n.set('add', '1') : n.delete('add'); return n; }, { replace: true });
+  const handleOpenCreate = () => setAdding(true);
   const handleOpenEdit = (service) => navigate(`/${orgSlug}/services/${service.id}`);
+
+  const savePrice = async (service, price, isUndo = false) => {
+    setError(null);
+    const result = await updateServicePricing({ serviceId: service.id, priceNpr: price });
+    if (result.error) { setError(friendlyError(result.error, 'Price change failed.')); return; }
+    await loadServices();
+    flash(service.id);
+    if (!isUndo) showUndo({ msg: `${service.name} is now ${formatNPR(price)}`, undo: async () => { clearTimeout(undoTimer.current); setUndoToast(null); await savePrice(service, Number(service.price_npr), true); } });
+  };
 
   const handleToggle = async (service) => {
     if (service.is_active) {
@@ -199,20 +242,6 @@ const ServiceManagementPanel = () => {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          {/* Phone: no heading (the page title is already "Services"); desktop keeps it. */}
-          <h3 className="hidden md:block font-heading font-heading-semibold text-lg text-text-primary">Service Management</h3>
-          <p className="font-body text-sm text-text-secondary">
-            {services.length} service{services.length !== 1 ? 's' : ''} configured — price changes affect future bookings only
-          </p>
-        </div>
-        <Button variant="primary" iconName="Plus" onClick={() => handleOpenCreate()} className="whitespace-nowrap shrink-0">
-          <span className="md:hidden">Add</span><span className="hidden md:inline">Add Service</span>
-        </Button>
-      </div>
-
       {/* Error Banner */}
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
@@ -222,40 +251,21 @@ const ServiceManagementPanel = () => {
         </div>
       )}
 
-      {/* Filter Bar */}
-      <FilterBar
-        search={{
-          value: searchQuery,
-          onChange: setSearchQuery,
-          placeholder: 'Search by service name...',
-        }}
-        filters={[
-          {
-            value: categoryFilter,
-            onChange: setCategoryFilter,
-            options: [
-              { value: 'all', label: 'All Categories' },
-              ...categories.map((cat) => ({ value: cat.name, label: cat.name })),
-            ],
-          },
-          {
-            value: statusFilter,
-            onChange: setStatusFilter,
-            options: [
-              { value: 'all', label: 'All Status' },
-              { value: 'active', label: 'Active' },
-              { value: 'inactive', label: 'Inactive' },
-            ],
-          },
-        ]}
-        resultCount={{ filtered: filteredServices.length, total: services.length }}
-        hasActiveFilters={searchQuery || categoryFilter !== 'all' || statusFilter !== 'all'}
-        onClear={() => {
-          setSearchQuery('');
-          setCategoryFilter('all');
-          setStatusFilter('all');
-        }}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchField className="w-full sm:w-72" size="small" placeholder="Search by service name" value={searchQuery} onChange={setSearchQuery} />
+        <Select aria-label="Category" selectedKey={categoryFilter} onSelectionChange={(k) => setCategoryFilter(String(k))}>
+          <SelectItem id="all">All categories</SelectItem>
+          {categories.map((c) => <SelectItem key={c.name} id={c.name}>{c.name}</SelectItem>)}
+        </Select>
+        <Select aria-label="Status" selectedKey={statusFilter} onSelectionChange={(k) => setStatusFilter(String(k))}>
+          <SelectItem id="all">All status</SelectItem><SelectItem id="active">Active</SelectItem><SelectItem id="inactive">Inactive</SelectItem>
+        </Select>
+        {(searchQuery || categoryFilter !== 'all' || statusFilter !== 'all') && (
+          <Button variant="ghost" size="sm" onClick={() => { setSearchQuery(''); setCategoryFilter('all'); setStatusFilter('all'); }}>Clear · {filteredServices.length} of {services.length}</Button>
+        )}
+        <AddServiceDrawer isOpen={adding} onOpenChange={setAdding} onCreated={loadServices} />
+        <SettingsAction><Button variant="primary" size="sm" iconName="Plus" onClick={() => handleOpenCreate()}>Add Service</Button></SettingsAction>
+      </div>
 
       {phone && (
         <div className="bg-surface border border-border spa-border-radius-lg overflow-hidden" data-testid="services-cards">
@@ -288,7 +298,7 @@ const ServiceManagementPanel = () => {
               </div>
             );
           })}
-          <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>
+          {paged.pageCount > 1 && <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>}
         </div>
       )}
 
@@ -302,9 +312,8 @@ const ServiceManagementPanel = () => {
               <TableColumn id="c2" className="hidden lg:table-cell">Category</TableColumn>
               <TableColumn id="c3">Duration</TableColumn>
               <TableColumn id="c4">Price</TableColumn>
-              <TableColumn id="c5" className="hidden md:table-cell">Description</TableColumn>
-              <TableColumn id="c6">Status</TableColumn>
-              {actionColumn('', 3)}
+              <TableColumn id="c6">Active</TableColumn>
+              {actionColumn()}
           </TableHeader>
           <TableBody
             renderEmptyState={() => (
@@ -318,7 +327,11 @@ const ServiceManagementPanel = () => {
             {paged.pageRows.map((s) => (
                 <TableRow key={s.id} id={String(s.id)} className={`${rowTone(false, flashId === s.id)}`}>
                   {selectCell(s.name)}
-                  <TableCell className={`font-body font-body-medium text-sm text-text-primary ${rowBar(flashId === s.id)}`}>{s.name}{staffChip(s) && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background text-[10px] font-medium text-text-secondary">{staffChip(s)}</span>}</TableCell>
+                  <TableCell className={rowBar(flashId === s.id)}>
+                    <span className="text-body-medium text-text-primary">{s.name}</span>
+                    {staffChip(s) && staffChip(s) !== 'All staff' && <span data-staff-chip className="ml-2 align-middle px-1.5 py-0.5 rounded-sm bg-background-secondary-default text-caption-2-medium text-text-secondary">{staffChip(s)}</span>}
+                    {s.description && <span className="block max-w-64 truncate text-body-2-regular text-text-tertiary">{s.description}</span>}
+                  </TableCell>
                   <TableCell className="font-body text-sm text-text-secondary hidden lg:table-cell">{s.category || (isSpa ? 'Spa' : '—')}</TableCell>
                   <TableCell className="font-body text-sm text-text-secondary">{s.duration_minutes} min</TableCell>
                   <TableCell className=" text-sm text-text-primary">
@@ -336,32 +349,32 @@ const ServiceManagementPanel = () => {
                           </span>
                         </span>
                       </div>
+                    ) : s.is_combo || s.price_type === 'tiered' || !(Number(s.price_npr) > 0) ? (
+                      priceText(s) // several numbers or none: changed on the service page
                     ) : (
-                      priceText(s)
+                      <PriceEdit name={s.name} value={Number(s.price_npr)} onSave={(n) => savePrice(s, n)} />
                     )}
                   </TableCell>
-                  <TableCell className="font-body text-sm text-text-secondary hidden md:table-cell max-w-[200px] truncate">
-                    {s.description || '—'}
-                  </TableCell>
                   <TableCell>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-caption ${
-                      s.is_active
-                        ? 'bg-primary/10 text-primary'
-                        : 'bg-text-secondary/10 text-text-secondary'
-                    }`}>
-                      {s.is_active ? 'Active' : 'Inactive'}
-                    </span>
+                    <Switch aria-label={s.is_active ? `Deactivate ${s.name}` : `Activate ${s.name}`} isSelected={!!s.is_active} onChange={() => handleToggle(s)} />
                   </TableCell>
-                  {actionCell(<RowMenu label={s.name} items={[
-                    { label: 'Edit', icon: 'Pencil', onClick: () => handleOpenEdit(s) },
-                    { label: s.is_active ? 'Deactivate' : 'Activate', icon: s.is_active ? 'EyeOff' : 'Eye', onClick: () => handleToggle(s) },
-                    { label: 'Delete', icon: 'Trash2', danger: true, onClick: () => setConfirmDelete(s) },
-                  ]} />, 3)}
+                  {actionCell(
+                    <div className="flex justify-end" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                      <Menu title={`Actions for ${s.name}`} trigger={(open, toggle) => <Button variant="ghost" size="sm" iconOnly iconName="MoreVertical" aria-label={`Actions for ${s.name}`} aria-expanded={open} onClick={toggle} />}>
+                        {(close) => (
+                          <>
+                            <MenuItem icon="Pencil" onClick={() => { close(); handleOpenEdit(s); }}>Edit service</MenuItem>
+                            <MenuItem icon="Trash2" danger onClick={() => { close(); setConfirmDelete(s); }}>Delete</MenuItem>
+                          </>
+                        )}
+                      </Menu>
+                    </div>
+                  )}
                 </TableRow>
               ))}
           </TableBody>
         </Table>
-        <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>
+        {paged.pageCount > 1 && <ListFooter page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage}>{filteredServices.length.toLocaleString('en-US')} {filteredServices.length === 1 ? 'service' : 'services'}</ListFooter>}
       </div>}
 
       {menuFor && (
@@ -375,7 +388,6 @@ const ServiceManagementPanel = () => {
         )}>
           <div className="px-4 pb-3">
             <SheetRow icon="Pencil" label="Edit service" className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); handleOpenEdit(s); }} trailing={<span />} />
-            <SheetRow icon={menuFor.is_active ? 'EyeOff' : 'Eye'} label={menuFor.is_active ? 'Deactivate' : 'Activate'} className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); handleToggle(s); }} trailing={<span />} />
             <SheetRow icon="Trash2" label="Delete…" danger className="min-h-[52px]" onClick={() => { const s = menuFor; setMenuFor(null); setConfirmDelete(s); }} trailing={<span />} />
           </div>
         </BottomSheet>

@@ -34,7 +34,7 @@ const AreaLayout = ({ title, menuStorageKey, menuTop = null, categories, activeV
         {menuTop}
         {categories.map((c) => (
           <div key={c.id} className="mb-3">
-            <p className="px-2.5 mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>
+            {c.label && <p className="px-2.5 mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{c.label}</p>}
             {c.items.map((r) => (
               <Button key={r.id} variant="ghost" size="sm" iconName={r.icon} className={`${menuRow(activeView === r.view)} mb-0.5`} onClick={() => onNavigate(r.view)} aria-current={activeView === r.view ? 'page' : undefined}>
                 <span className="flex w-full items-center gap-2"><span className="flex-1 truncate text-left">{r.title}</span>
@@ -95,7 +95,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const header = inBar ? (
     <>
       {createPortal(titleRow, slot)}
-      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`pt-1 shrink-0 ${scrollHeader ? 'sticky top-0 z-sticky-filter bg-white' : ''}`}>{tabs}</div>}
+      {tabs && <div data-area-tabs={scrollHeader ? '' : undefined} className={`shrink-0 ${scrollHeader ? 'pt-1 sticky top-0 z-sticky-filter bg-white' : 'pt-[11px]'}`}>{tabs}</div>}
     </>
   ) : scrollHeader ? (
     // Title and description scroll away; the tab row stays pinned and the page's own toolbar sticks right under it.

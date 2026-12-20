@@ -6,6 +6,7 @@ import { useIndustry } from 'hooks/useIndustry';
 import { ACCESS_AREAS, AREA_ROLES, EDITABLE_ROLES, withCell } from 'services/roleAccess';
 import { updateOrgProfileSetting, fetchReportsPinStatus, setReportsPin } from 'services/api';
 import SidePanel from 'components/ui/SidePanel';
+import { SettingsCard, SettingsRow, settingsCard } from './SettingsKit';
 import PinBoxes from 'components/ui/PinBoxes';
 import { SwitchButton, InlineError } from 'components/ui/PanelFormKit';
 import { useToast } from '../Area/listKit';
@@ -107,12 +108,12 @@ const RolesAccessPanel = () => {
   return (
     <>
     {toastNode}
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-4">
       <p className="text-sm text-text-secondary">Choose what each role can open. Admins always have everything. You can only take access away, never add it.</p>
       {!canEdit && <div className="text-sm bg-background border border-border rounded-spa px-3 py-2 text-text-secondary">Only an admin can change this.</div>}
 
       {/* Desktop: a table */}
-      <div className="hidden md:block bg-surface border border-border rounded-spa-lg overflow-hidden">
+      <div className={`hidden md:block ${settingsCard} overflow-hidden`}>
         <Table aria-label="What each role can open" size="sm">
           <TableHeader>
             <TableColumn id="area" isRowHeader>Can open</TableColumn>
@@ -133,8 +134,8 @@ const RolesAccessPanel = () => {
       {/* Phone: one card per area */}
       <div className="md:hidden space-y-3">
         {ACCESS_AREAS.map((a) => (
-          <div key={a} className="bg-surface border border-border rounded-spa-lg">
-            <div className="px-4 py-2 font-medium border-b border-border text-sm">{areaLabel[a]}</div>
+          <div key={a} className={settingsCard}>
+            <div className="px-4 py-2 text-body-medium border-b border-separator-border">{areaLabel[a]}</div>
             {EDITABLE_ROLES.map((r) => (
               <div key={r} className="px-4 py-2.5 flex items-center justify-between text-sm"><span>{ROLE_HEAD[r]}</span>{cell(r, a)}</div>
             ))}
@@ -143,20 +144,21 @@ const RolesAccessPanel = () => {
       </div>
       <p className="text-xs text-text-secondary -mt-3">— = this role can't open it today.</p>
 
-      <section className="bg-surface border border-border rounded-spa-lg p-4">
-        <h2 className="font-semibold mb-3">Reports PIN</h2>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium" id="reports-pin-label">Ask for a PIN to open Reports</div>
-            <p className="text-sm text-text-secondary">Everyone is asked, admins too. Reports stay open for 30 minutes after the PIN is entered.</p>
-            {pinStatus && !pinStatus.has_pin && <p className="text-sm text-text-secondary mt-1">Set a PIN first to turn this on.</p>}
-          </div>
+      <SettingsCard title="Reports PIN">
+        <SettingsRow
+          title={<span id="reports-pin-label">Ask for a PIN to open Reports</span>}
+          help={`Everyone is asked, admins too. Reports stay open for 30 minutes after the PIN is entered.${pinStatus && !pinStatus.has_pin ? ' Set a PIN first to turn this on.' : ''}`}
+        >
           <SwitchButton checked={!!pinStatus?.required} disabled={!canEdit || !pinStatus?.has_pin} labelledBy="reports-pin-label" onChange={setRequired} />
-        </div>
-        {pinStatus && (pinStatus.has_pin
-          ? <div className="mt-3 text-sm text-text-secondary">PIN set · {canEdit ? <LinkButton type="button" onClick={() => setPanelOpen(true)} variant="primary" size="small">Change PIN</LinkButton> : 'Change PIN'}</div>
-          : <Button variant="primary" disabled={!canEdit} onClick={() => setPanelOpen(true)}>Set PIN</Button>)}
-      </section>
+        </SettingsRow>
+        {pinStatus && (
+          <div className="p-4 text-body-regular text-text-secondary">
+            {pinStatus.has_pin
+              ? <>PIN set · {canEdit ? <LinkButton type="button" onClick={() => setPanelOpen(true)} variant="primary" size="small">Change PIN</LinkButton> : 'Change PIN'}</>
+              : <Button variant="primary" size="sm" disabled={!canEdit} onClick={() => setPanelOpen(true)}>Set PIN</Button>}
+          </div>
+        )}
+      </SettingsCard>
 
       <SetPinPanel isOpen={panelOpen} onClose={() => setPanelOpen(false)} onSaved={async () => { // the first PIN also switched the PIN on (server side); a change leaves the switch alone
         const first = !pinStatus?.has_pin;

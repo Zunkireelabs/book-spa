@@ -1,5 +1,7 @@
+import { SettingsCard, SettingsRow } from '../Settings/SettingsKit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import Button from 'components/ui/Button';
+import { CONTROL } from '../../../../components/ui/control';
 import { Switch } from 'components/base/switch/switch';
 import React, { useEffect, useState } from 'react';
 import { fetchAttendanceSettings, setAttendanceSettings } from '../../../../services/api';
@@ -37,33 +39,25 @@ const AttendanceSettingsPanel = ({ branchId }) => {
     setMsg({ type: 'ok', text: 'Saved.' });
   };
 
-  const box = 'w-[88px] h-9 px-3 border border-border rounded-spa text-body-2-regular font-data text-right bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/30';
+  const box = `${CONTROL} !w-20 text-right tabular-nums`;
   return (
-    <div className="max-w-xl" data-testid="attendance-settings">
-      <div className="border border-border rounded-spa-lg divide-y divide-border bg-surface">
-        <div className="flex items-center gap-4 p-4">
-          <div className="flex-1"><span id="att-expect-label" className="text-body-2-medium text-text-primary">Expect a check-in from everyone</span>
-            <p className="text-caption-1-regular text-text-secondary mt-0.5">Turn on when staff check in daily or a fingerprint machine is connected. Off: scheduled people count as present unless marked otherwise.</p>
-            <p className="text-caption-1-regular text-text-secondary mt-1">With the switch on, no check-in after the grace period shows as No show. No one is marked absent automatically.</p></div>
+    <div className="space-y-3" data-testid="attendance-settings">
+      <SettingsCard>
+        <SettingsRow title={<span id="att-expect-label">Expect a check-in from everyone</span>} help="On: no check-in after the grace period shows as No show. Off: scheduled people count as present.">
           <Switch aria-labelledby="att-expect-label" isSelected={expect} isDisabled={loading} onChange={setExpect} />
+        </SettingsRow>
+        <SettingsRow htmlFor="att-grace" title={'Grace before "late"'} help="Minutes after shift start.">
+          <div className="flex items-center gap-2"><input id="att-grace" type="number" min={0} max={120} value={grace} disabled={loading} onChange={(e) => setGrace(e.target.value)} className={box} /><span className="text-body-regular text-text-secondary">min</span></div>
+        </SettingsRow>
+        <SettingsRow htmlFor="att-open" title="Flag an open check-out after" help="Hours after the shift ends.">
+          <div className="flex items-center gap-2"><input id="att-open" type="number" min={1} max={24} value={hours} disabled={loading} onChange={(e) => setHours(e.target.value)} className={box} /><span className="text-body-regular text-text-secondary">h</span></div>
+        </SettingsRow>
+        <div className="flex items-center justify-end gap-3 p-3">
+          {!valid && <span className="text-caption-1-medium text-error">Grace is 0–120 minutes; hours are 1–24.</span>}
+        {msg && <span className={`text-caption-1-medium ${msg.type === 'error' ? 'text-error' : 'text-text-secondary'}`}>{msg.text}</span>}
+          <Button size="sm" loading={saving} onClick={save} disabled={!valid || !dirty || saving || loading}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>
-        <div className="flex items-center gap-4 p-4">
-          <div className="flex-1"><label htmlFor="att-grace" className="text-body-2-medium text-text-primary">Grace before "late"</label>
-            <p className="text-caption-1-regular text-text-secondary mt-0.5">A check-in after the shift start is "late" only after this many minutes.</p></div>
-          <div className="flex items-center gap-2"><input id="att-grace" type="number" min={0} max={120} value={grace} disabled={loading} onChange={(e) => setGrace(e.target.value)} className={box} /><span className="text-body-2-regular text-text-secondary">min</span></div>
-        </div>
-        <div className="flex items-center gap-4 p-4">
-          <div className="flex-1"><label htmlFor="att-open" className="text-body-2-medium text-text-primary">Open check-out flagged after shift end +</label>
-            <p className="text-caption-1-regular text-text-secondary mt-0.5">A check-in with no check-out becomes "No check-out" (Needs attention) this many hours after the shift ends.</p></div>
-          <div className="flex items-center gap-2"><input id="att-open" type="number" min={1} max={24} value={hours} disabled={loading} onChange={(e) => setHours(e.target.value)} className={box} /><span className="text-body-2-regular text-text-secondary">h</span></div>
-        </div>
-      </div>
-      <div className="flex items-center gap-3 mt-4">
-        <Button loading={saving} onClick={save} disabled={!valid || !dirty || saving || loading}>{saving ? 'Saving…' : 'Save'}</Button>
-        {!valid && <span className="text-caption-1-regular text-error">Grace is 0–120 minutes; hours are 1–24.</span>}
-        {msg && <span className={`text-caption-1-regular ${msg.type === 'error' ? 'text-error' : 'text-text-secondary'}`}>{msg.text}</span>}
-      </div>
-      <p className="text-caption-1-regular text-text-tertiary mt-3">Defaults: 10 minutes and 4 hours. Defaults work with no setup.</p>
+      </SettingsCard>
     </div>
   );
 };

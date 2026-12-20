@@ -1,3 +1,4 @@
+import { SettingsError, settingsCard } from '../Settings/SettingsKit';
 import { friendlyError } from '../../../../utils/friendlyError';
 import Button from 'components/ui/Button';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -5,7 +6,6 @@ import Icon from '../../../../components/AppIcon';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import { fetchBranchAdvanceBookingWindow, updateBranchAdvanceBookingWindow } from '../../../../services/api';
 import { wordBranch } from '../../../../utils/industryTerms';
-import SettingsSectionHeading from '../../../../components/ui/SettingsSectionHeading';
 
 const UNIT_OPTIONS = [
   { value: 'day', label: 'Day(s)' },
@@ -72,39 +72,25 @@ const AdvanceBookingWindowPanel = ({ branchId }) => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-2">
       <div>
-        <SettingsSectionHeading>Advance booking window</SettingsSectionHeading>
-        <p className="font-body text-sm text-text-secondary mt-1 max-w-xl">
+        <h3 className="text-body-medium text-text-primary">Advance booking window</h3>
+        <p className="text-caption-1-medium text-text-secondary">
           How far ahead can customers book online for{' '}
           {branch?.name ? <span className="font-body-semibold text-text-primary">{branch.name}</span> : `this ${wordBranch()}`}.
           Leave it blank to use the default (30 days).
         </p>
+        <p className="text-caption-1-medium text-text-secondary">Customers never see a date beyond this window in the online booking flow. It's also enforced by the system itself, so a booking can't be placed further out even by bypassing the app.</p>
       </div>
 
-      {error && (
-        <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm animate-fade-in">
-          <Icon name="AlertCircle" size={16} className="shrink-0" />
-          <span>{error}</span>
-          <Button variant="ghost" size="xs" iconOnly iconName="X" aria-label="Dismiss" onClick={() => setError(null)} className="ml-auto shrink-0" />
-        </div>
-      )}
-
-      <div className="flex items-start gap-2.5 p-3 bg-background border border-border rounded-spa">
-        <Icon name="Info" size={15} className="text-text-secondary shrink-0 mt-0.5" />
-        <p className="font-body text-xs text-text-secondary">
-          Customers never see a date beyond this window in the online booking flow. It's also
-          enforced by the system itself, so a booking can't be placed further out even by
-          bypassing the app.
-        </p>
-      </div>
+      {error && <SettingsError onDismiss={() => setError(null)}>{error}</SettingsError>}
 
       {loading ? (
-        <div className="h-32 rounded-spa-lg border border-border bg-background animate-pulse" />
+        <div className="h-32 rounded-2xl bg-background-secondary-default animate-pulse" />
       ) : (
-        <div className="p-5 border border-border rounded-spa-lg bg-surface shadow-spa-resting space-y-4 animate-fade-in">
+        <div className={`${settingsCard} p-4 space-y-3`}>
           <div className="space-y-1.5 max-w-sm">
-            <label htmlFor="advance-booking-value" className="block font-body font-body-medium text-base text-text-primary">
+            <label htmlFor="advance-booking-value" className="block text-body-medium text-text-primary">
               How far ahead can customers book online?
             </label>
             <div className="flex items-center gap-2">

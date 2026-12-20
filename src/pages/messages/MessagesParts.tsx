@@ -16,14 +16,14 @@ export const SRC: Record<Src, { icon: typeof RiGlobalLine; color: ChipColor }> =
   Instagram: { icon: RiInstagramLine, color: "rose" },
   Facebook: { icon: RiFacebookCircleLine, color: "cyan" },
 };
-export type Convo = { id: string; name: string; init: string; color: "blue" | "lime" | "pink" | "neutral"; last: string; when: string; src: Src; tag: string; tagColor: ChipColor; unread?: number; who: string };
+export type Convo = { id: string; name: string; init: string; color: "blue" | "lime" | "pink" | "neutral"; last: string; when: string; src: Src; tag: string; tagColor: ChipColor; unread?: number; who: string; closed?: boolean };
 export const CONVOS: Convo[] = [
   { id: "1", name: "Sabin Yadav", init: "SY", color: "pink", last: "Can I book a 60 min deep tissue tomorrow at 4pm?", when: "2m", src: "WhatsApp", tag: "New booking", tagColor: "lime", unread: 2, who: "Tara G." },
   { id: "2", name: "Jamuna Silwal", init: "JS", color: "blue", last: "Do you have a couple package for Saturday?", when: "1h", src: "nuadthai.com", tag: "Question", tagColor: "blue", unread: 1, who: "Sami R." },
-  { id: "3", name: "Vivan Roy", init: "VR", color: "neutral", last: "Thanks! See you at 11.", when: "3h", src: "Instagram", tag: "Confirmed", tagColor: "neutral", who: "Tara G." },
+  { id: "3", name: "Vivan Roy", init: "VR", color: "neutral", last: "Thanks! See you at 11.", when: "3h", src: "Instagram", tag: "Confirmed", tagColor: "neutral", who: "Tara G.", closed: true },
   { id: "4", name: "Aasha Sah", init: "AS", color: "lime", last: "I want to move my booking to Friday.", when: "1d", src: "Facebook", tag: "Reschedule", tagColor: "yellow", who: "Sami R." },
   { id: "5", name: "Kamal Yadav", init: "KY", color: "blue", last: "Is the Patan branch open on Sunday?", when: "2d", src: "nuadthai.com", tag: "Question", tagColor: "blue", who: "Unassigned" },
-  { id: "6", name: "Siraya Gurung", init: "SG", color: "pink", last: "Here is my gift voucher number.", when: "3d", src: "WhatsApp", tag: "Voucher", tagColor: "purple", who: "Tara G." },
+  { id: "6", name: "Siraya Gurung", init: "SG", color: "pink", last: "Here is my gift voucher number.", when: "3d", src: "WhatsApp", tag: "Voucher", tagColor: "purple", who: "Tara G.", closed: true },
 ];
 
 /* The small site mark on the avatar's corner: tells at a glance where the customer wrote from. */
@@ -48,11 +48,12 @@ export function ConvoRow({ c, on, onPick }: { c: Convo; on: boolean; onPick: () 
   );
 }
 /* The list in two groups, like an inbox should: what still needs a reply first. */
-export function ConvoList({ on, onPick, site = "all", q = "" }: { on: string; onPick: (id: string) => void; site?: Src | "all"; q?: string }) {
-  const list = CONVOS.filter((c) => (site === "all" || c.src === site) && c.name.toLowerCase().includes(q.trim().toLowerCase()));
+export function ConvoList({ on, onPick, site = "all", q = "", tab = "all" }: { on: string; onPick: (id: string) => void; site?: Src | "all"; q?: string; tab?: string }) {
+  const list = CONVOS.filter((c) => (tab === "all" || !!c.closed === (tab === "closed")) && (site === "all" || c.src === site) && c.name.toLowerCase().includes(q.trim().toLowerCase()));
   const groups: [string, Convo[]][] = [["Needs reply", list.filter((c) => c.unread)], ["Earlier", list.filter((c) => !c.unread)]].filter(([, r]) => r.length) as [string, Convo[]][];
   return (
     <>
+      {!groups.length && <p className="px-2.5 py-3 text-body-regular text-text-secondary">No conversations.</p>}
       {groups.map(([g, rows]) => (
         <div key={g} className="flex flex-col gap-0.5">
           <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-caption-1-medium text-text-tertiary">{g}<span className="font-normal">{rows.length}</span></p>
@@ -80,16 +81,16 @@ export function Thread({ c }: { c: Convo }) {
   const [text, setText] = useState("");
   const [tone, setTone] = useState<keyof typeof DRAFTS>("Shorter");
   return (
-    <section className="flex min-w-0 flex-1 flex-col rounded-[20px] border border-separator-border bg-background-primary-default p-2.5">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-1 pb-2">
+    <section className="flex min-w-0 flex-1 flex-col rounded-[20px] border border-separator-border bg-background-primary-default gap-2 p-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <span className="flex min-w-0 shrink items-center gap-2 overflow-hidden rounded-full bg-background-primary-default py-1 pe-3 ps-1 border border-separator-border"><Person c={c} /><span className="truncate text-body-medium text-text-primary">{c.name}</span><Chip variant="caption" color="lime">Open</Chip><span className="flex shrink-0 items-center gap-1 text-body-regular text-text-secondary"><I className="size-3.5" aria-hidden />{c.src}</span></span>
         <span className="flex shrink-0 items-center gap-0.5"><Button variant="secondary" size="small" leadingIcon={RiCalendarLine}>New booking</Button><Button variant="ghost" size="small" iconOnly leadingIcon={RiShareBoxLine} aria-label="Open customer profile" /><Button variant="ghost" size="small" iconOnly leadingIcon={RiMoreLine} aria-label="More" /></span>
       </div>
-      <div className="mx-1 mb-1 flex shrink-0 items-center gap-2 rounded-xl bg-background-primary-default px-3 py-2 border border-separator-border">
+      <div className="flex shrink-0 items-center gap-2 rounded-xl bg-background-primary-default px-3 py-2 border border-separator-border">
         <RiSparklingLine className="size-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 text-body-regular text-text-secondary"><b className="font-medium text-text-primary">Summary · </b>Wants a 60 min deep tissue tomorrow at 4pm and asks about parking. Tara G. is free then.</p>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 [&>:first-child]:mt-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-1 [&>:first-child]:mt-auto">
         <Event>Today · started from {c.src}</Event>
         <Bubble c={c} t="10:41">Hi! Can I book a 60 min deep tissue tomorrow at 4pm?</Bubble>
         <Event>Assigned to {c.who} · 10:42</Event>
@@ -132,7 +133,7 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 export function Side({ c, compact }: { c: Convo; compact?: boolean }) {
   const I = SRC[c.src].icon;
   return (
-    <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto rounded-[20px] border border-separator-border bg-background-primary-default p-2.5 xl:flex"><div className="flex min-h-full flex-col gap-2.5">
+    <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto rounded-[20px] border border-separator-border bg-background-primary-default p-2.5 xl:flex"><div className="flex min-h-full flex-col gap-2">
       <div className="flex flex-col items-center gap-2.5 rounded-2xl bg-background-primary-default px-4 pb-4 pt-5 text-center border border-separator-border">
         <Avatar size="lg" color={c.color} initials={c.init} className="!size-16" />
         <div><b className="block text-body-medium text-text-primary">{c.name}</b><span className="text-body-regular text-text-secondary">Regular customer · 3 chats</span></div>
@@ -154,7 +155,7 @@ export function Side({ c, compact }: { c: Convo; compact?: boolean }) {
         {[["Deep tissue 60", "2 Dec"], ["Thai massage", "18 Nov"]].map(([a, b]) => <div key={a} className="flex items-center justify-between py-2.5 text-body-regular text-text-primary"><span className="flex items-center gap-2"><RiCalendarLine className="size-4 text-text-tertiary" aria-hidden />{a}</span><span className="text-text-secondary">{b}</span></div>)}
       </Card>}
 
-      <div className="mt-auto pe-14 pt-1"><Button variant="secondary" size="small" leadingIcon={RiCheckDoubleLine} className="w-full">Close conversation</Button></div>
+      <div className="mt-auto"><Button variant="secondary" size="small" leadingIcon={RiCheckDoubleLine} className="w-full">Close conversation</Button></div>
     </div></aside>
   );
 }

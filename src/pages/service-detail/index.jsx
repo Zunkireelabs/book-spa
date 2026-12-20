@@ -42,6 +42,7 @@ import {
 import { wordBranch } from '../../utils/industryTerms';
 import { LinkButton } from 'components/base/buttons/link-button';
 import PageCrumbs from 'components/ui/PageCrumbs';
+import { PRICE_TYPE_OPTIONS } from './priceTypes';
 
 import { Textarea } from 'components/base/textarea/textarea';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
@@ -53,13 +54,6 @@ const EMPTY_FORM = {
   paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding',
 };
 
-const PRICE_TYPE_OPTIONS = [
-  { value: 'fixed', label: 'Fixed — one price for everyone' },
-  { value: 'free', label: 'Free — no charge' },
-  { value: 'calendar_only', label: 'Calendar only — hidden from online booking' },
-  { value: 'no_default', label: 'No default — whoever books it enters a price' },
-  { value: 'tiered', label: 'Tiered: depends on who does it' },
-];
 
 // One form-kit card per section: title, one-line description, body (replaces the old two-column SettingsRow).
 const SettingsRow = ({ id, title, description, children }) => (
