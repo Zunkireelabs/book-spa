@@ -1923,9 +1923,7 @@ const BookingActionModal = ({
     const onlyOne = block.live.length === 1 && r.id === booking.bookingId;
     const remove = restricted ? undefined : lock ? undefined : { run: () => (onlyOne ? setPendingStatus('cancelled') : setRemoveRow(r)) };
     const lockChip = lock ? lock.replace(' – can\'t change', '') : undefined;
-    if (r.status === 'confirmed') { const why = futureBookingMessage(r.date, 'start'); const whyDone = futureBookingMessage(r.date, 'complete'); return { start: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'in-progress') },
-      // Mark completed straight from Booked: start it, then complete it (the state machine still goes through In-Progress).
-      done: { disabled: !!whyDone, reason: whyDone, run: async () => { if ((await runRowStatus(r.id, 'in-progress')) === false) return false; return runRowStatus(r.id, 'completed'); } }, remove, lock: lockChip }; }
+    if (r.status === 'confirmed') { const why = futureBookingMessage(r.date, 'start'); return { start: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'in-progress') }, remove, lock: lockChip }; }
     if (r.status === 'in-progress') { const why = futureBookingMessage(r.date, 'complete'); return { done: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'completed') }, remove, lock: lockChip }; }
     if (r.status === 'pending') return { confirm: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip };
     return lock ? { lock: lockChip } : null;
@@ -2091,7 +2089,7 @@ const BookingActionModal = ({
   const tabsNode = (
     <>
           {/* Tabs - Horizontal scroll on mobile with padding for last item visibility */}
-          <div className={isPanel ? 'border-b border-border shrink-0 sticky top-0 z-10 bg-surface' : 'border-b border-border shrink-0'}>
+          <div className={isPanel ? 'border-b border-border shrink-0 sticky top-0 z-20 bg-surface' : 'border-b border-border shrink-0'}>
             <Tabs selectedKey={activeTab} onSelectionChange={(k) => goTab(String(k))} className={isPanel ? 'gap-0 pl-3' : 'gap-0 pl-4 sm:pl-6'}>
               <TabList aria-label="Booking sections" className="overflow-x-auto scrollbar-hide border-b-0">
                 {tabs.map((tab) => (
@@ -2124,7 +2122,7 @@ const BookingActionModal = ({
   const contentNode = noteOnly ? noteNode : (
     <>
           {/* Content - Scrollable area takes remaining space, extra bottom padding on mobile for bottom nav */}
-          <div ref={bodyRef} className={isPanel ? 'p-5 min-h-full flex flex-col' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
+          <div ref={bodyRef} className={isPanel ? 'p-5 min-h-[calc(100%-2.25rem)] flex flex-col' : 'p-4 sm:p-6 pb-24 sm:pb-6 overflow-y-auto flex-1'}>
             {/* Admin-correction indicator + delete toggle — visible on every tab while
                 actively correcting, so switching tabs mid-correction never hides it.
                 The reason itself is collected in the Save confirm dialog, right before
