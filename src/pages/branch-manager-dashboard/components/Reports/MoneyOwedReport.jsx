@@ -21,6 +21,8 @@ import { wordBranch, wordBranchCap, wordBranches } from '../../../../utils/indus
 import Tooltip from 'components/ui/Tooltip';
 import { recordTips } from '../../../../services/recordTips';
 import Button from 'components/ui/Button';
+import { useMediaQuery } from 'components/ui/BottomSheet';
+import { rowStop } from '../Area/listKit';
 import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
@@ -71,6 +73,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
   const selBranch = useRowSelection(useMemo(() => (data?.by_branch || []).map((b) => b.branch_id), [data]));
   const selStaff = useRowSelection(useMemo(() => (data?.by_staff || []).map((s) => s.name), [data]));
 
+  const desk = useMediaQuery('(min-width: 1024px)'); // desktop rows keep stage's one-click Collect and Assign beside the ⋮; a phone has them in the menu
   const [tab, setTab] = useState('booking');
   const [notice, setNotice] = useState('');
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(''), 3500); };
@@ -170,7 +173,7 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
         <TableColumn id="paid" className="text-end">Paid</TableColumn>
         <TableColumn id="balance" className="text-end">Balance</TableColumn>
         <TableColumn id="status">Status</TableColumn>
-        {actionColumn()}
+        {actionColumn('', desk ? 3 : 1)}
       </TableHeader>
       <TableBody>
         {data.rows.map((r) => (
@@ -201,16 +204,18 @@ const MoneyOwedReport = ({ reopen, onBack, onHome, onOpenView, titleExtra, isFav
                   <Button variant="primary" size="sm" onClick={() => saveAssign(r)} disabled={assignSaving || !assignName.trim()}>Save</Button>
                   <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Cancel" onClick={() => { setAssigning(null); setAssignName(''); }} />
                 </div>
-              ) : UNASSIGNED}
+              ) : (desk && !r.responsible && r.src === 'booking' && canAssign
+                ? <span className="inline-flex items-center gap-2">{UNASSIGNED}<Button variant="secondary" size="xs" onClick={() => startAssign(r)} {...rowStop}>Assign</Button></span>
+                : UNASSIGNED)}
             </TableCell>
             <TableCell className="text-end tabular-nums whitespace-nowrap">{num(r.total)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap">{num(r.paid)}</TableCell><TableCell className="text-end tabular-nums whitespace-nowrap font-semibold">{num(r.balance)}</TableCell>
             <TableCell className="whitespace-nowrap"><Pill kind={r.kind} /></TableCell>
-            {actionCell(<RowMenu label={r.customer_name} items={[
-              { label: 'Collect', icon: 'Wallet', hidden: !(canCollect && r.src === 'booking'), onClick: () => openPay(r) },
+            {actionCell(<div className="flex items-center justify-end">{desk && canCollect && r.src === 'booking' && <Button variant="secondary" size="sm" className="shrink-0 mr-1.5" onClick={() => openPay(r)} {...rowStop}>Collect</Button>}<RowMenu label={r.customer_name} items={[
+              { label: 'Collect', icon: 'Wallet', hidden: desk || !(canCollect && r.src === 'booking'), onClick: () => openPay(r) },
               { label: 'Open package', icon: 'ExternalLink', hidden: r.src !== 'package', onClick: () => onOpenView('packages') },
-              { label: 'Assign', icon: 'UserPlus', hidden: !(!r.responsible && r.src === 'booking' && canAssign), onClick: () => startAssign(r) },
+              { label: 'Assign', icon: 'UserPlus', hidden: desk || !(!r.responsible && r.src === 'booking' && canAssign), onClick: () => startAssign(r) },
               { label: 'Copy reminder', icon: 'Copy', onClick: () => remind([r], false) },
-            ]} />)}
+            ]} /></div>, desk ? 3 : 1)}
           </TableRow>
         ))}
         <TableRow id="totals-row" isDisabled>
