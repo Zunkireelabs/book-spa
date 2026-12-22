@@ -316,7 +316,7 @@ function addMinutesToTime(timeStr, minutes) {
 const VALID_TRANSITIONS = {
   'Pending':      ['Confirmed', 'Cancelled', 'No Show'],
   'Confirmed':    ['In-Progress', 'Cancelled', 'No Show'],
-  'In-Progress':  ['Completed', 'Confirmed'],   // Confirmed = Stop: the service was started by mistake / is not running (DB booking_status_transition_ok must allow it too)
+  'In-Progress':  ['Completed'],
   'Completed':    [],
   'Cancelled':    [],
   'No Show':      [],

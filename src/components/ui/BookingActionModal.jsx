@@ -1954,7 +1954,7 @@ const BookingActionModal = ({
     if (r.status === 'confirmed') { const why = futureBookingMessage(r.date, 'start'); const whyDone = futureBookingMessage(r.date, 'complete'); return { start: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'in-progress') },
       // Mark completed straight from Booked: start it, then complete it (the state machine still goes through In-Progress).
       done: { disabled: !!whyDone, reason: whyDone, run: async () => { if ((await runRowStatus(r.id, 'in-progress')) === false) return false; return runRowStatus(r.id, 'completed'); } }, remove, lock: lockChip }; }
-    if (r.status === 'in-progress') { const why = futureBookingMessage(r.date, 'complete'); return { done: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'completed') }, stop: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip }; }
+    if (r.status === 'in-progress') { const why = futureBookingMessage(r.date, 'complete'); return { done: { disabled: !!why, reason: why, run: () => runRowStatus(r.id, 'completed') }, remove, lock: lockChip }; }
     if (r.status === 'pending') return { confirm: { disabled: false, run: () => runRowStatus(r.id, 'confirmed') }, remove, lock: lockChip };
     return lock ? { lock: lockChip } : null;
   };
