@@ -1182,3 +1182,15 @@ html[data-app-banner] body::before {
 /* Drag to reorder rows (react-aria): the dragged row fades, the drop line shows between rows. */
 .bui-table tr[data-dragging] { opacity: .5; }
 .bui-table tr[data-drop-target] > td { border-top: 2px solid var(--color-primary, #2D5A27); padding: 0; }
+
+/* Phone: no list table scrolls sideways (QS 11). The columns after the first two data columns drop (a tap on the row opens everything),
+   the table fills the width, and the checkbox and Actions columns stay narrow so the row's ⋮ is always on screen. */
+@media (max-width: 639.98px) {
+  .bui-table-scroller table { width: 100% !important; min-width: 0 !important; table-layout: fixed; }
+  .bui-table-scroller :is(th, td):nth-child(n+4):not(:last-child) { display: none; }
+  .bui-table-scroller :is(th, td):first-child:not(:last-child) { width: 36px !important; }
+  .bui-table-scroller :is(th, td):last-child:not(:first-child) { width: 48px !important; }
+  .bui-table-scroller :is(th, td):nth-child(3):not(:last-child) { width: 31% !important; }
+  .bui-table-scroller :is(th, td):nth-child(2):not(:last-child) { width: auto !important; }
+  .bui-table-scroller th:last-child:not(:first-child) { font-size: 0; } /* the ⋮ column needs no header text on a phone; the word stays for screen readers */
+}
