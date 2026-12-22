@@ -788,7 +788,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       : bookingMode === 'group'
       ? {
           mode: 'group',
-          confirmNow: true,
           specialRequests: specialRequests.trim() || null,
           people: buildGroupPeople(),
           bookingDate,
@@ -819,7 +818,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
           multiServices: outRows.length > 0
             ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, rows: outRows, services, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
             : undefined,
-          confirmNow: wizard || undefined,
           bookingDate,
           bookingTime: leadStart,
           serviceNumberOffset: svcOffset,
