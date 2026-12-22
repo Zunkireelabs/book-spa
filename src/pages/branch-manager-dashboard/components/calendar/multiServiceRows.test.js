@@ -15,16 +15,6 @@ describe('multi-service rows (ZNLY-402 3b)', () => {
     const edited = [{ serviceId: 'b', start: '12:00' }, { serviceId: 'c', start: '' }];
     expect(rowTimes(edited, svc, '10:00', 45).map((t) => [t.start, t.end])).toEqual([['12:00', '12:30'], ['12:30', '12:45']]);
   });
-  it('a row waits past its own staff\'s booking; a row with no staff (or another staff) chains from the previous end', () => {
-    const freeFrom = (id, from, dur) => (id === 'sami' && from < 11 * 60 + 30 && from + dur > 10 * 60 + 45 ? 11 * 60 + 30 : from); // Sami is booked 10:45-11:30
-    const rows = [{ serviceId: 'b', therapistId: 'sami', start: '' }, { serviceId: 'c', therapistId: 'ram', start: '' }];
-    expect(rowTimes(rows, svc, '10:00', 45, freeFrom).map((t) => [t.start, t.end])).toEqual([['11:30', '12:00'], ['12:00', '12:15']]);
-  });
-  it('a waiting row reports where it could start now (waitFrom); a row that is not pushed, or has a hand-set start, reports none', () => {
-    const freeFrom = (id, from, dur) => (id === 'sami' && from < 11 * 60 + 30 && from + dur > 10 * 60 + 45 ? 11 * 60 + 30 : from);
-    const rows = [{ serviceId: 'b', therapistId: 'sami', start: '' }, { serviceId: 'c', therapistId: 'ram', start: '' }, { serviceId: 'c', therapistId: 'sami', start: '12:30' }];
-    expect(rowTimes(rows, svc, '10:00', 45, freeFrom).map((t) => t.waitFrom)).toEqual([10 * 60 + 45, null, null]);
-  });
   it('the total is the sum of the lines; a tiered service makes it approximate', () => {
     expect(bookingTotal(first, [{ serviceId: 'b' }], svc)).toMatchObject({ total: 1849, approx: false, count: 2 });
     expect(bookingTotal(first, [{ serviceId: 'b' }, { serviceId: 'c' }], svc)).toMatchObject({ total: 1948, approx: true, count: 3 });
@@ -80,19 +70,5 @@ describe('ZNLY-436 numbering offset', () => {
   it('ownOverlaps names the earlier service with the offset', () => {
     const slots = [{ ids: ['s'], startMin: 600, endMin: 660 }, { ids: ['s'], startMin: 630, endMin: 690 }];
     expect(ownOverlaps(slots, () => 'Rupa', 2)[1]).toBe('Rupa is already in service 3 at this time. Pick another time or someone else.');
-  });
-});
-
-describe('hand-set prices', () => {
-  const a = { id: 'a', name: 'A', duration_minutes: 10, effective_price_npr: 300 };
-  const b = { id: 'b', name: 'B', duration_minutes: 20, effective_price_npr: 500 };
-  it('bookingTotal uses a typed price over the list price, for the first service and for extra rows', () => {
-    expect(bookingTotal(a, [{ serviceId: 'b', price: '450' }], [a, b], {}, '350').total).toBe(800);
-    expect(bookingTotal(a, [{ serviceId: 'b', price: '' }], [a, b], {}, '').total).toBe(800);
-  });
-  it('toGroupServices carries a typed price as priceOverride, and nothing when it is empty', () => {
-    const out = toGroupServices({ first: a, firstStart: '10:00', firstTherapistIds: [], firstPrice: '350', rows: [{ serviceId: 'b', therapistId: '', price: '' }], services: [a, b] });
-    expect(out[0].priceOverride).toBe(350);
-    expect(out[1].priceOverride).toBeUndefined();
   });
 });

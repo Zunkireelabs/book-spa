@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   splitReferralVoucherId,
-  isTreatmentOnly, netLineTotal, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
+  isTreatmentOnly, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
   treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, PRICE_CHANGED_NOW_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
 } from './checkoutAllocation';
 
@@ -163,14 +163,6 @@ describe('friendlyCheckoutError', () => {
       expect(r.message).toBe(CHECKOUT_FALLBACK_MESSAGE);
       expect(r.alreadyPaid).toBe(false);
     }
-  });
-});
-
-describe('product line discount', () => {
-  it('a line is paid list price x qty minus its discount, and the products total follows', () => {
-    const lines = [{ price: 800, qty: 2, discount: 100 }, { price: 300, qty: 1 }];
-    expect(netLineTotal(lines[0])).toBe(1500);
-    expect(productsTotalOf(lines)).toBe(1800);
   });
 });
 

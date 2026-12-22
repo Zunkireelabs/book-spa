@@ -136,7 +136,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   // ZNLY-402 piece 3b: extra services of the same booking (only when the org setting is ON; [] otherwise and the panel is exactly as before).
   const [extraRows, setExtraRows] = useState([]);
   const [picked, setPicked] = useState(() => new Set());   // services ticked on a new booking; the rest are left out when Confirm books ('first' = Service 1)
-  const [firstPrice, setFirstPrice] = useState('');   // staff-typed price for Service 1 ('' = the list price)
   const [errorRow, setErrorRow] = useState(null);   // which service (1 = the second) the refused save was about
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -359,7 +358,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       checkPreviousDue(`${slotInfo.defaultCustomerCountryCode || '+977'}${slotInfo.defaultCustomerPhone}`);
     }
     setConfirm(null);
-    setExtraRows([]); setPicked(new Set()); setFirstPrice(""); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
+    setExtraRows([]); setPicked(new Set()); setFirstEdit(null); setRemovedIds([]); setErrorRow(null);
     if (slotInfo?.edit) {
       const e = slotInfo.edit; const [f, ...rest] = e.rows;
       const xr = rest.map((r) => ({ key: `e${r.bookingId}`, bookingId: r.bookingId, serviceId: r.serviceId, therapistId: r.therapistId, roomId: r.roomId, start: r.start, locked: r.locked, name: r.name, date: r.date }));
@@ -425,24 +424,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const dayChecking = !!bookingDate && !dayKnown && !ownDayData.failed && !viewerAccess(viewerProfile).ownOnly;
   const dayBookings = reuseCalDay ? bookings : (ownDayData.ready ? (edit ? ownDayData.bookings.filter((b) => !edit.ownIds.includes(b.id)) : ownDayData.bookings) : null);
   const dayOff = reuseCalDay ? offStaff : (ownDayData.ready ? ownDayData.offById : {});
-  // A new service waits for its staff: same staff keeps the slot right after the previous service, or after that staff's own booking if they are busy then. Another staff = chain from the previous end.
-  const freeFrom = useMemo(() => {
-    if (allowStaffOverlap || !dayBookings || !bookingDate) return undefined;
-    // A Completed service still holds its staff until its end time (staffDayRanges skips Completed, so it is counted as Confirmed here).
-    const ranges = staffDayRanges(dayBookings.map((b) => (String(b.status || '').toLowerCase() === 'completed' ? { ...b, status: 'Confirmed' } : b)), { date: bookingDate });
-    return (id, from, dur) => { let st = from; for (const r of [...(ranges[id] || [])].sort((x, y) => x.start - y.start)) if (st < r.end && st + dur > r.start) st = r.end; return st; };
-  }, [allowStaffOverlap, dayBookings, bookingDate]);
-  // + Service on a booking: the new service waits for its staff's own bookings (same rule as the extra rows). A reactive effect, so it also lands when the day's bookings arrive after the staff is picked.
-  const addStaffId = selectedTherapistIds[0] || '';
-  const addDur = selectedService?.duration_minutes || 60;
-  useEffect(() => {
-    const m = /^(\d{1,2}):(\d{2})/.exec(bookingTime || '');
-    if (!addMode || !addStaffId || !freeFrom || !selectedService || !m) return;
-    const from = Number(m[1]) * 60 + Number(m[2]);
-    const to = freeFrom(addStaffId, from, addDur);
-    if (to > from) setBookingTime(minToClock(to));
-  }, [addMode, addStaffId, freeFrom, selectedService, addDur, bookingTime]);
-  const extraTimes = useMemo(() => rowTimes(activeRows, services, bookingTime, selectedService?.duration_minutes, freeFrom), [activeRows, services, bookingTime, selectedService, freeFrom]);
+  const extraTimes = useMemo(() => rowTimes(activeRows, services, bookingTime, selectedService?.duration_minutes), [activeRows, services, bookingTime, selectedService]);
   const isOut = (r) => tick && skip.has(r.key);   // un-ticked: left out of the booking, so its problems never block Confirm
   const extraIncomplete = rowsIncompleteReason(activeRows.filter((r) => !isOut(r)), svcOffset);
   // Live checks per extra row, reported by the rows themselves (shift / break / leave / clash: the same rule as a single booking). Nothing is created until every row passes.
@@ -602,7 +584,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   })), [comboSchedule, selectedTherapistIds, comboEligibility]); // eslint-disable-line react-hooks/exhaustive-deps
   // ZNLY-611: a combo costs the sum of its steps, each priced for the staff doing it (the same number the booking charges). Re-read when a step's staff changes,
   // never on open; the combo's summed range comes from the preloaded picker store.
-  const { combos: comboSums } = useServicePickerData(branchId);
+  const { combos: comboSums, tiers: svcTiers } = useServicePickerData(branchId);
   const [stepPrices, setStepPrices] = useState({}); // 'serviceId|staffId' -> { price, hasTiers }
   const stepPairsKey = comboSlots.map((g) => `${g.serviceId}|${g.staffId}`).join(',');
   useEffect(() => {
@@ -754,8 +736,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
       customerEmail: p.email?.trim() || (idx === 0 ? null : leadEmail) || null,
       customerGender: p.gender || (idx === 0 ? null : lead.gender) || null,
       serviceId: serviceMode === 'same' ? groupServiceId : p.serviceId,
-      ...(guestCards ? { startTime: p.start || undefined, priceOverride: p.price ? Number(p.price) : undefined } : {}),
-      extras: guestCards ? rowTimes(p.extraRows, services, p.start || bookingTime, svcDur(guestServiceId(p)), freeFrom).map((x, k) => { const r = p.extraRows[k]; return { serviceId: r.serviceId, startTime: x.start, therapistIds: r.therapistId ? [r.therapistId] : null, priceOverride: r.price ? Number(r.price) : undefined }; }) : [],
+      ...(guestCards ? { startTime: p.start || undefined } : {}),
+      extras: guestCards ? rowTimes(p.extraRows, services, p.start || bookingTime, svcDur(guestServiceId(p))).map((x, k) => { const r = p.extraRows[k]; return { serviceId: r.serviceId, startTime: x.start, therapistIds: r.therapistId ? [r.therapistId] : null }; }) : [],
       therapistIds: p.therapistId ? [p.therapistId] : null,
       roomId: groupType === 'couple' ? (groupRoomId || null) : (p.roomId || null),
       // ZNLY-303: a picked customer links the booking; a guest left fully blank is the contact, so shares their link.
@@ -795,7 +777,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const leadSvc = lead ? (services || []).find((x) => x.id === lead.serviceId) : selectedService;
     const leadStart = lead ? (extraTimes[activeRows.indexOf(lead)]?.start || lead.start) : bookingTime;
     const leadStaff = lead ? (lead.therapistId ? [lead.therapistId] : []) : selectedTherapistIds;
-    const leadPrice = lead ? (lead.price ?? '') : firstPrice;
     const ovr = (r) => !!rowProblems[r.key]?.overridable;
     const ovNote = (r) => rowProblems[r.key]?.text;
     const editRows = edit ? [
@@ -815,7 +796,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
         }
       : {
           serviceId: leadSvc?.id || serviceId,
-          priceOverride: leadPrice !== '' && leadPrice != null ? Number(leadPrice) : undefined,
           ...customerSavePayload(customerFields),
           dateOfBirth: customerKind === 'new' && newDob ? newDob : undefined,
           specialRequests: specialRequests.trim() || null,
@@ -837,7 +817,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             : undefined,
           // ZNLY-402 3b: several services for one person: the first service plus each extra row, each with its own start and staff.
           multiServices: outRows.length > 0
-            ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, firstPrice: leadPrice ?? '', rows: outRows, services, freeFrom, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
+            ? toGroupServices({ first: leadSvc, firstStart: leadStart, firstTherapistIds: leadStaff, rows: outRows, services, overrides: [lead ? ovr(lead) : !!precheck.warn, ...outRows.map(ovr)], overrideNotes: [lead ? ovNote(lead) : precheck.verdict?.message, ...outRows.map(ovNote)] })
             : undefined,
           confirmNow: wizard || undefined,
           bookingDate,
@@ -1163,8 +1143,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
     const guest = { name: '', phone: '', countryCode: '+977', email: '', gender: '', therapistId: '', serviceId: '', roomId: '', kind: null, label: '' };
     setPeople([contact, guest]); setGroupServiceId(serviceId); setServiceMode('same'); setGroupType('separate'); setSeparateCount(2); setCountText('2'); setBookingMode('group');
   };
-  const { tiers: svcTiers } = useServicePickerData(branchId);
-  const wizTotal = bookingTotal(tick && skip.has('first') ? null : selectedService, activeRows.filter((r) => !isOut(r)), services, svcTiers, firstPrice);
+  const wizTotal = bookingTotal(tick && skip.has('first') ? null : selectedService, activeRows.filter((r) => !isOut(r)), services);
   const priceNote = (t) => (canViewPrices && t.known ? ` · ${t.approx ? 'from ' : ''}${formatNPR(t.total)}` : '');
   const svcPrice = (sv) => { const p = displayPrice(sv, svcTiers[sv?.id]); return canViewPrices && p ? `${p.from ? 'from ' : ''}${formatNPR(p.amount)}` : ''; };
   // Step 3 (Review): one line per service, from the same rows and times the cards use.
@@ -1613,11 +1592,11 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
               <ExtraServiceRows
                 offset={svcOffset} addTo={addMode ? { total: slotInfo.visit?.total ?? null } : null} rows={activeRows} setRows={setExtraRows} times={extraTimes} services={extraServices} first={selectedService} canAdd={canMulti && !wizard} hideTotal={wizard} tick={tick ? { skip, toggle: toggleSkip, setAll: (on) => setPicked(on ? new Set(['first', ...activeRows.map((r) => r.key)]) : new Set()), confirm: globalConfirm } : null}
                 firstCard={{
-                  confirm: confirmBtn, price: firstPrice, onPrice: setFirstPrice,
+                  confirm: confirmBtn,
                   locked: firstEdit?.locked || '',
                   serviceId, therapistId: selectedTherapistIds[0] || '', start: bookingTime, flash: flashSvc === 'service' && !serviceId,
                   firstServices: pickerServices, loading: servicesLoading, openSignal: wizard && !serviceId ? 0 : openServiceSignal, onSignalConsumed: () => setOpenServiceSignal(0),
-                  onService: (v) => { setServiceId(v); setFirstPrice(''); }, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
+                  onService: (v) => { setServiceId(v); }, onStaff: (v) => setSelectedTherapistIds(v ? [v] : []), onStart: setBookingTime,
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
                   onRemove: removeFirstService,
                 }}
@@ -1873,7 +1852,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                     const rows = p.extraRows || [];
                     const first = (services || []).find((x) => x.id === guestServiceId(p)) || null;
                     const start = p.start || bookingTime;
-                    const times = rowTimes(rows, services, start, first?.duration_minutes, freeFrom);
+                    const times = rowTimes(rows, services, start, first?.duration_minutes);
                     const f0 = clockToMin(start) ?? 0;
                     const own = allowStaffOverlap ? {} : ownOverlaps([{ ids: [p.therapistId], startMin: f0, endMin: f0 + (first?.duration_minutes || 60) }, ...rows.map((r, k) => ({ ids: [r.therapistId], startMin: times[k].startMin, endMin: times[k].endMin }))], staffNameOf);
                     return (
@@ -1882,10 +1861,10 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                           flat rows={rows} times={times} first={first} services={extraServices} canAdd={rows.length < 4}
                           setRows={(fn) => setPeople((prev) => prev.map((q, j) => (j === idx ? { ...q, extraRows: fn(q.extraRows || []) } : q)))}
                           firstCard={{
-                            serviceId: guestServiceId(p), therapistId: p.therapistId, start, price: p.price ?? '', firstServices: groupServices, flash: flashSvc === `service-${idx}` && !p.serviceId,
-                            onService: (v) => setFirstService(idx, { serviceId: v, price: '' }), onStaff: (v) => setGuestStaff(idx, v),
-                            onStart: (v) => setPerson(idx, { start: v }), onPrice: (v) => setPerson(idx, { price: v }),
-                            onRemove: (n) => setFirstService(idx, n ? { serviceId: n.serviceId, therapistId: n.therapistId, price: n.price || '', start: n.start, extraRows: rows.slice(1) } : { serviceId: '', therapistId: '', price: '', start: '' }),
+                            serviceId: guestServiceId(p), therapistId: p.therapistId, start, firstServices: groupServices, flash: flashSvc === `service-${idx}` && !p.serviceId,
+                            onService: (v) => setFirstService(idx, { serviceId: v }), onStaff: (v) => setGuestStaff(idx, v),
+                            onStart: (v) => setPerson(idx, { start: v }),
+                            onRemove: (n) => setFirstService(idx, n ? { serviceId: n.serviceId, therapistId: n.therapistId, start: n.start, extraRows: rows.slice(1) } : { serviceId: '', therapistId: '', start: '' }),
                           }}
                           branchId={branchId} canViewPrices={canViewPrices} pickerPeople={pickerPeople} dayBookings={dayBookings} dayOff={dayOff}
                           branchHours={branchHours} bookingDate={bookingDate} allowStaffOverlap={allowStaffOverlap} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}

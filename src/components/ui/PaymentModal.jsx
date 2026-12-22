@@ -5,8 +5,6 @@ import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 're
 import { supabase } from '../../lib/supabase';
 import { createPortal } from 'react-dom';
 import Icon from '../AppIcon';
-import { RiPercentLine } from '@remixicon/react';
-import { RowMenu } from './TableKit';
 import { useIndustry } from '../../hooks/useIndustry';
 import { wordBranch } from '../../utils/industryTerms';
 import Button from './Button';
@@ -14,7 +12,7 @@ import CustomSelect from './CustomSelect';
 import EditLineSheet from './EditLineSheet';
 import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent, MENU_CARD, menuLeft } from './SplitPayment';
 import { CONTROL, CONTROL_ERROR } from './control';
-import { editCheckoutLine, fetchBookedPrices,
+import {
   fetchMembershipForBooking,
   fetchReferralRewardForBooking,
   fetchPendingReferralRewardsForBooking,
@@ -161,25 +159,6 @@ const CreditRow = ({ icon, title, sub, applied, onApply, onRemove, disabledText 
 );
 
 
-// Pencil on a service row + the inline field it opens: that one service's price only.
-const PriceEditPencil = ({ id, name, priceEdit, open, setOpen }) => {
-  const e = priceEdit?.(id);
-  return e ? <Button variant="ghost" size="sm" iconOnly iconName={open === id ? 'X' : 'Pencil'} onClick={() => setOpen(open === id ? null : id)} aria-label={open === id ? `Stop editing the price of ${name}` : `Edit the price of ${name}`} aria-pressed={open === id} data-edit-service-price /> : null;
-};
-const PriceEditRow = ({ id, name, priceEdit }) => {
-  const e = priceEdit(id);
-  const [v, setV] = useState(String(e?.value ?? ''));
-  if (!e) return null;
-  return (
-    <div className="ml-6 mb-2 flex flex-wrap items-center gap-2" data-checkout-price-edit>
-      <span className="text-caption-1-medium text-text-secondary whitespace-nowrap">Price (NPR)</span>
-      <input type="number" min="0" value={v} onChange={(x) => setV(x.target.value)} aria-label={`Price of ${name} in NPR`} className={`${CONTROL} w-28!`} />
-      <Button variant="primary" size="sm" className="whitespace-nowrap shrink-0" loading={e.busy} disabled={e.busy || v === '' || Number(v) === Number(e.value)} onClick={() => e.save(v)}>Save price</Button>
-      {e.error && <span role="alert" className="basis-full text-caption-1-medium text-error">{e.error}</span>}
-    </div>
-  );
-};
-
 const PaymentModal = ({
   showBill = true, // false for a login that may not see customer details: no bill actions
   booking: bookingProp,
@@ -187,15 +166,6 @@ const PaymentModal = ({
   addOnCandidates = null, // optional: every bundle-able booking; `additionalBookings` is then just the initially ticked subset
   onConfirm,
   onClose,
-  onDiscountAll = null, // the whole-booking discount link: the form goes back to ONE discount for every service
-  priceUndoRef = null, // ref the host's "Remove" calls: puts every raised line back to its booked price
-  onRaisedLines = null, // (count) => void: how many lines on this bill have a raised price
-  discountRowField = null, // (id) => node | null: the per-service discount field drawn under that checkout row
-  onDiscountRow = null, // a service row's own "Add a discount" was opened: the booking's form switches to "a different discount per service"
-  discountCloseRef = null, // optional ref object: Checkout puts a function in .current that hides its discount form (the form's Cancel button)
-  onTickedChange = null, // optional (Set of ticked booking ids): lets the booking's Discount form list every ticked row
-  priceEdit = null, // optional (bookingId) => { value, busy, error, save(v) } | null: the pencil on a service row, to change that one service's price
-  discountHostRef = null, // optional: the booking's Discount form (all discount rules live there) is shown inside this Checkout, in the div this ref callback gets
   isSubmitting,
   dueHolderSuggestions = [],
   onAddClient = undefined, // ZNLY-327: walk-in with no client: opens the booking's Add client list (the host closes this modal)
@@ -252,22 +222,7 @@ const PaymentModal = ({
   }, [bookingProp, lineOverlay, bookingRowInfo]); // eslint-disable-line react-hooks/exhaustive-deps
   // ZNLY-668: one row per booking, never the main one again: a booking listed twice was charged twice (one allocation per row).
   const candidates = useMemo(() => uniqueBookings(addOnCandidates || initialAdditional, booking?.bookingId).map(withOverlay), [addOnCandidates, initialAdditional, lineOverlay, booking?.bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [bookedPrices, setBookedPrices] = useState({});
-  const bookedKey = [booking, ...candidates].filter((b) => b?.bookingId).map((b) => `${b.bookingId}:${b.base_amount ?? b.baseAmount ?? ''}`).join(',');
-  useEffect(() => {
-    if (!bookedKey) return undefined;
-    let live = true;
-    Promise.resolve().then(() => fetchBookedPrices(bookedKey.split(',').map((k) => k.split(':')[0])))
-      .then((m) => { if (live && m) setBookedPrices(m); }).catch(() => {}); // display only: without it a raised price just shows plain
-    return () => { live = false; };
-  }, [bookedKey]);
-  const [showDiscount, setShowDiscount] = useState(false);
-  if (discountCloseRef) discountCloseRef.current = () => setShowDiscount(false);
-  const [priceOpen, setPriceOpen] = useState(null); // booking id whose price field is open
-  const [rowDiscMode, setRowDiscMode] = useState(false); // true once staff picked "a different discount per service": only then does each row show its own Discount line
-  const [discountAt, setDiscountAt] = useState(null);   // which service row the Discount form is shown under (the one form, one place at a time)
   const [checkedAddOns, setCheckedAddOns] = useState(() => new Set(initialAdditional.map((b) => b.bookingId)));
-  useEffect(() => { onTickedChange?.(checkedAddOns); }, [checkedAddOns]); // eslint-disable-line react-hooks/exhaustive-deps
   // Visit mode: the host (BookingActionModal) owns the ticks of THIS booking's services, so a service that loads after this dialog
   // mounted still opens ticked (a mount-time Set would miss it). Earlier-balance rows keep the local Set.
   // ZNLY-668 part 5: an earlier balance that arrives after mount (the host's first read failed, then Retry worked) opens ticked like a normal open when the host ticks it;
@@ -292,7 +247,6 @@ const PaymentModal = ({
   // Visit mode: the other services of THIS booking sit in the first list; only earlier balances stay under "Add to this payment".
   const visitCandidates = visitList ? candidates.filter((b) => b.amountDue === undefined || b.amountDue === null) : [];
   const otherCandidates = visitList ? candidates.filter((b) => !(b.amountDue === undefined || b.amountDue === null)) : candidates;
-  const headerMenu = !!discountHostRef && (visitCandidates.length > 0 || otherCandidates.length > 0); // the table-header ⋮ (discount on all) when there is more than the one service
 
   // Remaining balance for any booking-like object — prefers a precomputed amountDue
   // (e.g. from getCustomerOutstandingBalance) and otherwise derives it from
@@ -1124,37 +1078,6 @@ const PaymentModal = ({
   const attemptKeyRef = useRef(null); // ZNLY-206: one key per checkout attempt, so a retry after a dropped connection cannot pay twice
 
   const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
-  // { was, now } when this service's own price moved (price edit, or a discount on it alone): drawn as a crossed-out price on its row.
-  // A discount on all services stays as the one "Discount (all services)" line below.
-  const reasonOf = (b) => b.discountReason || b.discount_reason || '';
-  const discountOnAll = () => {
-    if (rowDiscMode || !visitList) return false;
-    const lines = [...(mainOff ? [] : [booking]), ...visitCandidates.filter(isOn)].filter((b) => reasonOf(b) !== 'Price edited');
-    return lines.length > 1 && lines.every((b) => Number(b.discount_amount ?? b.discountAmount ?? 0) > 0);
-  };
-  const priceMove = (b, id) => {
-    const base = Number(b.base_amount ?? b.baseAmount ?? 0);
-    const disc = Number(b.discount_amount ?? b.discountAmount ?? 0);
-    if (!(base > 0) || memberDelta(id) !== 0 || memberState[id]?.md?.kind === 'saved') return null;
-    // `discounted`: the discount is inside this crossed-out price, so it stays out of the discount lines. A raise under a discount on all is still shown.
-    if (disc > 0 && (reasonOf(b) === 'Price edited' || !discountOnAll())) return { was: base, now: round2(base - disc), discounted: true };
-    const e = bookedPrices[id];
-    return e && e.base === base && e.booked !== base ? { was: e.booked, now: base } : null;
-  };
-  // A raise is not a discount (the base itself went up), so "Remove" has to set the booked price back. A lowered price is a discount and goes with it.
-  const raisedLines = [...(mainOff ? [] : [[mainBookingId, booking]]), ...visitCandidates.filter(isOn).map((b) => [b.bookingId, b])]
-    .filter(([id, b]) => { const e = bookedPrices[id]; const base = Number(b.base_amount ?? b.baseAmount ?? 0); return e && e.base === base && e.booked < base && canEditLine(lineRow(id)); });
-  if (priceUndoRef) priceUndoRef.current = async () => {
-    for (const [id] of raisedLines) {
-      const { data, error } = await editCheckoutLine({ bookingId: id, price: bookedPrices[id].booked });
-      if (error) throw error;
-      refreshLine(id, data);
-    }
-    if (raisedLines.length) lineEdit.onSaved?.();
-  };
-  const raisedCount = raisedLines.length;
-  useEffect(() => { onRaisedLines?.(raisedCount); }, [raisedCount, onRaisedLines]);
-  const movedPrice = (p) => <><s className="text-text-tertiary font-normal mr-1.5" data-price-was>{fmt(p.was)}</s>{fmt(p.now)}</>;
   const svcName = (b) => (typeof b.service === 'string' ? b.service : b.service?.name) || b.serviceName || b.service_name_snapshot || 'Service';
   const guestName = bookingRowInfo?.customer_name || booking.customerName || '';
   const guestPhone = bookingRowInfo?.customer_phone || booking.customerPhone || '';
@@ -1823,11 +1746,6 @@ const PaymentModal = ({
           <div className="rounded-xl border border-border-button-default bg-background-primary-default px-3 pb-1" data-checkout-lines>
           <div className="-mx-3 px-3 h-9 flex items-center rounded-t-xl bg-background-secondary-default border-b border-separator-border text-caption-1-medium text-text-tertiary">
             <span className="flex-1">Service</span><span>Price</span>
-            {headerMenu // one service alone has its own ⋮ on the row
-              ? <span className="ml-1 -mr-1"><RowMenu label="all services" items={[
-                { label: showDiscount && (discountAt === 'all' || discountAt === mainBookingId) ? 'Hide discount' : 'Add a discount to all', icon: 'Percent', onClick: () => { const open = !(showDiscount && discountAt === 'all'); setDiscountAt('all'); setShowDiscount(open); if (open) { setRowDiscMode(false); onDiscountAll?.(); } } },
-              ]} /></span>
-              : <span className="w-[44px]" aria-hidden />}
           </div>
           {(() => {
             const mainBlock = (<>
@@ -1835,18 +1753,11 @@ const PaymentModal = ({
           <div className={`flex items-center gap-2.5 h-[44px] flex-1 min-w-0 ${visitList ? 'cursor-pointer' : ''}`} {...(visitList ? { role: 'checkbox', 'aria-checked': !mainOff, tabIndex: 0, onClick: () => onVisitToggle?.(mainBookingId), onKeyDown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onVisitToggle?.(mainBookingId); } }, 'data-visit-line': true } : {})}>
             <Check on={!mainOff} disabled={!visitList} />
             <span className="flex-1 min-w-0 truncate">{svcName(booking)}{bookingRowInfo?.service?.duration_minutes ? (visitList ? <small className="text-text-tertiary text-caption-1-medium">{` · ${bookingRowInfo.service.duration_minutes} min`}</small> : ` · ${bookingRowInfo.service.duration_minutes} min`) : ''}{bookingRowInfo?.therapist?.name && <small className="text-text-tertiary text-caption-1-medium"> · {bookingRowInfo.therapist.name}</small>}</span>
-            <span className="font-medium tabular-nums">{priceMove(booking, mainBookingId) ? movedPrice(priceMove(booking, mainBookingId)) : fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
+            <span className="font-medium tabular-nums">{fmt(Number(booking.base_amount ?? booking.baseAmount ?? 0) > 0 ? Number(booking.base_amount ?? booking.baseAmount) : finalAmount)}</span>
             {lineEdit && linePencil(booking)}
           </div>
-          {priceEdit && !(lineEdit && canEditLine(booking)) && <PriceEditPencil id={mainBookingId} name={svcName(booking)} priceEdit={priceEdit} open={priceOpen} setOpen={setPriceOpen} />}
-          {discountHostRef && !headerMenu && <RowMenu label={svcName(booking)} items={[
-            { label: showDiscount && (discountAt === mainBookingId || discountAt === 'all') ? 'Hide discount' : Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0 ? 'Change discount' : 'Add a discount', icon: 'Percent', onClick: () => { const to = visitList && visitCandidates.length > 0 ? 'all' : mainBookingId; const open = !(showDiscount && discountAt === to); setDiscountAt(to); setShowDiscount(open); if (open) { if (to === 'all') { setRowDiscMode(false); onDiscountAll?.(); } else { setRowDiscMode(true); onDiscountRow?.(mainBookingId); } } } },
-            visitList && visitCandidates.length + waitingRows.length > 0 && { label: mainOff ? 'Include in this payment' : 'Pay this one later', icon: mainOff ? 'Plus' : 'Clock', onClick: () => onVisitToggle?.(mainBookingId) },
-          ]} />}
           </div>
           {Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0
-            && (rowDiscMode || (visitCandidates.length === 0 && otherCandidates.length === 0))
-            && !priceMove(booking, mainBookingId)?.discounted
             && memberState[mainBookingId]?.md?.kind !== 'saved'
             && !(memberState[mainBookingId]?.md?.kind === 'better' && memberState[mainBookingId]?.on) && (
             <div className="flex items-center h-[30px] text-text-tertiary">
@@ -1855,9 +1766,6 @@ const PaymentModal = ({
               {lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}
             </div>
           )}
-          {showDiscount && discountAt === 'all' && !mainOff && discountRowField?.(mainBookingId)}
-          {priceEdit && priceOpen === mainBookingId && <PriceEditRow key={mainBookingId} id={mainBookingId} name={svcName(booking)} priceEdit={priceEdit} />}
-          {discountHostRef && showDiscount && discountAt === mainBookingId && <div ref={discountHostRef} className="ml-6 mt-1 mb-3" />}
           <MemberLine st={memberState[mainBookingId]} onToggle={(v) => setMemberChoice(mainBookingId, v)} />
           {alreadyPaid > 0 && (
             <div className="flex items-center h-[30px] text-text-tertiary"><span className="flex-1 pl-6">Already paid</span><span className="tabular-nums">−{fmt(alreadyPaid)}</span>{lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}</div>
@@ -1871,9 +1779,7 @@ const PaymentModal = ({
               const b = byId.get(id);
               if (!b) return null;
               const on = isOn(b);
-              const lineDisc = Number(b.discount_amount ?? 0) > 0 && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0; // gross price; its Discount line only in per-service mode, otherwise one total line below
-              const moved = priceMove(b, b.bookingId);
-              const lineDiscShown = lineDisc && rowDiscMode && !moved?.discounted;
+              const lineDisc = Number(b.discount_amount ?? 0) > 0 && memberDelta(b.bookingId) === 0 && Number(b.base_amount ?? 0) > 0; // gross + a Discount line, like the first service
               return (
                 <React.Fragment key={b.bookingId}>
                   <div className="flex items-center gap-1 border-t border-separator-border">
@@ -1881,25 +1787,17 @@ const PaymentModal = ({
                     className="flex-1 min-w-0 flex items-center gap-2.5 h-[44px] text-left" data-visit-line>
                     <Check on={on} />
                     <span className="flex-1 min-w-0 truncate">{svcName(b)}<small className="text-text-tertiary text-caption-1-medium">{[b.minutes ? ` · ${b.minutes} min` : '', b.staff ? ` · ${b.staff}` : ''].join('')}</small></span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{moved ? movedPrice(moved) : fmt(lineDisc ? Number(b.base_amount) : bookingDue(b))}</span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{fmt(lineDisc ? Number(b.base_amount) : bookingDue(b))}</span>
                   </button>
                   {lineEdit && linePencil(b)}
-                  {on && priceEdit && !(lineEdit && canEditLine(b)) && <PriceEditPencil id={b.bookingId} name={svcName(b)} priceEdit={priceEdit} open={priceOpen} setOpen={setPriceOpen} />}
-                  {on && discountHostRef && !headerMenu && <RowMenu label={svcName(b)} items={[
-                    { label: showDiscount && discountAt === 'all' ? 'Hide discount' : 'Add a discount', icon: 'Percent', onClick: () => { const open = !(showDiscount && discountAt === 'all'); setDiscountAt('all'); setShowDiscount(open); if (open) { setRowDiscMode(false); onDiscountAll?.(); } } },
-                    { label: 'Pay this one later', icon: 'Clock', onClick: () => { toggleAddOn(b.bookingId); onVisitToggle?.(b.bookingId); } },
-                  ]} />}
                   </div>
-                  {lineDiscShown && (
+                  {lineDisc && (
                     <div className="flex items-center h-[30px] text-text-tertiary" data-line-discount>
                       <span className="flex-1 pl-6 truncate">Discount{b.discountReason ? ` · ${b.discountReason}` : ''}</span>
                       <span className="tabular-nums">−{fmt(Number(b.discount_amount))}</span>
                       {lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}
                     </div>
                   )}
-                  {on && showDiscount && discountAt === 'all' && discountRowField?.(b.bookingId)}
-                  {on && priceEdit && priceOpen === b.bookingId && <PriceEditRow key={b.bookingId} id={b.bookingId} name={svcName(b)} priceEdit={priceEdit} />}
-                  {on && discountHostRef && showDiscount && discountAt === b.bookingId && <div ref={discountHostRef} className="ml-6 mt-1 mb-3" />}
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                 </React.Fragment>
               );
@@ -1914,9 +1812,7 @@ const PaymentModal = ({
                 <small className="block text-caption-1-medium text-text-tertiary">Waiting for confirmation – confirm it to pay</small>
               </span>
               <span className="tabular-nums font-medium text-text-secondary">{fmt(w.price)}</span>
-              {priceEdit && <PriceEditPencil id={w.bookingId} name={w.name} priceEdit={priceEdit} open={priceOpen} setOpen={setPriceOpen} />}
             </div>
-            {priceEdit && priceOpen === w.bookingId && <PriceEditRow key={w.bookingId} id={w.bookingId} name={w.name} priceEdit={priceEdit} />}
             </React.Fragment>
           ))}
           {otherCandidates.length > 0 && (
@@ -1935,30 +1831,15 @@ const PaymentModal = ({
                       {earlier ? 'Earlier balance' : svcName(b)}
                       <small className="text-text-tertiary text-caption-1-medium"> · {earlier ? `${svcName(b)} · ${b.bookingNumber || ''}${d ? `, ${d}` : ''}` : `${b.bookingNumber || ''} · same group`}</small>
                     </span>
-                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{fmt(bookingDue(b) + (!rowDiscMode && earlier && memberDelta(b.bookingId) === 0 ? Number(b.discountAmount ?? 0) : 0))}</span>
+                    <span className={`tabular-nums font-medium ${on ? '' : 'text-text-secondary'}`}>{fmt(bookingDue(b))}</span>
                   </button>
-                  {priceEdit && !(lineEdit && canEditLine(b)) && <PriceEditPencil id={b.bookingId} name={svcName(b)} priceEdit={priceEdit} open={priceOpen} setOpen={setPriceOpen} />}
                   {lineEdit && linePencil(b)}
                   </div>
-                  {on && showDiscount && discountAt === 'all' && discountRowField?.(b.bookingId)}
-                  {priceEdit && priceOpen === b.bookingId && <PriceEditRow key={b.bookingId} id={b.bookingId} name={svcName(b)} priceEdit={priceEdit} />}
                   {on && <MemberLine st={memberState[b.bookingId]} onToggle={(v) => setMemberChoice(b.bookingId, v)} />}
                   </React.Fragment>
                 );
               })}
             </div>
-          )}
-          {!rowDiscMode && !(showDiscount && discountAt === 'all') && (visitCandidates.length > 0 || otherCandidates.length > 0) && (() => { // the open discount form shows the total itself
-            const total = round2((Number(booking.discount_amount ?? booking.discountAmount ?? 0) > 0 && !mainOff && !priceMove(booking, mainBookingId)?.discounted ? Number(booking.discount_amount ?? booking.discountAmount) : 0)
-              + [...visitCandidates.filter((b) => !priceMove(b, b.bookingId)?.discounted), ...otherCandidates].filter((b) => isOn(b) && memberDelta(b.bookingId) === 0).reduce((sum, b) => sum + Number(b.discount_amount ?? b.discountAmount ?? 0), 0));
-            return total > 0 ? (
-              <div className="flex items-center h-[34px] border-t border-separator-border text-text-tertiary" data-total-discount>
-                <span className="flex-1">Discount (all services)</span><span className="tabular-nums">−{fmt(total)}</span>{lineEdit && <span className="w-7 flex-none" aria-hidden="true" />}
-              </div>
-            ) : null;
-          })()}
-          {discountHostRef && headerMenu && showDiscount && discountAt === 'all' && (
-            <div className="border-t border-separator-border"><div ref={discountHostRef} className="mt-1 mb-3" /></div>
           )}
 
           </div>

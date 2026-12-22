@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Length −5/+5 stepper is in a service row's ⋮ everywhere, also from the calendar on desktop (ZNLY-566 reverses ZNLY-624's hide for this menu).
+// ZNLY-624: the Length −5/+5 stepper hides on desktop/tablet only when the panel is opened from the calendar (drag exists there). In the BoardUI panel it sits in the service row's ⋮ menu.
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
@@ -43,10 +43,12 @@ const stepper = () => document.querySelector('[data-length-controls]');
 const openRowMenu = async () => { fireEvent.click(await screen.findByLabelText('Actions for ENERGISE BODY')); };
 
 describe('Length stepper (ZNLY-624)', () => {
-  it('from the calendar at 1024: shown', async () => {
+  it('from the calendar at 1024: hidden', async () => { // ZNLY-624 stays as on stage: drag exists there
     show(1024, { hasDragLength: true });
-    await openRowMenu();
-    await waitFor(() => expect(stepper()).toBeTruthy());
+    await screen.findByText('Anish Balami');
+    await waitFor(() => expect(document.querySelector('[data-booking-block]')).toBeTruthy());
+    const menu = screen.queryByLabelText('Actions for ENERGISE BODY'); if (menu) fireEvent.click(menu);
+    expect(stepper()).toBeNull();
   });
   it('from the calendar at 390: shown', async () => {
     show(390, { hasDragLength: true });

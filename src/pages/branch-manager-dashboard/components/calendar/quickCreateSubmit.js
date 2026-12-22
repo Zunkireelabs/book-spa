@@ -69,7 +69,6 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
         serviceId: person.serviceId,
         date,
         startTime: person.startTime || startTime,
-        priceOverride: person.priceOverride,
         customerName: person.customerName,
         customerPhone: person.customerPhone,
         customerEmail: person.customerEmail,
@@ -96,7 +95,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
       // More services for this guest: one booking each, back to back (startTime from the panel), on the profile the first one resolved.
       const linkId = person.isWalkIn ? undefined : (result.data?.customer_id || person.knownCustomerId || undefined);
       for (const extra of person.extras || []) {
-        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, priceOverride: extra.priceOverride, knownCustomerId: linkId }));
+        const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, knownCustomerId: linkId }));
         if (more.error) return fail(more.error);
         created++;
         await confirmNow(formData, [more.data?.id]);
@@ -180,7 +179,6 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     knownCustomerId: formData.knownCustomerId || undefined,
     isWalkIn: formData.isWalkIn || undefined, // ZNLY-327: no customer profile
     walkInLabel: formData.walkInLabel || undefined,
-    priceOverride: formData.priceOverride,
     overrideReason,
   }));
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };
