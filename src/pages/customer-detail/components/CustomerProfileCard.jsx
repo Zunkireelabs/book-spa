@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
 import Icon from 'components/AppIcon';
 import { NEPAL_TZ } from '../../../utils/nepalTime';
@@ -70,7 +71,7 @@ export const CustomerProfileCard = ({ loading, data, readOnly, onEdit }) => {
               <li key={k} className="flex items-center gap-3 py-2.5">
                 <Icon name={icon} size={16} className="shrink-0 text-text-tertiary" />
                 <span className="whitespace-nowrap text-body-regular text-text-secondary">{k}</span>
-                <span className={`ms-auto min-w-0 truncate text-body-medium text-text-primary ${k === 'Phone' ? 'tabular-nums' : ''}`} title={String(v)}>{v}</span>
+                <Tooltip label={String(v)} className="contents"><span className={`ms-auto min-w-0 truncate text-body-medium text-text-primary ${k === 'Phone' ? 'tabular-nums' : ''}`}>{v}</span></Tooltip>
               </li>
             ))}
           </ul>

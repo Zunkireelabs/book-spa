@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import Tooltip from 'components/ui/Tooltip';
 import { initials } from '../../../../utils/customerDirectory';
 import { MENU_CARD } from '../../../../components/ui/ListToolbarKit';
 import Button from '../../../../components/ui/Button';
@@ -48,7 +49,7 @@ const FreeNowChip = ({ availability, nowLabel, serviceNamesFor, onBook }) => {
                 <div className="min-w-0 flex-1">
                   <b className="block text-body-medium text-text-primary truncate">{f.therapist.name}</b>
                   {/* One line on desktop (full text in the tooltip); wraps on a phone so nothing is cut. */}
-                  <span className="block text-caption-1-regular text-text-tertiary md:truncate" data-free-status title={line}>{line}</span>
+                  <Tooltip label={line} className="contents"><span className="block text-caption-1-regular text-text-tertiary md:truncate" data-free-status>{line}</span></Tooltip>
                 </div>
                 {onBook && <Button variant="secondary" size="xs" onClick={() => { setOpen(false); onBook(f.therapist.id); }} className="shrink-0">Book</Button>}
               </div>
