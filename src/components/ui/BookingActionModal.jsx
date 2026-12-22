@@ -1825,6 +1825,8 @@ const BookingActionModal = ({
   // Add client changes no money, so it follows the API's own lifecycle rule (a closed day, Cancelled and No Show refuse); a paid, in-progress or Completed booking may still get one.
   const canAddClient = !restricted && !isViewer && !isLocked && booking.status !== 'Cancelled' && booking.status !== 'No Show';
   const onlineTag = (booking.isOnline ?? booking.createdBy === null) ? <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium shrink-0 inline-flex items-center gap-1 bg-primary/10 text-primary" data-online-tag><svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4 4 0 0 1 0 8z" /></svg>Online</span> : null;
+  // Stage shows the booking's status beside the name; so does the BoardUI header.
+  const statusChip = <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium capitalize shrink-0" style={{ backgroundColor: statusColors.fill, color: statusColors.text }} data-panel-status>{booking.status.replace('-', ' ')}</span>;
   const walkInTag = booking.isWalkIn ? <span className="px-2 py-0.5 rounded-full text-caption-1-medium font-medium shrink-0 inline-flex items-center gap-1 bg-warning/15 text-warning" data-walkin-tag><span aria-hidden="true">🚶</span>Walk-in</span> : null;
   const viewProfile = !restricted && booking.customerId ? () => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/customers/${booking.customerId}`); }) : undefined;
   const customerLine = walkInNoClient
@@ -1846,7 +1848,7 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="text-headline-medium text-text-primary min-w-0 flex items-center gap-2">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {walkInTag}{onlineTag}
+          {walkInTag}{onlineTag}{statusChip}
         </h3>
         {dateChip}
         {/* Below lg the panel is a sheet with no outside button column, so × and the pencil stay in the header there. */}
@@ -1866,7 +1868,7 @@ const BookingActionModal = ({
         <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
           <span className="truncate">{booking.customerName}</span>
           {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
-          {walkInTag}{onlineTag}
+          {walkInTag}{onlineTag}{statusChip}
         </h3>
         {dateChip}
         <div className="flex items-center shrink-0">
@@ -2086,11 +2088,6 @@ const BookingActionModal = ({
       </div>
     </div>
   );
-  // Equal-fit tab bar for the panel: never scrolls horizontally.
-  // Staff is changed from Edit / the service menu, and Discount + Payment live in Checkout, so the panel has no tab bar. A view opened from the
-  // service menu or a Fix button (Staff, Discount, Payment) gets a Back to details bar instead.
-  const panelTabsNode = null; // the one Back button (under the header) returns to details
-
   const tabsNode = (
     <>
           {/* Tabs - Horizontal scroll on mobile with padding for last item visibility */}
@@ -2110,6 +2107,9 @@ const BookingActionModal = ({
 
     </>
   );
+
+  // The panel keeps stage's four tabs (Details, Assigned, Discount, Payment): Discount lives only there now that Checkout no longer hosts the discount form.
+  const panelTabsNode = tabsNode;
 
   const noteNode = (
     <div className="p-5 space-y-3" data-note-only>
@@ -2184,8 +2184,8 @@ const BookingActionModal = ({
               <AlertsBlock customerNotes={(previewBooking && (previewBooking.bookingId || previewBooking.id) === booking.bookingId ? previewBooking : null)?.customerNotes} specialRequests={booking.specialRequests} className="mb-3" panel />
             )}
 
-            {isPanel && !useSheet && !isEditing && (
-              <div className="-mt-3 mb-2 flex justify-start"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={activeTab === 'details' ? requestPanelClose : () => goTab('details')} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>
+            {isPanel && !useSheet && !isEditing && activeTab !== 'details' && (
+              <div className="-mt-3 mb-2 flex justify-start"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={() => goTab('details')} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>
             )}
 
             {!(isEditing && activeTab === 'details') && (blockReady ? (

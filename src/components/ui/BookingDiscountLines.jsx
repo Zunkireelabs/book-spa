@@ -85,7 +85,7 @@ const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, value
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {canEdit && rows.length > 1 && <Button variant="secondary" size="small" onClick={onTogglePer}>{perService ? 'Use one discount for the whole booking' : 'Set a different discount per service'}</Button>}
+        {canEdit && <Button variant="secondary" size="small" onClick={onTogglePer}>{perService ? 'Use one discount for the whole booking' : 'Set a different discount per service'}</Button>}
         {existingTotal > 0 && canEdit && <Button variant="secondary" size="small" onClick={onRemove} disabled={removing}>Remove the discount</Button>}
       </div>
     </div>
