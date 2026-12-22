@@ -791,7 +791,7 @@ const BookingsViewPanel = ({ branchId }) => {
           <div className="flex flex-wrap items-center gap-2">
             {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
             {dateNav}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-sm:basis-full">
               {isMd && <>{freeNow}{chips}{sortCols}</>}
               {searchBox}
               {isMd && columnsMenu}

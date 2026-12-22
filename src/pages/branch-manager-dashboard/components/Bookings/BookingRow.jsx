@@ -69,8 +69,8 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
       onAction={onOpen} onFocus={onFocusRow}
       style={{ scrollMarginTop: scrollMargin }} className={`group cursor-pointer ${rowH} ${bg}`}>
       {selectCell(b.customerName || 'booking')}
-      <TableCell className={`pl-4 pr-2 ${dim ? 'opacity-[.55]' : ''}`} style={edge ? { boxShadow: `inset 3px 0 0 0 ${edge}` } : undefined}>
-        <div className="text-[13px] font-medium tabular-nums whitespace-nowrap">{b.time ? clock(b.time) : '—'}{mins != null && <span className="ml-1.5 text-[12px] font-normal text-text-tertiary">{mins}m</span>}</div>
+      <TableCell className={`pl-4 max-sm:pl-2.5 pr-2 ${dim ? 'opacity-[.55]' : ''}`} style={edge ? { boxShadow: `inset 3px 0 0 0 ${edge}` } : undefined}>
+        <div className="text-[13px] font-medium tabular-nums whitespace-nowrap">{b.time ? clock(b.time) : '—'}{mins != null && <span className={`${bp.sm ? 'ml-1.5' : 'block'} text-[12px] font-normal text-text-tertiary`}>{mins}m</span>}</div>
       </TableCell>
       <TableCell className={`pr-3 ${dim ? 'opacity-[.55]' : ''}`}>
         <div className={`text-[13.5px] tracking-[-0.1px] flex items-center gap-1.5 text-text-primary ${unread ? 'font-semibold' : 'font-medium'}`}>
