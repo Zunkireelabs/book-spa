@@ -7,8 +7,22 @@ const LATE_STATUS = ['Pending', 'Confirmed'];
 const mins = (t) => { if (!t) return null; const [h, m] = String(t).slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
 const dayNo = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); };
 
-/** Open booking with nobody on it whose service needs staff. */
-export const needsStaff = (b) => !!b && OPEN.includes(b.status) && !b.therapist_id && !(b.booking_therapists || []).length && b.service?.requires_therapist !== false;
+/** Open booking with nobody on it whose service needs staff. A combo has no booking-level person: it counts only while a step with no person needs one
+ *  (ZNLY-791; the start rule of migration 525: the step's service AND its room need staff, the step's room falling back to the booking's). */
+// `ref` = { services: Map(id -> { requires_therapist }), rooms: Map(id -> { requires_therapist }) }: get_calendar_screen sends a step's service and a room without that flag,
+// so the page's own services / rooms lists fill it in (a row that carries the flag, like the tray query's, never needs it).
+export const needsStaff = (b, ref) => {
+  if (!b || !OPEN.includes(b.status)) return false;
+  if (b.booking_combo_items?.length) {
+    return b.booking_combo_items.some((ci) => {
+      const svc = ci.service?.requires_therapist ?? ref?.services?.get(ci.service_id)?.requires_therapist;
+      const roomId = ci.room_id || b.room_id;
+      const room = (ci.room || b.room)?.requires_therapist ?? ref?.rooms?.get(roomId)?.requires_therapist;
+      return !ci.therapist_id && svc !== false && room !== false;
+    });
+  }
+  return !b.therapist_id && !(b.booking_therapists || []).length && b.service?.requires_therapist !== false;
+};
 
 /** Today, start already passed, still Pending/Confirmed. `nowHm` = Nepal 'HH:MM'. */
 export const isLate = (b, { today, realToday = today, nowHm }) => b.date === realToday && b.date === today && LATE_STATUS.includes(b.status) && mins(b.start_time) != null && mins(b.start_time) < mins(nowHm);
@@ -27,12 +41,12 @@ const toItem = (b, ctx) => {
 
 /** { today: [...], upcoming: [...] } from any mix of rows; duplicates by id are dropped.
  *  `today` = the FIRST group's day (the day on screen); `realToday` = Nepal today, for the Late rule. Upcoming = the `days` days after it. */
-export function buildAssignList(rows, { today, realToday = today, nowHm, days = 7 } = {}) {
+export function buildAssignList(rows, { today, realToday = today, nowHm, days = 7, ref } = {}) {
   const ctx = { today, realToday, nowHm };
   const seen = new Set();
   const out = { today: [], upcoming: [] };
   for (const b of rows || []) {
-    if (!needsStaff(b) || seen.has(b.id)) continue;
+    if (!needsStaff(b, ref) || seen.has(b.id)) continue;
     seen.add(b.id);
     const gap = dayNo(b.date) - dayNo(today);
     if (gap === 0) out.today.push(toItem(b, ctx));
@@ -60,7 +74,7 @@ export function durationLabel(min) {
 export const firstGroupLabel = (day, realToday) => (day === realToday ? 'today' : `on ${dayTag(day)}`);
 
 /** The bar's / link's number: always the first group's length. */
-export const dayAssignCount = (rows, day) => buildAssignList(rows, { today: day, nowHm: '00:00' }).today.length;
+export const dayAssignCount = (rows, day, ref) => buildAssignList(rows, { today: day, nowHm: '00:00', ref }).today.length;
 
 /** Header sub-line: "1 today · 2 upcoming". */
 export function listSummary(list, firstLabel = 'today') {

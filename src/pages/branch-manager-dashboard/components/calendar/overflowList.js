@@ -11,5 +11,7 @@ export function overflowListBox({ rows, clusterTop, clusterHeight, gridHeight })
   const below = gridHeight - clusterTop;
   const above = clusterTop + clusterHeight;
   if (below >= want || below >= above) return { top: 0, maxHeight: Math.min(want, below) };
-  return { bottom: 0, maxHeight: Math.min(want, above) };
+  // CalendarGrid gives a cluster a minimum height, so near midnight its bottom can lie past the grid: anchor to the grid end (ZNLY-724).
+  const excess = Math.max(0, above - gridHeight);
+  return { bottom: excess, maxHeight: Math.min(want, above - excess) };
 }

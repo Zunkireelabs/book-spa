@@ -1,4 +1,5 @@
 import { NEPAL_TZ, nepalToday, nepalDateOf, addDays } from '../utils/nepalTime';
+import { needsStaff } from '../utils/unassignedList';
 import { toRpcTenders, assertTendersCover } from '../utils/splitTenders';
 import { getCalendarStatic, setCalendarStatic } from '../lib/calendarStaticCache';
 import { buildQueue, needsOf } from '../lib/dashboardNeeds';
@@ -13,11 +14,13 @@ import { OVERALL_BRANCH_ID, isOverallBranch } from '../lib/branchIds';
 import { groupBillUnits, billExists } from '../utils/buildBill';
 import { BILL_TEMPLATE_KEYS, DEFAULT_BILL_MESSAGE, badBillPlaceholders } from '../utils/billMessage';
 import { isReadingViaSafeViews } from '../lib/restrictedReads';
+import { CUSTOMER_MOVE_REASON, isCustomerMove, isGuestCancel } from '../lib/movedBooking';
 import { maskCustomerName, maskPhone, viewerAccess, calendarColumnsFor } from './dataMasking';
 import { isOwnCalendar } from './staffAccessRules';
 import { transformMembership, transformMemberships, toTitleCase, isNoShow, futureBookingMessage } from './bookingTransformers';
 import { dedupeTransfersByKey, sortTransfersByTime } from './transferDedup';
 import { capture } from '../lib/analytics';
+import { UNCONFIRMED_MEMBERSHIP_TEXT } from '../utils/checkoutReceipt';
 import { MEMBERSHIP_ENABLED, CUSTOMER_REFERRALS_ENABLED, VOUCHER_ENABLED } from '../lib/featureFlags';
 import { toE164, samePhone } from '../utils/phone';
 import { isNewCustomerBooking, walkInName } from '../utils/customerPick';
@@ -131,6 +134,7 @@ import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
 import { onDataWrite } from '../lib/writeBus';
 import { pageAllRows } from '../lib/pageAllRows';
+import { readRangeChunked } from '../lib/readRangeChunked';
 import { getCachedAuthProfile, setCachedAuthProfile, dropCachedAuthProfile, invalidateAuthenticatedUser, getPendingProfile, narrowAuthProfile, cachedLinkedTherapist } from '../lib/authProfileCache';
 import { buildCustomerDirectory, buildPanelDetail, nepalNow, avgPaidPerVisit } from '../utils/customerDirectory';
 import { addDays as addDaysISO } from '../utils/reportPeriod';
@@ -568,20 +572,20 @@ export async function fetchRooms(branchId) {
 // (with capacity) plus every non-cancelled booking in the branch across a date range in one call,
 // so the client can compute per-service, duration-aware slot availability without a fetch per date.
 export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate, { serviceId, durationMinutes } = {}) {
-  const [{ data: rooms, error: roomsError }, { data: bookings, error: bookingsError }] =
+  const [{ data: rooms, error: roomsError }, bookings] =
     await Promise.all([
       fetchRooms(branchId),
-      supabase.rpc('public_check_branch_bookings_range', {
+      // ZNLY-765: chunked, so PostgREST's 1,000-row cap can't silently drop rows
+      readRangeChunked((from, to) => supabase.rpc('public_check_branch_bookings_range', {
         p_branch_id: branchId,
-        p_start_date: startDate,
-        p_end_date: endDate,
+        p_start_date: from,
+        p_end_date: to,
         // staff availability (migration-354): with both, the tenant's "no_staff" start times come back too
         ...(serviceId && durationMinutes ? { p_service_id: serviceId, p_duration_minutes: durationMinutes } : {}),
-      }),
+      }), startDate, endDate),
     ]);
 
   if (roomsError) throw roomsError;
-  if (bookingsError) throw bookingsError;
 
   // 'no_staff' rows are not busy intervals: each is one 15-minute-grid START time that must not be offered
   // (match on equality, never overlap -- see the COMMENT on the function). Keep them out of `bookings`.
@@ -602,14 +606,20 @@ export async function fetchBranchAvailabilityWindow(branchId, startDate, endDate
 // predicate) — without it any caller holding any branch UUID could pull another
 // org's per-therapist occupancy, including attendance ('absence'/'checkout').
 export async function fetchTherapistAvailabilityWindow(orgSlug, branchId, startDate, endDate) {
-  const { data, error } = await supabase.rpc('public_check_therapist_bookings_range', {
+  const data = await readRangeChunked((from, to) => supabase.rpc('public_check_therapist_bookings_range', {
     p_org_slug: orgSlug,
     p_branch_id: branchId,
-    p_start_date: startDate,
-    p_end_date: endDate,
-  });
+    p_start_date: from,
+    p_end_date: to,
+  }), startDate, endDate);
+  return { bookings: data };
+}
+
+// ZNLY-757: the start times of one day where "Any professional" can really be served (the same search the booking create runs). Throws on a transport error.
+export async function fetchOpenAnyTimes(orgSlug, branchId, date, rows) {
+  const { data, error } = await supabase.rpc('public_get_open_any_times', { p_org_slug: orgSlug, p_branch_id: branchId, p_date: date, p_rows: rows });
   if (error) throw error;
-  return { bookings: data || [] };
+  return data?.success ? data.times || [] : null; // null = the server could not answer for these rows: the caller keeps its own estimate
 }
 
 // The rule's own per-therapist, per-day shifts for the calendar's visible range (therapist_shifts_for_range). Best-effort:
@@ -810,6 +820,33 @@ const panelArgs = ({ booking, multi, branchId }) => {
     p_due_customer: key?.customerId || null, p_due_phone: key && !key.customerId ? key.phone : null,
   };
 };
+// ZNLY-807: the other side(s) of a customer move for the panel, from the booking row the panel read already returned. At most TWO small indexed reads, and none for most bookings:
+//  from = the customer-moved row whose moved_to_id is this booking (idx_bookings_moved_to_id). Only a customer's move writes created_by NULL, so a staff-made booking never asks.
+//  to   = the row this one was moved to, by id; only a row cancelled with the customer-move reason has one.
+// Kept 10 s like the panel read (a hover warms it, `fresh` re-reads). A restricted login (bookings_safe has no moved_to_id) and any failed read give null: the panel reads as before.
+const moveReads = new Map();
+const MOVE_COLS = 'id, booking_number, date, start_time, created_at';
+function readMoveLinks(row, fresh = false) {
+  if (!row?.id || isReadingViaSafeViews()) return null;
+  const wantFrom = row.created_by == null;
+  const wantTo = isCustomerMove(row);
+  if (!wantFrom && !wantTo) return null;
+  const key = `${row.id}|${row.moved_to_id || ''}`;
+  let read = moveReads.get(key);
+  if (read && fresh) read.invalidate();
+  if (!read) {
+    if (moveReads.size >= 30) moveReads.delete(moveReads.keys().next().value);
+    read = createSharedRead(async () => {
+      const [from, to] = await Promise.all([
+        wantFrom ? supabase.from('bookings').select(MOVE_COLS).eq('moved_to_id', row.id).eq('cancellation_reason', CUSTOMER_MOVE_REASON).limit(1).maybeSingle() : { data: null },
+        wantTo ? supabase.from('bookings').select(MOVE_COLS).eq('id', row.moved_to_id).maybeSingle() : { data: null },
+      ]);
+      return from.data || to.data ? { from: from.data || null, to: to.data || null, arrivedAt: row.created_at || null } : null;
+    }, 10000);
+    moveReads.set(key, read);
+  }
+  return read().catch(() => null);
+}
 export async function getBookingPanel({ booking, multi, branchId, fresh = false }) {
   try {
     if (!booking?.bookingId) return { data: null, error: null };
@@ -825,8 +862,8 @@ export async function getBookingPanel({ booking, multi, branchId, fresh = false 
     const raw = await read();
     if (!raw?.found) return { data: null, error: null };
     const parts = bookingPanelParts(raw, booking);
-    const fin = raw.booking ? await finishBookingRow(raw.booking) : { data: null, error: null };
-    return { data: { ...parts, bookingRow: fin.data, bookingError: fin.error }, error: null };
+    const [fin, move] = await Promise.all([raw.booking ? finishBookingRow(raw.booking) : { data: null, error: null }, readMoveLinks(raw.booking, fresh)]);
+    return { data: { ...parts, bookingRow: fin.data, bookingError: fin.error, move }, error: null };
   } catch (error) {
     console.error('[API] getBookingPanel error:', error.message);
     return { data: null, error };
@@ -1803,17 +1840,32 @@ export async function updateOrgBranding({ logoUrl, heroImageUrl }) {
 function subKey(key, n) {
   return n === 0 ? key : key.slice(0, -4) + (n + 4096).toString(16).slice(-4);
 }
-async function writeBookingPayment(bookingId, rows, key, notes) {
+async function writeBookingPayment(bookingId, rows, key, notes, expectedFinal = null) {
   const { data, error } = await supabase.rpc('record_booking_payment', {
     p_booking_id: bookingId, p_rows: rows, p_idempotency_key: key, p_notes: notes || null,
+    ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: only sent when the screen knows its price
   });
   if (error) {
-    const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT):\s*(.*)$/s.exec(error.message || '');
+    const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED):\s*(.*)$/s.exec(error.message || '');
     if (m) { const e = new Error(m[2] || m[1]); e.code = m[1]; throw e; }
     throw error;
   }
   return data?.payment_ids || [];
 }
+// ZNLY-691: the wallet and package-session functions refuse a stale price with the same "PRICE_CHANGED: ..." text; give it the same code as writeBookingPayment's.
+const asPriceChanged = (error) => (/^PRICE_CHANGED:/.test(error?.message || '')
+  ? Object.assign(new Error(error.message.replace(/^PRICE_CHANGED:\s*/, '')), { code: 'PRICE_CHANGED' }) : error);
+
+// ZNLY-691: a refusal the database itself raised (a 5-char SQLSTATE such as P0001/23xxx; the transaction rolled back, nothing was written). Connection (08), resource (53), timeout/cancel (57),
+// operator (58/XX) classes, PostgREST/gateway errors and a transport failure with no code are NOT definitive: the write may have committed before the answer was lost.
+const isDefinitiveRefusal = (e) => /^[0-9A-Z]{5}$/.test(e?.code || '') && !/^(08|53|57|58|XX)/.test(e.code);
+
+// redeem_package_session now also records the payment (record_booking_payment inside it): its refusals arrive with the same code prefixes as writeBookingPayment's.
+const asPackageError = (error) => {
+  const m = /^(OVERPAYMENT|ALREADY_PAID|DAY_LOCKED|INVALID_PAYMENT_MODE|INVALID_PAYMENT_STATE|BOOKING_NOT_FOUND|INVALID_AMOUNT|PRICE_CHANGED|REPLAY_AMOUNT_MISMATCH):\s*(.*)$/s.exec(error?.message || '');
+  if (!m) return error;
+  return Object.assign(new Error(m[2] || m[1]), { code: m[1] });
+};
 
 // Record one or more payment tenders against a booking. Supports split payments
 // (e.g. part cash + part card) and leaving a remaining balance as a due, which is
@@ -1822,8 +1874,10 @@ async function writeBookingPayment(bookingId, rows, key, notes) {
 // Backward-compatible single full payment: { bookingId, paymentMode, notes }.
 const WALK_IN_NEEDS_CLIENT_MSG = 'Packages, memberships, vouchers and wallets belong to a client. Add a client to this booking first.';
 const WALK_IN_PAY_IN_FULL_MSG = 'A walk-in with no client has to pay in full. Collect the whole amount, or add a client to leave a balance.';
-export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey }) {
+export async function recordPayment({ bookingId, tenders, paymentMode, dueHolderName, notes, idempotencyKey, expectedFinal = null }) {
   const attemptKey = idempotencyKey || crypto.randomUUID();
+  let unconfirmed = 0; // ZNLY-691: a membership debit whose answer was lost: it may or may not be stored, so it is neither saved nor "not recorded"
+  let saved = 0; // ZNLY-691: money already written by this call, so a failure part-way can say what WAS saved (an error result carries it as `saved`)
   try {
     // 1. Fetch booking
     const { data: booking, error: fetchError } = await supabase
@@ -1847,6 +1901,12 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
     // 2. (ZNLY-234) A closed day no longer blocks a payment: a balance on a closed-day booking stays collectable and lands on the day it is
     //    received; the closed report never changes. Every other edit of a locked booking is still refused by the database.
+
+    // ZNLY-691: the price the caller's screen showed must still be the booking's price. Checked here too (not only in the database) so the
+    // wallet / membership tenders, which write through their own functions, are refused before anything is touched. Compares final_amount, never the balance.
+    if (expectedFinal != null && Math.round(Number(expectedFinal) * 100) !== Math.round(Number(booking.final_amount) * 100)) {
+      throw Object.assign(new Error('PRICE_CHANGED: the price changed since this screen was read'), { code: 'PRICE_CHANGED' });
+    }
 
     // 3. Already fully paid check (partial/unpaid may still receive tenders)
     if (booking.payment_status === 'paid') {
@@ -1882,7 +1942,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
       await writeBookingPayment(bookingId, [{
         amount: 0,
         payment_mode: (Array.isArray(tenders) && tenders[0]?.paymentMode) || paymentMode || 'No Charge',
-      }], attemptKey, notes || 'Auto-settled — no balance due');
+      }], attemptKey, notes || 'Auto-settled — no balance due', expectedFinal);
       return { data: { success: true, settledWithoutPayment: true }, error: null };
     }
 
@@ -2012,8 +2072,9 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
 
     if (otherTenders.length > 0) {
       const ids = await writeBookingPayment(
-        bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes);
+        bookingId, otherTenders.map((t) => ({ amount: t.amount, payment_mode: t.paymentMode })), subKey(attemptKey, 0), notes, expectedFinal);
       insertedIds.push(...ids);
+      saved += otherTenders.reduce((n, t) => n + t.amount, 0);
     }
 
     if (membershipTenders.length > 0) {
@@ -2025,9 +2086,15 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: membershipTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: the server refuses a stale price under the booking lock, before the wallet is touched
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) {
+        // No attempt key to match the debit to (record_membership_payment has none, ZNLY-691 follow-up): any answer that is not a database refusal stays unconfirmed.
+        if (!isDefinitiveRefusal(rpcError) && !/^PRICE_CHANGED:/.test(rpcError.message || '')) unconfirmed = membershipTotal;
+        throw asPriceChanged(rpcError);
+      }
       if (paymentId) insertedIds.push(paymentId);
+      saved += membershipTotal;
     }
 
     if (referralWalletTenders.length > 0) {
@@ -2041,18 +2108,22 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: referralWalletTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += referralWalletTotal;
     }
 
     for (const t of referralVoucherTenders) {
       const { data: paymentId, error: rpcError } = await supabase.rpc('redeem_referral_voucher', {
         p_referral_id: t.referralId,
         p_booking_id: bookingId,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += t.amount;
     }
 
     // Each VoucherWallet tender references a distinct voucher (unlike Membership/
@@ -2064,9 +2135,11 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_voucher_id: t.voucherId,
         p_amount: t.amount,
         p_notes: notes || null,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += t.amount;
     }
 
     // Pooled VoucherWallet tenders (no voucherId) draw from every voucher linked
@@ -2085,38 +2158,45 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
         p_booking_id: bookingId,
         p_amount: voucherPoolTotal,
         p_notes: noteText,
+        ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: refused by the server under the booking lock, before any balance moves
       });
-      if (rpcError) throw rpcError;
+      if (rpcError) throw asPriceChanged(rpcError);
       if (paymentId) insertedIds.push(paymentId);
+      saved += voucherPoolTotal;
     }
 
-    // SessionPackage tenders: each redeems one session against a distinct
-    // package (not poolable, like ReferralVoucher/VoucherWallet-by-id above),
-    // so it's one redeem_package_session() call per tender. redeem_package_session()
-    // itself has no amount param and only appends a package_redemptions row —
-    // it does NOT insert a payments row (unlike record_voucher_wallet_payment),
-    // so a payment row is inserted per tender here using the residual amount
-    // computed above (sessionPackageAmounts), NOT $0 — see the settlement
-    // comment above for why a non-zero payments.amount is required for
-    // update_booking_payment_status() to ever mark the booking 'paid'.
+    // SessionPackage tenders: each redeems one session against a distinct package (not poolable), so one redeem_package_session() call per tender.
+    // ZNLY-691: the call also writes that tender's SessionPackage payment row (the residual amount computed above, NOT $0: update_booking_payment_status()
+    // needs a non-zero row to ever mark the booking 'paid'), in the SAME transaction, through record_booking_payment's checks (lock, price, overpayment,
+    // idempotency key per tender). A refusal of the price or the payment leaves the session unconsumed; a retry with the same key never burns a second one.
     if (sessionPackageTenders.length > 0) {
       const priorTendersExist = otherTenders.length > 0 || membershipTenders.length > 0
         || referralWalletTenders.length > 0 || referralVoucherTenders.length > 0
         || voucherWalletTenders.length > 0 || voucherWalletPooledTenders.length > 0;
       for (let i = 0; i < sessionPackageTenders.length; i++) {
         const t = sessionPackageTenders[i];
-        const { error: redeemError } = await supabase.rpc('redeem_package_session', {
+        if (!(sessionPackageAmounts[i] > 0)) continue; // nothing left for this package to settle: no session is used for a zero payment
+        const { data: redeemed, error: redeemError } = await supabase.rpc('redeem_package_session', {
           p_package_id: t.packageId,
           p_booking_id: bookingId,
           p_branch_claimed_id: booking.branch_id,
+          p_payment_amount: sessionPackageAmounts[i],
+          p_idempotency_key: subKey(attemptKey, i + 1),
+          p_payment_notes: (!priorTendersExist && i === 0) ? (notes || null) : null,
+          ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}),
         });
-        if (redeemError) throw redeemError;
-
-        const ids = await writeBookingPayment(
-          bookingId, [{ amount: sessionPackageAmounts[i], payment_mode: 'SessionPackage' }], subKey(attemptKey, i + 1),
-          (!priorTendersExist && i === 0) ? notes : null);
-        insertedIds.push(...ids);
+        if (redeemError) throw asPackageError(redeemError);
+        if (Array.isArray(redeemed?.payment_ids)) insertedIds.push(...redeemed.payment_ids); // the redemption returns the payment it recorded in the same transaction
+        saved += sessionPackageAmounts[i];
       }
+    }
+
+    // ZNLY-691: what is still due, and `fullyPaid`, come from what is STORED (payments vs the booking's current final_amount), never from adding up this attempt's
+    // tenders: a replayed payment or a price that moved must not read as settled. One small read, only after something was written.
+    let settledLeft = leftover;
+    if (saved > 0 || insertedIds.length > 0) {
+      const { data: after, error: afterError } = await supabase.from('bookings').select('final_amount, payments(amount)').eq('id', bookingId).single();
+      if (!afterError && after) settledLeft = Math.max(0, Math.round((Number(after.final_amount) - (after.payments || []).reduce((n, x) => n + Number(x.amount), 0)) * 100) / 100);
     }
 
     // 10. If this payment just fully settled the balance and the booking is also
@@ -2125,7 +2205,7 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     // failure must never block payment recording. The RPC itself now checks both
     // status='Completed' AND payment_status='paid' before crediting (migration-077),
     // so calling it unconditionally here is safe even if status isn't Completed yet.
-    if (leftover === 0) {
+    if (settledLeft === 0) {
       try {
         const { error: creditError } = await supabase.rpc('credit_pending_referral_for_booking', {
           p_booking_id: bookingId,
@@ -2151,21 +2231,24 @@ export async function recordPayment({ bookingId, tenders, paymentMode, dueHolder
     capture('staff_payment_recorded', {
       tender_modes: [...tenderList.map(t => t.paymentMode), ...sessionPackageTenders.map(() => 'SessionPackage')],
       total_amount: tenderTotal,
-      fully_paid: leftover === 0,
+      fully_paid: settledLeft === 0,
     });
     return {
       data: {
         success: true,
         paymentIds: insertedIds,
         bookingId,
-        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: leftover } : {}),
-        fullyPaid: leftover === 0,
+        ...(vis.canViewPrices ? { amountPaid: tenderTotal, amountDue: settledLeft } : {}),
+        fullyPaid: settledLeft === 0,
       },
       error: null,
     };
   } catch (error) {
     console.error('[API] recordPayment error:', error.message);
-    return { data: null, error: plainError(error) };
+    // saved rides on the error too: every host hands `result.error` on, so the checkout can still report the tenders that were recorded (ZNLY-691)
+    const savedTotal = Math.round(saved * 100) / 100;
+    const extra = { ...(savedTotal > 0 ? { saved: savedTotal } : {}), ...(unconfirmed > 0 ? { unconfirmed } : {}) };
+    return { data: null, error: { ...plainError(error), ...extra }, saved: savedTotal };
   }
 }
 
@@ -2342,6 +2425,7 @@ export async function recordGroupPayment(payments) {
         })),
         due_holder_name: p.dueHolderName || null,
         notes: p.notes || null,
+        ...(p.expectedFinal != null ? { expected_final: Number(p.expectedFinal) } : {}), // ZNLY-691: the server refuses a payment against a different price
       })),
     });
     if (error) throw error;
@@ -2414,51 +2498,6 @@ export async function setDueHolder({ bookingId, dueHolderName }) {
   }
 }
 
-// Outstanding balances grouped by responsible person: DUE only (the one money model, utils/bookingMoney). Only rendered visits
-// (In-Progress / Completed) can be owed; upcoming bookings never are; paid = payments − refunds, never payment_status (its trigger can
-// go stale), so the status is NOT a filter here. Rows are paged with .range() and summed in paisa. from/to are ISO dates (inclusive).
-export async function getOutstandingByStaff({ branchId, from, to } = {}) {
-  try {
-    const rows = await pageAllRows(() => {
-      let query = supabase
-        .from('bookings')
-        .select('id, booking_number, customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, due_holder_name, service_name_snapshot, is_locked, payments(amount), payment_refunds(amount)')
-        .in('status', ['In-Progress', 'Completed'])
-        .order('id');
-      if (from) query = query.gte('date', from);
-      if (to) query = query.lte('date', to);
-      return withBranch(query, branchId);
-    });
-    const m = summarizeMoney(rows, { today: nepalNow().today });
-    const groups = {};
-    for (const b of m.dueBookings) {
-      const rawName = (b.due_holder_name || '').trim();
-      const key = rawName || '__unassigned__';
-      if (!groups[key]) groups[key] = { dueHolderName: rawName || null, totalDue: 0, bookingCount: 0, bookings: [] };
-      groups[key].totalDue = roundMoney(groups[key].totalDue + b.money.due); // paisa-exact
-      groups[key].bookingCount += 1;
-      groups[key].bookings.push({
-        bookingId: b.id,
-        bookingNumber: b.booking_number,
-        customerId: b.customer_id || null,
-        customerName: b.customer_name,
-        customerPhone: b.customer_phone,
-        date: b.date,
-        serviceName: b.service_name_snapshot || '—',
-        finalAmount: b.money.price,
-        amountPaid: b.money.paid,
-        amountDue: b.money.due,
-        paymentStatus: b.payment_status,
-        isLocked: !!b.is_locked,
-      });
-    }
-    return { data: Object.values(groups).sort((x, y) => y.totalDue - x.totalDue), error: null };
-  } catch (error) {
-    console.error('[API] getOutstandingByStaff error:', error.message);
-    return { data: null, error };
-  }
-}
-
 // Close a past Pending/Confirmed booking that never got a status ("Needs closing"). Uses the normal status path (updateBookingStatus),
 // so locks, terminal-status, role and No Show reason rules all apply. The state machine has no direct Confirmed → Completed, so completing
 // walks Pending → Confirmed → In-Progress → Completed one valid step at a time.
@@ -2473,16 +2512,41 @@ export async function closePastBooking({ bookingId, outcome, reason }) {
 
 // "Honest Collect": record each bundled booking's allocation and CHECK every result. Returns the bookings that were NOT recorded (so the
 // caller can name them) — a failed bundled payment must never be swallowed.
-export async function recordBundledAllocations({ allocations = [], notes, bookings = [] }) {
+export async function recordBundledAllocations({ allocations = [], notes, bookings = [], expectedFinals = {} }) {
+  return (await recordBundledAllocationsDetailed({ allocations, notes, bookings, expectedFinals })).map((f) => f.text);
+}
+// Same, but each failure says which booking, how much was NOT recorded and why: the checkout's success screen shows the true state from it (ZNLY-691).
+export async function recordBundledAllocationsDetailed({ allocations = [], notes, bookings = [], expectedFinals = {} }) {
   const failures = [];
   for (const alloc of allocations) {
-    const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes });
+    const res = await recordPayment({ bookingId: alloc.bookingId, tenders: alloc.tenders, notes, expectedFinal: expectedFinals[alloc.bookingId] });
     if (res.error) {
       const row = bookings.find((o) => o.bookingId === alloc.bookingId);
-      failures.push(`${row?.bookingNumber || alloc.bookingNumber || alloc.bookingId}${res.error.message ? ` (${res.error.message})` : ''}`);
+      const number = row?.bookingNumber || alloc.bookingNumber || alloc.bookingId;
+      // ZNLY-691: tenders saved before the failure stay saved, so only the UNSAVED part is "not recorded" (else the receipt shows it due and staff collect it twice).
+      const asked = (alloc.tenders || []).reduce((n, t) => n + (Number(t.amount) || 0), 0);
+      // ZNLY-691: a membership debit whose answer was lost is neither saved nor "not recorded": its own entry, with the plain unconfirmed sentence.
+      const unconfirmed = Number(res.error.unconfirmed) || 0;
+      const rest = Math.max(0, Math.round((asked - (res.saved || 0) - unconfirmed) * 100) / 100);
+      if (unconfirmed === 0 || rest > 0) failures.push({ bookingId: alloc.bookingId, bookingNumber: number, reason: res.error.message || '', amount: rest, text: `${number}${res.error.message ? ` (${res.error.message})` : ''}` });
+      if (unconfirmed > 0) failures.push({ bookingId: alloc.bookingId, bookingNumber: number, unconfirmed: true, reason: '', amount: unconfirmed, text: `${number} (${UNCONFIRMED_MEMBERSHIP_TEXT})` });
     }
   }
   return failures;
+}
+// ZNLY-691: ONE read of every booking in a payment (the main one and every bundled one) BEFORE the first write. If any price is not the one the
+// screen showed, the whole payment is refused (PRICE_CHANGED, nothing written), so a visit is never left half paid. The database re-checks each call.
+export async function assertPricesCurrent(expectedFinals = {}) {
+  const ids = Object.keys(expectedFinals).filter((id) => expectedFinals[id] != null);
+  if (!ids.length) return null;
+  // ZNLY-691: never fail open. A failed read, or a booking missing from it, means the price could not be checked: nothing is written.
+  let fresh;
+  try { fresh = await fetchPayMoney(ids, { strict: true }); } catch { fresh = null; }
+  if (!fresh || ids.some((id) => !fresh[id])) {
+    return { data: null, error: { code: 'PRICE_CHECK_FAILED', message: 'We could not check the current price. Nothing was charged. Try again.', plain: true } };
+  }
+  const stale = ids.some((id) => Math.round(Number(fresh[id].finalAmount) * 100) !== Math.round(Number(expectedFinals[id]) * 100));
+  return stale ? { data: null, error: plainError(Object.assign(new Error('PRICE_CHANGED: the price changed since this screen was read'), { code: 'PRICE_CHANGED' })) } : null;
 }
 
 // Local-DB audit helper: how many bookings have a payment_status that disagrees with their recorded payments (payments − refunds)?
@@ -2497,7 +2561,7 @@ export async function countPaymentStatusMismatches({ branchId } = {}) {
 }
 
 // Outstanding report extras: past Pending/Confirmed bookings that were never closed ("Needs closing", plus visits left In-Progress from an
-// earlier day) and the total of upcoming unpaid bookings (not owed yet). Same date-filter semantics as getOutstandingByStaff.
+// earlier day) and the total of upcoming unpaid bookings (not owed yet). Date filter is inclusive on from/to.
 export async function getNeedsClosing({ branchId, from, to } = {}) {
   try {
     const today = nepalNow().today;
@@ -2523,62 +2587,6 @@ export async function getNeedsClosing({ branchId, from, to } = {}) {
     return { data: { unclosed, unclosedAtStake: m.unclosedAtStake, upcoming: m.upcoming, upcomingCount: m.upcomingCount }, error: null };
   } catch (error) {
     console.error('[API] getNeedsClosing error:', error.message);
-    return { data: null, error };
-  }
-}
-
-// Org-wide outstanding (unpaid + partial) balances, grouped by branch — admin-only
-// report. Relies on RLS: role='admin' already bypasses the branch_id check on
-// "bookings" (migration-224), so an unfiltered query here returns every branch
-// in the admin's org without needing branchId/withBranch. from/to are ISO dates
-// (inclusive); omit for all-time.
-export async function getDueReportByBranch({ from, to } = {}) {
-  try {
-    const bookings = await fetchAllPages((opts) => {
-      let query = supabase
-        .from('bookings')
-        .select(
-          'id, booking_number, branch_id, branches(name), customer_id, customer_name, customer_phone, date, status, final_amount, payment_status, therapist_name_snapshot, client_request_id, created_by, creator:users!created_by(full_name), payments(amount)', opts)
-        .in('payment_status', ['unpaid', 'partial'])
-        .not('status', 'in', '("Cancelled","No Show")');
-      if (from) query = query.gte('date', from);
-      if (to) query = query.lte('date', to);
-      return query.order('id'); // total order — see getOutstandingByStaff
-    });
-
-    const groups = {};
-    for (const b of bookings || []) {
-      const collected = (b.payments || []).reduce((sum, p) => sum + Number(p.amount), 0);
-      const due = Math.round((Number(b.final_amount) - collected) * 100) / 100;
-      if (due <= 0) continue;
-      const branchId = b.branch_id;
-      if (!groups[branchId]) {
-        groups[branchId] = { branchId, branchName: b.branches?.name || 'Unknown Branch', totalDue: 0, bookingCount: 0, bookings: [] };
-      }
-      groups[branchId].totalDue = Math.round((groups[branchId].totalDue + due) * 100) / 100;
-      groups[branchId].bookingCount += 1;
-      groups[branchId].bookings.push({
-        bookingId: b.id,
-        bookingNumber: b.booking_number,
-        date: b.date,
-        status: b.status,
-        paymentStatus: b.payment_status,
-        customerId: b.customer_id || null,
-        customerName: b.customer_name,
-        customerPhone: b.customer_phone,
-        therapistName: b.therapist_name_snapshot || null,
-        createdByName: b.creator?.full_name || null,
-        isOnlineBooking: !b.created_by && Boolean(b.client_request_id),
-        finalAmount: Number(b.final_amount),
-        amountPaid: collected,
-        amountDue: due,
-      });
-    }
-
-    const result = Object.values(groups).sort((a, b) => b.totalDue - a.totalDue);
-    return { data: result, error: null };
-  } catch (error) {
-    console.error('[API] getDueReportByBranch error:', error.message);
     return { data: null, error };
   }
 }
@@ -2618,6 +2626,20 @@ export async function getCustomerOutstandingBalance({ customerPhone, customerId,
     console.error('[API] getCustomerOutstandingBalance error:', error.message);
     return { data: null, error };
   }
+}
+
+// ZNLY-691: after the server refuses a payment because the price changed, the open checkout re-reads the money of the bookings it is paying
+// (ONE query for all of them) and shows the new amounts in place. Same rule as the due rows above: price - (payments - refunds).
+export const withFreshMoney = (row, fresh, idKey = 'bookingId') => (fresh[row[idKey]] ? { ...row, ...fresh[row[idKey]] } : row);
+// `strict`: a failed read throws instead of returning {} (the price preflight must never read "no rows" as "all current"); other callers keep {}.
+export async function fetchPayMoney(bookingIds, { strict = false } = {}) {
+  const ids = [...new Set((bookingIds || []).filter(Boolean))];
+  if (!ids.length) return {};
+  const { data, error } = await supabase.from('bookings').select(DUE_COLUMNS).in('id', ids);
+  if (error || !data) { if (strict) throw error || new Error('price read failed'); return {}; }
+  if (strict && ids.some((id) => !data.some((b) => b.id === id))) throw new Error('price read incomplete'); // a missing booking is not fresh data either
+  const today = nepalNow().today;
+  return Object.fromEntries(data.map((b) => { const m = classifyBooking(b, { today }); return [b.id, { finalAmount: m.price, amountPaid: m.paid, amountDue: m.due }]; }));
 }
 
 // ONE key rule (utils/earlierBalance.js): the customer when the caller knows one, else the full normalised phone. A stray phone fragment must not sweep up unrelated bookings.
@@ -2834,16 +2856,16 @@ export async function setReferralCommission({ bookingId, commissionType, commiss
 // dates (inclusive); omit for all-time.
 export async function getReferralsReport({ branchId, from, to } = {}) {
   try {
-    let query = supabase
-      .from('bookings')
-      .select('id, booking_number, customer_name, date, final_amount, referred_by, referral_commission_type, referral_commission_value, service_name_snapshot')
-      .eq('payment_status', 'paid')
-      .not('referred_by', 'is', null);
-    if (from) query = query.gte('date', from);
-    if (to) query = query.lte('date', to);
-    query = withBranch(query, branchId);
-    const { data: bookings, error } = await query;
-    if (error) throw error;
+    const bookings = await fetchAllPages((opts) => {
+      let query = supabase
+        .from('bookings')
+        .select('id, booking_number, customer_name, date, final_amount, referred_by, referral_commission_type, referral_commission_value, service_name_snapshot', opts)
+        .eq('payment_status', 'paid')
+        .not('referred_by', 'is', null);
+      if (from) query = query.gte('date', from);
+      if (to) query = query.lte('date', to);
+      return withBranch(query, branchId).order('id');
+    });
 
     const groups = {};
     for (const b of (bookings || [])) {
@@ -3257,7 +3279,7 @@ export async function getServiceRevenueByBranch({ branchId, from, to } = {}) {
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+      return withBranch(query, branchId).order('id'); // total order (stable paging)
     });
 
     const branchMap = new Map();     // branch_id -> branch name
@@ -3321,7 +3343,7 @@ export async function getCategoryRevenueByBranch({ branchId, from, to } = {}) {
         .eq('payment_status', 'paid');
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
-      return withBranch(query, branchId).order('id'); // total order — see getOutstandingByStaff
+      return withBranch(query, branchId).order('id'); // total order (stable paging)
     });
 
     const branchMap = new Map();     // branch_id -> branch name
@@ -3565,7 +3587,7 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
       p_set_companion_phone: companionPhone !== undefined,
       p_companion_phone: companionPhone ? toE164(companionPhone) : null,
       p_override_reason: overrideReasonOf(overrideReason),
-      p_expected: seen ? Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])) : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
+      p_expected: seen ? { ...Object.fromEntries(SEEN_COLUMNS.filter((c) => seen[c] !== undefined).map((c) => [c, seen[c]])), ...(Array.isArray(seen.staff_ids) ? { staff_ids: seen.staff_ids } : {}) } : null, // ZNLY-666 (migration 504): what the client saw; a stale booking is refused
     });
     if (error) {
       if (bookingChangedError(error)) return { data: null, error: BOOKING_CHANGED };
@@ -3581,6 +3603,47 @@ export async function assignTherapist({ bookingId, therapistIds = [], roomId, th
     return { data, error: null };
   } catch (error) {
     console.error('[API] assignTherapist error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-791 (migration 525): move ONE step of a combo booking to another person / start time / room. A key left undefined is not sent (unchanged); null unassigns / clears.
+// The database applies every guard (paid, locked, busy, availability, room capacity); a refusal changes nothing. Errors come back the way assignTherapist's do.
+export async function assignComboLine({ itemId, therapistId, startTime, roomId, overrideReason }) {
+  try {
+    const { error: authError } = await getAuthenticatedUser();
+    if (authError) return { data: null, error: authError };
+    const changes = {};
+    if (therapistId !== undefined) changes.therapist_id = therapistId;
+    if (startTime !== undefined) changes.start_time = startTime;
+    if (roomId !== undefined) changes.room_id = roomId;
+    const { data, error } = await supabase.rpc('assign_combo_line', { p_item_id: itemId, p_changes: changes, p_override_reason: overrideReasonOf(overrideReason) });
+    if (error) {
+      const availabilityErr = availabilityFailure(error);
+      if (availabilityErr) return availabilityErr;
+      if (error.code === '23P01') {
+        return { data: null, error: { code: 'THERAPIST_CONFLICT', message: `${cap(staffWord())} is already booked during this time slot.` } };
+      }
+      const code = /^\s*([A-Z][A-Z0-9_]{2,}):/.exec(error.message || '')?.[1];
+      return { data: null, error: plainError(code ? { ...error, code } : error) };
+    }
+    return { data: { bookingId: data?.booking_id, itemId: data?.item_id }, error: null };
+  } catch (error) {
+    console.error('[API] assignComboLine error:', error.message);
+    return { data: null, error: plainError(error) };
+  }
+}
+
+// ZNLY-791 (migration 525): the steps of one combo booking (empty for any other booking, or one the caller may not open), in display order. The panel's Assign tab uses
+// "non-empty" as its combo test. Read through get_combo_steps (SECURITY DEFINER with its own access checks), because a login with customer details or prices hidden cannot
+// read booking_combo_items directly. The rows come back in the shape the panel already uses (service / room / therapist embedded).
+export async function fetchComboSteps(bookingId) {
+  try {
+    const { data, error } = await supabase.rpc('get_combo_steps', { p_booking_id: bookingId });
+    if (error) throw error;
+    return { data: Array.isArray(data) ? data : [], error: null };
+  } catch (error) {
+    console.error('[API] fetchComboSteps error:', error.message);
     return { data: null, error: plainError(error) };
   }
 }
@@ -4725,6 +4788,41 @@ async function notifyDiscountDecision(booking, decision) {
   }
 }
 
+// ── ZNLY-807: where a booking a customer moved came from / went to. A restricted login reads bookings only through bookings_safe, which has no moved_to_id
+// (and a select naming it would fail), so for them none of this runs and the screens read exactly as before. ──
+const MOVE_EMBED = () => (isReadingViaSafeViews() ? '' : ', cancellation_reason, moved_to_id');
+
+/**
+ * Adds `move` to inbox / bell rows with ONE batched read per list (never per row), both on indexes:
+ *  - "Customer rescheduled" items (booking_id = the NEW row): the old row (moved_to_id = that id) -> move.from { date, start_time }
+ *  - the old "New online booking" item of a customer move: the NEW row's created_at -> move.movedAt (the exact, never-changing time of the move)
+ *  - the old "New online booking" item of a guest cancel: that cancel's own inbox item (same booking, same person) -> move.cancelledAt. The booking's updated_at is not it: opening the booking ("Seen by") moves it.
+ * A failed read leaves the rows as they were: the items then read as they did before this feature.
+ */
+async function attachMoves(rows) {
+  if (isReadingViaSafeViews() || !rows.length) return rows;
+  const newIds = [...new Set(rows.filter((r) => r.type === 'booking_rescheduled_by_guest' && r.booking_id).map((r) => r.booking_id))];
+  const toIds = [...new Set(rows.filter((r) => isCustomerMove(r.booking)).map((r) => r.booking.moved_to_id))];
+  const cancelIds = [...new Set(rows.filter((r) => isGuestCancel(r.booking) && r.booking_id).map((r) => r.booking_id))];
+  if (!newIds.length && !toIds.length && !cancelIds.length) return rows;
+  const cancelSince = rows.filter((r) => isGuestCancel(r.booking)).map((r) => r.created_at).sort()[0];
+  const [oldRows, newRows, cancelRows] = await Promise.all([
+    newIds.length ? supabase.from('bookings').select('moved_to_id, date, start_time').in('moved_to_id', newIds).eq('cancellation_reason', CUSTOMER_MOVE_REASON) : { data: [] },
+    toIds.length ? supabase.from('bookings').select('id, created_at').in('id', toIds) : { data: [] },
+    // a guest's cancel comes after the booking was made: only this page's time window of the user's own items is read (idx_notifications_user_created)
+    cancelIds.length ? supabase.from('notifications').select('booking_id, created_at').eq('type', 'booking_cancelled_by_guest').in('booking_id', cancelIds).gte('created_at', cancelSince) : { data: [] },
+  ]);
+  const fromBy = new Map((oldRows.data || []).map((o) => [o.moved_to_id, o]));
+  const createdBy = new Map((newRows.data || []).map((n) => [n.id, n.created_at]));
+  const cancelledBy = new Map((cancelRows.data || []).map((n) => [n.booking_id, n.created_at]));
+  return rows.map((r) => {
+    const from = r.type === 'booking_rescheduled_by_guest' ? fromBy.get(r.booking_id) : null;
+    const movedAt = isCustomerMove(r.booking) ? createdBy.get(r.booking.moved_to_id) : null;
+    const cancelledAt = isGuestCancel(r.booking) ? cancelledBy.get(r.booking_id) : null;
+    return from || movedAt || cancelledAt ? { ...r, move: { from: from || null, movedAt: movedAt || null, cancelledAt: cancelledAt || null } } : r;
+  });
+}
+
 /**
  * Fetch the current user's in-app notifications (most recent first).
  */
@@ -4735,13 +4833,13 @@ export async function fetchNotifications(limit = 50) {
 
     const { data, error } = await supabase
       .from('notifications')
-      .select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(acknowledged_at, acknowledger:users!acknowledged_by(full_name))')
+      .select(`id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(date, start_time, acknowledged_at, acknowledger:users!acknowledged_by(full_name))`)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(limit);
 
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await attachMoves(data || []), error: null };
   } catch (error) {
     console.error('[API] fetchNotifications error:', error.message);
     return { data: null, error };
@@ -4894,13 +4992,13 @@ export async function fetchInbox(filter) {
     const { user, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
     let q = applyInboxFilter(
-      supabase.from('notifications').select('id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(status, date, start_time, booking_number, customer_name, acknowledged_at, acknowledged_by, acknowledger:users!acknowledged_by(full_name))').eq('user_id', user.id),
+      supabase.from('notifications').select(`id, type, title, body, booking_id, branch_id, actor_id, category, read, created_at, booking:bookings(status, date, start_time, booking_number, customer_name, acknowledged_at, acknowledged_by, acknowledger:users!acknowledged_by(full_name)${MOVE_EMBED()})`).eq('user_id', user.id),
       filter,
     );
     if (filter.before) q = q.lt('created_at', filter.before);
     const { data, error } = await q.order('created_at', { ascending: false }).limit(filter.limit);
     if (error) throw error;
-    return { data: data || [], error: null };
+    return { data: await attachMoves(data || []), error: null };
   } catch (error) {
     console.error('[API] fetchInbox error:', error.message);
     return { data: null, error };
@@ -6409,18 +6507,19 @@ async function computeRevenueForRange(branchId, startDate, endDate) {
 
   // 2. Count of paid bookings in range (display only — revenue math for open
   // dates is payment-mode-aware and computed per date below, not from this).
+  // ZNLY-766: a head count, so the number is exact past 1,000 rows and no rows travel.
   let bookingsQuery = supabase
     .from('bookings')
-    .select('date')
+    .select('id', { count: 'exact', head: true })
     .eq('payment_status', 'paid')
     .gte('date', startDate)
     .lte('date', endDate);
   bookingsQuery = withBranch(bookingsQuery, branchId);
-  const { data: bookings, error: bookingsError } = await bookingsQuery;
+  const { count: paidCount, error: bookingsError } = await bookingsQuery;
 
   if (bookingsError) throw bookingsError;
 
-  const paidBookings = (bookings || []).length;
+  const paidBookings = paidCount || 0;
 
   // 3. Live revenue for open (not-yet-closed) dates in range — delegates to
   // getDailySummary per date, the exact function closeDay() persists into
@@ -7168,20 +7267,22 @@ export async function fetchUnassignedBookings({ branchId, fromDate, toDate }) {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
     const vis = await resolveVisibility(profile);
-    let query = supabase
-      .from('bookings')
-      .select('id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), booking_therapists(therapist_id)')
-      .gte('date', fromDate)
-      .lte('date', toDate)
-      .is('therapist_id', null)
+    const cols = 'id, customer_name, customer_phone, status, date, start_time, end_time, created_by, therapist_id, room_id, service_id, service:services(name, duration_minutes, requires_therapist, is_couple), room:rooms(requires_therapist), booking_therapists(therapist_id), booking_combo_items(id, therapist_id, room_id, service:services(requires_therapist), room:rooms(requires_therapist))';
+    const base = (select) => withBranch(supabase.from('bookings').select(select)
+      .gte('date', fromDate).lte('date', toDate)
       .not('status', 'in', '("Cancelled","No Show","Completed")')
-      .order('date')
-      .order('start_time')
-      .limit(300);
-    query = withBranch(query, branchId);
-    const { data, error } = await query;
-    if (error) throw error;
-    let rows = (data || []).filter((b) => !(b.booking_therapists || []).length && b.service?.requires_therapist !== false);
+      .order('date').order('start_time').limit(300), branchId);
+    // A combo's people live on its steps, so a combo with a booking-level person can still have an open step (legacy rows): read combos by service, not by therapist_id.
+    const [plain, combos] = await Promise.all([
+      base(cols).is('therapist_id', null),
+      base(cols.replace('service:services(', 'service:services!inner(')).eq('service.is_combo', true),
+    ]);
+    if (plain.error) throw plain.error;
+    if (combos.error) throw combos.error;
+    const seen = new Set();
+    const data = [...(plain.data || []), ...(combos.data || [])].filter((b) => !seen.has(b.id) && seen.add(b.id))
+      .sort((x, y) => x.date.localeCompare(y.date) || String(x.start_time).localeCompare(String(y.start_time)));
+    let rows = (data || []).filter(needsStaff); // ZNLY-791: one rule for the badge and the tray (a combo counts while a step needs a person)
     if (!vis.canViewCustomerDetails) rows = rows.map((b) => ({ ...b, customer_name: maskCustomerName(b.customer_name), customer_phone: maskPhone(b.customer_phone) }));
     return { data: rows, error: null };
   } catch (error) {
@@ -7247,10 +7348,10 @@ export async function getCalendarBookings(branchId, startDate, endDate, opts = {
         'special_requests', 'referred_by',
         'service:services(name, duration_minutes, requires_therapist, is_couple, category)',
         'therapist:therapists(id, name)',
-        'room:rooms(id, name)',
+        'room:rooms(id, name, requires_therapist)', // requires_therapist: ZNLY-791, the Unassigned count of a combo
         'creator:users!created_by(full_name)',
         'booking_therapists(therapist_id, start_time, end_time, room_id, therapist:therapists(id, name), room:rooms(id, name))',
-        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category), therapist:therapists(id, name))',
+        'booking_combo_items(id, service_id, therapist_id, room_id, start_time, end_time, display_order, service:services(name, duration_minutes, category, requires_therapist), room:rooms(id, requires_therapist), therapist:therapists(id, name))',
         vis.canViewPrices && 'payments(amount, payment_mode)',
         vis.canViewPrices && 'payment_refunds(amount)', // ZNLY-435: the instant card's paid = payments - refunds, exactly as the fetched card
       ].filter(Boolean).join(', ');
@@ -8546,9 +8647,8 @@ export async function submitGroupBooking({ branchId, orgSlug, date, startTime, g
         components: (components || []).map((c) => ({
           serviceId: c.serviceId,
           componentId: c.componentId,
-          defaultTiming: c.defaultTiming,
           durationMinutes: c.service?.durationMinutes,
-          therapistId: c.defaultSameStaff ? (person.therapistId || null) : null,
+          therapistId: person.therapistId || null, // the person chosen for the booking does every step (back to back)
         })),
       }),
       error: null,
@@ -11055,7 +11155,11 @@ export async function fetchServicesForManagement() {
       .order('name');
 
     if (error) throw error;
-    return { data, error: null };
+    // migration 522: a combo's own price override. The view above does not carry the column (a view's * is fixed when it is created), so read it from services.
+    const { data: overrides, error: overrideError } = await supabase.from('services').select('id, combo_price_override').eq('org_id', profile.org_id).not('combo_price_override', 'is', null);
+    if (overrideError) throw overrideError;
+    const overrideById = Object.fromEntries((overrides || []).map((o) => [o.id, o.combo_price_override]));
+    return { data: (data || []).map((s) => ({ ...s, combo_price_override: overrideById[s.id] ?? null })), error: null };
   } catch (error) {
     console.error('[API] fetchServicesForManagement error:', error.message);
     return { data: null, error };
@@ -11466,17 +11570,14 @@ export async function deleteCustomerDocument(documentId) {
   }
 }
 
-// Combo bundle membership (migration-288/289) — which services make up a combo
-// service, plus the per-component defaults (default_timing: does this component
-// start alongside the previous one or only after it ends; default_same_staff:
-// prefill the booking's primary therapist for this component, or require picking
-// a separate one) the booking flow uses to prefill `booking_combo_items` rows.
+// Combo bundle membership (migration-288/289) — which services make up a combo service, in step order (the steps run back to back; migration 526 removed
+// the per-component timing / same-staff / same-room settings).
 export async function fetchServiceComboComponents(serviceId) {
   try {
     if (!serviceId) return { data: [], error: null };
     const { data, error } = await supabase
       .from('combo_package_components')
-      .select('id, service_id, display_order, default_timing, default_same_staff, default_same_room, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
+      .select('id, service_id, display_order, service:services!combo_package_components_service_id_fkey ( id, name, duration_minutes, price_npr )')
       .eq('combo_service_id', serviceId)
       .order('display_order', { ascending: true });
     if (error) throw error;
@@ -11485,9 +11586,6 @@ export async function fetchServiceComboComponents(serviceId) {
         componentId: r.id,
         serviceId: r.service_id,
         displayOrder: r.display_order,
-        defaultTiming: r.default_timing,
-        defaultSameStaff: r.default_same_staff,
-        defaultSameRoom: r.default_same_room,
         service: r.service ? { id: r.service.id, name: r.service.name, durationMinutes: r.service.duration_minutes, priceNpr: Number(r.service.price_npr) } : null,
       })),
       error: null,
@@ -11500,7 +11598,7 @@ export async function fetchServiceComboComponents(serviceId) {
 
 // Atomic replace of a combo service's component list. Delegates to
 // set_service_combo_components (migration-289), mirroring setServiceTherapists.
-// components: [{ serviceId, displayOrder, defaultTiming, defaultSameStaff, defaultSameRoom }]
+// components: [{ serviceId, displayOrder }] (the array order is the step order)
 export async function setServiceComboComponents(comboServiceId, components) {
   try {
     const { error: authError } = await getAuthenticatedUser();
@@ -11509,9 +11607,6 @@ export async function setServiceComboComponents(comboServiceId, components) {
     const payload = (components || []).map((c, index) => ({
       service_id: c.serviceId,
       display_order: c.displayOrder != null ? c.displayOrder : index,
-      default_timing: c.defaultTiming || 'sequential',
-      default_same_staff: c.defaultSameStaff !== false,
-      default_same_room: c.defaultSameRoom !== false,
     }));
 
     const { data, error } = await supabase.rpc('set_service_combo_components', {
@@ -11564,7 +11659,7 @@ export async function setServiceAddons(serviceId, addonServiceIds) {
 
 const SERVICE_PRICE_TYPES = ['fixed', 'free', 'calendar_only', 'no_default', 'tiered'];
 
-export async function createService({ name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
+export async function createService({ name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, comboPriceOverride, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -11621,6 +11716,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
         offer_enabled: isOfferEnabled,
         offer_type: isOfferEnabled ? offerType : null,
         offer_value: isOfferEnabled ? offerValue : null,
+        combo_price_override: isCombo && comboPriceOverride ? comboPriceOverride : null,
         bookable_online: bookableOnline !== undefined ? !!bookableOnline : true,
         is_addon: !!isAddon,
         padding_before_minutes: paddingBeforeMinutes || 0,
@@ -11628,7 +11724,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
         padding_after_type: paddingAfterType || 'padding',
         requires_therapist: requiresTherapist !== undefined ? !!requiresTherapist : true,
       })
-      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_combo, is_active, created_at, offer_enabled, offer_type, offer_value, combo_price_override, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) throw error;
@@ -11639,7 +11735,7 @@ export async function createService({ name, priceNpr, priceType, durationMinutes
   }
 }
 
-export async function updateServicePricing({ serviceId, name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
+export async function updateServicePricing({ serviceId, name, priceNpr, priceType, durationMinutes, description, imageUrl, category, isCouple, isCombo, offerEnabled, offerType, offerValue, comboPriceOverride, bookableOnline, isAddon, paddingBeforeMinutes, paddingAfterMinutes, paddingAfterType, requiresTherapist }) {
   try {
     const { profile, error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -11680,6 +11776,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, priceTyp
       updatePayload.offer_type = isOfferEnabled ? offerType : null;
       updatePayload.offer_value = isOfferEnabled ? offerValue : null;
     }
+    if (comboPriceOverride !== undefined) updatePayload.combo_price_override = comboPriceOverride || null; // migration 522; the UI sends null for a non-combo
     if (bookableOnline !== undefined) updatePayload.bookable_online = !!bookableOnline;
     if (isAddon !== undefined) updatePayload.is_addon = !!isAddon;
     if (paddingBeforeMinutes !== undefined) updatePayload.padding_before_minutes = paddingBeforeMinutes || 0;
@@ -11696,7 +11793,7 @@ export async function updateServicePricing({ serviceId, name, priceNpr, priceTyp
       .update(updatePayload)
       .eq('id', serviceId)
       .eq('org_id', profile.org_id)  // Tenant isolation filter
-      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
+      .select('id, name, duration_minutes, price_npr, price_type, description, image_url, category, is_couple, is_active, offer_enabled, offer_type, offer_value, combo_price_override, bookable_online, is_addon, padding_before_minutes, padding_after_minutes, padding_after_type, requires_therapist')
       .single();
 
     if (error) {
@@ -12758,7 +12855,7 @@ export async function getCustomerIntelligence({ branchId }) {
           .select('customer_id, status, payment_status, final_amount, discount_amount, date, service_name_snapshot', opts)
           .not('customer_id', 'is', null)
           .in('branch_id', orgBranchIds)
-          .order('id') // total order — see getOutstandingByStaff
+          .order('id') // total order (stable paging)
       ),
       MEMBERSHIP_ENABLED ? fetchMembershipStatus() : Promise.resolve({ data: [] }),
     ]);
@@ -13031,43 +13128,39 @@ export async function getRiskIndicators({ branchId, date }) {
     const sixtyDaysAgo = addDays(today, -60);
 
     // 1. Unpaid risk: Confirmed/Completed + unpaid
-    let unpaidQuery = supabase
+    // ZNLY-766: every read below pages (PostgREST cuts a reply at 1,000 rows silently); a failed page throws, so a short read never looks complete.
+    const unpaidQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, final_amount')
+      .select('id, final_amount', opts)
       .in('status', ['Confirmed', 'Completed'])
-      .eq('payment_status', 'unpaid');
-    unpaidQuery = withBranch(unpaidQuery, branchId);
+      .eq('payment_status', 'unpaid'), branchId).order('id'));
 
     // 2. Last 7 days bookings (for cancellation/no-show rates)
-    let last7dQuery = supabase
+    const last7dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, status, cancellation_reason')
+      .select('id, status, cancellation_reason', opts)
       .gte('date', sevenDaysAgo)
-      .lte('date', today);
-    last7dQuery = withBranch(last7dQuery, branchId);
+      .lte('date', today), branchId).order('id'));
 
     // 3. Previous 7 days (days 8-14 ago, for trend delta)
-    let prev7dQuery = supabase
+    const prev7dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, status')
+      .select('id, status', opts)
       .gte('date', fourteenDaysAgo)
-      .lt('date', sevenDaysAgo);
-    prev7dQuery = withBranch(prev7dQuery, branchId);
+      .lt('date', sevenDaysAgo), branchId).order('id'));
 
     // 4. Last 30 days bookings (for discount analysis)
-    let last30dQuery = supabase
+    const last30dQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('id, base_amount, discount_amount, discount_approved_by')
+      .select('id, base_amount, discount_amount, discount_approved_by', opts)
       .gte('date', thirtyDaysAgo)
-      .lte('date', today);
-    last30dQuery = withBranch(last30dQuery, branchId);
+      .lte('date', today), branchId).order('id'));
 
     // 5. All completed bookings per customer (for retention risk)
-    let allCustomerQuery = supabase
+    const allCustomerQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('customer_phone, date')
-      .eq('status', 'Completed');
-    allCustomerQuery = withBranch(allCustomerQuery, branchId);
+      .select('customer_phone, date', opts)
+      .eq('status', 'Completed'), branchId).order('id'));
 
     // Run all queries in parallel
     const [
@@ -13975,23 +14068,24 @@ export async function getTherapistPerformance({ branchId, fromDate, toDate }) {
     const therapistIds = therapists.map(t => t.id);
 
     // 2. Fetch bookings + attendance in parallel
-    let bookingsQuery = supabase
+    // ZNLY-766: both reads page (a branch/month can pass PostgREST's silent 1,000-row cut).
+    const bookingsQuery = pagedResult((opts) => withBranch(supabase
       .from('bookings')
-      .select('therapist_id, date, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime')
+      .select('therapist_id, date, status, payment_status, final_amount, service_duration_snapshot, customer_id, customer_name, customer_phone, start_datetime', opts)
       .gte('date', startDate)
       .lte('date', endDate)
       .in('therapist_id', therapistIds)
-      .in('status', ['Confirmed', 'In-Progress', 'Completed']);
-    bookingsQuery = withBranch(bookingsQuery, branchId);
+      .in('status', ['Confirmed', 'In-Progress', 'Completed']), branchId).order('id'));
     // Not branch-scoped: already filtered to this branch's therapistIds above,
     // and therapist_attendance is keyed by (therapist_id, date) globally — an
     // extra branch_id filter here would drop rows marked before a same-day transfer.
-    const attendanceQuery = supabase
+    const attendanceQuery = pagedResult((opts) => supabase
       .from('therapist_attendance')
-      .select('therapist_id, date, status, check_in_time, check_out_time')
+      .select('therapist_id, date, status, check_in_time, check_out_time', opts)
       .gte('date', startDate)
       .lte('date', endDate)
-      .in('therapist_id', therapistIds);
+      .in('therapist_id', therapistIds)
+      .order('therapist_id').order('date')); // UNIQUE (therapist_id, date)
     const [bookingsResult, attendanceResult] = await Promise.all([
       bookingsQuery,
       attendanceQuery,
@@ -14688,6 +14782,15 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
 
     if (error) throw error;
 
+    // Migration 491: the exact % of each combo that has an offer (its price above is already after the offer). Best effort: without it a tiered combo
+    // can't be totalled exactly once the staff member is known, but nothing else breaks, so a failure is logged, not thrown.
+    const offerByCombo = {};
+    if ((data || []).some((s) => s.is_combo)) {
+      const { data: offers, error: offersError } = await supabase.rpc('public_get_combo_offers', { p_org_slug: orgSlug });
+      if (offersError) console.warn('[API] public_get_combo_offers:', offersError.message);
+      (offers || []).forEach((o) => { offerByCombo[o.combo_id] = { offer_percent: o.offer_percent == null ? null : Number(o.offer_percent), offer_flat: o.offer_flat == null ? null : Number(o.offer_flat) }; });
+    }
+
     let filtered = (data || []).map((s) => ({
       id: s.id,
       name: s.name,
@@ -14706,6 +14809,7 @@ export async function fetchBookableServicesByOrgSlug(orgSlug, branchId) {
       price_type: s.price_type,
       min_price: s.min_price,
       max_price: s.max_price,
+      ...(s.is_combo && offerByCombo[s.id] ? offerByCombo[s.id] : {}),
     }));
 
     if (branchId) {
@@ -15258,15 +15362,13 @@ const nepalMonthOf = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone
 // Returns every paid booking this branch pays for in the month (at home and at other branches). Overall reads everything directly.
 export async function fetchHomePayrollBookings({ branchId, firstDay, lastDay }) {
   if (isOverallBranch(branchId)) {
-    const { data, error } = await supabase.from('bookings')
-      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value, branch_id')
-      .eq('status', 'Completed').eq('payment_status', 'paid').gte('date', firstDay).lte('date', lastDay);
-    if (error) throw error;
-    return data || [];
+    // ZNLY-766: PostgREST cuts a reply at 1,000 rows without an error; a month of the largest org is over that.
+    return fetchAllPages((opts) => supabase.from('bookings')
+      .select('therapist_id, final_amount, referred_by, referral_commission_type, referral_commission_value, branch_id', opts)
+      .eq('status', 'Completed').eq('payment_status', 'paid').gte('date', firstDay).lte('date', lastDay).order('id'));
   }
-  const { data, error } = await supabase.rpc('payroll_home_bookings', { p_branch_id: resolveBranchId(branchId), p_from: firstDay, p_to: lastDay });
-  if (error) throw error;
-  return data || [];
+  // The RPC output has no unique key to page on; p_from/p_to are its only date filter, so date chunks partition its rows exactly.
+  return readRangeChunked((from, to) => supabase.rpc('payroll_home_bookings', { p_branch_id: resolveBranchId(branchId), p_from: from, p_to: to }), firstDay, lastDay);
 }
 
 // People this branch pays for in the month who have since moved away for good: commission-only lines, no salary here.
@@ -15311,15 +15413,13 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
   let earnedRows0 = [];
   let homeSales = [];
   if (isOverallBranch(branchId)) {
-    const { data, error: earnedErr } = await withBranch(supabase
+    earnedRows0 = await fetchAllPages((opts) => withBranch(supabase
       .from('product_sales')
-      .select('sold_by_therapist_id, total_amount, products(earns_commission)')
+      .select('sold_by_therapist_id, total_amount, products(earns_commission)', opts)
       .in('sold_by_therapist_id', therapistIds)
       .is('refunded_at', null)
       .gte('created_at', from)
-      .lt('created_at', to), branchId);
-    if (earnedErr) throw earnedErr;
-    earnedRows0 = data || [];
+      .lt('created_at', to), branchId).order('id'));
   } else {
     let rows = inputs?.homeSales;
     if (!inputs) {
@@ -15342,15 +15442,13 @@ export async function computeProductCommissionBase({ branchId, periodMonth, ther
   const lowerBound = nepalMonthStart(prevPeriodMonth(periodMonth));
   let refundRows0 = [];
   if (isOverallBranch(branchId)) {
-    const { data, error: refundErr } = await withBranch(supabase
+    refundRows0 = await fetchAllPages((opts) => withBranch(supabase
       .from('product_sales')
-      .select('sold_by_therapist_id, total_amount, created_at, refunded_at, products(earns_commission)')
+      .select('sold_by_therapist_id, total_amount, created_at, refunded_at, products(earns_commission)', opts)
       .in('sold_by_therapist_id', therapistIds)
       .not('refunded_at', 'is', null)
       .gte('refunded_at', lowerBound)
-      .lt('refunded_at', to), branchId);
-    if (refundErr) throw refundErr;
-    refundRows0 = data || [];
+      .lt('refunded_at', to), branchId).order('id'));
   }
   const refundRows = [...refundRows0, ...homeSales.filter((r) => r.refunded_at).map(asProductRow)];
   const candidates = (refundRows || []).filter((r) => {
@@ -15505,7 +15603,7 @@ export async function generatePayroll({ branchId, periodMonth }) {
         .in('status', ['Sick Leave', 'Annual Leave'])
         .gte('date', yearStart)
         .lte('date', lastDay)
-        .order('id') // total order — see getOutstandingByStaff
+        .order('id') // total order (stable paging)
     );
 
     const ytdMap = {};
@@ -19083,7 +19181,7 @@ export async function fetchGuestVisitsToday({ customerId, branchId, date }) {
  * the guest pays with, in order, for the main booking (money for the products first); `products` = [{ variantId, qty, soldByTherapistId }].
  * Prices and stock are checked by the server. On a stock problem the error has `hint` "STOCK:<variantId>:<left>" (see checkoutAllocation.parseStockError).
  */
-export async function checkoutWithProducts({ bookingId, tenders, products, dueHolderName, notes, additional = [] }) {
+export async function checkoutWithProducts({ bookingId, tenders, products, dueHolderName, notes, additional = [], expectedFinal = null }) {
   try {
     const { error: authError } = await getAuthenticatedUser();
     if (authError) return { data: null, error: authError };
@@ -19100,7 +19198,8 @@ export async function checkoutWithProducts({ bookingId, tenders, products, dueHo
       p_products: (products || []).map((l) => ({ variant_id: l.variantId, qty: l.qty, sold_by_therapist_id: l.soldByTherapistId || null, discount: Number(l.discount) || 0 })),
       p_notes: notes || null,
       p_due_holder_name: dueHolderName || null,
-      p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null })),
+      p_additional: (additional || []).map((a) => ({ booking_id: a.bookingId, tenders: (a.tenders || []).map(mapTender), due_holder_name: a.dueHolderName || null, notes: notes || null, ...(a.expectedFinal != null ? { expected_final: Number(a.expectedFinal) } : {}) })),
+      ...(expectedFinal != null ? { p_expected_final: Number(expectedFinal) } : {}), // ZNLY-691: only sent when known, so an older database still answers
     });
     if (error) throw error;
     capture('staff_checkout_with_products', { products: (products || []).length, total: Number(data?.products_total || 0) });
@@ -21072,14 +21171,14 @@ export async function fetchServiceBookingCounts(branchId) {
   }
 }
 
-/** ZNLY-611 (migration 489): { [comboId]: { step_count, missing_steps, min_total, max_total } } for the caller's org: what each combo costs = the sum of its
+/** ZNLY-611 (migration 489/491): { [comboId]: { step_count, missing_steps, min_total, max_total (both BEFORE the combo's offer), offer_percent|null, offer_flat|null, price_override|null } } for the caller's org: what each combo costs = the sum of its
  *  steps. A combo with no steps has no entry. Empty for a login that may not see prices. */
 export async function fetchServiceComboPrices() {
   try {
     const { data, error } = await supabase.rpc('service_combo_prices');
     if (error) throw error;
     const out = {};
-    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total) }; });
+    (data || []).forEach((r) => { out[r.combo_id] = { step_count: Number(r.step_count), missing_steps: Number(r.missing_steps), min_total: Number(r.min_total), max_total: Number(r.max_total), offer_percent: r.offer_percent == null ? null : Number(r.offer_percent), offer_flat: r.offer_flat == null ? null : Number(r.offer_flat) , price_override: r.price_override == null ? null : Number(r.price_override) }; });
     return { data: out, error: null };
   } catch (error) {
     console.warn('[API] fetchServiceComboPrices:', error?.message);

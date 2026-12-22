@@ -547,11 +547,12 @@ const CalendarGrid = ({
         ? [...new Set(b.booking_therapists.map(bt => bt.room_id || b.room_id).filter(Boolean))]
         : [];
       const isRoomShared = !isCombo && columnMode === 'room' && effectiveRoomIds.length > 1;
-      const { id: visibleTherapistId, name: therapistName } = isShared
-        ? { id: null, name: b.booking_therapists.map(bt => therapistMap[bt.therapist_id] || bt.therapist?.name).filter(Boolean).join(', ') }
-        : isCombo
-          ? { id: null, name: b.booking_combo_items.map(ci => therapistMap[ci.therapist_id] || ci.therapist?.name).filter(Boolean).join(', ') }
-          : resolveSingleTherapist(b, therapistMap);
+      // ZNLY-723: the hover card dedupes by staff id, so keep each name paired with its id (two different "Ana"s stay two).
+      const staffOf = (rows) => rows.map(r => ({ id: r.therapist_id, name: therapistMap[r.therapist_id] || r.therapist?.name })).filter(t => t.name);
+      const staff = isShared ? staffOf(b.booking_therapists) : isCombo ? staffOf(b.booking_combo_items) : null;
+      const { id: visibleTherapistId, name: therapistName } = staff
+        ? { id: null, name: staff.map(t => t.name).join(', ') }
+        : resolveSingleTherapist(b, therapistMap);
 
       const baseEntry = {
         id: b.id,
@@ -576,6 +577,7 @@ const CalendarGrid = ({
         therapistId: visibleTherapistId,
         roomId: b.room_id,
         therapistName,
+        therapists: staff, // [{ id, name }] for shared / combo; null = the one therapist in therapistName
         roomName: b.room?.name || roomMap[b.room_id] || null,
         baseAmount: b.base_amount,
         discountAmount: b.discount_amount,
@@ -625,6 +627,8 @@ const CalendarGrid = ({
             _colRoomId: columnMode === 'room' ? colId : undefined,
             _isFaded: colId !== leftmostId,
             _comboIndex: index,
+            comboItemId: ci.id,
+            stepServiceId: ci.service_id || null, // the step's OWN service (the card's serviceId would be the combo's): the drag's "not on this service's list" check reads it
             startTime: ci.start_time || startTime,
             endTime: ci.end_time || endTime,
             _bookingStartTime: startTime,
@@ -1702,7 +1706,7 @@ const CalendarGrid = ({
             return (
               <CalendarBookingCard
                 isPanelSelected={!!selectedBookingId && (booking.bookingId || booking.id) === selectedBookingId}
-                isLinkedActive={!!(booking.isShared || booking.isRoomShared || booking.isCombo) && !!activeSharedId && booking.bookingId === activeSharedId}
+                isLinkedActive={!!(booking.isShared || booking.isRoomShared) && !!activeSharedId && booking.bookingId === activeSharedId}
                 onSharedActivate={activateShared}
                 onSharedDeactivate={deactivateShared}
                 onClientActivate={activateClient}

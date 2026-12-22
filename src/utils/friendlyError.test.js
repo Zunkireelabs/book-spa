@@ -114,6 +114,10 @@ describe('friendlyError', () => {
       'BOOKING_IMMUTABLE: Completed bookings cannot be modified.': 'Completed bookings cannot be modified.',
       'OVERPAYMENT: Payment exceeds the remaining balance.': 'Payment exceeds the remaining balance.',
       'BOOKING_PAID: This booking is already paid — cancel and refund it explicitly, or collect the difference, before rescheduling.': 'This booking is already paid — cancel and refund it explicitly, or collect the difference, before rescheduling.',
+      'INVALID_STAFF: one of these people is not a member of your team.': "That person isn't on your team. Pick someone else.",
+      'THERAPIST_INACTIVE: Cannot assign inactive therapist: Asha': 'That team member is switched off. Pick someone else.',
+      'INVALID_ROOM: Selected room is not available in this branch.': "That room isn't available at this branch. Pick another room.",
+      'ROOM_INACTIVE: Spa Room 3 is not active.': 'That room is switched off. Pick another room.',
       'THERAPIST_ABSENT: Asha is marked as on_leave on this date.': 'Asha is marked as on_leave on this date.',
       'THERAPIST_CHECKED_OUT: Asha already checked out for this date.': 'Asha already checked out for this date.',
       'PUNCH_OVERLAP: This time overlaps another punch for this person.': 'This time overlaps another punch for this person.',
@@ -182,5 +186,14 @@ describe('friendlyError: reschedule keeps every person (ZNLY-706)', () => {
   it('SLICE_PAST_MIDNIGHT → the plain sentence, no code', () => {
     expect(friendlyError({ code: 'P0706', message: 'SLICE_PAST_MIDNIGHT: Maya would start before midnight or run past it at that time. Choose an earlier or later start time.' }))
       .toBe('Maya would start before midnight or run past it at that time. Choose an earlier or later start time.');
+  });
+});
+
+describe('friendlyError: payment against a stale price (ZNLY-691)', () => {
+  it('PRICE_CHANGED says the price changed in plain words; the older over-payment text keeps its own copy', () => {
+    const copy = 'The price changed while you were paying. Check the new total and pay again.';
+    expect(friendlyError({ message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' })).toBe(copy);
+    expect(friendlyError({ message: 'record_group_payment: PRICE_CHANGED' })).toBe(copy);
+    expect(friendlyError({ message: 'OVERPAYMENT_PRICE_CHANGED: x' })).toBe('The price changed. Reopen checkout to see the new amount.');
   });
 });

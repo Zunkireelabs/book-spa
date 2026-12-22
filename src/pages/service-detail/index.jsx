@@ -13,7 +13,7 @@ import CustomSelect from '../../components/ui/CustomSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBranch, OVERALL_BRANCH_ID } from '../../contexts/BranchContext';
 import { friendlyError } from '../../utils/friendlyError';
-import { comboPriceText, comboSummaryFromSteps } from '../../utils/serviceCatalog';
+import { comboPriceText, comboOriginalText, comboSummaryFromSteps, comboOverrideFromInput, comboPriceFieldValue } from '../../utils/serviceCatalog';
 import { useOrg } from '../../contexts/OrgContext';
 import { useIndustry } from '../../hooks/useIndustry';
 import {
@@ -42,12 +42,13 @@ import {
 import { wordBranch } from '../../utils/industryTerms';
 import { LinkButton } from 'components/base/buttons/link-button';
 import PageCrumbs from 'components/ui/PageCrumbs';
+import { toComboState, newComboComponent } from '../../utils/comboComponents';
 
 import { Textarea } from 'components/base/textarea/textarea';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 const EMPTY_FORM = {
   name: '', priceNpr: '', priceType: 'fixed', durationMinutes: '', description: '', imageUrl: '', category: '',
-  isCouple: false, isCombo: false, offerEnabled: false, offerType: 'percent', offerValue: '',
+  isCouple: false, isCombo: false, comboPriceInput: null, offerEnabled: false, offerType: 'percent', offerValue: '',
   requiresTherapist: true,
   bookableOnline: true, isAddon: false,
   paddingEnabled: false, paddingBeforeMinutes: '0', paddingAfterMinutes: '0', paddingAfterType: 'padding',
@@ -108,7 +109,7 @@ const ServiceDetailPage = () => {
   const [allServices, setAllServices] = useState([]);
   // ZNLY-611: a combo's price is the sum of its steps (what the booking charges); tier prices of every service, read once when the page shows a combo.
   const [stepTiers, setStepTiers] = useState(null);
-  // comboComponents: [{ serviceId, defaultTiming: 'sequential'|'concurrent', defaultSameStaff: bool }]
+  // comboComponents: [{ serviceId }] in step order (the steps run back to back; migration 526 removed the per-step timing / staff / room settings)
   const [comboComponents, setComboComponents] = useState([]);
   const [comboSearchQuery, setComboSearchQuery] = useState('');
 
@@ -212,6 +213,7 @@ const ServiceDetailPage = () => {
       category: service.category || '',
       isCouple: !!service.is_couple,
       isCombo: !!service.is_combo,
+      comboPriceInput: service.combo_price_override != null ? String(service.combo_price_override) : null, // null = the field follows the sum of the steps
       offerEnabled: !!service.offer_enabled,
       offerType: service.offer_type || 'percent',
       offerValue: service.offer_value != null ? String(service.offer_value) : '',
@@ -238,9 +240,7 @@ const ServiceDetailPage = () => {
     setEligibleTherapistIds(ids);
     setRestrictStaff(ids.length > 0);
 
-    setComboComponents(
-      (comboResult.data || []).map((c) => ({ serviceId: c.serviceId, defaultTiming: c.defaultTiming, defaultSameStaff: c.defaultSameStaff, defaultSameRoom: c.defaultSameRoom }))
-    );
+    setComboComponents(toComboState(comboResult.data));
 
     const branchIds = branchScopeResult.data || [];
     setEligibleBranchIds(branchIds);
@@ -288,7 +288,13 @@ const ServiceDetailPage = () => {
   const priceNeedsAmount = ['fixed', 'calendar_only', 'tiered'].includes(formData.priceType);
   const goManageTiers = () => navigate(`/${orgSlug}/dashboard?view=price-tiers`);
   const comboStepOf = (c) => { const sv = allServices.find((x) => x.id === c.serviceId); return sv ? { ...sv, tiers: stepTiers?.[sv.id] || [] } : null; };
-  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
+  // a combo's offer being edited (migration 522): a % (0 < % < 100) or a flat price (the whole price: > 0 and below the lowest sum of the steps, checked in comboSummary)
+  const comboOfferPct = formData.offerEnabled && formData.offerType === 'percent' && Number(formData.offerValue) > 0 && Number(formData.offerValue) < 100 ? Number(formData.offerValue) : null;
+  const comboOfferFlat = formData.offerEnabled && formData.offerType === 'fixed' && Number(formData.offerValue) > 0 ? Number(formData.offerValue) : null;
+  const comboStepSum = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean)) : null;
+  // the admin's own combo price (migration 522): only a number that differs from the sum of the steps; null = follow the steps
+  const comboOverride = formData.isCombo ? comboOverrideFromInput(formData.comboPriceInput, comboStepSum.min_total) : null;
+  const comboSummary = formData.isCombo ? comboSummaryFromSteps(comboComponents.map(comboStepOf).filter(Boolean), comboOfferPct, comboOfferFlat, comboOverride) : null;
   const comboPriceReady = !!comboSummary && (comboSummary.step_count === 0 || !!stepTiers);
   // "NPR 1,500 – 2,800": the standard price and every tier price (a blank tier charges the standard price), as customers see it online.
   const onlineRange = (() => {
@@ -320,12 +326,15 @@ const ServiceDetailPage = () => {
     if (formData.isCombo && comboComponents.length === 0) { setFormError('Select at least one component service for this combo.'); return; }
     if (formData.isCombo && !comboPriceReady) { setFormError('Still reading the step prices. Try again in a moment.'); return; }
 
+    if (formData.isCombo && formData.comboPriceInput != null && String(formData.comboPriceInput).trim() !== '' && !(Number(formData.comboPriceInput) > 0)) { setFormError('Combo price must be a positive number.'); return; }
     let offerValueNum = null;
-    if (formData.offerEnabled && !formData.isCombo) {
+    const offerType = formData.offerType;
+    if (formData.offerEnabled) {
       offerValueNum = Number(formData.offerValue);
       if (!offerValueNum || offerValueNum <= 0) { setFormError('Offer value must be a positive number.'); return; }
-      if (formData.offerType === 'percent' && offerValueNum >= 100) { setFormError('Offer percentage must be less than 100.'); return; }
-      if (formData.offerType === 'fixed' && offerValueNum >= price) { setFormError('Fixed offer price must be less than the regular price.'); return; }
+      if (offerType === 'percent' && offerValueNum >= 100) { setFormError('Offer percentage must be less than 100.'); return; }
+      if (offerType === 'fixed' && !formData.isCombo && offerValueNum >= price) { setFormError('Fixed offer price must be less than the regular price.'); return; }
+      if (offerType === 'fixed' && formData.isCombo && offerValueNum >= comboSummary.min_total) { setFormError('Flat price must be less than the regular price.'); return; }
     }
 
     setSaving(true);
@@ -354,10 +363,11 @@ const ServiceDetailPage = () => {
       category: categoryForSave({ isEdit, current: formData.category, original: originalCategory }),
       isCouple: formData.isCouple,
       isCombo: formData.isCombo,
-      // a combo's stored offer is left alone (the charge ignores it and no screen shows it)
+      // a combo's offer is a % off the sum of its steps, or a flat price for the whole combo (migration 522), applied when it is booked
       offerEnabled: formData.offerEnabled,
-      offerType: formData.offerEnabled ? formData.offerType : null,
-      offerValue: formData.offerEnabled ? (formData.isCombo ? Number(formData.offerValue) || null : offerValueNum) : null,
+      offerType: formData.offerEnabled ? offerType : null,
+      offerValue: formData.offerEnabled ? offerValueNum : null,
+      comboPriceOverride: comboOverride, // null clears it (and for a non-combo)
       requiresTherapist: formData.requiresTherapist,
       bookableOnline: formData.bookableOnline,
       isAddon: formData.isAddon,
@@ -467,7 +477,7 @@ const ServiceDetailPage = () => {
                 <p className="font-caption text-xs text-accent flex items-center gap-1.5">
                   <Icon name="Info" size={14} />
                   {isEdit
-                    ? `Changes apply to new appointments. Booked ones keep their price unless their ${staffLabel.toLowerCase()} or time changes before payment.`
+                    ? `Changes apply to new appointments. Booked ones keep their price unless their ${staffLabel.toLowerCase()} changes before payment.`
                     : `New services will be immediately available for booking across all ${branchWordPlural}.`}
                 </p>
               </div>
@@ -516,24 +526,148 @@ const ServiceDetailPage = () => {
                         <span className="font-body font-body-medium text-sm text-text-primary">Combo service (bundle of other services)</span>
                       </label>
                       <p className="mt-1 text-xs text-text-secondary">
-                        Pick which services make up the bundle below. The price is the sum of those services,
+                        Pick which services make up the bundle below. The price is the sum of those services unless you set your own in Pricing,
                         and the components drive who is assigned and when.
                       </p>
                     </div>
                   </div>
                 </SettingsRow>
 
+                {formData.isCombo && (
+                  <SettingsRow title="Combo Components" description="Which services make up this combo. Who does each one, where and when is set on the booking.">
+                    <div className="space-y-3">
+                      {comboComponents.length > 0 && (() => {
+                        // Walk components in step order, computing each one's start offset: every step starts when the one before it ends.
+                        let cursor = 0;
+                        const schedule = comboComponents.map((c) => {
+                          const svc = allServices.find((s) => s.id === c.serviceId);
+                          const duration = svc?.duration_minutes || 0;
+                          const start = cursor;
+                          const end = start + duration;
+                          cursor = end;
+                          return { ...c, name: svc?.name || 'Service', duration, start, end };
+                        });
+                        const totalDuration = cursor;
+                        const durationMismatch = Number(formData.durationMinutes) !== totalDuration;
+
+                        return (
+                          <div className="border border-border rounded-spa bg-surface overflow-hidden">
+                            {/* Phone: each step is a two-line item (name + price, then duration and start); >= md: the table, whose long names truncate (max-w-0) instead of widening it past the card (ZNLY-802). */}
+                            <ul className="md:hidden">
+                              {schedule.map((c) => (
+                                <li key={c.serviceId} className="px-3 py-2 border-b border-border/60 last:border-b-0">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <span className="min-w-0 break-words font-body text-text-primary">{c.name}</span>
+                                    <span className="shrink-0 whitespace-nowrap font-data text-text-primary">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</span>
+                                  </div>
+                                  <div className="mt-0.5 font-data text-xs text-text-secondary">{c.duration}min · starts +{c.start}min</div>
+                                </li>
+                              ))}
+                            </ul>
+                            <div className="hidden md:block overflow-x-auto">
+                            <Table aria-label="Combo schedule" size="sm">
+                              <TableHeader>
+                                <TableColumn id="service" isRowHeader>Service</TableColumn>
+                                <TableColumn id="duration" className="text-end">Duration</TableColumn>
+                                <TableColumn id="starts" className="text-end">Starts at</TableColumn>
+                                <TableColumn id="price" className="text-end">Price</TableColumn>
+                              </TableHeader>
+                              <TableBody>
+                                {schedule.map((c) => (
+                                  <TableRow key={c.serviceId} id={c.serviceId}>
+                                    <TableCell className="font-body text-text-primary truncate">{c.name}</TableCell>
+                                    <TableCell className="text-end tabular-nums text-text-secondary">{c.duration}min</TableCell>
+                                    <TableCell className="text-end tabular-nums text-text-secondary">+{c.start}min</TableCell>
+                                    <TableCell className="text-end tabular-nums text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 bg-background border-t border-border">
+                              <span className="font-body font-body-medium text-sm text-text-primary">
+                                Total combo duration: <span className="font-data">{totalDuration}min</span>
+                              </span>
+                              <span className="font-body font-body-medium text-sm text-text-primary shrink-0">
+                                Combo price: <span className="font-data" data-testid="combo-steps-total">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
+                              </span>
+                              {durationMismatch && (
+                                <Button variant="ghost" size="xs" className="shrink-0" onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}>Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)</Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      <Input
+                        value={comboSearchQuery}
+                        onChange={(e) => setComboSearchQuery(e.target.value)}
+                        placeholder="Search services..."
+                      />
+                      <div className="border border-border rounded-spa bg-background max-h-[320px] overflow-y-auto">
+                        {(() => {
+                          const query = comboSearchQuery.toLowerCase();
+                          const candidates = allServices.filter((s) => s.id !== serviceId && (!query || s.name.toLowerCase().includes(query)));
+                          if (candidates.length === 0) {
+                            return <p className="text-xs text-text-secondary px-3 py-2">No services found.</p>;
+                          }
+                          return candidates.map((s) => {
+                            const checked = comboComponents.some((c) => c.serviceId === s.id);
+                            return (
+                              <div key={s.id} className={`border-b border-border/60 last:border-b-0 ${checked ? 'bg-primary/5' : ''}`}>
+                                <label className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-primary/5">
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setComboComponents((prev) => [...prev, newComboComponent(s.id)]);
+                                        } else {
+                                          setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
+                                        }
+                                      }}
+                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
+                                    />
+                                    <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
+                                    <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
+                                  </span>
+                                </label>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </div>
+                  </SettingsRow>
+                )}
+
                 <SettingsRow title="Pricing" description="What this service costs, and whether it depends on who does it.">
                   <div className="space-y-4 max-w-xl" data-pricing-section>
                     {formData.isCombo ? (
                       <div className="rounded-spa-lg border border-border bg-background px-3 py-2.5" data-combo-price>
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-body font-body-medium text-sm text-text-primary">Combo price</span>
-                          <span className="font-data text-sm text-text-primary" data-testid="combo-price">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-text-secondary">
-                          = the sum of the steps below, each at its own price. A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known. Change a step's price on that service.
-                        </p>
+                        <Field label="Combo price (NPR)">
+                          <Input
+                            type="number"
+                            min="1"
+                            value={comboPriceFieldValue(formData.comboPriceInput, comboStepSum.min_total)}
+                            onChange={(e) => setFormData({ ...formData, comboPriceInput: e.target.value })}
+                            onBlur={() => { if (formData.comboPriceInput === '') setFormData({ ...formData, comboPriceInput: null }); }}
+                            placeholder="e.g. 4000"
+                            data-testid="combo-price-override"
+                          />
+                        </Field>
+                        {comboOverride != null && (
+                          <p className="mt-1 text-xs text-text-secondary" data-testid="combo-price-sum">
+                            Sum of the steps: {comboPriceText(comboStepSum)}.{' '}
+                            <button type="button" className="text-primary underline" data-testid="combo-price-reset" onClick={() => setFormData({ ...formData, comboPriceInput: null })}>
+                              Reset to sum of the steps ({comboPriceText(comboStepSum)})
+                            </button>
+                          </p>
+                        )}
+                        {comboStepSum.steps_min_total !== comboStepSum.steps_max_total && (
+                          <p className="mt-1 text-xs text-text-secondary">A step priced by tier counts at its lowest price until the {staffLabel.toLowerCase()} is known.</p>
+                        )}
                       </div>
                     ) : (
                       <>
@@ -746,8 +880,7 @@ const ServiceDetailPage = () => {
                   </div>
                 </SettingsRow>
 
-                {!formData.isCombo && (
-                <SettingsRow title="Offer" description="A discount applied to this service, shown struck-through on the booking page.">
+                <SettingsRow title="Offer" description={formData.isCombo ? 'A percentage off the combo price, or a flat price for the whole combo, shown struck-through. It is applied when the combo is booked.' : 'A discount applied to this service, shown struck-through on the booking page.'}>
                   <div className="space-y-2 p-3 bg-background rounded-spa border border-border max-w-xl">
                     <div className="flex items-center justify-between">
                       <span className="font-body font-body-medium text-sm text-text-primary">Enable offer</span>
@@ -767,7 +900,21 @@ const ServiceDetailPage = () => {
                           placeholder={formData.offerType === 'percent' ? 'e.g. 30' : 'e.g. 4500'}
                           min="1"
                         />
-                        {formData.priceNpr && formData.offerValue && Number(formData.offerValue) > 0 && (
+                        {formData.isCombo ? (
+                          comboOfferPct != null || comboSummary.offer_flat != null ? (
+                            <p className="font-caption text-xs text-text-secondary">
+                              Customers will see:{' '}
+                              <span className="line-through text-text-tertiary">{comboOriginalText(comboSummary)}</span>{' '}
+                              {comboPriceText(comboSummary)}
+                            </p>
+                          ) : formData.offerValue && Number(formData.offerValue) > 0 && formData.offerType === 'fixed' && comboSummary.step_count > 0 ? (
+                            <p className="font-caption text-xs text-error">
+                              Flat price must be less than the regular price ({formatNPR(comboSummary.min_total)}).
+                            </p>
+                          ) : formData.offerValue && formData.offerType === 'percent' ? (
+                            <p className="font-caption text-xs text-error">Offer percentage must be between 0 and 100.</p>
+                          ) : null
+                        ) : formData.priceNpr && formData.offerValue && Number(formData.offerValue) > 0 && (
                           formData.offerType === 'fixed' && Number(formData.offerValue) >= Number(formData.priceNpr) ? (
                             <p className="font-caption text-xs text-error">
                               Flat price must be less than the regular price ({formatNPR(formData.priceNpr)}).
@@ -795,7 +942,6 @@ const ServiceDetailPage = () => {
                     )}
                   </div>
                 </SettingsRow>
-                )}
 
                 <SettingsRow title="Online Booking" description="Control whether customers can book this service themselves on the public booking page, and what add-ons to offer alongside it.">
                   <div className="max-w-2xl rounded-spa-lg border border-border bg-surface shadow-spa-resting overflow-hidden">
@@ -887,139 +1033,6 @@ const ServiceDetailPage = () => {
                     </div>
                   </div>
                 </SettingsRow>
-
-                {formData.isCombo && (
-                  <SettingsRow title="Combo Components" description={`Which services make up this combo, how long each one takes, and whether each one needs its own staff member${enableRooms ? `, ${locationLabel.toLowerCase()},` : ''} and time slot.`}>
-                    <div className="space-y-3">
-                      {comboComponents.length > 0 && (() => {
-                        // Walk components in the order they were added, computing each one's
-                        // start offset: "concurrent" starts alongside the previous component
-                        // (parallel — needs its own staff to actually happen at once);
-                        // "sequential" starts once everything so far has finished. The
-                        // running total is the furthest end point reached.
-                        let cursor = 0;
-                        let previousStart = 0;
-                        const schedule = comboComponents.map((c) => {
-                          const svc = allServices.find((s) => s.id === c.serviceId);
-                          const duration = svc?.duration_minutes || 0;
-                          const start = c.defaultTiming === 'concurrent' ? previousStart : cursor;
-                          const end = start + duration;
-                          cursor = Math.max(cursor, end);
-                          previousStart = start;
-                          return { ...c, name: svc?.name || 'Service', duration, start, end };
-                        });
-                        const totalDuration = cursor;
-                        const durationMismatch = Number(formData.durationMinutes) !== totalDuration;
-
-                        return (
-                          <div className="border border-border rounded-spa bg-surface overflow-hidden">
-                            <Table aria-label="Combo schedule" size="sm">
-                              <TableHeader>
-                                <TableColumn id="service" isRowHeader>Service</TableColumn>
-                                <TableColumn id="duration" className="text-end">Duration</TableColumn>
-                                <TableColumn id="starts" className="text-end">Starts at</TableColumn>
-                                <TableColumn id="price" className="text-end">Price</TableColumn>
-                              </TableHeader>
-                              <TableBody>
-                                {schedule.map((c) => (
-                                  <TableRow key={c.serviceId} id={c.serviceId}>
-                                    <TableCell className="font-body text-text-primary truncate">{c.name}</TableCell>
-                                    <TableCell className=" text-end tabular-nums text-text-secondary">{c.duration}min</TableCell>
-                                    <TableCell className=" text-end tabular-nums text-text-secondary">+{c.start}min</TableCell>
-                                    <TableCell className=" text-end tabular-nums text-text-primary whitespace-nowrap">{comboPriceReady ? comboPriceText(comboSummaryFromSteps([comboStepOf(c)].filter(Boolean))) : '…'}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                            <div className="flex items-center justify-between gap-3 px-3 py-2 bg-background border-t border-border">
-                              <span className="font-body font-body-medium text-sm text-text-primary">
-                                Total combo duration: <span className="font-data">{totalDuration}min</span>
-                              </span>
-                              <span className="font-body font-body-medium text-sm text-text-primary shrink-0">
-                                Combo price: <span className="font-data" data-testid="combo-steps-total">{comboPriceReady ? comboPriceText(comboSummary) : '…'}</span>
-                              </span>
-                              {durationMismatch && (
-                                <Button variant="ghost" size="xs" className="shrink-0" onClick={() => setFormData((f) => ({ ...f, durationMinutes: String(totalDuration) }))}>Use as service duration ({formData.durationMinutes || 0}min → {totalDuration}min)</Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      <Input
-                        value={comboSearchQuery}
-                        onChange={(e) => setComboSearchQuery(e.target.value)}
-                        placeholder="Search services..."
-                      />
-                      <div className="border border-border rounded-spa bg-background max-h-[320px] overflow-y-auto">
-                        {(() => {
-                          const query = comboSearchQuery.toLowerCase();
-                          const candidates = allServices.filter((s) => s.id !== serviceId && (!query || s.name.toLowerCase().includes(query)));
-                          if (candidates.length === 0) {
-                            return <p className="text-xs text-text-secondary px-3 py-2">No services found.</p>;
-                          }
-                          return candidates.map((s) => {
-                            const component = comboComponents.find((c) => c.serviceId === s.id);
-                            const checked = !!component;
-                            return (
-                              <div key={s.id} className={`border-b border-border/60 last:border-b-0 ${checked ? 'bg-primary/5' : ''}`}>
-                                <label className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-primary/5">
-                                  <span className="flex items-center gap-2.5 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={(e) => {
-                                        if (e.target.checked) {
-                                          setComboComponents((prev) => [...prev, { serviceId: s.id, defaultTiming: 'sequential', defaultSameStaff: true, defaultSameRoom: true }]);
-                                        } else {
-                                          setComboComponents((prev) => prev.filter((c) => c.serviceId !== s.id));
-                                        }
-                                      }}
-                                      className="text-primary focus:ring-primary w-3.5 h-3.5 rounded-sm shrink-0"
-                                    />
-                                    <span className="font-body text-sm text-text-primary truncate">{s.name}</span>
-                                    <span className="font-caption text-xs text-text-tertiary shrink-0">{s.duration_minutes}min</span>
-                                  </span>
-                                </label>
-                                {checked && (
-                                  <div className="px-3 pb-2.5 pl-9 flex flex-wrap items-center gap-4">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Timing:</span>
-                                      <SegmentedControl aria-label="Timing" selectedKeys={[String(component.defaultTiming)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultTiming: val } : c)); }}>
-{[['sequential', 'After previous'], ['concurrent', 'Same time']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
-</SegmentedControl>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Staff:</span>
-                                      <SegmentedControl aria-label="Staff" selectedKeys={[String(component.defaultSameStaff)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key === 'true'; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameStaff: val } : c)); }}>
-{[[true, 'Same staff'], [false, 'Different staff']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
-</SegmentedControl>
-                                    </div>
-                                    {enableRooms && (
-                                      <div className="flex items-center gap-1.5">
-                                      <span className="font-caption text-caption-2-regular text-text-tertiary">Room:</span>
-                                      <SegmentedControl aria-label="Room" selectedKeys={[String(component.defaultSameRoom !== false)]} onSelectionChange={(keys) => { const key = [...keys][0]; if (key === undefined) return; const val = key === 'true'; setComboComponents((prev) => prev.map((c) => c.serviceId === s.id ? { ...c, defaultSameRoom: val } : c)); }}>
-{[[true, 'Same room'], [false, 'Different room']].map(([val, label]) => <SegmentedControlItem key={String(val)} id={String(val)}>{label}</SegmentedControlItem>)}
-</SegmentedControl>
-                                    </div>
-                                      )}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          });
-                        })()}
-                      </div>
-                      <p className="font-caption text-caption-2-regular text-text-tertiary">
-                        "Same time" components run alongside the one before them (needs a different staff member to
-                        actually happen in parallel). "After previous" starts once the prior component ends.
-                        "Different room" lets a component happen in its own physical space (e.g. a treatment room
-                        + a styling chair) instead of the combo booking's single room. These are defaults — staff
-                        can still adjust per booking.
-                      </p>
-                    </div>
-                  </SettingsRow>
-                )}
 
                 <SettingsRow title="Padding & Processing Time" description="Block extra time before or after this service for setup, cleanup, or processing (e.g. color developing) — on top of its core duration above.">
                   {!formData.paddingEnabled ? (

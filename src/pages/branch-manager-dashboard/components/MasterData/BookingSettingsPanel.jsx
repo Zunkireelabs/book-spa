@@ -4,10 +4,11 @@ import Icon from '../../../../components/AppIcon';
 import { useOrg } from '../../../../contexts/OrgContext';
 import Button from '../../../../components/ui/Button';
 import { Switch } from 'components/base/switch/switch';
+import Input from '../../../../components/ui/Input';
 import ModalShell from '../../../../components/ui/ModalShell';
 import { useIndustry } from '../../../../hooks/useIndustry';
 import { DB_DOW_LABELS } from '../../../../utils/staffDay';
-import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag } from '../../../../services/api';
+import { updateOrgBookingSetting, fetchAvailabilityRolloutCheck, setEnforceStaffAvailability, setAllowStaffOverlap, setRequireCustomerPhone, setMultiServiceBookings, setExtendByDrag, updateOrgProfileSetting } from '../../../../services/api';
 import { localizeBranch } from '../../../../utils/industryTerms';
 import SettingsSectionHeading from '../../../../components/ui/SettingsSectionHeading';
 
@@ -108,12 +109,86 @@ const RolloutCheck = ({ check, staffLabel, staffLabelPlural, branchWord = 'branc
   );
 };
 
+// ZNLY-779 / ZNLY-800: a customer self-service rule = a switch (<keyBase>_enabled, off until set) + hours (<keyBase>_cutoff_hours, 0..168, 2 until set).
+// Used for Cancel and Reschedule: each has its own draft, and saving one never touches the other.
+const OnlineRuleRows = ({ idBase, keyBase, title, description, hoursAriaLabel, settings, saving, onSave }) => {
+  const enabledKey = `${keyBase}_enabled`;
+  const hoursKey = `${keyBase}_cutoff_hours`;
+  const on = settings?.[enabledKey] === true;
+  const savedHours = Number.isInteger(settings?.[hoursKey]) ? settings[hoursKey] : 2;
+  const [draft, setDraft] = useState(null);   // null = showing the saved value
+  const text = draft ?? String(savedHours);
+  const num = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+  const valid = num >= 0 && num <= 168;
+  return (
+    <>
+      <label className="flex items-center justify-between p-3 border border-border rounded-spa cursor-pointer hover:bg-background" data-testid={`${idBase}-row`}>
+        <div className="pr-4">
+          <span className="font-body font-body-medium text-sm text-text-primary">{title}</span>
+          <p className="font-caption text-xs text-text-secondary">{description}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={title}
+          disabled={saving === enabledKey}
+          onClick={() => onSave(enabledKey, !on)}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full spa-transition-fast ${
+            on ? 'bg-success' : 'bg-border'
+          } ${saving === enabledKey ? 'opacity-50' : ''}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white spa-transition-fast transform ${
+            on ? 'translate-x-6' : 'translate-x-1'
+          }`} />
+        </button>
+      </label>
+      <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid={`${idBase}-cutoff-row`}>
+        <div className="pr-4">
+          <div className="flex items-center gap-2 font-body font-body-medium text-sm text-text-primary">
+            <label htmlFor={`${idBase}-cutoff`} className="shrink-0">Up to</label>
+            <div className="w-20 shrink-0">
+              <Input id={`${idBase}-cutoff`} type="number" inputMode="numeric" min={0} max={168} step={1} value={text} onChange={(e) => setDraft(e.target.value)} disabled={!on || saving === hoursKey} aria-invalid={on && !valid} aria-label={hoursAriaLabel} />
+            </div>
+            <span>hours before the appointment</span>
+          </div>
+          <p className="font-caption text-xs text-text-secondary mt-1">Changing this also changes the deadline for bookings already made.</p>
+          {on && !valid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 0 to 168.</p>}
+        </div>
+        <Button variant="primary" className="self-end sm:self-auto shrink-0" onClick={async () => { if (await onSave(hoursKey, num)) setDraft(null); }} disabled={!on || !valid || draft === null || num === savedHours || saving === hoursKey}>Save</Button>
+      </div>
+    </>
+  );
+};
+
 const BookingSettingsPanel = () => {
   const org = useOrg();
-  const { refreshOrg, orgId, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
+  const { refreshOrg, orgId, orgSettings, enforceStaffAvailability, allowStaffOverlap, requireCustomerPhone, multiServiceBookings, canExtend } = org;
   const { staffLabel, staffLabelPlural, branchWord } = useIndustry();
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
+  // ZNLY-748: how many services one online booking may hold (settings.max_online_services, 2..10, shown as 3 until set; the server clamps the same range).
+  const savedMax = Number.isInteger(orgSettings?.max_online_services) ? orgSettings.max_online_services : 3;
+  const [maxDraft, setMaxDraft] = useState(null);   // null = showing the saved value
+  const maxText = maxDraft ?? String(savedMax);
+  const maxNum = /^\d+$/.test(maxText.trim()) ? Number(maxText) : NaN;
+  const maxValid = maxNum >= 2 && maxNum <= 10;
+  const saveMax = async () => {
+    setError(null);
+    setSaving('max_online_services');
+    const r = await updateOrgProfileSetting('max_online_services', maxNum);
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else { await refreshOrg(); setMaxDraft(null); }
+    setSaving(null);
+  };
+  // Saves one customer-rule key (Cancel or Reschedule, see OnlineRuleRows). True when it saved, so the row can drop its draft.
+  const saveOnlineRule = async (key, value) => {
+    setError(null);
+    setSaving(key);
+    const r = await updateOrgProfileSetting(key, value);
+    if (r.error) setError(friendlyError(r.error, 'Failed to update setting.')); else await refreshOrg();
+    setSaving(null);
+    return !r.error;
+  };
   const [rollout, setRollout] = useState(null);   // the rollout check shown before switching ON
 
   // OFF needs no check. ON shows what it would change first, then saves on confirm.
@@ -213,6 +288,21 @@ const BookingSettingsPanel = () => {
           </div>
           <Switch aria-label="Several services in one booking" isSelected={multiServiceBookings} isDisabled={saving === 'multi_service_bookings'} onChange={() => saveRule('multi_service_bookings', setMultiServiceBookings, !multiServiceBookings)} />
         </div>
+        {multiServiceBookings && (
+          <div className="flex flex-col gap-3 p-3 border border-border rounded-spa sm:flex-row sm:items-center sm:justify-between" data-testid="max-online-services-row">
+            <div className="pr-4">
+              <label htmlFor="max-online-services" className="font-body font-body-medium text-sm text-text-primary">Max services per online booking</label>
+              <p className="font-caption text-xs text-text-secondary">How many services a customer can book together online.</p>
+              {!maxValid && <p className="font-caption text-xs text-error mt-1" role="alert">Enter a whole number from 2 to 10.</p>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-20">
+                <Input id="max-online-services" type="number" inputMode="numeric" min={2} max={10} step={1} value={maxText} onChange={(e) => setMaxDraft(e.target.value)} disabled={saving === 'max_online_services'} aria-invalid={!maxValid} />
+              </div>
+              <Button variant="primary" onClick={saveMax} disabled={!maxValid || maxDraft === null || maxNum === savedMax || saving === 'max_online_services'}>Save</Button>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between p-3 border border-border rounded-spa" data-testid="extend-row">
           <div className="pr-4">
             <span className="font-body font-body-medium text-sm text-text-primary">Let staff make an appointment longer</span>
@@ -237,6 +327,8 @@ const BookingSettingsPanel = () => {
             </div>
           );
         })}
+        <OnlineRuleRows idBase="customer-cancel" keyBase="customer_cancel" title="Customers can cancel online" description="Customers can cancel a booking they made on Zennly, if it isn't paid yet." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
+        <OnlineRuleRows idBase="customer-reschedule" keyBase="customer_reschedule" title="Customers can reschedule online" hoursAriaLabel="Hours before the appointment customers can reschedule" description="Customers can move a booking they made on Zennly to another day or time, if it isn't paid yet. They can move it up to 2 times." settings={orgSettings} saving={saving} onSave={saveOnlineRule} />
       </div>
       {rollout && (
         <RolloutCheck check={rollout} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural} branchWord={branchWord} onCancel={() => setRollout(null)} onConfirm={confirmEnforce} confirming={saving === 'enforce_staff_availability'} />

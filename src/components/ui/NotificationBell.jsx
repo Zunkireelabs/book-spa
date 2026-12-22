@@ -25,6 +25,7 @@ import {
 } from '../../lib/notificationRules';
 import Tooltip from 'components/ui/Tooltip';
 import Button from 'components/ui/Button';
+import RescheduleBody from './RescheduleBody';
 
 export function timeAgo(date) {
   const diff = Date.now() - new Date(date).getTime();
@@ -88,7 +89,11 @@ const Row = ({ n, branchName, onClick }) => {
         <p className={`text-body-medium text-text-primary flex items-center gap-1.5 flex-wrap ${n.read ? '' : 'font-body-medium'}`}>
           <span>{n.title}</span><BranchChip name={branchName} />
         </p>
-        {n.body && <p className="text-caption-1-medium text-text-secondary line-clamp-2">{n.body}</p>}
+        {n.body && (
+          <RescheduleBody row={n} className="text-caption-1-medium text-text-secondary" headClassName="">
+            <p className="text-caption-1-medium text-text-secondary line-clamp-2">{n.body}</p>
+          </RescheduleBody>
+        )}
         <p className="text-caption-1-medium text-text-tertiary mt-0.5">
           {n.seenBy ? <span className="text-text-tertiary">Seen by {n.seenBy} · {timeAgo(n.seenAt)}</span> : timeAgo(n.createdAt)}
         </p>

@@ -53,9 +53,21 @@ export const reassignPatch = ({ from, to }) => (b) => {
   return { ...b, booking_therapists: next };
 };
 
+// ZNLY-791: ONE step of a combo booking moved. Only that step (by id) is patched: the booking row and the sibling steps stay as they are (dragging a step must not move or hold them).
+export const comboLinePatch = ({ itemId, therapistId, start }) => (b) => ({
+  ...b,
+  booking_combo_items: (b.booking_combo_items || []).map((ci) => {
+    if (ci.id !== itemId) return ci;
+    const delta = toMin(start) - toMin(ci.start_time);
+    return { ...ci, start_time: start, end_time: shift(ci.end_time, delta), ...(therapistId !== undefined ? { therapist_id: therapistId } : {}) };
+  }),
+});
+
 // The patch the held card wears while the confirm dialog waits. A shared drag changes PEOPLE only (migration 507: the newcomer keeps the replaced
 // person's own slice, the time never moves), so it is the reassign alone: p.newStartTime is a person's slice there, not a new booking time.
-export const heldPatchFor = (p) => (p.isSharedReassign
+export const heldPatchFor = (p) => (p.isComboLine
+  ? comboLinePatch({ itemId: p.comboItemId, start: p.newStartTime, ...(!p.timeOnly ? { therapistId: p.targetColId === 'unassigned' ? null : p.targetColId } : {}) })
+  : p.isSharedReassign
   ? reassignPatch({ from: p.sourceColId, to: p.targetColId })
   : movePatch({
     date: p.newDate, start: p.newStartTime, end: p.newEndTime,

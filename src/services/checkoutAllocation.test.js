@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  splitReferralVoucherId,
   isTreatmentOnly, netLineTotal, moneyEntered, treatmentOnlyEntered, allocateProductsFirst, splitAcrossLines, capQty, canAddOne, lineTotal, productsTotalOf, dueState,
-  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
+  treatmentOnlyOverflow, collectLabel, stockLeft, parseStockError, friendlyCheckoutError, ALREADY_PAID_MESSAGE, CHECKOUT_FALLBACK_MESSAGE, NOT_PAYABLE_MESSAGE, PRICE_CHANGED_NOW_MESSAGE, REOPEN_NOTE, UPDATED_NOTE,
 } from './checkoutAllocation';
 
 const cash = (amount) => ({ paymentMode: 'Cash', amount });
@@ -170,5 +171,28 @@ describe('product line discount', () => {
     const lines = [{ price: 800, qty: 2, discount: 100 }, { price: 300, qty: 1 }];
     expect(netLineTotal(lines[0])).toBe(1500);
     expect(productsTotalOf(lines)).toBe(1800);
+  });
+});
+
+describe('friendlyCheckoutError: PRICE_CHANGED (ZNLY-691)', () => {
+  it('is plain, asks the host to re-read (stale) and is not the older over-payment copy', () => {
+    const r = friendlyCheckoutError({ message: 'PRICE_CHANGED: The price changed while you were paying. Check the new total and pay again.' }, { refreshes: true });
+    expect(r).toEqual({ message: PRICE_CHANGED_NOW_MESSAGE, alreadyPaid: false, stale: true });
+    expect(PRICE_CHANGED_NOW_MESSAGE).toBe('The price changed while you were paying. Check the new total and pay again.');
+    expect(friendlyCheckoutError({ message: 'OVERPAYMENT_PRICE_CHANGED: x' }).message).not.toBe(PRICE_CHANGED_NOW_MESSAGE);
+  });
+  it('classifies by error.code too: the server text arrives without its PRICE_CHANGED prefix', () => {
+    const r = friendlyCheckoutError({ code: 'PRICE_CHANGED', message: 'The price changed while you were paying.', plain: true }, { refreshes: true });
+    expect(r.stale).toBe(true);
+    expect(r.message).toBe(PRICE_CHANGED_NOW_MESSAGE);
+  });
+});
+
+describe('splitReferralVoucherId (ZNLY-691)', () => {
+  const rv = { paymentMode: 'ReferralVoucher', referralId: 'r1', amount: 50 };
+  it('finds a voucher split across two bookings', () => expect(splitReferralVoucherId([[rv], [rv, { paymentMode: 'Cash', amount: 5 }]])).toBe('r1'));
+  it('a voucher that fits one booking is fine, and so are two different vouchers', () => {
+    expect(splitReferralVoucherId([[rv], [{ ...rv, referralId: 'r2' }]])).toBeNull();
+    expect(splitReferralVoucherId([[rv], []])).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import Button from 'components/ui/Button';
 import { friendlyError } from '../../../utils/friendlyError';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
-import { fetchBranchAvailabilityWindow, fetchTherapistAvailabilityWindow, fetchPublicClosedDateRanges, fetchBranchSlotHours, fetchServiceEligibleGenderHeadcount, getRoomCapacity } from '../../../services/api';
+import { fetchBranchAvailabilityWindow, fetchTherapistAvailabilityWindow, fetchPublicClosedDateRanges, fetchBranchSlotHours, fetchServiceEligibleGenderHeadcount, fetchOpenAnyTimes, getRoomCapacity } from '../../../services/api';
 import { useTenant } from '../../../contexts/TenantContext';
 import {
   slotRangeForDate,
@@ -17,6 +17,7 @@ import {
 } from '../utils/availability';
 import { buildTherapistOccupancy, isTherapistFree, anyProfessionalFree } from '../../provider-profile-flow/utils/therapistAvailability';
 import Tooltip from 'components/ui/Tooltip';
+import { openAnyRows, rejectedByExact } from 'utils/openAnyRows';
 
 // Chip strip and availability fetch both span the branch's full effective window
 // (selectedBranch?.advance_booking_days, default 30) — see `effectiveWindow` below.
@@ -146,6 +147,41 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
     loadTherapistWindow();
   }, [selectedBranch?.id, !!therapistFilter, orgSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Any professional": the server's own answer (the same search create runs) for a day, replacing the per-half-hour estimate below.
+  // Loaded for the picked day and the six after it; the estimate stays on screen until a day's answer arrives (no blanking).
+  const isAny = !!therapistFilter && !therapistFilter.therapistId;
+  const anyRows = isAny && selectedService?.id ? openAnyRows(selectedService, genderPreference) : null;
+  const anyKey = anyRows ? `${selectedBranch?.id}|${JSON.stringify(anyRows)}` : null;
+  const [anyTimes, setAnyTimes] = useState({ key: null, byDate: {} });
+  useEffect(() => {
+    if (!isAny || !selectedBranch?.id || !selectedService?.id) return undefined;
+    const from = Math.max(0, dates.findIndex((d) => d.fullDate === selectedDate));
+    const wanted = dates.slice(from, from + 7).map((d) => d.fullDate);
+    const rows = anyRows;   // every selected service, in order (ZNLY-748 F1)
+    let cancelled = false;
+    (async () => {
+      for (const date of wanted) {
+        try {
+          const times = await fetchOpenAnyTimes(orgSlug, selectedBranch.id, date, rows);
+          if (cancelled) return;
+          if (times) setAnyTimes((prev) => ({ key: anyKey, byDate: { ...(prev.key === anyKey ? prev.byDate : {}), [date]: new Set(times) } }));
+        } catch (err) {
+          console.error('[DateTimeSelection] open Any times failed:', err.message);
+          return;
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [anyKey, selectedDate, orgSlug, dates]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The exact answer can land after the customer picked a time the estimate offered: a time it leaves out is unselected here and in the parent,
+  // so Continue cannot go on with it (CodeRabbit r2). A time it includes stays selected.
+  useEffect(() => {
+    if (anyTimes.key === anyKey && rejectedByExact(anyTimes.byDate, selectedDate, selectedTime)) {
+      setSelectedTime('');
+      onDateTimeSelect({ date: selectedDate, time: '' });
+    }
+  }, [anyTimes, anyKey, selectedDate, selectedTime]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Real, duration-aware, per-room-capacity availability across the whole fetched window.
   const computedDays = useMemo(() => {
     if (!availabilityWindow) return [];
@@ -215,9 +251,10 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
             // unavailable rather than free (see loadTherapistWindow's comment above).
             therapistOk = false;
           } else if (therapistOccupancy) {
+            const exact = !therapistFilter.therapistId && anyTimes.key === anyKey ? anyTimes.byDate[d.fullDate] : null;
             therapistOk = therapistFilter.therapistId
               ? isTherapistFree(therapistOccupancy, therapistFilter.therapistId, d.fullDate, start, duration)
-              : anyProfessionalFree(therapistOccupancy, therapistFilter.eligibleIds || [], d.fullDate, start, duration);
+              : exact ? exact.has(minutesToTime24(start)) : anyProfessionalFree(therapistOccupancy, therapistFilter.eligibleIds || [], d.fullDate, start, duration);
           }
         }
 
@@ -250,7 +287,7 @@ const DateTimeSelection = React.memo(function DateTimeSelection({ selectedDateTi
 
       return { date: d.fullDate, slots, isClosed };
     });
-  }, [availabilityWindow, therapistWindow, therapistWindowError, therapistFilter, selectedService?.durationMinutes, genderPreference, enableRooms, therapistCounts, dates, closedRanges, branchHours, selectedBranch?.online_booking_capacity, effectiveWindow]);
+  }, [availabilityWindow, therapistWindow, therapistWindowError, therapistFilter, anyTimes, anyKey, selectedService?.durationMinutes, genderPreference, enableRooms, therapistCounts, dates, closedRanges, branchHours, selectedBranch?.online_booking_capacity, effectiveWindow]);
 
   const closedDatesSet = useMemo(() => {
     const set = new Set();

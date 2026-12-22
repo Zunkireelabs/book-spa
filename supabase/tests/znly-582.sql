@@ -38,11 +38,11 @@ INSERT INTO public.therapist_working_hours (therapist_id, branch_id, day_of_week
 INSERT INTO public.service_therapists (service_id, therapist_id)
   SELECT s, t FROM fx, unnest(ARRAY[combo, p1, p2]) s, unnest(ARRAY[a, b]) t
   UNION ALL SELECT p3, b FROM fx;
--- the combo as configured: part one, part three (both "same staff"); part two runs alongside part one with its own staff
-INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order, default_timing, default_same_staff)
-  SELECT combo, p1, 0, 'sequential', true FROM fx
-  UNION ALL SELECT combo, p2, 1, 'concurrent', false FROM fx
-  UNION ALL SELECT combo, p3, 2, 'sequential', true FROM fx;
+-- the combo: part one, part two, part three, in that order (migration 526 removed the per-component timing / same-staff settings; the lines the cases send are explicit)
+INSERT INTO public.combo_package_components (combo_service_id, service_id, display_order)
+  SELECT combo, p1, 0 FROM fx
+  UNION ALL SELECT combo, p2, 1 FROM fx
+  UNION ALL SELECT combo, p3, 2 FROM fx;
 
 -- items: [[service, staff, start], ...] in the shape comboLineItems sends (display_order = position)
 CREATE FUNCTION pg_temp.items(p jsonb) RETURNS jsonb LANGUAGE sql AS
@@ -119,7 +119,7 @@ DO $$ DECLARE e text; BEGIN
     e LIKE '23P01%', e);
 END $$;
 
--- The professionals list for the combo: A doesn't do part three (a same-staff step), so only B is offered; part two (own staff) doesn't count.
+-- The professionals list for the combo: A doesn't do part three, so only B is offered (every component counts since 526; A and B both do part two).
 SET ROLE anon;
 DO $$ DECLARE f fx; ids uuid[]; e text; BEGIN
   SELECT * INTO f FROM fx;

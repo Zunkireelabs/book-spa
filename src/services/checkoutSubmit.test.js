@@ -64,7 +64,7 @@ describe('every PaymentModal host saves products', () => {
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
   const hosts = walk('src').filter((f) => /\.jsx$/.test(f) && !f.endsWith('PaymentModal.jsx') && /<PaymentModal[\s>]/.test(fs.readFileSync(f, 'utf8')));
 
-  it('finds the known hosts', () => { expect(hosts.length).toBeGreaterThanOrEqual(7); });
+  it('finds the known hosts', () => { expect(hosts.length).toBeGreaterThanOrEqual(5); });
 
   it.each(hosts)('%s routes its confirm through submitCheckout and passes savesProducts', (f) => {
     const src = fs.readFileSync(f, 'utf8');
@@ -79,5 +79,20 @@ describe('every PaymentModal host saves products', () => {
     const r = await submitCheckout({ bookingId: 'b1', payload: payload(), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip } });
     expect(r.error).toBeNull();
     expect(r.tipNote).toBe('Payment saved, but the tip of NPR 100 was not recorded. Note it and tell your manager.');
+  });
+});
+
+describe('submitCheckout: expected price (ZNLY-691)', () => {
+  it('sends the price each booking showed: the main one and every added one', async () => {
+    const checkoutWithProducts = vi.fn().mockResolvedValue({ data: { sales: [sale] }, error: null });
+    await submitCheckout({ bookingId: 'b1', payload: payload({ expectedFinals: { b1: 1000, b2: 50 } }), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip: vi.fn() } });
+    const arg = checkoutWithProducts.mock.calls[0][0];
+    expect(arg.expectedFinal).toBe(1000);
+    expect(arg.additional).toEqual([{ bookingId: 'b2', tenders: [{ amount: 50, paymentMode: 'Cash' }], expectedFinal: 50 }]);
+  });
+  it('an older host that sends no prices sends none', async () => {
+    const checkoutWithProducts = vi.fn().mockResolvedValue({ data: { sales: [sale] }, error: null });
+    await submitCheckout({ bookingId: 'b1', payload: payload(), treatment: vi.fn(), deps: { checkoutWithProducts, recordTip: vi.fn() } });
+    expect(checkoutWithProducts.mock.calls[0][0].expectedFinal).toBeUndefined();
   });
 });

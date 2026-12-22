@@ -314,7 +314,7 @@ const OperationalCalendar = ({ branchId }) => {
   const autoRefreshPaused = modalOpen || blockPanelOpen || !!activeDragId || isRescheduling || !!quickCreateSlot
     || (!!pendingReassign && !pendingReassign.draft) || !!rebookSource || !!choiceMenuSlot || !!addBlockSlot || !!editingBlock || !!blockDeleteRequest
     || !!transferModalTarget || !!editingTransferTherapist;
-  useEffect(() => { if (!modalOpen) setOpenTab(null); }, [modalOpen]);
+  useEffect(() => { if (!modalOpen) setOpenTab(null); else setGuideNotice(null); }, [modalOpen]); // ZNLY-722: the refusal notice would cover the phone sheet's close / expand controls
   // ZNLY-575: while the bookings Realtime channel below is live, booking changes arrive within a second, so the full poll is only a safety net
   // (attendance, blocks, transfers, team, a missed event): every 5 min. Without the channel (not joined, error, Overall) it stays every 60 s.
   const [realtimeLive, setRealtimeLive] = useState(false);
@@ -376,7 +376,9 @@ const OperationalCalendar = ({ branchId }) => {
   // Own-only and view-only logins (and the all-branches view) cannot assign, so they get no bar and no link.
   const canAssign = !ownOnly && profile?.role !== 'admin_viewer' && !isOverallBranch(branchId);
 
-  const assignCount = useMemo(() => dayAssignCount(calendarData?.bookings || [], currentDate), [calendarData?.bookings, currentDate]);
+  // get_calendar_screen sends a combo step's service and a room without requires_therapist: fill them in from the lists this page already has (ZNLY-791)
+  const assignRef = useMemo(() => ({ services: new Map((servicesCache || []).map((x) => [x.id, x])), rooms: new Map((calendarData?.rooms || []).map((x) => [x.id, x])) }), [servicesCache, calendarData?.rooms]);
+  const assignCount = useMemo(() => dayAssignCount(calendarData?.bookings || [], currentDate, assignRef), [calendarData?.bookings, currentDate, assignRef]);
 
   const minutesOf = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
   // ZNLY-407: make a booking longer by dragging its end. No confirm box: it saves on release, with Undo. A refusal leaves it as it was and says why.
@@ -853,6 +855,7 @@ const OperationalCalendar = ({ branchId }) => {
         staffLabelPlural={staffLabelPlural}
         locationLabel={locationLabel}
         onAssigned={handleAssigned}
+        onOpenCombo={(id) => { setOpenTab('assign'); handleBookingClick({ bookingId: id }); }}
       />
 
       {assignedToast && (

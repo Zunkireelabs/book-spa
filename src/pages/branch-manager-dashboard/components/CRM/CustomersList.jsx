@@ -397,7 +397,7 @@ const CustomersList = ({ branchId, readOnly: overallReadOnly = false, onShowDupl
 
   const views = (
     <div className="flex items-center gap-[22px] overflow-x-auto overflow-y-hidden lg:overflow-visible mb-3">
-      {isMgrUp && dupCount > 0 && (
+      {isMgrUp && onShowDuplicates && dupCount > 0 && (
         <Button variant="ghost" size="sm" iconName="GitMerge" onClick={onShowDuplicates} className="ml-auto whitespace-nowrap">{dupCount} possible duplicate{dupCount === 1 ? '' : 's'}</Button>
       )}
     </div>

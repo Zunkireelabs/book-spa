@@ -5,6 +5,7 @@ import { fetchAuditLogs } from '../../services/api';
 import { humanizePaymentMethod } from '../../services/paymentMethods';
 import { describeClientAdded, describeDetailsChanged } from '../../utils/bookingHistoryText';
 import { formatStampNow } from '../../utils/clockTime';
+import { withMoveHistory } from '../../lib/movedBooking';
 
 // Booking history (managers/admins; audit_logs is not readable by staff). Shows the staff-availability override rows
 // written by migration-353's guard: what was skipped, the reason the manager gave, who and when (panel C, right).
@@ -32,6 +33,8 @@ const describe = (log) => {
       return { icon: 'Clock', title: `Length changed ${log.old_data?.length_minutes} → ${d.length_minutes} min`, reason: log.reason };
     case 'ADMIN_CORRECTION':
       return { icon: 'PenLine', title: 'Corrected by admin', reason: log.reason };
+    case 'CUSTOMER_MOVE': // ZNLY-807: built on the client from the move (the audit row only says the status changed)
+      return { icon: 'ArrowLeftRight', title: 'Rescheduled by customer on Zennly' };
     case 'STATUS_CHANGE':
       return { icon: 'Repeat', title: `Status ${log.old_data?.status || '?'} → ${d.status || '?'}` };
     case 'CLIENT_ADDED':
@@ -45,7 +48,7 @@ const describe = (log) => {
 
 // `seed`: the booking's history rows from get_booking_panel (ZNLY-495 step 9); null = the panel is still loading (show nothing, ask nothing). After an action in the panel
 // (reloadKey > 0) the history is read again, as before.
-const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0, seed = null }) => {
+const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0, seed = null, move = null }) => {
   const [fetched, setFetched] = useState(null);
   const paymentKey = paymentIds.join(',');
   useEffect(() => { setFetched(null); }, [bookingId]);
@@ -64,7 +67,8 @@ const BookingHistory = ({ bookingId, paymentIds = [], reloadKey = 0, seed = null
     return () => { cancelled = true; };
   }, [bookingId, paymentKey, reloadKey]);
 
-  const rows = [...(fetched ?? seed ?? [])].sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
+  const base = fetched ?? seed ?? [];
+  const rows = [...(move ? withMoveHistory(base, move) : base)].sort((a, b) => String(b.changed_at).localeCompare(String(a.changed_at)));
 
   const entries = rows.map((log) => ({ log, info: describe(log) })).filter((e) => e.info);
   if (entries.length === 0) return null;

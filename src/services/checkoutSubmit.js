@@ -9,7 +9,7 @@ import { recordTips } from './recordTips';
 export async function submitCheckout({ bookingId, payload, treatment, onSaved, deps = {} }) {
   const checkout = deps.checkoutWithProducts || apiCheckoutWithProducts;
   const tip = deps.recordTip || apiRecordTip;
-  const { tenders = [], additionalAllocations = [], dueHolderName, notes, tipSplits = [], products = [], productTenders = [] } = payload || {};
+  const { tenders = [], additionalAllocations = [], dueHolderName, notes, tipSplits = [], products = [], productTenders = [], expectedFinals = {} } = payload || {};
 
   if (products.length === 0) return treatment(payload);
 
@@ -22,7 +22,8 @@ export async function submitCheckout({ bookingId, payload, treatment, onSaved, d
     products,
     dueHolderName,
     notes,
-    additional: additionalAllocations.map((a) => ({ bookingId: a.bookingId, tenders: a.tenders })),
+    additional: additionalAllocations.map((a) => ({ bookingId: a.bookingId, tenders: a.tenders, expectedFinal: expectedFinals[a.bookingId] })),
+    expectedFinal: expectedFinals[bookingId],
   });
   if (error) return { data: null, error };
   // A tip is its own best-effort write; it must never undo a checkout that already succeeded, but a lost tip is told to the user (ZNLY-513).
