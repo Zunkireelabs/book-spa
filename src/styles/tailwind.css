@@ -1183,14 +1183,28 @@ html[data-app-banner] body::before {
 .bui-table tr[data-dragging] { opacity: .5; }
 .bui-table tr[data-drop-target] > td { border-top: 2px solid var(--color-primary, #2D5A27); padding: 0; }
 
-/* Phone: no list table scrolls sideways (QS 11). The columns after the first two data columns drop (a tap on the row opens everything),
-   the table fills the width, and the checkbox and Actions columns stay narrow so the row's ⋮ is always on screen. */
+/* Phone: no list table scrolls sideways and no column's information is lost (QS 11). Tables with 5+ columns become cards: checkbox | name | first data
+   column | ⋮ on the first line, every other column stacked under the name as "Label: value" (the labels come from phoneTableLabels.js).
+   */
 @media (max-width: 639.98px) {
-  .bui-table-scroller table { width: 100% !important; min-width: 0 !important; table-layout: fixed; }
-  .bui-table-scroller :is(th, td):nth-child(n+4):not(:last-child) { display: none; }
-  .bui-table-scroller :is(th, td):first-child:not(:last-child) { width: 36px !important; }
-  .bui-table-scroller :is(th, td):last-child:not(:first-child) { width: 48px !important; }
-  .bui-table-scroller :is(th, td):nth-child(3):not(:last-child) { width: 31% !important; }
-  .bui-table-scroller :is(th, td):nth-child(2):not(:last-child) { width: auto !important; }
-  .bui-table-scroller th:last-child:not(:first-child) { font-size: 0; } /* the ⋮ column needs no header text on a phone; the word stays for screen readers */
+  /* Every list table fits the width: the checkbox and ⋮ columns are narrow, the others share the rest. The Bookings table has its own phone layout. */
+  .bui-table-scroller:has(> table:not([aria-label="Bookings"])) { overflow-x: clip; }
+  .bui-table-scroller table:not([aria-label="Bookings"]) { width: 100% !important; min-width: 0 !important; table-layout: fixed; }
+  .bui-table-scroller table:not([aria-label="Bookings"]) :is(th, td):first-child:not(:last-child) { width: 36px !important; }
+  .bui-table-scroller table:not([aria-label="Bookings"]) :is(th, td):last-child:not(:first-child) { width: 48px !important; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) :is(thead, tbody) tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 32%) 48px; align-items: center; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) :is(th, td) { width: auto !important; min-width: 0 !important; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tr > :is(th, td):first-child { grid-column: 1; grid-row: 1; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tr > :is(th, td):nth-child(2) { grid-column: 2; grid-row: 1; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tr > :is(th, td):nth-child(3) { grid-column: 3; grid-row: 1; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tr > :is(th, td):last-child { grid-column: 4; grid-row: 1; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) thead tr > th:nth-child(n+4):not(:last-child) { display: none; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td:nth-child(n+4):not(:last-child) {
+    grid-column: 2 / 4; grid-row: auto; display: block; padding-top: 0 !important; padding-bottom: 2px !important; border: 0 !important;
+    font-size: 12px; line-height: 16px; color: var(--color-text-secondary, #5b5b5b); text-align: start !important;
+  }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td[data-label]:nth-child(n+4):not(:last-child)::before { content: attr(data-label) ": "; color: var(--color-text-tertiary, #8a8a8a); }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td:nth-child(n+4):not(:last-child) > * { display: inline !important; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td:nth-child(n+4):not(:last-child)[data-empty] { display: none; }
+  .bui-table-scroller table:has(thead th:nth-child(5)) th:last-child:not(:first-child) { font-size: 0; } /* the ⋮ column needs no header text on a phone; the word stays for screen readers */
 }

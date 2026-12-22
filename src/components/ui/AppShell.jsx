@@ -8,6 +8,7 @@ import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
 import AssistantDock from './AIAssistant/AssistantDock';
 import AIAssistantContext from 'contexts/AIAssistantContext';
+import { startPhoneTableLabels } from 'lib/phoneTableLabels';
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -26,6 +27,7 @@ export const useAppScroller = () => useContext(ScrollerContext);
 //        asideOpen (adds the gap while it is open).
 const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asideOpen, variant = 'page', children }) => {
   const [crumbTo, setCrumbTo] = useState(null); // where the current sidebar item's breadcrumb links
+  useEffect(() => startPhoneTableLabels(), []); // phone tables show their dropped columns as "Label: value" lines
   const [crumb, setCrumb] = useState(null); // current sidebar item, shown as the header breadcrumb
   const [menuOpen, setMenuOpen] = useState(false); // the phone drawer: ☰ in the header opens it
   const [collapsed] = useSidebarCollapsed();
