@@ -147,6 +147,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const isSm = cw ? cw >= 560 : bp.sm;
   const isMd = cw ? cw >= 700 : bp.md;
   const isLg = cw ? cw >= 900 : bp.lg;
+  const isXl = cw ? cw >= 1200 : false; // room for the inline Assign / Confirm button beside the edit and ⋮ buttons
   const [columnPrefs, setColumns] = useState(readCols);
   const columns = useMemo(() => ({ ...columnPrefs, amount: columnPrefs.amount && access.canViewPrices }), [columnPrefs, access.canViewPrices]); // ZNLY-235: no price column for a login that cannot see prices
   useEffect(() => { try { localStorage.setItem(COLS_KEY, JSON.stringify(columnPrefs)); } catch { /* ignore */ } }, [columnPrefs]);
@@ -729,7 +730,7 @@ const BookingsViewPanel = ({ branchId }) => {
     b, all: rows, columns, ctx, unread: isUnseen(b), selected: b.bookingId === openId,
     dim: viewChip !== 'done' && viewChip !== 'void' && isDimmed(b, ctx), late: lateMinutes(b, ctx), amount: amountCell(b, ctx),
     suggestion: suggestions[b.bookingId], onSuggest: (tid) => { setBusyId(b.bookingId); handleAssignTherapist(b.bookingId, tid).finally(() => setBusyId(null)); },
-    bp: { sm: isSm, md: isMd, lg: isLg }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onFocusRow: () => followFocus(b),
+    bp: { sm: isSm, md: isMd, lg: isLg, xl: isXl }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onFocusRow: () => followFocus(b),
     scrollMargin: stickyTop + blockH + headH + (multiDay ? 36 : 6),
     onRebook: canCreate ? () => openCreate({ fullName: b.customerName, phone: b.customerPhone }) : null,
   });
@@ -816,7 +817,7 @@ const BookingsViewPanel = ({ branchId }) => {
                 {isSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
                 {isSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
                 {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>{sortHead('amount', 'Amount')}</TableColumn>}
-                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, isLg ? 4 : 2)}
+                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, isXl ? 4 : 2)}
               </TableHeader>
               <TableBody>{body}</TableBody>
             </Table>
