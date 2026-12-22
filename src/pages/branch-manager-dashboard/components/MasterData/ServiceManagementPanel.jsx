@@ -340,7 +340,7 @@ const ServiceManagementPanel = () => {
                         </span>
                       </div>
                     ) : (
-                      priceText(s)
+                      <span className="whitespace-nowrap">{priceText(s)}</span>
                     )}
                   </TableCell>
                   <TableCell className="font-body text-sm text-text-secondary hidden md:table-cell max-w-[200px] truncate">
