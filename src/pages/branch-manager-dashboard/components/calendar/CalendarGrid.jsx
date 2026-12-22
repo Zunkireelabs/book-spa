@@ -56,6 +56,7 @@ export const SLOT_HEIGHT = 36; // px per 30-min slot (72px per hour) - for visua
 export const HOUR_HEIGHT = SLOT_HEIGHT * 2; // 72px per hour
 const STACK_CARD_PX = 36; // two lines: time, then name
 const MULTI_DAY_COL_PX = 460; // Week / 4-Day column width
+const MULTI_DAY_MIN_PX = 300; // the narrowest a 4-Day column gets before the grid scrolls sideways
 const SHOW_ALL_LANE_PX = 140; // width of one side-by-side card when every card is shown (long enough for start–end)
 const TIME_COL_WIDTH_DESKTOP = 44; // one gutter width for phone and desktop (see PHONE_TIME_COL)
 // Phone (< md): 100px-minimum staff columns (3 at 360-430), taller hours, Unassigned becomes a bar above the grid (ZNLY-299, phoneCalendarLayout.js).
@@ -1143,7 +1144,10 @@ const CalendarGrid = ({
   const minColWidth = showAllLanes > 1 ? Math.max(baseColWidth, showAllLanes * SHOW_ALL_LANE_PX + 4) : baseColWidth;
   // Week / 4-Day on desktop: every day column is the same fixed width (a card needs ~140 px for its whole start–end, so 3 side by side); a moment
   // with more cards than that keeps the "+N" box. The grid scrolls sideways when the days are wider than the screen.
-  const dayWidth = () => (fitMulti ? Math.max(minColWidth, MULTI_DAY_COL_PX) : minColWidth);
+  // 4-Day: the four days share the screen when each still gets MULTI_DAY_MIN_PX (stage shows all four at 1440); Week keeps the fixed width and scrolls.
+  const dayWidth = () => (fitMulti
+    ? (days.length <= 4 && bodyW > 0 ? Math.max(minColWidth, MULTI_DAY_MIN_PX, Math.min(MULTI_DAY_COL_PX, Math.floor((bodyW - TIME_COL_WIDTH) / days.length))) : Math.max(minColWidth, MULTI_DAY_COL_PX))
+    : minColWidth);
   const pinUnassigned = !hideUnassigned && !phoneDay && freezeUnassigned;
   lockCfgRef.current = { phoneDay, colW: minColWidth };
   const unassignedW = minColWidth;
