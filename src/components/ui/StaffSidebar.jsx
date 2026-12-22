@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Button from 'components/ui/Button';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
@@ -45,6 +45,20 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
 
   // The drawer closes when the page changes (a row was picked).
   useEffect(() => { onMobileClose?.(); }, [location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back closes the open drawer: it takes one history entry while open. shortcut: picking a row leaves that entry behind (same page), so one extra Back is a no-op.
+  const swipe = useRef(null);
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    window.history.pushState({ ...window.history.state, zunNavDrawer: true }, '');
+    let popped = false;
+    const onPop = () => { popped = true; onMobileClose?.(); };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (!popped && window.history.state?.zunNavDrawer) window.history.back();
+    };
+  }, [mobileOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The Assistant is a full page (mockup 4), not a side panel.
   const assistantPath = `/${urlOrgSlug || profile?.organizations?.slug}/assistant`;
@@ -171,10 +185,17 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         <AppSidebar className="h-full" collapsed={isCollapsed} onCollapsedChange={setIsCollapsed} brand={brand} {...sidebarProps} />
       </div>
 
-      {/* Phone: the same sidebar slides in over a dimmed page (mockup 3B); it replaces the old bottom bar and More sheet. */}
-      <div className={`lg:hidden fixed inset-0 z-modal ${mobileOpen ? '' : 'pointer-events-none'}`} inert={mobileOpen ? undefined : true} aria-hidden={!mobileOpen}>
+      {/* Phone: "More" slides her full sidebar in from the right (Sadin 22 Dec). It stops above the bottom bar, so the bar stays visible and tappable.
+          Closes on ✕, a tap outside, a swipe right, or Back. */}
+      <div className={`lg:hidden fixed inset-x-0 top-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.25rem)] z-modal overflow-hidden ${mobileOpen ? '' : 'pointer-events-none'}`} inert={mobileOpen ? undefined : true} aria-hidden={!mobileOpen}>
         <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${mobileOpen ? 'opacity-100' : 'opacity-0'}`} onClick={onMobileClose} />
-        <div className={`absolute left-3 top-3 bottom-3 max-w-[calc(100vw-24px)] transition-transform duration-300 ease-out ${mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+12px)]'}`}>
+        <div
+          onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+          onTouchEnd={(e) => {
+            const t = swipe.current; swipe.current = null;
+            if (t && e.changedTouches[0].clientX - t.x > 70 && Math.abs(e.changedTouches[0].clientY - t.y) < 50) onMobileClose?.();
+          }}
+          className={`absolute right-3 top-3 bottom-2 max-w-[calc(100vw-24px)] transition-transform duration-300 ease-out ${mobileOpen ? '' : 'translate-x-[calc(100%+12px)]'}`}>
           <AppSidebar className="h-full" mobile onClose={onMobileClose} brand={brand} {...sidebarProps} />
         </div>
       </div>
@@ -183,7 +204,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
       <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 z-staff-sidebar bottom-[max(0.75rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-3xl border border-border-button-white bg-background-secondary-default p-1.5 shadow-sidebar">
         <div className="flex items-stretch gap-1">
           {phonePrimaryIds.map((id) => flatItems.find((i) => i.id === id)).filter(Boolean).map((item) => {
-            const on = active.tabId === item.id;
+            const on = active.tabId === item.id && !mobileOpen; // while the drawer is open only More is lit
             const badge = item.id === 'dashboard' ? pendingApprovals : 0;
             return (
               <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
@@ -194,7 +215,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
               </Link>
             );
           })}
-          <button type="button" onClick={() => onMobileOpen?.()} aria-label="More" aria-haspopup="dialog" aria-expanded={mobileOpen}
+          <button type="button" onClick={() => (mobileOpen ? onMobileClose?.() : onMobileOpen?.())} aria-label="More" aria-haspopup="dialog" aria-expanded={mobileOpen}
             className={`flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 rounded-2lg px-1 py-1.5 spa-transition-fast ${mobileOpen || active.tabId === 'more' ? 'bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-nav-selected' : 'text-text-secondary hover:bg-background-secondary-hover'}`}>
             <Icon name="MoreHorizontal" size={20} />
             <span className="text-caption-2-medium leading-none">More</span>
