@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import Icon from '../AppIcon';
 import NotificationBell from './NotificationBell';
 import RealtimeStatus from './RealtimeStatus';
 import { useNotifications } from '../../contexts/NotificationsContext';
 import BranchSwitcher from './BranchSwitcher';
+import ProfileMenu from './ProfileMenu';
+import { useOptionalCommandPalette } from '../CommandPalette/useCommandPalette';
 import { useOrg } from '../../contexts/OrgContext';
 
 // Shared top bar for the manager and staff dashboards. Per-dashboard bits come in as props:
@@ -27,6 +29,9 @@ const AppHeader = ({
   const { orgName } = useOrg();
   const { orgSlug } = useParams();
   const ctx = useNotifications();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const openPalette = useOptionalCommandPalette()?.openPalette;
   // A page title that repeats the breadcrumb ("Sales" > "Sales") is hidden in the header slot, for every page; the lead / actions beside it stay.
   // An area sub-page title (Settings > Services) moves into the breadcrumb instead of repeating under it.
   const [sub, setSub] = useState('');
@@ -69,6 +74,11 @@ const AppHeader = ({
       <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
         <RealtimeStatus status={realtimeStatus} />
+        {/* Phone: stage's set, in her look: Search, Assistant, bell, avatar. Desktop has them in the sidebar. */}
+        <div className="flex items-center gap-1 lg:hidden [&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button]:hover:bg-black/4">
+          <button type="button" onClick={() => openPalette?.()} aria-label="Search"><Icon name="Search" size={18} /></button>
+          {!pathname.endsWith('/assistant') && <button type="button" onClick={() => navigate(`/${orgSlug}/assistant`)} aria-label="Assistant"><Icon name="Sparkles" size={18} className="text-primary" /></button>}
+        </div>
         {(
           <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4">
             <NotificationBell
@@ -83,6 +93,7 @@ const AppHeader = ({
             />
           </div>
         )}
+        <div className="lg:hidden"><ProfileMenu /></div>
       </div>
     </div>
   </header>

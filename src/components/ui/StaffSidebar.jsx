@@ -132,6 +132,9 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const active = resolveActiveNav({ pathname: location.pathname, view: onDashboard ? new URLSearchParams(location.search).get('view') : null, role: userRole, items: flatItems, primaryIds: phonePrimaryIds });
 
   const activeItem = [...flatItems].find((i) => i.id === active.itemId);
+  // The phone's round New booking button, stage's rule: not on the calendar/dashboard (they have their own), Settings, or the staff profile (it covered Save).
+  const currentView = onDashboard ? (new URLSearchParams(location.search).get('view') || (userRole === 'staff' ? 'calendar' : 'dashboard')) : null;
+  const showNewBookingFab = !isOverall && userRole !== 'admin_viewer' && currentView !== 'calendar' && currentView !== 'dashboard' && active.itemId !== 'settings' && !/\/staff\//.test(location.pathname) && !onAssistantPage;
   // The Assistant pages are not registry items, so the breadcrumb would say Dashboard: name them here.
   const assistantCrumb = onAssistantPage ? 'Assistant' : (location.pathname.endsWith('/messages') ? 'Customer messages' : null);
   const activeLabel = assistantCrumb || activeItem?.label;
@@ -223,9 +226,16 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         </div>
       </nav>
 
+      {showNewBookingFab && (
+        <Link to={`${basePath}?view=calendar&newBooking=1`} aria-label="New booking"
+          className="js-mobile-floating-ui lg:hidden fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-staff-sidebar inline-flex size-14 items-center justify-center rounded-full bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-spa-elevated">
+          <Icon name="CalendarPlus" size={24} />
+        </Link>
+      )}
+
       {/* The Assistant, icon only, floating bottom-right (mockups 1A / 3A); hidden on the Assistant tab (chat and Customer messages). */}
       {!onAssistantPage && !location.pathname.endsWith('/messages') && !(dockOpen && window.matchMedia('(min-width: 1024px)').matches) && ( // the open dock has its own ✕
-        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-[calc(6rem+env(safe-area-inset-bottom))] lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
+        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui max-lg:hidden fixed right-(--page-gutter) lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
       )}
     </>
   );
