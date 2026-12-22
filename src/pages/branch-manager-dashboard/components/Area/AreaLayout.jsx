@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 import { useMediaQuery } from 'components/ui/BottomSheet';
@@ -75,8 +75,14 @@ const useScrollbarWidth = () => {
   return ref;
 };
 
+// The node a page's header actions (Live / New booking / Export ...) are portaled into. It lives in the title row, which on desktop is itself portaled into the app header
+// bar after the first paint, so a page cannot look it up by id once at mount (it is not there yet): AreaPage keeps the node in state and hands it to the page.
+const AreaActionsContext = createContext(null);
+export const useAreaHeaderActions = () => useContext(AreaActionsContext);
+
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, scrollHeader = false, children }) => {
   const scrollRef = useScrollbarWidth();
+  const [actionsNode, setActionsNode] = useState(null);
   // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [slot, setSlot] = useState(null);
@@ -89,7 +95,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
       {titleExtra}
       {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
       {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
-      <div id="area-header-actions" className="ml-auto flex items-center gap-2" />
+      <div id="area-header-actions" ref={setActionsNode} className="ml-auto flex items-center gap-2" />
     </div>
   );
   const header = inBar ? (
@@ -123,19 +129,23 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   // The scroller itself is unpadded, so a page's sticky block rests flush at top: 0.
   if (scrollHeader) {
     return (
+      <AreaActionsContext.Provider value={actionsNode}>
       <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto ${SCROLL_GUTTER}`}>
         {header}
         <div className="py-3">{children}</div>
       </div>
+      </AreaActionsContext.Provider>
     );
   }
   return (
+    <AreaActionsContext.Provider value={actionsNode}>
     <>
       {header}
       <div ref={scrollRef} className={`content-scroll flex-1 min-h-0 overflow-y-auto py-3 ${SCROLL_GUTTER}`}>
         {children}
       </div>
     </>
+    </AreaActionsContext.Provider>
   );
 };
 

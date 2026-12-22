@@ -45,6 +45,7 @@ import { useIndustry } from '../../../hooks/useIndustry';
 import { teamMemberCap, teamMemberLower, teamMemberWord } from '../../../utils/industryTerms';
 import ScrollRow from '../../../components/ui/ScrollRow';
 import { ErrorBlock, SearchBox, CARD_TOP, ListFooter } from './Area/listKit';
+import { useAreaHeaderActions } from './Area/AreaLayout';
 import Tooltip from 'components/ui/Tooltip';
 import { useRowSelection, selectColumn, actionColumn, BulkBar } from 'components/ui/TableKit';
 import { Select, SelectItem } from 'components/base/select/select';
@@ -486,8 +487,7 @@ const BookingsViewPanel = ({ branchId }) => {
   };
 
   // ── Header actions (portaled into the area header) ──────────────────────────────────────────────────────────────────
-  const [actionsEl, setActionsEl] = useState(null);
-  useEffect(() => { setActionsEl(document.getElementById('area-header-actions')); }, []);
+  const actionsEl = useAreaHeaderActions();
   const liveBadge = live === 'connected'
     ? <Tooltip label="This list updates by itself" className="contents"><span className="inline-flex items-center gap-1.5 text-caption-1-regular text-text-tertiary"><i className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />Live</span></Tooltip>
     : live === 'idle' ? <span className="text-caption-1-regular text-text-tertiary">Updated {clockLabel(nowHM)}</span>
