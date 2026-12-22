@@ -1,5 +1,5 @@
 import { visitUpdate } from '../../../../services/visitApi';
-import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
 import { friendlyError } from '../../../../utils/friendlyError';
 import { wordBranch } from '../../../../utils/industryTerms';
 import { layoutSequential, runsPastMidnight } from '../../../../utils/comboSequence';
@@ -20,7 +20,24 @@ export const saveBirthday = async (customerId, dateOfBirth) => {
 
 // Create the booking(s) from the QuickCreatePanel form. Shared by the Calendar and the Dashboard so both host the panel identically.
 // Resolves { error } (a message: the panel stays open) or { toast: { msg, type? } } (done: the caller closes the panel and refreshes).
-export async function submitQuickCreate({ formData, branchId, guard, joinVisitOfBookingId = null }) {
+export async function submitQuickCreate(args) {
+  const madeIds = [];
+  const r = await createAll({ ...args, madeIds });
+  // Confirmation step OFF (migration 531): new bookings skip Pending. Same call the walk-in auto-confirm in CreateBookingHost makes (updateBookingStatus -> state machine + server checks),
+  // but a refusal is never swallowed: the booking stays Waiting and the toast says why in plain words.
+  if (r.error || !args.formData.confirmAfterCreate || !madeIds.length) return r;
+  const refused = [];
+  for (const bookingId of madeIds) {
+    const c = await updateBookingStatus({ bookingId, newStatus: 'Confirmed' });
+    if (c?.error) refused.push(c.error);
+  }
+  if (!refused.length) return r;
+  const why = friendlyError(refused[0], 'it could not be confirmed.');
+  const which = refused.length === madeIds.length ? (madeIds.length > 1 ? 'They are' : 'It is') : `${refused.length} of ${madeIds.length} are`;
+  return { ...r, toast: { msg: `Booked, but not confirmed: ${why} ${which} still waiting for confirmation.`, type: 'error' } };
+}
+
+async function createAll({ formData, branchId, guard, joinVisitOfBookingId = null, madeIds }) {
   if (!branchId) return { error: `Missing ${wordBranch()} info.` };
   const date = formData.bookingDate;
   const startTime = formData.bookingTime;
@@ -82,14 +99,14 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
       };
       const result = await guard((overrideReason) => createBooking(fields(overrideReason)));
       if (result.error) return fail(result.error);
-      created++;
+      created++; madeIds.push(result.data?.id);
       await saveBirthday(result.data?.customer_id, person.dateOfBirth);
       // More services for this guest: one booking each, back to back (startTime from the panel), on the profile the first one resolved.
       const linkId = person.isWalkIn ? undefined : (result.data?.customer_id || person.knownCustomerId || undefined);
       for (const extra of person.extras || []) {
         const more = await guard((overrideReason) => createBooking({ ...fields(overrideReason), serviceId: extra.serviceId, startTime: extra.startTime, therapistIds: extra.therapistIds || null, knownCustomerId: linkId }));
         if (more.error) return fail(more.error);
-        created++;
+        created++; madeIds.push(more.data?.id);
       }
     }
     return { toast: { msg: `${created} bookings created for ${people[0]?.customerName || 'the group'}` } };
@@ -133,6 +150,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
     })));
     if (multi.error) return { error: friendlyError(multi.error, 'Failed to create booking.'), code: multi.error.code, raw: multi.error, row: multi.error.failedRow, partial: multi.error.partial };
     const first = multi.data?.bookings?.[0];
+    madeIds.push(...(multi.data?.bookings || []).map((b) => b.id));
     await saveBirthday(first?.customer_id, formData.dateOfBirth);
     return { toast: { msg: `Booking created: ${multi.data.bookings.length} services` }, bookingId: first?.id, bookingNumber: first?.booking_number, visitId };
   }
@@ -173,6 +191,7 @@ export async function submitQuickCreate({ formData, branchId, guard, joinVisitOf
   }));
   if (result.error) return { error: friendlyError(result.error, 'Failed to create booking.'), code: result.error.code, raw: result.error };
 
+  madeIds.push(result.data?.id);
   await saveBirthday(result.data?.customer_id, formData.dateOfBirth);
 
   if (result.data?._therapistAssignmentWarning) {

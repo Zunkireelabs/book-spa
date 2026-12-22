@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useToast } from '../branch-manager-dashboard/components/Area/listKit';
 import { useCanOpenView } from 'hooks/useAccess';
 import { nameForList, viewerAccess } from '../../services/dataMasking';
 import { useAuth } from '../../contexts/AuthContext';
@@ -32,6 +33,7 @@ const names = (b) => (b.booking_therapists || []).map((t) => t.therapist?.name).
  * `data` is get_dashboard for the branch (the floor gives "Free right now").
  */
 const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLabel = 'staff', onReload }) => {
+  const { notify, toastNode } = useToast();
   const { profile } = useAuth();
   const canViewPrices = viewerAccess(profile).canViewPrices; // ZNLY-235: no collect rows or amounts for a no-prices login
   const [, setSearchParams] = useSearchParams();
@@ -129,7 +131,8 @@ const FrontDeskView = ({ data, dataError, branchId, today, nowMin, role, staffLa
             handlers={{ booking: (id) => setPanel({ type: 'booking', id }) }} />
         </div>
       </div>
-      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={refresh} />
+      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={refresh} onNotice={notify} />
+      {toastNode}
     </div>
   );
 };

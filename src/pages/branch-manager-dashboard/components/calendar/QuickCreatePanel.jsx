@@ -128,7 +128,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const [removedIds, setRemovedIds] = useState([]);    // Edit: services dropped from the form, cancelled by Save changes
   const editBaselineRef = useRef('');
   const { profile: viewerProfile } = useAuth();
-  const { allowStaffOverlap, requireCustomerPhone, multiServiceBookings } = useOrg();   // ZNLY-389 / ZNLY-390: per-org booking rules
+  const { allowStaffOverlap, requireCustomerPhone, multiServiceBookings, useConfirmationStep } = useOrg();   // ZNLY-389 / ZNLY-390: per-org booking rules
   // ZNLY-278: an own-only login books only itself; the data layer hands it a single team member, so that one is the default.
   const defaultTherapistId = viewerAccess(viewerProfile).ownOnly && therapists?.length === 1 ? therapists[0].id : null;
   const canViewPrices = viewerAccess(viewerProfile).canViewPrices; // ZNLY-235: no prices for this login
@@ -827,7 +827,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             ? Number(referringRewardAmount)
             : undefined,
         };
-    const err = await onSubmit(payload);
+    // Confirmation step OFF (migration 531): the new booking(s) are confirmed right after they are made (quickCreateSubmit), a refusal is shown, never swallowed.
+    const err = await onSubmit(edit || useConfirmationStep !== false ? payload : { ...payload, confirmAfterCreate: true });
     if (err) {
       const text = friendlyError(err, edit ? 'Nothing was saved. Please try again.' : 'Couldn\'t create the booking. Please try again.');
       setError(text);

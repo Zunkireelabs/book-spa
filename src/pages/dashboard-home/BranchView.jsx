@@ -301,7 +301,7 @@ const BranchView = ({ phase, data, hours, nowMin, branchId, today, role, staffLa
   return (
     <div className="space-y-3 sm:space-y-4">
       {myDay}{frontDesk}{newTenant && setup && <SetupChecklist steps={setup.filter((s) => canOpen(s.view))} onGo={go} />}{body}
-      <DashPanels panel={panel} branchId={branchId} onClose={closePanel} onChanged={refresh} />
+      <DashPanels panel={panel} branchId={branchId} onClose={closePanel} onChanged={refresh} onNotice={notify} />
       {toastNode}
     </div>
   );

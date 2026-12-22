@@ -4190,7 +4190,7 @@ const BookingActionModal = ({
         branchId={booking.branchId || branchId}
         onClose={() => setEditSlot(null)}
         onBack={() => setEditSlot(null)}
-        onCreated={async () => { setEditSlot(null); setBlockReload((n) => n + 1); await onRefreshBooking?.(booking.bookingId); }}
+        onCreated={async (t) => { setEditSlot(null); setBlockReload((n) => n + 1); if (t?.type === 'error') setActionError(guideFor({ message: t.msg })); await onRefreshBooking?.(booking.bookingId); }}
       />
     );
   }

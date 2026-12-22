@@ -6,8 +6,9 @@ vi.mock('../../../../services/api', () => ({
   joinVisitOfBooking: vi.fn(),
   updateCustomerProfileDetails: vi.fn(async () => ({ data: {}, error: null })),
   fillCustomerDateOfBirth: vi.fn(async () => ({ data: null, error: null })),
+  updateBookingStatus: vi.fn(async () => ({ data: {}, error: null })),
 }));
-import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth } from '../../../../services/api';
+import { createBooking, createBookingGroup, joinVisitOfBooking, updateCustomerProfileDetails, fillCustomerDateOfBirth, updateBookingStatus } from '../../../../services/api';
 import { visitUpdate } from '../../../../services/visitApi';
 import { submitQuickCreate } from './quickCreateSubmit';
 import { buildAddServiceSlot } from './addServiceSlot';
@@ -203,5 +204,28 @@ describe('combo save is one request (ZNLY-590)', () => {
   it('a plain booking sends no lines', async () => {
     await submitQuickCreate({ formData: form, branchId: 'br', guard });
     expect(createBooking.mock.calls[0][0].comboItems).toBeUndefined();
+  });
+});
+
+describe('confirmation step OFF (migration 531): confirm right after create, never swallowed', () => {
+  it('step ON (no flag): nothing is confirmed, exactly as stage', async () => {
+    await submitQuickCreate({ formData: form, branchId: 'br', guard });
+    expect(updateBookingStatus).not.toHaveBeenCalled();
+  });
+  it('step OFF + confirm ok: the new booking is confirmed through updateBookingStatus', async () => {
+    const r = await submitQuickCreate({ formData: { ...form, confirmAfterCreate: true }, branchId: 'br', guard });
+    expect(updateBookingStatus).toHaveBeenCalledWith({ bookingId: 'new', newStatus: 'Confirmed' });
+    expect(r.error).toBeUndefined();
+    expect(r.toast).toEqual({ msg: 'Booking created successfully' });
+  });
+  it('step OFF + confirm refused: booked, stays waiting, and the plain reason is shown (not swallowed)', async () => {
+    updateBookingStatus.mockResolvedValueOnce({ data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed. No further modifications allowed.' } });
+    const r = await submitQuickCreate({ formData: { ...form, confirmAfterCreate: true }, branchId: 'br', guard });
+    expect(r.error).toBeUndefined(); // the booking exists: the panel closes, the caller toasts
+    expect(r.bookingId).toBe('new');
+    expect(r.toast.type).toBe('error');
+    expect(r.toast.msg).toMatch(/Booked, but not confirmed/);
+    expect(r.toast.msg).toMatch(/still waiting for confirmation/);
+    expect(updateBookingStatus).toHaveBeenCalledTimes(1);
   });
 });

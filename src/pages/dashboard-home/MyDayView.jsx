@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useToast } from '../branch-manager-dashboard/components/Area/listKit';
 import { LinkButton } from 'components/base/buttons/link-button';
 import { nameWithTailDigits } from '../../services/dataMasking';
 import { UNLINKED_LOGIN_MESSAGE } from '../../services/dataMasking';
@@ -19,6 +20,7 @@ const ordinal = (n) => { const v = n % 100; return `${n}${['th', 'st', 'nd', 'rd
  * `data` is get_dashboard for the branch; its my_day follows the login's linked person (ZNLY-150).
  */
 const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPlural = 'Staff', onReload }) => {
+  const { notify, toastNode } = useToast();
   const mine = data?.my_day;
   const therapistId = mine?.therapist_ids?.[0] || null;
   const [punches, setPunches] = useState(null);
@@ -132,7 +134,8 @@ const MyDayView = ({ data, dataError, branchId, today, nowHm, role, staffLabelPl
       {open && <p className="text-xs text-gray-500">Checked in at {open.checkIn}</p>}
       {punchError && <p className="text-xs text-error">Couldn't load attendance. <LinkButton size="xs" onClick={loadPunches}>Retry</LinkButton></p>}
       {message && <p className="text-xs text-error">{message}</p>}
-      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={onReload} />
+      <DashPanels panel={panel} branchId={branchId} onClose={() => setPanel(null)} onChanged={onReload} onNotice={notify} />
+      {toastNode}
     </div>
   );
 };
