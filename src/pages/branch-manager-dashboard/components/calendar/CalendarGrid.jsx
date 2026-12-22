@@ -1241,7 +1241,7 @@ const CalendarGrid = ({
         } : undefined}
       >
         {stackedHeader ? (
-          <Tooltip label={phoneDay ? col.name : undefined} className="contents"><div className={`flex items-center justify-center min-w-0 w-full overflow-hidden ${rowHeader ? 'gap-1.5' : 'flex-col gap-[2px]'} ${isUnassigned && onToggleFreezeUnassigned && !phoneDay ? 'pe-5' : ''} ${isUnassigned && col.onlineUnassignedCount > 0 ? 'ps-5' : ''}`}>
+          <Tooltip label={phoneDay ? col.name : undefined} className="contents"><div className={`flex items-center justify-center min-w-0 w-full overflow-hidden ${rowHeader ? 'gap-x-1.5 flex-wrap' : 'flex-col gap-[2px]'} ${isUnassigned && onToggleFreezeUnassigned && !phoneDay ? 'pe-5' : ''} ${isUnassigned && col.onlineUnassignedCount > 0 ? 'ps-5' : ''}`}>
             {isUnassigned && col.onlineUnassignedCount > 0 && (
               <Tooltip label={onlineUnassignedTooltip} className="contents"><span
                 className="absolute left-1.5 top-1.5 min-w-[16px] h-4 px-1 bg-warning text-white rounded-full text-[10px] font-medium flex items-center justify-center"
@@ -1306,7 +1306,7 @@ const CalendarGrid = ({
                     )}
                     <span className="shrink-0 text-[13px] text-[#8a8a90]">· {((bookingsByDayAndCol[currentDate] || {})[col.id] || []).length}</span>
                     {/* The routine shift is in the hover tooltip; only an exception (transfer, away, leave, off) stays on the row. */}
-                    {col.type === 'therapist' && (trDesc || activeBlock || (hdrShift && hdrShift.tone !== 'shift')) && <span className="flex min-w-0 items-center truncate">{statusLine(false, true)}</span>}
+                    {col.type === 'therapist' && (trDesc || activeBlock || hdrShift) && <span className="basis-full flex min-w-0 items-center justify-center truncate">{statusLine(false)}</span>}
                   </>
                 ) : col.type === 'therapist' && statusLine(true)}
               </>

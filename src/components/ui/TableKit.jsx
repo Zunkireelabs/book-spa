@@ -38,7 +38,7 @@ export const selectCell = (label = 'row', className = '') => (
   <TableCell className={`w-12 ${className}`}><Checkbox slot="selection" aria-label={`Select ${label}`} /></TableCell>
 );
 // n = how many buttons the row shows (1: the ⋮ only; 2: one quick action + ⋮; 3: delete, edit and ⋮). The header and its cells must pass the same n.
-const ACTION_W = { 1: 'w-14', 2: 'w-24 max-sm:w-14', 3: 'w-32 max-sm:w-14' }; // phone: the quick buttons fold into the ⋮ (RowMenu), so one button wide
+const ACTION_W = { 1: 'w-14', 2: 'w-24 max-sm:w-14', 3: 'w-32 max-sm:w-14', 4: 'w-52 max-sm:w-14' }; // phone: the quick buttons fold into the ⋮ (RowMenu), so one button wide
 export const actionColumn = (className = '', n = 1) => (
   <TableColumn id={ACTIONS_ID} className={`${ACTION_W[n] || 'w-14'} bui-col-skip ${className}`}><span className="block text-end">Actions</span></TableColumn>
 );

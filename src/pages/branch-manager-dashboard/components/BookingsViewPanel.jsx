@@ -816,7 +816,7 @@ const BookingsViewPanel = ({ branchId }) => {
                 {isSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
                 {isSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
                 {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>{sortHead('amount', 'Amount')}</TableColumn>}
-                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, 2)}
+                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, isLg ? 4 : 2)}
               </TableHeader>
               <TableBody>{body}</TableBody>
             </Table>

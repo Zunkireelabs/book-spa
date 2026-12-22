@@ -14,6 +14,8 @@ import { useClock } from '../../../../hooks/useUse24h';
 import Tooltip from 'components/ui/Tooltip';
 import { TableRow, TableCell } from 'components/base/table/table';
 import { selectCell, actionCell, RowMenu } from 'components/ui/TableKit';
+import Button from 'components/ui/Button';
+import { rowStop } from '../Area/listKit';
 
 export const COLUMN_DEFS = [
   { id: 'service', label: 'Service' },
@@ -98,7 +100,14 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
         <TableCell className={`pr-3 ${dim ? 'opacity-[.55]' : ''}`}>
           {people.length === 0 ? (
             <>
-              <div className="text-[13px] text-text-tertiary">Unassigned</div>
+              <div className="text-[13px] font-medium text-warning">Unassigned</div>
+              {suggestion && (
+                <Tooltip label={suggestion.label} className="contents"><button type="button" aria-label={`Assign ${suggestion.therapist.name}: ${suggestion.label}`} data-suggest={suggestion.therapist.id}
+                  onClick={(e) => { e.stopPropagation(); onSuggest(suggestion.therapist.id); }}
+                  className="text-[12px] text-text-tertiary mt-0.5 hover:text-text-primary text-left max-w-full truncate block">
+                  <span aria-hidden="true" className="text-primary">✦ </span>Suggest <b className="text-primary font-medium">{suggestion.therapist.name}</b> · free
+                </button></Tooltip>
+              )}
             </>
           ) : (
             <div className="flex items-center gap-2 min-w-0">
@@ -115,12 +124,14 @@ const BookingRow = ({ b, all, columns, unread, selected, dim, late, amount, acti
         {late != null ? <span className="text-[13px] font-medium tabular-nums text-warning">{formatLate(late)}</span> : <span className="text-text-tertiary">—</span>}
       </TableCell>}
       {bp.sm && columns.amount && <TableCell className={`pr-4 text-right whitespace-nowrap ${dim ? 'opacity-[.55]' : ''}`}><AmountCell a={amount} /></TableCell>}
-      {actionCell(<RowMenu label={b.customerName} items={[
+      {actionCell(<div className="flex items-center justify-end">{bp.lg && action && (
+        <Tooltip label={action.blocked || undefined} className="contents"><Button variant="secondary" size="sm" className="shrink-0 mr-1.5" disabled={busy || !!action.blocked} onClick={(e) => { e.stopPropagation(); onAction(action); }} {...rowStop}>{busy ? '…' : action.label}</Button></Tooltip>
+      )}<RowMenu label={b.customerName} items={[
         { label: 'Open', quick: true, icon: 'ExternalLink', onClick: onOpen },
-        action && { label: action.blocked ? `${action.label} (${action.blocked})` : action.label, icon: 'Check', onClick: () => { if (busy || action.blocked) return; onAction(action); } },
+        action && !bp.lg && { label: action.blocked ? `${action.label} (${action.blocked})` : action.label, icon: 'Check', onClick: () => { if (busy || action.blocked) return; onAction(action); } },
         onRebook && { label: 'New booking', icon: 'CalendarPlus', onClick: onRebook },
-        suggestion && { label: `Assign ${suggestion.therapist.name} (${suggestion.label})`, icon: 'UserPlus', onClick: () => onSuggest(suggestion.therapist.id) },
-      ]} />, 2)}
+        suggestion && !bp.lg && { label: `Assign ${suggestion.therapist.name} (${suggestion.label})`, icon: 'UserPlus', onClick: () => onSuggest(suggestion.therapist.id) },
+      ]} /></div>, bp.lg ? 4 : 2)}
     </TableRow>
   );
 };
