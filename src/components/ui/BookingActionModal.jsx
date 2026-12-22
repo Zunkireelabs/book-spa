@@ -53,6 +53,7 @@ import ClientDayLine from '../../pages/branch-manager-dashboard/components/calen
 import BookingCustomerLine from './BookingCustomerLine';
 import WalkInClientLine from './WalkInClientLine';
 import { useNavigate } from 'react-router-dom';
+import { movedLines } from '../../lib/movedBooking';
 import AvailabilityNoteLine from './AvailabilityNoteLine';
 import { AlertsBlock } from '../../pages/branch-manager-dashboard/components/calendar/BookingHoverCard';
 import { getBookingStatusColors } from '../../utils/bookingStatusColors';
@@ -440,6 +441,7 @@ const BookingActionModal = ({
   const [creator, setCreator] = useState(null);
   const [panelDob, setPanelDob] = useState(undefined); // the customer's date of birth from the panel read: undefined = not read yet, null = the read failed
   const [panelHistory, setPanelHistory] = useState(null); // the booking's history rows from the panel read (null = not loaded)
+  const [moveInfo, setMoveInfo] = useState(null); // ZNLY-807: { from, to, arrivedAt } of a customer move, from the panel read (null = none)
   const [customerReferral, setCustomerReferral] = useState(null);
   const [rewardAmount, setRewardAmount] = useState('');
   const [rewardSubmitting, setRewardSubmitting] = useState(false);
@@ -583,7 +585,7 @@ const BookingActionModal = ({
   const relatedKeyRef = useRef(null);    // the deps the old related / earlier-balance effect re-ran on: only a change there resets the ticked lists
   useEffect(() => {
     if (!isOpen || !booking?.bookingId) {
-      setBlockRows(null); setPanelHistory(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
+      setBlockRows(null); setPanelHistory(null); setMoveInfo(null); setCreator(null); setCustomerReferral(null); setVisitProducts([]); setMembership(null); setMemberCtx(null); setGroupSiblings([]); setIsFirstBooking(false);
       setRelatedBookings([]); setVisitRelated([]); // ZNLY-668: a closed panel keeps no other booking's lists
       panelFetchedRef.current = null; relatedKeyRef.current = null;
       setPanelReadFailed(false);
@@ -618,6 +620,7 @@ const BookingActionModal = ({
       setBlockRows(data.block);
       setLineEdits(data.lineEdits || []);
       setPanelHistory(data.history);
+      setMoveInfo(data.move || null);
       setIsFirstBooking(!!data.isFirstBooking);
       setCreator(data.creator);
       setPanelDob(data.customerDob);
@@ -2867,9 +2870,27 @@ const BookingActionModal = ({
                   </div>
                 )}
 
+                {/* ZNLY-807: a booking a customer moved on Zennly: when, and the link to the other side (one hop each way; both for a booking moved twice) */}
+                {isPanel && !isEditing && moveInfo && (
+                <div className="space-y-1">
+                {movedLines(moveInfo).map((m) => (
+                  <div key={m.link.id} data-testid="moved-line" className="text-xs">
+                    <p className="flex items-start gap-2 text-text-secondary">
+                      <Icon name="ArrowLeftRight" size={13} className="mt-0.5 shrink-0 text-text-tertiary" /><span>{m.text}</span>
+                    </p>
+                    <button type="button" onClick={() => requestPanelCloseThen(() => { releaseSheetEntry(); navigate(`/${orgForNav?.slug}/bookings/${m.link.id}`); })}
+                      className="ml-[21px] min-h-11 sm:min-h-0 sm:py-1 inline-flex items-center gap-1 text-left text-primary hover:underline">
+                      {m.link.label}{m.link.when && <span className="text-text-tertiary">({m.link.when})</span>}
+                    </button>
+                  </div>
+                ))}
+                </div>
+                )}
+
                 {/* History: availability overrides (reason, code, who) for managers/admins */}
                 {!isEditing && (userRole === 'manager' || userRole === 'admin') && booking?.bookingId && (
-                  <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} seed={panelHistory} />
+                  <BookingHistory bookingId={booking.bookingId} paymentIds={(booking.payments || []).map((p) => p.id).filter(Boolean)} reloadKey={historyReload} seed={panelHistory}
+                    move={moveInfo ? { away: !!moveInfo.to, movedAt: moveInfo.to?.created_at, arrivedAt: moveInfo.from ? moveInfo.arrivedAt : null } : null} />
                 )}
 
                 {correctionNote && (
