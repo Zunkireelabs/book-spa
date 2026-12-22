@@ -288,14 +288,19 @@ export const StatusSelect = ({ segments, stats = {}, selected, onPick, loading, 
   const cur = segments.find((s) => s.id === selected);
   const count = (id) => (loading ? null : stats[id]?.count);
   const dot = (c) => (c ? <i className="size-1.5 shrink-0 rounded-full" style={{ background: c }} /> : <i className="size-1.5 shrink-0" />);
+  const note = (s) => { const st = stats[s.id] || {}; return [st.sub, st.hint !== undefined ? st.hint : s.hint].filter(Boolean).join(' · '); };
   return (
-    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-52" selectedKey={cur ? cur.id : '__all'}
+    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-60" selectedKey={cur ? cur.id : '__all'}
       onSelectionChange={(k) => { if (k === '__all') { if (cur) onPick(cur.id, true); } else if (!cur || cur.id !== k) onPick(String(k), false); }}
       renderValue={<span className="inline-flex items-center gap-1.5">{cur && dot(cur.color)}{cur ? cur.label : allLabel}{cur && <span className="tabular-nums text-text-tertiary" data-count={cur.id}>{count(cur.id)}</span>}</span>}>
       <SelectItem id="__all" textValue={allLabel}><span className="flex w-full items-center gap-2">{dot(null)}<span className="flex-1">{allLabel}</span></span></SelectItem>
       {segments.map((s) => (
         <SelectItem key={s.id} id={s.id} textValue={s.label}>
-          <span className="flex w-full items-center gap-2">{dot(s.color)}<span className="flex-1">{s.label}</span><span className="tabular-nums text-text-tertiary">{count(s.id)}</span></span>
+          <span className="flex w-full flex-col">
+            <span className="flex w-full items-center gap-2">{dot(s.color)}<span className="flex-1">{s.label}</span><span className="tabular-nums text-text-tertiary">{count(s.id)}</span></span>
+            {/* What the stage cards showed under the count (a money sub-figure and the hint) stays here, e.g. "NPR 0 to collect · Starts once fully paid". */}
+            {!loading && note(s) && <span className="pl-3.5 text-caption-2-regular text-text-tertiary">{note(s)}</span>}
+          </span>
         </SelectItem>
       ))}
     </Select>
