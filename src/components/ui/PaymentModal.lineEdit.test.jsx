@@ -23,6 +23,10 @@ vi.mock('./EditLineSheet', () => ({ default: ({ onSaved }) => (
 
 import PaymentModal from './PaymentModal';
 
+// ZNLY-566: the BoardUI checkout asks "Collect NPR x by Cash?" first: pressing Collect opens it, "Yes, collect" submits.
+const yesBtn = () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Yes, collect');
+const yes = async () => { await waitFor(() => expect(yesBtn()).toBeTruthy()); await act(async () => { fireEvent.click(yesBtn()); }); };
+
 const booking = { bookingId: 'bk1', id: 'BK-1', service_name: 'Massage', service: { name: 'Massage' }, base_amount: 1500, final_amount: 1500, discount_amount: 0, amountDue: 1500, paymentStatus: 'unpaid', status: 'Confirmed', customer_name: 'G' };
 const memberCtx = { bk1: { booking: { id: 'bk1', status: 'Confirmed', isLocked: false, paymentStatus: 'unpaid', baseAmount: 1500, discountAmount: 300, discountStatus: 'approved', discountReason: 'Gold member · 20% spa', memberDiscount: 'applied', amountPaid: 0, finalAmount: 1200, serviceCategory: 'spa' }, membership: { balance: 5000, activationDate: '2026-01-01', expiryDate: '2099-01-01', tierName: 'Gold', tierDiscountRules: { spa: 20 } } } };
 
@@ -73,7 +77,7 @@ describe('PaymentModal after a line edit', () => {
     await act(async () => { fireEvent.click(await screen.findByText('save-edit')); });
     const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
     await waitFor(() => expect(collect() && collect().disabled).toBe(false));
-    await act(async () => { fireEvent.click(collect()); });
+    await act(async () => { fireEvent.click(collect()); }); await yes();
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm.mock.calls[0][0].expectedFinals.bk1).toBe(80);
   });
@@ -91,7 +95,7 @@ describe('PaymentModal after a line edit', () => {
     await act(async () => { fireEvent.click(await screen.findByText('save-edit')); });
     const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
     await waitFor(() => expect(collect() && collect().disabled).toBe(false));
-    await act(async () => { fireEvent.click(collect()); });
+    await act(async () => { fireEvent.click(collect()); }); await yes();
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.body.textContent).toMatch(/Reading the latest amounts/)); // (i) Collect waits for the host's re-read, like the booking panel

@@ -41,6 +41,8 @@ describe('Collect refuses money no booking can take (ZNLY-691)', () => {
     await setCash(100);
     await waitFor(() => expect(btn(/^Collect/).disabled).toBe(false));
     await act2(() => fireEvent.click(btn(/^Collect/)));
+    await waitFor(() => expect(btn(/^Yes, collect$/)).toBeTruthy()); // ZNLY-566: the BoardUI checkout asks first
+    await act2(() => fireEvent.click(btn(/^Yes, collect$/)));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     const sent = onConfirm.mock.calls[0][0];
     expect(sent.tenders.reduce((n, t) => n + t.amount, 0)).toBe(100);

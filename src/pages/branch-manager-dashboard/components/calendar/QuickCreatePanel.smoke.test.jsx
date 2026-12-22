@@ -263,7 +263,7 @@ describe('QuickCreatePanel smoke', () => {
     const services = [...props.services, { id: 's2', name: 'Spa combo', duration_minutes: 180, requires_therapist: true, is_combo: true }];
     const slot = { day: '2026-11-22', hour: 23, minute: 0, defaultServiceId: 's2', walkIn: true };
     render(<QuickCreatePanel {...props} services={services} therapists={[{ id: 't1', name: 'Tara Gurung' }]} bookings={[]} offDate="2026-11-22" offStaff={{}} slotInfo={slot} />);
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: /create booking/i }).disabled).toBe(true));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: /^(confirm|create booking)/i }).disabled).toBe(true));
     expect(document.body.textContent).toMatch(/run past midnight/);
   });
   it('ZNLY-365: a part-created group shows "N of M bookings were already created", only Show on calendar, and Create stays disabled', async () => {

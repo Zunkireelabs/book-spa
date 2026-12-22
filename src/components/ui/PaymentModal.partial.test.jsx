@@ -17,6 +17,10 @@ vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role
 vi.mock('../../hooks/useIndustry', () => ({ useIndustry: () => ({ treatmentWord: 'Treatment', treatmentWordLower: 'treatment' }) }));
 
 import PaymentModal from './PaymentModal';
+
+// ZNLY-566: the BoardUI checkout asks "Collect NPR x by Cash?" first: pressing Collect opens it, "Yes, collect" submits.
+const yesBtn = () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Yes, collect');
+const yes = async () => { await waitFor(() => expect(yesBtn()).toBeTruthy()); await act(async () => { fireEvent.click(yesBtn()); }); };
 import { plainError, fetchPayMoney, fetchMemberDiscountContext } from '../../services/api';
 
 const row = (bookingId, number, price) => ({ id: number, bookingId, bookingNumber: number, booking_number: number, service: 'Facial', base_amount: price, discount_amount: 0, final_amount: price, amountPaid: 0, status: 'Confirmed', paymentStatus: 'unpaid' });
@@ -28,7 +32,7 @@ const collectWith = async (error, extra = {}) => {
   render(React.createElement(PaymentModal, { booking: main, addOnCandidates: [], additionalBookings: [], onConfirm, onClose: () => {}, onStale, ...extra }));
   const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
   await waitFor(() => expect(collect().disabled).toBe(false));
-  await act(async () => { fireEvent.click(collect()); });
+  await act(async () => { fireEvent.click(collect()); }); await yes();
   await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   return { onConfirm, onStale };
 };

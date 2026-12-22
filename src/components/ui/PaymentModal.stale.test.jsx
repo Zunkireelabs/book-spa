@@ -169,7 +169,7 @@ describe('One stale-refusal path (ZNLY-668 part 4)', () => {
     const collect = () => [...document.querySelectorAll('button')].find((x) => /^Collect/.test(x.textContent.trim()));
     await waitFor(() => expect(document.body.textContent).toMatch(/Member saves NPR 10/));
     await waitFor(() => expect(collect().disabled).toBe(false));
-    await act(async () => { fireEvent.click(collect()); });
+    await act(async () => { fireEvent.click(collect()); }); await yes();
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     expect(onConfirm.mock.calls[0][0].expectedFinals).toEqual({ bk1: 90 });
   });
@@ -198,11 +198,11 @@ describe('One stale-refusal path (ZNLY-668 part 4)', () => {
     const { rerender } = render(React.createElement(PaymentModal, props(0)));
     const collect = () => [...document.querySelectorAll('button')].find((b) => /^Collect/.test(b.textContent.trim()));
     await waitFor(() => expect(collect().disabled).toBe(false));
-    await act(async () => { fireEvent.click(collect()); });
+    await act(async () => { fireEvent.click(collect()); }); await yes();
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
     rerender(React.createElement(PaymentModal, props(1)));
     await waitFor(() => expect(collect().disabled).toBe(false));
-    await act(async () => { fireEvent.click(collect()); });
+    await act(async () => { fireEvent.click(collect()); }); await yes();
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
     expect(onConfirm.mock.calls[1][0].idempotencyKey).not.toBe(onConfirm.mock.calls[0][0].idempotencyKey);
   });

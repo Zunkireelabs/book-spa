@@ -4,6 +4,15 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react';
 
+// ZNLY-566: TimeBoxInput is now the BoardUI segmented time field. These tests are about the Assign tab's save rules, not the widget,
+// so it stands in two plain text boxes (hour, minute) with the same 'HH:MM' value / onChange contract.
+vi.mock('./TimeBoxInput', () => ({
+  default: ({ value, onChange }) => {
+    const [h = '', m = ''] = String(value || '').split(':');
+    const pad = (x) => String(x).padStart(2, '0');
+    return (<><input type="text" value={h} onChange={(e) => onChange(`${pad(e.target.value)}:${m || '00'}`)} /><input type="text" value={m} onChange={(e) => onChange(`${h || '00'}:${pad(e.target.value)}`)} /></>);
+  },
+}));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { role: 'manager', id: 'u1' }, user: { id: 'u1' } }), useOptionalAuth: () => ({ profile: { role: 'manager', id: 'u1' }, user: { id: 'u1' } }) }));
 vi.mock('../../contexts/BranchContext', () => ({ useBranch: () => ({ activeBranch: { id: 'b1', name: 'Lazimpat' }, branchId: 'b1' }) }));
 vi.mock('../../contexts/OrgContext', () => ({ useOrg: () => ({ org: { id: 'o1', slug: 'sami' }, paymentMethods: ['Cash'], orgSettings: {}, staffLabel: 'Therapist', staffLabelPlural: 'Therapists', multiServiceBookings: false }) }));

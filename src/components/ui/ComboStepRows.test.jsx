@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import ComboStepRows from './ComboStepRows';
 import { changedSteps } from '../../utils/comboStepSave';
+
+// ZNLY-566: TimeBoxInput is now the BoardUI segmented time field. This test is about which step counts as changed, not the widget,
+// so it stands in two plain text boxes (hour, minute) that keep the same 'HH:MM' value / onChange contract.
+vi.mock('./TimeBoxInput', () => ({
+  default: ({ value, onChange }) => {
+    const [h = '', m = ''] = String(value || '').split(':');
+    const pad = (x) => String(x).padStart(2, '0');
+    return (<><input type="text" value={h} onChange={(e) => onChange(`${pad(e.target.value)}:${m || '00'}`)} /><input type="text" value={m} onChange={(e) => onChange(`${h || '00'}:${pad(e.target.value)}`)} /></>);
+  },
+}));
 
 beforeEach(() => { window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }); });
 afterEach(cleanup);
