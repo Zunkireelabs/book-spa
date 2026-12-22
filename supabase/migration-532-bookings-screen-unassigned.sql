@@ -1,9 +1,9 @@
--- Migration 517 (ZNLY-566): the Bookings staff filter gets an "Unassigned" entry.
+-- Migration 532 (ZNLY-566; was 517 on the BoardUI branch): the Bookings staff filter gets an "Unassigned" entry.
 --   get_bookings_screen: p_therapist = the nil uuid (00000000-0000-0000-0000-000000000000) means "bookings with no staff": therapist_id IS NULL and no
 --   booking_therapists row. Any other value filters exactly as before. Signature, columns, grants and plan_cache_mode unchanged (no overload).
 --   Body = migration 477; only the p_therapist line changes.
 -- Idempotent: CREATE OR REPLACE. Rollback (manual): re-run get_bookings_screen from migration 477.
--- NEEDS: number 517 claimed in Plane (stage has 516 as of 2026-12-15).
+-- Number 532: claimed in ZNLY-566.
 
 BEGIN;
 
@@ -161,7 +161,7 @@ SELECT jsonb_build_object(
 END;
 $$;
 
-INSERT INTO public.schema_migrations (version, name) VALUES ('517', 'bookings-screen-unassigned') ON CONFLICT (version) DO NOTHING;
+INSERT INTO public.schema_migrations (version, name) VALUES ('532', 'bookings-screen-unassigned') ON CONFLICT (version) DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';
 

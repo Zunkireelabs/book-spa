@@ -1,4 +1,4 @@
--- Migration 491: org booking-settings toggle — use_confirmation_step
+-- Migration 531 (was 491 on the BoardUI branch, renumbered in ZNLY-566): org booking-settings toggle — use_confirmation_step
 -- (additive, REVERSIBLE)
 --
 -- ON (default, also when the key is unset): bookings go Pending -> Confirmed as today.
@@ -8,7 +8,7 @@
 -- update_org_booking_settings(p_key, p_value) RPC as migration 309 (frontend reads `!== false`).
 --
 -- Reversible: re-run migration-309's body (drops the key back out of the allow-list).
--- Number 491 claimed after checking stage (max 490) and open PRs (none) on 2026-12-10.
+-- Number 531: claimed in ZNLY-566 after stage reached 528 (the number was 491 when written, 2026-12-10).
 
 BEGIN;
 
@@ -17,6 +17,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
+SET plan_cache_mode TO 'force_custom_plan'
 AS $$
 DECLARE
   v_org_id   uuid := get_user_org_id();
@@ -53,7 +54,7 @@ REVOKE ALL ON FUNCTION public.update_org_booking_settings(text, boolean) FROM an
 GRANT EXECUTE ON FUNCTION public.update_org_booking_settings(text, boolean) TO authenticated;
 
 INSERT INTO public.schema_migrations (version, name)
-VALUES ('491', 'org-use-confirmation-step')
+VALUES ('531', 'org-use-confirmation-step')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;

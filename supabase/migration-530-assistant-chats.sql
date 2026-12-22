@@ -1,4 +1,4 @@
--- Migration 482 (ZNLY-580): save Assistant chats so the Assistant can list, reopen and search past chats.
+-- Migration 530 (ZNLY-580; was 482 on the BoardUI branch, renumbered in ZNLY-566): save Assistant chats so the Assistant can list, reopen and search past chats.
 -- One row per chat; messages are a JSON array [{role, content, at}] because a chat is always read and written whole.
 -- Own rows only: a user sees and writes just their own chats, inside their own org. branch_id is the branch the chat
 -- was started on (null for the admin's Overall view).
@@ -35,8 +35,11 @@ CREATE POLICY assistant_chats_own ON public.assistant_chats
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.assistant_chats TO authenticated;
 
+-- A view-only login may not write chats (rule from migration 5xx: every public table is guarded by refuse_view_only or listed in view_only_exemptions()).
+CREATE OR REPLACE TRIGGER "_00_view_only" BEFORE INSERT OR UPDATE OR DELETE ON public.assistant_chats FOR EACH ROW EXECUTE FUNCTION public.refuse_view_only();
+
 INSERT INTO public.schema_migrations (version, name)
-VALUES ('482', 'assistant-chats')
+VALUES ('530', 'assistant-chats')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;
