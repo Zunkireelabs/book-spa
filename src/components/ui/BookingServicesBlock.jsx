@@ -54,8 +54,8 @@ const RowMain = ({ r, compact, use24h, chip, lock, own, tail }) => {
   return (
   <div className="flex-1 min-w-0">
     {time && compact && <p className="text-caption-1-medium text-text-secondary truncate tabular-nums">{time}{r.minutes ? ` · ${r.minutes} min` : ''}</p>}
-    <div className="flex items-center gap-2 min-w-0">
-      <p className={`text-body-medium font-medium truncate ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
+    <div className="flex items-center gap-2 min-w-0 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+      <p className={`max-sm:max-w-full text-body-medium font-medium truncate ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
       {chip}
     </div>
     {ownTime ? (
@@ -270,7 +270,7 @@ const BookingServicesBlock = ({
                     <RowMain r={r} compact={mode === 'strip'} use24h={use24h} chip={showWord ? wordChipOf(r, acts?.lock) : null} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
                   </button>
                   <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
-                  {canViewPrices && <span className={`w-24 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  {canViewPrices && <span className={`w-24 max-sm:w-20 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
                   {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
                   {((acts && (acts.start || acts.done || acts.confirm || acts.remove || acts.edit)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}
                 </div>
@@ -284,7 +284,7 @@ const BookingServicesBlock = ({
                 {tickable && <span className="w-4 shrink-0" aria-hidden />}
                 <RowMain r={r} use24h={use24h} own chip={r.dead ? null : wordChipOf(r)} />
                 <span className={`${STEP_W} shrink-0`} aria-hidden />
-                {canViewPrices && <span className="w-24 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
+                {canViewPrices && <span className="w-24 max-sm:w-20 text-right text-body-medium tabular-nums shrink-0 text-text-primary">{npr(r.final)}</span>}
                 <span className="w-9 shrink-0" aria-hidden />
               </button>
             </li>

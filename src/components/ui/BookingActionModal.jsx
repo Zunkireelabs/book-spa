@@ -1867,7 +1867,6 @@ const BookingActionModal = ({
       <div className="flex items-center justify-between gap-1 pl-5 pr-2">
         <h3 id="booking-panel-title" className="min-w-0 flex items-center gap-2 text-headline-medium text-text-primary">
           <span className="truncate">{booking.customerName}</span>
-          {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
           {walkInTag}{onlineTag}{statusChip}
         </h3>
         {dateChip}
@@ -1879,7 +1878,10 @@ const BookingActionModal = ({
           <Button variant="ghost" iconOnly iconName="X" aria-label="Close" onClick={requestPanelClose} />
         </div>
       </div>
-      {customerLine}
+      <div className="flex items-center gap-2 pr-4">
+        <div className="min-w-0 flex-1">{customerLine}</div>
+        {viewProfile && <Tooltip label="Open this customer's profile" className="contents"><Button variant="secondary" size="xs" iconName="User" onClick={viewProfile} className="shrink-0">View profile</Button></Tooltip>}
+      </div>
     </div>
   );
   const panelHeader = useSheet ? sheetHeader : desktopPanelHeader;
