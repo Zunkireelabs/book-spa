@@ -4,6 +4,7 @@ import { Checkbox } from 'components/base/checkbox/checkbox';
 import Button from 'components/ui/Button';
 import { Menu, MenuItem } from 'components/ui/ListToolbarKit';
 import { csvDownload } from 'pages/branch-manager-dashboard/components/Area/listKit';
+import { useMediaQuery } from 'components/ui/BottomSheet';
 
 // Every list table outside the Calendar: a leading checkbox column (header = select all), a selected-row highlight (tailwind.css),
 // a bar with the bulk actions, and one ⋯ menu per row. Built on react-aria's own row selection, so a row click still runs the row's
@@ -37,7 +38,7 @@ export const selectCell = (label = 'row', className = '') => (
   <TableCell className={`w-12 ${className}`}><Checkbox slot="selection" aria-label={`Select ${label}`} /></TableCell>
 );
 // n = how many buttons the row shows (1: the ⋮ only; 2: one quick action + ⋮; 3: delete, edit and ⋮). The header and its cells must pass the same n.
-const ACTION_W = { 1: 'w-14', 2: 'w-24', 3: 'w-32' };
+const ACTION_W = { 1: 'w-14', 2: 'w-24 max-sm:w-14', 3: 'w-32 max-sm:w-14' }; // phone: the quick buttons fold into the ⋮ (RowMenu), so one button wide
 export const actionColumn = (className = '', n = 1) => (
   <TableColumn id={ACTIONS_ID} className={`${ACTION_W[n] || 'w-14'} bui-col-skip ${className}`}><span className="block text-end">Actions</span></TableColumn>
 );
@@ -51,8 +52,10 @@ export const RowMenu = ({ label, items }) => {
   if (!shown.length) return null;
   // BoardUI row actions: Delete and Edit come out as their own bordered icon buttons, everything else stays in the ⋮ menu.
   // An item can also ask for a button with `quick: true` (its own icon).
-  const del = shown.find((i) => /^delete\b/i.test(i.label));
-  const edit = shown.find((i) => i !== del && (i.quick || /^edit\b/i.test(i.label)));
+  // Phone: a row is tapped to open and the width is short, so the quick buttons fold into the ⋮ menu (nothing is lost, nothing runs off the edge).
+  const phone = useMediaQuery('(max-width: 639px)');
+  const del = phone ? null : shown.find((i) => /^delete\b/i.test(i.label));
+  const edit = phone ? null : shown.find((i) => i !== del && (i.quick || /^edit\b/i.test(i.label)));
   const rest = shown.filter((i) => i !== del && i !== edit);
   const quickBtn = (i, icon) => (
     <Button key={i.label} variant="secondary" size="sm" iconOnly className="size-7! min-h-0!" iconName={icon} aria-label={`${i.label} ${label || 'row'}`} onClick={i.onClick} />
