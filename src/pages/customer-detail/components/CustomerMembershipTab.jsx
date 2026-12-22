@@ -64,7 +64,7 @@ const CustomerMembershipTab = ({ membership }) => {
       </Inner>
       {loading ? <EmptyRow>Loading…</EmptyRow> : transactions.length === 0 ? <EmptyRow>No transactions yet</EmptyRow> : transactions.map((t) => (
         <Inner key={t.id}>
-          <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{kindLabel(t.kind)}</span><span className="block truncate text-body-2-regular text-text-secondary">by {t.performer?.full_name || 'System'}</span></span>
+          <span className="min-w-0 flex-1"><span className="block line-clamp-2 break-words text-body-medium text-text-primary">{kindLabel(t.kind)}</span><span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">by {t.performer?.full_name || 'System'}</span></span>
           <span className="shrink-0 whitespace-nowrap rounded-md bg-background-secondary-default px-1.5 py-px text-body-medium text-text-secondary">{formatShort(t.created_at)}</span>
           <span className={`w-[96px] shrink-0 text-end text-body-medium tabular-nums ${Number(t.amount) < 0 ? 'text-error' : 'text-success'}`}>{Number(t.amount) < 0 ? '−' : '+'}{formatNPR(Math.abs(t.amount))}</span>
         </Inner>

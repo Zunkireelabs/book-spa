@@ -47,8 +47,8 @@ const CustomerPackagesTab = ({ customerId }) => {
       <Inner key={p.id} className="flex-col items-stretch gap-2">
         <div className="flex items-center gap-3">
           <Circle icon="Ticket" fill="bg-primary" />
-          <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{p.packageTypeName}</span>
-            <span className="block truncate text-body-2-regular text-text-secondary">{p.packageCode}{p.issuedDate ? ` · bought ${formatShort(p.issuedDate)}` : ''}{p.expiryDate ? ` · until ${formatDate(p.expiryDate)}` : ''}</span></span>
+          <span className="min-w-0 flex-1"><span className="block line-clamp-2 break-words text-body-medium text-text-primary">{p.packageTypeName}</span>
+            <span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">{p.packageCode}{p.issuedDate ? ` · bought ${formatShort(p.issuedDate)}` : ''}{p.expiryDate ? ` · until ${formatDate(p.expiryDate)}` : ''}</span></span>
           <Chip variant="bold" color={cfg.color}>{cfg.label}</Chip>
         </div>
         <div className="flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-background-tertiary-default"><div className="h-full rounded-full bg-primary" style={{ width: `${used}%` }} /></div><span className="text-caption-1-medium tabular-nums text-text-secondary">{p.sessionsRemaining} of {p.sessionsTotal} left</span></div>

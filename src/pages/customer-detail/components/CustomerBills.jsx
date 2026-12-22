@@ -40,14 +40,14 @@ const CustomerBills = ({ customerId, canViewCustomerDetails }) => {
             <Inner key={u.rows[0].id} data-bill-row className="flex-wrap">
               <Circle icon="Receipt" fill={FILL[b.status.kind]} />
               <span className="min-w-0 flex-1 basis-40">
-                <span className="block truncate text-body-medium text-text-primary">{names}</span>
-                <span className="block truncate text-body-2-regular text-text-secondary">Bill {b.bookingNumber}{b.serviceCount > 1 ? ` · ${b.serviceCount} services` : ''}{staff ? ` · ${staff}` : ''}{u.invoiceNumber ? ` · Tax invoice ${u.invoiceNumber}` : ''}</span>
+                <span className="block line-clamp-2 break-words text-body-medium text-text-primary">{names}</span>
+                <span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">Bill {b.bookingNumber}{b.serviceCount > 1 ? ` · ${b.serviceCount} services` : ''}{staff ? ` · ${staff}` : ''}{u.invoiceNumber ? ` · Tax invoice ${u.invoiceNumber}` : ''}</span>
               </span>
               <DatePill>{billDate(u.rows[0].date, false)}</DatePill>
               <div className="flex w-full flex-wrap items-center gap-2 ps-11">
                 <Chip variant="bold" color={CHIP[b.status.kind]}>{b.status.kind === 'due' ? `${npr(b.status.amount)} still to pay` : b.status.kind === 'refunded' ? `Refunded ${npr(b.status.amount)}` : 'Paid'}</Chip>
                 <span className="ms-auto text-body-medium tabular-nums text-text-primary">{npr(b.total)}</span>
-                <BillActions bookingId={u.rows[0].id} className="flex-nowrap!" />
+                <BillActions bookingId={u.rows[0].id} className="" />
               </div>
             </Inner>
           );
