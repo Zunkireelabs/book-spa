@@ -27,8 +27,8 @@ let pendingRead = { key: '', at: 0, count: 0 }; // the approval badge's last rea
 export const APPROVALS_REUSE_MS = 120000;
 export const APPROVALS_POLL_MS = 120000;
 
-// mobileOpen / onMobileClose: the phone drawer (mockup 3B), opened by ☰ in AppHeader; AppShell holds the state.
-const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onActiveLabel }) => {
+// mobileOpen / onMobileClose / onMobileOpen: the phone drawer (mockup 3B), opened by "More" in the bottom bar; AppShell holds the state.
+const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onMobileOpen, onActiveLabel }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { orgSlug: urlOrgSlug } = useParams();
@@ -110,10 +110,12 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const roleAccess = useOrg().orgSettings?.role_access; // ZNLY-411: areas the owner took away from a role
   const { sections, footer, showLabels } = getNav({ role: userRole, isOverall, staffLabelPlural, productLabel, roleAccess, restricted: isRestricted(profile) });
 
+  // The phone's bottom bar (Sadin 22 Dec: phones keep our tab bar): four primary pages (three for staff) and "More" for the rest.
+  const phonePrimaryIds = ['dashboard', 'calendar', 'bookings', ...(isManagerOrAdmin ? ['customers'] : [])];
   // The single current item (navigation/navActive.js), which the sidebar marks.
   const flatItems = [...sections.flatMap((sec) => sec.items), ...footer].map((item) => ({ ...item, routePath: item.path, path: navPath(item, basePath) }));
   const onDashboard = location.pathname === basePath;
-  const active = resolveActiveNav({ pathname: location.pathname, view: onDashboard ? new URLSearchParams(location.search).get('view') : null, role: userRole, items: flatItems, primaryIds: [] });
+  const active = resolveActiveNav({ pathname: location.pathname, view: onDashboard ? new URLSearchParams(location.search).get('view') : null, role: userRole, items: flatItems, primaryIds: phonePrimaryIds });
 
   const activeItem = [...flatItems].find((i) => i.id === active.itemId);
   // The Assistant pages are not registry items, so the breadcrumb would say Dashboard: name them here.
@@ -177,9 +179,32 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         </div>
       </div>
 
+      {/* Phone bottom tab bar (BoardUI look): the four main pages and More, which opens the drawer. Hidden while a panel is open (js-mobile-floating-ui). */}
+      <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 z-staff-sidebar bottom-[max(0.75rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-3xl border border-border-button-white bg-background-secondary-default p-1.5 shadow-sidebar">
+        <div className="flex items-stretch gap-1">
+          {phonePrimaryIds.map((id) => flatItems.find((i) => i.id === id)).filter(Boolean).map((item) => {
+            const on = active.tabId === item.id;
+            const badge = item.id === 'dashboard' ? pendingApprovals : 0;
+            return (
+              <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
+                className={`relative flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 rounded-2lg px-1 py-1.5 spa-transition-fast ${on ? 'bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-nav-selected' : 'text-text-secondary hover:bg-background-secondary-hover'}`}>
+                <Icon name={item.icon} size={20} />
+                <span className="max-w-full truncate text-caption-2-medium leading-none">{item.label}</span>
+                {badge > 0 && <span className="absolute right-2 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold text-white">{badge > 9 ? '9+' : badge}</span>}
+              </Link>
+            );
+          })}
+          <button type="button" onClick={() => onMobileOpen?.()} aria-label="More" aria-haspopup="dialog" aria-expanded={mobileOpen}
+            className={`flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 rounded-2lg px-1 py-1.5 spa-transition-fast ${mobileOpen || active.tabId === 'more' ? 'bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-nav-selected' : 'text-text-secondary hover:bg-background-secondary-hover'}`}>
+            <Icon name="MoreHorizontal" size={20} />
+            <span className="text-caption-2-medium leading-none">More</span>
+          </button>
+        </div>
+      </nav>
+
       {/* The Assistant, icon only, floating bottom-right (mockups 1A / 3A); hidden on the Assistant tab (chat and Customer messages). */}
       {!onAssistantPage && !location.pathname.endsWith('/messages') && !(dockOpen && window.matchMedia('(min-width: 1024px)').matches) && ( // the open dock has its own ✕
-        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-4 lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
+        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-[calc(6rem+env(safe-area-inset-bottom))] lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
       )}
     </>
   );

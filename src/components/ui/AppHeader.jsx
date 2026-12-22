@@ -4,20 +4,18 @@ import Icon from '../AppIcon';
 import NotificationBell from './NotificationBell';
 import RealtimeStatus from './RealtimeStatus';
 import { useNotifications } from '../../contexts/NotificationsContext';
-import Button from 'components/ui/Button';
 import BranchSwitcher from './BranchSwitcher';
 import { useOrg } from '../../contexts/OrgContext';
 
 // Shared top bar for the manager and staff dashboards. Per-dashboard bits come in as props:
 // `leftExtra` (e.g. the period filter) and the notification props passed straight to NotificationBell.
-// Phone (mockup 3): ☰ (opens the sidebar drawer, `onOpenMenu`), branch, bell; search and the account live in the drawer.
+// Phone: branch and bell; the pages are the bottom tab bar (StaffSidebar), whose More opens the drawer with search and the account.
 // The Assistant is the floating round button (StaffSidebar), not a header button.
 // The bell reads the shared NotificationsProvider feed. A page may pass `notifications` to add its own rows on top
 // (the manager dashboard merges its pending-discount rows); `unreadCount` then replaces the provider's count.
 const AppHeader = ({
   realtimeStatus,
   leftExtra = null,
-  onOpenMenu,
   inFrame = false, // inside the white page box (desktop): no own background, not sticky
   notifications,
   unreadCount,
@@ -56,7 +54,6 @@ const AppHeader = ({
         The bell always stays at the top right of row 1, on every page. A page that puts its own back-nav in the slot hides the default crumb. */}
     <div className={`h-12 lg:h-auto ${inFrame ? '' : 'px-gutter'} flex items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-5 lg:pt-1 lg:has-[#app-header-slot_nav]:[&_.crumb-default]:hidden`}>
       <div className="flex items-center gap-2 min-w-0 lg:col-start-1 lg:row-start-1 lg:min-h-8">
-        <Button variant="ghost" iconOnly iconName="Menu" aria-label="Menu" onClick={onOpenMenu} className="lg:hidden" />
         {leftExtra}
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
