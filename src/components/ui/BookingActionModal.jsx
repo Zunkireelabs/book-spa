@@ -1962,15 +1962,14 @@ const BookingActionModal = ({
     };
   })();
   const blockPaid = block.allPaid ? { label: 'Paid', cls: 'bg-success/10 text-success' } : block.paid > 0 ? { label: 'Part paid', cls: 'bg-warning/10 text-warning' } : { label: 'Not paid yet', cls: 'bg-warning/10 text-warning' };
-  // Checkout works before confirming too (people often pay first): a waiting booking is confirmed by the same per-service checks as "Confirm all", then the payment opens.
-  const confirmFirst = !canPay && bulk?.tone === 'pending' && !bulk.disabled;
-  // Opening Checkout never changes the booking by itself: with services still waiting it ASKS first (the footer confirm below), and only
-  // "Confirm & checkout" confirms them. The button shows what will be due once they are confirmed, not the NPR 0 payable before.
+  // Checkout stays off until the booking is confirmed (stage rule). Only with the confirmation step switched OFF (migration 531) the footer says Confirm on a waiting booking and runs
+  // the same per-service confirm checks as "Confirm all"; it never opens Checkout by itself.
+  const confirmFirst = !useConfirmationStep && !canPay && bulk?.tone === 'pending' && !bulk.disabled;
   const openCheckout = () => { setActiveTab('payment'); setShowPaymentModal(true); };
   // The ticked "Other unpaid bookings" are paid in the same Checkout, so the button counts them too.
   const tickedEarlierDue = previousDueFor === booking.bookingId ? previousDueBookings.filter((pb) => selectedPreviousDueIds.has(pb.bookingId)).reduce((sm, pb) => sm + Number(pb.amountDue || 0), 0) : 0;
-  const checkoutDue = (confirmFirst ? Math.max(block.total - block.paid, 0) : block.toPay) + tickedEarlierDue;
-  const blockCollect = canViewPrices && !isViewer && (block.toPay > 0 || block.waiting > 0) ? { disabled: !canPay && !confirmFirst, reason: canPay || confirmFirst ? null : (bulk?.reason || 'Confirm or complete this service first.'), run: () => (confirmFirst && !useConfirmationStep ? bulk.run() : confirmFirst ? setPanelConfirm({ type: 'checkout', action: async () => { if ((await bulk.run()) !== false) openCheckout(); } }) : openCheckout()) } : null;
+  const checkoutDue = block.toPay + tickedEarlierDue;
+  const blockCollect = canViewPrices && !isViewer && (block.toPay > 0 || block.waiting > 0) ? { disabled: !canPay && !confirmFirst, reason: canPay || confirmFirst ? null : (bulk?.reason || 'Confirm or complete this service first.'), run: () => (confirmFirst ? bulk.run() : openCheckout()) } : null;
   // Panel Details: Total + Checkout sit under More details (BookingMoney), so the footer drops its Checkout there.
   const moneyBelow = isPanel && activeTab === 'details';
   // Rebook / + Service / Extend: the footer is just ⋯ and Checkout now (Add service sits under the list), so they all live in the ⋯ menu.
@@ -2004,13 +2003,7 @@ const BookingActionModal = ({
     !isTerminal && !isLocked && (nextStatuses.includes('cancelled') || visitCanCancel) && { key: 'cancel', label: 'Cancel booking', icon: 'XCircle', danger: true, run: () => setPendingStatus('cancelled') },
   ].filter((it) => it && !isViewer); // ZNLY-697: no menu actions for a view-only admin (cancel / no-show slipped through for visits)
 
-  const panelFooter = panelConfirm?.type === 'checkout' ? (
-    <div key="confirm" role="alertdialog" aria-label="Confirm before checkout" className="flex items-center gap-3">
-      <p className="flex-1 min-w-0 text-body-medium text-text-primary">{block.waiting === 1 ? 'Confirm this booking to check out?' : `Confirm ${block.waiting} waiting services to check out?`}</p>
-      <Button variant="secondary" onClick={() => setPanelConfirm(null)}>Not now</Button>
-      <Button variant="primary" onClick={() => { const c = panelConfirm; setPanelConfirm(null); c.action(); }}>Confirm &amp; checkout</Button>
-    </div>
-  ) : panelConfirm ? (
+  const panelFooter = panelConfirm ? (
     <div key="confirm" role="alertdialog" aria-label="Unsaved changes" className="flex items-center gap-3">
       <p className="flex-1 min-w-0 text-body-medium text-text-primary">Discard unsaved changes?</p>
       <Button variant="secondary" onClick={() => setPanelConfirm(null)}>Keep editing</Button>
@@ -2082,7 +2075,7 @@ const BookingActionModal = ({
           {!(blockCollect && activeTab !== 'assign') && <div className="flex-1" />}
           {blockCollect && activeTab !== 'assign' && (
             <Tooltip label={blockCollect.disabled ? blockCollect.reason : undefined} className="contents">
-              <Button className="flex-1" onClick={blockCollect.run} disabled={blockCollect.disabled}>{confirmFirst && !useConfirmationStep ? 'Confirm' : canViewPrices ? <>Checkout <span className="font-normal opacity-90 tabular-nums">NPR {Number(checkoutDue || 0).toLocaleString('en-IN')} left</span></> : 'Checkout'}</Button>
+              <Button className="flex-1" onClick={blockCollect.run} disabled={blockCollect.disabled}>{confirmFirst ? 'Confirm' : canViewPrices ? <>Checkout <span className="font-normal opacity-90 tabular-nums">NPR {Number(checkoutDue || 0).toLocaleString('en-IN')} left</span></> : 'Checkout'}</Button>
             </Tooltip>
           )}
           {activeTab === 'assign' && (comboSteps.length ? stepsEditable : !comboFailed && block.rows.some(multiStaffEditable)) ? (

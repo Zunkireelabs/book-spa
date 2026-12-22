@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// ZNLY-566 checkout fixes: opening Checkout on a waiting booking asks first (never confirms by itself) and shows the real amount;
+// ZNLY-566 checkout: Checkout stays off on a waiting booking (stage rule, never confirms by itself);
 // a saved staff change leaves nothing "unsaved" behind.
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
@@ -41,18 +41,14 @@ const mk = (over = {}) => ({
 const base = { isOpen: true, therapists: [{ id: 't1', name: 'Tara' }, { id: 't2', name: 'Sami' }], rooms: [], services: [], userRole: 'admin', onClose: vi.fn(), variant: 'panel', onRefreshBooking: vi.fn() };
 
 describe('Checkout on a waiting booking', () => {
-  it('shows the real amount, asks before confirming, and only "Confirm & checkout" confirms', async () => {
+  it('stays off until the booking is confirmed, and opening the panel confirms nothing (stage rule)', async () => {
     const onUpdateStatus = vi.fn(async () => ({ data: {} }));
     render(<Modal {...base} booking={mk()} onUpdateStatus={onUpdateStatus} />);
-    const btn = await screen.findByRole('button', { name: /^Checkout\s*NPR 3,000 left$/ });
+    const btn = await screen.findByRole('button', { name: /^Checkout/ });
+    expect(btn.disabled).toBe(true);
     fireEvent.click(btn);
-    expect(onUpdateStatus).not.toHaveBeenCalled(); // opening Checkout alone changes nothing
-    expect(screen.getByRole('alertdialog', { name: 'Confirm before checkout' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(onUpdateStatus).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /^Checkout\s*NPR 3,000 left$/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm & checkout' }));
-    await waitFor(() => expect(onUpdateStatus).toHaveBeenCalledWith('uuid-1', 'confirmed', undefined, expect.anything()));
+    expect(screen.queryByRole('alertdialog', { name: 'Confirm before checkout' })).toBeNull();
   });
 });
 
