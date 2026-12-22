@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   getPaymentMethodQrs: vi.fn(async () => ({ data: {} })),
@@ -54,6 +54,13 @@ describe('EnrollMemberPanel split payment', () => {
     setSecond('10000');
     await waitFor(() => expect(primary().disabled).toBe(false));
     fireEvent.click(primary());
+    // the shared "Collect NPR x by <method>?" check (same part as Checkout): nothing is recorded until Yes
+    expect(await screen.findByText(/Collect NPR 15,000 by Cash \+ Esewa\?/)).toBeTruthy();
+    expect(api.enrollMember).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    expect(api.enrollMember).not.toHaveBeenCalled();
+    fireEvent.click(primary());
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, collect' }));
     await waitFor(() => expect(api.enrollMember).toHaveBeenCalled());
     const arg = api.enrollMember.mock.calls[0][0];
     expect(arg.initialDeposit).toBe(15000);

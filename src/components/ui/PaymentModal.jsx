@@ -11,6 +11,7 @@ import Button from './Button';
 import CustomSelect from './CustomSelect';
 import EditLineSheet from './EditLineSheet';
 import { methodIcon, AmountInput, MethodMenu, QrCard, QrPresent, MENU_CARD, menuLeft } from './SplitPayment';
+import CollectConfirm from './CollectConfirm';
 import { CONTROL, CONTROL_ERROR } from './control';
 import {
   fetchMembershipForBooking,
@@ -2301,18 +2302,7 @@ const PaymentModal = ({
         </div>
       </div>
 
-      {confirmPay && (
-        <div className="absolute inset-0 z-10 rounded-[14px] bg-white/70 backdrop-blur-[2px] grid place-items-center">
-          <div role="alertdialog" aria-label="Confirm payment" className="bg-white rounded-xl border border-border-button-default shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] p-5 w-[340px]">
-            <div className="font-semibold text-body-medium">Collect NPR {fmt(entered)} by {payMethods}?</div>
-            <p className="text-text-secondary mt-1">Check the method is right. Nothing is recorded until you confirm.</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setConfirmPay(false)}>Cancel</Button>
-              <Button autoFocus onClick={() => { setConfirmPay(false); doSubmit(); }}>Yes, collect</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {confirmPay && <CollectConfirm amount={entered} methods={payMethods} onCancel={() => setConfirmPay(false)} onYes={() => { setConfirmPay(false); doSubmit(); }} />}
       {confirmDiscard && (
         <div className="absolute inset-0 z-10 rounded-[14px] bg-white/70 backdrop-blur-[2px] grid place-items-center">
           <div role="alertdialog" aria-label="Discard payment" className="bg-white rounded-xl border border-border-button-default shadow-[0_12px_32px_-8px_rgba(14,13,12,.25)] p-5 w-[340px]">

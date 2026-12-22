@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import Button from 'components/ui/Button';
 import CustomerPick, { EMPTY_CUSTOMER, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
+import { useCollectConfirm, methodsWords } from '../../../../components/ui/CollectConfirm';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import MembershipWalletCard from '../../../../components/ui/MembershipWalletCard';
 import {
@@ -247,8 +248,10 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
   };
 
   // ⌘/Ctrl+Enter submits when the primary is enabled; Enter in a single-line field never does (this is not a <form>).
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
+  // "Collect NPR x by <method>?" before money is recorded: the same shared part as Checkout. A free voucher takes no money, so nothing to confirm.
+  const collect = useCollectConfirm({ amount: free ? 0 : pays, methods: methodsWords(resolveTenders(tenders, pays), paymentMethods), skip: tenders.length === 1 && !!qrs?.map?.[tenders[0].paymentMode], blocked: !!why || types === null, run: submit });
+  const submitRef = useRef(collect.ask);
+  submitRef.current = collect.ask;
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !issued) { e.preventDefault(); submitRef.current(); } };
     document.addEventListener('keydown', onKey);
@@ -323,7 +326,8 @@ const NewVoucherPanel = ({ userRole, onClose, onIssued, initialTypeId = null, in
 
   return (
     <PanelShell variant="panel" title={title} onClose={onClose} dirty={dirty} busy={submitting} reason={why}
-      primary={isOverall ? undefined : { label: primaryLabel, onClick: submit, disabled: !!why || types === null, loading: submitting }}>
+      primary={isOverall ? undefined : { label: primaryLabel, onClick: collect.ask, disabled: !!why || types === null, loading: submitting }}>
+      {collect.node}
       {isOverall ? (
         <FormBody>
           <div className="py-10 text-center">

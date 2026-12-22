@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 
 vi.mock('../../../../services/api', () => ({
   findOrCreateCustomer: vi.fn(async () => ({ data: { customerId: 'c-new', isNew: true }, error: null })),
@@ -16,6 +16,7 @@ vi.mock('../../../../contexts/BranchContext', () => ({ useBranch: () => ({ branc
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ profile: { id: 'u1' } }), useOptionalAuth: () => ({ profile: { id: 'u1' } }) }));
 vi.mock('../../../../contexts/OrgContext', () => ({ useOrg: () => ({ paymentMethods: [] }) }));
 import NewVoucherPanel from './NewVoucherPanel';
+import { issueVoucher } from '../../../../services/api';
 import { pickNewCustomer } from '../../../../components/ui/customerPickTestkit';
 
 beforeEach(() => { window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }); });
@@ -38,4 +39,22 @@ describe('NewVoucherPanel phone (PhoneField)', () => {
     await fillBasics('9841234567');
     expect(screen.queryByText(/isn't valid for Nepal/)).toBeNull();
   });
+});
+
+describe('NewVoucherPanel "Collect NPR x by <method>?" (shared with Checkout)', () => {
+  it('a sold voucher asks first; Cancel records nothing; Yes issues it', async () => {
+    render(<NewVoucherPanel userRole="manager" onClose={() => {}} onIssued={() => {}} />);
+    await fillBasics('9841234567');
+    const sell = () => screen.getAllByRole('button').find((b) => /^Sell/.test(b.textContent.trim()));
+    await waitFor(() => expect(sell().disabled).toBe(false));
+    fireEvent.click(sell());
+    const dlg = await screen.findByRole('alertdialog', { name: 'Confirm payment' });
+    expect(within(dlg).getByText(/^Collect NPR 2,000 by /)).toBeTruthy();
+    expect(issueVoucher).not.toHaveBeenCalled();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Cancel' }));
+    expect(issueVoucher).not.toHaveBeenCalled();
+    fireEvent.click(sell());
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Yes, collect' }));
+    await waitFor(() => expect(issueVoucher).toHaveBeenCalledTimes(1));
+  }, 20000);
 });

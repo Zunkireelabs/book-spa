@@ -58,6 +58,9 @@ describe('TopUpView split payment', () => {
     setSecond('10000');
     await waitFor(() => expect(primary('Top up').disabled).toBe(false));
     fireEvent.click(primary('Top up'));
+    expect(await screen.findByText(/Collect NPR 15,000 by Cash \+ Esewa\?/)).toBeTruthy(); // the shared check; nothing recorded yet
+    expect(api.topUpMembership).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, collect' }));
     await waitFor(() => expect(api.topUpMembership).toHaveBeenCalled());
     const arg = api.topUpMembership.mock.calls[0][0];
     expect(arg.amount).toBe(15000);

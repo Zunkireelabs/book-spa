@@ -2,6 +2,7 @@ import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomerPick, { EMPTY_CUSTOMER, customerProblem, resolveCustomer } from '../../../../components/ui/CustomerPick';
+import { useCollectConfirm, methodsWords } from '../../../../components/ui/CollectConfirm';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, Segmented, DateField, MoneyInput, RadioCards,
@@ -185,8 +186,10 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
   };
 
   // ⌘/Ctrl+Enter submits when the primary is enabled. (Enter in a single-line field never submits: this is not a <form>.)
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
+  // "Collect NPR x by <method>?" before money is recorded: the same shared part as Checkout. A lone QR method confirms itself (its button reads "Confirm NPR x received").
+  const collect = useCollectConfirm({ amount: depositNum, methods: methodsWords(resolveTenders(tenderRows, depositNum), paymentMethods), skip: tenderRows.length === 1 && !!qrs?.map?.[tenderRows[0].paymentMode], blocked: !!reason || tiers === null, run: submit });
+  const submitRef = useRef(collect.ask);
+  submitRef.current = collect.ask;
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submitRef.current(); }
@@ -212,8 +215,9 @@ const EnrollMemberPanel = ({ onClose, onEnrolled, onRenewExisting, initialTierId
       dirty={dirty}
       busy={submitting}
       reason={reason}
-      primary={{ label: primaryLabel, onClick: submit, disabled: !!reason || tiers === null, loading: submitting }}
+      primary={{ label: primaryLabel, onClick: collect.ask, disabled: !!reason || tiers === null, loading: submitting }}
     >
+      {collect.node}
       <FormBody>
         <InlineError message={serverError} />
 

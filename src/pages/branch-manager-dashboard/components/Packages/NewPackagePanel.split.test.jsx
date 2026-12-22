@@ -47,6 +47,9 @@ describe('NewPackagePanel split payment', () => {
     typeFirst('5000'); setSecond('10000');
     await waitFor(() => expect(primary().disabled).toBe(false));
     fireEvent.click(primary());
+    expect(await screen.findByText(/Collect NPR 15,000 by Cash \+ Esewa\?/)).toBeTruthy(); // the shared check; nothing recorded yet
+    expect(api.issuePackage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, collect' }));
     await waitFor(() => expect(api.issuePackage).toHaveBeenCalled());
     const arg = api.issuePackage.mock.calls[0][0];
     expect(arg.paidAmount).toBe(15000);
@@ -67,6 +70,7 @@ describe('NewPackagePanel customer (ZNLY-463)', () => {
     fireEvent.click(await waitFor(() => { const el = document.querySelector('[data-pick-id="a1"]'); if (!el) throw new Error('no row'); return el; }));
     await waitFor(() => expect(primary().disabled).toBe(false));
     fireEvent.click(primary());
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, collect' }));
     await waitFor(() => expect(api.issuePackage).toHaveBeenCalled());
     const arg = api.issuePackage.mock.calls[0][0];
     expect([arg.customerId, arg.guestName, arg.guestInfo]).toEqual(['a1', 'Anita Sharma', '+9779841234523']);

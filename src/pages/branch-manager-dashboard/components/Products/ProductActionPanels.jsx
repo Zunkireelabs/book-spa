@@ -6,6 +6,7 @@ import { RadioGroup } from 'components/base/radio/radio';
 import { RadioCard } from 'components/base/radio/radio-card';
 import CustomSelect from '../../../../components/ui/CustomSelect';
 import CustomerAutocomplete from '../../../../components/ui/CustomerAutocomplete';
+import { useCollectConfirm, tenderWords } from '../../../../components/ui/CollectConfirm';
 import PaymentMethodSelector from '../../../../components/ui/PaymentMethodSelector';
 import { PanelShell, FormBody, Field, TextInput, MoneyInput, Stepper, InfoRows, InlineError, CONTROL } from '../../../../components/ui/PanelFormKit';
 import { useOrg } from '../../../../contexts/OrgContext';
@@ -372,8 +373,10 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
     setSold({ qty, total, customer: customerName.trim(), mode: paymentMode, variant, seller: soldBy && soldBy !== '__none' ? (sellers.find((x) => x.id === soldBy)?.name || '') : '', visit: attach ? visits.find((v) => v.id === attach) : null });
     setSoldQty((m) => ({ ...m, [variant.id]: (m[variant.id] || 0) + qty }));
   };
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
+  // "Collect NPR x by <method>?" before money is recorded: the same shared part as Checkout.
+  const collect = useCollectConfirm({ amount: total, methods: paymentMode ? tenderWords({ paymentMode }, paymentMethods) : '', blocked: !!why, run: submit });
+  const submitRef = useRef(collect.ask);
+  submitRef.current = collect.ask;
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !sold) { e.preventDefault(); submitRef.current(); } };
     document.addEventListener('keydown', onKey);
@@ -405,7 +408,8 @@ export const SellPanel = ({ product, variantId: givenVariant = null, branchId, b
 
   return (
     <PanelShell width={width} variant="panel" title="Sell product" onClose={onClose} dirty={dirty} busy={saving} reason={why}
-      primary={{ label: saving ? 'Selling…' : (total > 0 ? `Sell · ${npr(total)}` : 'Sell'), onClick: submit, disabled: !!why, loading: saving }}>
+      primary={{ label: saving ? 'Selling…' : (total > 0 ? `Sell · ${npr(total)}` : 'Sell'), onClick: collect.ask, disabled: !!why, loading: saving }}>
+      {collect.node}
       <FormBody>
         <Head product={product} sub={`${npr(unit)} each${tracked ? ` · ${left} in stock at ${branchName}` : ' · stock is not counted'}`} />
         <InlineError message={error} />

@@ -1,6 +1,7 @@
 import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
+import { useCollectConfirm, methodsWords } from '../../../../components/ui/CollectConfirm';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, Segmented, DateField, MoneyInput, InfoRows, InlineError, controlA11y,
@@ -111,16 +112,19 @@ export const TopUpView = ({ membership, branchId, onBack, onClose, onDone, width
     if (reason) return;
     submit('Failed to record the top up.');
   };
+  // "Collect NPR x by <method>?" before money is recorded: the same shared part as Checkout.
+  const collect = useCollectConfirm({ amount: amountNum, methods: methodsWords(tenders, paymentMethods), skip: tenderRows.length === 1 && !!qrs?.map?.[tenderRows[0].paymentMode], blocked: !!reason, run: onSubmit });
 
   const rows = [['Balance', `${formatNPR(membership.balance)} → ${formatNPR(membership.balance + amountNum)}`, 'total']];
   if (pending) rows.unshift(['Deposited', `${formatNPR(deposited)} → ${formatNPR(deposited + amountNum)} of ${formatNPR(advance)}`]);
 
   return (
     <ActionFrame width={width}
-      title="Top up" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || backdatedAt || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={onSubmit}
+      title="Top up" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || backdatedAt || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={collect.ask}
       focusId="mem-amount" serverError={error || fieldError}
-      primary={{ label: busy ? 'Recording…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Top up · ${formatNPR(amountNum)}` : 'Top up'), onClick: onSubmit, disabled: !!reason, loading: busy }}
+      primary={{ label: busy ? 'Recording…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Top up · ${formatNPR(amountNum)}` : 'Top up'), onClick: collect.ask, disabled: !!reason, loading: busy }}
     >
+      {collect.node}
       <Field label="Amount" required id="mem-amount">
         <MoneyInput {...controlA11y('mem-amount')} value={amount} onChange={(v) => { setAmount(v); setFieldError(null); }} />
       </Field>
@@ -179,6 +183,7 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
 
   const reason = !(amountNum > 0) ? 'Enter the renewal amount' : splitReason(tenderRows, amountNum, splitPendingQr(tenderRows, qrs, amountNum));
   const onSubmit = () => { if (!reason) submit('Failed to renew the membership.'); };
+  const collect = useCollectConfirm({ amount: amountNum, methods: methodsWords(tenders, paymentMethods), skip: tenderRows.length === 1 && !!qrs?.map?.[tenderRows[0].paymentMode], blocked: !!reason, run: onSubmit });
   const rows = [];
   if (tierChanged && tier) rows.push(['Plan', `${membership.tierName} → ${tier.name}`]);
   if (validUntil) rows.push(['Valid until', `${longDate(membership.expiryDate)} → ${longDate(validUntil)}`]);
@@ -186,10 +191,11 @@ export const RenewView = ({ membership, branchId, onBack, onClose, onDone, width
 
   return (
     <ActionFrame width={width}
-      title="Renew membership" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || tierChanged || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={onSubmit}
+      title="Renew membership" onBack={onBack} onClose={onClose} dirty={!!(amount || notes || tierChanged || tenderRows.length > 1)} busy={busy} reason={reason} onSubmit={collect.ask}
       focusId="mem-amount" serverError={error}
-      primary={{ label: busy ? 'Renewing…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Renew · ${formatNPR(amountNum)}` : 'Renew'), onClick: onSubmit, disabled: !!reason, loading: busy }}
+      primary={{ label: busy ? 'Renewing…' : splitPrimaryLabel(tenderRows, qrs, amountNum, amountNum > 0 ? `Renew · ${formatNPR(amountNum)}` : 'Renew'), onClick: collect.ask, disabled: !!reason, loading: busy }}
     >
+      {collect.node}
       <p className="text-body-2-regular text-text-secondary">The wallet is empty. Renewing starts a fresh cycle from today on this same card; the history stays.</p>
       <Field label="Plan" required>
         <SelectField value={tierId} onChange={setTierId} options={tiers.map((t) => ({ value: t.id, label: `${t.name} — ${formatNPR(t.advance_amount)} advance` }))} placeholder="Select a plan" />

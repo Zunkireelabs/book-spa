@@ -2,6 +2,7 @@ import { LinkButton } from 'components/base/buttons/link-button';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../../../components/AppIcon';
 import CustomerPick, { EMPTY_CUSTOMER, customerFromInitial, customerProblem, customerIdentity, resolveCustomer, useCustomerList } from '../../../../components/ui/CustomerPick';
+import { useCollectConfirm, methodsWords } from '../../../../components/ui/CollectConfirm';
 import SplitPayment, { usePaymentQrs, splitPendingQr, splitPrimaryLabel } from '../../../../components/ui/SplitPayment';
 import {
   PanelShell, FormBody, Field, SelectField, TextInput, MoneyInput, DateField, InfoRows, InlineError,
@@ -222,8 +223,10 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
     setIssued(data);
   };
 
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
+  // "Collect NPR x by <method>?" before money is recorded: the same shared part as Checkout.
+  const collect = useCollectConfirm({ amount: paidAmountNum, methods: methodsWords(resolveTenders(tenderRows, paidAmountNum), paymentMethods), skip: tenderRows.length === 1 && !!qrs?.map?.[tenderRows[0].paymentMode], blocked: !!reason, run: submit });
+  const submitRef = useRef(collect.ask);
+  submitRef.current = collect.ask;
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !issued) { e.preventDefault(); submitRef.current(); } };
     document.addEventListener('keydown', onKey);
@@ -306,11 +309,12 @@ const NewPackagePanel = ({ userRole, onClose, onIssued, initialCustomer = null, 
       reason={reason}
       primary={isOverall ? undefined : {
         label: submitting ? 'Issuing…' : splitPrimaryLabel(tenderRows, qrs, paidAmountNum, paidAmountNum > 0 ? `Issue · ${formatNPR(paidAmountNum)}` : 'Issue package'),
-        onClick: submit,
+        onClick: collect.ask,
         disabled: !!reason,
         loading: submitting,
       }}
     >
+      {collect.node}
       {isOverall ? (
         <FormBody>
           <div className="py-10 text-center">
