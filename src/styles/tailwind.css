@@ -1206,5 +1206,5 @@ html[data-app-banner] body::before {
   .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td[data-label]:nth-child(n+4):not(:last-child)::before { content: attr(data-label) ": "; color: var(--color-text-tertiary, #8a8a8a); }
   .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td:nth-child(n+4):not(:last-child) > * { display: inline !important; }
   .bui-table-scroller table:has(thead th:nth-child(5)) tbody tr > td:nth-child(n+4):not(:last-child)[data-empty] { display: none; }
-  .bui-table-scroller table:has(thead th:nth-child(5)) th:last-child:not(:first-child) { font-size: 0; } /* the ⋮ column needs no header text on a phone; the word stays for screen readers */
+  .bui-table-scroller table:not([aria-label="Bookings"]) th:last-child:not(:first-child) { font-size: 0; } /* the ⋮ column needs no header text on a phone; the word stays for screen readers */
 }

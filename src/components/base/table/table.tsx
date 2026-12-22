@@ -12,6 +12,7 @@ import {
 } from "react-aria-components";
 import type { TableProps as AriaTableProps } from "react-aria-components";
 import { cx } from "@/utils/cx";
+import { usePhoneCellLabels } from "./phone-labels";
 
 /**
  * Table primitive — built on react-aria-components `Table` for semantic markup,
@@ -177,6 +178,7 @@ export function Table({ size = "md", className, containerClassName, ref, ...prop
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   useOverlayScrollbar(rootRef, scrollerRef, trackRef, thumbRef);
+  usePhoneCellLabels(scrollerRef);
 
   return (
     <div ref={rootRef} className="group/table-scroll relative isolate w-full">
