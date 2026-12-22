@@ -207,7 +207,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
       <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 z-staff-sidebar bottom-[max(0.75rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-3xl border border-border-button-white bg-background-secondary-default p-1.5 shadow-sidebar">
         <div className="flex items-stretch gap-1">
           {phonePrimaryIds.map((id) => flatItems.find((i) => i.id === id)).filter(Boolean).map((item) => {
-            const on = active.tabId === item.id && !mobileOpen; // while the drawer is open only More is lit
+            const on = active.tabId === item.id && !mobileOpen && !onAssistantPage && !location.pathname.endsWith('/messages'); // while the drawer is open only More is lit
             const badge = item.id === 'dashboard' ? pendingApprovals : 0;
             return (
               <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
