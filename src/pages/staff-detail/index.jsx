@@ -790,7 +790,7 @@ const StaffDetailPage = () => {
 
               <div className={isEdit ? 'grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start' : ''}>
               {isEdit && (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-4 [&>*]:shrink-0">
                   <StaffSide
                     avatar={<Avatar size="lg" />} name={displayName}
                     statusNode={(statusText || shiftText || therapist?.is_active === false) ? (

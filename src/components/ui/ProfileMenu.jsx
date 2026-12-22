@@ -116,6 +116,7 @@ const ProfileMenu = ({ variant = 'avatar', collapsed = false }) => {
             <Icon name="Lock" size={18} className="text-text-tertiary" />
             <span className="flex-1 text-left">Lock screen</span>
           </Button></Tooltip>
+          {!canLock && <p className="px-3 pb-1.5 text-caption-2-regular text-text-tertiary">{pinHint(role, true)}</p>}
           <Button variant="ghost" size="sm" role="menuitem" className="w-full justify-start" onClick={run(() => signOut())}>
             <Icon name="LogOut" size={18} className="text-text-tertiary" />
             <span className="flex-1 text-left">Sign out</span>

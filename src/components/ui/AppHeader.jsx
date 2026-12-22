@@ -1,22 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import Icon from '../AppIcon';
 import NotificationBell from './NotificationBell';
 import RealtimeStatus from './RealtimeStatus';
 import { useNotifications } from '../../contexts/NotificationsContext';
-import Button from 'components/ui/Button';
+import BranchSwitcher from './BranchSwitcher';
+import ProfileMenu from './ProfileMenu';
+import { useOptionalCommandPalette } from '../CommandPalette/useCommandPalette';
 import { useOrg } from '../../contexts/OrgContext';
 
 // Shared top bar for the manager and staff dashboards. Per-dashboard bits come in as props:
 // `leftExtra` (e.g. the period filter) and the notification props passed straight to NotificationBell.
-// Phone (mockup 3): ☰ (opens the sidebar drawer, `onOpenMenu`), branch, bell; search and the account live in the drawer.
+// Phone: branch and bell; the pages are the bottom tab bar (StaffSidebar), whose More opens the drawer with search and the account.
 // The Assistant is the floating round button (StaffSidebar), not a header button.
 // The bell reads the shared NotificationsProvider feed. A page may pass `notifications` to add its own rows on top
 // (the manager dashboard merges its pending-discount rows); `unreadCount` then replaces the provider's count.
 const AppHeader = ({
   realtimeStatus,
   leftExtra = null,
-  onOpenMenu,
   inFrame = false, // inside the white page box (desktop): no own background, not sticky
   notifications,
   unreadCount,
@@ -28,6 +29,9 @@ const AppHeader = ({
   const { orgName } = useOrg();
   const { orgSlug } = useParams();
   const ctx = useNotifications();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const openPalette = useOptionalCommandPalette()?.openPalette;
   // A page title that repeats the breadcrumb ("Sales" > "Sales") is hidden in the header slot, for every page; the lead / actions beside it stay.
   // An area sub-page title (Settings > Services) moves into the breadcrumb instead of repeating under it.
   const [sub, setSub] = useState('');
@@ -55,8 +59,6 @@ const AppHeader = ({
         The bell always stays at the top right of row 1, on every page. A page that puts its own back-nav in the slot hides the default crumb. */}
     <div className={`h-12 lg:h-auto ${inFrame ? '' : 'px-gutter'} flex items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-5 lg:pt-1 lg:has-[#app-header-slot_nav]:[&_.crumb-default]:hidden`}>
       <div className="flex items-center gap-2 min-w-0 lg:col-start-1 lg:row-start-1 lg:min-h-8">
-        <Button variant="ghost" iconOnly iconName="Menu" aria-label="Menu" onClick={onOpenMenu} className="lg:hidden" />
-        {/* BranchSwitcher removed from the header for now; it moves inside another surface (component kept). */}
         {leftExtra}
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
@@ -66,10 +68,17 @@ const AppHeader = ({
             {sub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{sub}</span></>}
           </nav>
         )}
+        {/* The branch switcher is on every page, as on stage. The Dashboard draws its own beside the date from xl up, so here it shows below xl only. */}
+        <div className={`min-w-0 ml-3 ${crumb === 'Dashboard' ? 'xl:hidden' : ''}`}><BranchSwitcher /></div>
       </div>
       <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
         <RealtimeStatus status={realtimeStatus} />
+        {/* Phone: stage's set, in her look: Search, Assistant, bell, avatar. Desktop has them in the sidebar. */}
+        <div className="flex items-center gap-1 lg:hidden [&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button]:hover:bg-black/4">
+          <button type="button" onClick={() => openPalette?.()} aria-label="Search"><Icon name="Search" size={18} /></button>
+          {!pathname.endsWith('/assistant') && <button type="button" onClick={() => navigate(`/${orgSlug}/assistant`)} aria-label="Assistant"><Icon name="Sparkles" size={18} className="text-primary" /></button>}
+        </div>
         {(
           <div className="[&>button]:h-(--control-h) [&>button]:w-(--control-h) [&>button]:p-0 [&>button]:flex [&>button]:items-center [&>button]:justify-center [&>button]:rounded-spa-lg [&>button]:text-text-secondary [&>button:hover]:bg-black/4">
             <NotificationBell
@@ -84,6 +93,7 @@ const AppHeader = ({
             />
           </div>
         )}
+        <div className="lg:hidden"><ProfileMenu /></div>
       </div>
     </div>
   </header>

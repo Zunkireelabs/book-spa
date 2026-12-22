@@ -40,6 +40,15 @@ export const ToggleChip = ({ label, onClick }) => (
   </span>
 );
 
+// "All services", "All staff", "All categories", "All statuses"; a label that is not a plain noun ("Sold by", "Who", "Counts as") shows as it is.
+export const allOptionText = (label) => {
+  const l = String(label).toLowerCase();
+  if (/\b(by|at|as|free|happened)$|^who$/.test(l)) return String(label);
+  if (/(us|ss)$/.test(l)) return `All ${l}es`;
+  if (/(s|ff)$/.test(l)) return `All ${l}`;
+  return `All ${/[^aeiou]y$/.test(l) ? `${l.slice(0, -1)}ies` : `${l}s`}`;
+};
+
 // Dashed filter chip: "+ Therapist"; once set it turns solid with the value and an × to clear.
 export const FilterChip = ({ label, value, options, onChange, selectedLabel }) => {
   const [open, setOpen] = useState(false);
@@ -59,7 +68,7 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   if (!phone) {
     const ALL = '__all';
     const l = String(label).toLowerCase();
-    const allText = `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; // "All services", "All staff"
+    const allText = allOptionText(label);
     return (
       <Select aria-label={String(label)} isDisabled={options.length === 0} className="shrink-0" popoverClassName="min-w-40" selectedKey={set ? String(value) : ALL}
         onSelectionChange={(k) => onChange(k === ALL ? '' : options.find((o) => String(o.id) === String(k))?.id)}>

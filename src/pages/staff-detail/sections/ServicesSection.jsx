@@ -64,7 +64,7 @@ const ServicesEdit = ({ matrix, loading, error, onRetry, tickedSet, setTicked, r
                   return (
                     <Inner key={s.id}>
                       <CheckBox state={ticked ? 'all' : 'none'} disabled={readOnly || s.openToAll} label={s.name} onChange={() => toggleOne(s.id)} />
-                      <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{s.name}{s.openToAll && <span className="ml-2 text-body-2-regular text-text-tertiary">open to everyone</span>}</span>
+                      <span className="min-w-0 flex-1 break-words text-body-medium text-text-primary">{s.name}{s.openToAll && <span className="ml-2 text-body-2-regular text-text-tertiary">open to everyone</span>}</span>
                       <span className="hidden text-body-regular text-text-secondary sm:block">{s.durationMinutes ? `${s.durationMinutes} min` : ''}</span>
                       <Chip variant="subtle" color="gray">NPR {Math.round(Number(s.price) || 0).toLocaleString('en-IN')}</Chip>
                       <span className="w-8 text-right text-body-regular tabular-nums text-text-secondary">{s.bookings90d ? s.bookings90d : '—'}</span>
@@ -102,7 +102,7 @@ const ServicesView = ({ matrix, loading, error, onRetry, tickedSet }) => {
             <Panel key={c.id} label={c.name} headline={`${on.length} of ${c.services.length}`}>
               {on.map((s) => (
                 <Inner key={s.id}>
-                  <span className="min-w-0 flex-1 truncate text-body-medium text-text-primary">{s.name}</span>
+                  <span className="min-w-0 flex-1 break-words text-body-medium text-text-primary">{s.name}</span>
                   <span className="hidden text-body-regular text-text-secondary sm:block">{s.durationMinutes ? `${s.durationMinutes} min` : ''}</span>
                   <Chip variant="subtle" color="gray">NPR {Math.round(Number(s.price) || 0).toLocaleString('en-IN')}</Chip>
                 </Inner>

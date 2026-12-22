@@ -53,14 +53,14 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
 
   const dockOpen = !!useContext(AIAssistantContext)?.isOpen && !pathname.endsWith('/assistant');
   const desktop = useMediaQuery('(min-width: 1024px)'); // lg+: the header bar sits inside the page box (mockup 2A), phone keeps it on top
-  const headerBar = <AppHeader {...header} crumb={crumb} crumbTo={crumbTo} inFrame={desktop} onOpenMenu={() => setMenuOpen(true)} />;
+  const headerBar = <AppHeader {...header} crumb={crumb} crumbTo={crumbTo} inFrame={desktop} />;
   const fill = variant === 'fill';
   const padded = variant === 'page';
 
   return (
     <CommandPaletteProvider>
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-dim lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
-      <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
+      <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} onMobileOpen={() => setMenuOpen(true)} />
 
       <div className={`app-shell-main ${collapsed ? 'lg:ml-[84px]' : 'lg:ml-[284px]'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         {!desktop && headerBar}

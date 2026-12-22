@@ -49,8 +49,8 @@ const CustomerVouchersTab = ({ customerId }) => {
     return (
       <Inner key={v.id}>
         <Circle icon="Gift" fill="bg-accent" />
-        <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{v.voucherTypeName}</span>
-          <span className="block truncate text-body-2-regular text-text-secondary">{v.voucherCode} · <span className="tabular-nums">{formatNPR(v.remainingBalance)} of {formatNPR(v.totalAmountIssued)}</span>{v.expiryDate ? ` · until ${formatDate(v.expiryDate)}` : ''}</span></span>
+        <span className="min-w-0 flex-1"><span className="block line-clamp-2 break-words text-body-medium text-text-primary">{v.voucherTypeName}</span>
+          <span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">{v.voucherCode} · <span className="tabular-nums">{formatNPR(v.remainingBalance)} of {formatNPR(v.totalAmountIssued)}</span>{v.expiryDate ? ` · until ${formatDate(v.expiryDate)}` : ''}</span></span>
         <Chip variant="bold" color={st.color}>{st.label}</Chip>
       </Inner>
     );

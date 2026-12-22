@@ -93,7 +93,7 @@ const Spotlight = ({ slides, label = 'Highlights' }) => {
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
-      className="relative overflow-hidden rounded-[14px] text-white mt-5 min-h-[148px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#E9C66B]/60"
+      className="@container relative overflow-hidden rounded-[14px] text-white mt-5 min-h-[148px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#E9C66B]/60"
       style={{
         background: 'radial-gradient(90% 140% at 92% 0%, rgba(218,165,32,.30) 0%, rgba(218,165,32,0) 45%), radial-gradient(120% 160% at 100% 100%, #3E7A35 0%, rgba(45,90,39,0) 55%), linear-gradient(90deg, #0C1A0B 0%, #13280F 50%, #1E3B1A 100%)',
       }}
@@ -111,7 +111,7 @@ const Spotlight = ({ slides, label = 'Highlights' }) => {
               aria-hidden={!active}
               className={`[grid-area:1/1] flex items-center px-5 py-6 sm:px-8 sm:py-[26px] transition-opacity ${reducedMotion ? 'duration-0' : 'duration-200'} ${active ? 'opacity-100' : 'opacity-0 pointer-events-none invisible'}`}
             >
-              <div className={`relative z-1 min-w-0 pr-9 ${s.art ? 'lg:pr-[330px]' : ''} ${count > 1 ? 'pb-8 sm:pb-0' : ''}`}>
+              <div className={`relative z-1 min-w-0 pr-9 ${s.art ? '@4xl:pr-[330px]' : ''} ${count > 1 ? 'pb-8 sm:pb-0' : ''}`}>
                 <span className="inline-flex items-center gap-1.5 text-caption-2-semibold tracking-[.06em] uppercase text-[#E9C66B]">
                   <Icon name="Sparkles" size={13} />{s.eyebrow}
                 </span>
@@ -132,7 +132,7 @@ const Spotlight = ({ slides, label = 'Highlights' }) => {
                   )}
                 </div>
               </div>
-              {s.art && <div className="hidden lg:block absolute top-1/2 -translate-y-1/2 right-[150px] w-[260px] z-1" aria-hidden="true">{s.art}</div>}
+              {s.art && <div className="hidden @4xl:block absolute top-1/2 -translate-y-1/2 right-[150px] w-[260px] z-1" aria-hidden="true">{s.art}</div>}
             </div>
           );
         })}

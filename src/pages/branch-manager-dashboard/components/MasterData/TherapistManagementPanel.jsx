@@ -332,17 +332,17 @@ const TherapistManagementPanel = ({
   // Table is table-fixed with Name as the only flexible column, so optional columns are added by the width actually available (Name keeps >= NAME_MIN):
   // a viewport breakpoint can't know the sidebar and page padding, which is how Name collapsed to zero on a wide Overall window.
   const OPT = [ // in the order they are given up room, first = kept longest
-    ['today', active && isSm, 150], ['bookings', active && isMd, 150], ['nowAt', isOverall && isMd, 150],
-    ['services', isLg, 150], ['commission', isLg && canSeeRates, 150], ['phone', isXl, 150],
+    ['today', active && isSm, 120], ['bookings', active && isMd, 120], ['nowAt', isOverall && isMd, 120],
+    ['services', isLg, 120], ['commission', isLg && canSeeRates, 120], ['phone', isXl, 120],
   ];
   const fit = {};
-  let room = (tableW || (typeof window !== 'undefined' ? window.innerWidth : 1280)) - 150 - 28 - 60 - 150 - (isOverall ? 150 : 0);
+  let room = (tableW || (typeof window !== 'undefined' ? window.innerWidth : 1280)) - 120 - 28 - 60 - 120 - (isOverall ? 120 : 0);
   OPT.forEach(([id, want, w]) => { fit[id] = !!want && room >= w; if (fit[id]) room -= w; });
   const cols = { branch: isOverall, ...fit, totalServices: ov?.totalServices ?? 0 };
   const colCount = 3 + (cols.branch ? 1 : 0) + (cols.nowAt ? 1 : 0) + (cols.today ? 1 : 0) + (cols.bookings ? 1 : 0) + (cols.services ? 1 : 0) + (cols.commission ? 1 : 0) + (cols.phone ? 1 : 0) + 1;
-  // Every column but Name and the two edge ones shares one width, so the gaps between them are equal; Name takes the rest (the same share).
+  // Every column but Name and the two edge ones shares one width, so the gaps between them are equal; Name takes the rest (one and a half shares, so a name is not cut).
   const dataCols = colCount - 3; // everything but grip, Name and actions (Active included)
-  const dataColStyle = tableW ? { width: Math.floor((tableW - 28 - 60) / (1 + dataCols)) } : undefined;
+  const dataColStyle = tableW ? { width: Math.floor((tableW - 28 - 60) / (1.5 + dataCols)) } : undefined;
   const th = `h-[34px] ${stickyThClass(stuck)}`;
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const chipLabel = (opts, v) => opts.find((o) => o.id === v)?.label;

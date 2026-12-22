@@ -46,7 +46,7 @@ export const EmptyRow = ({ children }) => <Inner><p className="text-body-regular
 export const VisitRow = ({ date, time, service, staff, status, amount, chip, tone = 'neutral', onOpen }) => (
   <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 rounded-2lg border border-separator-border p-3 text-start hover:bg-background-primary-hover">
     <Circle icon="Scissors" fill={STATUS_FILL[status] || 'bg-text-tertiary'} />
-    <span className="min-w-0 flex-1"><span className="block truncate text-body-medium text-text-primary">{service}</span><span className="block truncate text-body-2-regular text-text-secondary">{[staff, time].filter(Boolean).join(' · ')}</span></span>
+    <span className="min-w-0 flex-1"><span className="block line-clamp-2 break-words text-body-medium text-text-primary">{service}</span><span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">{[staff, time].filter(Boolean).join(' · ')}</span></span>
     <DatePill>{date}</DatePill>
     <span className="hidden sm:block"><Chip variant="bold" color={STATUS_COLOR[status] || 'neutral'}>{status}</Chip></span>
     {chip && <span className="hidden md:block"><Chip variant="bold" color={TONE_COLOR[tone] || tone}>{chip}</Chip></span>}

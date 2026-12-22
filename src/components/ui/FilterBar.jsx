@@ -91,7 +91,7 @@ const FilterBar = ({
       )}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:justify-end">
         {presets.length > 0 && (
-          <div className="hidden lg:flex flex-nowrap shrink-0 items-center gap-2">
+          <div className="hidden lg:flex min-w-0 flex-wrap items-center gap-2">
             {presets.map((p) => (
               <Button key={p.label} variant="secondary" onClick={p.onClick} aria-pressed={!!p.active}
                 className={p.active ? 'bg-accent-50! border-accent-300! text-accent-700!' : ''}>

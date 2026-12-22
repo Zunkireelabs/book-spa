@@ -23,8 +23,8 @@ const CustomerPaymentsTab = ({ data, detail, canViewCustomerDetails = true, onOp
       <Inner key={i} className="flex-wrap sm:flex-nowrap">
         <Circle icon={refund ? 'RotateCcw' : 'Wallet'} fill={refund ? 'bg-error' : 'bg-success'} />
         <button type="button" onClick={() => onOpenBooking(h.bookingId)} className="min-w-0 flex-1 text-start hover:underline">
-          <span className="block truncate text-body-medium text-text-primary">{refund ? 'Refund' : upcoming ? 'Deposit' : h.serviceName}</span>
-          <span className="block truncate text-body-2-regular text-text-secondary">{`${upcoming || refund ? `${h.serviceName} · ` : ''}${shortDate(h.date)} visit · ${h.bookingNumber}`}{!refund && h.discountAmount > 0 ? ` · −${npr(h.discountAmount)} discount` : ''}</span>
+          <span className="block line-clamp-2 break-words text-body-medium text-text-primary">{refund ? 'Refund' : upcoming ? 'Deposit' : h.serviceName}</span>
+          <span className="block line-clamp-2 break-words text-body-2-regular text-text-secondary">{`${upcoming || refund ? `${h.serviceName} · ` : ''}${shortDate(h.date)} visit · ${h.bookingNumber}`}{!refund && h.discountAmount > 0 ? ` · −${npr(h.discountAmount)} discount` : ''}</span>
         </button>
         <DatePill>{moneyDay(e.at)}</DatePill>
         <span className="flex w-[104px] shrink-0 flex-col items-end gap-0.5">

@@ -12,6 +12,7 @@ import { Menu, MENU_CHECK } from '../../../../components/ui/ListToolbarKit';
 import { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { DateField } from '../../../../components/ui/PanelFormKit';
 import Button from '../../../../components/ui/Button';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import { Switch } from 'components/base/switch/switch';
 import { Select, SelectItem } from 'components/base/select/select';
 import { Pagination } from 'components/base/pagination/pagination';
@@ -158,14 +159,15 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
 const STRIP_COLS = { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5' };
 export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = `grid-cols-2 sm:grid-cols-3 ${STRIP_COLS[Math.min(Math.max(segments.length, 1), 5)]}` }) => (
   // BoardUI KPI card: soft grey tile, white icon chip (the segment colour), label, big figure + pill. Same look on every list page.
-  <div className={`grid ${gridClass} gap-3 mt-3 mb-3`} role="group" aria-label={ariaLabel}>
+  // Phone: one scrolling row (ScrollRow) so the list stays right under the cards; from sm up it is the grid.
+  <ScrollRow gap="gap-3" wrapperClassName="mt-3 mb-3" className={`sm:grid ${gridClass} sm:items-stretch sm:overflow-visible`} role="group" aria-label={ariaLabel}>
     {segments.map((s) => {
       const st = stats[s.id] || {};
       const on = selected === s.id;
       const hint = st.hint !== undefined ? st.hint : s.hint;
       return (
         <button key={s.id} type="button" aria-pressed={on} data-seg={s.id} onClick={() => onPick(s.id, on)}
-          className={`text-left p-4 rounded-2xl bg-background-secondary-default spa-transition-fast ${on ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : 'hover:bg-background-secondary-hover'} ${s.className || ''}`}>
+          className={`text-left p-4 rounded-2xl bg-background-secondary-default whitespace-normal max-sm:w-44 spa-transition-fast ${on ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : 'hover:bg-background-secondary-hover'} ${s.className || ''}`}>
           <span className="flex size-8 items-center justify-center rounded-lg bg-white"><i className="size-3 rounded-[3px]" style={{ background: s.color }} /></span>
           <span className="block mt-3 text-body-2-medium text-text-secondary">{s.label}</span>
           <span className="flex items-center gap-2 mt-0.5">
@@ -176,7 +178,7 @@ export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ari
         </button>
       );
     })}
-  </div>
+  </ScrollRow>
 );
 
 export const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -288,14 +290,19 @@ export const StatusSelect = ({ segments, stats = {}, selected, onPick, loading, 
   const cur = segments.find((s) => s.id === selected);
   const count = (id) => (loading ? null : stats[id]?.count);
   const dot = (c) => (c ? <i className="size-1.5 shrink-0 rounded-full" style={{ background: c }} /> : <i className="size-1.5 shrink-0" />);
+  const note = (s) => { const st = stats[s.id] || {}; return [st.sub, st.hint !== undefined ? st.hint : s.hint].filter(Boolean).join(' · '); };
   return (
-    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-52" selectedKey={cur ? cur.id : '__all'}
+    <Select aria-label={label} className="shrink-0" popoverClassName="min-w-60" selectedKey={cur ? cur.id : '__all'}
       onSelectionChange={(k) => { if (k === '__all') { if (cur) onPick(cur.id, true); } else if (!cur || cur.id !== k) onPick(String(k), false); }}
       renderValue={<span className="inline-flex items-center gap-1.5">{cur && dot(cur.color)}{cur ? cur.label : allLabel}{cur && <span className="tabular-nums text-text-tertiary" data-count={cur.id}>{count(cur.id)}</span>}</span>}>
       <SelectItem id="__all" textValue={allLabel}><span className="flex w-full items-center gap-2">{dot(null)}<span className="flex-1">{allLabel}</span></span></SelectItem>
       {segments.map((s) => (
         <SelectItem key={s.id} id={s.id} textValue={s.label}>
-          <span className="flex w-full items-center gap-2">{dot(s.color)}<span className="flex-1">{s.label}</span><span className="tabular-nums text-text-tertiary">{count(s.id)}</span></span>
+          <span className="flex w-full flex-col">
+            <span className="flex w-full items-center gap-2">{dot(s.color)}<span className="flex-1">{s.label}</span><span className="tabular-nums text-text-tertiary">{count(s.id)}</span></span>
+            {/* What the stage cards showed under the count (a money sub-figure and the hint) stays here, e.g. "NPR 0 to collect · Starts once fully paid". */}
+            {!loading && note(s) && <span className="pl-3.5 text-caption-2-regular text-text-tertiary">{note(s)}</span>}
+          </span>
         </SelectItem>
       ))}
     </Select>
