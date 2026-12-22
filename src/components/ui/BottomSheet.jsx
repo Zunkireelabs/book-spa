@@ -253,7 +253,7 @@ export function releaseSheetEntry() {
 }
 
 // handleOnly: no title bar and no ✕ (the booking card, mockup 3C); swipe down, scrim tap or Esc close it. `title` stays its accessible name.
-const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, floatingClose = false, handleOnly = false }) => {
+const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerExtra, floatingClose = false, handleOnly = false, popover = false }) => { // popover: a menu sheet opened from inside a modal (Checkout) sits above it
   const id = useId();
   const titleId = `bottom-sheet-title-${id}`;
   const panelRef = useRef(null);
@@ -341,12 +341,12 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
   return createPortal(
     <>
       <div
-        className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
+        className={`fixed inset-0 ${popover ? 'z-popover' : 'z-modal'} modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className="fixed inset-x-0 bottom-0 z-modal flex justify-center md:inset-0 md:items-center pointer-events-none"
+        className={`fixed inset-x-0 bottom-0 ${popover ? 'z-popover' : 'z-modal'} flex justify-center md:inset-0 md:items-center pointer-events-none`}
       >
         <div
           ref={panelRef}

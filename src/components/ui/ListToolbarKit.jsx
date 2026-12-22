@@ -149,7 +149,7 @@ export const Menu = ({ trigger, children, title }) => {
     <div className="relative" ref={ref}>
       {trigger(open, () => setOpen((o) => !o))}
       {open && phone && (
-        <BottomSheet isOpen onClose={() => setOpen(false)} title={title}>
+        <BottomSheet isOpen popover onClose={() => setOpen(false)} title={title}>
           <div className={`px-3 pt-1 pb-2 flex flex-col gap-1 ${SHEET_ROWS} [&_button]:w-full [&_button]:text-left [&_label]:flex`}>{children(() => setOpen(false))}</div>
         </BottomSheet>
       )}

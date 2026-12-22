@@ -12,7 +12,7 @@ const npr = (n) => `NPR ${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 
 // A line planned at 0 while another line has a discount, and that already carries one: Apply CLEARS it (ZNLY-402 A2), the preview says so.
 const planOn = (plan) => (plan?.total || 0) > 0;
-const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, values, onChange, use24h: use24hProp, canEdit, existingTotal, onRemove, removing }) => {
+const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, values, onChange, use24h: use24hProp, canEdit, existingTotal, onRemove, removing, hosted }) => {
   const [use24hPref] = useUse24h();
   const use24h = use24hProp ?? use24hPref;
   const cleared = (r, l) => planOn(plan) && l.amount === 0 && r.discount > 0;
@@ -34,6 +34,25 @@ const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, value
           </span>
         </div>
         {existingTotal > 0 && canEdit && <Button variant="secondary" size="small" onClick={onRemove} disabled={removing}>Remove the discount</Button>}
+      </div>
+    );
+  }
+  // Inside Checkout the services are already listed above (each with its own price): no second list, only the total discount.
+  // "Different discount per service" is not hosted: it shows the full list with a field on each service.
+  if (hosted && !perService) {
+    const total = planOn(plan) ? plan.total : existingTotal || 0;
+    return (
+      <div className="space-y-2" data-discount-lines data-discount-hosted>
+        {total > 0 && <div className="flex items-center justify-between rounded-2lg bg-background px-3 py-2 text-body-medium">
+          <span className="text-text-secondary">Total discount</span>
+          <span className={`tabular-nums font-medium ${planOn(plan) ? 'text-warning' : 'text-text-primary'}`} data-discount-total>{`− ${npr(total)}`}</span>
+        </div>}
+        <div className="flex justify-between px-3 text-body-medium font-semibold text-text-primary"><span>New total</span><span className="tabular-nums" data-discount-new-total>{npr(newTotal)}</span></div>
+        {/* Two columns, same as the % / NPR switch and the amount field below. */}
+        {canEdit && <div className="grid grid-cols-2 gap-2 pt-2">
+          <Button variant="secondary" size="small" className="min-w-0" onClick={onTogglePer}>Discount per service</Button>
+          <Button variant="secondary" size="small" className="min-w-0" onClick={onRemove} disabled={removing || !(existingTotal > 0)}>Remove the discount</Button>
+        </div>}
       </div>
     );
   }
@@ -85,7 +104,7 @@ const BookingDiscountLines = ({ rows, plan, perService, onTogglePer, type, value
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {canEdit && <Button variant="secondary" size="small" onClick={onTogglePer}>{perService ? 'Use one discount for the whole booking' : 'Set a different discount per service'}</Button>}
+        {canEdit && rows.length > 1 && <Button variant="secondary" size="small" onClick={onTogglePer}>{perService ? 'Use one discount for the whole booking' : 'Set a different discount per service'}</Button>}
         {existingTotal > 0 && canEdit && <Button variant="secondary" size="small" onClick={onRemove} disabled={removing}>Remove the discount</Button>}
       </div>
     </div>
