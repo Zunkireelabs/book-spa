@@ -12,6 +12,7 @@ import { Menu, MENU_CHECK } from '../../../../components/ui/ListToolbarKit';
 import { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { DateField } from '../../../../components/ui/PanelFormKit';
 import Button from '../../../../components/ui/Button';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import { Switch } from 'components/base/switch/switch';
 import { Select, SelectItem } from 'components/base/select/select';
 import { Pagination } from 'components/base/pagination/pagination';
@@ -158,14 +159,15 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
 const STRIP_COLS = { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5' };
 export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ariaLabel, gridClass = `grid-cols-2 sm:grid-cols-3 ${STRIP_COLS[Math.min(Math.max(segments.length, 1), 5)]}` }) => (
   // BoardUI KPI card: soft grey tile, white icon chip (the segment colour), label, big figure + pill. Same look on every list page.
-  <div className={`grid ${gridClass} gap-3 mt-3 mb-3`} role="group" aria-label={ariaLabel}>
+  // Phone: one scrolling row (ScrollRow) so the list stays right under the cards; from sm up it is the grid.
+  <ScrollRow gap="gap-3" wrapperClassName="mt-3 mb-3" className={`sm:grid ${gridClass} sm:items-stretch sm:overflow-visible`} role="group" aria-label={ariaLabel}>
     {segments.map((s) => {
       const st = stats[s.id] || {};
       const on = selected === s.id;
       const hint = st.hint !== undefined ? st.hint : s.hint;
       return (
         <button key={s.id} type="button" aria-pressed={on} data-seg={s.id} onClick={() => onPick(s.id, on)}
-          className={`text-left p-4 rounded-2xl bg-background-secondary-default spa-transition-fast ${on ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : 'hover:bg-background-secondary-hover'} ${s.className || ''}`}>
+          className={`text-left p-4 rounded-2xl bg-background-secondary-default whitespace-normal max-sm:w-44 spa-transition-fast ${on ? 'shadow-[inset_0_0_0_1.5px_var(--color-primary)]' : 'hover:bg-background-secondary-hover'} ${s.className || ''}`}>
           <span className="flex size-8 items-center justify-center rounded-lg bg-white"><i className="size-3 rounded-[3px]" style={{ background: s.color }} /></span>
           <span className="block mt-3 text-body-2-medium text-text-secondary">{s.label}</span>
           <span className="flex items-center gap-2 mt-0.5">
@@ -176,7 +178,7 @@ export const LifecycleStrip = ({ segments, stats, selected, onPick, loading, ari
         </button>
       );
     })}
-  </div>
+  </ScrollRow>
 );
 
 export const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');

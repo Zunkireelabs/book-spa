@@ -1015,6 +1015,23 @@ function SidebarBody({
   }, [activateSearch, hasSearch, onQuickSearch]);
 
   const teamOnTop = header === "team";
+  // A list longer than the panel scrolls: a fade at the bottom says more rows are below (a hidden menu item with no hint fails QS 11).
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return undefined;
+    const update = () => setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro?.disconnect();
+    };
+  }, [selected, collapsed]);
   return localize((
     <aside
       className={cx(
@@ -1040,7 +1057,8 @@ function SidebarBody({
           back from the rail's own padding, leaving every child exactly where
           it was. */}
       <NavPickContext value={onSubItemSelect}>
-      <div className="-m-[5px] flex min-h-0 w-[calc(100%+10px)] flex-col overflow-y-auto p-[5px] sidebar-scroll">
+      <div className="relative flex min-h-0 flex-col">
+      <div ref={scrollerRef} className="-m-[5px] flex min-h-0 w-[calc(100%+10px)] flex-col overflow-y-auto p-[5px] sidebar-scroll">
         {/* Everything else sits 6px further in. The 6px on top and the 6px
             under the tab row make its 12px to the profile row; with no tab
             row (or the rail's folded one) the same 6px puts the profile row
@@ -1273,6 +1291,8 @@ function SidebarBody({
             </nav>
           </div>
         </div>
+      </div>
+      {moreBelow && <span aria-hidden className={cx("pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-t to-transparent", flat ? "from-background-full" : "from-background-secondary-default")} />}
       </div>
       </NavPickContext>
 

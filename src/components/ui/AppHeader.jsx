@@ -5,6 +5,7 @@ import NotificationBell from './NotificationBell';
 import RealtimeStatus from './RealtimeStatus';
 import { useNotifications } from '../../contexts/NotificationsContext';
 import Button from 'components/ui/Button';
+import BranchSwitcher from './BranchSwitcher';
 import { useOrg } from '../../contexts/OrgContext';
 
 // Shared top bar for the manager and staff dashboards. Per-dashboard bits come in as props:
@@ -56,7 +57,6 @@ const AppHeader = ({
     <div className={`h-12 lg:h-auto ${inFrame ? '' : 'px-gutter'} flex items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-5 lg:pt-1 lg:has-[#app-header-slot_nav]:[&_.crumb-default]:hidden`}>
       <div className="flex items-center gap-2 min-w-0 lg:col-start-1 lg:row-start-1 lg:min-h-8">
         <Button variant="ghost" iconOnly iconName="Menu" aria-label="Menu" onClick={onOpenMenu} className="lg:hidden" />
-        {/* BranchSwitcher removed from the header for now; it moves inside another surface (component kept). */}
         {leftExtra}
         {/* Default breadcrumb on every page: Org > current page. Hidden when a page puts its own in the header slot (HeaderSlot). */}
         {crumb && (
@@ -66,6 +66,8 @@ const AppHeader = ({
             {sub && <><Icon name="ChevronRight" size={14} className="shrink-0" /><span className="text-text-secondary truncate">{sub}</span></>}
           </nav>
         )}
+        {/* The branch switcher is on every page, as on stage. The Dashboard draws its own beside the date from xl up, so here it shows below xl only. */}
+        <div className={`min-w-0 ml-3 ${crumb === 'Dashboard' ? 'xl:hidden' : ''}`}><BranchSwitcher /></div>
       </div>
       <div id="app-header-slot" className="flex-1 min-w-0 lg:min-h-9 lg:flex lg:items-start lg:[&>*]:flex-1 lg:[&>*]:min-w-0 lg:[&>*]:items-start lg:[&_h1]:leading-none lg:[&_h1[hidden]+div]:ml-auto empty:hidden lg:col-span-2 lg:col-start-1 lg:row-start-2" />
       <div className="flex items-center gap-2 shrink-0 lg:col-start-2 lg:row-start-1">
