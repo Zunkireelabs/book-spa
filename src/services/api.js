@@ -3710,16 +3710,6 @@ export async function fetchTherapistUserId(therapistId) {
   return data?.user_id || null;
 }
 
-// The price each line had before its last price edit, for the checkout's crossed-out price. { [bookingId]: { booked, base } }
-export async function fetchBookedPrices(bookingIds) {
-  const { data, error } = await supabase.from('booking_line_edits')
-    .select('booking_id, booked_price, new_base').in('booking_id', bookingIds).order('edited_at', { ascending: false });
-  if (error) return {};
-  const out = {};
-  for (const e of data || []) out[e.booking_id] ??= { booked: Number(e.booked_price), base: Number(e.new_base) };
-  return out;
-}
-
 // The edit history shown on the staff booking view (who changed the price / the staff, when, why). One read per booking, newest first.
 export async function fetchLineEdits(bookingId) {
   try {
