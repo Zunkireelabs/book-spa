@@ -32,7 +32,6 @@ const ExtraRow = ({
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
   const edit = () => { setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
   const [staffOpen, setStaffOpen] = React.useState(false);
-  const [roomOpen, setRoomOpen] = React.useState(false);   // the folded card's room chip opens the room list, like the staff name   // person cards: the folded card's staff name opens the staff list
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
   const picked = r.therapistId ? [pickerPeople.find((p) => p.id === r.therapistId) || { id: r.therapistId, name: 'Selected' }] : [];
@@ -85,6 +84,14 @@ const ExtraRow = ({
     const who = picked[0]?.name;
     const roomName = (rooms || []).find((x) => x.id === r.roomId)?.name;
     const price = canViewPrices ? priceText : '';
+    // The room chip opens the SAME room dropdown as the form's Room row (PickShell: popover on desktop, bottom sheet on phone), like the service picker.
+    const roomChip = rooms?.length > 0 && (
+      <RoomPickRow rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
+        onChange={(v) => patch(r.key, { roomId: v })} serviceName={svc.name} title={`Room for service ${n}`}
+        renderTrigger={({ open, toggle, btnRef }) => (
+          <button ref={btnRef} type="button" onClick={toggle} aria-haspopup="dialog" aria-expanded={open} aria-label={`Room for service ${n}: ${roomName || 'Any available'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><Icon name="DoorOpen" size={14} className="shrink-0" /><span className="truncate">{roomName || 'Any room'}</span></button>
+        )} />
+    );
     return (
       <div className="rounded-2lg border border-border bg-surface px-3 py-2.5 space-y-2" data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-service-folded>
       {/* Desktop: one row. Phone: name + status + price + menu on line 1, time + staff on line 2 (same as the booking panel rows). */}
@@ -96,14 +103,14 @@ const ExtraRow = ({
           {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
             <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
-            {rooms?.length > 0 && <button type="button" onClick={() => setRoomOpen((o) => !o)} aria-expanded={roomOpen} aria-label={`Room for service ${n}: ${roomName || 'Any available'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><Icon name="DoorOpen" size={14} className="shrink-0" /><span className="truncate">{roomName || 'Any room'}</span></button>}
+            {roomChip}
           </p>}
         </button>
         {needsStaff && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
             <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
-            {rooms?.length > 0 && <button type="button" onClick={() => setRoomOpen((o) => !o)} aria-expanded={roomOpen} aria-label={`Room for service ${n}: ${roomName || 'Any available'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><Icon name="DoorOpen" size={14} className="shrink-0" /><span className="truncate">{roomName || 'Any room'}</span></button>}
+            {roomChip}
           </div>
         )}
         </div>
@@ -117,10 +124,6 @@ const ExtraRow = ({
         </>)}</SideMenu></span>
       </div>
       {needsStaff && staffOpen && <div className="border-t border-border pt-2">{staffPicker(() => setStaffOpen(false))}</div>}
-      {rooms?.length > 0 && roomOpen && <div className="border-t border-border pt-2">
-        <RoomPickRow inline rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
-          onChange={(v) => { patch(r.key, { roomId: v }); setRoomOpen(false); }} serviceName={svc.name} title={`Room for service ${n}`} />
-      </div>}
       </div>
     );
   }

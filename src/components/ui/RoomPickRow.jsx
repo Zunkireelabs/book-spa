@@ -37,7 +37,7 @@ const Status = ({ st }) => (st.state ? (
 const RoomPickRow = ({
   rooms, bookings = [], date = '', startTime = '', durationMin = 60, value = '', onChange, minCapacity = 0,
   anyLabel = 'Any available', anyHint = 'We pick a free room when you save', roomWord = 'room', title = 'Room', sub = '',
-  disabled = false, invalid = false, ariaLabel, openSignal = 0, onSignalConsumed = null, serviceName = '', inline = false,
+  disabled = false, invalid = false, ariaLabel, openSignal = 0, onSignalConsumed = null, serviceName = '', inline = false, renderTrigger = null,
 }) => {
   const states = useMemo(() => roomStates({ rooms, bookings, date, startTime, durationMin, minCapacity }), [rooms, bookings, date, startTime, durationMin, minCapacity]);
   const selected = states.find((x) => x.room.id === value) || null;
@@ -51,7 +51,7 @@ const RoomPickRow = ({
   );
 
   return (
-    <PickShell inline={inline} tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} openSignal={openSignal} onSignalConsumed={onSignalConsumed}>
+    <PickShell inline={inline} renderTrigger={renderTrigger} tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} openSignal={openSignal} onSignalConsumed={onSignalConsumed}>
       {selected ? (
         <span className="flex-1 min-w-0" aria-label={ariaLabel}>
           <span className="block truncate text-sm font-body-medium text-text-primary">{selected.room.name}</span>
