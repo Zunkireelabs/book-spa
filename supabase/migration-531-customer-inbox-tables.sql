@@ -96,6 +96,8 @@ CREATE POLICY conversations_read ON public.conversations
   USING (org_id = (SELECT public.get_user_org_id())
          AND NOT (SELECT public.is_own_bookings_only())
          AND NOT (SELECT public.caller_hides_details())
+         -- ZNLY-812: customer messages are for admins and managers only, for now.
+         AND (SELECT public.get_user_role()) IN ('admin', 'admin_viewer', 'manager')
          AND (branch_id IS NULL
               OR (SELECT public.get_user_role()) IN ('admin', 'admin_viewer')
               OR branch_id = ANY ((SELECT public.get_user_branch_ids())::uuid[])));

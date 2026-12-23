@@ -34,7 +34,7 @@ BEGIN
   SELECT * INTO v FROM conversations c
   WHERE c.id = p_conversation_id
     AND c.org_id = get_user_org_id()
-    AND get_user_role() IN ('admin', 'manager', 'staff')
+    AND get_user_role() IN ('admin', 'manager')
     AND NOT is_own_bookings_only()
     AND NOT caller_hides_details()
     AND (c.branch_id IS NULL OR get_user_role() = 'admin' OR c.branch_id = ANY (get_user_branch_ids()))
