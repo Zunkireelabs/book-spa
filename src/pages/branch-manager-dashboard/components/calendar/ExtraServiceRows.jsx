@@ -10,6 +10,8 @@ import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
+import EditLineSheet from '../../../../components/ui/EditLineSheet';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
 import NumberField from '../../../../components/ui/NumberField';
 import SideMenu, { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
@@ -33,6 +35,9 @@ const ExtraRow = ({
   const [editing, setEditing] = React.useState(false);   // wizard + rooms: tapping the folded card brings back Service / Staff / Room; it folds again once a room is picked (no Cancel / Save step)
   const edit = () => { if (!!confirm && !flat && rooms?.length > 0) { setEditing(true); return; } setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
   const [staffOpen, setStaffOpen] = React.useState(false);
+  const { profile: viewer } = useAuth();
+  const [priceSheet, setPriceSheet] = React.useState(false);   // a saved service's price is changed in the shared price popup (EditLineSheet), the same one the booking panel and checkout use
+  const [priceSaved, setPriceSaved] = React.useState(false);
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
@@ -171,7 +176,15 @@ const ExtraRow = ({
         </div>
       )}
       <div className={flat ? 'contents' : 'flex flex-wrap items-center gap-x-6 gap-y-2.5 empty:hidden'}>
-      {canViewPrices && !locked && !confirm && (
+      {canViewPrices && !locked && r.bookingId && (
+        <div className="flex items-center gap-2 text-body-medium text-text-primary" data-service-price-edit>
+          <span className="font-body-medium">Price</span>
+          <span className="tabular-nums">{priceSaved ? 'Updated' : priceText}</span>
+          <LinkButton size="xs" onClick={() => setPriceSheet(true)}>Change price</LinkButton>
+        </div>
+      )}
+      {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
+      {canViewPrices && !locked && !confirm && !r.bookingId && (
         <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-2'}`} data-service-price-edit>
           <span className="font-body-medium">Price</span>
           <div className={flat ? 'w-full' : 'w-40'}><NumberField min="0" step="50" value={r.price ?? ''} placeholder={listPrice != null ? String(listPrice) : ''} aria-label={`Price of service ${n} in NPR`} onChange={(e) => patch(r.key, { price: e.target.value })} /></div>
