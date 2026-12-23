@@ -28,7 +28,7 @@ function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
 
 /* Live 3D snow (three.js): flakes at different depths, so near ones are big and fast and far ones small and slow, drifting and turning with the wind.
    Transparent canvas over the box, pointer-events none, stops when the tab is hidden, never starts for "reduce motion". */
-function Snow({ n = 55 }: { n?: number }) {
+function Snow({ n = 70 }: { n?: number }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -40,31 +40,31 @@ function Snow({ n = 55 }: { n?: number }) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
     camera.position.z = 12;
-    // A small six-armed crystal with little spikes, drawn once on a canvas (white; the material tints it).
-    const c = document.createElement("canvas"); c.width = c.height = 64;
-    const g = c.getContext("2d")!; g.translate(32, 32); g.lineCap = "round";
-    const arms = () => { for (let k = 0; k < 6; k++) { g.save(); g.rotate((k * Math.PI) / 3); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28);
-      g.moveTo(0, -16); g.lineTo(-7, -23); g.moveTo(0, -16); g.lineTo(7, -23); g.moveTo(0, -8); g.lineTo(-4.5, -13); g.moveTo(0, -8); g.lineTo(4.5, -13); g.stroke(); g.restore(); } };
-    // A soft sage-grey edge first (so white shows on the white page), then the white crystal on top.
-    g.strokeStyle = "rgba(96,130,106,.8)"; g.lineWidth = 5.2; arms();
-    g.strokeStyle = "#fff"; g.lineWidth = 3.6; arms();
     const W = 22, H = 16, D = 18;   // the box the flakes live in (world units)
     const pos = new Float32Array(n * 3), spd = new Float32Array(n), ph = new Float32Array(n);
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.35 + Math.random() * 0.6; ph[i] = Math.random() * 6.28; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aPh", new THREE.BufferAttribute(ph, 1));
-    // A white crystal with a soft sage edge; it flashes white now and then (glitter) and fades with height (see the vertex shader).
+    // Glitter, drawn in the shader (no image): a soft white bead with a silver-sage shadow so it reads on white, and a bright 4-point star
+    // flash that fires at a different moment for every flake. Opacity fades with height (thick at the top, gone at the bottom).
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uTime: { value: 0 }, uScale: { value: 300 } },
+      uniforms: { uTime: { value: 0 }, uScale: { value: 300 } },
       vertexShader: `attribute float aPh; uniform float uScale; uniform float uTime; varying float vFade; varying float vGlint;
         void main(){ vec4 mv=modelViewMatrix*vec4(position,1.);
-          float tw=pow(max(0.,sin(uTime*2.2+aPh*3.)),10.); vGlint=tw;   // a short white glitter flash, per flake
-          gl_PointSize=(0.75+0.25*tw)*uScale/-mv.z; gl_Position=projectionMatrix*mv;
+          float tw=pow(max(0.,sin(uTime*2.6+aPh*3.)),14.); vGlint=tw;
+          gl_PointSize=(0.5+1.0*tw)*uScale/-mv.z; gl_Position=projectionMatrix*mv;
           float y=gl_Position.y/gl_Position.w; vFade=smoothstep(-0.85,0.9,y); }`,
-      fragmentShader: `uniform sampler2D uMap; varying float vFade; varying float vGlint;
-        void main(){ vec4 t=texture2D(uMap,gl_PointCoord); vec3 col=mix(t.rgb,vec3(1.),vGlint*.6);
-          gl_FragColor=vec4(col,t.a*(.8+.2*vGlint)*vFade); }`,
+      fragmentShader: `varying float vFade; varying float vGlint;
+        float arm(vec2 p){ return smoothstep(.045,0.,abs(p.x))*smoothstep(.5,0.,abs(p.y)); }
+        void main(){ vec2 p=gl_PointCoord-.5; float r=length(p)*2.;
+          float bead=smoothstep(.5,.12,r)*(1.-vGlint*.4);
+          float halo=smoothstep(1.,.25,r)*.4;
+          vec2 q=vec2(p.x+p.y,p.x-p.y)*.7071;
+          float star=(arm(p)+arm(p.yx)+.55*(arm(q)+arm(q.yx)))*vGlint;
+          float white=clamp(bead+star,0.,1.);
+          vec3 col=mix(vec3(.50,.60,.54),vec3(1.),white);
+          gl_FragColor=vec4(col,max(max(halo,bead),star)*vFade); }`,
     });
     const pts = new THREE.Points(geo, mat); scene.add(pts);
     const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); mat.uniforms.uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y * 0.5; };
@@ -86,7 +86,7 @@ function Snow({ n = 55 }: { n?: number }) {
     };
     const onVis = () => { cancelAnimationFrame(raf); if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } };
     document.addEventListener("visibilitychange", onVis); raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); ro.disconnect(); geo.dispose(); mat.uniforms.uMap.value.dispose(); mat.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); ro.disconnect(); geo.dispose(); mat.dispose(); renderer.dispose(); renderer.domElement.remove(); };
   }, [n]);
   return <div ref={box} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden />;
 }
@@ -114,7 +114,7 @@ function App() {
 
       <section>
         <Label>2 · Live 3D snow in the chat</Label>
-        <div className="relative mx-auto flex h-[460px] w-[400px] max-w-full flex-col overflow-hidden rounded-2xl border border-separator-border bg-white">
+        <div className="relative mx-auto flex h-[460px] w-[400px] max-w-full flex-col overflow-hidden rounded-2xl border border-separator-border bg-gradient-to-b from-[#e9f1ea] via-white to-white">
           <header className="flex items-center gap-2 border-b border-separator-border px-4 py-3"><b className="text-body-medium text-text-primary">Assistant</b></header>
           <div className="flex flex-1 flex-col justify-end gap-3 p-4">
             <AgentMessage role="user" text="Who is free at 4pm today?" />
