@@ -1,16 +1,20 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { shrinkPhoto } from './shrinkPhoto';
+import { preparePhoto, thumbPathFor } from './shrinkPhoto';
 
 const MB = 1024 * 1024;
 const file = (size, type = 'image/jpeg', name = 'IMG_1.HEIC.jpeg') => new File([new Uint8Array(size)], name, { type });
 
 // jsdom/node have no real image decoding or canvas, so both are faked.
 function fakeBrowser({ width = 4032, height = 3024, outBytes = MB, broken = false } = {}) {
-  const canvas = {
+  const sizes = [];
+  const createElement = () => ({
     getContext: () => ({ fillRect: vi.fn(), drawImage: vi.fn() }),
-    toBlob: (cb) => cb(new Blob([new Uint8Array(outBytes)], { type: 'image/jpeg' })),
-  };
-  vi.stubGlobal('document', { createElement: () => canvas });
+    toBlob(cb) {
+      sizes.push([this.width, this.height]);
+      cb(new Blob([new Uint8Array(outBytes)], { type: 'image/jpeg' }));
+    },
+  });
+  vi.stubGlobal('document', { createElement });
   vi.stubGlobal('Image', class {
     naturalWidth = width;
     naturalHeight = height;
@@ -18,38 +22,48 @@ function fakeBrowser({ width = 4032, height = 3024, outBytes = MB, broken = fals
   });
   const revoke = vi.fn();
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: revoke });
-  return { canvas, revoke };
+  return { sizes, revoke };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('shrinkPhoto', () => {
-  it('returns a file of 2 MB or less, and any GIF, untouched', async () => {
-    const small = file(2 * MB);
-    const gif = file(3 * MB, 'image/gif', 'a.gif');
-    expect(await shrinkPhoto(small)).toBe(small);
-    expect(await shrinkPhoto(gif)).toBe(gif);
+describe('preparePhoto', () => {
+  it('keeps a file of 2 MB or less, and any GIF, untouched, and still makes a small copy', async () => {
+    fakeBrowser({ outBytes: 1000 });
+    for (const f of [file(2 * MB), file(3 * MB, 'image/gif', 'a.gif')]) {
+      const { photo, thumb } = await preparePhoto(f);
+      expect(photo).toBe(f);
+      expect(thumb.size).toBe(1000);
+    }
   });
 
-  it('shrinks a large photo to a JPEG with longest side 2400', async () => {
-    const { canvas, revoke } = fakeBrowser();
-    const out = await shrinkPhoto(file(6 * MB, 'image/png', 'scan.v2.png'));
-    expect([canvas.width, canvas.height]).toEqual([2400, 1800]);
-    expect([out.name, out.type, out.size]).toEqual(['scan.v2.jpg', 'image/jpeg', MB]);
+  it('shrinks a large photo to 2400 and the small copy to 480 on the longest side', async () => {
+    const { sizes, revoke } = fakeBrowser();
+    const { photo } = await preparePhoto(file(6 * MB, 'image/png', 'scan.v2.png'));
+    expect(sizes).toEqual([[2400, 1800], [480, 360]]);
+    expect([photo.name, photo.type, photo.size]).toEqual(['scan.v2.jpg', 'image/jpeg', MB]);
     expect(revoke).toHaveBeenCalled();
   });
 
   it('never enlarges', async () => {
-    const { canvas } = fakeBrowser({ width: 800, height: 600 });
-    await shrinkPhoto(file(3 * MB));
-    expect([canvas.width, canvas.height]).toEqual([800, 600]);
+    const { sizes } = fakeBrowser({ width: 400, height: 300 });
+    await preparePhoto(file(3 * MB));
+    expect(sizes).toEqual([[400, 300], [400, 300]]);
   });
 
-  it('keeps the original when decoding fails or the result is not smaller', async () => {
+  it('keeps the original when decoding fails (no small copy) or the result is not smaller', async () => {
     const big = file(3 * MB);
     fakeBrowser({ broken: true });
-    expect(await shrinkPhoto(big)).toBe(big);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await preparePhoto(big)).toEqual({ photo: big, thumb: null });
     fakeBrowser({ outBytes: 4 * MB });
-    expect(await shrinkPhoto(big)).toBe(big);
+    expect((await preparePhoto(big)).photo).toBe(big);
+  });
+});
+
+describe('thumbPathFor', () => {
+  it('names the small copy beside the photo', () => {
+    expect(thumbPathFor('o/b/customers/c/photos/abc.png')).toBe('o/b/customers/c/photos/abc.thumb.jpg');
+    expect(thumbPathFor('o.x/photos/abc.jpg')).toBe('o.x/photos/abc.thumb.jpg');
   });
 });
