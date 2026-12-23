@@ -19,6 +19,7 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
   const [retrying, setRetrying] = useState(false);
   const [attempt, setAttempt] = useState(0); // remounts the <img> on Try again even when the url is unchanged
   const stripRef = useRef(null);
+  const barRef = useRef(null);
   const touchX = useRef(null);
   const full = photo.photo_url;
   const isLoaded = loaded === full;
@@ -49,6 +50,10 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
     [photos[index + 1], photos[index - 1]].forEach((p) => { if (p?.photo_url) new Image().src = p.photo_url; });
   }, [isLoaded, index, photos]);
 
+  useEffect(() => { // deleting removes what had focus: keep it inside the view
+    if (!paused && document.activeElement === document.body) barRef.current?.closest('[role="dialog"]')?.focus();
+  }, [photos.length, paused]);
+
   const retry = async () => {
     setRetrying(true);
     await onRetry();
@@ -71,7 +76,7 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
       onClose={() => { if (!paused) onClose(); }}
       aria-label="Customer photos"
     >
-      <div className="flex items-center justify-between gap-3 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
+      <div ref={barRef} className="flex items-center justify-between gap-3 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3">
         <p className="text-sm tabular-nums">{index + 1} / {photos.length}{photo.created_at ? ` · ${addedOn(photo.created_at)}` : ''}</p>
         <div className="flex gap-2">
           {onDelete && <Tooltip label="Delete photo"><button type="button" aria-label="Delete photo" onClick={onDelete} className={ROUND}><Icon name="Trash2" size={20} /></button></Tooltip>}
