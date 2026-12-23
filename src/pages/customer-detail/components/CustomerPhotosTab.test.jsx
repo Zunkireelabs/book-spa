@@ -71,6 +71,31 @@ describe('customer photo tiles', () => {
   });
 });
 
+describe('who can add', () => {
+  it.each([false, true])('staff see no Add photo and no file input (compact: %s)', async (compact) => {
+    role = 'staff';
+    for (const n of [0, 3]) {
+      count = n;
+      render(<CustomerPhotosTab customerId="c" branchId="b" compact={compact} />);
+      if (n) await screen.findByRole('button', { name: 'Open photo 1' });
+      else await screen.findByText('No photos yet');
+      expect(screen.queryByText('Add photo')).toBeNull();
+      expect(document.querySelector('input[type="file"]')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each([false, true])('a manager can add, with and without photos (compact: %s)', async (compact) => {
+    for (const n of [0, 3]) {
+      count = n;
+      render(<CustomerPhotosTab customerId="c" branchId="b" compact={compact} />);
+      expect(await screen.findByRole('button', { name: 'Add photo' })).toBeTruthy();
+      expect(document.querySelector('input[type="file"]')).toBeTruthy();
+      cleanup();
+    }
+  });
+});
+
 describe('large view', () => {
   it('opens at the dimmed tile, moves with the arrow keys, closes with Esc, and loads full files one step at a time', async () => {
     await show(50);
