@@ -1,10 +1,13 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, lazy, Suspense, useContext, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import StaffSidebar from './StaffSidebar';
 import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import AppHeader from './AppHeader';
 import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
+import { CHRISTMAS_ENABLED } from '../../lib/featureFlags';
+
+const ChristmasSnow = lazy(() => import('./ChristmasSnow')); // three.js loads only when the Christmas flag is on
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -37,6 +40,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
 
   return (
     <CommandPaletteProvider>
+    {CHRISTMAS_ENABLED && <Suspense fallback={null}><ChristmasSnow /></Suspense>}
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-sidebar lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
       <StaffSidebar {...sidebar} />
 
