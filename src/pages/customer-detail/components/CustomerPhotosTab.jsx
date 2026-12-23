@@ -39,7 +39,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
       setError(result.error.message || 'Failed to upload photo.');
       return;
     }
-    load();
+    setPhotos(prev => [result.data, ...prev]); // no reload: the other tiles stay as they are
   };
 
   const handleDelete = async (photoId) => {
@@ -117,7 +117,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
       <div className="flex flex-wrap gap-3">
         {photos.map((p) => (
           <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
-            <img src={p.photo_url} alt="" className="w-full h-full object-cover" />
+            <img src={p.thumb_url || p.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
             {!viewOnly && <Tooltip label="Remove photo" className="contents"><button aria-label="Remove photo"
               type="button"
               onClick={() => setConfirmId(p.id)}

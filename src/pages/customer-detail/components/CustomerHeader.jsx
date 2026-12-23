@@ -42,7 +42,7 @@ const CustomerHeader = ({ loading, data, readOnly, isAdmin, showMessages, onBack
   useEffect(() => {
     if (!c?.id) return undefined;
     let alive = true;
-    fetchCustomerPhotos(c.id).then((r) => { if (alive) setPhotoUrl((r.data || [])[0]?.photo_url || null); });
+    fetchCustomerPhotos(c.id).then((r) => { if (alive) setPhotoUrl((r.data || [])[0]?.thumb_url || null); });
     return () => { alive = false; };
   }, [c?.id]);
   const segment = data ? LIFECYCLE.find((x) => x.id === data.stats.segment) : null;
