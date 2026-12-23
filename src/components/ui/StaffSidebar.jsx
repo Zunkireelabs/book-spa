@@ -172,14 +172,17 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
           <Link to={basePath} className="flex items-center gap-3 shrink-0">
               <div className="relative">
                 {isCollapsed ? (
-                  <span className="relative inline-flex">
-                    <img
-                      src={zennlyIcon}
-                      alt="Zennly"
-                      className={`w-auto shrink-0 h-10 rounded-md ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`}
-                    />
-                    {CHRISTMAS_ENABLED && <Cap top="-8%" />}
-                  </span>
+                  (() => {
+                    const icon = (
+                      <img
+                        src={zennlyIcon}
+                        alt="Zennly"
+                        className={`w-auto shrink-0 h-10 rounded-md ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`}
+                      />
+                    );
+                    // No wrapper with the flag off: it moves the icon.
+                    return CHRISTMAS_ENABLED ? <span className="relative inline-flex">{icon}<Cap top="-8%" /></span> : icon;
+                  })()
                 ) : (
                   <BrandMark className={`h-6 w-auto ml-2 shrink-0 ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`} />
                 )}

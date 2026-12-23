@@ -23,14 +23,14 @@ const ChristmasSleigh = () => {
     if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     // Rides along the snow line, then near the right corner lifts off, shrinks and fades into the sky.
     const run = el.animate([
-      { left: '-90px', transform: 'translateY(0) rotate(0deg) scale(1)', opacity: 1, offset: 0 },
-      { left: 'calc(100% - 150px)', transform: 'translateY(0) rotate(0deg) scale(1)', opacity: 1, offset: 0.86 },
-      { left: 'calc(100% - 20px)', transform: 'translateY(-80px) rotate(-16deg) scale(0.4)', opacity: 0, offset: 1 },
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1, offset: 0 },
+      { transform: 'translate(calc(100cqw - 60px), 0) rotate(0deg) scale(1)', opacity: 1, offset: 0.86 },
+      { transform: 'translate(calc(100cqw + 70px), -80px) rotate(-16deg) scale(0.4)', opacity: 0, offset: 1 },
     ], { duration: 18000, iterations: Infinity });
     return () => run.cancel();
   }, []);
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-[101] h-0">
+    <div aria-hidden="true" className="pointer-events-none relative z-header h-0 shrink-0 [container-type:inline-size]">
       <svg width="0" height="0" className="absolute" aria-hidden="true">
         <defs>
           <filter id="xmas-snow-app" x="-6%" y="-60%" width="112%" height="240%" colorInterpolationFilters="sRGB">
@@ -47,7 +47,7 @@ const ChristmasSleigh = () => {
       </svg>
       <img ref={img} src={sleigh} alt="" className="absolute -top-[31px] h-[34px] w-auto" style={{ left: '-90px' }} />
       {CLUMPS.map(({ style, d }) => (
-        <svg key={d + style.left + style.right} viewBox="0 0 200 60" preserveAspectRatio="none" className="absolute block" style={{ ...style, filter: 'url(#xmas-snow-app)', overflow: 'visible' }}>
+        <svg key={d + style.left + style.right} viewBox="0 0 200 60" preserveAspectRatio="none" className="absolute block max-lg:origin-top max-lg:scale-y-50" style={{ ...style, filter: 'url(#xmas-snow-app)', overflow: 'visible' }}>
           <path fill="#fff" d={d} />
         </svg>
       ))}

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 // Christmas: live 3D snow (three.js) over the whole app. Small six-armed crystals at different depths (near = bigger and faster), thick at the top of the
 // screen, lighter in the middle, gone by the bottom. pointer-events none, stops when the tab is hidden, never starts for "reduce motion".
-// Loaded lazily from AppShell, only when CHRISTMAS_ENABLED (src/lib/featureFlags.js), so three.js is not in the normal bundle.
+// Loaded lazily by ChristmasSnowLayer, only when CHRISTMAS_ENABLED and on computer screens (src/lib/featureFlags.js), so three.js is not in the normal bundle.
 const N = 110;
 const H = 16, D = 18;   // the box the flakes live in (world units); the width follows the screen
 
