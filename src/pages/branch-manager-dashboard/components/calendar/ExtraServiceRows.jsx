@@ -104,14 +104,14 @@ const ExtraRow = ({
           {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary max-sm:col-span-4">Service {n}</p>}
           <p className="min-w-0 truncate text-body-medium font-medium text-text-primary max-sm:order-1">{svc.name}</p>
           {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
-            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
+            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
             {roomChip}
           </p>}
         </button>
         {needsStaff && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
-            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
+            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
             {roomChip}
           </div>
