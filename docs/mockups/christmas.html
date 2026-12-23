@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Christmas touches</title>
+<link rel="stylesheet" href="/docs/mockups/mock.css">
+<style>
+  body{background:#f4f4f3}
+  @keyframes snowfall{from{transform:translate3d(0,-10%,0)}to{transform:translate3d(var(--drift),110cqh,0)}}
+  .snow{container-type:size;position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .snow i{position:absolute;top:0;border-radius:9999px;background:#fff;border:1px solid #b9d2ec;box-shadow:0 0 4px rgba(110,160,215,.7);animation:snowfall linear infinite}
+  @media (prefers-reduced-motion:reduce){.snow{display:none}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/docs/mockups/christmas.tsx"></script>
+</body>
+</html>
