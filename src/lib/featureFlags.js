@@ -51,3 +51,6 @@ export const GROUP_BOOKING_ENABLED = import.meta.env.VITE_ENABLE_GROUP_BOOKING =
 // Customer messages inside the Assistant tab (inbox of chats from the spa's sites). Needs migrations 531-532 (ZNLY-812).
 // Gate the sidebar row and the /messages route behind this.
 export const CUSTOMER_MESSAGES_ENABLED = import.meta.env.VITE_ENABLE_CUSTOMER_MESSAGES === 'true';
+
+// Christmas look (Santa cap on the logo + falling snow). Seasonal: turn it off by removing the line from .env.staging / .env.production. Needs no schema.
+export const CHRISTMAS_ENABLED = import.meta.env.VITE_ENABLE_CHRISTMAS === 'true';

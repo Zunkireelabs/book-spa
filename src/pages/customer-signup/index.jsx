@@ -1,4 +1,7 @@
 import React from 'react';
+import ChristmasSnowLayer from 'components/ui/ChristmasSnowLayer';
+import { Cap } from 'components/ui/BrandMark';
+import { CHRISTMAS_ENABLED } from 'lib/featureFlags';
 import '../provider-profile-flow/zennly-theme.css'; // tenant button colours (.zn-buttons)
 import { useTenant } from 'contexts/TenantContext';
 import CustomerSignupForm from './components/CustomerSignupForm';
@@ -7,10 +10,13 @@ const CustomerSignup = () => {
   const { orgName } = useTenant();
 
   return (
+    <>
+    <ChristmasSnowLayer />
     <div className="login-page min-h-screen bg-background flex flex-col">
       <header className="shrink-0 px-6 md:px-8 py-5 flex items-center">
-        <span className="text-lg font-semibold text-text-primary tracking-tight">
+        <span className="relative inline-flex text-lg font-semibold text-text-primary tracking-tight">
           {orgName || 'Zennly'}
+          {CHRISTMAS_ENABLED && <Cap />}
         </span>
       </header>
 
@@ -29,6 +35,7 @@ const CustomerSignup = () => {
         </div>
       </main>
     </div>
+    </>
   );
 };
 
