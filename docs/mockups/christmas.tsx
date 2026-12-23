@@ -28,7 +28,7 @@ function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
 
 /* Live 3D snow (three.js): flakes at different depths, so near ones are big and fast and far ones small and slow, drifting and turning with the wind.
    Transparent canvas over the box, pointer-events none, stops when the tab is hidden, never starts for "reduce motion". */
-function Snow({ n = 450 }: { n?: number }) {
+function Snow({ n = 60 }: { n?: number }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -40,16 +40,21 @@ function Snow({ n = 450 }: { n?: number }) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
     camera.position.z = 12;
-    // A soft round flake, drawn once on a small canvas.
+    // A small six-armed crystal with little spikes, drawn once on a canvas (white; the material tints it).
     const c = document.createElement("canvas"); c.width = c.height = 64;
-    const g = c.getContext("2d")!; const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(0.5, "rgba(255,255,255,.9)"); grad.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+    const g = c.getContext("2d")!; g.translate(32, 32); g.strokeStyle = "#fff"; g.lineCap = "round"; g.lineWidth = 3.2;
+    for (let k = 0; k < 6; k++) {
+      g.save(); g.rotate((k * Math.PI) / 3);
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28);
+      g.moveTo(0, -16); g.lineTo(-7, -23); g.moveTo(0, -16); g.lineTo(7, -23);
+      g.moveTo(0, -8); g.lineTo(-4.5, -13); g.moveTo(0, -8); g.lineTo(4.5, -13);
+      g.stroke(); g.restore();
+    }
     const W = 22, H = 16, D = 18;   // the box the flakes live in (world units)
     const pos = new Float32Array(n * 3), spd = new Float32Array(n), ph = new Float32Array(n);
-    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.5 + Math.random() * 1.1; ph[i] = Math.random() * 6.28; }
+    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.35 + Math.random() * 0.6; ph[i] = Math.random() * 6.28; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.42, sizeAttenuation: true, transparent: true, depthWrite: false, color: 0x9cc3ec, alphaTest: 0.02 });
+    const mat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.55, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false, color: 0x86aedb, alphaTest: 0.02 });
     const pts = new THREE.Points(geo, mat); scene.add(pts);
     const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
     fit(); const ro = new ResizeObserver(fit); ro.observe(el);
