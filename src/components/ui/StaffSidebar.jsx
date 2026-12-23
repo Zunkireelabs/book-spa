@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
-import BrandMark from './BrandMark';
+import BrandMark, { Cap } from './BrandMark';
+import { CHRISTMAS_ENABLED } from '../../lib/featureFlags';
 import zennlyIcon from 'assets/brand/zennly-icon.png';
 import { useAuth } from 'contexts/AuthContext';
 import { useLock } from 'contexts/LockContext';
@@ -171,11 +172,14 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
           <Link to={basePath} className="flex items-center gap-3 shrink-0">
               <div className="relative">
                 {isCollapsed ? (
-                  <img
-                    src={zennlyIcon}
-                    alt="Zennly"
-                    className={`w-auto shrink-0 h-10 rounded-md ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`}
-                  />
+                  <span className="relative inline-flex">
+                    <img
+                      src={zennlyIcon}
+                      alt="Zennly"
+                      className={`w-auto shrink-0 h-10 rounded-md ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`}
+                    />
+                    {CHRISTMAS_ENABLED && <Cap top="-8%" />}
+                  </span>
                 ) : (
                   <BrandMark className={`h-6 w-auto ml-2 shrink-0 ${showWorldCupKick ? 'zenly-wc-bubble' : ''}`} />
                 )}

@@ -7,6 +7,7 @@ import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
 import { CHRISTMAS_ENABLED } from '../../lib/featureFlags';
 
+const ChristmasSleigh = lazy(() => import('./ChristmasSleigh'));
 const ChristmasSnow = lazy(() => import('./ChristmasSnow')); // three.js loads only when the Christmas flag is on
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
@@ -49,7 +50,8 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside = nul
         {banner}
         {floating}
 
-        <div className={`relative z-0 flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
+        <div className={`relative ${CHRISTMAS_ENABLED ? '' : 'z-0'} flex ${asideOpen ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
+          {CHRISTMAS_ENABLED && <Suspense fallback={null}><ChristmasSleigh /></Suspense>}
           <main className="app-shell-frame flex-1 min-w-0 min-h-0 overflow-clip rounded-tl-2xl border-l border-t border-border bg-surface-dim">
             <ScrollerContext.Provider value={scrollerRef}>
               <div
