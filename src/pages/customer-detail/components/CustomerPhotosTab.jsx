@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Icon from '../../../components/AppIcon';
-import { useViewOnly } from '../../../contexts/AuthContext';
+import { useAuth, useViewOnly } from '../../../contexts/AuthContext';
+import { useViewportWidth } from '../../../hooks/useViewportWidth';
+import PhotoViewer from './PhotoViewer';
 import ConfirmDialog from '../../../components/ui/ConfirmDialog';
 import { fetchCustomerPhotos, uploadCustomerPhoto, deleteCustomerPhoto } from '../../../services/api';
 import Tooltip from 'components/ui/Tooltip';
@@ -8,13 +10,26 @@ import Tooltip from 'components/ui/Tooltip';
 // `compact` is used inside CustomerEditModal's Photo sub-tab (small space,
 // keeps the dashed-tile-in-grid pattern). The default (full Photos tab)
 // shows Timely's bigger "Let's add some photos" empty state instead.
+// Tiles: phones show 3 per row and at most 6; wider screens show one row of as many as fit at TILE_MIN px or more
+// (the CSS grid below lays out the same number), and the last one counts the rest.
+const TILE_MIN = 112;
+const TILE_GAP = 12;
+const PHONE_PLACES = 6;
+
 const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   const viewOnly = useViewOnly();
+  const { profile } = useAuth();
+  const canDelete = !viewOnly && ['manager', 'admin'].includes(profile?.role); // the delete policy (migration-280)
+  const wide = useViewportWidth() >= 640;
+  const [grid, setGrid] = useState(null);
+  const [columns, setColumns] = useState(0);
+  const [viewIndex, setViewIndex] = useState(null);
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
+  const [deleteError, setDeleteError] = useState(null);
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -26,6 +41,22 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   }, [customerId]);
 
   useEffect(() => { load(); }, [load]);
+
+  useLayoutEffect(() => { // measured before paint, so the row never jumps on first load
+    if (!grid) return undefined;
+    const measure = () => setColumns(Math.max(1, Math.floor((grid.clientWidth + TILE_GAP) / (TILE_MIN + TILE_GAP))));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+
+  // Try again in the large view: fresh signed links for every photo, without the spinner.
+  const refresh = async () => {
+    const result = await fetchCustomerPhotos(customerId);
+    if (!result.error) setPhotos(result.data || []);
+  };
 
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -42,22 +73,32 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     setPhotos(prev => [result.data, ...prev]); // no reload: the other tiles stay as they are
   };
 
+  const closeConfirm = () => { setConfirmId(null); setDeleteError(null); };
+
   const handleDelete = async (photoId) => {
     setDeletingId(photoId);
+    setDeleteError(null);
     const result = await deleteCustomerPhoto(photoId);
     setDeletingId(null);
-    setConfirmId(null);
     if (result.error) {
-      setError(result.error.message || 'Failed to delete photo.');
+      setDeleteError(result.error.message || 'Failed to delete photo.'); // shown in the dialog, which may sit over the large view
       return;
     }
-    setPhotos(prev => prev.filter(p => p.id !== photoId));
+    closeConfirm();
+    const left = photos.filter(p => p.id !== photoId);
+    setPhotos(left);
+    if (viewIndex !== null) setViewIndex(left.length ? Math.min(viewIndex, left.length - 1) : null);
   };
+
+  const heading = <h2 className="text-sm font-semibold text-text-primary">Photos</h2>;
 
   if (loading) {
     return (
-      <div className="py-6 text-center">
-        <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
+      <div className="space-y-3">
+        {heading}
+        <div className="py-6 text-center">
+          <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto" />
+        </div>
       </div>
     );
   }
@@ -73,11 +114,14 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     />
   );
 
-  if (viewOnly && photos.length === 0) return <p className="py-8 text-center font-body text-sm text-text-tertiary">No photos yet</p>;
+  if (viewOnly && photos.length === 0) {
+    return <div>{heading}<p className="py-8 text-center font-body text-sm text-text-tertiary">No photos yet</p></div>;
+  }
 
   if (!compact && photos.length === 0) {
     return (
       <div className="space-y-3">
+        {heading}
         {error && (
           <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
             <Icon name="AlertCircle" size={16} />
@@ -105,8 +149,27 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     );
   }
 
+  const places = wide ? columns : PHONE_PLACES;
+  const hidden = Math.max(0, photos.length - places);
+
   return (
     <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        {heading}
+        {!viewOnly && photos.length > 0 && (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-spa border border-border bg-background hover:bg-background/80 disabled:opacity-50 spa-transition-fast text-sm text-text-secondary"
+          >
+            <Icon name="Upload" size={14} />
+            {uploading ? 'Uploading...' : 'Add photo'}
+          </button>
+        )}
+      </div>
+      {!viewOnly && hiddenInput}
+
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
           <Icon name="AlertCircle" size={16} />
@@ -114,37 +177,77 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        {photos.map((p) => (
-          <div key={p.id} className="relative group w-28 h-40 shrink-0 rounded-spa overflow-hidden border border-border">
-            <img src={p.thumb_url || p.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
-            {!viewOnly && <Tooltip label="Remove photo" className="contents"><button aria-label="Remove photo"
-              type="button"
-              onClick={() => setConfirmId(p.id)}
-              disabled={deletingId === p.id}
-              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 hover:bg-error flex items-center justify-center spa-transition-fast opacity-0 group-hover:opacity-100"
-            >
-              <Icon name="Trash2" size={12} className="text-white" />
-            </button></Tooltip>}
-          </div>
-        ))}
-
-        {!viewOnly && (
-          <label className="cursor-pointer flex flex-col items-center justify-center w-28 h-40 shrink-0 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center">
+      {photos.length === 0 ? ( // only the edit window gets here: the Files tab has its own empty state above
+        !viewOnly && (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="flex flex-col items-center justify-center w-28 h-40 border-2 border-dashed border-border rounded-spa hover:border-primary/50 hover:bg-primary/5 spa-transition-fast text-center"
+          >
             <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
             <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
-            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleUpload} disabled={uploading} className="hidden" />
-          </label>
-        )}
-      </div>
+          </button>
+        )
+      ) : (
+        <div ref={setGrid} className="grid grid-cols-3 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+          {photos.slice(0, places).map((p, i) => {
+            const more = hidden > 0 && i === places - 1;
+            return (
+              <div key={p.id} className="relative aspect-[7/10] rounded-spa overflow-hidden border border-border">
+                <button
+                  type="button"
+                  aria-label={more ? `Show all ${photos.length} photos` : `Open photo ${i + 1}`}
+                  onClick={() => setViewIndex(i)}
+                  className="absolute inset-0 w-full h-full rounded-spa focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <img src={p.thumb_url || p.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                  {more && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white text-[22px] font-semibold">
+                      +{hidden}
+                    </span>
+                  )}
+                </button>
+                {canDelete && !more && (
+                  <Tooltip label="Delete photo" className="contents">
+                    <button
+                      type="button"
+                      aria-label={`Delete photo ${i + 1}`}
+                      onClick={() => setConfirmId(p.id)}
+                      className="group absolute top-0 right-0 w-10 h-10 flex items-center justify-center"
+                    >
+                      <span className="w-7 h-7 rounded-full bg-black/55 group-hover:bg-error text-white flex items-center justify-center spa-transition-fast">
+                        <Icon name="Trash2" size={14} />
+                      </span>
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {viewIndex !== null && photos[viewIndex] && (
+        <PhotoViewer
+          photos={photos}
+          index={viewIndex}
+          onIndex={setViewIndex}
+          onClose={() => setViewIndex(null)}
+          onDelete={canDelete ? () => setConfirmId(photos[viewIndex].id) : null}
+          onRetry={refresh}
+          paused={Boolean(confirmId)}
+        />
+      )}
       {confirmId && (
         <ConfirmDialog
           title="Delete this photo?"
           message="It can't be undone."
           confirmLabel="Delete"
           requireReason={false}
+          error={deleteError}
           onConfirm={() => handleDelete(confirmId)}
-          onClose={() => setConfirmId(null)}
+          onClose={closeConfirm}
           isSubmitting={deletingId === confirmId}
         />
       )}
