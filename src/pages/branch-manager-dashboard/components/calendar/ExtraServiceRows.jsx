@@ -98,28 +98,28 @@ const ExtraRow = ({
     return (
       <div className="rounded-2lg border border-border bg-surface px-3 py-2.5 space-y-2" data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-service-folded>
       {/* Desktop: one row. Phone: name + status + price + menu on line 1, time + staff on line 2 (same as the booking panel rows). */}
-      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-0.5 sm:flex">
-        <div className="contents sm:block sm:min-w-0 sm:flex-1">
-        <button type="button" onClick={edit} aria-label={`Edit service ${n}`} className="contents text-left sm:block sm:w-full sm:min-w-0">
-          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary max-sm:col-span-4">Service {n}</p>}
-          <p className="min-w-0 truncate text-body-medium font-medium text-text-primary max-sm:order-1">{svc.name}</p>
-          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
-            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-0.5">
+        <div className="contents">
+        <button type="button" onClick={edit} aria-label={`Edit service ${n}`} className="contents text-left">
+          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary col-span-4">Service {n}</p>}
+          <p className="min-w-0 truncate text-body-medium font-medium text-text-primary order-1">{svc.name}</p>
+          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-4">
+            <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
             {roomChip}
           </p>}
         </button>
         {needsStaff && (
-          <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
-            <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
+          <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary order-5 col-span-4">
+            <span className="shrink-0 whitespace-nowrap tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
             {roomChip}
           </div>
         )}
         </div>
-        <span className="contents max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
-        {price && <span className="max-sm:order-3 sm:w-24 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
-        <span className="contents max-sm:block max-sm:order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
+        <span className="flex items-center gap-1 order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
+        {price && <span className="order-3 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
+        <span className="block order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
           {(!solo || flat || !editMode) && <>{MENU_DIVIDER}
