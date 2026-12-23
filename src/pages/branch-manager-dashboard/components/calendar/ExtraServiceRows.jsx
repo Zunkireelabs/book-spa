@@ -32,6 +32,7 @@ const ExtraRow = ({
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
   const edit = () => { setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
   const [staffOpen, setStaffOpen] = React.useState(false);
+  const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
   const picked = r.therapistId ? [pickerPeople.find((p) => p.id === r.therapistId) || { id: r.therapistId, name: 'Selected' }] : [];
@@ -80,7 +81,8 @@ const ExtraRow = ({
             renderPicker={staffPicker}
           />
   );
-  if ((!isLast || !!confirm || flat) && !open && svc && !shown && !locked) {
+  const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
+  if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && svc && !shown && !locked) {
     const who = picked[0]?.name;
     const roomName = (rooms || []).find((x) => x.id === r.roomId)?.name;
     const price = canViewPrices ? priceText : '';
@@ -193,7 +195,7 @@ const ExtraRow = ({
         <div {...(isFirst ? { 'data-qc-field': 'room' } : {})}>
           <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-body-medium text-text-primary">Room <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></p>
           <RoomPickRow inline={!flat} rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
-            onChange={(v) => patch(r.key, { roomId: v })} serviceName={svc.name} disabled={!!locked} title={`Room for service ${n}`} />
+            onChange={(v) => { patch(r.key, { roomId: v }); setRoomPicked(true); }} serviceName={svc.name} disabled={!!locked} title={`Room for service ${n}`} />
         </div>
       )}
       {t.waitFrom != null && !locked && !shown && r.therapistId && (
