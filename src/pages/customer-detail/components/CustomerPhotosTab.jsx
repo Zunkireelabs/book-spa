@@ -19,7 +19,7 @@ const PHONE_PLACES = 6;
 const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   const viewOnly = useViewOnly();
   const { profile } = useAuth();
-  const canDelete = !viewOnly && ['manager', 'admin'].includes(profile?.role); // the delete policy (migration-280)
+  const canEdit = !viewOnly && ['manager', 'admin'].includes(profile?.role); // the insert and delete policies (migration-280)
   const wide = useViewportWidth() >= 640;
   const [grid, setGrid] = useState(null);
   const [columns, setColumns] = useState(0);
@@ -114,7 +114,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     />
   );
 
-  if (viewOnly && photos.length === 0) {
+  if (!canEdit && photos.length === 0) {
     return <div>{heading}<p className="py-8 text-center font-body text-sm text-text-tertiary">No photos yet</p></div>;
   }
 
@@ -156,7 +156,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         {heading}
-        {!viewOnly && photos.length > 0 && (
+        {canEdit && photos.length > 0 && (
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -168,7 +168,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           </button>
         )}
       </div>
-      {!viewOnly && hiddenInput}
+      {canEdit && hiddenInput}
 
       {error && (
         <div className="flex items-center gap-2 p-3 bg-error/10 border border-error/20 rounded-spa text-error text-sm">
@@ -177,8 +177,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
         </div>
       )}
 
-      {photos.length === 0 ? ( // only the edit window gets here: the Files tab has its own empty state above
-        !viewOnly && (
+      {photos.length === 0 ? ( // only an editor in the edit window gets here
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -188,7 +187,6 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
             <Icon name="Upload" size={20} className="text-text-tertiary mb-1" />
             <span className="font-caption text-xs text-text-secondary px-2">{uploading ? 'Uploading...' : 'Add photo'}</span>
           </button>
-        )
       ) : (
         <div ref={setGrid} className="grid grid-cols-3 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
           {photos.slice(0, places).map((p, i) => {
@@ -208,7 +206,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
                     </span>
                   )}
                 </button>
-                {canDelete && !more && (
+                {canEdit && !more && (
                   <Tooltip label="Delete photo" className="contents">
                     <button
                       type="button"
@@ -234,7 +232,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           index={viewIndex}
           onIndex={setViewIndex}
           onClose={() => setViewIndex(null)}
-          onDelete={canDelete ? () => setConfirmId(photos[viewIndex].id) : null}
+          onDelete={canEdit ? () => setConfirmId(photos[viewIndex].id) : null}
           onRetry={refresh}
           paused={Boolean(confirmId)}
         />
