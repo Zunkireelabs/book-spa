@@ -117,8 +117,8 @@ const ExtraRow = ({
           </div>
         )}
         </div>
-        <span className="contents max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
-        {price && <span className="max-sm:order-3 sm:w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
+        {price && <span className="max-sm:order-2 sm:w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
+        <span className="contents max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:order-3">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
         <span className="contents max-sm:block max-sm:order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
