@@ -10,6 +10,11 @@
   @keyframes snowfall{from{transform:translate3d(0,-10%,0)}to{transform:translate3d(var(--drift),110cqh,0)}}
   .snow{container-type:size;position:absolute;inset:0;overflow:hidden;pointer-events:none}
   .snow i{position:absolute;top:0;border-radius:9999px;background:#fff;border:1px solid #b9d2ec;box-shadow:0 0 4px rgba(110,160,215,.7);animation:snowfall linear infinite}
+  @keyframes twinkle{0%,100%{opacity:.15;transform:scale(.5) rotate(0)}50%{opacity:1;transform:scale(1) rotate(45deg)}}
+  .sparkle{position:absolute;width:12px;height:12px;pointer-events:none;animation:twinkle 1.8s ease-in-out infinite;
+    background:linear-gradient(#ffd75e,#ffd75e) center/2px 100% no-repeat,linear-gradient(#ffd75e,#ffd75e) center/100% 2px no-repeat;filter:drop-shadow(0 0 3px #ffcf3a)}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+  .bulb{width:9px;height:12px;border-radius:50% 50% 45% 45%;animation:blink 1.4s ease-in-out infinite;box-shadow:0 0 8px currentColor;background:currentColor}
   @media (prefers-reduced-motion:reduce){.snow{display:none}}
 </style>
 </head>
