@@ -30,7 +30,8 @@ const ExtraRow = ({
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
-  const edit = () => { setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
+  const [editing, setEditing] = React.useState(false);   // wizard + rooms: tapping the folded card brings back Service / Staff / Room; it folds again once a room is picked (no Cancel / Save step)
+  const edit = () => { if (!!confirm && !flat && rooms?.length > 0) { setEditing(true); return; } setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
   const [staffOpen, setStaffOpen] = React.useState(false);
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
@@ -82,7 +83,7 @@ const ExtraRow = ({
           />
   );
   const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
-  if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && svc && !shown && !locked) {
+  if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
     const who = picked[0]?.name;
     const roomName = (rooms || []).find((x) => x.id === r.roomId)?.name;
     const price = canViewPrices ? priceText : '';
@@ -195,7 +196,7 @@ const ExtraRow = ({
         <div {...(isFirst ? { 'data-qc-field': 'room' } : {})}>
           <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-body-medium text-text-primary">Room <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></p>
           <RoomPickRow inline={!flat} rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
-            onChange={(v) => { patch(r.key, { roomId: v }); setRoomPicked(true); }} serviceName={svc.name} disabled={!!locked} title={`Room for service ${n}`} />
+            onChange={(v) => { patch(r.key, { roomId: v }); setRoomPicked(true); setEditing(false); }} serviceName={svc.name} disabled={!!locked} title={`Room for service ${n}`} />
         </div>
       )}
       {t.waitFrom != null && !locked && !shown && r.therapistId && (
