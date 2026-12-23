@@ -28,7 +28,7 @@ function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
 
 /* Live 3D snow (three.js): flakes at different depths, so near ones are big and fast and far ones small and slow, drifting and turning with the wind.
    Transparent canvas over the box, pointer-events none, stops when the tab is hidden, never starts for "reduce motion". */
-function Snow({ n = 80 }: { n?: number }) {
+function Snow({ n = 55 }: { n?: number }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -55,18 +55,16 @@ function Snow({ n = 80 }: { n?: number }) {
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.35 + Math.random() * 0.6; ph[i] = Math.random() * 6.28; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aPh", new THREE.BufferAttribute(ph, 1));
-    // Each flake twinkles on its own clock: at the peak it turns gold-white and a 4-point glint flashes over the crystal.
+    // One soft blue crystal; its opacity fades with height (see the vertex shader).
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uTime: { value: 0 }, uScale: { value: 300 } },
-      vertexShader: `attribute float aPh; uniform float uScale; varying float vPh; varying float vFar;
-        void main(){ vPh=aPh; vec4 mv=modelViewMatrix*vec4(position,1.); vFar=clamp((-mv.z-6.)/14.,0.,1.); gl_PointSize=0.6*uScale/-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D uMap; uniform float uTime; varying float vPh; varying float vFar;
-        void main(){ vec2 p=gl_PointCoord-.5; vec4 t=texture2D(uMap,gl_PointCoord);
-          float tw=pow(max(0.,sin(uTime*2.4+vPh*3.)),8.);
-          float star=(smoothstep(.04,0.,abs(p.x))*smoothstep(.5,0.,abs(p.y))+smoothstep(.04,0.,abs(p.y))*smoothstep(.5,0.,abs(p.x)))*tw;
-          vec3 col=mix(vec3(.52,.68,.86),vec3(1.,.78,.25),tw*.85);
-          float a=(t.a*.8+star)*(1.-.45*vFar); gl_FragColor=vec4(col,a); }`,
+      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uScale: { value: 300 } },
+      vertexShader: `attribute float aPh; uniform float uScale; varying float vFade;
+        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=0.6*uScale/-mv.z; gl_Position=projectionMatrix*mv;
+          // Thick at the top, lighter in the middle, gone by the bottom: the snow fades away as it falls.
+          float y=gl_Position.y/gl_Position.w; vFade=smoothstep(-0.85,0.9,y); }`,
+      fragmentShader: `uniform sampler2D uMap; varying float vFade;
+        void main(){ vec4 t=texture2D(uMap,gl_PointCoord); gl_FragColor=vec4(.52,.68,.86,t.a*.85*vFade); }`,
     });
     const pts = new THREE.Points(geo, mat); scene.add(pts);
     const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); mat.uniforms.uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y * 0.5; };
@@ -81,7 +79,7 @@ function Snow({ n = 80 }: { n?: number }) {
         if (pos[i * 3 + 1] < -H / 2) { pos[i * 3 + 1] = H / 2; pos[i * 3] = (Math.random() - 0.5) * W; }
         if (pos[i * 3] > W / 2) pos[i * 3] = -W / 2;
       }
-      geo.attributes.position.needsUpdate = true; mat.uniforms.uTime.value = now / 1000;
+      geo.attributes.position.needsUpdate = true;
       pts.rotation.y = Math.sin(now / 6000) * 0.12;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
