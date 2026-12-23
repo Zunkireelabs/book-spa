@@ -29,6 +29,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
 
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = ''; // so picking the same file again fires onChange
     if (!file) return;
     setUploading(true);
     setError(null);
@@ -97,7 +98,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
           >
             {uploading ? 'Uploading...' : 'Add photo'}
           </button>
-          <p className="font-caption text-xs text-text-tertiary mt-3">JPEG, PNG, WebP, GIF (max 2.0MB)</p>
+          <p className="font-caption text-xs text-text-tertiary mt-3">JPEG, PNG, WebP, GIF</p>
           {hiddenInput}
         </div>
       </div>
