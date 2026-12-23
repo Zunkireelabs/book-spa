@@ -406,6 +406,8 @@ verify_jwt = true
 verify_jwt = false
 [functions.marketplace-create-booking]
 verify_jwt = false
+[functions.website-lead]
+verify_jwt = false
 [functions.marketplace-customer-lookup]
 verify_jwt = false
 [functions.marketplace-update-customer-email]

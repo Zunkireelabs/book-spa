@@ -27,11 +27,13 @@ function saveEmail(orgSlug, email) {
   }
 }
 
-const LoginForm = () => {
+// platformSignIn: the platform admin login reuses this form (no org, no PIN, its own session).
+const LoginForm = ({ platformSignIn }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { orgSlug: urlOrgSlug } = useParams();
   const { signIn, user, profile } = useAuth();
+  const storeKey = platformSignIn ? 'platform' : urlOrgSlug;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,12 +46,12 @@ const LoginForm = () => {
 
   // Load saved emails on mount
   useEffect(() => {
-    setSavedEmails(getSavedEmails(urlOrgSlug));
-  }, [urlOrgSlug]);
+    setSavedEmails(getSavedEmails(storeKey));
+  }, [storeKey]);
 
   // Redirect if already authenticated
   useEffect(() => {
-    if (user && profile) {
+    if (!platformSignIn && user && profile) {
       const userOrgSlug = profile?.organizations?.slug;
       navigate(getSafeRedirect(location.state?.from, userOrgSlug) || getDashboardPath(profile.role, userOrgSlug), { replace: true });
     }
@@ -84,6 +86,14 @@ const LoginForm = () => {
 
     try {
       const inputValue = password.trim();
+
+      if (platformSignIn) {
+        await platformSignIn(email.trim(), inputValue);
+        saveEmail(storeKey, email);
+        navigate('/platform/dashboard', { replace: true });
+        return;
+      }
+
       const isPin = /^\d{4}$/.test(inputValue);
 
       if (isPin) {
@@ -96,7 +106,7 @@ const LoginForm = () => {
         }
 
         // PIN login successful — session is set, fetch profile
-        saveEmail(urlOrgSlug, email);
+        saveEmail(storeKey, email);
         // Reload to let AuthContext pick up the session. urlOrgSlug should always be
         // present here (this form only renders on the org-scoped /:orgSlug/login route)
         // — if it's ever missing, don't guess an org; send back to the org finder.
@@ -108,7 +118,7 @@ const LoginForm = () => {
       const result = await signIn(email, inputValue);
       if (result.profile) {
         // Save email on successful login
-        saveEmail(urlOrgSlug, email);
+        saveEmail(storeKey, email);
 
         const userOrgSlug = result.profile?.organizations?.slug;
 
@@ -155,7 +165,7 @@ const LoginForm = () => {
 
   const handleRemoveSavedEmail = (e, emailToRemove) => {
     e.stopPropagation();
-    const key = `zenly_saved_emails_${urlOrgSlug || 'default'}`;
+    const key = `zenly_saved_emails_${storeKey || 'default'}`;
     const updated = savedEmails.filter(e => e !== emailToRemove);
     localStorage.setItem(key, JSON.stringify(updated));
     setSavedEmails(updated);
@@ -191,11 +201,13 @@ const LoginForm = () => {
       )}
 
       {/* Password / PIN toggle (label + keypad only; login logic unchanged) */}
-      <SegmentedControl className="mb-3" aria-label="Sign in with" isDisabled={isDisabled} selectedKeys={[mode]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setMode(v); }}>
-        {[['password', 'Password'], ['pin', 'PIN']].map(([key, label]) => (
-          <SegmentedControlItem key={key} id={key}>{label}</SegmentedControlItem>
-        ))}
-      </SegmentedControl>
+      {!platformSignIn && (
+        <SegmentedControl className="mb-3" aria-label="Sign in with" isDisabled={isDisabled} selectedKeys={[mode]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setMode(v); }}>
+          {[['password', 'Password'], ['pin', 'PIN']].map(([key, label]) => (
+            <SegmentedControlItem key={key} id={key}>{label}</SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      )}
 
       <form onSubmit={handleSubmit} autoComplete="off">
         <div className="mb-3">
@@ -325,7 +337,7 @@ const LoginForm = () => {
       </div>
 
       {/* Demo Credentials - Dev Only */}
-      {import.meta.env.DEV && (
+      {import.meta.env.DEV && !platformSignIn && (
         <div className="mt-6 rounded-[10px] border border-border bg-background p-4">
           <div className="mb-2 flex items-center gap-2">
             <Icon name="Info" size={16} className="text-text-tertiary" />

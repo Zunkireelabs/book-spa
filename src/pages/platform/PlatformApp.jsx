@@ -5,7 +5,9 @@ import { usePlatformAuth } from 'contexts/PlatformAuthContext';
 import { supabasePlatform } from 'lib/supabase';
 import { billingData, billingRpc } from 'services/platformApi';
 import PlatformNotices from 'pages/platform/PlatformNotices';
-import {
+import PlatformInbox from 'pages/platform/PlatformInbox';
+import PlatformLeads from 'pages/platform/PlatformLeads';
+import { RiUserAddLine, RiInbox2Line,
   RiDashboardLine, RiStore2Line, RiReceiptLine, RiBankCardLine, RiPriceTag3Line, RiMegaphoneLine,
   RiAddLine, RiSearchLine, RiMenuLine, RiCheckLine, RiSubtractLine,
   RiMoneyDollarCircleLine, RiAlarmWarningLine, RiShoppingBag3Line, RiPercentLine, RiCalculatorLine, RiSettings3Line, RiLogoutBoxRLine, RiArrowUpSLine, RiHome5Line, RiSparklingLine, RiShieldUserLine, RiNotification3Line, RiRepeatLine, RiFileTextLine, RiMailSendLine, RiDownloadLine,
@@ -739,7 +741,7 @@ function Reports({ list }) {
 }
 
 const NAV = [
-  ['overview', 'Overview', RiDashboardLine], ['businesses', 'Businesses', RiStore2Line], ['commission', 'Sales and commission', RiCalculatorLine], ['charges', 'Charges', RiReceiptLine], ['subscriptions', 'Subscriptions', RiRepeatLine], ['invoices', 'Invoices', RiFileTextLine], ['automation', 'Automatic billing', RiMailSendLine], ['reports', 'Reports', RiCalculatorLine],
+  ['overview', 'Overview', RiDashboardLine], ['businesses', 'Businesses', RiStore2Line], ['leads', 'New leads', RiUserAddLine], ['commission', 'Sales and commission', RiCalculatorLine], ['charges', 'Charges', RiReceiptLine], ['subscriptions', 'Subscriptions', RiRepeatLine], ['invoices', 'Invoices', RiFileTextLine], ['automation', 'Automatic billing', RiMailSendLine], ['reports', 'Reports', RiCalculatorLine],
 ].map(([key, label, icon]) => ({ key, label, icon, href: `${BASE}?screen=${key}` }));
 const ASK = ['Who owes money?', 'Commission last month', 'Closed businesses'];
 // shortcut: keyword answers from the loaded billing data, no AI; swap for a backend when platform questions need one.
@@ -865,7 +867,7 @@ export default function PlatformApp() {
   const current = list.find((b) => b.id === params.get('id')) || list[0];
   const target = list.find((b) => b.id === panel?.id);
   const isBusiness = screen === 'business' && !!current;
-  const title = isBusiness ? current.name : screen === 'assistant' ? 'Assistant' : [...NAV, ...MENU_GROUPS[0][1].map(([key, label]) => ({ key, label }))].find((i) => i.key === screen)?.label;
+  const title = isBusiness ? current.name : screen === 'assistant' ? 'Assistant' : screen === 'inbox' ? 'Inbox' : [...NAV, ...MENU_GROUPS[0][1].map(([key, label]) => ({ key, label }))].find((i) => i.key === screen)?.label;
   const all = list.map((b) => ({ b, s: statement(b) }));
   const sum = (k) => all.reduce((t, x) => t + x.s[k], 0);
   const lines = all.flatMap(({ b, s }) => s.rows.map((r) => ({ ...r, b })));
@@ -878,10 +880,10 @@ export default function PlatformApp() {
     tabs: [
       { key: 'home', label: 'Home', icon: RiHome5Line, items: NAV, onOpen: () => { if (screen === 'assistant') go({ screen: 'overview' }); } },
       { key: 'assistant', label: 'Assistant', icon: RiSparklingLine, items: [], onOpen: () => { setDock(false); go({ screen: 'assistant' }); },
-        content: <ChatList chats={chats} chatId={screen === 'assistant' ? chatId : null} newChat={() => { setChatId(null); setMenu(false); go({ screen: 'assistant' }); }}
-          openChat={(id) => { setChatId(id); setMenu(false); go({ screen: 'assistant' }); }} send={(q, fresh) => { send(q, fresh); setMenu(false); go({ screen: 'assistant' }); }} /> },
+        content: <><Button variant={screen === 'inbox' ? 'secondary' : 'ghost'} leadingIcon={RiInbox2Line} className="w-full justify-start" onClick={() => { setMenu(false); go({ screen: 'inbox' }); }}>Inbox</Button><ChatList chats={chats} chatId={screen === 'assistant' ? chatId : null} newChat={() => { setChatId(null); setMenu(false); go({ screen: 'assistant' }); }}
+          openChat={(id) => { setChatId(id); setMenu(false); go({ screen: 'assistant' }); }} send={(q, fresh) => { send(q, fresh); setMenu(false); go({ screen: 'assistant' }); }} /></> },
     ],
-    selected: isBusiness ? 'businesses' : screen,
+    selected: isBusiness ? 'businesses' : screen === 'inbox' ? 'assistant' : screen,
     brand: ({ collapsed: c }) => (c ? null : <div className="flex items-center gap-2"><BrandMark className="ml-1 h-6 w-auto" /><Chip color="neutral">Platform</Chip></div>),
     footerItems: [{ key: 'settings', label: 'Settings', icon: RiSettings3Line, href: `${BASE}?${withSettings('general')}` }],
     footer: ({ collapsed: c }) => <AccountMenu me={me} collapsed={c} go={(screen) => { setMenu(false); if (screen === 'signout') signOutNow(); else go({ screen }); }} />,
@@ -902,7 +904,7 @@ export default function PlatformApp() {
           </div>
         </div>
       )}
-      <main className={`min-w-0 flex-1 rounded-2xl bg-background-primary-default ${screen === 'assistant' ? 'flex h-[calc(100dvh-24px)] flex-col' : 'space-y-4 p-4 lg:p-6'}`}>
+      <main className={`min-w-0 flex-1 rounded-2xl bg-background-primary-default ${screen === 'assistant' ? 'flex h-[calc(100dvh-24px)] flex-col' : screen === 'inbox' || screen === 'leads' ? 'flex h-[calc(100dvh-24px)] flex-col gap-4 overflow-y-auto p-4' : 'space-y-4 p-4 lg:p-6'}`}>
         <div className={`flex items-center gap-2 ${screen === 'assistant' ? 'px-4 pt-3 lg:hidden' : ''}`}>
           <Button className="lg:hidden" variant="ghost" size="small" iconOnly leadingIcon={RiMenuLine} aria-label="Menu" onClick={() => setMenu(true)} />
           <Breadcrumb>
@@ -922,6 +924,8 @@ export default function PlatformApp() {
         {screen === 'invoices' && <Invoices rows={invoicesOf(list)} onOpen={(no) => setPicked({ no })} />}
         {screen === 'automation' && <Automation on={data.automation} onSave={(a) => run(['platform_save_automation', { p_automation: a }])} />}
         {screen === 'reports' && <Reports list={list} />}
+        {screen === 'leads' && <PlatformLeads />}
+        {screen === 'inbox' && <PlatformInbox />}
         {picked?.sub && <SubscriptionPanel b={list.find((b) => b.id === picked.sub)} onClose={() => setPicked(null)} onSave={(p) => { setPicked(null); run(['platform_set_subscription', { p_org: picked.sub, p_patch: p }]); }} />}
         {picked?.no && <InvoicePanel r={invoicesOf(list).find((r) => r.no === picked.no)} onClose={() => setPicked(null)} />}
 
@@ -974,7 +978,7 @@ export default function PlatformApp() {
         {screen === 'assistant' && <div className="min-h-0 flex-1"><PlatformChat messages={messages} send={send} /></div>}
         {screen === 'notices' && <PlatformNotices bare />}
       </main>
-      {screen !== 'assistant' && !dock && <Button iconOnly leadingIcon={RiSparklingLine} aria-label="Open Assistant" onClick={() => setDock(true)} className="fixed right-6 bottom-6 z-dropdown rounded-full" />}
+      {screen !== 'assistant' && screen !== 'inbox' && !dock && <Button iconOnly leadingIcon={RiSparklingLine} aria-label="Open Assistant" onClick={() => setDock(true)} className="fixed right-6 bottom-6 z-dropdown rounded-full" />}
       {screen !== 'assistant' && dock && (
         <aside aria-label="Assistant" className="fixed inset-3 z-modal flex flex-col overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default lg:sticky lg:inset-auto lg:top-3 lg:z-auto lg:h-[calc(100dvh-24px)] lg:w-[400px] lg:shrink-0 lg:rounded-[20px] lg:border-border-button-default">
           <AssistantHeader title={messages[0]?.content || 'New chat'} expanded={false} onNew={() => setChatId(null)} onExpand={() => { setDock(false); go({ screen: 'assistant' }); }} onClose={() => setDock(false)} />
