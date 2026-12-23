@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { fetchCustomerPhotos, fetchCustomerDocuments } from '../../../services/api';
+import { countCustomerPhotos, fetchCustomerDocuments } from '../../../services/api';
 import { Card, VisitRow, visitMoney, npr, dayDate, longDate, clock } from './CustomerVisitRow';
 import { shortDate } from '../../../utils/customerDirectory';
 import { useViewOnly } from '../../../contexts/AuthContext';
@@ -14,7 +14,7 @@ const CustomerOverviewTab = ({ data, detail, onOpenBooking, onNavigateTab, onEdi
   const [files, setFiles] = useState(null);
   useEffect(() => {
     let alive = true;
-    Promise.all([fetchCustomerPhotos(c.id), fetchCustomerDocuments(c.id)]).then(([p, d]) => { if (alive) setFiles({ photos: (p.data || []).length, docs: (d.data || []).length }); });
+    Promise.all([countCustomerPhotos(c.id), fetchCustomerDocuments(c.id)]).then(([p, d]) => { if (alive) setFiles({ photos: p.data || 0, docs: (d.data || []).length }); });
     return () => { alive = false; };
   }, [c.id]);
 

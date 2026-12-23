@@ -11345,18 +11345,32 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
   }
 }
 
-export async function fetchCustomerPhotos(customerId) {
+export async function fetchCustomerPhotos(customerId, { limit } = {}) {
   try {
     if (!customerId) return { data: [], error: null };
-    const { data, error } = await supabase
+    let query = supabase
       .from('customer_photos')
       .select('id, customer_id, photo_url, storage_path, uploaded_by, created_at')
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false });
+    if (limit) query = query.limit(limit);
+    const { data, error } = await query;
     if (error) throw error;
     return { data: await withSignedPhotoUrls(data), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerPhotos error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The number only: no rows and no signed links.
+export async function countCustomerPhotos(customerId) {
+  try {
+    const { count, error } = await supabase.from('customer_photos').select('id', { count: 'exact', head: true }).eq('customer_id', customerId);
+    if (error) throw error;
+    return { data: count || 0, error: null };
+  } catch (error) {
+    console.error('[API] countCustomerPhotos error:', error.message);
     return { data: null, error };
   }
 }

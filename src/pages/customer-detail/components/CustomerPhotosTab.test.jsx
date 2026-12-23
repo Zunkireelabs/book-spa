@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 
 let role = 'manager';
 let count = 0;
 const photo = (i) => ({ id: `p${i}`, photo_url: `full-${i}`, thumb_url: `thumb-${i}`, created_at: '2026-12-22T20:00:00Z' });
 const fetchCustomerPhotos = vi.fn(async () => ({ data: Array.from({ length: count }, (_, i) => photo(i)) }));
 const deleteCustomerPhoto = vi.fn(async () => ({ error: null }));
+const uploadCustomerPhoto = vi.fn();
 vi.mock('../../../contexts/AuthContext', () => ({
   useViewOnly: () => role === 'admin_viewer',
   useAuth: () => ({ profile: { role } }),
@@ -15,7 +16,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
 vi.mock('../../../services/api', () => ({
   fetchCustomerPhotos: (...a) => fetchCustomerPhotos(...a),
   deleteCustomerPhoto: (...a) => deleteCustomerPhoto(...a),
-  uploadCustomerPhoto: vi.fn(),
+  uploadCustomerPhoto: (...a) => uploadCustomerPhoto(...a),
 }));
 
 const { default: CustomerPhotosTab } = await import('./CustomerPhotosTab');
@@ -68,6 +69,44 @@ describe('customer photo tiles', () => {
     await show(3);
     fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }));
     expect(screen.queryByRole('button', { name: /^Delete photo/ })).toBeNull();
+  });
+});
+
+describe('delete and swipe', () => {
+  it('a photo whose upload finishes during a delete stays, and the large view shows the next one', async () => {
+    let finishUpload, finishDelete;
+    uploadCustomerPhoto.mockImplementationOnce(() => new Promise((r) => { finishUpload = r; }));
+    deleteCustomerPhoto.mockImplementationOnce(() => new Promise((r) => { finishDelete = r; }));
+    await show(3);
+    fireEvent.change(document.querySelector('input[type="file"]'), { target: { files: [new File(['x'], 'x.jpg', { type: 'image/jpeg' })] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete photo' }).at(-1));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await act(async () => finishUpload({ data: photo('new'), error: null }));
+    await act(async () => finishDelete({ error: null }));
+    expect(tiles()).toHaveLength(3); // new, p0, p2
+    expect(images()).toContain('thumb-new');
+    expect(screen.getByText(/^3 \/ 3/)).toBeTruthy();
+    expect(screen.getByAltText('Photo 3 of 3').getAttribute('src')).toBe('full-2');
+  });
+
+  it('one finger swipes; two fingers do not; zoom is allowed only while the view is open', async () => {
+    const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'viewport', content: 'width=device-width, maximum-scale=1, viewport-fit=cover' }));
+    await show(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }));
+    expect(meta.content).toBe('width=device-width, viewport-fit=cover');
+    const stage = screen.getByAltText('Photo 1 of 3').parentElement;
+    const at = (x) => ({ clientX: x });
+    fireEvent.touchStart(stage, { touches: [at(200)] });
+    fireEvent.touchStart(stage, { touches: [at(200), at(260)] });
+    fireEvent.touchEnd(stage, { changedTouches: [at(40)] });
+    expect(screen.getByText(/^1 \/ 3/)).toBeTruthy();
+    fireEvent.touchStart(stage, { touches: [at(200)] });
+    fireEvent.touchEnd(stage, { changedTouches: [at(40)] });
+    expect(screen.getByText(/^2 \/ 3/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close photos' }));
+    expect(meta.content).toContain('maximum-scale=1');
+    meta.remove();
   });
 });
 

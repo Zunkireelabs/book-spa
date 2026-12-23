@@ -23,7 +23,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   const wide = useViewportWidth() >= 640;
   const [grid, setGrid] = useState(null);
   const [columns, setColumns] = useState(0);
-  const [viewIndex, setViewIndex] = useState(null);
+  const [viewId, setViewId] = useState(null); // the photo in the large view; an id, so an upload landing meanwhile cannot shift it
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -32,6 +32,8 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
   const [deleteError, setDeleteError] = useState(null);
   const [error, setError] = useState(null);
   const fileInputRef = useRef(null);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,9 +87,11 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
       return;
     }
     closeConfirm();
-    const left = photos.filter(p => p.id !== photoId);
-    setPhotos(left);
-    if (viewIndex !== null) setViewIndex(left.length ? Math.min(viewIndex, left.length - 1) : null);
+    const list = photosRef.current; // as it is now, not as it was when Delete was pressed
+    const at = list.findIndex(p => p.id === photoId);
+    const left = list.filter(p => p.id !== photoId);
+    setPhotos(prev => prev.filter(p => p.id !== photoId));
+    if (viewId === photoId) setViewId(left[Math.min(at, left.length - 1)]?.id ?? null);
   };
 
   const heading = <h2 className="text-sm font-semibold text-text-primary">Photos</h2>;
@@ -151,6 +155,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
 
   const places = wide ? columns : PHONE_PLACES;
   const hidden = Math.max(0, photos.length - places);
+  const viewIndex = photos.findIndex(p => p.id === viewId);
 
   return (
     <div className="space-y-3">
@@ -196,7 +201,7 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
                 <button
                   type="button"
                   aria-label={more ? `Show all ${photos.length} photos` : `Open photo ${i + 1}`}
-                  onClick={() => setViewIndex(i)}
+                  onClick={() => setViewId(p.id)}
                   className="absolute inset-0 w-full h-full rounded-spa focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                 >
                   <img src={p.thumb_url || p.photo_url} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -226,13 +231,13 @@ const CustomerPhotosTab = ({ customerId, branchId, compact = false }) => {
         </div>
       )}
 
-      {viewIndex !== null && photos[viewIndex] && (
+      {viewIndex >= 0 && (
         <PhotoViewer
           photos={photos}
           index={viewIndex}
-          onIndex={setViewIndex}
-          onClose={() => setViewIndex(null)}
-          onDelete={canEdit ? () => setConfirmId(photos[viewIndex].id) : null}
+          onIndex={(i) => setViewId(photos[i].id)}
+          onClose={() => setViewId(null)}
+          onDelete={canEdit ? () => setConfirmId(viewId) : null}
           onRetry={refresh}
           paused={Boolean(confirmId)}
         />

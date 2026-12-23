@@ -9,6 +9,7 @@ const addedOn = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day:
 const ROUND = 'w-11 h-11 shrink-0 rounded-full border border-white/30 inline-flex items-center justify-center hover:bg-white/10 spa-transition-fast';
 const ARROW = 'absolute top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/90 text-text-primary inline-flex items-center justify-center disabled:opacity-35';
 const SWIPE_PX = 50;
+const pageZoom = () => window.visualViewport?.scale ?? 1;
 
 // The large view of one customer's photos. Full files are fetched only for the photo on screen and, once that has
 // arrived, its two neighbours; the strip uses the small copies.
@@ -21,6 +22,7 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
   const stripRef = useRef(null);
   const barRef = useRef(null);
   const touchX = useRef(null);
+  const [zoomed, setZoomed] = useState(false); // once zoomed in, one finger moves around the photo instead of changing it
   const full = photo.photo_url;
   const isLoaded = loaded === full;
   const isFailed = !full || failed === full;
@@ -54,6 +56,22 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
     if (!paused && document.activeElement === document.body) barRef.current?.closest('[role="dialog"]')?.focus();
   }, [photos.length, paused]);
 
+  useEffect(() => { // index.html caps zoom at 1, which Android obeys: lift the cap while the photo is open
+    const meta = document.querySelector('meta[name="viewport"]');
+    const capped = meta?.getAttribute('content');
+    if (capped) meta.setAttribute('content', capped.replace(/,\s*maximum-scale=[\d.]+/, ''));
+    const onZoom = () => setZoomed(pageZoom() > 1.01);
+    window.visualViewport?.addEventListener('resize', onZoom);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', onZoom);
+      if (capped) meta.setAttribute('content', capped);
+    };
+  }, []);
+
+  const startTouch = (e) => { // a second finger is a pinch, not a swipe
+    touchX.current = e.touches.length === 1 && pageZoom() <= 1.01 ? e.touches[0].clientX : null;
+  };
+
   const retry = async () => {
     setRetrying(true);
     await onRetry();
@@ -85,8 +103,8 @@ const PhotoViewer = ({ photos, index, onIndex, onClose, onDelete, onRetry, pause
       </div>
 
       <div
-        className="relative flex-1 min-h-0 sm:mx-6 touch-pan-y"
-        onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
+        className={`relative flex-1 min-h-0 sm:mx-6 ${zoomed ? 'touch-auto' : 'touch-pan-y touch-pinch-zoom'}`}
+        onTouchStart={startTouch}
         onTouchEnd={endSwipe}
       >
         {isFailed ? (
