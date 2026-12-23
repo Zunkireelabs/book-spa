@@ -1,7 +1,8 @@
 // PREVIEW ONLY (docs/mockups). Christmas touches for approval: (1) a small Santa cap on the real Zennly logo wherever it shows, (2) light snow falling over the chat.
 // The logo and the chat messages are the real asset / installed BoardUI AgentMessage. The cap and the snow are DRAWN here (SVG + CSS), there is no installed part for them.
 // Sample data. Not imported by any app.
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
 import { createRoot } from "react-dom/client";
 import { RiMenuLine } from "@remixicon/react";
 import logo from "../../src/assets/brand/zennly-logo.png";
@@ -14,8 +15,7 @@ function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
   return (
     <span className="relative inline-block" style={{ height: h, marginTop: cap ? c * 0.4 : 0 }}>
       <img src={logo} alt="Zennly" style={{ height: h }} className="block w-auto" />
-      {cap && <Glitter spots={[[-8, -45, 0], [105, 5, 0.6], [60, -30, 1.1]]} />}
-      {cap && (
+            {cap && (
         <svg viewBox="0 0 40 34" width={c} height={c * 0.85} aria-hidden className="absolute" style={{ left: -c * 0.05, top: -c * 0.5, transform: "rotate(-14deg)" }}>
           <path d="M5 28 C5 12 15 3 29 5 C27 9 28 13 35 17 C37 20 36 24 35 28 Z" fill="#d92d2d" />
           <rect x="2" y="24" width="35" height="8" rx="4" fill="#fff" />
@@ -26,31 +26,53 @@ function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
   );
 }
 
-/* Light snow: CSS only, 28 flakes, pointer-events none, off for "reduce motion". Sits over the chat, never over the composer text. */
-function Snow({ n = 70 }: { n?: number }) {
-  const flakes = useMemo(() => Array.from({ length: n }, (_, i) => {
-    const s = 4 + ((i * 7) % 7);
-    return { left: `${(i * 61.8) % 100}%`, size: s, dur: 5 + ((i * 5) % 7), delay: -((i * 3) % 12), drift: `${((i % 5) - 2) * 14}px`, o: 0.55 + ((i % 4) * 0.12) };
-  }), [n]);
-  return (
-    <div className="snow" aria-hidden>
-      {flakes.map((f, i) => <i key={i} style={{ left: f.left, width: f.size, height: f.size, opacity: f.o, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, ["--drift" as string]: f.drift }} />)}
-    </div>
-  );
-}
-
-/* Gold twinkling glitter at fixed spots (percent of the box). */
-function Glitter({ spots }: { spots: [number, number, number][] }) {
-  return <>{spots.map(([x, y, d], i) => <span key={i} className="sparkle" aria-hidden style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }} />)}</>;
-}
-/* A string of blinking coloured lights along the top edge. */
-function Lights() {
-  const cols = ["#e03b3b", "#2fa84f", "#f2b01e", "#3b82e0"];
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-between px-3" aria-hidden>
-      {Array.from({ length: 14 }, (_, i) => <span key={i} className="bulb" style={{ color: cols[i % 4], animationDelay: `${(i % 5) * 0.28}s`, marginTop: i % 2 ? 4 : 0 }} />)}
-    </div>
-  );
+/* Live 3D snow (three.js): flakes at different depths, so near ones are big and fast and far ones small and slow, drifting and turning with the wind.
+   Transparent canvas over the box, pointer-events none, stops when the tab is hidden, never starts for "reduce motion". */
+function Snow({ n = 450 }: { n?: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    el.appendChild(renderer.domElement);
+    Object.assign(renderer.domElement.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+    camera.position.z = 12;
+    // A soft round flake, drawn once on a small canvas.
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d")!; const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,255,255,1)"); grad.addColorStop(0.5, "rgba(255,255,255,.9)"); grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+    const W = 22, H = 16, D = 18;   // the box the flakes live in (world units)
+    const pos = new Float32Array(n * 3), spd = new Float32Array(n), ph = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.5 + Math.random() * 1.1; ph[i] = Math.random() * 6.28; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 0.42, sizeAttenuation: true, transparent: true, depthWrite: false, color: 0x9cc3ec, alphaTest: 0.02 });
+    const pts = new THREE.Points(geo, mat); scene.add(pts);
+    const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+    fit(); const ro = new ResizeObserver(fit); ro.observe(el);
+    let raf = 0, last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05); last = now;
+      for (let i = 0; i < n; i++) {
+        const k = 1 + (pos[i * 3 + 2] + D / 2) / D;   // nearer to the camera = faster
+        pos[i * 3 + 1] -= spd[i] * k * dt * 1.4;
+        pos[i * 3] += Math.sin(now / 1100 + ph[i]) * dt * 0.5 + dt * 0.25;
+        if (pos[i * 3 + 1] < -H / 2) { pos[i * 3 + 1] = H / 2; pos[i * 3] = (Math.random() - 0.5) * W; }
+        if (pos[i * 3] > W / 2) pos[i * 3] = -W / 2;
+      }
+      geo.attributes.position.needsUpdate = true;
+      pts.rotation.y = Math.sin(now / 6000) * 0.12;
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(tick);
+    };
+    const onVis = () => { cancelAnimationFrame(raf); if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } };
+    document.addEventListener("visibilitychange", onVis); raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); ro.disconnect(); geo.dispose(); mat.map?.dispose(); mat.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+  }, [n]);
+  return <div ref={box} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden />;
 }
 
 const Label = ({ children }: { children: React.ReactNode }) => <p className="mb-2 text-caption-1-medium uppercase tracking-wide text-text-secondary">{children}</p>;
@@ -75,7 +97,7 @@ function App() {
       </section>
 
       <section>
-        <Label>2 · Snow falling in the chat</Label>
+        <Label>2 · Live 3D snow in the chat</Label>
         <div className="relative mx-auto flex h-[460px] w-[400px] max-w-full flex-col overflow-hidden rounded-2xl border border-separator-border bg-white">
           <header className="flex items-center gap-2 border-b border-separator-border px-4 py-3"><b className="text-body-medium text-text-primary">Assistant</b></header>
           <div className="flex flex-1 flex-col justify-end gap-3 p-4">
@@ -83,18 +105,18 @@ function App() {
             <AgentMessage role="assistant" text="Anita Gurung and Sunita Tamang are free at 4:00 pm. Room 2 and Room 3 are free too." />
             <div className="rounded-[20px] bg-background-secondary-default px-4 py-3 text-body-regular text-text-tertiary">Ask anything…</div>
           </div>
-          {on && <><Lights /><Glitter spots={[[12, 22, 0], [82, 30, 0.5], [30, 55, 1], [90, 68, 1.4], [8, 80, 0.8]]} /><Snow /></>}
+          {on && <Snow />}
         </div>
       </section>
       <section>
-        <Label>3 · Dashboard / other pages: same snow and lights over the page header</Label>
+        <Label>3 · Dashboard / other pages: same snow over the page</Label>
         <div className="relative h-[220px] overflow-hidden rounded-2xl border border-separator-border bg-white">
           <div className="flex items-center gap-6 border-b border-separator-border px-5 py-4"><XmasLogo h={30} cap={on} /><b className="text-body-medium text-text-primary">Dashboard</b></div>
           <div className="grid grid-cols-3 gap-3 p-5">{["Today's bookings 18", "Sales NPR 52,400", "Free rooms 3 of 4"].map((x) => <div key={x} className="rounded-xl bg-background-secondary-default p-4 text-body-medium text-text-primary">{x}</div>)}</div>
-          {on && <><Lights /><Glitter spots={[[20, 40, 0], [55, 70, 0.7], [88, 35, 1.2]]} /><Snow n={50} /></>}
+          {on && <Snow />}
         </div>
       </section>
-      <p className="text-caption-1-regular text-text-tertiary">Real: the Zennly logo file and BoardUI AgentMessage. Drawn here: the cap (SVG), snow, gold glitter and blinking lights (CSS). Snow stops for people who turned on "reduce motion".</p>
+      <p className="text-caption-1-regular text-text-tertiary">Real: the Zennly logo file and BoardUI AgentMessage. Drawn here: the cap (SVG). The snow is live 3D (three.js). Snow does not start for people who turned on "reduce motion".</p>
     </div>
   );
 }
