@@ -129,6 +129,7 @@ async function clearAvailabilityOverride(bookingId) {
 import { resolveJunctionRoomId, countOverlappingRoomRows } from './roomOverrideHelpers';
 import { getPeriodRange, getTodayISO } from '../utils/periodPresets';
 import { transferOccurrencesForDate } from '../utils/transferOccurrences';
+import { shrinkPhoto } from '../lib/shrinkPhoto';
 import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
 import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
@@ -11294,16 +11295,17 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
     if (!allowedTypes.includes(file.type)) {
       return { data: null, error: { code: 'INVALID_FILE_TYPE', message: 'Only JPEG, PNG, WebP, and GIF images are allowed.' } };
     }
-    if (file.size > 2 * 1024 * 1024) {
-      return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'Image must be less than 2.0MB.' } };
+    const photo = await shrinkPhoto(file);
+    if (photo.size > 10 * 1024 * 1024) { // the customer-files bucket limit (migration-339)
+      return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'Photo must be less than 10MB.' } };
     }
 
     if (!profile.org_id) return { data: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
-    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'photos', file);
+    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'photos', photo);
 
     const { error: uploadError } = await supabase.storage
       .from(CUSTOMER_FILES_BUCKET)
-      .upload(filePath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+      .upload(filePath, photo, { contentType: photo.type, cacheControl: '3600', upsert: false });
     if (uploadError) throw uploadError;
 
     const { data, error } = await supabase
