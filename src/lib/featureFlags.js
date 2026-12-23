@@ -47,3 +47,6 @@ export const CAMPAIGNS_ENABLED = import.meta.env.VITE_ENABLE_CAMPAIGNS === 'true
 // Group booking (one checkout, up to 6 people, one shared time slot) — gated while
 // it's being verified on staging; the entry-choice screen only renders when this is on.
 export const GROUP_BOOKING_ENABLED = import.meta.env.VITE_ENABLE_GROUP_BOOKING === 'true';
+
+// Christmas look (Santa cap on the logo + falling snow). Seasonal: turn it off by removing the line from .env.staging / .env.production. Needs no schema.
+export const CHRISTMAS_ENABLED = import.meta.env.VITE_ENABLE_CHRISTMAS === 'true';
