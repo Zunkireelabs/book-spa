@@ -10,6 +10,7 @@ import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
+import ModalShell from '../../../../components/ui/ModalShell';
 import EditLineSheet from '../../../../components/ui/EditLineSheet';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
@@ -39,6 +40,7 @@ const ExtraRow = ({
   const { profile: viewer } = useAuth();
   const [priceSheet, setPriceSheet] = React.useState(false);   // a saved service's price is changed in the shared price popup (EditLineSheet), the same one the booking panel and checkout use
   const [priceSaved, setPriceSaved] = React.useState(false);
+  const [priceDraft, setPriceDraft] = React.useState(null);   // a service not saved yet has no line to edit: Change price opens a small popup that sets this card's price
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
@@ -89,6 +91,19 @@ const ExtraRow = ({
             renderPicker={staffPicker}
           />
   );
+  const pricePopup = priceDraft !== null && (
+    <ModalShell sheet onClose={() => setPriceDraft(null)} className="sm:max-w-[380px] rounded-t-2xl sm:rounded-spa-lg" data-price-popup>
+      <div className="space-y-3 p-5">
+        <h2 className="text-[16px] font-semibold">Change price · {svc?.name}</h2>
+        <NumberField min="0" step="50" value={priceDraft} aria-label={`Price of service ${n} in NPR`} onChange={(e) => setPriceDraft(e.target.value)} />
+        {listPrice != null && <p className="text-caption-1-medium text-text-secondary">List price {formatNPR(listPrice)}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setPriceDraft(null)}>Cancel</Button>
+          <Button size="sm" disabled={priceDraft === '' || !Number.isFinite(Number(priceDraft))} onClick={() => { patch(r.key, { price: Number(priceDraft) === listPrice ? '' : priceDraft }); setPriceDraft(null); }}>Apply</Button>
+        </div>
+      </div>
+    </ModalShell>
+  );
   const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
   if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
     const who = picked[0]?.name;
@@ -129,11 +144,14 @@ const ExtraRow = ({
         <span className="block order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
+          {canViewPrices && !locked && <DropdownItem onSelect={() => { close(); if (r.bookingId) setPriceSheet(true); else setPriceDraft(typedPrice ? String(r.price) : listPrice != null ? String(listPrice) : ''); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
           {(!solo || flat || !editMode) && <>{MENU_DIVIDER}
           <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem></>}
         </>)}</SideMenu></span>
       </div>
       {needsStaff && staffOpen && <div className="border-t border-border pt-2">{staffPicker(() => setStaffOpen(false))}</div>}
+      {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
+      {pricePopup}
       </div>
     );
   }
@@ -146,6 +164,7 @@ const ExtraRow = ({
           {locked ? <span className="inline-flex items-center gap-1 text-caption-1-medium text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</span> : solo ? null : (
           <SideMenu label={`Actions for service ${n}`}>{(close) => (<>
             <DropdownItem onSelect={() => { close(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
+            {canViewPrices && !locked && svc && <DropdownItem onSelect={() => { close(); if (r.bookingId) setPriceSheet(true); else setPriceDraft(typedPrice ? String(r.price) : listPrice != null ? String(listPrice) : ''); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
             {MENU_DIVIDER}
             <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem>
           </>)}</SideMenu>)}
@@ -223,6 +242,7 @@ const ExtraRow = ({
       )}
       {shown && !staffShows && <p className={`text-caption-1-medium font-medium ${overridable ? 'text-amber-800' : 'text-error'}`} role="alert" data-row-problem-text>{shown}</p>}
       {overridable && <p className="text-caption-1-medium text-text-secondary">You can still book it; you'll be asked why.</p>}
+      {pricePopup}
       {snap && (
         <div className="flex justify-end gap-2" data-row-edit-actions>
           <Button variant="secondary" size="sm" onClick={() => { patch(r.key, snap); setSnap(null); setOpen(false); }}>Cancel</Button>
