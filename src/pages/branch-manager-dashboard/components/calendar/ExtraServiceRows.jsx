@@ -18,6 +18,7 @@ import SideMenu, { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { staffDayRanges, pickedRowStatusMulti, rangeLabel, ownRowBookings } from '../../../../utils/staffFit';
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { formatNPR } from '../../../../services/bookingTransformers';
+import { displayPrice } from '../../../../utils/serviceCatalog';
 import { bookingTotal, newRow, minToClock, staffRowProblem } from './multiServiceRows';
 import { formatClockNow } from '../../../../utils/clockTime';
 
@@ -28,7 +29,7 @@ import { formatClockNow } from '../../../../utils/clockTime';
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
 const ExtraRow = ({
   r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, confirm = null, tick = null, staffRing = '', flat = false,
-  services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
+  services, branchId, tiers = {}, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
@@ -63,9 +64,10 @@ const ExtraRow = ({
   const staffText = staffRowProblem({ liveText: text, refused: refusedHere, errorStaff, hasStaff: !!(svc && needsStaff && r.therapistId), errorText });
   const hideChip = !!(staffText || locked || refusedHere);   // a refusal that is not about staff (day closed...) must not sit next to a green "Free"
   const staffShows = !!(svc && needsStaff && r.therapistId && staffText);   // the staff card itself carries the reason, so it never says "Free" next to it
-  const listPrice = (svc?.effective_price_npr ?? svc?.price_npr) != null ? Number(svc.effective_price_npr ?? svc.price_npr) : null;
+  const dp = svc ? displayPrice(svc, tiers?.[svc.id]) : null;   // the same price the service list shows (a tiered service: its lowest tier, "from")
+  const listPrice = dp ? dp.amount : null;
   const typedPrice = r.price !== '' && r.price != null && Number.isFinite(Number(r.price));
-  const priceText = typedPrice ? formatNPR(Number(r.price)) : listPrice != null ? `${svc?.price_type === 'tiered' ? 'from ' : ''}${formatNPR(listPrice)}` : '';
+  const priceText = typedPrice ? formatNPR(Number(r.price)) : listPrice != null ? `${dp?.from ? 'from ' : ''}${formatNPR(listPrice)}` : '';
   const staffPicker = (close) => (
               <StaffPicker
  boxed
@@ -241,7 +243,7 @@ const ExtraServiceRows = ({
   const { tiers } = useServicePickerData(branchId);
   const sum = bookingTotal(first, rows, services, tiers);
 
-  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
+  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();
