@@ -110,7 +110,7 @@ const ExtraRow = ({
           </p>}
         </button>
         {needsStaff && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
+          <div className="flex min-w-0 flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
             <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)}</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
             {roomChip}
@@ -118,7 +118,7 @@ const ExtraRow = ({
         )}
         </div>
         <span className="contents max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
-        {price && <span className="max-sm:order-3 sm:w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
+        {price && <span className="max-sm:order-3 sm:w-24 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
         <span className="contents max-sm:block max-sm:order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
