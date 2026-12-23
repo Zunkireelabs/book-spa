@@ -1679,7 +1679,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
                   onRemove: removeFirstService,
                 }}
-                staffRing={fieldRing('staff')} rooms={rooms} roomBookings={bookings}
+                staffRing={fieldRing('staff')} rooms={rooms} roomBookings={bookings} rowSaved={(k) => !!curRowSigs[k] && !rowUnsaved(k)}
                 onRemoved={(id) => setRemovedIds((ids) => [...ids, id])}
                 branchId={branchId} canViewPrices={canViewPrices} pickerPeople={pickerPeople} dayBookings={dayBookings} dayOff={dayOff}
                 branchHours={branchHours} bookingDate={bookingDate} allowStaffOverlap={allowStaffOverlap} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}

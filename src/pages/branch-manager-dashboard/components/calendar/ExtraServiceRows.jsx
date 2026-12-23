@@ -29,7 +29,7 @@ import { formatClockNow } from '../../../../utils/clockTime';
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
 const ExtraRow = ({
   r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, confirm = null, tick = null, staffRing = '', flat = false,
-  services, branchId, tiers = {}, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
+  services, branchId, tiers = {}, rowSaved = null, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
@@ -189,7 +189,7 @@ const ExtraRow = ({
         </div>
       )}
       {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
-      {canViewPrices && !locked && !confirm && !r.bookingId && (
+      {canViewPrices && !locked && !r.bookingId && (!confirm || rowSaved?.(r.key)) && (
         <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-2'}`} data-service-price-edit>
           <span className="font-body-medium">Price</span>
           <div className={flat ? 'w-full' : 'w-40'}><NumberField min="0" step="50" value={r.price ?? ''} placeholder={listPrice != null ? String(listPrice) : ''} aria-label={`Price of service ${n} in NPR`} onChange={(e) => patch(r.key, { price: e.target.value })} /></div>
@@ -237,7 +237,7 @@ const ExtraRow = ({
 };
 
 const ExtraServiceRows = ({
-  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', rooms = null, roomBookings = [], branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
+  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', rooms = null, roomBookings = [], rowSaved = null, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
   allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset = 0, addTo = null, errorRow = null, errorText = '', flashRow = null, problems = {}, ownProblems = {}, onProblem = () => {}, onRemoved = null, editMode = false, errorStaff = false,
 }) => {
   const patch = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -246,7 +246,7 @@ const ExtraServiceRows = ({
   const { tiers } = useServicePickerData(branchId);
   const sum = bookingTotal(first, rows, services, tiers);
 
-  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
+  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, rowSaved, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();
