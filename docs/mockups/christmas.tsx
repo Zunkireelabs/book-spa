@@ -10,11 +10,11 @@ import { AgentMessage } from "@/components/application/agent-chat/agent-chat-mes
 import { cx } from "@/utils/cx";
 
 /* The logo with a small cap sitting on the top-left of the "z". `h` is the logo height in px; the cap is ~45% of it, tilted, so it stays small. */
-function XmasLogo({ h, cap = true, light = false }: { h: number; cap?: boolean; light?: boolean }) {
+function XmasLogo({ h, cap = true }: { h: number; cap?: boolean }) {
   const c = Math.round(h * 0.7);
   return (
     <span className="relative inline-block" style={{ height: h, marginTop: cap ? c * 0.4 : 0 }}>
-      <img src={logo} alt="Zennly" style={{ height: h }} className={cx("block w-auto", light && "brightness-0 invert")} />
+      <img src={logo} alt="Zennly" style={{ height: h }} className="block w-auto" />
             {cap && (
         <svg viewBox="0 0 40 34" width={c} height={c * 0.85} aria-hidden className="absolute" style={{ left: -c * 0.05, top: -c * 0.5, transform: "rotate(-14deg)" }}>
           <path d="M5 28 C5 12 15 3 29 5 C27 9 28 13 35 17 C37 20 36 24 35 28 Z" fill="#d92d2d" />
@@ -28,7 +28,7 @@ function XmasLogo({ h, cap = true, light = false }: { h: number; cap?: boolean; 
 
 /* Live 3D snow (three.js): flakes at different depths, so near ones are big and fast and far ones small and slow, drifting and turning with the wind.
    Transparent canvas over the box, pointer-events none, stops when the tab is hidden, never starts for "reduce motion". */
-function Snow({ n = 170 }: { n?: number }) {
+function Snow({ n = 55 }: { n?: number }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -40,32 +40,31 @@ function Snow({ n = 170 }: { n?: number }) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
     camera.position.z = 12;
-    const W = 50, H = 16, D = 18;   // the box the flakes live in (world units)
+    // A small six-armed crystal with little spikes, drawn once on a canvas (white; the material tints it).
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d")!; g.translate(32, 32); g.strokeStyle = "#fff"; g.lineCap = "round"; g.lineWidth = 3.2;
+    for (let k = 0; k < 6; k++) {
+      g.save(); g.rotate((k * Math.PI) / 3);
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28);
+      g.moveTo(0, -16); g.lineTo(-7, -23); g.moveTo(0, -16); g.lineTo(7, -23);
+      g.moveTo(0, -8); g.lineTo(-4.5, -13); g.moveTo(0, -8); g.lineTo(4.5, -13);
+      g.stroke(); g.restore();
+    }
+    const W = 22, H = 16, D = 18;   // the box the flakes live in (world units)
     const pos = new Float32Array(n * 3), spd = new Float32Array(n), ph = new Float32Array(n);
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.35 + Math.random() * 0.6; ph[i] = Math.random() * 6.28; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aPh", new THREE.BufferAttribute(ph, 1));
-    // White snow with depth of field, drawn in the shader, made to show on the app's own light pages: each flake is a white bead with a faint cool shadow
-    // under it (so it reads on white and on grey). Far flakes are small and crisp, near ones big and soft; each flake gives a short star glint at its own moment.
+    // One soft blue crystal; its opacity fades with height (see the vertex shader).
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uScale: { value: 300 } },
-      vertexShader: `attribute float aPh; uniform float uScale; uniform float uTime; varying float vNear; varying float vGlint;
-        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.);
-          vNear=1.-clamp((-mv.z-4.)/16.,0.,1.);
-          float tw=pow(max(0.,sin(uTime*2.4+aPh*3.)),16.); vGlint=tw;
-          gl_PointSize=(0.42+0.7*vNear+0.5*tw)*uScale/-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `varying float vNear; varying float vGlint;
-        float arm(vec2 p,float w){ return smoothstep(w,0.,abs(p.x))*smoothstep(.5,0.,abs(p.y)); }
-        void main(){ vec2 p=gl_PointCoord-.5; float r=length(p)*2.;
-          float soft=mix(.12,.45,vNear);
-          float bead=smoothstep(.6,.6-soft,r)*mix(1.,.75,vNear);
-          float rs=length(p-vec2(.06,.08))*2.; float shadow=smoothstep(.95,.4,rs)*mix(.38,.2,vNear);
-          float starW=(arm(p,.035)+arm(p.yx,.035))*vGlint;
-          float starS=(arm(p,.09)+arm(p.yx,.09))*vGlint*.28;
-          float white=max(bead,starW);
-          vec3 col=mix(vec3(.38,.5,.58),vec3(1.),white);
-          gl_FragColor=vec4(col,clamp(max(max(shadow,starS),white),0.,1.)); }`,
+      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uScale: { value: 300 } },
+      vertexShader: `attribute float aPh; uniform float uScale; varying float vFade;
+        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=0.6*uScale/-mv.z; gl_Position=projectionMatrix*mv;
+          // Thick at the top, lighter in the middle, gone by the bottom: the snow fades away as it falls.
+          float y=gl_Position.y/gl_Position.w; vFade=smoothstep(-0.85,0.9,y); }`,
+      fragmentShader: `uniform sampler2D uMap; varying float vFade;
+        void main(){ vec4 t=texture2D(uMap,gl_PointCoord); gl_FragColor=vec4(.52,.68,.86,t.a*.85*vFade); }`,
     });
     const pts = new THREE.Points(geo, mat); scene.add(pts);
     const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); mat.uniforms.uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y * 0.5; };
@@ -80,14 +79,14 @@ function Snow({ n = 170 }: { n?: number }) {
         if (pos[i * 3 + 1] < -H / 2) { pos[i * 3 + 1] = H / 2; pos[i * 3] = (Math.random() - 0.5) * W; }
         if (pos[i * 3] > W / 2) pos[i * 3] = -W / 2;
       }
-      geo.attributes.position.needsUpdate = true; mat.uniforms.uTime.value = now / 1000;
+      geo.attributes.position.needsUpdate = true;
       pts.rotation.y = Math.sin(now / 6000) * 0.12;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
     const onVis = () => { cancelAnimationFrame(raf); if (!document.hidden) { last = performance.now(); raf = requestAnimationFrame(tick); } };
     document.addEventListener("visibilitychange", onVis); raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); ro.disconnect(); geo.dispose(); mat.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+    return () => { cancelAnimationFrame(raf); document.removeEventListener("visibilitychange", onVis); ro.disconnect(); geo.dispose(); mat.uniforms.uMap.value.dispose(); mat.dispose(); renderer.dispose(); renderer.domElement.remove(); };
   }, [n]);
   return <div ref={box} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden />;
 }
@@ -114,9 +113,9 @@ function App() {
       </section>
 
       <section>
-        <Label>2 · Chat: snow over the normal white panel</Label>
+        <Label>2 · Live 3D snow in the chat</Label>
         <div className="relative mx-auto flex h-[460px] w-[400px] max-w-full flex-col overflow-hidden rounded-2xl border border-separator-border bg-white">
-          <header className="border-b border-separator-border px-4 py-3"><b className="text-body-medium text-text-primary">Assistant</b></header>
+          <header className="flex items-center gap-2 border-b border-separator-border px-4 py-3"><b className="text-body-medium text-text-primary">Assistant</b></header>
           <div className="flex flex-1 flex-col justify-end gap-3 p-4">
             <AgentMessage role="user" text="Who is free at 4pm today?" />
             <AgentMessage role="assistant" text="Anita Gurung and Sunita Tamang are free at 4:00 pm. Room 2 and Room 3 are free too." />
@@ -126,18 +125,10 @@ function App() {
         </div>
       </section>
       <section>
-        <Label>3 · Dashboard: the app's own look, snow over the whole page</Label>
-        <div className="relative flex h-[420px] overflow-hidden rounded-2xl border border-separator-border bg-[#f4f4f3]">
-          <aside className="hidden w-[200px] shrink-0 flex-col gap-1 bg-[#f4f4f3] p-4 sm:flex">
-            <div className="mb-4"><XmasLogo h={28} cap={on} /></div>
-            {["Dashboard", "Calendar", "Bookings", "Customers", "Reports"].map((x, i) => <div key={x} className={cx("rounded-lg px-3 py-2 text-body-medium", i === 0 ? "bg-white text-text-primary shadow-xs" : "text-text-secondary")}>{x}</div>)}
-          </aside>
-          <main className="min-w-0 flex-1 space-y-3 rounded-l-2xl bg-white p-5">
-            <b className="text-title-3-medium text-text-primary">Dashboard</b>
-            <div className="grid grid-cols-3 gap-3">{[["Today's bookings", "18"], ["Sales", "NPR 52,400"], ["Free rooms", "3 of 4"]].map(([k, v]) => <div key={k} className="rounded-xl border border-separator-border p-4"><p className="text-caption-1-regular text-text-secondary">{k}</p><p className="text-title-2-medium text-text-primary">{v}</p></div>)}</div>
-            <div className="rounded-xl border border-separator-border p-4"><p className="mb-3 text-body-medium text-text-primary">Bookings this week</p>
-              <div className="flex h-[130px] items-end gap-3">{[40, 62, 48, 80, 70, 95, 58].map((h, i) => <div key={i} className="flex-1 rounded-t-md bg-primary" style={{ height: `${h}%` }} />)}</div></div>
-          </main>
+        <Label>3 · Dashboard / other pages: same snow over the page</Label>
+        <div className="relative h-[220px] overflow-hidden rounded-2xl border border-separator-border bg-white">
+          <div className="flex items-center gap-6 border-b border-separator-border px-5 py-4"><XmasLogo h={30} cap={on} /><b className="text-body-medium text-text-primary">Dashboard</b></div>
+          <div className="grid grid-cols-3 gap-3 p-5">{["Today's bookings 18", "Sales NPR 52,400", "Free rooms 3 of 4"].map((x) => <div key={x} className="rounded-xl bg-background-secondary-default p-4 text-body-medium text-text-primary">{x}</div>)}</div>
           {on && <Snow />}
         </div>
       </section>
