@@ -146,6 +146,9 @@ const BookingsViewPanel = ({ branchId }) => {
   const isSm = cw ? cw >= 560 : bp.sm;
   const isMd = cw ? cw >= 700 : bp.md;
   const isLg = cw ? cw >= 900 : bp.lg;
+  // BoardUI phone table: the same columns as desktop, the table scrolls sideways (fade edge + thin thumb) instead of dropping columns.
+  const scrollCols = !bp.sm;
+  const colSm = isSm || scrollCols, colMd = isMd || scrollCols, colLg = isLg || scrollCols;
   const [columnPrefs, setColumns] = useState(readCols);
   const columns = useMemo(() => ({ ...columnPrefs, amount: columnPrefs.amount && access.canViewPrices }), [columnPrefs, access.canViewPrices]); // ZNLY-235: no price column for a login that cannot see prices
   useEffect(() => { try { localStorage.setItem(COLS_KEY, JSON.stringify(columnPrefs)); } catch { /* ignore */ } }, [columnPrefs]);
@@ -336,7 +339,8 @@ const BookingsViewPanel = ({ branchId }) => {
     const go = () => patch({ open: id });
     if (guardRef.current) guardRef.current(go); else go();
   };
-  const closePanel = useCallback(() => { patch({ open: '' }); setSelected(null); load(); }, [patch, load]);
+  const [justCreated, setJustCreated] = useState(null); // { id, visitId }: // opened straight from the New booking form: the panel's Back returns to that form
+  const closePanel = useCallback(() => { patch({ open: '' }); setSelected(null); setJustCreated(null); load(); }, [patch, load]);
   useEffect(() => {
     if (!openId) { setSelected(null); return undefined; }
     let alive = true;
@@ -478,6 +482,7 @@ const BookingsViewPanel = ({ branchId }) => {
   // nothing is open at this point).
   const viewCreated = (info) => {
     const d = info.bookingDate;
+    setJustCreated({ id: info.bookingId, visitId: info.visitId || null });
     patch({ open: info.bookingId, ...(d && (d < range.from || d > range.to) ? { r: '', d: d === today ? '' : d, from: '', to: '' } : {}) });
   };
   const closeCreate = () => {
@@ -721,7 +726,7 @@ const BookingsViewPanel = ({ branchId }) => {
   const needsLine = needsItems && <NeedsYouNow items={needsItems} active={need} onPick={(id) => patch({ nf: id })} />;
 
   // colSpan must equal the number of columns actually showing (hidden ones are display:none), or the fixed layout grows a phantom column.
-  const colCount = 4 + (isSm ? (columns.amount ? 3 : 2) : 0) + (isMd && columns.service ? 1 : 0) + (isLg && columns.details ? 1 : 0) + (isLg && columns.therapist ? 1 : 0);
+  const colCount = 4 + (colSm ? (columns.amount ? 3 : 2) : 0) + (colMd && columns.service ? 1 : 0) + (colLg && columns.details ? 1 : 0) + (colLg && columns.therapist ? 1 : 0);
 
   // The right column (action button + chevron) is one fixed width sized for the longest label ("Complete"), so no row ever pushes its chevron off the edge.
   const ACTION_COL_W = 112;
@@ -729,7 +734,7 @@ const BookingsViewPanel = ({ branchId }) => {
     b, all: rows, columns, ctx, unread: isUnseen(b), selected: b.bookingId === openId,
     dim: viewChip !== 'done' && viewChip !== 'void' && isDimmed(b, ctx), late: lateMinutes(b, ctx), amount: amountCell(b, ctx),
     suggestion: suggestions[b.bookingId], onSuggest: (tid) => { setBusyId(b.bookingId); handleAssignTherapist(b.bookingId, tid).finally(() => setBusyId(null)); },
-    bp: { sm: isSm, md: isMd, lg: isLg }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onFocusRow: () => followFocus(b),
+    bp: { sm: colSm, md: colMd, lg: colLg }, action: nextAction(b, { readOnly }), busy: busyId === b.bookingId, onOpen: () => openBooking(b), onAction: (a) => runNext(b, a), onFocusRow: () => followFocus(b),
     scrollMargin: stickyTop + blockH + headH + (multiDay ? 36 : 6),
     onRebook: canCreate ? () => openCreate({ fullName: b.customerName, phone: b.customerPhone }) : null,
   });
@@ -739,8 +744,8 @@ const BookingsViewPanel = ({ branchId }) => {
       {label}<ChevronSortDown className={`size-6 shrink-0 transition-colors ${sort === id ? 'rotate-180 text-text-secondary' : 'text-text-tertiary'}`} />
     </button>
   );
-  const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
-  const COL_STICKY = `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+  const thTop = scrollCols ? undefined : { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
+  const COL_STICKY = scrollCols ? 'relative' : `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
   let body;
   if (loading) {
     body = Array.from({ length: 8 }).map((_, i) => (
@@ -789,9 +794,9 @@ const BookingsViewPanel = ({ branchId }) => {
         {!isMd && freeNow && <div className={needsLine ? 'pb-3' : 'py-3'}>{viewRow}</div>}
         <div className={`flex flex-col gap-3 pt-3 pb-3 ${CARD_TOP}`}>
           <div className="flex flex-wrap items-center gap-2">
-            {isMd && <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>}
-            {dateNav}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+            <div className="mr-2"><p className="text-body-medium text-text-tertiary">Total Results</p><p className="text-body-medium text-text-primary">{visible.length.toLocaleString('en-US')} booking{visible.length === 1 ? '' : 's'}</p></div>
+            {isMd && dateNav}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-md:hidden">
               {isMd && <>{freeNow}{chips}{sortCols}</>}
               {searchBox}
               {isMd && columnsMenu}
@@ -799,24 +804,24 @@ const BookingsViewPanel = ({ branchId }) => {
           </div>
         </div>
       </div>
-      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}{sortCols}{columnsMenu}</ScrollRow>}
-      <div data-bookings-root className={`sm:border-x sm:border-border ${!loading && showList && visible.length > 0 ? '' : 'sm:border-b sm:rounded-b-2xl'}`}>
+      {!isMd && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{dateNav}{chips}{sortCols}{columnsMenu}</ScrollRow>}
+      <div data-bookings-root className={`border-x border-border ${!loading && showList && visible.length > 0 ? '' : 'border-b rounded-b-2xl'}`}>
         {error && <ErrorBlock error={error} onRetry={() => load()} />}
         {showList && (
           <>
             <BulkBar sel={sel} tableRef={tableRef} name="bookings" />
-            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Bookings" size="sm" containerClassName="overflow-visible">
+            <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Bookings" size="sm" containerClassName={scrollCols ? '' : 'overflow-visible'} className={scrollCols ? 'min-w-[880px]' : undefined}>
               <TableHeader>
-                {selectColumn(`${COL_STICKY} top-[var(--bk-th)]`)}
+                {selectColumn(`${COL_STICKY} ${scrollCols ? '' : 'top-[var(--bk-th)]'}`)}
                 <TableColumn id="time" isRowHeader className={`${COL_STICKY} `} style={thTop}>{sortHead('time', 'Time')}</TableColumn>
                 <TableColumn id="customer" className={COL_STICKY} style={thTop}>{sortHead('customer', 'Customer')}</TableColumn>
-                {isMd && columns.service && <TableColumn id="service" className={`${COL_STICKY}`} style={thTop}>Service</TableColumn>}
-                {isLg && columns.details && <TableColumn id="details" className={`${COL_STICKY}`} style={thTop}>Details</TableColumn>}
-                {isLg && columns.therapist && <TableColumn id="therapist" className={`${COL_STICKY}`} style={thTop}>{sortHead('therapist', teamMemberWord())}</TableColumn>}
-                {isSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
-                {isSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
-                {isSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>{sortHead('amount', 'Amount')}</TableColumn>}
-                {actionColumn(`${COL_STICKY} top-[var(--bk-th)]`, 2)}
+                {colMd && columns.service && <TableColumn id="service" className={`${COL_STICKY}`} style={thTop}>Service</TableColumn>}
+                {colLg && columns.details && <TableColumn id="details" className={`${COL_STICKY}`} style={thTop}>Details</TableColumn>}
+                {colLg && columns.therapist && <TableColumn id="therapist" className={`${COL_STICKY}`} style={thTop}>{sortHead('therapist', teamMemberWord())}</TableColumn>}
+                {colSm && <TableColumn id="status" className={`${COL_STICKY}`} style={thTop}>Status</TableColumn>}
+                {colSm && <TableColumn id="late" className={`${COL_STICKY}`} style={thTop}>Late</TableColumn>}
+                {colSm && columns.amount && <TableColumn id="amount" className={`${COL_STICKY} text-end`} style={thTop}>{sortHead('amount', 'Amount')}</TableColumn>}
+                {actionColumn(`${COL_STICKY} ${scrollCols ? '' : 'top-[var(--bk-th)]'}`, 2)}
               </TableHeader>
               <TableBody>{body}</TableBody>
             </Table>
@@ -842,6 +847,7 @@ const BookingsViewPanel = ({ branchId }) => {
         previewBooking={rows.find((r) => r.bookingId === openId) || null}
         onRefreshBooking={refreshSelected}
         guardRef={guardRef}
+        backToForm={!!selected && !!justCreated && (selected.bookingId === justCreated.id || (!!justCreated.visitId && selected.visitId === justCreated.visitId))}
         onClose={closePanel}
         booking={selected}
         therapists={therapists}

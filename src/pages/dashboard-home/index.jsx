@@ -155,14 +155,14 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
   const desktop = useMediaQuery('(min-width: 1024px)');
   const wide = useMediaQuery('(min-width: 1280px)'); // from here the header row alone carries the date, so no empty header block is left to add a gap
   const viewSwitch = views.length > 1 && (
-    <SegmentedControl aria-label="Dashboard view" className="self-center" selectedKeys={[view]} onSelectionChange={(k) => { const v = [...k][0]; if (v) pickView(v); }}>
-      {views.map((v) => <SegmentedControlItem key={v} id={v}>{localizeBranch(VIEWS[v])}</SegmentedControlItem>)}
+    <SegmentedControl aria-label="Dashboard view" className="self-center max-lg:flex max-lg:w-full" selectedKeys={[view]} onSelectionChange={(k) => { const v = [...k][0]; if (v) pickView(v); }}>
+      {views.map((v) => <SegmentedControlItem key={v} id={v} className="max-lg:flex-1">{localizeBranch(VIEWS[v])}</SegmentedControlItem>)}
     </SegmentedControl>
   );
   const phaseSwitch = showPhases && (
-    <SegmentedControl aria-label="Part of the day" selectedKeys={[phase]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setManualPhase(String(v)); }}>
+    <SegmentedControl aria-label="Part of the day" className="max-lg:flex max-lg:w-full" selectedKeys={[phase]} onSelectionChange={(k) => { const v = [...k][0]; if (v) setManualPhase(String(v)); }}>
       {PHASES.map((p) => (
-        <SegmentedControlItem key={p.key} id={p.key}><span className="inline-flex items-center gap-1.5"><Icon name={p.icon} size={15} />{p.label}{phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}</span></SegmentedControlItem>
+        <SegmentedControlItem key={p.key} id={p.key} className="max-lg:flex-1"><span className="inline-flex items-center gap-1.5"><Icon name={p.icon} size={15} />{p.label}{phase === p.key && <i className="w-1.5 h-1.5 rounded-full bg-success" />}</span></SegmentedControlItem>
       ))}
     </SegmentedControl>
   );
@@ -189,7 +189,7 @@ const DashboardHome = ({ hasBookingsToday = false }) => {
           <p className="text-body-regular text-text-secondary xl:hidden">{dateLine(now.today)}{scope ? ` · ${scope}` : ''}</p>
         </div>
         {!desktop && viewSwitch}
-        {!desktop && showPhases && <ScrollRow gap="gap-4" wrapperClassName="sm:ml-auto self-center">{phaseSwitch}</ScrollRow>}
+        {!desktop && showPhases && <ScrollRow gap="gap-4" wrapperClassName="max-lg:w-full sm:ml-auto self-center">{phaseSwitch}</ScrollRow>}
       </header>
       )}
 

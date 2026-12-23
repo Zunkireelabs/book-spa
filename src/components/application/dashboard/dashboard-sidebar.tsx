@@ -1046,9 +1046,6 @@ function SidebarBody({
             row (or the rail's folded one) the same 6px puts the profile row
             12px from the panel's edge. */}
         <div className="flex w-full flex-col px-1.5 pt-1.5">
-          {/* The rail's tabs sit at its very top (mockup 1C), over the expand control. */}
-          {tabs && collapsed && <div className="pb-2.5"><NavTabRail onExpand={() => setCollapsed(false)} /></div>}
-
           {/* The open tab's menu (the user's, the team's or none) and the
               collapse control. Nothing here changes size with the tab: on a
               switch the menus and the search only fade, and a tab with no
@@ -1240,7 +1237,8 @@ function SidebarBody({
             )}
 
             {/* The tab row under Quick Search (user 2026-12-08), 12px from it. */}
-            {tabs && <div className="pt-3"><NavTabList folded={collapsed} /></div>}
+            {/* The rail keeps the same order as the open sidebar: expand control, search, then the tabs (stacked icons). */}
+            {tabs && <div className="pt-3">{collapsed ? <NavTabRail onExpand={() => setCollapsed(false)} /> : <NavTabList folded={false} />}</div>}
 
             {/* Primary nav: rows as wide as the content, 236px in the panel,
                 12px under what is over them. */}

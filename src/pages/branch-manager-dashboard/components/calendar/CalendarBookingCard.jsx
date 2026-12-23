@@ -265,10 +265,16 @@ const CalendarBookingCard = ({ booking, style, onClick, columnMode = 'therapist'
         next = { timeIdx: 1, nameIdx: short1.nameIdx, k: short1.k, inline: true, short1: true };
       } else if (tier === 'tiny') {
         const lim = tinyIconLimits(icons, !!tag);
-        let p = planTiny({ lineWidth, timeWidths: phone ? [t2] : [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
+        let p = planTiny({ lineWidth, timeWidths: [t1, t2], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, ...lim });
         // Start AND end are never cut (desktop): before the time drops to the start alone, every icon folds into the "+N" chip.
-        if (!phone && p.timeIdx > 0) { const q = planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, kMin: 0, kCap: lim.kCap }); if (q.fits) p = q; }
-        next = { ...p, timeIdx: phone ? 2 : p.timeIdx + 1, inline: true };
+        let range = null;
+        if (p.timeIdx > 0) {
+          const q = planTiny({ lineWidth, timeWidths: [t1], tagWidth: tagW, nameWidths: [n0, n1, n2, n3], iconWidths, chipWidth: CHIP_WIDTH, kMin: 0, kCap: lim.kCap });
+          if (q.fits) p = q;
+          // Still no room: the time range wins over everything. No icons and no "+N" (they are in the hover card), the name takes what is left.
+          else if (t1 <= lineWidth) range = { timeIdx: 1, nameIdx: pickFit([n0, n1, n2, n3], lineWidth - t1 - LINE_GAP), k: 0, noIcons: true };
+        }
+        next = range ? { ...range, inline: true } : { ...p, timeIdx: p.timeIdx + 1, inline: true };
       } else {
         const p = planLine1({ lineWidth, timeWidths: stackTime ? [t0, t1] : [t0, t1, t2], nameWidth: n0, iconWidths, chipWidth: CHIP_WIDTH, allowInline: !phone && !short1Want && !stackTime && card.offsetWidth >= NARROW_BELOW });
         next = { timeIdx: p.timeIdx, k: p.k, inline: p.inline, nameIdx: p.inline ? 0 : pickFit([n0, n1, n2, n3], lineWidth) };

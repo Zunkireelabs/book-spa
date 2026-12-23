@@ -1,34 +1,39 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { CONVOS, Thread, Side } from './MessagesParts';
-import { MessagesList } from './MessagesList';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { ConvoList, Thread, CustomerDetails } from './MessagesParts';
 
-// Customer messages renders on sample data: the list picks a chat, the thread and details follow it.
-const Harness = () => {
-  const [on, setOn] = React.useState(CONVOS[0].id);
-  const c = CONVOS.find((x) => x.id === on);
-  return <div><MessagesList on={on} setOn={setOn} /><Thread c={c} /><Side c={c} /></div>;
-};
+const chat = (over) => ({ id: '1', channel: 'marketplace', name: 'Sabin Yadav', customer_id: null, status: 'open', unread_count: 0, last_message_at: '2026-12-20T10:00:00Z', last_body: 'Hi', came_from: null, assignee_name: null, ...over });
+const thread = (over, onReply) => render(<Thread c={chat(over)} messages={[]} onReply={onReply} onToggleStatus={() => {}} onBack={() => {}} onDetails={() => {}} />);
 
 afterEach(cleanup);
 
 describe('Customer messages', () => {
-  it('shows the sample-data chip and follows the picked chat', () => {
-    render(<Harness />);
-    expect(screen.getByText('Sample data')).toBeTruthy();
-    expect(screen.getAllByText(/Sabin Yadav/).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByText('Jamuna Silwal'));
-    expect(screen.getAllByText(/Jamuna Silwal/).length).toBeGreaterThan(1);
-    expect(screen.getByText('Private note · staff only')).toBeTruthy();
+  it('puts unread chats first and shows who handles each', () => {
+    render(<ConvoList rows={[chat({ came_from: 'facebook' }), chat({ id: '2', name: 'Jamuna', unread_count: 2 })]} onPick={() => {}} />);
+    expect(screen.getAllByRole('button')[0].textContent).toContain('Jamuna');
+    expect(screen.getAllByText('Unassigned')).toBeTruthy();
   });
 
-  it('Open and Closed filter the list', () => {
-    render(<MessagesList on="1" setOn={() => {}} />);
-    expect(screen.queryByText('Vivan Roy')).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: 'Closed' }));
-    expect(screen.getByText('Vivan Roy')).toBeTruthy();
-    expect(screen.queryByText('Sabin Yadav')).toBeNull();
+  it('keeps the typed reply when sending fails, clears it when it works', async () => {
+    const onReply = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    thread({}, onReply);
+    const box = screen.getByLabelText('Reply');
+    fireEvent.change(box, { target: { value: 'Hello' } });
+    fireEvent.submit(box.closest('form'));
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1));
+    expect(box.value).toBe('Hello');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(false));
+    fireEvent.submit(box.closest('form'));
+    await waitFor(() => expect(box.value).toBe(''));
+  });
+
+
+  it('shows the customer record only when the chat is matched', () => {
+    render(<MemoryRouter><CustomerDetails c={chat()} customer={{ phone: '9800000000', notes: 'Quiet room' }} profileHref="/x/customers/1" onToggleStatus={() => {}} /></MemoryRouter>);
+    expect(screen.getByText('Quiet room')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open customer profile/ })).toBeTruthy();
   });
 });

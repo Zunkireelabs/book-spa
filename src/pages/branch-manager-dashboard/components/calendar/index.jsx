@@ -295,7 +295,7 @@ const OperationalCalendar = ({ branchId }) => {
     waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,
     handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateBack, handleQuickCreateSubmit, handleAddServiceStart, handleEditFormStart, handleRebookStart, handleRescheduleStart,
-    runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
+    runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose, justCreated,
   } = useCalendarPanels({ branchId, currentDate, calendarData, refreshCalendar, blocksAvailable, showToast, showGuide, gridRef, canViewCustomerDetails });
   // ZNLY-474: the service list is read from the shared picker store (preloaded after login / branch switch), not fetched on first open.
   const svcStore = usePickerList('services', branchId);
@@ -822,6 +822,7 @@ const OperationalCalendar = ({ branchId }) => {
         onEditBooking={handleEditBooking}
         // Overall is view-only for creating data: with no create/rebook/reschedule handlers the panel hides Rebook, + Service and Reschedule.
         onAddServiceStart={isOverallBranch(branchId) ? undefined : handleAddServiceStart}
+        backToForm={!!selectedBooking && !!justCreated && (selectedBooking.bookingId === justCreated.id || (!!justCreated.visitId && selectedBooking.visitId === justCreated.visitId))}
         onRebookStart={isOverallBranch(branchId) ? undefined : handleRebookStart}
         onRescheduleStart={isOverallBranch(branchId) ? undefined : handleRescheduleStart}
         onEditForm={isOverallBranch(branchId) ? undefined : handleEditFormStart}

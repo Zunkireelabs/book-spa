@@ -42,6 +42,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
   // Modal state
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [justCreated, setJustCreated] = useState(null); // { id, visitId }: // the booking panel opened straight from the New booking form: its Back returns to that form
   const [modalLoading, setModalLoading] = useState(false);
   const [previewBooking, setPreviewBooking] = useState(null); // calendar card data shown instantly while the full booking loads
   // Guards: each open panel registers a function here; callers run "switch panel / open another booking" through it so
@@ -500,6 +501,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     // details in one step (no blank skeleton, no slide). If the read fails, the fallback below opens the panel the usual way.
     if (!formData.edit && r.bookingId && !(slotNow?.joinVisitOfBookingId && r.visitId)) {
       const booking = { bookingId: r.bookingId };
+      setJustCreated({ id: r.bookingId, visitId: r.visitId || null });
       const opened = await fetchBookingForOpen({ booking, multi: multiServiceBookings, branchId });
       if (!opened.error) {
         markPanelHandoff();
@@ -651,6 +653,7 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     setModalOpen(false);
     setSelectedBooking(null);
     setPreviewBooking(null);
+    setJustCreated(null);
     refreshLight(refreshCalendar);
   }, [refreshCalendar]);
 
@@ -665,6 +668,6 @@ export function useCalendarPanels({ branchId, currentDate, calendarData, refresh
     bookingWaitlistEntryId, waitlistCollapsed, setWaitlistCollapsed, waitlistRefreshToken, handleBookInFromWaitlist,
     openQuickCreateForSlot, handleNewBooking, handleDragCreate, handleEmptySlotClick,
     handleDeleteManualBlock, handleResizeManualBlock, handleQuickCreateClose, handleQuickCreateBack, handleQuickCreateSubmit, handleAddServiceStart, handleEditFormStart, handleRebookStart, handleRescheduleStart,
-    runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose,
+    runThroughPanelGuard, openOnlyPanel, handleBookingClick, refreshOpenBooking, handleModalClose, justCreated,
   };
 }

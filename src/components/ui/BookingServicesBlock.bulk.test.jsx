@@ -11,12 +11,12 @@ const raw = (id, status) => ({ id, booking_number: `BK-${id}`, status, payment_s
 window.matchMedia = window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
 
 describe('booking panel (section 10)', () => {
-  it('shows the banner, runs the one black button and offers Add service', () => {
+  it('shows no bulk bar (each service has its own button) and offers Add service', () => {
     const block = buildBookingBlock([raw('a', 'Confirmed'), raw('b', 'Pending')], 'a');
     const run = vi.fn(); const add = vi.fn();
     render(<BookingServicesBlock block={block} mode="full" bulk={{ tone: 'pending', text: '1 of 2 waiting for confirmation', label: 'Confirm all', run }} onAddService={add} dateLine="Wed 9 Dec · 11:30am" />);
-    expect(screen.getByText('1 of 2 waiting for confirmation')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm all' })); expect(run).toHaveBeenCalled();
+    expect(screen.queryByText('1 of 2 waiting for confirmation')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm all' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Add service/ })); expect(add).toHaveBeenCalled();
     expect(screen.getByText('To pay now')).toBeTruthy();
   });

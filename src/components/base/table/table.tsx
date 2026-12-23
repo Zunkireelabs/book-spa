@@ -184,7 +184,7 @@ export function Table({ size = "md", className, containerClassName, ref, ...prop
         <AriaTable
           ref={ref}
           {...props}
-          className={cx("bui-table", size === "sm" && "bui-table-sm", className)}
+          className={cx("bui-table", size === "sm" && "bui-table-sm", "max-sm:[&_:is(th,td):not(:first-child,:last-child)]:min-w-[7.5rem]", className)} // phone: every middle column keeps room, so the table scrolls sideways instead of crushing columns
         />
       </div>
       <div

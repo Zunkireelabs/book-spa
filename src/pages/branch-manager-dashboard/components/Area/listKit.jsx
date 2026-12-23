@@ -1,4 +1,5 @@
 import Toast from 'components/ui/Toast';
+import ScrollRow from 'components/ui/ScrollRow';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CONTROL } from '../../../../components/ui/control';
@@ -78,8 +79,9 @@ export const useExportSlot = () => {
 export const ExportButton = ({ onClick, disabled, icon = 'Download', children = 'Export' }) => (
   <Button variant="secondary" iconName={icon} onClick={onClick} disabled={disabled}>{children}</Button>
 );
-export const PrimaryButton = ({ icon = 'Plus', children, ...props }) => (
-  <Button variant="primary" iconName={icon} {...props}>{children}</Button>
+// Phone: the page's one primary action leads the scrolling button row, so it never hides off the edge.
+export const PrimaryButton = ({ icon = 'Plus', children, className = '', ...props }) => (
+  <Button variant="primary" iconName={icon} className={`max-md:order-first ${className}`} {...props}>{children}</Button>
 );
 
 /** Lead sentence parts ([{ strong } | { text }]) → nodes. */
@@ -126,10 +128,13 @@ export const ListPageShell = ({ view, title, lead, actions, counts = {}, childre
       ) : (
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
-            <h1 className="text-title-2-medium text-text-primary">{title}</h1>
+            <h1 className="text-title-2-medium text-text-primary max-lg:hidden">{title}</h1>
             <p className="text-body-regular text-text-tertiary mt-[3px] tabular-nums" data-lead>{lead}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 max-md:w-full">{actions}</div>
+          <div className="max-md:w-full min-w-0">
+            {/* Phone: one scrollable row (the buttons used to wrap onto a second line); desktop is unchanged. */}
+            <ScrollRow desktopWrap={false} gap="gap-2">{actions}</ScrollRow>
+          </div>
         </div>
       )}
       <div ref={tabsRef} className={`sticky top-0 z-sticky-filter bg-surface pt-1 ${tabs.length > 1 ? 'border-b border-border-button-default' : ''}`}>
@@ -269,11 +274,11 @@ export const useStickyBlock = (stickyTop) => {
   }, [stickyTop]);
   return { blockRef, sentinelRef, blockH, stuck, scrollToListTop };
 };
-/** The list card (Customers look): toolbar = CARD_TOP (sticky block), table + its empty/error blocks sit in CARD_BODY, the footer is CARD_FOOT (or <CardBottom /> when a page has no footer). Card only from sm; phone stays edge to edge. */
-export const CARD_TOP = 'sm:border sm:border-b-0 sm:border-border sm:rounded-t-2xl sm:px-3';
-export const CARD_BODY = 'sm:border-x sm:border-border';
-export const CARD_FOOT = 'px-4 border-t border-border sm:border sm:rounded-b-2xl';
-export const CardBottom = () => <div aria-hidden="true" className="hidden sm:block h-3 border-x border-b border-border rounded-b-2xl" />;
+/** The list card (Customers look): toolbar = CARD_TOP (sticky block), table + its empty/error blocks sit in CARD_BODY, the footer is CARD_FOOT (or <CardBottom /> when a page has no footer). Closed card at every width (phone too). */
+export const CARD_TOP = 'border border-b-0 border-border rounded-t-2xl px-3';
+export const CARD_BODY = 'border-x border-border';
+export const CARD_FOOT = 'px-4 border border-border rounded-b-2xl';
+export const CardBottom = () => <div aria-hidden="true" className="h-3 border-x border-b border-border rounded-b-2xl" />;
 /** Page numbers with gaps: 1 … 4 5 6 … 20 (at most 7 slots). */
 export const pageWindow = (page, count) => {
   if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1);
@@ -326,11 +331,11 @@ export const ListFooter = ({ children, page, pageCount, onPage }) => (
     <PageNav page={page} pageCount={pageCount} onPage={onPage} />
   </div>
 );
-export const thClass = (stuck) => `h-[34px] text-caption-1-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+export const thClass = (stuck) => `h-[34px] text-caption-1-medium whitespace-nowrap border-b border-border bg-white text-text-tertiary sticky z-5 max-sm:relative max-sm:top-auto! ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`; // max-sm: the table scrolls sideways there (BoardUI), so its heading is not page-sticky
 /** For a TableColumn of the BoardUI Table (it already paints bg, border and type); only the page-sticky part. Pair with style={{ top }} and containerClassName="overflow-visible". */
 /** Spread on a wrapper of buttons/switches inside a TableRow with onAction: the row is a react-aria press, so click-stopPropagation alone no longer keeps the row from opening. */
 export const rowStop = { onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation() };
-export const stickyThClass = (stuck) => `sticky z-5 ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`;
+export const stickyThClass = (stuck) => `sticky z-5 max-sm:relative max-sm:top-auto! ${stuck ? 'shadow-[0_8px_8px_-8px_rgba(14,13,12,.14)]' : ''}`; // max-sm: the table scrolls sideways there (BoardUI), so its heading is not page-sticky
 
 // ── Row bits ─────────────────────────────────────────────────────────────────────────────────────
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

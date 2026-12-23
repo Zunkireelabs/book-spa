@@ -45,21 +45,21 @@ const wordChipOf = (r, lock) => {
 };
 
 // Row text, top to bottom: the service time, the service name, then the staff name (+ room, + status word on a 2+ service booking).
-const RowMain = ({ r, compact, use24h, chip, lock, own, tail }) => {
+const RowMain = ({ r, compact, use24h, chip, lock, own, tail, split = false }) => { // split: on a phone its name line and detail line become two cells of the row's grid
   const word = r.paymentStatus === 'paid' ? 'Paid' : (CHIP[r.status] || [r.status])[0];
   const time = r.start ? (compact ? formatClockTime(r.start, use24h) : formatClockRange(r.start, r.end, use24h)) : '';
   // `own`: 2+ services, each carries its own start–end and length (the card header then shows the date only).
   const ownTime = own && time ? `${time}${r.minutes ? ` · ${r.minutes} min` : ''}` : '';
   const staffName = r.staff.length ? r.staff.join(', ') : '';
   return (
-  <div className="flex-1 min-w-0">
+  <div className={`flex-1 min-w-0 ${split ? 'max-sm:contents' : ''}`}>
     {time && compact && <p className="text-caption-1-medium text-text-secondary truncate tabular-nums">{time}{r.minutes ? ` · ${r.minutes} min` : ''}</p>}
-    <div className="flex items-center gap-2 min-w-0">
-      <p className={`text-body-medium font-medium truncate ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
+    <div className={`flex items-center gap-2 min-w-0 ${split ? 'max-sm:order-1 max-sm:gap-1.5' : ''}`}>
+      <p className={`text-body-medium font-medium ${split ? 'sm:truncate max-sm:break-words max-sm:leading-tight' : 'truncate'} ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{r.name}</p>
       {chip}
     </div>
     {ownTime ? (
-      <p className="flex items-center gap-2 min-w-0 text-caption-1-medium text-text-secondary tabular-nums">
+      <p className={`flex items-center gap-2 min-w-0 text-caption-1-medium text-text-secondary tabular-nums ${split ? 'max-sm:order-5 max-sm:col-span-4' : ''}`}>
         <span className="shrink-0">{ownTime}</span>
         {staffName && <span className="inline-flex items-center gap-1 min-w-0 font-semibold"><StaffIcon size={16} /><span className="truncate">{staffName}</span></span>}
         {r.room && <span className="truncate font-medium text-text-tertiary">· {r.room}</span>}
@@ -85,21 +85,21 @@ const lockTail = (r, acts, showWord) => {
 // The ONE next step of a service, as a button beside its ⋮: Confirm (waiting) -> Start (booked) -> Done (started). A finished service shows none.
 const STEP_COL = 'shrink-0 w-9 sm:w-[88px] flex justify-end'; // one fixed column so the buttons and prices line up on every row
 // Two fixed slots so every row lines up: [Confirm | Start | Stop] then [Mark completed]. Mark completed is greyed until the service is started.
-const STEP_W = 'w-[76px]';
-const RowStep = ({ acts, busy, name }) => {
+const STEP_W = 'w-[76px] max-sm:w-[60px]';
+const RowStep = ({ acts, busy, name, className = '' }) => {
   const first = acts?.confirm ? ['Confirm', acts.confirm, 'CheckCircle']
     : acts?.start ? ['Start', acts.start, 'Play']
     : acts?.done && acts?.stop ? ['Stop', acts.stop, 'CircleStop']
     : null;
   const finish = acts?.done || null;
-  if (!first && !finish) return <span className={`${STEP_W} shrink-0`} aria-hidden />; // keeps the price column in line on rows with no step
+  if (!first && !finish) return <span className={`${STEP_W} shrink-0 max-sm:hidden ${className}`} aria-hidden />; // keeps the price column in line on rows with no step
   const btn = ([label, a, icon]) => (
     <Tooltip label={a.reason || (label === 'Stop' ? 'Stop (back to Booked)' : label === 'Done' ? 'Mark completed' : `${label} service`)} className="contents">
       <Button variant="ghost" size="sm" iconOnly iconName={icon} className={label === 'Confirm' ? 'text-primary' : ''} disabled={a.disabled || busy} onClick={a.run} aria-label={`${label === 'Done' ? 'Mark completed' : label} ${name}`} />
     </Tooltip>
   );
   return (
-    <span className={`${STEP_W} shrink-0 flex items-center justify-between`}>
+    <span className={`${STEP_W} shrink-0 flex items-center justify-between ${className}`}>
       <span className="w-9 flex justify-center">{first && btn(first)}</span>
       <span className="w-9 flex justify-center">{finish && btn(['Done', finish, 'CheckCheck'])}</span>
     </span>
@@ -260,19 +260,20 @@ const BookingServicesBlock = ({
             const showWord = mode === 'full' && !r.dead; // each service says its own status beside it (the panel header no longer does)
             return (
               <li key={r.id} data-block-row={r.id} data-open={here ? 'true' : undefined} className={here && (block.rows.length > 1 || alsoRows?.length) ? 'bg-accent-50 shadow-[inset_3px_0_0_var(--color-accent-500)]' : ''}>
-                <div className="flex items-center gap-2 px-3 py-2.5">
+                {/* Desktop: one row. Phone (full mode): name + status chip + actions + price + menu, then time + staff, so the name and staff are never cut. */}
+                <div className={`items-center gap-2 px-3 py-2.5 ${mode === 'full' ? 'grid grid-cols-[minmax(0,1fr)_auto_auto_auto] max-sm:gap-x-1.5 gap-y-0.5 sm:flex' : 'flex'}`}>
                   {tickable && (acts?.confirm || acts?.start || acts?.done
                     ? <BoardCheckbox size="md" aria-label={`Select ${r.name}`} isSelected={picked?.has(r.id) || false} onChange={() => onPick(r.id)} />
                     : <span className="w-4 shrink-0" aria-hidden />)}
                   <button type="button" disabled={!clickable} onClick={() => clickable && onSelect(r.id)}
                     aria-current={here ? 'true' : undefined}
-                    className={`flex items-center gap-2 flex-1 min-w-0 text-left ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
-                    <RowMain r={r} compact={mode === 'strip'} use24h={use24h} chip={showWord ? wordChipOf(r, acts?.lock) : null} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
+                    className={`flex items-center gap-2 flex-1 min-w-0 text-left ${mode === 'full' ? 'max-sm:contents' : ''} ${clickable ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`}>
+                    <RowMain split={mode === 'full'} r={r} compact={mode === 'strip'} use24h={use24h} chip={showWord ? wordChipOf(r, acts?.lock) : null} lock={acts?.lock} own={mode === 'full'} tail={lockTail(r, acts, showWord)} />
                   </button>
-                  <RowStep acts={acts} busy={busyId === r.id} name={r.name} />
-                  {canViewPrices && <span className={`w-24 text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
+                  <RowStep acts={acts} busy={busyId === r.id} name={r.name} className="max-sm:order-2" />
+                  {canViewPrices && <span className={`w-24 max-sm:order-3 max-sm:w-auto text-right text-body-medium tabular-nums shrink-0 ${r.dead ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>{npr(r.final)}</span>}
                   {(mode !== 'full' || r.dead) && <Chip status={r.status} />}
-                  {((acts && (acts.start || acts.done || acts.confirm || acts.remove || acts.edit)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}
+                  <span className="contents max-sm:block max-sm:order-4">{((acts && (acts.start || acts.done || acts.confirm || acts.remove || acts.edit)) || len) ? <RowMenu r={r} acts={acts || {}} len={len} busy={busyId === r.id} /> : <span className="w-9 shrink-0" aria-hidden />}</span>
                 </div>
                 {editNode?.(r)}
               </li>
@@ -291,13 +292,6 @@ const BookingServicesBlock = ({
   );
   return (
     <section className="space-y-3 mb-5" data-booking-block data-mode={mode} aria-label="This booking">
-      {/* The next step for every service: a quiet line + a secondary button (Checkout is the view's one primary). No button = nothing to do here. */}
-      {bulk?.run && (
-        <div className="flex items-center gap-3" data-block-bulk data-tone={bulk.tone}>
-          <span className="flex-1 min-w-0 text-body-regular text-text-secondary">{bulk.text}</span>
-          <Tooltip label={bulk.reason || undefined} className="contents"><Button variant="secondary" size="small" iconName={bulk.label.startsWith('Confirm') ? 'CheckCircle' : bulk.label.startsWith('Start') ? 'Play' : 'CheckCheck'} disabled={bulk.disabled} onClick={bulk.run} className="shrink-0">{bulk.label}</Button></Tooltip>
-        </div>
-      )}
       {!collapsed && (
         <div className="rounded-xl border border-border-button-default bg-background-primary-default overflow-hidden" data-services-table>
         {dateLine && (

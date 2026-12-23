@@ -95,8 +95,8 @@ const OnTimeCard = ({ month }) => {
 };
 
 const ProfileCard = ({ avatar, name, statusNode, rows, onEdit }) => (
-  <section className="flex flex-col overflow-hidden rounded-[20px] border border-border-button-default bg-background-primary-default">
-    <div className="h-[52px] bg-linear-to-r from-accent-100 to-accent-300" />
+  <section className="flex shrink-0 flex-col overflow-hidden rounded-[20px] border border-border-button-default bg-background-primary-default">
+    <div className="h-[52px] shrink-0 bg-linear-to-r from-accent-100 to-accent-300" />
     <div className="flex flex-col px-5 pb-5">
       <div className="flex items-start justify-between">
         <div className="-mt-9 shrink-0">{avatar}</div>
@@ -185,9 +185,10 @@ const ChangesCard = ({ items, loading }) => {
 };
 
 // Left column: who they are, and the month at a glance.
-export const StaffSide = ({ avatar, name, statusNode, rows, onEdit, isServiceStaff, overview, today }) => (
+export const StaffSide = ({ avatar, name, statusNode, rows, onEdit, isServiceStaff, overview, today, phoneActions }) => (
   <>
     <ProfileCard avatar={avatar} name={name} statusNode={statusNode} rows={rows} onEdit={onEdit} />
+    {phoneActions && <div className="sm:hidden">{phoneActions}</div>}
     {isServiceStaff && overview?.daily && <MonthCard daily={overview.daily} today={today} total={overview.month?.bookings} />}
   </>
 );

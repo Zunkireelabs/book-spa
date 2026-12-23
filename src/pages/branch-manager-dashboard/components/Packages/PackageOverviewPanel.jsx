@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom';
 import Icon from '../../../../components/AppIcon';
 import { FilterChip, Menu } from '../../../../components/ui/ListToolbarKit';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import { useMinWidth, useSlashFocus, SearchBox, ListTotal, RowSwitch, npr, csvDownload, ErrorBlock, rowStop, CARD_TOP, CARD_BODY, CardBottom } from '../Area/listKit';
 import { updatePackageType } from '../../../../services/api';
 import { perSession, typeUsage, validityLabel } from '../../../../services/packagesView';
@@ -108,16 +109,19 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
   const sel = useRowSelection(useMemo(() => visible.map((t) => String(t.id)), [visible]));
   const tableRef = useRef(null);
   const loading = !types && !error;
-  const showSessions = isMd;
-  const showPer = isLg;
-  const showValid = isMd;
-  const showGuests = isLg;
-  const showPrice = isSm;
+  const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
+  const showSessions = isMd || scrollCols;
+  const showPer = isLg || scrollCols;
+  const showValid = isMd || scrollCols;
+  const showGuests = isLg || scrollCols;
+  const showPrice = isSm || scrollCols;
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />;
   const colCount = 3 + (showSessions ? 1 : 0) + (showPrice ? 1 : 0) + (showPer ? 1 : 0) + (showValid ? 1 : 0) + (showGuests ? 1 : 0) + 1;
   const th = 'sticky z-5';
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || service || show !== 'all');
 
+  const serviceChip = <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />;
   const showMenu = (
     <Menu title="Show" trigger={(open, toggleMenu) => (
       <Button variant="ghost" size="sm" onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} iconName="ChevronDown" iconPosition="right" className="whitespace-nowrap">Show {SHOW[show]}</Button>)}>
@@ -188,26 +192,28 @@ const PackageOverviewPanel = ({ packages, types, today, error, onRetry, onChange
 
   return (
     <div>
+      {/* Phone: search in the card, Service + Show in one scrolling row under it (same as Products). */}
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex flex-wrap items-center gap-2.5 pt-[18px] pb-2">
+        <div className="flex flex-wrap items-center gap-2.5 pt-2.5 sm:pt-[18px] pb-2">
           <ListTotal count={loading || error ? null : visible.length} noun={visible.length === 1 ? 'package type' : 'package types'} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
-            <FilterChip label="Service" value={service} options={serviceOptions} onChange={(v) => patch({ sv: v })} selectedLabel={serviceOptions.find((o) => o.id === service)?.label} />
-            {showMenu}
-            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search package or service" ariaLabel="Search package types" />
-            {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
+            {isSm && serviceChip}
+            {isSm && showMenu}
+            {isSm && searchBox}
+            {isAdmin && isSm && (
               <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New package type</Button>
             )}
           </div>
         </div>
       </div>
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{serviceChip}{showMenu}{isAdmin && <Button variant="secondary" iconName="Plus" onClick={() => setEditing('new')}>New package type</Button>}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? (
         <ErrorBlock error={error} onRetry={onRetry} />
       ) : (
         <><BulkBar sel={sel} tableRef={tableRef} name="package-types" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Package types" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Package types" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Package</TableColumn>

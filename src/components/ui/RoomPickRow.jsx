@@ -37,7 +37,7 @@ const Status = ({ st }) => (st.state ? (
 const RoomPickRow = ({
   rooms, bookings = [], date = '', startTime = '', durationMin = 60, value = '', onChange, minCapacity = 0,
   anyLabel = 'Any available', anyHint = 'We pick a free room when you save', roomWord = 'room', title = 'Room', sub = '',
-  disabled = false, invalid = false, ariaLabel, openSignal = 0, onSignalConsumed = null, serviceName = '',
+  disabled = false, invalid = false, ariaLabel, openSignal = 0, onSignalConsumed = null, serviceName = '', inline = false,
 }) => {
   const states = useMemo(() => roomStates({ rooms, bookings, date, startTime, durationMin, minCapacity }), [rooms, bookings, date, startTime, durationMin, minCapacity]);
   const selected = states.find((x) => x.room.id === value) || null;
@@ -46,12 +46,12 @@ const RoomPickRow = ({
   const tone = invalid ? 'border-error ring-2 ring-error/20 bg-surface' : selected?.state === 'full' ? 'border-amber-300 bg-amber-50' : 'border-border bg-surface';
 
   const renderPicker = (close) => (
-    <RoomList states={states} value={value} anyLabel={anyLabel} anyHint={anyHint} title={title} sub={sub || windowLine} roomWord={roomWord}
+    <RoomList hideTitle={inline} states={states} value={value} anyLabel={anyLabel} anyHint={anyHint} title={title} sub={sub || windowLine} roomWord={roomWord}
       onPick={(id) => { onChange(id); close(); }} />
   );
 
   return (
-    <PickShell tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} openSignal={openSignal} onSignalConsumed={onSignalConsumed}>
+    <PickShell inline={inline} tone={tone} title={title} renderPicker={renderPicker} disabled={disabled} openSignal={openSignal} onSignalConsumed={onSignalConsumed}>
       {selected ? (
         <span className="flex-1 min-w-0" aria-label={ariaLabel}>
           <span className="block truncate text-sm font-body-medium text-text-primary">{selected.room.name}</span>
@@ -67,7 +67,7 @@ const RoomPickRow = ({
   );
 };
 
-const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPick }) => {
+const RoomList = ({ hideTitle, states, value, anyLabel, anyHint, title, sub, roomWord, onPick }) => {
   const [q, setQ] = useState('');
   const showSearch = states.length > SEARCH_OVER;
   const needle = q.trim().toLowerCase();
@@ -96,10 +96,10 @@ const RoomList = ({ states, value, anyLabel, anyHint, title, sub, roomWord, onPi
   const full = hits.filter((x) => x.state === 'full');
   return (
     <div>
-      <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">
+      {!hideTitle && <div className="px-4 pt-4 pb-3 pr-14 md:pr-4">
         <h3 className="font-heading font-heading-semibold text-[17px] leading-snug text-text-primary">{title}</h3>
         {sub && <p className="text-body-2-regular text-text-secondary">{sub}</p>}
-      </div>
+      </div>}
       {showSearch && (
         <div className="px-4 pt-2 pb-2 sticky top-0 bg-surface z-10">
           <SearchBox value={q} onChange={setQ} placeholder={`Search ${roomWord}s…`} ariaLabel={`Search ${roomWord}s`} className="w-full" />

@@ -9,6 +9,7 @@ import Icon from '../../../../components/AppIcon';
 import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
+import RoomPickRow from '../../../../components/ui/RoomPickRow';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
 import NumberField from '../../../../components/ui/NumberField';
 import SideMenu, { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
@@ -16,7 +17,6 @@ import { staffDayRanges, pickedRowStatusMulti, rangeLabel, ownRowBookings } from
 import { nepalNow } from '../../../../utils/customerDirectory';
 import { formatNPR } from '../../../../services/bookingTransformers';
 import { bookingTotal, newRow, minToClock, staffRowProblem } from './multiServiceRows';
-import { Checkbox } from 'components/base/checkbox/checkbox';
 import { formatClockNow } from '../../../../utils/clockTime';
 
 // ZNLY-402 piece 3b: "+ Add another service" under the first Service / Staff rows of the New booking panel (Individual mode, org setting ON).
@@ -26,12 +26,13 @@ import { formatClockNow } from '../../../../utils/clockTime';
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
 const ExtraRow = ({
   r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, confirm = null, tick = null, staffRing = '', flat = false,
-  services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true,
+  services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
   const edit = () => { setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start, price: r.price ?? '' }); setOpen(true); };
-  const [staffOpen, setStaffOpen] = React.useState(false);   // person cards: the folded card's staff name opens the staff list
+  const [staffOpen, setStaffOpen] = React.useState(false);
+  const [roomOpen, setRoomOpen] = React.useState(false);   // the folded card's room chip opens the room list, like the staff name   // person cards: the folded card's staff name opens the staff list
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
   const picked = r.therapistId ? [pickerPeople.find((p) => p.id === r.therapistId) || { id: r.therapistId, name: 'Selected' }] : [];
@@ -82,37 +83,44 @@ const ExtraRow = ({
   );
   if ((!isLast || !!confirm || flat) && !open && svc && !shown && !locked) {
     const who = picked[0]?.name;
+    const roomName = (rooms || []).find((x) => x.id === r.roomId)?.name;
     const price = canViewPrices ? priceText : '';
     return (
       <div className="rounded-2lg border border-border bg-surface px-3 py-2.5 space-y-2" data-qc-field={isFirst ? 'service' : `service-x${i - 1}`} data-service-folded>
-      <div className="flex w-full items-center gap-2">
-        {tick && <Checkbox size="md" aria-label={`Include service ${n}`} isSelected={!tick.skip.has(r.key)} onChange={() => tick.toggle(r.key)} />}
-        <div className="min-w-0 flex-1">
-        <button type="button" onClick={edit} aria-label={`Edit service ${n}`} className="w-full min-w-0 text-left">
-          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary">Service {n}</p>}
-          <p className="truncate text-body-medium font-medium text-text-primary">{svc.name}</p>
-          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary">
+      {/* Desktop: one row. Phone: name + status + price + menu on line 1, time + staff on line 2 (same as the booking panel rows). */}
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-2 gap-y-0.5 sm:flex">
+        <div className="contents sm:block sm:min-w-0 sm:flex-1">
+        <button type="button" onClick={edit} aria-label={`Edit service ${n}`} className="contents text-left sm:block sm:w-full sm:min-w-0">
+          {(!solo || offset > 0) && <p className="text-caption-1-medium text-text-secondary max-sm:col-span-4">Service {n}</p>}
+          <p className="min-w-0 truncate text-body-medium font-medium text-text-primary max-sm:order-1">{svc.name}</p>
+          {!needsStaff && <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
             <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
             <span className="flex min-w-0 items-center gap-1 font-semibold"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></span>
+            {rooms?.length > 0 && <button type="button" onClick={() => setRoomOpen((o) => !o)} aria-expanded={roomOpen} aria-label={`Room for service ${n}: ${roomName || 'Any available'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><Icon name="DoorOpen" size={14} className="shrink-0" /><span className="truncate">{roomName || 'Any room'}</span></button>}
           </p>}
         </button>
         {needsStaff && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption-1-medium text-text-secondary max-sm:order-5 max-sm:col-span-4">
             <span className="tabular-nums">{rangeLabel(t.startMin, t.endMin)} · {svc.duration_minutes} min</span>
             <button type="button" onClick={() => setStaffOpen((o) => !o)} aria-expanded={staffOpen} aria-label={`${staffLabel} for service ${n}: ${who || 'Unassigned'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><StaffIcon size={14} className="shrink-0" /><span className="truncate">{who || 'Unassigned'}</span></button>
+            {rooms?.length > 0 && <button type="button" onClick={() => setRoomOpen((o) => !o)} aria-expanded={roomOpen} aria-label={`Room for service ${n}: ${roomName || 'Any available'}`} className="flex min-w-0 items-center gap-1 font-semibold hover:text-text-primary"><Icon name="DoorOpen" size={14} className="shrink-0" /><span className="truncate">{roomName || 'Any room'}</span></button>}
           </div>
         )}
         </div>
-        {typeof confirm === 'function' ? confirm(r.key) : confirm}
-        {price && <span className="w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
-        <SideMenu label={`Actions for service ${n}`}>{(close) => (<>
+        <span className="contents max-sm:flex max-sm:items-center max-sm:gap-1 max-sm:order-2">{typeof confirm === 'function' ? confirm(r.key) : confirm}</span>
+        {price && <span className="max-sm:order-3 sm:w-32 shrink-0 whitespace-nowrap text-right text-body-medium text-text-primary tabular-nums">{price}</span>}
+        <span className="contents max-sm:block max-sm:order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
-          {(!solo || flat) && <>{MENU_DIVIDER}
+          {(!solo || flat || !editMode) && <>{MENU_DIVIDER}
           <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem></>}
-        </>)}</SideMenu>
+        </>)}</SideMenu></span>
       </div>
       {needsStaff && staffOpen && <div className="border-t border-border pt-2">{staffPicker(() => setStaffOpen(false))}</div>}
+      {rooms?.length > 0 && roomOpen && <div className="border-t border-border pt-2">
+        <RoomPickRow inline rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
+          onChange={(v) => { patch(r.key, { roomId: v }); setRoomOpen(false); }} serviceName={svc.name} title={`Room for service ${n}`} />
+      </div>}
       </div>
     );
   }
@@ -178,6 +186,13 @@ const ExtraRow = ({
       </div>
       </div>
       )}
+      {svc && rooms && rooms.length > 0 && (
+        <div {...(isFirst ? { 'data-qc-field': 'room' } : {})}>
+          <p className="flex items-baseline justify-between mb-1.5 font-body font-body-medium text-body-medium text-text-primary">Room <span className="text-caption-1-medium font-normal text-text-secondary">optional</span></p>
+          <RoomPickRow inline={!flat} rooms={rooms} bookings={roomBookings} date={bookingDate} startTime={t.start} durationMin={svc.duration_minutes || 60} value={r.roomId || ''}
+            onChange={(v) => patch(r.key, { roomId: v })} serviceName={svc.name} disabled={!!locked} title={`Room for service ${n}`} />
+        </div>
+      )}
       {t.waitFrom != null && !locked && !shown && r.therapistId && (
         // The staff is booked right after the previous service: say so, and let the user start now with someone free instead (the staff list then shows who is free at that time).
         <p className="flex flex-wrap items-center gap-x-2 text-caption-1-medium text-text-secondary" data-wait-note>
@@ -198,7 +213,7 @@ const ExtraRow = ({
 };
 
 const ExtraServiceRows = ({
-  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
+  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', rooms = null, roomBookings = [], branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
   allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset = 0, addTo = null, errorRow = null, errorText = '', flashRow = null, problems = {}, ownProblems = {}, onProblem = () => {}, onRemoved = null, editMode = false, errorStaff = false,
 }) => {
   const patch = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -207,13 +222,13 @@ const ExtraServiceRows = ({
   const { tiers } = useServicePickerData(branchId);
   const sum = bookingTotal(first, rows, services, tiers);
 
-  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset };
+  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();
   const firstDur = first?.duration_minutes || 0;
   const firstT = { start: f?.start || '', end: minToClock(firstStartMin + firstDur), startMin: firstStartMin, endMin: firstStartMin + firstDur };
-  const firstRow = { key: 'first', serviceId: f?.serviceId || '', therapistId: f?.therapistId || '', start: f?.start || '', price: f?.price ?? '', locked: f?.locked || '' };
+  const firstRow = { key: 'first', serviceId: f?.serviceId || '', therapistId: f?.therapistId || '', start: f?.start || '', price: f?.price ?? '', locked: f?.locked || '', roomId: f?.roomId || '' };
   // Every row of this booking (Service 1 + extras) as { key, staffId, start, end, service }: each row warns about the OTHER rows' staff too.
   const allRows = [{ key: 'first', serviceId: firstRow.serviceId, staffId: firstRow.therapistId, start: firstT.startMin, end: firstT.endMin, service: first?.name || '' },
     ...rows.map((r, i) => ({ key: r.key, serviceId: r.serviceId, staffId: r.therapistId, start: times[i]?.startMin, end: times[i]?.endMin, service: byId.get(r.serviceId)?.name || '' }))];
@@ -223,15 +238,10 @@ const ExtraServiceRows = ({
     if ('therapistId' in p) f.onStaff(p.therapistId);
     if ('start' in p) f.onStart(p.start);
     if ('price' in p) f.onPrice(p.price);
+    if ('roomId' in p) f.onRoom?.(p.roomId);
   };
   return (
     <div className="space-y-3" data-extra-services>
-      {tick && (() => { const total = rows.length + 1; const on = total - tick.skip.size; return (
-        <div className="flex items-center gap-2 rounded-2lg border border-border bg-background px-3 py-2" data-services-toolbar>
-          <Checkbox size="md" aria-label="Include all services" isSelected={on === total} isIndeterminate={on > 0 && on < total} onChange={() => tick.setAll(on !== total)} />
-          <span className="flex-1 text-body-medium font-body-medium text-text-primary">{on === 0 ? 'No services selected' : on === total ? `All ${total} services` : `${on} of ${total} services`}</span>
-          {tick.confirm}
-        </div>); })()}
       {f && (
         <ExtraRow key="first" isFirst editMode={editMode} errorStaff={errorStaff} errorRow={errorRow} errorText={errorText} solo={rows.length === 0} first1={f} staffRing={staffRing} r={firstRow} i={0} t={firstT} svc={first || null} patch={firstPatch} remove={() => f.onRemove(rows[0])}
           problem="" ownProblem="" onProblem={onProblem} flashRow={f.flash ? -1 : null} {...shared} services={f.firstServices && rows.length === 0 ? f.firstServices : services} siblings={sibs('first')} isLast={rows.length === 0} />

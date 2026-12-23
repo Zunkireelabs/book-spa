@@ -47,10 +47,10 @@ export const CustomerProfileCard = ({ loading, data, readOnly, onEdit }) => {
 
   return (
     <section className="flex flex-col overflow-hidden rounded-[20px] border border-separator-border bg-background-primary-default">
-      <div className="h-[52px] bg-linear-to-r from-primary/10 to-primary/30" />
+      <div className="h-[72px] sm:h-[52px] bg-linear-to-r from-primary/10 to-primary/30" />
       <div className="flex flex-col px-5 pb-5">
         <div className="flex items-start justify-between">
-          <div className="relative -mt-9 shrink-0">
+          <div className="relative -mt-12 sm:-mt-9 shrink-0">
             <div className="grid size-[76px] place-items-center overflow-hidden rounded-full bg-background-tertiary-default text-title-2-medium text-text-secondary ring-4 ring-background-primary-default">{photoUrl ? <img src={photoUrl} alt="" className="size-full object-cover" /> : initials(c.fullName)}</div>
             {!readOnly && !viewOnly && canPhoto && !photoUrl && <button type="button" aria-label="Add a photo" onClick={onEdit} className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full border border-border-button-default bg-background-primary-default text-text-secondary shadow-xs"><Icon name="Plus" size={14} /></button>}
           </div>

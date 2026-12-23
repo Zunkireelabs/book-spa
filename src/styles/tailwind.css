@@ -903,10 +903,13 @@ aside:has(.sidebar-scroll:focus-within) .sidebar-scroll::-webkit-scrollbar-thumb
 /* Phone: the content surface runs to the screen's bottom edge behind the floating pill nav (no band), and every scroller
    ends with clearance = pill + its offset + safe area (+ the FAB), so the last item scrolls fully clear of both. */
 @media (max-width: 1023.98px) {
-  .app-shell .content-scroll,
+  .app-shell .content-scroll {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+  /* The calendar grid ends just above the bar (pill 62px + its 8px offset), not a full 6rem: the extra read as a blank band under the day. */
   .app-shell .calendar-grid-scroll:not(.cal-nested),
   .app-shell .cal-vscroll {
-    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
   }
 }
 

@@ -13,6 +13,7 @@ export const refusedRow = (rows) => {
 // The panel's Confirm books AND confirms: the new services open as Booked (Start / Mark completed next), not Waiting. Best effort: a refusal leaves them Waiting, to confirm from the booking.
 const confirmNow = async (formData, ids) => {
   if (!formData.confirmNow) return;
+  if (formData.confirmOnly != null && ids.length > 1) ids = [ids[formData.confirmOnly]]; // a row's own Confirm: the other services stay waiting
   // All at once: one round trip's wait for the whole booking, not one per service.
   await Promise.all(ids.filter(Boolean).map((bookingId) => updateBookingStatus({ bookingId, newStatus: 'Confirmed' }).catch(() => {})));
 };

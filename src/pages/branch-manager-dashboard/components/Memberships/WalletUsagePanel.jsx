@@ -118,9 +118,10 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
   const rangeMenu = <RangeMenu id={rangeId} from={from} to={to} today={today} onPick={(id, f, t) => patch(id === 'custom' ? { r: 'custom', from: f, to: t } : { r: id === 'month' ? '' : id, from: '', to: '' })} />;
   const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Search member or card no." ariaLabel="Search wallet activity" className="w-full sm:w-[260px]" />;
 
-  const showBy = isLg;
-  const showWhen = isSm;
-  const colCount = (showWhen ? 1 : 0) + 1 + (isSm ? 1 : 0) + (showBy ? 1 : 0) + 1 + 2;
+  const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
+  const showBy = isLg || scrollCols;
+  const showWhen = isSm || scrollCols;
+  const colCount = (showWhen ? 1 : 0) + 1 + (isSm || scrollCols ? 1 : 0) + (showBy ? 1 : 0) + 1 + 2;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
   const anyFilter = !!(query || filters.kind || filters.tier || filters.staff || filters.member);
@@ -149,7 +150,7 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
             <div className=" text-text-primary truncate">{r.memberName}</div>
             <div className="text-caption-1-regular text-text-tertiary mt-0.5 truncate">{showWhen ? <span className="font-data">{r.cardNo || '—'}</span> : `${w.day} ${w.time} · ${k.label}`}</div>
           </TableCell>
-          {isMd && (
+          {(isMd || scrollCols) && (
             <TableCell>
               <div className="flex items-center gap-2 min-w-0">
                 <span className={`h-[22px] px-1.5 rounded-md text-caption-2-medium inline-flex items-center whitespace-nowrap shrink-0 ${k.tag}`} data-kind-tag>{k.label}</span>
@@ -180,24 +181,24 @@ const WalletUsagePanel = ({ members, tiers, today, stickyTop, registerExport, on
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
         <div className="flex items-center gap-2 pt-3 pb-2 flex-wrap">
           <ListTotal count={loading ? null : filtered.length} noun={filtered.length === 1 ? 'entry' : 'entries'} />
-          {rangeMenu}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          {isSm && rangeMenu}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
             {isSm && chips}
-            {searchBox}
+            {isSm && searchBox}
           </div>
         </div>
       </div>
-      {!isSm && <ScrollRow className="pb-2" wrapperClassName="pb-0">{chips}</ScrollRow>}
+      {!isSm && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}>{rangeMenu}{chips}</ScrollRow>}
 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={load} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="wallet-activity" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Wallet activity" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Wallet activity" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               {showWhen && <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>When</TableColumn>}
               <TableColumn id="c2" className={`${th} `} style={thTop}>Member</TableColumn>
-              {(isMd || isSm) && <TableColumn id="c3" className={`${th} `} style={thTop}>What happened</TableColumn>}
+              {(isMd || isSm || scrollCols) && <TableColumn id="c3" className={`${th} `} style={thTop}>What happened</TableColumn>}
               {showBy && <TableColumn id="c4" className={`${th}`} style={thTop}>By</TableColumn>}
               <TableColumn id="c5" className={`${th} text-end `} style={thTop}>Wallet</TableColumn>
               {actionColumn(th)}

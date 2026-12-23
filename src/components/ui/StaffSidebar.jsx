@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
 import BrandMark from './BrandMark';
 import { useAuth } from 'contexts/AuthContext';
+import { useLock } from 'contexts/LockContext';
+import { pinHint } from './pinHint';
 import { useBranch } from 'contexts/BranchContext';
 import { useIndustry } from 'hooks/useIndustry';
 import { useOrg } from 'contexts/OrgContext';
@@ -19,6 +21,7 @@ import { AppSidebar } from '@/components/application/dashboard/dashboard-sidebar
 import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
 import { isRestricted } from 'services/dataMasking';
 import AssistantChatsTab from './AIAssistant/AssistantChatsTab';
+import { CUSTOMER_MESSAGES_ENABLED } from 'lib/featureFlags';
 import { useAIAssistant } from 'contexts/AIAssistantContext';
 
 let pendingRead = { key: '', at: 0, count: 0 }; // the approval badge's last read, per branch (see loadPendingApprovals); module scope: the sidebar remounts when the route changes layout
@@ -27,12 +30,15 @@ let pendingRead = { key: '', at: 0, count: 0 }; // the approval badge's last rea
 export const APPROVALS_REUSE_MS = 120000;
 export const APPROVALS_POLL_MS = 120000;
 
-// mobileOpen / onMobileClose: the phone drawer (mockup 3B), opened by ☰ in AppHeader; AppShell holds the state.
-const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onActiveLabel }) => {
+// mobileOpen / onMobileOpen / onMobileClose: the phone sheet, which slides up from the bottom. Opened by ☰ in AppHeader or by More in the
+// bottom bar; AppShell holds the state.
+const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onMobileOpen, onActiveLabel }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { orgSlug: urlOrgSlug } = useParams();
-  const { profile } = useAuth();
+  const { profile, signOut } = useAuth();
+  const { lock, hasPin } = useLock();
+  const canLock = hasPin === true;
   const { newChat, toggleAssistant, isOpen: dockOpen } = useAIAssistant();
   const { branchName: contextBranchName, branchId, isOverall } = useBranch();
   const [pendingApprovals, setPendingApprovals] = useState(() => pendingRead.count); // a remount shows the kept count, not 0, until it is re-read
@@ -48,6 +54,7 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
 
   // The Assistant is a full page (mockup 4), not a side panel.
   const assistantPath = `/${urlOrgSlug || profile?.organizations?.slug}/assistant`;
+  const messagesPath = assistantPath.replace(/assistant$/, 'messages');
   const onAssistantPage = location.pathname.endsWith('/assistant');
 
   // On the Assistant pages, Home goes to the Dashboard: fetch its code in idle time so the click does not wait for the download.
@@ -118,6 +125,16 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   const activeItem = [...flatItems].find((i) => i.id === active.itemId);
   // The Assistant pages are not registry items, so the breadcrumb would say Dashboard: name them here.
   const assistantCrumb = onAssistantPage ? 'Assistant' : (location.pathname.endsWith('/messages') ? 'Customer messages' : null);
+  // Phone bottom bar (as on stage): the day-to-day pages, and More for everything else, which opens the sidebar sheet.
+  const primaryIds = ['dashboard', 'calendar', 'bookings', isManagerOrAdmin ? 'customers' : null].filter(Boolean);
+  const mobilePrimary = primaryIds.map((id) => flatItems.find((i) => i.id === id)).filter(Boolean);
+  const onPrimary = !assistantCrumb && mobilePrimary.some((i) => i.id === active.itemId); // Assistant / Messages are not registry pages: they light More
+  // The More panel (as on stage): every page the bar does not show, under its section label, Settings last.
+  const moreGroups = [];
+  [...sections.map((sec) => ({ label: sec.label, items: sec.items })), { label: null, items: footer }].forEach(({ label, items }) => {
+    const rows = items.filter((i) => !primaryIds.includes(i.id)).map((i) => ({ ...i, path: navPath(i, basePath) }));
+    if (rows.length) moreGroups.push({ label, rows });
+  });
   const activeLabel = assistantCrumb || activeItem?.label;
   const activePath = assistantCrumb ? location.pathname : activeItem?.path;
   useEffect(() => { onActiveLabel?.(activeLabel || null, activePath); }, [activeLabel, activePath]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -169,17 +186,82 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         <AppSidebar className="h-full" collapsed={isCollapsed} onCollapsedChange={setIsCollapsed} brand={brand} {...sidebarProps} />
       </div>
 
-      {/* Phone: the same sidebar slides in over a dimmed page (mockup 3B); it replaces the old bottom bar and More sheet. */}
-      <div className={`lg:hidden fixed inset-0 z-modal ${mobileOpen ? '' : 'pointer-events-none'}`} inert={mobileOpen ? undefined : true} aria-hidden={!mobileOpen}>
-        <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${mobileOpen ? 'opacity-100' : 'opacity-0'}`} onClick={onMobileClose} />
-        <div className={`absolute left-3 top-3 bottom-3 max-w-[calc(100vw-24px)] transition-transform duration-300 ease-out ${mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+12px)]'}`}>
-          <AppSidebar className="h-full" mobile onClose={onMobileClose} brand={brand} {...sidebarProps} />
+      {/* Phone bottom bar: main pages + More (opens the sheet below). Hidden while a panel is open (.js-mobile-floating-ui). */}
+      <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-staff-sidebar rounded-full border border-separator-border bg-background-primary-default p-1.5 shadow-spa-elevated">
+        <div className="flex items-center justify-between gap-0.5">
+          {mobilePrimary.map((item) => {
+            const badge = item.id === 'inbox' ? inboxUnread : (item.id === 'dashboard' ? pendingApprovals : 0);
+            const on = !assistantCrumb && item.id === active.itemId;
+            return (
+              <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
+                className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 ${on ? 'bg-background-tertiary-default text-text-primary' : 'text-text-secondary'}`}>
+                <Icon name={item.icon} size={20} />
+                <span className="text-[11px] font-medium leading-none">{item.label}</span>
+                {badge > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-error px-1 text-[10px] font-semibold text-white">{badge > 9 ? '9+' : badge}</span>}
+              </Link>
+            );
+          })}
+          <button type="button" onClick={onMobileOpen} aria-label="More" aria-expanded={mobileOpen}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 ${mobileOpen || !onPrimary ? 'bg-background-tertiary-default text-text-primary' : 'text-text-secondary'}`}>
+            <Icon name="MoreHorizontal" size={20} />
+            <span className="text-[11px] font-medium leading-none">More</span>
+          </button>
         </div>
-      </div>
+      </nav>
+
+      {/* Phone More panel (as on stage): full screen, slides in from the right, grouped list. ☰ in the header opens it too. */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-modal flex animate-slide-in-right flex-col bg-background-primary-default">
+          <div className="flex shrink-0 items-center gap-3 border-b border-separator-border px-4 py-3">
+            <button type="button" onClick={onMobileClose} aria-label="Back" className="-ml-1 rounded-full p-1 hover:bg-background-primary-hover">
+              <Icon name="ArrowLeft" size={22} className="text-text-primary" />
+            </button>
+            <h2 className="text-headline-medium text-text-primary">More</h2>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <button type="button" onClick={() => { onMobileClose?.(); toggleAssistant(); }} className="flex w-full items-center gap-3 border-b border-separator-border px-4 py-3 text-left hover:bg-background-primary-hover">
+              <Icon name="Sparkles" size={20} className="shrink-0 text-text-secondary" />
+              <span className="flex-1 text-body-medium text-text-primary">Assistant</span>
+              <Icon name="ChevronRight" size={16} className="shrink-0 text-text-tertiary" />
+            </button>
+            {CUSTOMER_MESSAGES_ENABLED && (
+              <Link to={messagesPath} className="flex items-center gap-3 border-b border-separator-border px-4 py-3 hover:bg-background-primary-hover">
+                <Icon name="MessageSquare" size={20} className="shrink-0 text-text-secondary" />
+                <span className="flex-1 text-body-medium text-text-primary">Customer messages</span>
+                <Icon name="ChevronRight" size={16} className="shrink-0 text-text-tertiary" />
+              </Link>
+            )}
+            {moreGroups.map((g) => (
+              <div key={g.label || 'footer'} className="border-b border-separator-border">
+                {g.label && showLabels && <div className="px-4 pb-2 pt-4 text-caption-medium uppercase tracking-wider text-text-tertiary">{g.label}</div>}
+                {g.rows.map((item) => (
+                  <Link key={item.id} to={item.path} aria-current={item.id === active.itemId && !assistantCrumb ? 'page' : undefined}
+                    className={`flex items-center gap-3 px-4 py-3 hover:bg-background-primary-hover ${item.id === active.itemId && !assistantCrumb ? 'bg-background-tertiary-default' : ''}`}>
+                    <Icon name={item.icon} size={20} className="shrink-0 text-text-secondary" />
+                    <span className="flex-1 text-body-medium text-text-primary">{item.label}</span>
+                    <Icon name="ChevronRight" size={16} className="shrink-0 text-text-tertiary" />
+                  </Link>
+                ))}
+              </div>
+            ))}
+            <Tooltip label={canLock ? undefined : pinHint(userRole, true)} className="contents">
+              <button type="button" onClick={canLock ? () => { onMobileClose?.(); lock(); } : undefined} aria-label="Lock screen" aria-disabled={!canLock} data-lock-item data-lock-off={canLock ? undefined : 'true'}
+                className={`flex w-full items-center gap-3 border-b border-separator-border px-4 py-3 text-text-primary hover:bg-background-primary-hover ${canLock ? '' : 'cursor-not-allowed opacity-60'}`}>
+                <Icon name="Lock" size={20} className="shrink-0" />
+                <span className="flex-1 text-left text-body-medium">Lock screen{canLock ? null : <span className="block text-caption-regular text-text-tertiary">{pinHint(userRole)}</span>}</span>
+              </button>
+            </Tooltip>
+            <button type="button" onClick={() => { onMobileClose?.(); signOut(); }} className="flex w-full items-center gap-3 px-4 py-3 text-text-error-primary hover:bg-background-primary-hover">
+              <Icon name="LogOut" size={20} className="shrink-0" />
+              <span className="flex-1 text-left text-body-medium">Logout</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* The Assistant, icon only, floating bottom-right (mockups 1A / 3A); hidden on the Assistant tab (chat and Customer messages). */}
       {!onAssistantPage && !location.pathname.endsWith('/messages') && !(dockOpen && window.matchMedia('(min-width: 1024px)').matches) && ( // the open dock has its own ✕
-        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? toggleAssistant() : navigate(assistantPath))} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-4 lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
+        <Tooltip label="Assistant" className="contents"><Button variant="primary" size="md" iconOnly iconName="Sparkles" onClick={toggleAssistant} aria-label="Assistant" iconSize={22} className="js-mobile-floating-ui fixed right-(--page-gutter) bottom-[calc(env(safe-area-inset-bottom)+78px)] lg:bottom-7 z-staff-sidebar size-12 rounded-full shadow-spa-elevated" /></Tooltip>
       )}
     </>
   );

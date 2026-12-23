@@ -80,7 +80,8 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
     else if (id === 'prepaid') patch({ status: on ? '' : 'Prepaid' });
   }, [patch]);
 
-  const showWhat = isMd; const showWhen = isSm; const showMoney = isLg; const showBranch = isOverall && isLg;
+  const scrollCols = !isSm; // phone: the same columns as desktop, the table scrolls sideways (BoardUI)
+  const showWhat = isMd || scrollCols; const showWhen = isSm || scrollCols; const showMoney = isLg || scrollCols; const showBranch = isOverall && (isLg || scrollCols);
   const colCount = 1 + (showWhen ? 1 : 0) + (showWhat ? 2 : 0) + (showMoney ? 3 : 0) + (showBranch ? 1 : 0) + 1 + 2; // + checkbox and ⋯ columns
   const th = stickyThClass(stuck);
   const sel = useRowSelection(useMemo(() => rows.map((r) => String(r.sale_key)), [rows]));
@@ -118,23 +119,7 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
     });
   }
 
-  // Phone: each sale is a card (customer + gross on top; sale # · time + status below).
-  const phoneList = (
-    <div className={fetching && !loading ? 'opacity-60 transition-opacity' : ''} data-phone-list>
-      {loading ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="py-3 border-b border-[#F1F1EF]"><div className="h-10 rounded-sm bg-[#F1F1EF] animate-pulse" /></div>) : rows.map((r) => {
-        const w = whenLabel(r.sold_at, today);
-        const target = rowTarget(r.kind, r.ref_id);
-        return (
-          <div key={r.sale_key} data-sale-id={r.sale_key} role={target ? 'button' : undefined} tabIndex={target ? 0 : undefined} onClick={target ? () => onOpen(target) : undefined}
-            className={`py-3 border-b border-[#F1F1EF] min-h-[64px] ${target ? 'cursor-pointer active:bg-[#FAFAF9]' : ''}`}>
-            <div className="flex items-baseline justify-between gap-3"><span className="text-body-medium text-text-primary truncate">{r.customer_name || 'Walk-in'}</span><b className="text-body-regular tabular-nums whitespace-nowrap">{amt(r.gross)}</b></div>
-            <div className="flex items-center justify-between gap-3 mt-1 text-caption-1-regular text-text-tertiary"><span className="truncate"><span className="font-data">{r.sale_no}</span> · {w.day} {w.time}{isOverall ? ` · ${r.branch_name}` : ''}</span><StatusPill status={r.status} config={SALE_STATUS} /></div>
-          </div>
-        );
-      })}
-    </div>
-  );
-
+  const searchBox = <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />;
   return (
     <div>
       {isSm
@@ -142,21 +127,21 @@ const SalesListPanel = ({ branchIds, isOverall, branches, stickyTop, registerExp
         : <SummaryRow segments={SALES_SEGMENTS} stats={salesStats(totals)} selected={salesSelected(statuses)} onPick={onPickCard} loading={loading} ariaLabel="Totals for the range" />}
       <div ref={sentinelRef} aria-hidden="true" className="h-px" />
       <div ref={blockRef} className={`sticky z-sticky-filter bg-white ${CARD_TOP}`} style={{ top: stickyTop }}>
-        <div className="flex items-center gap-2 pt-3 pb-3 flex-wrap">
+        <div className="flex items-center gap-2 pt-2.5 pb-2 md:pt-3 md:pb-3 flex-wrap">
           <ListTotal count={loading || error ? null : (totals?.count ?? rows.length)} noun="sales" />
-          <DateNavigator range={range} today={today} onChange={onRange} past max={today} />
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          {isMd && <DateNavigator range={range} today={today} onChange={onRange} past max={today} />}
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
             {isMd && chips}
             {isMd && <SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} />}
-            <SearchBox ref={searchRef} value={searchText} onChange={setSearchText} placeholder="Sale # or customer" ariaLabel="Search sales" className="w-full sm:w-[280px]" />
+            {isMd && searchBox}
           </div>
         </div>
       </div>
-      {!isMd && <ScrollRow className="py-2.5" wrapperClassName="py-0">{chips}<span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
+      {!isMd && <ScrollRow className="pb-2 px-3" wrapperClassName="py-0 border-x border-border" search={searchBox}><DateNavigator range={range} today={today} onChange={onRange} past max={today} />{chips}<span className="sm:ml-auto"><SortMenu sorts={SALE_SORTS} value={sort} onChange={(v) => patch({ sort: v === 'date_desc' ? '' : v })} /></span></ScrollRow>}
       <div className={CARD_BODY}>
-      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : !isSm ? phoneList : (
+      {isDenied(error) ? <EmptyBlock icon="Lock" title="You can't see money figures" hint='Ask an admin to turn on "Can view prices" for your login.' /> : error ? <ErrorBlock error={friendlyError(error, "Couldn't load sales")} onRetry={retry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="sales" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Sales" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''}`} containerClassName="mt-2 overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Sales" size="sm" className={`${fetching && !loading ? 'opacity-60 transition-opacity' : ''} max-sm:min-w-[720px]`} containerClassName="mt-2 overflow-visible max-sm:overflow-x-auto">
           <TableHeader>
               {React.cloneElement(selectColumn(th), { style: thTop })}
               <TableColumn id="c1" isRowHeader className={`${th}  pl-2`} style={thTop}>Customer</TableColumn>

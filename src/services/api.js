@@ -21775,3 +21775,65 @@ export async function checkReportsPin(pin) {
   if (error) return { data: null, error };
   return { data, error: null };
 }
+
+// ============================================================
+// Customer inbox (ZNLY-812, migrations 531-532). RLS and the functions themselves keep each org to its own chats.
+// ============================================================
+export async function fetchConversations({ status = 'open', channel = null, search = '' } = {}) {
+  const { data, error } = await supabase.rpc('inbox_list', { p_status: status, p_channel: channel, p_search: search || null });
+  return { data, error };
+}
+
+export async function fetchConversationMessages(conversationId) {
+  const { data, error } = await supabase
+    .from('conversation_messages')
+    .select('id, direction, body, attachments, status, created_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  return { data: data ? [...data].reverse() : null, error };
+}
+
+// Our own chat is delivered by saving it; Facebook, Instagram and WhatsApp go out through the meta-send function.
+export async function sendConversationReply(conversationId, body, channel) {
+  if (channel === 'marketplace' || channel === 'website') {
+    const { error } = await supabase.rpc('inbox_reply', { p_conversation_id: conversationId, p_body: body });
+    return { error };
+  }
+  const { data, error } = await supabase.functions.invoke('meta-send', { body: { conversation_id: conversationId, body } });
+  if (error || !data?.ok) return { error: { message: 'Not delivered. Meta allows replies only within 24 hours of their last message.' } };
+  return { error: null };
+}
+
+export async function fetchChannelConnections() {
+  const { data, error } = await supabase.from('channel_connections').select('id, channel, display_name').eq('status', 'active').order('created_at');
+  return { data, error };
+}
+
+export async function disconnectChannel(connectionId) {
+  const { error } = await supabase.rpc('inbox_disconnect', { p_connection_id: connectionId });
+  return { error };
+}
+
+// action 'start' returns the Meta sign-in address; 'finish' connects the accounts the admin shared.
+export async function connectMeta(payload) {
+  const { data, error } = await supabase.functions.invoke('meta-connect', { body: payload });
+  if (error || !data?.ok) return { data: null, error: { message: data?.error || 'Could not reach Facebook. Please try again.' } };
+  return { data, error: null };
+}
+
+// status null = only mark as read; 'closed' / 'open' = close or reopen.
+export async function updateConversation(conversationId, status = null) {
+  const { error } = await supabase.rpc('inbox_update', { p_conversation_id: conversationId, p_status: status });
+  return { error };
+}
+
+// The inbox's right panel: contact details plus the same booking summary the customer directory uses.
+export async function fetchConversationCustomer(customerId) {
+  const [person, panel] = await Promise.all([
+    supabase.from('customers').select('phone, email, notes').eq('id', customerId).maybeSingle(),
+    getCustomerPanelDetail({ customerId }),
+  ]);
+  const error = person.error || panel.error;
+  return { data: error ? null : { ...person.data, ...panel.data }, error };
+}

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Button from 'components/ui/Button';
 import { createPortal } from 'react-dom';
 import { useMediaQuery } from 'components/ui/BottomSheet';
@@ -77,6 +77,8 @@ const useScrollbarWidth = () => {
 
 export const AreaPage = ({ title, description, titleExtra = null, backLabel, onBack, reopen, tabs = null, scrollHeader = false, children }) => {
   const scrollRef = useScrollbarWidth();
+  // The app header shows this as the last crumb on phone (and the title above is hidden there).
+  useEffect(() => { window.dispatchEvent(new CustomEvent('page-title', { detail: title })); return () => window.dispatchEvent(new CustomEvent('page-title', { detail: '' })); }, [title]);
   // Desktop: the title row sits in the app header bar beside the bell (same as the Calendar toolbar), so the page has no row of its own.
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [slot, setSlot] = useState(null);
@@ -85,7 +87,7 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
   const titleRow = (
     <div className="flex items-center max-md:items-start gap-2 min-w-0">
       {reopen}
-      <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0">{title}</h1>
+      <h1 data-page-title className="text-title-2-medium text-text-primary shrink-0 max-lg:hidden">{title}</h1>
       {titleExtra}
       {inBar && description && <span className="hidden xl:block truncate text-body-regular text-text-secondary">{description}</span>}
       {/* Pages can portal their header actions here (e.g. Bookings: Live + Export). */}
@@ -102,20 +104,20 @@ export const AreaPage = ({ title, description, titleExtra = null, backLabel, onB
     <>
       <div className="pt-4 pb-2.5 shrink-0">
         {backLabel && (
-          <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
+          <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="hidden">{backLabel}</Button>
         )}
         {titleRow}
-        <p className="text-body-regular text-text-secondary">{description}</p>
+        {description && <p className="text-body-regular text-text-secondary">{description}</p>}
       </div>
       {tabs && <div data-area-tabs="" className="sticky top-0 z-sticky-filter bg-white border-b border-border shrink-0">{tabs}</div>}
     </>
   ) : (
     <div className="pt-4 pb-2.5 border-b border-border shrink-0">
       {backLabel && (
-        <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="lg:hidden mb-2">{backLabel}</Button>
+        <Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={onBack} className="hidden">{backLabel}</Button>
       )}
       {titleRow}
-      <p className="text-body-regular text-text-secondary">{description}</p>
+      {description && <p className="text-body-regular text-text-secondary">{description}</p>}
       {tabs}
     </div>
   );

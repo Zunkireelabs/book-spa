@@ -21,6 +21,10 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [cat, setCat] = useState('');
@@ -59,7 +63,7 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
   const loading = !types && !error;
   const th = stickyThClass(stuck);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
-  const colCount = 3 + (isMd ? 1 : 0) + (isLg ? 2 : 0) + (isSm ? 1 : 0) + 1 + 1;
+  const colCount = 3 + (wMd ? 1 : 0) + (wLg ? 2 : 0) + (wSm ? 1 : 0) + 1 + 1;
 
   return (
     <div>
@@ -81,16 +85,16 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="voucher-types" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Voucher types" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Voucher types" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th}`} style={thTop}>Voucher type</TableColumn>
               <TableColumn id="c2" className={`${th} `} style={thTop}>Worth</TableColumn>
-              {isMd && <TableColumn id="c3" className={`${th}`} style={thTop}>Usually</TableColumn>}
-              {isLg && <TableColumn id="c4" className={`${th}`} style={thTop}>Counts as</TableColumn>}
+              {wMd && <TableColumn id="c3" className={`${th}`} style={thTop}>Usually</TableColumn>}
+              {wLg && <TableColumn id="c4" className={`${th}`} style={thTop}>Counts as</TableColumn>}
               <TableColumn id="c5" className={`${th} text-end  `} style={thTop}>Handed out</TableColumn>
-              {isLg && <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Still owed</TableColumn>}
-              {isSm && <TableColumn id="c7" className={`${th}`} style={thTop}>On sale</TableColumn>}
+              {wLg && <TableColumn id="c6" className={`${th} text-end `} style={thTop}>Still owed</TableColumn>}
+              {wSm && <TableColumn id="c7" className={`${th}`} style={thTop}>On sale</TableColumn>}
               {actionColumn(th)}
             </TableHeader>
           <TableBody>
@@ -117,8 +121,8 @@ const VoucherTypesPanel = ({ vouchers, types, today, error, onRetry, onChanged, 
                   <TableCell className={` tabular-nums whitespace-nowrap ${fade}`}>
                     {coupon ? <><span className="text-[#4338CA]">{Number(t.percent_off)}% off</span><div className="text-caption-1-regular text-text-tertiary">one visit</div></> : npr(t.standard_price)}
                   </TableCell>
-                  {isMd && <TableCell className={`text-text-secondary ${fade}`}>{usuallyFree ? <KindTag kind="givenFree" /> : <span className="">Sold</span>}</TableCell>}
-                  {isLg && <TableCell className={`text-text-secondary  ${fade}`}>{t.category === 'package' ? 'Package' : categoryLabel(t.category)}</TableCell>}
+                  {wMd && <TableCell className={`text-text-secondary ${fade}`}>{usuallyFree ? <KindTag kind="givenFree" /> : <span className="">Sold</span>}</TableCell>}
+                  {wLg && <TableCell className={`text-text-secondary  ${fade}`}>{t.category === 'package' ? 'Package' : categoryLabel(t.category)}</TableCell>}
                   <TableCell className={`text-end ${fade}`}>
                     <div className=" tabular-nums">{s?.total || 0}</div>
                     <div className="text-caption-1-regular text-text-tertiary tabular-nums truncate">{handedOutSub(s)}</div>

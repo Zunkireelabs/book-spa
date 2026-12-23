@@ -251,6 +251,12 @@ const ServiceManagementPanel = () => {
         </div>
       )}
 
+      <div className="min-w-0">
+        <p className="text-body-regular text-text-secondary">
+          {services.length} service{services.length !== 1 ? 's' : ''} configured — price changes affect future bookings only
+        </p>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
         <SearchField className="w-full sm:w-72" size="small" placeholder="Search by service name" value={searchQuery} onChange={setSearchQuery} />
         <Select aria-label="Category" selectedKey={categoryFilter} onSelectionChange={(k) => setCategoryFilter(String(k))}>

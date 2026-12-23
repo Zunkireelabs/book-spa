@@ -30,6 +30,7 @@ import { leaveChange } from '../../../../services/availabilityConflicts';
 import {
   deriveRow, KINDS, ATTENTION_KINDS, bulkPresentTime, durationText, toMin, minToHm, isHalfDayStatus, diffPatch, awayWholeShift, clipVisitWindow, visitWindowOn, summarizePunches, minutesText,
 } from '../../../../services/attendanceView';
+import ScrollRow from 'components/ui/ScrollRow';
 import { useStickyBlock, stickyThClass, CARD_TOP, CARD_BODY, ListFooter, ListTotal, SearchBox, useSlashFocus, Avatar, EmptyBlock, ErrorBlock } from '../Area/listKit';
 import AttendanceSidePanel from './AttendanceSidePanel';
 import { wordBranch } from '../../../../utils/industryTerms';
@@ -732,7 +733,7 @@ const AttendancePanel = ({ branchId }) => {
   };
 
   const { blockRef, sentinelRef, blockH, stuck } = useStickyBlock(-16);
-  const th = `${stickyThClass(stuck)} md:sticky`;
+  const th = `${stickyThClass(stuck)} max-md:static`; // phone: the table scrolls sideways, so a sticky head would sit mid-table
   const thTop = { top: blockH - 22 }; // same as Bookings: block sticks 16px up, heads sit 6px under it (no see-through seam)
 
   // A collection row can't sit inside an error boundary; a throw while building one row drops just that row.
@@ -876,7 +877,7 @@ const AttendancePanel = ({ branchId }) => {
         <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('absent')}>Mark absent</Button>
         <Button variant="secondary" size="sm" disabled={!!busyIds.__bulk} onClick={() => bulk('off')}>Day off</Button>
       </>)} />
-      <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Attendance" size="sm" data-testid="attendance-table" className="min-w-[980px] md:min-w-0" containerClassName="overflow-x-auto md:overflow-visible">
+      <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Attendance" size="sm" data-testid="attendance-table" className="min-w-[720px] md:min-w-0" containerClassName="overflow-x-auto md:overflow-visible">
         <TableHeader>
           {selectColumn(th)}
           <TableColumn id="name" isRowHeader className={`${th} md:w-[22%]`} style={thTop}>Name</TableColumn>
@@ -948,6 +949,8 @@ const AttendancePanel = ({ branchId }) => {
       )}
 
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Phone: date + total + chips in one scrolling row (the Bookings toolbar's way); md+ lays them out inline as before. */}
+          <ScrollRow wrapperClassName="max-md:w-full md:contents">
           <DateNavigator range={makeRange('day', selectedDate)} today={today} onChange={(rg) => setSelectedDate(rg.from)} dayOnly />
           <ListTotal count={loading ? null : shownCount} noun={staffLabelPlural.toLowerCase()} />
           {chipsFor(!!settings.expectCheckIn, selectedDate < today).map((c) => {
@@ -960,7 +963,8 @@ const AttendancePanel = ({ branchId }) => {
               </Button>
             );
           })}
-          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">
+          </ScrollRow>
+          <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto max-sm:w-full">
             <SearchBox ref={searchRef} value={query} onChange={setQuery} placeholder={`Search ${staffLabelPlural.toLowerCase()}…`} ariaLabel="Search staff" className="w-full sm:w-[220px]" />
           </div>
         </div>

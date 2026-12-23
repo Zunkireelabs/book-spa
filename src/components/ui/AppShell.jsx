@@ -60,7 +60,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
   return (
     <CommandPaletteProvider>
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-dim lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
-      <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileClose={() => setMenuOpen(false)} />
+      <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileOpen={() => setMenuOpen(true)} onMobileClose={() => setMenuOpen(false)} />
 
       <div className={`app-shell-main ${collapsed ? 'lg:ml-[84px]' : 'lg:ml-[284px]'} transition-all duration-200 flex flex-col lg:h-[calc(100dvh-var(--app-banner-h))] ${fill ? 'h-[calc(100dvh-var(--app-banner-h))]' : ''}`}>
         {!desktop && headerBar}
@@ -75,7 +75,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
                 ref={scrollerRef}
                 className={fill
                   // -mr/pr gutter: the box reaches the window-side margin but its content width is unchanged, so a page's own scroller (AreaPage) can pull its scrollbar into the margin like the page scroller does.
-                  ? 'flex-1 min-h-0 overflow-hidden lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[var(--page-gutter)] lg:pb-[var(--page-gutter)]' // pb: the same gap below as at the sides, on every full-height page
+                  ? `flex-1 min-h-0 overflow-hidden ${view === 'calendar' ? '' : 'pb-[86px]'} lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[var(--page-gutter)] lg:pb-[var(--page-gutter)]` // pb: the same gap below as at the sides, on every full-height page; phone: clear of the bottom bar, except the calendar (its own scroller already ends with that clearance, tailwind.css)
                   // pb-20: the floating Assistant button never covers the last row. pt-4 = the 16px the pages' sticky blocks cancel with top:-16px (more leaves a see-through gap).
                   : `content-scroll flex-1 min-h-0 lg:overflow-y-auto pb-20 lg:-ml-1 lg:pl-1 lg:-mr-[var(--page-gutter)] lg:pr-[calc(var(--page-gutter)-var(--sbw,0px))] ${padded ? 'pt-4' : ''}`}
               >

@@ -76,9 +76,11 @@ export const FilterChip = ({ label, value, options, onChange, selectedLabel }) =
   ));
   return (
     <div className="relative" ref={ref}>
-      <span className={`h-9 max-md:h-11 rounded-full inline-flex items-center text-body-medium ${set ? 'border border-border-button-default bg-background-secondary-default text-text-primary' : 'border border-dashed border-border-button-hover text-text-secondary hover:bg-background-primary-hover'}`}>
-        <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} className="h-full rounded-full" aria-haspopup="listbox" aria-expanded={open}>
-          {!set && <Icon name="Plus" size={16} />}{set ? `${label}: ${selectedLabel}` : label}
+      {/* Phone: the same look as the desktop Select ("All categorys ▾", grey, rounded-2lg); a tap opens the searchable bottom sheet. */}
+      <span className={`h-10 rounded-2lg inline-flex items-center text-body-medium border border-border-button-default ${set ? 'bg-background-primary-default text-text-primary' : 'bg-background-secondary-default text-text-secondary'}`}>
+        <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} className="h-full rounded-2lg" aria-haspopup="listbox" aria-expanded={open}>
+          {set ? `${label}: ${selectedLabel}` : (() => { const l = String(label).toLowerCase(); return `All ${/(s|ff)$/.test(l) ? l : `${l}s`}`; })()}
+          {!set && <Icon name="ChevronDown" size={16} />}
         </Button>
         {set && <Button variant="ghost" size="xs" iconOnly iconName="X" onClick={() => onChange('')} aria-label={`Clear ${label}`} className="mr-1 -ml-1" />}
       </span>

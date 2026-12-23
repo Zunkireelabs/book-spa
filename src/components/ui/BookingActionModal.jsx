@@ -321,6 +321,7 @@ const BookingActionModal = ({
   onApplyDiscount,
   onEditBooking,
   onAddServiceStart,
+  backToForm = false, // opened straight from the New booking form: Back returns to that form (the same edit form as the pencil)
   onRebookStart,
   branchHours,
   userRole = 'staff',
@@ -2000,7 +2001,7 @@ const BookingActionModal = ({
       </Button>
     </div>
   ) : (
-    <div key="actions" className="space-y-3">
+    <div key="actions" className="space-y-2">
       {moneyBelow && !isEditing && blockReady && (
         <BookingMoney compact plain hideWaiting block={block} paidState={blockPaid} canViewPrices={canViewPrices} earlier={canViewPrices ? earlierBalance : 0} earlierRows={previousDueFor === booking.bookingId ? previousDueBookings : []} onViewEarlier={onViewBooking} collect={null} allDue={canViewPrices ? checkoutDue : 0} />
       )}
@@ -2150,14 +2151,12 @@ const BookingActionModal = ({
             )}
 
             {isPanel && !useSheet && !isEditing && (
-              <div className="-mt-3 mb-2 flex justify-start"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={activeTab === 'details' ? requestPanelClose : () => goTab('details')} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>
+              <div className="-mt-3 mb-2 flex justify-start"><Button variant="ghost" size="sm" iconName="ChevronLeft" onClick={activeTab === 'details' ? (backToForm && canEditDetails ? () => requestPanelCloseThen(openEdit) : requestPanelClose) : () => goTab('details')} aria-label="Back" className="-ms-2" data-panel-back>Back</Button></div>
             )}
 
             {!(isEditing && activeTab === 'details') && (blockReady ? (
               <BookingServicesBlock
                 block={block}
-                picked={pickedIds}
-                onPick={(id) => setPickedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                 alsoRows={activeTab === 'details' && isPanel && clientDayRows ? clientDayRows.map(toBlockRow).sort((a, b) => (a.start || '').localeCompare(b.start || '')) : null}
                 mode={activeTab === 'details' ? 'full' : 'strip'}
                 canViewPrices={canViewPrices}
@@ -2820,6 +2819,8 @@ const BookingActionModal = ({
                 {/* Total + Paid so far: a quiet summary above the footer line; what is left to pay is inside the Checkout button. */}
                 {/* Lock / Immutability Banner — payment-aware on Completed so it complements the Record Payment button */}
                 {isMutationBlocked && (() => {
+                  // A started service (not closed, completed, cancelled or paid) shows no lock card: nothing to tell the user there.
+                  if (!isLocked && booking.status !== 'completed' && !isTerminal && !isSettled && isServiceStarted) return null;
                   const muted = { bg: 'bg-background', border: 'border-border', iconColor: 'text-text-tertiary', textColor: 'text-text-secondary' };
                   const banner = isLocked
                     ? { bg: 'bg-warning/5', border: 'border-warning/20', iconColor: 'text-warning', textColor: 'text-warning', icon: 'Lock', label: 'Day Closed — Locked' }
@@ -2831,9 +2832,7 @@ const BookingActionModal = ({
                         ? { ...muted, icon: 'ShieldCheck', label: booking.status === 'cancelled' ? 'Cancelled — Immutable' : 'No Show — Immutable' }
                         : isSettled
                           ? { bg: 'bg-success/5', border: 'border-success/20', iconColor: 'text-success', textColor: 'text-success', icon: 'CheckCircle', label: 'Paid — Settled' }
-                          : isServiceStarted
-                            ? { ...muted, icon: 'Lock', label: 'Service Started — Locked (Discount/Payment still open)' }
-                            : { ...muted, icon: 'Lock', label: 'Booking Locked' };
+                          : { ...muted, icon: 'Lock', label: 'Booking Locked' };
                   const tone = isPanel ? muted : banner;
                   const canCorrect = userRole === 'admin' && !showAdminCorrection;
                   // Title + helper on the left, the admin's one action on the right, both centred on the row.

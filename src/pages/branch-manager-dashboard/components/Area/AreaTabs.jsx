@@ -50,7 +50,7 @@ const AreaTabs = ({ area, view: rawView, children }) => {
   };
 
   const tabRow = tabs.length > 1 ? (
-    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-1" wrapperClassName="mt-1 max-lg:mb-[-10px] -ml-2.5 relative after:absolute after:bottom-0 after:left-2.5 after:right-0 after:h-px after:bg-border-button-default">
+    <ScrollRow role="tablist" aria-label={areaTitle} onKeyDown={onKeyDown} desktopWrap={false} gap="gap-1" wrapperClassName="mt-1 -ml-2.5 relative after:absolute after:bottom-0 after:left-2.5 after:right-0 after:h-px after:bg-border-button-default">
       {tabs.map((t) => {
         const active = t.view === view;
         return (

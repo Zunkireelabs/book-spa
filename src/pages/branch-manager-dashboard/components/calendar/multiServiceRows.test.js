@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rowTimes, bookingTotal, rowsIncompleteReason, toGroupServices, newRow, ownOverlaps } from './multiServiceRows';
+import { rowTimes, bookingTotal, rowsIncompleteReason, toGroupServices, newRow, ownOverlaps, stackGuestStarts } from './multiServiceRows';
 
 const svc = [
   { id: 'a', name: 'Manicure', duration_minutes: 45, price_npr: 1500 },
@@ -94,5 +94,26 @@ describe('hand-set prices', () => {
     const out = toGroupServices({ first: a, firstStart: '10:00', firstTherapistIds: [], firstPrice: '350', rows: [{ serviceId: 'b', therapistId: '', price: '' }], services: [a, b] });
     expect(out[0].priceOverride).toBe(350);
     expect(out[1].priceOverride).toBeUndefined();
+  });
+});
+
+describe('stackGuestStarts: one staff member for several people', () => {
+  const at = (h) => h * 60;
+  it('queues people who share a staff member, one after the other', () => {
+    expect(stackGuestStarts([{ staffId: 't1', dur: 40 }, { staffId: 't1', dur: 20 }, { staffId: 't1', dur: 30 }], at(13) + 15, false)).toEqual([at(13) + 15, at(13) + 55, at(14) + 15]);
+  });
+  it('leaves different staff, no staff, a typed start and an allow-overlap shop alone', () => {
+    const base = at(13);
+    expect(stackGuestStarts([{ staffId: 't1', dur: 40 }, { staffId: 't2', dur: 40 }, { dur: 40 }], base, false)).toEqual([base, base, base]);
+    expect(stackGuestStarts([{ staffId: 't1', dur: 40 }, { staffId: 't1', dur: 40, manual: base }], base, false)).toEqual([base, base]);
+    expect(stackGuestStarts([{ staffId: 't1', dur: 40 }, { staffId: 't1', dur: 40 }], base, true)).toEqual([base, base]);
+  });
+  it('waits for the earlier person\'s extra services too', () => {
+    const rowsAt = (i, start) => (i === 0 ? [{ staffId: 't1', start: start + 40, end: start + 70 }] : []);
+    expect(stackGuestStarts([{ staffId: 't1', dur: 40 }, { staffId: 't1', dur: 20 }], at(13), false, rowsAt)).toEqual([at(13), at(13) + 70]);
+  });
+  it('also waits for the staff member\'s own bookings that day, then queues after it', () => {
+    const free = (id, from, dur) => (id === 't1' && from < at(14) && from + dur > at(13) ? at(14) : from); // t1 is booked 13:00-14:00
+    expect(stackGuestStarts([{ staffId: 't1', dur: 30 }, { staffId: 't1', dur: 30 }, { staffId: 't2', dur: 30 }], at(13), false, () => [], free)).toEqual([at(14), at(14) + 30, at(13)]);
   });
 });

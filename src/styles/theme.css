@@ -295,6 +295,8 @@
   --color-status-orange-background: #ffedd5; --color-status-orange-text: #b45309; /* Late */
   --color-status-cyan-background:   #cffafe; --color-status-cyan-text:   #155e75;
   --color-avatar-neutral-background: #f1f1ef;
+  /* The Zennly marketplace's own brand sage (its --primary, #5b6e56), for chats that came from it. */
+  --color-channel-marketplace-background: #e7ebe6; --color-channel-marketplace-text: #4a5a46;
 }
 
 
@@ -444,6 +446,8 @@
   --color-status-cyan-text:         var(--color-status-cyan-text);
   --color-status-orange-background: var(--color-status-orange-background);
   --color-status-orange-text: var(--color-status-orange-text);
+  --color-channel-marketplace-background: var(--color-channel-marketplace-background);
+  --color-channel-marketplace-text: var(--color-channel-marketplace-text);
   --color-status-blue-background:   var(--color-status-blue-background);
   --color-status-blue-text:         var(--color-status-blue-text);
   --color-status-purple-background: var(--color-status-purple-background);

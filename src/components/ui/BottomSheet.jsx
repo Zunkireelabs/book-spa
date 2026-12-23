@@ -207,7 +207,8 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
     <>
       {scrim && (
         <div
-          className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
+          data-react-aria-top-layer="true"
+          className={`fixed inset-0 pointer-events-auto z-popover modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${showing ? 'opacity-100' : 'opacity-0'}`}
           onClick={onClose}
           aria-hidden="true"
         />
@@ -220,7 +221,8 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
         tabIndex={-1}
         data-detent-sheet={detent}
         onFocusCapture={onFocusCapture}
-        className="fixed inset-x-0 z-modal flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-hidden overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
+        data-react-aria-top-layer="true"
+        className="fixed pointer-events-auto inset-x-0 z-popover flex flex-col bg-surface rounded-t-[16px] shadow-spa-modal outline-hidden overflow-hidden transition-[transform,height] duration-200 ease-out motion-reduce:transition-none"
         style={{
           bottom: vp.bottom,
           height: full ? fullH : `min(${halfMaxPx(vp.h)}px, ${fullH})`,
@@ -233,7 +235,7 @@ export const DetentSheet = ({ isOpen, detent, onDetentChange, onClose, header, c
           {header}
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">{children}</div>
-        {footer && <div className="shrink-0 border-t border-border bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] [&_button]:min-h-touch">{footer}</div>}
+        {footer && <div className="shrink-0 border-t border-border bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_button]:min-h-touch">{footer}</div>}
       </div>
     </>,
     document.body
@@ -341,12 +343,14 @@ const BottomSheet = ({ isOpen, title, onClose, onBack, children, footer, headerE
   return createPortal(
     <>
       <div
-        className={`fixed inset-0 z-modal modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
+        data-react-aria-top-layer="true"
+        className={`fixed inset-0 pointer-events-auto z-popover modal-backdrop-frost transition-opacity duration-200 motion-reduce:transition-none ${shown && isOpen ? 'opacity-100' : 'opacity-0'}`}
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className="fixed inset-x-0 bottom-0 z-modal flex justify-center md:inset-0 md:items-center pointer-events-none"
+        data-react-aria-top-layer="true"
+        className="fixed inset-x-0 bottom-0 z-popover flex justify-center md:inset-0 md:items-center pointer-events-none"
       >
         <div
           ref={panelRef}

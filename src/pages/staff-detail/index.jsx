@@ -722,15 +722,15 @@ const StaffDetailPage = () => {
     <AppShell variant="flush" sidebar={{ userRole: role }} header={{ realtimeStatus: 'connected' }}>
       <div ref={rootRef} className="bg-surface min-h-full pb-24">
         <div>
-          <HeaderSlot><PageCrumbs title={isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`} /></HeaderSlot>
+          <HeaderSlot><div className={isEdit ? 'max-sm:hidden' : ''}><PageCrumbs title={isEdit ? (saved.form.name || '…') : `Add ${staffLabel.toLowerCase()}`} /></div></HeaderSlot>
 
           {pageLoading ? <Loading /> : loadError ? <div className="mt-4"><Problem message={loadError} onRetry={loadTherapist} /></div> : (
             <>
               {isEdit ? (
                 <div className="mb-4">
-                  <div ref={headerRef} className="sticky top-12 lg:top-0 z-sticky-filter flex items-center justify-between gap-3 border-b border-separator-border bg-surface py-3">
+                  <div ref={headerRef} className="sticky top-12 lg:top-0 z-sticky-filter flex items-center justify-between gap-3 border-b border-separator-border bg-surface py-3 max-sm:hidden">
                     <h1 className="sr-only">{displayName}</h1>
-                    <div className="ml-auto"><HeaderActions /></div>
+                    <div className="ml-auto max-sm:hidden"><HeaderActions /></div>
                   </div>
                 </div>
               ) : (
@@ -782,7 +782,7 @@ const StaffDetailPage = () => {
                     ) : null}
                     rows={[['Position', positionText], ['Gender', form.gender], ['Branch', shownBranchName], ['Phone', form.phone ? `${form.countryCode} ${form.phone}` : ''], ['Email', form.email], ['Since', sinceText(therapist?.created_at)]]}
                     onEdit={canEdit ? () => requestEdit('profile') : null}
-                    isServiceStaff={form.isServiceStaff} overview={overview} today={today} />
+                    isServiceStaff={form.isServiceStaff} overview={overview} today={today} phoneActions={<HeaderActions />} />
                 </div>
               )}
               <div className="min-w-0">

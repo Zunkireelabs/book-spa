@@ -78,7 +78,7 @@ const SettingsLayout = ({ view, renderSetting }) => {
       {({ reopen }) => shown && (
         <AreaPage
           title={group ? titleOf(group) : shown.title}
-          description={localizeBranch(shown.description)}
+          description={shown.view === 'services' ? undefined : localizeBranch(shown.description)}
           backLabel="Settings"
           onBack={() => setParams({ view: 'settings' })}
           reopen={reopen}

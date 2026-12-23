@@ -84,3 +84,23 @@ export const staffRowProblem = ({ liveText = '', refused = false, errorStaff = f
   if (staffName && !errorText.toLowerCase().includes(String(staffName).toLowerCase())) return '';
   return errorText;
 };
+
+/**
+ * Where each person of a group starts (minutes). A start typed by hand (`manual`) stays. Otherwise it is `base`, pushed to when the same staff
+ * member is free if a person above (or that person's extra services, from `rowsAt(i, start)`) or one of their own bookings that day (`freeFrom`) has them then.
+ */
+export function stackGuestStarts(guests, base, allowOverlap, rowsAt = () => [], freeFrom = null) {
+  const busy = {};
+  const take = (id, s0, e0) => { if (id) (busy[id] ||= []).push([s0, e0]); };
+  return guests.map((g, i) => {
+    let start = g.manual ?? base;
+    if (!allowOverlap && g.staffId && g.manual == null) {
+      for (let moved = true; moved;) { moved = false; for (const [b0, b1] of busy[g.staffId] || []) if (start < b1 && start + g.dur > b0) { start = b1; moved = true; }
+        const free = freeFrom ? freeFrom(g.staffId, start, g.dur) : start; // the staff member's own bookings that day
+        if (free > start) { start = free; moved = true; } }
+    }
+    take(g.staffId, start, start + g.dur);
+    rowsAt(i, start).forEach((r) => take(r.staffId, r.start, r.end));
+    return start;
+  });
+}

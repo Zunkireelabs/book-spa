@@ -10,6 +10,7 @@ import { useAutoRefresh } from '../../../../hooks/useAutoRefresh';
 import { fetchSalesDay } from '../../../../services/api';
 import { isDenied, amt, money, signedAmt, soldTable, methodTable, prepaidSplit, bridgeTerms, closedInfo, dailyStats, dailyCsv, DAILY_SEGMENTS } from '../../../../services/salesView';
 import { LifecycleStrip, EmptyBlock, ErrorBlock, csvDownload, longDate, useMinWidth } from '../Area/listKit';
+import ScrollRow from '../../../../components/ui/ScrollRow';
 import DateNavigator from '../Bookings/DateNavigator';
 import DailyClosingPanel from '../DailyClosingPanel';
 import { useRpcList } from './useRangeList';
@@ -103,10 +104,11 @@ const SalesDailyPanel = ({ branchIds, branchId, isOverall, branches, onLead, reg
         <h1 className="text-[18px] font-semibold">Daily summary · {longDate(day)}</h1>
         <p className="text-caption-1-regular text-[#515152]">{isOverall ? 'All branches' : (branches || []).find((b) => b.id === branchId)?.name || ''}{closed ? ` · Closed at ${formatClockIso(closed.closedAt, use24h)}${closed.by ? ` by ${closed.by}` : ''}` : ''}</p>
       </div>
-      <div className="no-print flex items-center gap-3 flex-wrap">
+      {/* Same toolbar row as the other Sales tabs: one scrolling row on phone, inline on md+. */}
+      <ScrollRow className="no-print md:flex-wrap md:gap-3" gap="gap-3" wrapperClassName="no-print">
         <DateNavigator range={makeRange('day', day)} today={today} onChange={(r) => setDay(r.from)} dayOnly max={today} />
         {closed && <span className="text-caption-1-regular text-text-tertiary">Closed at {formatClockIso(closed.closedAt, use24h)}{closed.by ? ` by ${closed.by}` : ''}</span>}
-      </div>
+      </ScrollRow>
 
       {closing && !isOverall && <div className="no-print mt-4"><DailyClosingPanel branchId={branchId} date={day} /></div>}
 

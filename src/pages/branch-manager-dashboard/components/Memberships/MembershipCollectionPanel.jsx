@@ -21,6 +21,10 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
   const isSm = useMinWidth(640);
   const isMd = useMinWidth(768);
   const isLg = useMinWidth(1024);
+  // Phone: every column shows (same as desktop) and the table scrolls sideways (BoardUI).
+  const wSm = true;
+  const wMd = isMd || !isSm;
+  const wLg = isLg || !isSm;
 
   const query = sp.get('q') || '';
   const [searchText, setSearchText] = useState(query);
@@ -78,11 +82,11 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
   const sel = useRowSelection(useMemo(() => visible.map((t) => String(t.id)), [visible]));
   const tableRef = useRef(null);
   const loading = !tiers && !error;
-  const showDiscounts = isLg;
-  const showValid = isLg;
-  const showMembers = isMd;
-  const showHeld = isLg;
-  const showPays = isSm;
+  const showDiscounts = wLg;
+  const showValid = wLg;
+  const showMembers = wMd;
+  const showHeld = wLg;
+  const showPays = wSm;
   const colCount = 3 + (showPays ? 1 : 0) + (showDiscounts ? 1 : 0) + (showValid ? 1 : 0) + (showMembers ? 1 : 0) + (showHeld ? 1 : 0) + 1;
   const th = stickyThClass(false);
   const thTop = { top: stickyTop + blockH - 6 }; // 6px under the sticky block: no see-through seam while scrolling
@@ -165,7 +169,7 @@ const MembershipCollectionPanel = ({ members, tiers, error, onRetry, onChanged, 
       <div className={CARD_BODY}>
       {error ? <ErrorBlock error={error} onRetry={onRetry} /> : (
         <><BulkBar sel={sel} tableRef={tableRef} name="membership-tiers" />
-        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Membership tiers" size="sm" containerClassName="overflow-visible">
+        <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Membership tiers" size="sm" containerClassName="overflow-visible max-sm:overflow-x-auto" className="max-sm:min-w-[720px]">
           <TableHeader>
               {selectColumn(th)}
               <TableColumn id="c1" isRowHeader className={`${th} `} style={thTop}>Tier</TableColumn>
