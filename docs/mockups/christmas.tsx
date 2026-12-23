@@ -42,29 +42,29 @@ function Snow({ n = 55 }: { n?: number }) {
     camera.position.z = 12;
     // A small six-armed crystal with little spikes, drawn once on a canvas (white; the material tints it).
     const c = document.createElement("canvas"); c.width = c.height = 64;
-    const g = c.getContext("2d")!; g.translate(32, 32); g.strokeStyle = "#fff"; g.lineCap = "round"; g.lineWidth = 3.2;
-    for (let k = 0; k < 6; k++) {
-      g.save(); g.rotate((k * Math.PI) / 3);
-      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28);
-      g.moveTo(0, -16); g.lineTo(-7, -23); g.moveTo(0, -16); g.lineTo(7, -23);
-      g.moveTo(0, -8); g.lineTo(-4.5, -13); g.moveTo(0, -8); g.lineTo(4.5, -13);
-      g.stroke(); g.restore();
-    }
+    const g = c.getContext("2d")!; g.translate(32, 32); g.lineCap = "round";
+    const arms = () => { for (let k = 0; k < 6; k++) { g.save(); g.rotate((k * Math.PI) / 3); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -28);
+      g.moveTo(0, -16); g.lineTo(-7, -23); g.moveTo(0, -16); g.lineTo(7, -23); g.moveTo(0, -8); g.lineTo(-4.5, -13); g.moveTo(0, -8); g.lineTo(4.5, -13); g.stroke(); g.restore(); } };
+    // A soft sage-grey edge first (so white shows on the white page), then the white crystal on top.
+    g.strokeStyle = "rgba(96,130,106,.8)"; g.lineWidth = 5.2; arms();
+    g.strokeStyle = "#fff"; g.lineWidth = 3.6; arms();
     const W = 22, H = 16, D = 18;   // the box the flakes live in (world units)
     const pos = new Float32Array(n * 3), spd = new Float32Array(n), ph = new Float32Array(n);
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * W; pos[i * 3 + 1] = (Math.random() - 0.5) * H; pos[i * 3 + 2] = (Math.random() - 0.5) * D; spd[i] = 0.35 + Math.random() * 0.6; ph[i] = Math.random() * 6.28; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("aPh", new THREE.BufferAttribute(ph, 1));
-    // One soft blue crystal; its opacity fades with height (see the vertex shader).
+    // A white crystal with a soft sage edge; it flashes white now and then (glitter) and fades with height (see the vertex shader).
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uScale: { value: 300 } },
-      vertexShader: `attribute float aPh; uniform float uScale; varying float vFade;
-        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=0.6*uScale/-mv.z; gl_Position=projectionMatrix*mv;
-          // Thick at the top, lighter in the middle, gone by the bottom: the snow fades away as it falls.
+      uniforms: { uMap: { value: new THREE.CanvasTexture(c) }, uTime: { value: 0 }, uScale: { value: 300 } },
+      vertexShader: `attribute float aPh; uniform float uScale; uniform float uTime; varying float vFade; varying float vGlint;
+        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.);
+          float tw=pow(max(0.,sin(uTime*2.2+aPh*3.)),10.); vGlint=tw;   // a short white glitter flash, per flake
+          gl_PointSize=(0.75+0.25*tw)*uScale/-mv.z; gl_Position=projectionMatrix*mv;
           float y=gl_Position.y/gl_Position.w; vFade=smoothstep(-0.85,0.9,y); }`,
-      fragmentShader: `uniform sampler2D uMap; varying float vFade;
-        void main(){ vec4 t=texture2D(uMap,gl_PointCoord); gl_FragColor=vec4(.52,.68,.86,t.a*.85*vFade); }`,
+      fragmentShader: `uniform sampler2D uMap; varying float vFade; varying float vGlint;
+        void main(){ vec4 t=texture2D(uMap,gl_PointCoord); vec3 col=mix(t.rgb,vec3(1.),vGlint*.6);
+          gl_FragColor=vec4(col,t.a*(.8+.2*vGlint)*vFade); }`,
     });
     const pts = new THREE.Points(geo, mat); scene.add(pts);
     const fit = () => { const w = el.clientWidth || 1, h = el.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); mat.uniforms.uScale.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y * 0.5; };
@@ -79,7 +79,7 @@ function Snow({ n = 55 }: { n?: number }) {
         if (pos[i * 3 + 1] < -H / 2) { pos[i * 3 + 1] = H / 2; pos[i * 3] = (Math.random() - 0.5) * W; }
         if (pos[i * 3] > W / 2) pos[i * 3] = -W / 2;
       }
-      geo.attributes.position.needsUpdate = true;
+      geo.attributes.position.needsUpdate = true; mat.uniforms.uTime.value = now / 1000;
       pts.rotation.y = Math.sin(now / 6000) * 0.12;
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
