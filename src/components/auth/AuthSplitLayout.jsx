@@ -1,5 +1,6 @@
 import React from 'react';
 import BrandMark from '../ui/BrandMark';
+import ChristmasSnowLayer from '../ui/ChristmasSnowLayer';
 import heroImage from 'assets/brand/auth-hero.webp';
 
 // An <img> under display:none still downloads. Inside <picture>, the hero is
@@ -10,6 +11,8 @@ const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 // Left: brand, title block, form (children), bottom line. Right: hero image,
 // hidden below 768px. Capped card, no page scroll on normal screens.
 const AuthSplitLayout = ({ title, subtitle, bottom, children }) => (
+  <>
+  <ChristmasSnowLayer />
   <div className="min-h-screen bg-[#F3F3F3] px-3 pt-3 md:px-5 md:pt-5 font-body text-[#111]">
     <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-10 rounded-2xl bg-white p-6 md:grid-cols-2 md:p-10 min-h-[calc(100vh-52px)] md:min-h-[calc(100vh-60px)]">
       <div className="flex min-w-0 flex-col">
@@ -51,6 +54,7 @@ const AuthSplitLayout = ({ title, subtitle, bottom, children }) => (
       <a href="#" className="text-[#111] underline underline-offset-2">Privacy Policy</a>.
     </p>
   </div>
+  </>
 );
 
 export default AuthSplitLayout;
