@@ -10,6 +10,7 @@ import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
+import ModalShell from '../../../../components/ui/ModalShell';
 import EditLineSheet from '../../../../components/ui/EditLineSheet';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
@@ -39,6 +40,7 @@ const ExtraRow = ({
   const { profile: viewer } = useAuth();
   const [priceSheet, setPriceSheet] = React.useState(false);   // a saved service's price is changed in the shared price popup (EditLineSheet), the same one the booking panel and checkout use
   const [priceSaved, setPriceSaved] = React.useState(false);
+  const [priceDraft, setPriceDraft] = React.useState(null);
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
@@ -88,6 +90,20 @@ const ExtraRow = ({
             emptyLabel={svc ? `Pick ${staffLabel.toLowerCase()}` : 'Pick a service first'} disabled={!svc || !!locked} title={`${staffLabel} for service ${n}`}
             renderPicker={staffPicker}
           />
+  );
+  const pricePopup = priceDraft !== null && (
+    <ModalShell sheet onClose={() => setPriceDraft(null)} className="sm:max-w-[380px] rounded-t-2xl sm:rounded-spa-lg" data-price-popup>
+      <div className="space-y-3 p-5">
+        <h2 className="text-[16px] font-semibold">Change price · {svc?.name}</h2>
+        <NumberField min="0" step="50" value={priceDraft} aria-label={`Price of service ${n} in NPR`} onChange={(e) => setPriceDraft(e.target.value)} />
+        {listPrice != null && <p className="text-caption-1-medium text-text-secondary">List price {formatNPR(listPrice)}</p>}
+        <div className="flex justify-end gap-2">
+          {typedPrice && listPrice != null && Number(r.price) !== listPrice && <Button variant="ghost" size="sm" onClick={() => { patch(r.key, { price: '' }); setPriceDraft(null); }}>Use list price</Button>}
+          <Button variant="secondary" size="sm" onClick={() => setPriceDraft(null)}>Cancel</Button>
+          <Button size="sm" disabled={priceDraft === '' || !Number.isFinite(Number(priceDraft))} onClick={() => { patch(r.key, { price: Number(priceDraft) === listPrice ? '' : priceDraft }); setPriceDraft(null); }}>Apply</Button>
+        </div>
+      </div>
+    </ModalShell>
   );
   const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
   if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
@@ -181,21 +197,17 @@ const ExtraRow = ({
         </div>
       )}
       <div className={flat ? 'contents' : 'flex flex-wrap items-center gap-x-6 gap-y-2.5 empty:hidden'}>
-      {canViewPrices && !locked && r.bookingId && (
-        <div className="flex items-center gap-2 text-body-medium text-text-primary" data-service-price-edit>
+      {canViewPrices && !locked && (r.bookingId || !confirm || rowSaved?.(r.key)) && (
+        // ONE price control: the price and the same "Change price" button the booking panel uses. A saved line opens the shared price popup;
+        // a service still inside this form (no line yet) opens a small popup of the same kind that sets this card's price.
+        <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-3'}`} data-service-price-edit>
           <span className="font-body-medium">Price</span>
           <span className="tabular-nums">{priceSaved ? 'Updated' : priceText}</span>
-          <LinkButton size="xs" onClick={() => setPriceSheet(true)}>Change price</LinkButton>
+          <Button variant="secondary" size="sm" iconName="Banknote" data-edit-price onClick={() => (r.bookingId ? setPriceSheet(true) : setPriceDraft(typedPrice ? String(r.price) : listPrice != null ? String(listPrice) : ''))}>Change price</Button>
         </div>
       )}
       {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
-      {canViewPrices && !locked && !r.bookingId && (!confirm || rowSaved?.(r.key)) && (
-        <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-2'}`} data-service-price-edit>
-          <span className="font-body-medium">Price</span>
-          <div className={flat ? 'w-full' : 'w-40'}><NumberField min="0" step="50" value={r.price ?? ''} placeholder={listPrice != null ? String(listPrice) : ''} aria-label={`Price of service ${n} in NPR`} onChange={(e) => patch(r.key, { price: e.target.value })} /></div>
-          {typedPrice && listPrice != null && Number(r.price) !== listPrice && <LinkButton size="xs" onClick={() => patch(r.key, { price: '' })}>Use list price</LinkButton>}
-        </div>
-      )}
+      {pricePopup}
       {(!solo || flat || (!isFirst && !locked && !r.bookingId && r.start)) && (
         <div className={flat ? 'flex min-w-0 flex-col gap-1.5' : 'ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5'}>
           {(!solo || flat) && (
