@@ -171,7 +171,7 @@ const ExtraRow = ({
         </div>
       )}
       <div className={flat ? 'contents' : 'flex flex-wrap items-center gap-x-6 gap-y-2.5 empty:hidden'}>
-      {canViewPrices && !locked && (
+      {canViewPrices && !locked && !confirm && (
         <div className={`flex text-body-medium text-text-primary ${flat ? 'min-w-0 flex-col gap-1.5' : 'items-center gap-2'}`} data-service-price-edit>
           <span className="font-body-medium">Price</span>
           <div className={flat ? 'w-full' : 'w-40'}><NumberField min="0" step="50" value={r.price ?? ''} placeholder={listPrice != null ? String(listPrice) : ''} aria-label={`Price of service ${n} in NPR`} onChange={(e) => patch(r.key, { price: e.target.value })} /></div>
