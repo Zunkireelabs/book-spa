@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Platform admin mockup (sample data)</title></head><body><div id="root"></div><script>
+// Sample answers for the real Inbox component. Every other database call gets an empty answer, so nothing leaves this page.
+const at = (min) => new Date(Date.now() - min * 6e4).toISOString();
+const CHATS = [['chat-0001', 'Sita Sharma', '980-0000001', 'I run a spa in Lalitpur. How do I join?', 'Welcome! Tap List your business below and our team will call you.', 12, ['business']], ['chat-0002', 'Visitor', null, 'Which places do a foot massage today?', 'Sample Spa and Demo Thai Spa both have times today.', 95, []], ['chat-0003', 'Bikash Thapa', '980-0000003', 'Can I move my booking?', 'Yes. Open the link in your booking message and pick a new time.', 300, ['booking']]];
+const real = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = String(input.url || input);
+  if (!/\/(rest|auth|functions|storage)\/v1/.test(url)) return real(input, init);
+  let data = [];
+  if (url.includes('platform_assistant_chats')) data = { total: 3, with_details: 2, open: 3, closed: 0, tags: ['business', 'booking'], rows: CHATS.map(([chat_id, name, phone, q, , min, tags]) => ({ chat_id, name, phone, email: null, first_question: q, started_at: at(min), last_at: at(min), exchanges: 1, status: 'open', tags, businesses: [] })) };
+  if (url.includes('platform_assistant_exchanges')) data = CHATS.filter((c) => url.includes(c[0])).map((c, i) => ({ id: i + 1, question: c[3], answer: c[4], created_at: at(c[5]), org_id: null }));
+  return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+};
+</script><script type="module" src="/src/pages/preview/PlatformLeadsSalesMockup.jsx"></script></body></html>

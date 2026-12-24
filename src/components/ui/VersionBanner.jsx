@@ -135,7 +135,7 @@ export default function VersionBanner() {
         </Button>
       )}
       {!important && (
-        <Tooltip label="Remind me in 30 min" className="absolute right-0 top-0 bottom-0 inline-flex">
+        <Tooltip label="Remind me in 30 min" className="absolute right-0 top-0 bottom-3 inline-flex">
           <Button variant="ghost" size="sm" iconOnly iconName="X" aria-label="Remind me in 30 minutes" onClick={() => { snooze(); setTick((n) => n + 1); }} className="self-center" />
         </Tooltip>
       )}

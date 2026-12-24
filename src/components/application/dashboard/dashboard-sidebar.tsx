@@ -179,6 +179,8 @@ export interface DashboardNavItem {
   openIcon?: IconComponent;
   /** Whether the nested rows show at first. */
   defaultOpen?: boolean;
+  /** An action row: runs instead of navigating. */
+  onClick?: () => void;
 }
 
 /** A titled group of rows under a tab's own rows. */
@@ -362,6 +364,7 @@ function NavRows({
           icon={item.icon}
           label={item.label}
           href={item.href}
+          onClick={item.onClick}
           isSelected={isSelected}
           collapsed={collapsed}
           badge={
@@ -903,6 +906,8 @@ export interface DashboardSidebarProps {
   /** Quick Search opens this (the app's command palette) instead of filtering the rows. */
   onQuickSearch?: () => void;
   quickSearchHint?: string;
+  /** The collapsed rail reads expand, search, tabs, rows, in place of the tabs on top. */
+  railTabsLast?: boolean;
 }
 
 /** The sidebar, fed by the app: its own rows (`items` or `sections`), brand, footer and search. */
@@ -941,6 +946,7 @@ function SidebarBody({
   footerItems,
   onQuickSearch,
   quickSearchHint,
+  railTabsLast = false,
 }: DashboardSidebarProps) {
   const localize = useTemplateCopy();
   const nav = useContext(NavTabsContext);
@@ -1045,7 +1051,13 @@ function SidebarBody({
             under the tab row make its 12px to the profile row; with no tab
             row (or the rail's folded one) the same 6px puts the profile row
             12px from the panel's edge. */}
-        <div className="flex w-full flex-col px-1.5 pt-1.5">
+        <div
+          className={cx(
+            "flex w-full flex-col px-1.5 pt-1.5",
+            // The third child holds search, the folded tab row and the rows: unwrapped, so the tabs can sit between them.
+            tabs && collapsed && railTabsLast && "[&>:nth-child(1)]:order-3 [&>:nth-child(1)]:pt-3 [&>:nth-child(1)]:pb-0 [&>:nth-child(2)]:order-1 [&>:nth-child(3)]:contents [&>:nth-child(3)>:first-child]:order-2 [&>:nth-child(3)>:nth-child(2)]:hidden [&>:nth-child(3)>nav]:order-4",
+          )}
+        >
           {/* The rail's tabs sit at its very top (mockup 1C), over the expand control. */}
           {tabs && collapsed && <div className="pb-2.5"><NavTabRail onExpand={() => setCollapsed(false)} /></div>}
 

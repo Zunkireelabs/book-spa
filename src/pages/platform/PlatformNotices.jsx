@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import PlatformShell from './components/PlatformShell';
 import NoticeContent from 'components/ui/NoticeContent';
-import ConfirmDialog from 'components/ui/ConfirmDialog';
+import { Modal, ModalHeader, ModalFooter } from 'components/base/modal/modal';
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from 'components/base/drawer/drawer';
 import { Checkbox } from 'components/ui/Checkbox';
-import { CONTROL, CONTROL_ERROR } from 'components/ui/PanelFormKit';
+import { Input } from 'components/base/input/input';
 import { NOTICE_MAX, TONES, validateNotice, nepalToIso, isoToNepal, fmtNepal, inOrAgo, statusOf } from 'lib/notices';
 import { listAllNotices, listOrgs, createNotice, updateNotice, endNoticeNow, removeNotice } from 'services/noticesApi';
-import Button from 'components/ui/Button';
-import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, RowMenu, BulkBar } from 'components/ui/TableKit';
+import { Button } from 'components/base/buttons/button';
+import { useRowSelection, selectColumn, selectCell, actionColumn, actionCell, exportSelectedRows } from 'components/ui/TableKit';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell } from 'components/base/table/table';
 
 // Platform admin: post, edit, end and remove the notices staff see in the top strip (ZNLY-466).
@@ -99,20 +100,11 @@ export default function PlatformNotices({ bare }) {
     const st = statusOf(n, now);
     return (
       <>
-        {st === 'ended' ? <Button variant="secondary" size="sm" onClick={() => copyAsNew(n)}>Use again</Button> : <Button variant="secondary" size="sm" onClick={() => startEdit(n)}>Edit</Button>}
-        {st === 'live' && <Button variant="secondary" size="sm" onClick={() => setConfirm({ kind: 'end', row: n })}>End now</Button>}
-        {st === 'scheduled' && <Button variant="secondary" size="sm" onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</Button>}
+        {st === 'ended' ? <Button variant="secondary" size="small" onClick={() => copyAsNew(n)}>Use again</Button> : <Button variant="secondary" size="small" onClick={() => startEdit(n)}>Edit</Button>}
+        {st === 'live' && <Button variant="secondary" size="small" onClick={() => setConfirm({ kind: 'end', row: n })}>End now</Button>}
+        {st === 'scheduled' && <Button variant="secondary" size="small" onClick={() => setConfirm({ kind: 'remove', row: n })}>Remove</Button>}
       </>
     );
-  };
-
-  const noticeItems = (n) => {
-    const st = statusOf(n, now);
-    return [
-      st === 'ended' ? { label: 'Use again', icon: 'Copy', onClick: () => copyAsNew(n) } : { label: 'Edit', icon: 'Pencil', onClick: () => startEdit(n) },
-      { label: 'End now', icon: 'Square', onClick: () => setConfirm({ kind: 'end', row: n }), hidden: st !== 'live' },
-      { label: 'Remove', icon: 'Trash2', danger: true, onClick: () => setConfirm({ kind: 'remove', row: n }), hidden: st !== 'scheduled' },
-    ];
   };
 
   const preview = form && form.message.trim() ? { ...form, message: form.message.trim(), emoji: form.emoji.trim(), link_url: form.link_url.trim(), link_label: form.link_label.trim() } : null;
@@ -123,30 +115,21 @@ export default function PlatformNotices({ bare }) {
         {error && <p role="alert" className="font-body text-sm text-error">{error}</p>}
 
         {form && (
-          <section aria-label={form.title} className="bg-surface rounded-spa-lg shadow-spa-resting border border-border p-4 max-w-xl space-y-3">
-            <h3 className="font-heading font-heading-semibold text-[15px] text-text-primary">{form.title}</h3>
-            <Field label="Message" required error={shown.message} hint={`${form.message.trim().length} of ${NOTICE_MAX} characters. Plain text only. It never gets cut: long text wraps onto more lines.`}>
-              <input className={`${CONTROL} ${shown.message ? CONTROL_ERROR : ''}`} value={form.message} onChange={(e) => set({ message: e.target.value })} aria-label="Message" />
-            </Field>
+          <Drawer isOpen aria-label={form.title} onOpenChange={(open) => !open && setForm(null)}>
+            <DrawerHeader title={form.title} />
+            <DrawerBody className="space-y-3">
+            <Input label="Message" isRequired value={form.message} onChange={(message) => set({ message })} isInvalid={!!shown.message} hint={shown.message || `${form.message.trim().length} of ${NOTICE_MAX} characters. Plain text only. It never gets cut: long text wraps onto more lines.`} />
             <Field label="Tone" required>
               <Choice label="Tone" value={form.tone} options={TONES.map((t) => [t, TONE_LABEL[t]])} onChange={(tone) => set({ tone })} />
             </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Emoji (optional)"><input className={CONTROL} value={form.emoji} maxLength={8} onChange={(e) => set({ emoji: e.target.value })} aria-label="Emoji" /></Field>
-              <Field label="Link (optional)" error={shown.link_url} hint="Only https:// or a path starting with /">
-                <input className={`${CONTROL} ${shown.link_url ? CONTROL_ERROR : ''}`} placeholder="https://… or /path" value={form.link_url} onChange={(e) => set({ link_url: e.target.value })} aria-label="Link" />
-              </Field>
+              <Input label="Emoji (optional)" value={form.emoji} maxLength={8} onChange={(emoji) => set({ emoji })} />
+              <Input label="Link (optional)" placeholder="https://… or /path" value={form.link_url} onChange={(link_url) => set({ link_url })} isInvalid={!!shown.link_url} hint={shown.link_url || 'Only https:// or a path starting with /'} />
             </div>
-            <Field label="Link label (optional)" error={shown.link_label} hint="Needed only when there is a link. Shown as the button.">
-              <input className={`${CONTROL} ${shown.link_label ? CONTROL_ERROR : ''}`} value={form.link_label} onChange={(e) => set({ link_label: e.target.value })} aria-label="Link label" />
-            </Field>
+            <Input label="Link label (optional)" value={form.link_label} onChange={(link_label) => set({ link_label })} isInvalid={!!shown.link_label} hint={shown.link_label || 'Needed only when there is a link. Shown as the button.'} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Starts" required hint={startsIso ? `Nepal time (UTC+5:45) · ${inOrAgo(Date.parse(startsIso), now)}` : 'Nepal time (UTC+5:45)'}>
-                <input type="datetime-local" className={CONTROL} value={form.starts} onChange={(e) => set({ starts: e.target.value })} aria-label="Starts" />
-              </Field>
-              <Field label="Ends" required error={shown.ends} hint={endsIso ? `Nepal time (UTC+5:45) · ${inOrAgo(Date.parse(endsIso), now)}` : 'Nepal time (UTC+5:45)'}>
-                <input type="datetime-local" className={`${CONTROL} ${shown.ends ? CONTROL_ERROR : ''}`} value={form.ends} onChange={(e) => set({ ends: e.target.value })} aria-label="Ends" />
-              </Field>
+              <Input type="datetime-local" label="Starts" isRequired value={form.starts} onChange={(starts) => set({ starts })} hint={startsIso ? `Nepal time (UTC+5:45) · ${inOrAgo(Date.parse(startsIso), now)}` : 'Nepal time (UTC+5:45)'} />
+              <Input type="datetime-local" label="Ends" isRequired value={form.ends} onChange={(ends) => set({ ends })} isInvalid={!!shown.ends} hint={shown.ends || (endsIso ? `Nepal time (UTC+5:45) · ${inOrAgo(Date.parse(endsIso), now)}` : 'Nepal time (UTC+5:45)')} />
             </div>
             <Field label="Who sees it" required>
               <Choice label="Who sees it" value={form.who} options={[['all', 'All tenants'], ['chosen', 'Chosen tenants']]} onChange={(who) => set({ who })} />
@@ -163,19 +146,26 @@ export default function PlatformNotices({ bare }) {
               {form.who === 'chosen' && <div className={`font-body text-caption-1-regular mt-1 ${shown.org_ids ? 'text-error' : 'text-text-secondary'}`}>{shown.org_ids || `${form.org_ids.length} of ${orgs.length} tenants`}</div>}
             </Field>
             {preview && <Field label="Preview (what staff see)"><div className="notice-preview" data-tone={preview.tone}><NoticeContent notice={preview} /></div></Field>}
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setForm(null)}>Cancel</Button>
+            </DrawerBody>
+            <DrawerFooter>
+              <Button variant="secondary" size="small" onClick={() => setForm(null)}>Cancel</Button>
               <Button variant="primary" disabled={invalid || saving} onClick={save}>
                 {form.id ? 'Save' : 'Publish notice'}{invalid && hintFor()}
               </Button>
-            </div>
-          </section>
+            </DrawerFooter>
+          </Drawer>
         )}
 
         {loading ? <p className="font-body text-sm text-text-secondary">Loading…</p> : (
           <>
           <div className="hidden md:block bg-surface rounded-spa-lg shadow-spa-resting border border-border">
-            <BulkBar sel={sel} tableRef={tableRef} name="notices" />
+            {sel.count > 0 && (
+              <div role="region" aria-label="Bulk actions" className="flex items-center gap-2 border-b border-separator-border px-4 py-2">
+                <span className="flex-1 text-body-medium tabular-nums text-text-primary">{sel.count} selected</span>
+                <Button variant="secondary" size="small" onClick={() => exportSelectedRows(tableRef.current, 'notices')}>Export selected</Button>
+                <Button variant="ghost" size="small" onClick={sel.clear}>Clear</Button>
+              </div>
+            )}
             <Table ref={tableRef} {...sel.props} disabledBehavior="selection" aria-label="Notices" size="sm" className="font-body">
               <TableHeader>
                 {selectColumn()}
@@ -191,7 +181,7 @@ export default function PlatformNotices({ bare }) {
                     <TableCell><div className="font-medium text-text-primary">{n.message}</div><div className=" text-text-secondary">{TONE_LABEL[n.tone]} · {who(n)}</div></TableCell>
                     <TableCell className="">{fmtNepal(n.starts_at)} → {fmtNepal(n.ends_at)}<br /><span className="text-text-secondary">{distance(n)}</span></TableCell>
                     <TableCell><StatusChip n={n} /></TableCell>
-                    {actionCell(<RowMenu label={n.message} items={noticeItems(n)} />)}
+                    {actionCell(<div className="flex justify-end gap-1"><RowButtons n={n} /></div>)}
                   </TableRow>
                 ))}
                 {rows.length === 0 && <TableRow id="empty" isDisabled><TableCell colSpan={5} className="py-6 text-center text-text-secondary">No notices yet.</TableCell></TableRow>}
@@ -212,11 +202,16 @@ export default function PlatformNotices({ bare }) {
           </>
         )}
       {confirm && (
-        <ConfirmDialog requireReason={false}
-          title={confirm.kind === 'end' ? 'End this notice now?' : 'Remove this notice?'}
-          message={confirm.kind === 'end' ? `"${confirm.row.message}" disappears for everyone this minute.` : `"${confirm.row.message}" has not started yet. It is deleted for good.`}
-          confirmLabel={confirm.kind === 'end' ? 'End now' : 'Remove'} confirmVariant={confirm.kind === 'end' ? 'primary' : 'danger'}
-          onConfirm={runConfirm} onClose={() => setConfirm(null)} />
+        <Modal isOpen role="alertdialog" onOpenChange={(open) => !open && setConfirm(null)}>
+          <ModalHeader
+            title={confirm.kind === 'end' ? 'End this notice now?' : 'Remove this notice?'}
+            description={confirm.kind === 'end' ? `"${confirm.row.message}" disappears for everyone this minute.` : `"${confirm.row.message}" has not started yet. It is deleted for good.`}
+          />
+          <ModalFooter>
+            <Button variant="secondary" onClick={() => setConfirm(null)}>Back</Button>
+            <Button variant={confirm.kind === 'end' ? 'primary' : 'danger'} onClick={runConfirm}>{confirm.kind === 'end' ? 'End now' : 'Remove'}</Button>
+          </ModalFooter>
+        </Modal>
       )}
     </Shell>
   );

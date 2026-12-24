@@ -3,22 +3,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { RiSearchLine, RiUserLine, RiPhoneLine, RiMailLine, RiStore2Line } from '@remixicon/react';
+import { RiSearchLine, RiUserLine, RiPhoneLine, RiMailLine, RiStore2Line, RiUserAddLine, RiTrophyLine, RiCompass3Line, RiEyeLine, RiAddLine } from '@remixicon/react';
 import { Button } from 'components/base/buttons/button';
 import { Chip } from 'components/base/badges/chip';
 import { Avatar } from 'components/base/avatar/avatar';
 import { Input } from 'components/base/input/input';
 import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
-import { Drawer, DrawerBody, DrawerHeader } from 'components/base/drawer/drawer';
-import ListCard from 'components/ui/ListCard';
-import { Grid, Two } from 'pages/platform/components/kit';
-import { listLeads, updateLead } from 'services/platformLeadsApi';
+import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from 'components/base/drawer/drawer';
+import { Stats, stat, Two } from 'pages/platform/components/kit';
+import DataTable, { Filter } from 'pages/platform/components/DataTable';
+import { ChartCard, Bars } from 'pages/platform/components/SalesCharts';
+import { Select, SelectItem } from 'components/base/select/select';
+import { listLeads, updateLead, createLead } from 'services/platformLeadsApi';
 
 const STAGES = ['New', 'Contacted', 'Demo', 'Won', 'Lost'];
 const STAGE_COLOR = { New: 'blue', Contacted: 'yellow', Demo: 'cyan', Won: 'lime', Lost: 'neutral' };
 // Only what the two website forms ask (zennly-marketplace marketing: _trial-modal.njk and demo.njk). The website stores
 // codes (spa_wellness, 2_5); these are the forms' own words. An unknown code shows as it is.
-const FORMS = { trial: 'Free trial', demo: 'Book a demo' };
+const FORMS = { trial: 'Free trial', demo: 'Book a demo', manual: 'Added by hand' };
 const WORDS = {
   spa_wellness: 'Spa & Wellness', hair_nail_salon: 'Hair & Nail Salon', barbershop: 'Barbershop', beauty_clinic: 'Beauty Clinic', bridal_makeup: 'Bridal & Makeup',
   tattoo_studio: 'Tattoo Studio', gym_fitness: 'Gym / Fitness Studio', physiotherapy: 'Physiotherapy Clinic', cleaning: 'Cleaning Service', cleaning_service: 'Cleaning Service', other: 'Other',
@@ -33,7 +35,7 @@ const toLead = (r) => {
   const a = r.answers || {};
   return { id: r.id, form: r.form, business: r.business_name, name: r.full_name, email: r.email, phone: r.phone, stage: r.stage, notes: r.notes || [], when: dayOf(r.created_at),
     type: words(a.business_type), branches: words(a.branches || a.number_of_branches), seeFirst: words(a.see_first), team: words(a.team_size),
-    tools: words(a.current_tools), retail: words(a.sells_retail), codeVia: words(a.code_via), country: a.country, referral: words(a.referral_source), challenge: a.challenge };
+    tools: words(a.current_tools), retail: words(a.sells_retail), codeVia: words(a.code_via), channel: a.channel, country: a.country, referral: words(a.referral_source), challenge: a.challenge };
 };
 const sizeOf = (l) => (l.branches ? `${l.branches} ${l.branches === '1' ? 'branch' : 'branches'}` : 'Branches not given');
 const initialsOf = (name) => name.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -84,32 +86,53 @@ function Column({ stage, leads, onOpen }) {
   );
 }
 
-function Leads({ leads, onOpen, onMove }) {
+function Leads({ leads, onOpen, onMove, onAdd }) {
   const [view, setView] = useState('Board');
   const [q, setQ] = useState('');
   // A short drag distance keeps a plain click opening the lead; touch needs a hold so the board still scrolls.
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }));
-  const shown = leads.filter((l) => `${l.business} ${l.name} ${l.email} ${l.phone || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const [form, setForm] = useState('All forms');
+  const [heard, setHeard] = useState('Heard from: all');
+  const heardOf = (l) => l.referral || 'Not asked';
+  const shown = leads.filter((l) => `${l.business} ${l.name} ${l.email} ${l.phone || ''}`.toLowerCase().includes(q.trim().toLowerCase())
+    && (form === 'All forms' || FORMS[l.form] === form) && (heard === 'Heard from: all' || heardOf(l) === heard));
+  const count = (...stages) => leads.filter((l) => stages.includes(l.stage)).length;
+  // Biggest first, with how many of each were won.
+  const group = (of) => [...new Set(leads.map(of))].map((label) => {
+    const all = leads.filter((l) => of(l) === label); const won = all.filter((l) => l.stage === 'Won').length;
+    return { label, value: all.length, note: `${all.length}${won ? ` · ${won} won` : ''}` };
+  }).sort((a, b) => b.value - a.value);
+  const forms = group((l) => FORMS[l.form]);
+  // The free trial form does not ask, so that bar goes last and never becomes the headline.
+  const heards = group(heardOf).sort((a, b) => (a.label === 'Not asked') - (b.label === 'Not asked'));
   return (
     <>
+      <Stats stats={[stat(RiUserAddLine, 'New', String(count('New')), 'To call', 'lime'), stat(RiPhoneLine, 'Contacted', String(count('Contacted', 'Demo')), 'In progress'),
+        stat(RiTrophyLine, 'Won', String(count('Won')), 'All time', 'lime'), stat(RiCompass3Line, 'Top form', forms[0]?.label || '—', String(forms[0]?.value || 0))]} />
+      {leads.length > 0 && <div className="grid gap-3 lg:grid-cols-2">
+        <ChartCard title="Leads by form" value={`${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}`}><Bars rows={forms} /></ChartCard>
+        <ChartCard title="Heard about us from" value={heards[0].label}><Bars rows={heards} /></ChartCard>
+      </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Toggle label="View" value={view} options={['Board', 'List']} onChange={setView} />
-        <Input aria-label="Search leads" placeholder="Search business, name, email or phone" leadingIcon={RiSearchLine} className="w-full sm:w-72" value={q} onChange={setQ} />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <Filter label="Form" options={['All forms', ...Object.values(FORMS)]} value={form} onChange={setForm} />
+          <Filter label="Heard from" options={['Heard from: all', ...heards.map((h) => h.label)]} value={heard} onChange={setHeard} />
+          <Input aria-label="Search leads" placeholder="Search business, name, email or phone" leadingIcon={RiSearchLine} className="w-full sm:w-72" value={q} onChange={setQ} />
+          <Button leadingIcon={RiAddLine} onClick={onAdd}>Add lead</Button>
+        </div>
       </div>
       {view === 'Board' ? (
         <DndContext sensors={sensors} onDragEnd={({ active, over }) => over && onMove(active.id, { stage: over.id })}>
-          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto">
+          <div className="flex min-h-[320px] shrink-0 gap-3 overflow-x-auto">
             {STAGES.map((s) => <Column key={s} stage={s} leads={shown.filter((l) => l.stage === s)} onOpen={onOpen} />)}
           </div>
         </DndContext>
       ) : (
-        <ListCard count={shown.length} noun="lead">
-          <Grid label="New leads" empty="No lead matches." onRow={(i) => onOpen(shown[Number(i)].id)}
-            cols={['Business', 'Contact', 'Form', 'Branches', 'Stage', 'Received']}
-            rows={shown.map((l) => [
-              <div className="flex items-center gap-2.5"><Avatar size="sm" color="neutral" initials={initialsOf(l.business)} /><Two a={l.business} b={l.type} /></div>,
-              <Two a={l.name} b={l.phone || l.email} />, FORMS[l.form], l.branches || '—', <Stage s={l.stage} />, l.when])} />
-        </ListCard>
+        <DataTable noun="lead" rows={shown} onOpen={(l) => onOpen(l.id)} actions={(l) => [{ icon: RiEyeLine, label: 'Open lead', onClick: () => onOpen(l.id) }]}
+          cols={[{ label: 'Business', w: 'w-[230px]', sort: (l) => l.business, cell: (l) => <span className="flex items-center gap-2.5"><Avatar size="sm" color="neutral" initials={initialsOf(l.business)} /><Two a={l.business} b={l.type} /></span> },
+            { label: 'Contact', cell: (l) => <Two a={l.name} b={l.phone || l.email} /> }, { label: 'Form', sort: (l) => FORMS[l.form], cell: (l) => FORMS[l.form] }, { label: 'Branches', cell: (l) => l.branches || '—' },
+            { label: 'Stage', cell: (l) => <Stage s={l.stage} /> }, { label: 'Received', cell: (l) => l.when }]} />
       )}
     </>
   );
@@ -132,7 +155,10 @@ const Answers = ({ rows }) => (
     ))}
   </dl>
 );
-const sectionsOf = (l) => (l.form === 'trial' ? [
+const sectionsOf = (l) => (l.form === 'manual' ? [
+  ['Their details', [['Name', l.name], ['Business name', l.business], ['Phone', l.phone], ['Email', l.email]]],
+  ['How they reached us', [['Channel', l.channel], ['Heard about us from', l.referral]]],
+] : l.form === 'trial' ? [
   ['Your details', [['Full name', l.name], ['Business name', l.business], ['Work email', l.email], ['Mobile', l.phone], ['Send my code by', l.codeVia]]],
   ['Your business', [['Business type', l.type], ['Branches', l.branches], ['What do you want to see first?', l.seeFirst]]],
   ['Follow-up questions', [['How big is your team?', l.team], ['How do you take bookings today?', l.tools], ['Do you sell retail products too?', l.retail]]],
@@ -141,7 +167,29 @@ const sectionsOf = (l) => (l.form === 'trial' ? [
   ['Your business', [['Number of branches', l.branches], ['Business type', l.type], ['Country', l.country], ['How did you hear about us?', l.referral], ['Biggest operational challenge', l.challenge]]],
 ]);
 
-function LeadPanel({ l, onChange, onClose }) {
+const Pick = ({ label, options, value, onChange }) => <Select label={label} className="w-full" selectedKey={value} onSelectionChange={(k) => onChange(String(k))}>{options.map((o) => <SelectItem key={o} id={o} textValue={o}>{o}</SelectItem>)}</Select>;
+function AddLead({ onClose, onSave }) {
+  const [f, setF] = useState({ business: '', name: '', phone: '', email: '', channel: 'Phone call', heard: 'Referral' });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const ok = f.business.trim() && f.name.trim() && (f.phone.trim() || f.email.trim());
+  return (
+    <Drawer isOpen onOpenChange={(o) => !o && onClose()} aria-label="Add lead">
+      <DrawerHeader title="Add lead" description="For a call, a walk-in or a referral." />
+      <DrawerBody className="space-y-3">
+        <Input label="Business name" isRequired maxLength={160} value={f.business} onChange={set('business')} />
+        <Input label="Contact name" isRequired maxLength={120} value={f.name} onChange={set('name')} />
+        <Input label="Phone" type="tel" maxLength={40} value={f.phone} onChange={set('phone')} />
+        <Input label="Email" type="email" maxLength={254} hint="Give a phone or an email." value={f.email} onChange={set('email')} />
+        <Pick label="How they reached us" options={['Phone call', 'Walk-in', 'Email', 'Event']} value={f.channel} onChange={set('channel')} />
+        <Pick label="Heard about us from" options={['Referral', 'Google', 'Instagram', 'Facebook', 'Not known']} value={f.heard} onChange={set('heard')} />
+      </DrawerBody>
+      <DrawerFooter><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!ok || busy} onClick={async () => { setBusy(true); await onSave(f); setBusy(false); }}>Save lead</Button></DrawerFooter>
+    </Drawer>
+  );
+}
+
+function LeadPanel({ l, onChange, onClose, onCreate }) {
   const [note, setNote] = useState('');
   const add = (e) => { e.preventDefault(); if (note.trim()) { onChange({ note: note.trim() }); setNote(''); } };
   return (
@@ -167,11 +215,12 @@ function LeadPanel({ l, onChange, onClose }) {
           {l.notes.map((t, i) => <p key={i} className="mt-2 rounded-xl bg-background-secondary-default px-3 py-2 text-body-regular text-text-primary">{t}</p>)}
         </Box>
       </DrawerBody>
+      {l.stage === 'Won' && onCreate && <DrawerFooter><Button leadingIcon={RiStore2Line} onClick={() => onCreate(l)}>Create business</Button></DrawerFooter>}
     </Drawer>
   );
 }
 
-export default function PlatformLeads() {
+export default function PlatformLeads({ onCreate }) {
   const [params, setParams] = useSearchParams();
   const [leads, setLeads] = useState(null);
   const [error, setError] = useState('');
@@ -186,11 +235,17 @@ export default function PlatformLeads() {
   };
   const open = (id) => setParams(id ? { screen: 'leads', id } : { screen: 'leads' });
   const current = leads?.find((l) => l.id === params.get('id'));
+  const [adding, setAdding] = useState(false);
+  const add = async (lead) => {
+    setError('');
+    try { await createLead(lead); setAdding(false); await load(); } catch (e) { setAdding(false); setError(e.message || 'Could not save the lead.'); }
+  };
   return (
     <>
       {error && <p role="alert" className="text-body-regular text-text-error-primary">{error}</p>}
-      {leads ? <Leads leads={leads} onMove={change} onOpen={open} /> : !error && <p className="text-body-regular text-text-secondary">Loading…</p>}
-      {current && <LeadPanel key={current.id} l={current} onChange={(patch) => change(current.id, patch)} onClose={() => open()} />}
+      {leads ? <Leads leads={leads} onMove={change} onOpen={open} onAdd={() => setAdding(true)} /> : !error && <p className="text-body-regular text-text-secondary">Loading…</p>}
+      {current && <LeadPanel key={current.id} l={current} onChange={(patch) => change(current.id, patch)} onClose={() => open()} onCreate={onCreate} />}
+      {adding && <AddLead onClose={() => setAdding(false)} onSave={add} />}
     </>
   );
 }

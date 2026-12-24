@@ -6,7 +6,7 @@ import { Divider } from 'components/base/divider/divider';
 
 export const stat = (icon, label, value, delta, deltaColor = 'neutral') => ({ icon, label, value, delta, deltaColor });
 // 2x2 when the content area is narrow, four across when there is room.
-export const Stats = ({ stats }) => <div className="@container"><StatCards stats={stats} columns={2} className="max-sm:grid-cols-1 @3xl:grid-cols-4 [&_section]:border [&_section]:border-separator-border [&_section]:bg-transparent" /></div>;
+export const Stats = ({ stats }) => <div className="@container"><StatCards stats={stats} columns={2} className="max-sm:grid-cols-1 @3xl:grid-cols-4" /></div>;
 export const Two = ({ a, b }) => <div className="whitespace-nowrap"><div className="text-body-medium text-text-primary">{a}</div><div className="text-caption-1-medium text-text-tertiary">{b}</div></div>;
 export const Bold = ({ children }) => <span className="text-headline-medium text-text-primary">{children}</span>;
 // num = indexes of money/number columns: right aligned, never wrapped.

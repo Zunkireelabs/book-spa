@@ -1182,3 +1182,21 @@ html[data-app-banner] body::before {
 /* Drag to reorder rows (react-aria): the dragged row fades, the drop line shows between rows. */
 .bui-table tr[data-dragging] { opacity: .5; }
 .bui-table tr[data-drop-target] > td { border-top: 2px solid var(--color-primary, #2D5A27); padding: 0; }
+
+/* Dark mode: the brand colours above are light ones, so give these BoardUI's dark values again. */
+.dark {
+  --color-text-primary: var(--color-neutral-50);
+  --color-text-secondary: var(--color-neutral-300);
+  --color-text-tertiary: var(--color-neutral-400);
+  --color-foreground-icon-secondary: var(--color-neutral-400);
+  /* the page is neutral-800 here, so lines must be one step lighter to show */
+  --color-separator-border: var(--color-neutral-700);
+  --color-separator-border-strong: var(--color-neutral-600);
+  --color-border-table: var(--color-neutral-700);
+  --color-border: var(--color-neutral-700);
+  --color-surface: var(--color-neutral-800);
+  --color-background: var(--color-neutral-900);
+}
+
+/* Platform admin under the new-version bar (ZNLY-462): the shell is a card in front of the strip, like the staff app. */
+html[data-app-banner] .platform-shell { position: relative; z-index: var(--z-index-app-banner-edge); border-radius: 12px 12px 0 0; }

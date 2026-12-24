@@ -1,5 +1,5 @@
 // Platform admin app (the mockup layout on real data). Writes go through platform-admin RPCs; every write reloads.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePlatformAuth } from 'contexts/PlatformAuthContext';
 import { supabasePlatform } from 'lib/supabase';
@@ -9,8 +9,8 @@ import PlatformInbox from 'pages/platform/PlatformInbox';
 import PlatformLeads from 'pages/platform/PlatformLeads';
 import { RiUserAddLine, RiInbox2Line,
   RiDashboardLine, RiStore2Line, RiReceiptLine, RiBankCardLine, RiPriceTag3Line, RiMegaphoneLine,
-  RiAddLine, RiSearchLine, RiMenuLine, RiCheckLine, RiSubtractLine,
-  RiMoneyDollarCircleLine, RiAlarmWarningLine, RiShoppingBag3Line, RiPercentLine, RiCalculatorLine, RiSettings3Line, RiLogoutBoxRLine, RiArrowUpSLine, RiHome5Line, RiSparklingLine, RiShieldUserLine, RiNotification3Line, RiRepeatLine, RiFileTextLine, RiMailSendLine, RiDownloadLine,
+  RiAddLine, RiSearchLine, RiMapPin2Line, RiCheckLine, RiSubtractLine,
+  RiEyeLine, RiEditLine, RiStopCircleLine, RiPauseLine, RiPlayLine, RiSunLine, RiMoonLine, RiChat3Line, RiMoneyDollarCircleLine, RiAlarmWarningLine, RiShoppingBag3Line, RiPercentLine, RiCalculatorLine, RiSettings3Line, RiLogoutBoxRLine, RiArrowUpSLine, RiHome5Line, RiSparklingLine, RiShieldUserLine, RiNotification3Line, RiRepeatLine, RiFileTextLine, RiMailSendLine, RiDownloadLine,
 } from '@remixicon/react';
 import { AppSidebar } from 'components/application/dashboard/dashboard-sidebar';
 import { Breadcrumb, BreadcrumbItem } from 'components/base/breadcrumb/breadcrumb';
@@ -20,7 +20,14 @@ import { Chip } from 'components/base/badges/chip';
 import { Tabs, TabList, Tab } from 'components/base/tabs/tabs';
 import { AssistantHeader } from 'components/ui/AIAssistant/AssistantParts';
 import AssistantView from 'components/ui/AIAssistant/AssistantView';
-import ListCard from 'components/ui/ListCard';
+import DataTable, { Filter, NoRow } from 'pages/platform/components/DataTable';
+import PlanCards from 'pages/platform/components/PlanCards';
+import SalesCharts from 'pages/platform/components/SalesCharts';
+import AddBusiness from 'pages/platform/components/AddBusiness';
+import { planFee } from 'pages/platform/planFee';
+import { listLeads } from 'services/platformLeadsApi';
+import PhoneNav from 'pages/platform/components/PhoneNav';
+import { SegmentedControl, SegmentedControlItem } from 'components/base/segmented-control/segmented-control';
 import { SettingGroup, SettingRow } from 'components/ui/SettingRows';
 import PeriodPicker, { usePeriod } from 'components/ui/PeriodPicker';
 import { toISO } from 'utils/periodPresets';
@@ -31,9 +38,7 @@ import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from 'components/base/
 import { Select, SelectItem } from 'components/base/select/select';
 import { Switch } from 'components/base/switch/switch';
 import { Divider } from 'components/base/divider/divider';
-import { RadioGroup } from 'components/base/radio/radio';
-import { RadioCard } from 'components/base/radio/radio-card';
-import { Stats, stat, Grid, Section, Two, Bold } from 'pages/platform/components/kit';
+import { Stats, stat, Section, Two } from 'pages/platform/components/kit';
 import { Avatar } from 'components/base/avatar/avatar';
 import { RevenueChartCard } from 'components/application/dashboard/revenue-chart-card';
 import { OrdersChartCard } from 'components/application/dashboard/orders-chart-card';
@@ -51,13 +56,11 @@ const dueDate = () => new Date(TODAY.getTime() + SETTINGS.dueDays * 864e5).toISO
 const PRICES = {}; // filled from the database on every load
 const TYPES = ['Services', 'Products', 'Memberships', 'Vouchers'];
 const n = (v) => `NPR ${Math.round(v).toLocaleString('en-IN')}`;
-const planFee = (plan, staff, branches, yearly, prices = PRICES) => {
-  if (!plan || plan === 'No plan') return 0;
-  const month = plan === 'Solo' ? prices.Solo * Math.min(staff, 5) : prices[plan] * branches * (plan === 'Business' && branches > 1 ? 0.9 : 1);
-  return month * (yearly ? 10 : 1);
-};
-const feeOf = (b) => (b.plan === 'Enterprise' ? b.custom * (b.yearly ? 10 : 1) : planFee(b.plan, b.staff, b.branches, b.yearly, b.prices));
-const planLabel = (b) => (b.plan ? `${b.plan}, ${b.yearly ? 'yearly' : 'monthly'}` : 'No plan');
+const feeOf = (b) => (b.plan === 'Enterprise' ? b.custom * (b.yearly ? 10 : 1) : planFee(b.plan, b.staff, b.branches, b.yearly, b.prices || PRICES));
+const PLAN_NAME = { Solo: 'Starter', Team: 'Growth', Business: 'Scale', Enterprise: 'Custom' };
+const planName = (p) => PLAN_NAME[p] || p || 'No plan';
+const planText = (t) => t.replace(/\b(Solo|Team|Business|Enterprise)\b/, planName);
+const planLabel = (b) => (b.plan ? `${planName(b.plan)}, ${b.yearly ? 'yearly' : 'monthly'}` : 'No plan');
 const CUR = toISO(TODAY).slice(0, 7); // the month still running
 const MONTH_KEYS = Array.from({ length: 12 }, (_, i) => toISO(new Date(TODAY.getFullYear(), TODAY.getMonth() - 11 + i, 1)).slice(0, 7));
 const MONTHS = Object.fromEntries(MONTH_KEYS.map((m) => [m, new Date(`${m}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })]));
@@ -115,14 +118,25 @@ const Line = ({ k, v, strong }) => (
   <div className={`flex justify-between gap-4 ${strong ? 'text-headline-medium text-text-primary' : 'text-body-regular text-text-secondary'}`}><span>{k}</span><span>{v}</span></div>
 );
 const Box = ({ children }) => <div className="space-y-1 rounded-2xl border border-separator-border p-4">{children}</div>;
+const initials = (name) => name.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const Money = ({ v }) => <Chip variant="subtle" color="gray">{n(v)}</Chip>;
+const Who = ({ b, sub: line }) => <span className="flex min-w-0 items-center gap-2"><Avatar size="sm" color="neutral" initials={initials(b.name)} /><Two a={b.name} b={line ?? b.type} /></span>;
+const bizCol = (get = (r) => r.b, line) => ({ label: 'Business', w: 'w-[240px]', sort: (r) => get(r).name, cell: (r) => <Who b={get(r)} sub={line?.(r)} /> });
+const nameCol = (label, get, sort = get) => ({ label, w: 'w-[220px]', sort, cell: (r) => <span className="text-body-medium text-text-primary">{get(r)}</span> });
+const TYPE_OPTIONS = ['All types', 'Spa', 'Salon', 'Beauty', 'Cleaning'];
+const TabRow = ({ label, tabs, value, onChange }) => <div className="shrink-0 overflow-x-auto overflow-y-hidden"><Tabs selectedKey={value} onSelectionChange={(k) => onChange(String(k))}><TabList aria-label={label}>{tabs.map(([id, text = id]) => <Tab key={id} id={id}>{text}</Tab>)}</TabList></Tabs></div>;
 
-const Panel = ({ title, onClose, footer, children }) => (
-  <Drawer isOpen onOpenChange={(o) => !o && onClose()} aria-label={title}>
-    <DrawerHeader title={title} />
-    <DrawerBody className="space-y-3">{children}</DrawerBody>
-    {footer && <DrawerFooter>{footer}</DrawerFooter>}
-  </Drawer>
-);
+// A side panel, or a pop-up (`modal`) for things to read and confirm.
+const Panel = ({ title, note: line, modal, onClose, footer, children }) => {
+  const Shell = modal ? Modal : Drawer;
+  return (
+    <Shell isOpen onOpenChange={(o) => !o && onClose()} aria-label={title}>
+      <DrawerHeader title={title} description={line} />
+      <DrawerBody className="space-y-3">{children}</DrawerBody>
+      {footer && <DrawerFooter>{footer}</DrawerFooter>}
+    </Shell>
+  );
+};
 
 // ---------- money actions ----------
 function RecordPayment({ b, list, onPick, onClose, onSave }) {
@@ -168,40 +182,41 @@ function AddCharge({ b, onClose, onSave }) {
   );
 }
 
-const PlanCards = ({ value, onChange, staff, branches, yearly }) => (
-  <RadioGroup aria-label="Plan" value={value} onChange={onChange} className="flex flex-col gap-2">
-    {['No plan', 'Solo', 'Team', 'Business'].map((p) => {
-      const tooBig = p === 'Solo' && (staff > 5 || branches > 1);
-      return <RadioCard key={p} value={p} title={p} isDisabled={tooBig}
-        description={p === 'No plan' ? 'Commission only' : tooBig ? 'Only up to 5 people, 1 branch' : `${n(planFee(p, staff, branches, yearly))} a ${yearly ? 'year' : 'month'} + VAT`} />;
-    })}
-  </RadioGroup>
-);
+const planOptions = (b, yearly) => ['No plan', 'Solo', 'Team', 'Business', 'Enterprise'].map((key) => {
+  const tooBig = key === 'Solo' && (b.staff > 5 || b.branches > 1);
+  const note = key === 'No plan' ? 'No monthly fee' : key === 'Enterprise' ? 'Set your own price' : tooBig ? 'Only up to 5 people, 1 branch' : `${n(planFee(key, b.staff, b.branches, yearly, PRICES))} a ${yearly ? 'year' : 'month'} + VAT`;
+  return { key, title: key === 'No plan' ? 'Commission only' : planName(key), note, disabled: tooBig };
+});
 
 function ChangePlan({ b, onClose, onSave }) {
-  const [plan, setPlan] = useState(b.plan === 'Enterprise' ? 'Business' : b.plan || 'No plan');
+  const [plan, setPlan] = useState(b.plan || 'No plan');
+  const [custom, setCustom] = useState(b.plan === 'Enterprise' ? b.custom || 0 : 0);
   const [yearly, setYearly] = useState(b.yearly);
   const [when, setWhen] = useState('Now');
-  const before = feeOf(b); const after = planFee(plan, b.staff, b.branches, yearly);
-  const same = plan === (b.plan || 'No plan') && yearly === b.yearly;
-  // Only an upgrade on the same cycle can start today; everything else waits for the next billing date.
-  const now = when === 'Now' && yearly === b.yearly && after > before;
+  const deal = plan === 'Enterprise';
+  const before = feeOf(b); const after = deal ? (custom || 0) * (yearly ? 10 : 1) : planFee(plan, b.staff, b.branches, yearly, PRICES);
+  const same = plan === (b.plan || 'No plan') && yearly === b.yearly && (!deal || custom === b.custom);
+  // Only an upgrade on the same cycle can start today; a custom deal and everything else wait for the next billing date.
+  const now = !deal && when === 'Now' && yearly === b.yearly && after > before;
   // Days left of the running month (monthly) or year (yearly, from the renewal date).
   const monthDays = new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 0).getDate();
   const renews = SUBS[b.id]?.renews;
   const share = b.yearly ? (renews ? Math.min(1, Math.max(0, (new Date(renews) - TODAY) / 864e5 / 365)) : 1) : (monthDays - TODAY.getDate() + 1) / monthDays;
   const extra = now ? (after - before) * share * VAT : 0;
+  const save = () => {
+    if (deal) onSave({ plan, price: custom, yearly, next: null }, []);
+    else if (now) onSave({ plan, yearly, next: null, price: PRICES[plan] ?? null }, [charge(`Upgrade to ${planName(plan)}, days left`, extra)]);
+    else onSave({ next: `${plan}, ${yearly ? 'yearly' : 'monthly'}` }, []);
+  };
+  const action = b.plan ? 'Change plan' : 'Add plan';
   return (
-    <Panel title="Change plan" onClose={onClose} footer={<>
+    <Panel title={action} note={`${b.name}, now ${planLabel(b)}`} onClose={onClose} footer={<>
       <Button variant="secondary" onClick={onClose}>Cancel</Button>
-      <Button disabled={same} onClick={() => onSave(
-        now ? { plan, yearly, next: null, price: PRICES[plan] ?? null } : { next: `${plan}, ${yearly ? 'yearly' : 'monthly'}` },
-        now ? [charge(`Upgrade to ${plan}, days left`, extra)] : [])}>Change plan</Button>
+      <Button disabled={same || (deal && !(custom > 0))} onClick={save}>{action}</Button>
     </>}>
-      <p className="text-body-medium text-text-primary">{b.name} · now {planLabel(b)}</p>
+      <PlanCards options={planOptions(b, yearly)} value={plan} onChange={setPlan} customKey="Enterprise" custom={custom} onCustom={setCustom} />
       <Switch isSelected={yearly} onChange={setYearly}>Yearly (pay 10 months, get 12)</Switch>
-      <PlanCards value={plan} onChange={setPlan} staff={b.staff} branches={b.branches} yearly={yearly} />
-      <Pick label="Starts" className="w-full" options={['Now', 'Next billing date']} value={when} onChange={setWhen} />
+      {!deal && <Pick label="Starts" className="w-full" options={['Now', 'Next billing date']} value={when} onChange={setWhen} />}
       <Box>
         <Line k="Current price" v={`${n(before)} a ${b.yearly ? 'year' : 'month'}`} />
         <Line k="New price" v={`${n(after)} a ${yearly ? 'year' : 'month'}`} />
@@ -234,10 +249,10 @@ function CustomDeal({ list, onClose, onSave }) {
 }
 
 // ---------- commission and fees on one business ----------
-function AddRule({ b, onClose, onSave }) {
-  const [of, setOf] = useState('Services');
-  const [name, setName] = useState('');
-  const [value, setValue] = useState('');
+function AddRule({ b, rule, onClose, onSave }) {
+  const [of, setOf] = useState(rule ? rule.of || 'Fixed monthly fee' : 'Services');
+  const [name, setName] = useState(rule?.name || '');
+  const [value, setValue] = useState(rule ? String(rule.value) : '');
   const [from, setFrom] = useState(CUR); // never a past month, so billed months can't change
   const fixed = of === 'Fixed monthly fee';
   const next = { name: name.trim() || of, of: fixed ? null : of, value: Number(value) || 0, kind: fixed ? 'NPR' : '%', from };
@@ -246,9 +261,9 @@ function AddRule({ b, onClose, onSave }) {
   const rules = [...b.rules.filter((r) => r.name !== next.name || r.from !== from).map((r) => (r.name === next.name && r.from < from && !(r.to && r.to <= from) ? { ...r, to: from } : r)), next];
   const bad = next.value <= 0 || (!fixed && next.value > 100) || (fixed && !name.trim());
   return (
-    <Panel title="Add commission or fee" onClose={onClose} footer={<>
+    <Panel title={rule ? 'Change rate' : 'Add commission or fee'} onClose={onClose} footer={<>
       <Button variant="secondary" onClick={onClose}>Cancel</Button>
-      <Button disabled={bad} onClick={() => onSave(next, rules)}>{clash ? 'Replace' : 'Add'}</Button>
+      <Button disabled={bad} onClick={() => onSave(next, rules)}>{rule ? 'Save rate' : clash ? 'Replace' : 'Add'}</Button>
     </>}>
       <p className="text-body-medium text-text-primary">{b.name}</p>
       <Pick label="Applies to" className="w-full" options={[...TYPES, 'All sales', 'Fixed monthly fee']} value={of} onChange={setOf} />
@@ -279,7 +294,7 @@ function QuickSearch({ list, onClose, open }) {
 const inRange = (from, to, of) => MONTH_KEYS.filter((m) => m >= from.slice(0, 7) && m <= to.slice(0, 7)).reduce((s, m) => s + of(m), 0);
 const chartData = (list, of) => MONTH_KEYS.map((m) => ({ label: monthName(m).split(' ')[0], current: list.reduce((t, b) => t + of(b, m), 0), previous: 0 }));
 const Charts = ({ list }) => (
-  <div className="flex flex-col gap-3 xl:flex-row [&_section]:border [&_section]:border-separator-border [&_section]:bg-transparent">
+  <div className="flex flex-col gap-3 xl:flex-row">
     <RevenueChartCard className="flex-none xl:flex-1" title="Our commission" data={chartData(list, commission)} />
     <OrdersChartCard className="flex-none xl:flex-1" title="Sales by all businesses (NPR)" data={chartData(list, totalSales)} />
   </div>
@@ -295,12 +310,12 @@ function Settings({ page, setPage, onClose, list, open, onSave, signOut, me }) {
   const ok = changed && Number(f.dueDays) > 0;
   const current = SETTING_PAGES.find(([k]) => k === page) || SETTING_PAGES[0];
   return (
-    <Modal isOpen size="xl" aria-label="Settings" onOpenChange={(o) => !o && onClose()} className="h-[600px] gap-0! py-0! sm:flex-row">
+    <Modal isOpen size="lg" aria-label="Settings" onOpenChange={(o) => !o && onClose()} className="max-h-[85dvh] gap-0! py-0! sm:min-h-[320px] sm:flex-row">
       <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-separator-border p-3 sm:w-52 sm:flex-col sm:border-e sm:border-b-0">
         <p className="hidden px-2 py-1 text-body-medium text-text-tertiary sm:block">Settings</p>
         {SETTING_PAGES.map(([k, label, Icon]) => (
           <button key={k} type="button" onClick={() => setPage(k)} aria-current={k === current[0] ? 'page' : undefined}
-            className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-2lg px-2 py-2 text-body-medium ${k === current[0] ? 'bg-accent-50 text-accent-700' : 'text-text-secondary hover:text-text-primary'}`}>
+            className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-2lg px-2 py-2 text-body-medium ${k === current[0] ? 'bg-accent-600/15 text-accent-600' : 'text-text-secondary hover:text-text-primary'}`}>
             <Icon className="size-5 shrink-0" />{label}
           </button>
         ))}
@@ -346,7 +361,7 @@ function BillCommission({ rows, month, onVat, onClose, onSave }) {
   const sum = (f) => rows.reduce((s, b) => s + f(b), 0);
   const total = sum((b) => billAmount(b, month)); const before = sum((b) => commission(b, month));
   return (
-    <Panel title="Bill commission" onClose={onClose} footer={<>
+    <Panel modal title="Bill commission" onClose={onClose} footer={<>
       <Button variant="secondary" onClick={onClose}>Cancel</Button>
       <Button onClick={onSave}>{`Create ${rows.length} ${rows.length > 1 ? 'charges' : 'charge'}`}</Button>
     </>}>
@@ -359,35 +374,35 @@ function BillCommission({ rows, month, onVat, onClose, onSave }) {
 }
 
 function Commission({ list, setMonth, open, bill }) {
-  const [q, setQ] = useState('');
+  const [type, setType] = useState('All types');
+  const [state, setState] = useState('All statuses');
   const period = usePeriod('lastmonth');
   const { from, to } = period;
   // Bills are made per month, so billing shows only when the dates are exactly one month.
   const month = Object.keys(MONTHS).find((m) => from === `${m}-01` && to.slice(0, 7) === m);
   const ready = month ? list.filter((b) => billState(b, month) === 'Ready to bill') : [];
   const billNow = (ids) => { setMonth(month); bill(ids); };
-  const rows = list.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
   const sales = (b, t) => inRange(from, to, (m) => (t ? salesOf(b, m)[t] || 0 : totalSales(b, m)));
   const earned = (b) => inRange(from, to, (m) => commission(b, m));
   const collected = (b) => b.ledger.filter((l) => l.kind === 'payment' && period.includes(l.date)).reduce((s, l) => s + l.amount, 0);
-  const sum = (f, l = rows) => l.reduce((s, b) => s + f(b), 0);
+  const sum = (f) => list.reduce((s, b) => s + f(b), 0);
+  const rows = list.filter((b) => (type === 'All types' || b.type === type) && (state === 'All statuses' || (month && billState(b, month) === state)));
+  const span = `${inRange(from, to, () => 1)} mo`;
   return (
     <>
       <PeriodPicker period={period}>
         {month && <Button disabled={!ready.length} onClick={() => billNow(ready.map((b) => b.id))}>{ready.length ? `Bill all ready (${ready.length})` : month === CUR ? 'Billing opens next month' : 'All billed'}</Button>}
       </PeriodPicker>
-      <Stats stats={[stat(RiShoppingBag3Line, 'Total sales', n(sum(sales, list)), `${inRange(from, to, () => 1)} mo`), stat(RiPercentLine, 'Our commission', n(sum(earned, list)), `${inRange(from, to, () => 1)} mo`),
-        stat(RiBankCardLine, 'Collected', n(sum(collected, list)), `${inRange(from, to, () => 1)} mo`, 'lime'), stat(RiReceiptLine, 'Still owed', n(sum((b) => statement(b).owed, list)), 'Today')]} />
-      <ListCard count={rows.length} noun="business" plural="businesses" filters={<Input aria-label="Search businesses" placeholder="Search" leadingIcon={RiSearchLine} className="w-56" value={q} onChange={setQ} />}>
-        <Grid label="Sales and commission" num={[1, 2, 3, 4, 5, 6]} onRow={(i) => rows[Number(i)] && open(rows[Number(i)].id, 'Sales and commission')}
-          cols={['Business', ...TYPES, 'Total sales', 'Commission', ...(month ? ['Status'] : [])]} empty="No business matches."
-          rows={rows.length ? [...rows.map((b) => [
-            <Two a={b.name} b={rateLabel(b, month || to.slice(0, 7)) === 'No commission' ? 'No rates' : `${rulesAt(b, month || to.slice(0, 7)).length} ${rulesAt(b, month || to.slice(0, 7)).length === 1 ? 'rate' : 'rates'}`} />,
-            ...TYPES.map((t) => n(sales(b, t))), n(sales(b)), <Bold>{n(earned(b))}</Bold>,
-            ...(month ? [billState(b, month) === 'Ready to bill' ? <Button size="small" variant="secondary" onClick={() => billNow([b.id])}>Bill now</Button> : <Status s={billState(b, month)} />] : [])]),
-            [<Bold>Total</Bold>, ...TYPES.map((t) => <Bold>{n(sum((b) => sales(b, t)))}</Bold>), <Bold>{n(sum(sales))}</Bold>, <Bold>{n(sum(earned))}</Bold>, ...(month ? [''] : [])]] : []} />
-      </ListCard>
-      <Charts list={list} />
+      <Stats stats={[stat(RiShoppingBag3Line, 'Total sales', n(sum(sales)), span), stat(RiPercentLine, 'Our commission', n(sum(earned)), span, 'lime'),
+        stat(RiBankCardLine, 'Collected', n(sum(collected)), span, 'lime'), stat(RiReceiptLine, 'Still owed', n(sum((b) => statement(b).owed)), 'Today', 'rose')]} />
+      <SalesCharts list={list} types={TYPES} by={sales} months={MONTH_KEYS.filter((m) => m >= from.slice(0, 7) && m <= to.slice(0, 7))} keys={MONTH_KEYS} heat={totalSales} monthName={monthName}
+        money={[{ label: 'Commission', value: sum(earned) }, { label: 'Collected', value: sum(collected) }, { label: 'Still owed', value: sum((b) => statement(b).owed) }, { label: 'Overdue', value: sum((b) => statement(b).overdue) }]} />
+      <DataTable noun="business" plural="businesses" rows={rows} search={(b) => b.name} onOpen={(b) => open(b.id, 'Sales and commission')}
+        filters={<><Filter label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} />{month && <Filter label="Status" options={['All statuses', 'Ready to bill', 'Billed', 'Month running', 'Nothing to bill']} value={state} onChange={setState} />}</>}
+        cols={[bizCol((b) => b, (b) => `${b.type} · ${rulesAt(b, month || to.slice(0, 7)).length || 'no'} rates`),
+          ...TYPES.map((t) => ({ label: t, sort: (b) => sales(b, t), cell: (b) => Math.round(sales(b, t)).toLocaleString('en-IN') })),
+          { label: 'Total (NPR)', sort: sales, cell: (b) => Math.round(sales(b)).toLocaleString('en-IN') }, { label: 'Commission', sort: earned, cell: (b) => <Money v={earned(b)} /> },
+          ...(month ? [{ label: 'Status', cell: (b) => (billState(b, month) === 'Ready to bill' ? <NoRow><Button size="small" variant="secondary" onClick={() => billNow([b.id])}>Bill now</Button></NoRow> : <Status s={billState(b, month)} />) }] : [])]} />
     </>
   );
 }
@@ -398,49 +413,49 @@ function Business({ b, tab, setTab, act, update, month, setMonth, bill, onHistor
   const s = statement(b); const c = commission(b); const overdueRow = s.rows.find((r) => r.late);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-title-2-medium text-text-primary">{b.name}</h1><Chip color="neutral">{b.type}</Chip><Status s={b.status} />
-        <div className="ml-auto flex gap-2"><Button size="small" onClick={() => act('pay', b.id)}>Record payment</Button><Button size="small" variant="secondary" onClick={() => act('plan', b.id)}>Change plan</Button></div>
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-separator-border p-4">
+        <Avatar size="lg" color="neutral" initials={initials(b.name)} />
+        <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="text-title-2-medium text-text-primary">{b.name}</h1><Status s={b.status} /></div>
+          <p className="text-body-regular break-words text-text-secondary">{[b.type, b.owner].filter(Boolean).join(' · ')}</p></div>
+        <div className="flex flex-wrap gap-2 sm:ml-auto"><Button size="small" onClick={() => act('pay', b.id)}>Record payment</Button><Button size="small" variant="secondary" onClick={() => act('plan', b.id)}>{b.plan ? 'Change plan' : 'Add plan'}</Button></div>
       </div>
-      <div className="shrink-0 overflow-x-auto overflow-y-hidden">
-        <Tabs selectedKey={tab} onSelectionChange={setTab}>
-          <TabList aria-label="Business sections">{TABS.map((t) => <Tab key={t} id={t}>{t}</Tab>)}</TabList>
-        </Tabs>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-2xl bg-background-secondary-default p-4 lg:grid-cols-5">
+        {[['Plan', b.plan ? `${planName(b.plan)} · ${n(feeOf(b))} a ${b.yearly ? 'year' : 'month'}` : 'No plan'], ['Renews', day(SUBS[b.id]?.renews)], ['Commission', rulesAt(b).map(ruleText).join(', ') || 'None'], ['Branches', b.branches], ['Staff', b.staff]]
+          .map(([k, v]) => <div key={k}><p className="text-caption-1-medium text-text-tertiary">{k}</p><p className="text-body-medium text-text-primary">{v}</p></div>)}
       </div>
+      <TabRow label="Business sections" tabs={TABS.map((t) => [t])} value={tab} onChange={setTab} />
       {tab === 'Overview' && <>
         <Stats stats={[stat(RiShoppingBag3Line, 'Their sales', n(totalSales(b)), 'Month'), stat(RiPercentLine, 'Commission so far', n(c), 'Month'), stat(RiMoneyDollarCircleLine, 'Still owed to us', n(s.owed), s.state, s.state === 'Paid' ? 'lime' : 'neutral'), stat(RiAlarmWarningLine, 'Overdue', n(s.overdue), overdueRow ? `${overdueRow.late}d` : 'None', s.overdue ? 'rose' : 'lime')]} />
-        <Section title="Business"><Line k="Owner" v={b.owner || '—'} /><Line k="Branches" v={b.branches} /><Line k="Staff" v={b.staff} /></Section>
+        <RevenueChartCard title="Their sales" data={chartData([b], totalSales)} />
       </>}
       {tab === 'Plan and rates' && <>
         <Section title="Plan" note="Applies to the whole business." action={<Button variant="secondary" size="small" onClick={() => act('plan', b.id)}>Change plan</Button>}>
-          <div className="flex flex-wrap items-center gap-2"><span className="text-title-2-medium text-text-primary">{planLabel(b)}</span>{b.next && <Chip color="yellow">Changes to {b.next} next billing date</Chip>}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="text-title-2-medium text-text-primary">{planLabel(b)}</span>{b.next && <Chip color="yellow">Changes to {planText(b.next)} next billing date</Chip>}</div>
           <Line k="Price before VAT" v={b.plan ? `${n(feeOf(b))} a ${b.yearly ? 'year' : 'month'}` : '—'} />
         </Section>
-        <Section title="Commission and fees" note="Charged on the 1st for the month before. A change never alters a month already billed." action={<Button size="small" leadingIcon={RiAddLine} onClick={() => act('rule', b.id)}>Add rate</Button>}>
-          <Switch isSelected={!!b.commissionVat} onChange={(on) => update(b.id, { commissionVat: on })}>Add 13% VAT to commission bills (not yet billed months)</Switch>
-          <Grid label="Commission and fees" cols={['Name', 'Applies to', 'Rate', 'From', 'Until', '']} num={[2]} empty="No commission or fees."
-            rows={[...b.rules].sort((x, y) => Number(!!x.to) - Number(!!y.to)).map((r) => [r.name, r.of || 'Fixed monthly fee', ruleText(r), monthName(r.from), r.to ? monthName(r.to) : '—',
-              r.to ? '' : <Button size="small" variant="ghost" onClick={() => act('end', b.id, r)}>End</Button>])} />
-        </Section>
+        <Switch isSelected={!!b.commissionVat} onChange={(on) => update(b.id, { commissionVat: on })}>Add 13% VAT to commission bills (not yet billed months)</Switch>
+        <DataTable title="Commission and fees" noun="rate" min="min-w-[700px]" rows={[...b.rules].sort((x, y) => Number(!!x.to) - Number(!!y.to))}
+          button={<Button size="small" leadingIcon={RiAddLine} onClick={() => act('rule', b.id)}>Add rate</Button>}
+          actions={(r) => (r.to ? [] : [{ icon: RiEditLine, label: 'Change rate', onClick: () => act('rule', b.id, r) }, { icon: RiStopCircleLine, label: 'End rate', onClick: () => act('end', b.id, r) }])}
+          cols={[nameCol('Name', (r) => r.name), { label: 'Applies to', cell: (r) => r.of || 'Fixed monthly fee' }, { label: 'Rate', cell: (r) => <Chip variant="subtle" color="gray">{ruleText(r)}</Chip> },
+            { label: 'From', cell: (r) => monthName(r.from) }, { label: 'Until', cell: (r) => (r.to ? monthName(r.to) : '—') }]} />
       </>}
       {tab === 'Charges and payments' && <>
         <Stats stats={[stat(RiShoppingBag3Line, 'All charges', n(s.charged), `${s.rows.length} bills`), stat(RiMoneyDollarCircleLine, 'Paid', n(s.paid), `${b.ledger.filter((l) => l.kind === 'payment').length} paid`), stat(RiPercentLine, 'Still owed', n(s.owed), s.state, s.state === 'Paid' ? 'lime' : 'neutral'), stat(RiAlarmWarningLine, 'Overdue', n(s.overdue), overdueRow ? `${overdueRow.late}d` : 'None', s.overdue ? 'rose' : 'lime')]} />
-        <Section flush title="Charges" note="Payments clear the oldest charge first." action={<Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => act('charge', b.id)}>Add a charge</Button>}>
-          <Grid label="Charges" num={s.discount ? [2, 3, 4, 5] : [2, 3, 4]} cols={['What', 'Due', 'Charged', ...(s.discount ? ['Discount'] : []), 'Paid', 'Still owed', 'Status']} empty="Nothing billed yet."
-            rows={s.rows.map((r) => [<Two a={r.what} b={`Billed ${day(r.date)}`} />, <span className="whitespace-nowrap">{day(r.due)}</span>, n(r.amount), ...(s.discount ? [r.discount ? n(r.discount) : '—'] : []), n(r.paid), n(r.left), <Status s={r.state} />])} />
-        </Section>
-        <Section flush title="Payments and discounts">
-          <Grid label="Payments" num={[2]} cols={['Date', 'How', 'Amount']} empty="No payment yet." rows={b.ledger.filter((l) => l.kind !== 'charge').map((l) => [day(l.date), l.what, n(l.amount)])} />
-        </Section>
+        <DataTable title="Charges" noun="charge" pageSize={5} rows={s.rows.map((r, i) => ({ ...r, id: String(i) }))}
+          button={<Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => act('charge', b.id)}>Add a charge</Button>}
+          cols={[{ label: 'What for', w: 'w-[240px]', cell: (r) => <Two a={r.what} b={`Billed ${day(r.date)}`} /> }, { label: 'Due', sort: (r) => r.due, cell: (r) => day(r.due) },
+            { label: 'Charged', sort: (r) => r.amount, cell: (r) => <Money v={r.amount} /> }, { label: 'Discount', cell: (r) => (r.discount ? n(r.discount) : '—') }, { label: 'Paid', cell: (r) => n(r.paid) },
+            { label: 'Still owed', sort: (r) => r.left, cell: (r) => n(r.left) }, { label: 'Status', cell: (r) => <Status s={r.state} /> }]} />
+        <DataTable title="Payments and discounts" noun="entry" plural="entries" pageSize={5} min="min-w-[600px]" rows={b.ledger.filter((l) => l.kind !== 'charge').map((l, i) => ({ ...l, id: String(i) }))}
+          cols={[nameCol('Date', (l) => day(l.date), (l) => l.date), { label: 'How', cell: (l) => l.what }, { label: 'Amount', sort: (l) => l.amount, cell: (l) => <Money v={l.amount} /> }]} />
       </>}
-      {tab === 'Sales and commission' && <Section title="Commission by type" note="Wallet, voucher and membership spending is not counted twice."
-        action={<div className="flex flex-wrap items-center gap-2"><Status s={billState(b, month)} /><MonthPick value={month} onChange={setMonth} />
-          {billState(b, month) === 'Ready to bill' && <Button size="small" onClick={() => bill([b.id])}>Bill commission</Button>}</div>}>
-        <Grid label="Commission by type" num={[1, 2, 3]} cols={['Name', 'Sales', 'Rate', 'Commission']}
-          rows={[...TYPES.map((t) => { const r = rulesAt(b, month).find((x) => x.of === t); return [t, n(salesOf(b, month)[t] || 0), r ? ruleText(r) : '—', r ? n(ruleAmount(b, r, month)) : '—']; }),
-            ...rulesAt(b, month).filter((r) => !TYPES.includes(r.of)).map((r) => [r.name, r.of ? n(totalSales(b, month)) : '—', ruleText(r), n(ruleAmount(b, r, month))]),
-            [<Bold>Total</Bold>, <Bold>{n(totalSales(b, month))}</Bold>, '', <Bold>{n(commission(b, month))}</Bold>]]} />
-      </Section>}
+      {tab === 'Sales and commission' && <DataTable title="Commission by type" noun="line" min="min-w-[700px]"
+        rows={[...TYPES.map((t) => { const r = rulesAt(b, month).find((x) => x.of === t); return { id: t, name: t, sales: salesOf(b, month)[t] || 0, rate: r ? ruleText(r) : '—', fee: r ? ruleAmount(b, r, month) : 0 }; }),
+          ...rulesAt(b, month).filter((r) => !TYPES.includes(r.of)).map((r) => ({ id: r.name, name: r.name, sales: r.of ? totalSales(b, month) : 0, rate: ruleText(r), fee: ruleAmount(b, r, month) }))]}
+        filters={<><MonthPick value={month} onChange={setMonth} /><Status s={billState(b, month)} /></>}
+        button={billState(b, month) === 'Ready to bill' ? <Button size="small" onClick={() => bill([b.id])}>Bill commission</Button> : null}
+        cols={[nameCol('Name', (r) => r.name), { label: 'Sales', sort: (r) => r.sales, cell: (r) => n(r.sales) }, { label: 'Rate', cell: (r) => r.rate }, { label: 'Commission', sort: (r) => r.fee, cell: (r) => <Money v={r.fee} /> }]} />}
       {tab === 'Settings' && <Section title="Suspend or close" note="Not available here yet. It must block staff sign-in and online booking, which is not built.">
         <p className="text-body-regular text-text-secondary">{n(s.owed)} is still owed.</p>
         <Button variant="secondary" onClick={onHistory}>Old collection history</Button>
@@ -449,51 +464,51 @@ function Business({ b, tab, setTab, act, update, month, setMonth, bill, onHistor
   );
 }
 
+const receipt = (r) => ({
+  title: 'Receipt', number: `R-${r.date.replace(/-/g, '')}-${r.id}`, dateLabel: day(r.date), itemLabel: 'For', org: { name: 'Zunkiree Labs' }, branch: {}, customer: { name: r.b.name },
+  status: { kind: 'paid' }, lines: [{ service: `Payment received, ${r.what}`, price: r.amount }], subtotal: r.amount, tax: null, total: r.amount,
+  paid: [{ label: r.what, amount: r.amount }], refunded: 0, stillToPay: 0, footer: 'Thank you.',
+});
+
 function Payments({ list }) {
-  const [q, setQ] = useState('');
   const [how, setHow] = useState('All methods');
-  const all = list.flatMap((b) => b.ledger.filter((l) => l.kind !== 'charge').map((l) => ({ ...l, b }))).sort((x, y) => new Date(y.date) - new Date(x.date));
+  const all = list.flatMap((b) => b.ledger.filter((l) => l.kind !== 'charge').map((l) => ({ ...l, b }))).sort((x, y) => new Date(y.date) - new Date(x.date)).map((l, i) => ({ ...l, id: String(i) }));
   const period = usePeriod('annually');
   const inPeriod = all.filter((r) => period.includes(r.date));
-  const rows = inPeriod.filter((r) => r.b.name.toLowerCase().includes(q.toLowerCase()) && (how === 'All methods' || r.what === how));
-  const total = (f) => all.filter(f).reduce((s, r) => s + r.amount, 0);
+  const total = (l, kind) => l.filter((r) => r.kind === kind).reduce((s, r) => s + r.amount, 0);
   return (
     <>
       <PeriodPicker period={period} />
-      <Stats stats={[stat(RiBankCardLine, 'Received', n(inPeriod.filter((r) => r.kind === 'payment').reduce((t, r) => t + r.amount, 0)), 'Period', 'lime'), stat(RiMoneyDollarCircleLine, 'Received all time', n(total((r) => r.kind === 'payment')), 'Total'),
-        stat(RiPercentLine, 'Discounts given', n(inPeriod.filter((r) => r.kind === 'discount').reduce((t, r) => t + r.amount, 0)), 'Period'), stat(RiReceiptLine, 'Payments', String(inPeriod.filter((r) => r.kind === 'payment').length), 'Period')]} />
-      <ListCard count={rows.length} noun="payment" filters={<>
-        <Pick aria-label="Method" options={['All methods', 'Bank transfer', 'eSewa', 'Khalti', 'Cash', 'Cheque']} value={how} onChange={setHow} />
-        <Input aria-label="Search payments" placeholder="Search business" leadingIcon={RiSearchLine} className="w-56" value={q} onChange={setQ} />
-      </>}>
-      <Grid label="Payments" num={[4]} empty="No payment matches." cols={['Date', 'Business', 'Type', 'Method', 'Amount']}
-        rows={rows.map((r) => [day(r.date), <Two a={r.b.name} b={`${r.b.type} · ${planLabel(r.b)}`} />, <Chip color={r.kind === 'payment' ? 'lime' : 'yellow'}>{r.kind === 'payment' ? 'Payment' : 'Discount'}</Chip>,
-          r.kind === 'payment' ? r.what : '—', n(r.amount)])} />
-      </ListCard>
+      <Stats stats={[stat(RiBankCardLine, 'Received', n(total(inPeriod, 'payment')), 'Period', 'lime'), stat(RiMoneyDollarCircleLine, 'Received all time', n(total(all, 'payment')), 'Total'),
+        stat(RiPercentLine, 'Discounts given', n(total(inPeriod, 'discount')), 'Period'), stat(RiReceiptLine, 'Payments', String(inPeriod.filter((r) => r.kind === 'payment').length), 'Period')]} />
+      <DataTable noun="payment" rows={inPeriod.filter((r) => how === 'All methods' || r.what === how)} search={(r) => r.b.name}
+        filters={<Filter label="Method" options={['All methods', 'Bank transfer', 'eSewa', 'Khalti', 'Cash', 'Cheque']} value={how} onChange={setHow} />}
+        cols={[bizCol(), { label: 'Date', sort: (r) => r.date, cell: (r) => day(r.date) }, { label: 'Type', cell: (r) => <Chip color={r.kind === 'payment' ? 'lime' : 'yellow'}>{r.kind === 'payment' ? 'Payment' : 'Discount'}</Chip> },
+          { label: 'Method', cell: (r) => (r.kind === 'payment' ? r.what : '—') }, { label: 'Amount', sort: (r) => r.amount, cell: (r) => <Money v={r.amount} /> }]}
+        actions={(r) => (r.kind === 'payment' ? [{ icon: RiDownloadLine, label: 'Download receipt', onClick: () => printBill(receipt(r), 'a4') }] : [])} />
     </>
   );
 }
 
-function Charges({ lines, open, act }) {
-  const [q, setQ] = useState('');
+function Charges({ rows: invoices, open, act, show }) {
   const [state, setState] = useState('All');
+  const [type, setType] = useState('All types');
   const period = usePeriod('annually');
-  const inPeriod = lines.filter((r) => period.includes(r.date));
-  const rows = inPeriod.filter((r) => (state === 'All' || r.state === state) && r.b.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.late - a.late || b.left - a.left);
-  const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
+  const all = invoices.filter((r) => period.includes(r.date));
+  const sum = (l, f) => l.reduce((s, r) => s + f(r), 0);
+  const late = all.filter((r) => r.late);
   return (
     <>
       <PeriodPicker period={period} />
-      <Tabs selectedKey={state} onSelectionChange={setState}>
-        <TabList aria-label="Charge status" className="overflow-x-auto">{['All', 'Overdue', 'Due', 'Paid'].map((t) => <Tab key={t} id={t}>{`${t} (${inPeriod.filter((r) => t === 'All' || r.state === t).length})`}</Tab>)}</TabList>
-      </Tabs>
-      <ListCard count={rows.length} noun="charge" filters={<Input aria-label="Search charges" placeholder="Search business" leadingIcon={RiSearchLine} className="w-56" value={q} onChange={setQ} />}>
-      <Grid label="Charges" num={[3, 4]} empty="No charge matches." cols={['Business', 'What for', 'Due', 'Charged', 'Still owed', 'Status', '']}
-        onRow={(i) => rows[Number(i)] && open(rows[Number(i)].b.id, 'Charges and payments')}
-        rows={rows.length ? [...rows.map((r) => [<Two a={r.b.name} b={r.b.type} />, r.what, <Two a={day(r.due)} b={r.late ? `${r.late} days late` : ''} />, n(r.amount), n(r.left), <Status s={r.state} />,
-          r.left > 0.5 ? <Button size="small" variant="secondary" onClick={() => act('pay', r.b.id)}>Record payment</Button> : '']),
-          [<Bold>Total</Bold>, '', '', <Bold>{n(sum('amount'))}</Bold>, <Bold>{n(sum('left'))}</Bold>, '', '']] : []} />
-      </ListCard>
+      <Stats stats={[stat(RiReceiptLine, 'Charged', n(sum(all, (r) => r.amount)), 'Period'), stat(RiBankCardLine, 'Paid', n(sum(all, (r) => r.paid)), 'Period', 'lime'),
+        stat(RiMoneyDollarCircleLine, 'Still owed', n(sum(all, (r) => r.left)), 'Period'), stat(RiAlarmWarningLine, 'Overdue', n(sum(late, (r) => r.left)), String(late.length), 'rose')]} />
+      <TabRow label="Charge status" tabs={['All', 'Overdue', 'Due', 'Paid'].map((t) => [t, `${t} (${all.filter((r) => t === 'All' || r.state === t).length})`])} value={state} onChange={setState} />
+      <DataTable key={state} noun="charge" rows={all.filter((r) => (state === 'All' || r.state === state) && (type === 'All types' || r.b.type === type))} search={(r) => `${r.b.name} ${r.what}`}
+        filters={<Filter label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} />} onOpen={(r) => open(r.b.id, 'Charges and payments')}
+        actions={(r) => [r.left > 0.5 ? { icon: RiBankCardLine, label: 'Record payment', onClick: () => act('pay', r.b.id) } : { icon: RiEyeLine, label: 'Open invoice', onClick: () => show(r.no) },
+          { icon: RiStore2Line, label: 'Open business', onClick: () => open(r.b.id) }, ...invoiceActions(r)]}
+        cols={[bizCol(), { label: 'What for', w: 'w-[240px]', cell: (r) => <Two a={r.what} b={`Billed ${day(r.date)}`} /> }, { label: 'Due', sort: (r) => r.due, cell: (r) => <Two a={day(r.due)} b={r.late ? `${r.late} days late` : ''} /> },
+          { label: 'Charged', sort: (r) => r.amount, cell: (r) => <Money v={r.amount} /> }, { label: 'Still owed', sort: (r) => r.left, cell: (r) => n(r.left) }, { label: 'Status', cell: (r) => <Status s={r.state} /> }]} />
     </>
   );
 }
@@ -525,11 +540,11 @@ function Plans({ list, onSave, onDeal }) {
           return (
             <div key={name} className={`relative flex flex-col gap-3 rounded-2xl border p-5 ${popular ? 'border-2 border-accent-600' : 'border-separator-border'}`}>
               {popular && <Chip color="lime" className="absolute -top-3 left-5">Most popular</Chip>}
-              <div><div className="text-headline-medium text-text-primary">{name}</div><div className="text-caption-1-medium text-text-tertiary">{p.who}</div></div>
+              <div><div className="text-headline-medium text-text-primary">{planName(name)}</div><div className="text-caption-1-medium text-text-tertiary">{p.who}</div></div>
               <div className="text-title-1-medium text-text-primary">{n(PRICES[name] * (yearly ? 10 : 1))} <span className="text-caption-1-medium text-text-tertiary">{name === 'Solo' ? 'per person ' : ''}/{yearly ? 'year' : 'month'}</span></div>
               <Divider />
               <Line k="Staff" v={p.staff} /><Line k="Branches" v={p.branches} /><Line k="WhatsApp a month" v={p.wa} />
-              <Button className="w-full justify-center" variant={popular ? 'primary' : 'secondary'} onClick={() => { setEdit(name); setPrice(String(PRICES[name])); }}>Edit {name}</Button>
+              <Button className="w-full justify-center" variant={popular ? 'primary' : 'secondary'} onClick={() => { setEdit(name); setPrice(String(PRICES[name])); }}>Edit {planName(name)}</Button>
               <Divider />
               {FEATURES.map((f, i) => (
                 <div key={f} className={`flex items-center gap-2 text-body-regular ${p.has[i] ? 'text-text-primary' : 'text-text-tertiary'}`}>
@@ -542,12 +557,12 @@ function Plans({ list, onSave, onDeal }) {
           );
         })}
       </div>
-      <Section title="Enterprise" note="5 or more branches, or a special deal. You set the price for that business." action={<Button variant="secondary" onClick={() => setDeal(true)}>Set up custom deal</Button>}>
+      <Section title="Custom" note="5 or more branches, or a special deal. You set the price for that business." action={<Button variant="secondary" onClick={() => setDeal(true)}>Set up custom deal</Button>}>
         {custom.length ? custom.map((b) => <Line key={b.id} k={b.name} v={`${n(feeOf(b))} a ${b.yearly ? 'year' : 'month'} + VAT`} />)
-          : <p className="text-body-regular text-text-secondary">No business on Enterprise yet.</p>}
+          : <p className="text-body-regular text-text-secondary">No business on a custom deal yet.</p>}
       </Section>
       {deal && <CustomDeal list={list} onClose={() => setDeal(false)} onSave={(id, p) => { onDeal(id, p); setDeal(false); }} />}
-      {edit && <Panel title={`Edit ${edit}`} onClose={() => setEdit(null)} footer={<>
+      {edit && <Panel title={`Edit ${planName(edit)}`} onClose={() => setEdit(null)} footer={<>
         <Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button>
         <Button disabled={!(Number(price) > 0)} onClick={() => { onSave(edit, Number(price)); setEdit(null); }}>Save price</Button>
       </>}>
@@ -595,21 +610,23 @@ function SubscriptionPanel({ b, onClose, onSave }) {
   );
 }
 
-function Subscriptions({ list, onOpen }) {
+function Subscriptions({ list, onOpen, act, setState: setSub }) {
   const [state, setState] = useState('All');
-  const rows = list.filter((b) => state === 'All' || sub(b).state === state);
+  const [plan, setPlan] = useState('All plans');
   const soon = list.filter((b) => { const d = daysLeft(sub(b).renews); return d >= 0 && d <= 30 && !['Paused', 'Cancelled', 'Expired'].includes(sub(b).state); });
   const count = (s2) => list.filter((b) => sub(b).state === s2).length;
   return (
     <>
       <Stats stats={[stat(RiRepeatLine, 'Active', String(count('Active')), 'Now', 'lime'), stat(RiSparklingLine, 'On trial', String(count('Trial')), 'Now'),
         stat(RiReceiptLine, 'Renewing soon', String(soon.length), '30d'), stat(RiAlarmWarningLine, 'Past due', String(count('Past due')), 'Now', 'rose')]} />
-      <Tabs selectedKey={state} onSelectionChange={setState}><TabList aria-label="Subscription status" className="overflow-x-auto">{STATES.map((t) => <Tab key={t} id={t}>{t}</Tab>)}</TabList></Tabs>
-      <ListCard count={rows.length} noun="subscription">
-        <Grid label="Subscriptions" empty="Nobody has this status." onRow={(i) => onOpen(rows[Number(i)].id)} cols={['Business', 'Plan', 'Status', 'Renews']}
-          rows={rows.map((b) => { const x = sub(b); const d = daysLeft(x.renews); return [<Two a={b.name} b={b.type} />, planLabel(b), <Status s={x.state} />,
-            <Two a={day(x.renews)} b={!x.renews ? '' : d >= 0 ? `in ${d} days` : `${-d} days ago`} />]; })} />
-      </ListCard>
+      <TabRow label="Subscription status" tabs={STATES.map((t) => [t])} value={state} onChange={setState} />
+      <DataTable key={state} noun="subscription" rows={list.filter((b) => (state === 'All' || sub(b).state === state) && (plan === 'All plans' || planName(b.plan) === plan))} search={(b) => b.name}
+        filters={<Filter label="Plan" options={['All plans', ...Object.values(PLAN_NAME), 'No plan']} value={plan} onChange={setPlan} />} onOpen={(b) => onOpen(b.id)}
+        actions={(b) => [{ icon: RiEyeLine, label: 'Open', onClick: () => onOpen(b.id) }, { icon: RiEditLine, label: 'Change plan', onClick: () => act('plan', b.id) },
+          sub(b).state === 'Paused' ? { icon: RiPlayLine, label: 'Resume', onClick: () => setSub(b.id, 'Active') } : { icon: RiPauseLine, label: 'Pause', onClick: () => setSub(b.id, 'Paused') }]}
+        cols={[bizCol((b) => b), { label: 'Plan', cell: planLabel }, { label: 'Status', cell: (b) => <Status s={sub(b).state} /> },
+          { label: 'Renews', sort: (b) => sub(b).renews || '', cell: (b) => { const d = daysLeft(sub(b).renews); return <Two a={day(sub(b).renews)} b={!sub(b).renews ? '' : d >= 0 ? `in ${d} days` : `${-d} days ago`} />; } },
+          { label: 'Price', sort: feeOf, cell: (b) => <Money v={feeOf(b)} /> }]} />
     </>
   );
 }
@@ -617,9 +634,9 @@ function Subscriptions({ list, onOpen }) {
 // One invoice per charge; numbered in date order.
 const invoicesOf = (list) => list.flatMap((b) => statement(b).rows.map((r) => ({ ...r, b })))
   .sort((x, y) => new Date(x.date) - new Date(y.date))
-  .map((r, i) => ({ ...r, no: `INV-${r.date.slice(0, 4)}-${String(i + 1).padStart(4, '0')}`, status: r.state })).reverse();
+  .map((r, i) => { const no = `INV-${r.date.slice(0, 4)}-${String(i + 1).padStart(4, '0')}`; return { ...r, no, id: no, status: r.state }; }).reverse();
 
-function InvoicePanel({ r, onClose }) {
+const billOf = (r) => {
   const hasVat = !r.what.startsWith('Commission') || r.what.includes('VAT'); const before = hasVat ? r.amount / VAT : r.amount;
   const bill = {
     title: 'Statement', number: r.no, dateLabel: day(r.date), itemLabel: 'For', periodLabel: 'Due', dateRange: day(r.due),
@@ -629,8 +646,15 @@ function InvoicePanel({ r, onClose }) {
     total: r.amount, paid: [['received', r.paid], ['discount', r.discount]].filter(([, v]) => v > 0).map(([label, amount]) => ({ label, amount })),
     refunded: 0, stillToPay: r.left, footer: 'Thank you.',
   };
+  return bill;
+};
+// shortcut: opens the admin's own mail app with the text filled in; send from the server when reminders are automated.
+const remind = (r) => { window.location.href = `mailto:${r.b.owner || ''}?subject=${encodeURIComponent(`Payment reminder ${r.no}`)}&body=${encodeURIComponent(`Hello,\n\n${n(r.left)} for ${r.what} (${r.no}) was due on ${day(r.due)}. Please pay when you can.\n\nThank you,\nZennly`)}`; };
+const invoiceActions = (r) => [{ icon: RiDownloadLine, label: 'Download', onClick: () => printBill(billOf(r), 'a4') }, ...(r.left > 0.5 ? [{ icon: RiMailSendLine, label: 'Send reminder', onClick: () => remind(r) }] : [])];
+function InvoicePanel({ r, onClose }) {
+  const bill = billOf(r);
   return (
-    <Panel title={r.no} onClose={onClose} footer={<>
+    <Panel modal title={r.no} onClose={onClose} footer={<>
       <Button variant="secondary" leadingIcon={RiDownloadLine} onClick={() => printBill(bill, 'thermal')}>Print slip</Button>
       <Button onClick={() => printBill(bill, 'a4')}>A4 / PDF</Button>
     </>}>
@@ -640,16 +664,19 @@ function InvoicePanel({ r, onClose }) {
   );
 }
 
-function Invoices({ rows, onOpen }) {
+function Invoices({ rows, onOpen, open }) {
   const [state, setState] = useState('All');
-  const shown = rows.filter((r) => state === 'All' || r.status === state);
+  const of = (s2) => rows.filter((r) => r.status === s2);
+  const total = (l) => l.reduce((s, r) => s + r.amount, 0);
   return (
     <>
-      <Tabs selectedKey={state} onSelectionChange={setState}><TabList aria-label="Invoice status">{['All', 'Due', 'Overdue', 'Paid'].map((t) => <Tab key={t} id={t}>{t}</Tab>)}</TabList></Tabs>
-      <ListCard count={shown.length} noun="invoice">
-        <Grid label="Invoices" num={[4]} empty="No invoice here." onRow={(i) => onOpen(shown[Number(i)].no)} cols={['Invoice', 'Business', 'What for', 'Due', 'Amount', 'Status']}
-          rows={shown.map((r) => [<Two a={r.no} b={`Issued ${day(r.date)}`} />, r.b.name, r.what, day(r.due), n(r.amount), <Status s={r.status} />])} />
-      </ListCard>
+      <Stats stats={[stat(RiFileTextLine, 'Invoices', String(rows.length), 'Total'), stat(RiBankCardLine, 'Paid', n(total(of('Paid'))), String(of('Paid').length), 'lime'),
+        stat(RiReceiptLine, 'Due', n(total(of('Due'))), String(of('Due').length)), stat(RiAlarmWarningLine, 'Overdue', n(total(of('Overdue'))), String(of('Overdue').length), 'rose')]} />
+      <TabRow label="Invoice status" tabs={['All', 'Due', 'Overdue', 'Paid'].map((t) => [t])} value={state} onChange={setState} />
+      <DataTable key={state} noun="invoice" rows={rows.filter((r) => state === 'All' || r.status === state)} search={(r) => `${r.no} ${r.b.name}`} onOpen={(r) => onOpen(r.no)}
+        actions={(r) => [{ icon: RiEyeLine, label: 'Open invoice', onClick: () => onOpen(r.no) }, { icon: RiStore2Line, label: 'Open business', onClick: () => open(r.b.id) }, ...invoiceActions(r)]}
+        cols={[{ label: 'Invoice', w: 'w-[220px]', sort: (r) => r.no, cell: (r) => <Two a={r.no} b={`Issued ${day(r.date)}`} /> }, { label: 'Business', sort: (r) => r.b.name, cell: (r) => r.b.name }, { label: 'What for', cell: (r) => r.what },
+          { label: 'Due', sort: (r) => r.due, cell: (r) => day(r.due) }, { label: 'Amount', sort: (r) => r.amount, cell: (r) => <Money v={r.amount} /> }, { label: 'Status', cell: (r) => <Status s={r.status} /> }]} />
     </>
   );
 }
@@ -706,12 +733,13 @@ function Extras({ coupons, addons, onAdd }) {
   const coupon = form === 'coupon';
   return (
     <>
-      <Section flush title="Coupons" note="A list for now: a coupon is not applied to bills by itself." action={<Button size="small" leadingIcon={RiAddLine} onClick={() => open('coupon')}>New coupon</Button>}>
-        <Grid label="Coupons" cols={['Code', 'Gives']} empty="No coupon yet." rows={coupons} />
-      </Section>
-      <Section flush title="Add-ons" note="Bill one with Add a charge on the business." action={<Button size="small" leadingIcon={RiAddLine} onClick={() => open('addon')}>New add-on</Button>}>
-        <Grid label="Add-ons" cols={['Add-on', 'Price before VAT']} empty="No add-on yet." rows={addons} />
-      </Section>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        {[['Coupons', 'coupon', 'Code', 'Gives', coupons, 'New coupon', 'coupon'], ['Add-ons', 'add-on', 'Add-on', 'Price before VAT', addons, 'New add-on', 'addon']].map(([title, noun, x, y, rows, label, kind]) => (
+          <DataTable key={kind} title={title} noun={noun} min="min-w-[440px]" rows={rows.map(([name, detail], i) => ({ id: String(i), name, detail }))}
+            cols={[nameCol(x, (r) => r.name), { label: y, cell: (r) => r.detail }]} button={<Button size="small" leadingIcon={RiAddLine} onClick={() => open(kind)}>{label}</Button>} />
+        ))}
+      </div>
+      <p className="text-caption-1-medium text-text-tertiary">A list for now: a coupon is not applied to bills by itself. Bill an add-on with Add a charge on the business.</p>
       {form && <Panel title={coupon ? 'New coupon' : 'New add-on'} onClose={() => setForm(null)} footer={<>
         <Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button>
         <Button disabled={!a.trim() || !b.trim()} onClick={() => { onAdd(form, coupon ? a.toUpperCase() : a, b); setForm(null); }}>Save</Button>
@@ -723,26 +751,31 @@ function Extras({ coupons, addons, onAdd }) {
   );
 }
 
-function Reports({ list }) {
+function Reports({ list, open }) {
   const by = (...st) => list.filter((b) => st.includes(sub(b).state));
   const upcoming = list.filter((b) => daysLeft(sub(b).renews) >= 0 && !by('Cancelled', 'Expired', 'Paused').includes(b)).sort((x, y) => sub(x).renews.localeCompare(sub(y).renews));
   const rows = list.flatMap((b) => statement(b).rows);
   const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+  const received = (b, m) => b.ledger.filter((l) => l.kind === 'payment' && l.date.slice(0, 7) === m).reduce((t, l) => t + l.amount, 0);
   return (
     <>
       <Stats stats={[stat(RiMoneyDollarCircleLine, 'Revenue received', n(sum('paid')), 'All time', 'lime'), stat(RiReceiptLine, 'Still owed', n(sum('left')), 'Today'),
         stat(RiRepeatLine, 'Renewals coming', String(upcoming.length), 'Next'), stat(RiAlarmWarningLine, 'Cancelled or expired', String(by('Cancelled', 'Expired').length), 'All time', 'rose')]} />
-      <Section flush title="Upcoming renewals"><Grid label="Renewals" num={[3]} empty="None." cols={['Business', 'Plan', 'Renews', 'Amount with VAT']}
-        rows={upcoming.map((b) => [b.name, planLabel(b), `${day(sub(b).renews)}, in ${daysLeft(sub(b).renews)} days`, b.plan ? n(feeOf(b) * VAT) : '—'])} /></Section>
-      <Section flush title="Cancellations" note="Cancel a subscription and it shows here."><Grid label="Cancellations" empty="No cancellation yet." cols={['Business', 'Plan', 'Status']}
-        rows={by('Cancelled', 'Expired').map((b) => [b.name, planLabel(b), <Status s={sub(b).state} />])} /></Section>
+      <RevenueChartCard title="Money received" data={chartData(list, received)} />
+      <DataTable title="Upcoming renewals" noun="renewal" rows={upcoming} search={(b) => b.name} onOpen={(b) => open(b.id)}
+        cols={[bizCol((b) => b), { label: 'Plan', cell: planLabel }, { label: 'Renews', sort: (b) => sub(b).renews, cell: (b) => <Two a={day(sub(b).renews)} b={`in ${daysLeft(sub(b).renews)} days`} /> },
+          { label: 'Amount with VAT', sort: feeOf, cell: (b) => (b.plan ? <Money v={feeOf(b) * VAT} /> : '—') }]} />
+      <DataTable title="Cancellations" noun="cancellation" rows={by('Cancelled', 'Expired')} onOpen={(b) => open(b.id)}
+        cols={[bizCol((b) => b), { label: 'Plan', cell: planLabel }, { label: 'Status', cell: (b) => <Status s={sub(b).state} /> }]} />
     </>
   );
 }
 
+const FindCustomers = lazy(() => import('pages/platform/FindCustomers'));
 const NAV = [
-  ['overview', 'Overview', RiDashboardLine], ['businesses', 'Businesses', RiStore2Line], ['leads', 'New leads', RiUserAddLine], ['commission', 'Sales and commission', RiCalculatorLine], ['charges', 'Charges', RiReceiptLine], ['subscriptions', 'Subscriptions', RiRepeatLine], ['invoices', 'Invoices', RiFileTextLine], ['automation', 'Automatic billing', RiMailSendLine], ['reports', 'Reports', RiCalculatorLine],
+  ['overview', 'Overview', RiDashboardLine], ['businesses', 'Businesses', RiStore2Line], ['leads', 'New leads', RiUserAddLine], ['find', 'Find customers', RiMapPin2Line], ['commission', 'Sales and commission', RiCalculatorLine], ['charges', 'Charges', RiReceiptLine], ['subscriptions', 'Subscriptions', RiRepeatLine], ['invoices', 'Invoices', RiFileTextLine], ['automation', 'Automatic billing', RiMailSendLine], ['reports', 'Reports', RiCalculatorLine],
 ].map(([key, label, icon]) => ({ key, label, icon, href: `${BASE}?screen=${key}` }));
+const PHONE_MAIN = { overview: 'Overview', businesses: 'Businesses', leads: 'Leads', find: 'Find' };
 const ASK = ['Who owes money?', 'Commission last month', 'Closed businesses'];
 // shortcut: keyword answers from the loaded billing data, no AI; swap for a backend when platform questions need one.
 const answer = (q, list) => {
@@ -757,24 +790,12 @@ const PlatformChat = ({ messages, send, docked }) => (
   <AssistantView docked={docked} messages={messages} onSend={send} name="there" questions={ASK} hint="Ask about businesses, commission, charges or payments."
     scopes={[['All businesses', 'Spa', 'Salon', 'Beauty', 'Cleaning'], ['This month', 'Last month', 'This year']]} />
 );
-function ChatList({ chats, chatId, newChat, openChat, send }) {
-  const row = 'w-full justify-start';
-  return (
-    <div className="flex w-full flex-col gap-1">
-      <Button variant="ghost" size="small" className={row} leadingIcon={RiAddLine} onClick={newChat}>New chat</Button>
-      <p className="mt-3 px-2 text-caption-1-medium text-text-tertiary">Try asking</p>
-      {ASK.map((q) => <Button key={q} variant="ghost" size="small" className={row} onClick={() => send(q, true)}><span className="truncate">{q}</span></Button>)}
-      {chats.length > 0 && <p className="mt-3 px-2 text-caption-1-medium text-text-tertiary">Today</p>}
-      {chats.map((c) => <Button key={c.id} variant={c.id === chatId ? 'primary' : 'ghost'} size="small" className={row} onClick={() => openChat(c.id)}><span className="truncate">{c.messages[0].content}</span></Button>)}
-    </div>
-  );
-}
 const MENU_GROUPS = [
   ['Company', [['payments', 'Payments', RiBankCardLine], ['plans', 'Plans', RiPriceTag3Line], ['notices', 'Notices', RiMegaphoneLine]]],
-  ['Personal', [['signout', 'Sign out', RiLogoutBoxRLine]]],
+  ['Personal', [['account', 'Account details', RiShieldUserLine], ['signout', 'Sign out', RiLogoutBoxRLine]]],
 ];
 // The account card and its menu, laid out like BoardUI's team menu.
-function AccountMenu({ collapsed, go, me }) {
+function AccountMenu({ collapsed, go, me, dark, setDark }) {
   const [isOpen, setOpen] = useState(false);
   const avatar = <Avatar size="sm" initials={me.name.trim().slice(0, 2).toUpperCase()} />;
   const who = <span className="min-w-0 flex-1 text-left"><span className="block truncate text-body-medium text-text-primary">{me.name}</span><span className="block truncate text-caption-1-medium text-text-tertiary">{me.email}</span></span>;
@@ -794,6 +815,10 @@ function AccountMenu({ collapsed, go, me }) {
             </DropdownGroup>
           </div>
         ))}
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5"><span className="text-body-medium text-text-primary">Appearance</span>
+          <SegmentedControl aria-label="Appearance" selectedKeys={new Set([dark ? 'dark' : 'light'])} onSelectionChange={(k) => { const v = [...k][0]; if (v) setDark(v === 'dark'); }}>
+            <SegmentedControlItem id="light" aria-label="Light"><RiSunLine className="size-4" /></SegmentedControlItem><SegmentedControlItem id="dark" aria-label="Dark"><RiMoonLine className="size-4" /></SegmentedControlItem>
+          </SegmentedControl></div>
       </DropdownPopover>
     </Dropdown>
   );
@@ -808,10 +833,11 @@ export default function PlatformApp() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [panel, setPanel] = useState(null);
-  const [menu, setMenu] = useState(false);
+  const [adding, setAdding] = useState(null); // null, or { lead? }
+  const [leads, setLeads] = useState([]);
   const [collapsed, setCollapsed] = useState(false);
-  const [q, setQ] = useState('');
   const [type, setType] = useState('All types');
+  const [plan, setPlan] = useState('All plans');
   const [money, setMoney] = useState('All payments');
   const [month, setMonth] = useState(LAST);
   const screen = params.get('screen') || { '/platform/businesses': 'businesses', '/platform/notices': 'notices' }[pathname] || 'overview';
@@ -821,6 +847,12 @@ export default function PlatformApp() {
   const [chatId, setChatId] = useState(null);
   const [dock, setDock] = useState(false);
   const overview = usePeriod('annually');
+  const [dark, setDark] = useState(() => localStorage.getItem('platform-theme') === 'dark');
+  // Only the platform pages have a dark look, so the class is taken off again on the way out.
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark); localStorage.setItem('platform-theme', dark ? 'dark' : 'light');
+    return () => document.documentElement.classList.remove('dark');
+  }, [dark]);
   const load = useCallback(async () => {
     // Extras (migration 530) are optional, so billing still works where only 529 is applied.
     const [d, x] = await Promise.all([billingData(), billingRpc('platform_extras').catch((e) => { setError(`Subscriptions and coupons did not load: ${e.message}`); return {}; })]);
@@ -831,6 +863,8 @@ export default function PlatformApp() {
       list: d.orgs.map((o) => ({ ...o, type: x.orgs?.[o.id]?.type || 'Business', prices: { ...d.prices, ...(o.price && { [o.plan]: o.price }) }, custom: o.price })) });
   }, []);
   useEffect(() => { load().catch((e) => setError(e.message)); }, [load]);
+  // Only for the badge and the bell, so a failure here never blocks the billing screens.
+  useEffect(() => { Promise.resolve().then(listLeads).then((r) => setLeads(Array.isArray(r) ? r.filter((l) => l.stage === 'New') : [])).catch(() => {}); }, [screen]);
   // Every write reloads, so the screen only ever shows what the database holds.
   const run = async (...calls) => {
     if (busy) return;
@@ -870,43 +904,46 @@ export default function PlatformApp() {
   const title = isBusiness ? current.name : screen === 'assistant' ? 'Assistant' : screen === 'inbox' ? 'Inbox' : [...NAV, ...MENU_GROUPS[0][1].map(([key, label]) => ({ key, label }))].find((i) => i.key === screen)?.label;
   const all = list.map((b) => ({ b, s: statement(b) }));
   const sum = (k) => all.reduce((t, x) => t + x.s[k], 0);
-  const lines = all.flatMap(({ b, s }) => s.rows.map((r) => ({ ...r, b })));
-  const late = lines.filter((r) => r.late).sort((a, b) => b.late - a.late);
-  const shown = all.filter(({ b, s }) => b.name.toLowerCase().includes(q.toLowerCase()) && (type === 'All types' || b.type === type) && (money === 'All payments' || s.state === money));
+  const invoices = invoicesOf(list);
+  const late = invoices.filter((r) => r.late).sort((a, b) => b.late - a.late);
   const sumLedger = (kind) => list.flatMap((b) => b.ledger).filter((l) => l.kind === kind && overview.includes(l.date)).reduce((t, l) => t + l.amount, 0);
   const cards = [stat(RiMoneyDollarCircleLine, 'Billed', n(sum('charged')), 'All time'), stat(RiBankCardLine, 'Received', n(sum('paid')), 'All time', 'lime'),
     stat(RiReceiptLine, 'Still owed', n(sum('owed')), 'Open'), stat(RiAlarmWarningLine, 'Overdue', n(sum('overdue')), `${new Set(late.map((r) => r.b.id)).size}`, 'rose')];
   const sidebar = {
     tabs: [
-      { key: 'home', label: 'Home', icon: RiHome5Line, items: NAV, onOpen: () => { if (screen === 'assistant') go({ screen: 'overview' }); } },
-      { key: 'assistant', label: 'Assistant', icon: RiSparklingLine, items: [], onOpen: () => { setDock(false); go({ screen: 'assistant' }); },
-        content: <><Button variant={screen === 'inbox' ? 'secondary' : 'ghost'} leadingIcon={RiInbox2Line} className="w-full justify-start" onClick={() => { setMenu(false); go({ screen: 'inbox' }); }}>Inbox</Button><ChatList chats={chats} chatId={screen === 'assistant' ? chatId : null} newChat={() => { setChatId(null); setMenu(false); go({ screen: 'assistant' }); }}
-          openChat={(id) => { setChatId(id); setMenu(false); go({ screen: 'assistant' }); }} send={(q, fresh) => { send(q, fresh); setMenu(false); go({ screen: 'assistant' }); }} /></> },
+      { key: 'home', label: 'Home', icon: RiHome5Line, items: NAV.map((i) => (i.key === 'leads' && leads.length ? { ...i, badge: leads.length } : i)), onOpen: () => { if (screen === 'assistant') go({ screen: 'overview' }); } },
+      { key: 'assistant', label: 'Assistant', icon: RiSparklingLine, onOpen: () => { setDock(false); go({ screen: 'assistant' }); },
+        items: [{ key: 'assistant', label: 'New chat', icon: RiAddLine, onClick: () => { setChatId(null); go({ screen: 'assistant' }); } },
+          { key: 'inbox', label: 'Inbox', icon: RiInbox2Line, onClick: () => { go({ screen: 'inbox' }); } }],
+        sections: [{ key: 'try', title: 'Try asking', items: ASK.map((q) => ({ key: q, label: q, icon: RiChat3Line, onClick: () => { send(q, true); go({ screen: 'assistant' }); } })) },
+          ...(chats.length ? [{ key: 'recent', title: 'Today', items: chats.map((c) => ({ key: `chat-${c.id}`, label: c.messages[0].content, icon: RiChat3Line, onClick: () => { setChatId(c.id); go({ screen: 'assistant' }); } })) }] : [])] },
     ],
-    selected: isBusiness ? 'businesses' : screen === 'inbox' ? 'assistant' : screen,
+    selected: isBusiness ? 'businesses' : screen,
     brand: ({ collapsed: c }) => (c ? null : <div className="flex items-center gap-2"><BrandMark className="ml-1 h-6 w-auto" /><Chip color="neutral">Platform</Chip></div>),
     footerItems: [{ key: 'settings', label: 'Settings', icon: RiSettings3Line, href: `${BASE}?${withSettings('general')}` }],
-    footer: ({ collapsed: c }) => <AccountMenu me={me} collapsed={c} go={(screen) => { setMenu(false); if (screen === 'signout') signOutNow(); else go({ screen }); }} />,
-    onQuickSearch: () => { setMenu(false); setPanel({ kind: 'search' }); },
+    footer: ({ collapsed: c }) => <AccountMenu me={me} dark={dark} setDark={setDark} collapsed={c} go={(to) => { if (to === 'signout') signOutNow(); else if (to === 'account') setParams(withSettings('account')); else go({ screen: to }); }} />,
+    onQuickSearch: () => { setPanel({ kind: 'search' }); },
   };
   const done = () => setPanel(null);
+  const phoneItem = (i) => ({ ...i, onClick: i.onClick || (() => go({ screen: i.key })) });
+  const phoneGroups = [
+    ['Billing', NAV.filter((i) => !PHONE_MAIN[i.key]).map(phoneItem)],
+    ['Company', MENU_GROUPS[0][1].map(([key, label, icon]) => phoneItem({ key, label, icon }))],
+    ['Assistant', sidebar.tabs[1].items],
+    ['Account', [{ key: 'search', label: 'Search', icon: RiSearchLine, onClick: sidebar.onQuickSearch }, { key: 'account', label: 'Account details', icon: RiShieldUserLine, onClick: () => setParams(withSettings('account')) },
+      { key: 'settings', label: 'Settings', icon: RiSettings3Line, onClick: () => setParams(withSettings('general')) }, { key: 'dark', label: dark ? 'Light look' : 'Dark look', icon: dark ? RiSunLine : RiMoonLine, onClick: () => setDark(!dark) }, { key: 'signout', label: 'Sign out', icon: RiLogoutBoxRLine, onClick: signOutNow }]],
+  ];
+  // The map fills the whole window, without the menu.
+  if (screen === 'find' && params.get('tab') === 'map') return <Suspense fallback={<p className="p-6 text-body-medium text-text-secondary">Loading…</p>}><FindCustomers /></Suspense>;
 
   return (
-    <div className="flex min-h-dvh gap-3 bg-background-secondary-default p-3">
-      <div className="sticky top-3 hidden h-[calc(100dvh-24px)] lg:block">
-        <AppSidebar {...sidebar} className="h-full" collapsed={collapsed} onCollapsedChange={setCollapsed} />
+    <div className="platform-shell flex min-h-[calc(100dvh-var(--app-banner-h,0px))] gap-3 bg-background-primary-default p-3">
+      <div className="sticky top-3 hidden h-[calc(100dvh-24px-var(--app-banner-h,0px))] lg:block">
+        <AppSidebar {...sidebar} railTabsLast className="h-full" collapsed={collapsed} onCollapsedChange={setCollapsed} />
       </div>
-      {menu && (
-        <div className="fixed inset-0 z-modal lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMenu(false)} />
-          <div className="absolute inset-y-3 left-3" onClick={(e) => e.target.closest('a') && setMenu(false)}>
-            <AppSidebar {...sidebar} className="h-full" mobile onClose={() => setMenu(false)} />
-          </div>
-        </div>
-      )}
-      <main className={`min-w-0 flex-1 rounded-2xl bg-background-primary-default ${screen === 'assistant' ? 'flex h-[calc(100dvh-24px)] flex-col' : screen === 'inbox' || screen === 'leads' ? 'flex h-[calc(100dvh-24px)] flex-col gap-4 overflow-y-auto p-4' : 'space-y-4 p-4 lg:p-6'}`}>
+      <PhoneNav selected={isBusiness ? 'businesses' : screen} main={NAV.filter((i) => PHONE_MAIN[i.key]).map((i) => phoneItem({ ...i, label: PHONE_MAIN[i.key], badge: i.key === 'leads' ? leads.length : 0 }))} groups={phoneGroups} />
+      <main className={`min-w-0 flex-1 max-lg:pb-20! ${screen === 'assistant' ? 'flex h-[calc(100dvh-24px-var(--app-banner-h,0px))] flex-col' : screen === 'inbox' ? 'flex h-[calc(100dvh-24px-var(--app-banner-h,0px))] flex-col gap-4 overflow-y-auto p-4 lg:px-5 lg:pt-1' : 'space-y-4 p-1 lg:px-5 lg:pt-1'}`}>
         <div className={`flex items-center gap-2 ${screen === 'assistant' ? 'px-4 pt-3 lg:hidden' : ''}`}>
-          <Button className="lg:hidden" variant="ghost" size="small" iconOnly leadingIcon={RiMenuLine} aria-label="Menu" onClick={() => setMenu(true)} />
           <Breadcrumb>
             {isBusiness ? [
               <BreadcrumbItem key="a" onClick={() => go({ screen: 'businesses' })}>Businesses</BreadcrumbItem>,
@@ -914,73 +951,62 @@ export default function PlatformApp() {
               ...(tab === 'Overview' ? [] : [<BreadcrumbItem key="c" current>{tab}</BreadcrumbItem>]),
             ] : <BreadcrumbItem current>{title}</BreadcrumbItem>}
           </Breadcrumb>
-          {screen !== 'assistant' && <Bell notes={notesOf(list)} go={(screen) => go({ screen })} />}
+          {screen !== 'assistant' && <Bell notes={[...leads.slice(0, 5).map((l) => note(`leads:${l.id}`, 'success', `New lead: ${l.business_name}`, day(l.created_at))), ...notesOf(list)]} go={(screen) => go({ screen })} />}
         </div>
-        {!isBusiness && screen !== 'assistant' && <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-title-2-medium text-text-primary">{title}</h1>
+        {!isBusiness && screen !== 'assistant' && screen !== 'find' && <div className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-title-2-medium text-text-primary">{title}</h1>
           {screen === 'payments' && list.length > 0 && <Button leadingIcon={RiAddLine} onClick={() => setPanel({ kind: 'pay', id: list[0].id, pick: true })}>Record payment</Button>}</div>}
 
         {error && <p role="alert" className="text-body-medium text-text-primary">{error}</p>}
-        {screen === 'subscriptions' && <Subscriptions list={list} onOpen={(id) => setPicked({ sub: id })} />}
-        {screen === 'invoices' && <Invoices rows={invoicesOf(list)} onOpen={(no) => setPicked({ no })} />}
+        {screen === 'subscriptions' && <Subscriptions list={list} act={act} setState={(id, state) => run(['platform_set_subscription', { p_org: id, p_patch: { state } }])} onOpen={(id) => setPicked({ sub: id })} />}
+        {screen === 'invoices' && <Invoices rows={invoices} open={open} onOpen={(no) => setPicked({ no })} />}
         {screen === 'automation' && <Automation on={data.automation} onSave={(a) => run(['platform_save_automation', { p_automation: a }])} />}
-        {screen === 'reports' && <Reports list={list} />}
-        {screen === 'leads' && <PlatformLeads />}
+        {screen === 'reports' && <Reports list={list} open={open} />}
+        {screen === 'leads' && <PlatformLeads onCreate={(lead) => setAdding({ lead })} />}
+        {screen === 'find' && <Suspense fallback={<p className="text-body-regular text-text-secondary">Loading…</p>}><FindCustomers /></Suspense>}
         {screen === 'inbox' && <PlatformInbox />}
         {picked?.sub && <SubscriptionPanel b={list.find((b) => b.id === picked.sub)} onClose={() => setPicked(null)} onSave={(p) => { setPicked(null); run(['platform_set_subscription', { p_org: picked.sub, p_patch: p }]); }} />}
-        {picked?.no && <InvoicePanel r={invoicesOf(list).find((r) => r.no === picked.no)} onClose={() => setPicked(null)} />}
+        {picked?.no && <InvoicePanel r={invoices.find((r) => r.no === picked.no)} onClose={() => setPicked(null)} />}
 
         {screen === 'overview' && <>
           <PeriodPicker period={overview} />
           <Stats stats={[stat(RiMoneyDollarCircleLine, 'Billed', n(sumLedger('charge')), 'Period'), stat(RiBankCardLine, 'Received', n(sumLedger('payment')), 'Period', 'lime'),
             stat(RiReceiptLine, 'Still owed', n(sum('owed')), 'Today'), stat(RiAlarmWarningLine, 'Overdue', n(sum('overdue')), 'Today', 'rose')]} />
-          <Section title="Needs attention" note={late.length ? `${late.length} bills are past their due date, oldest first.` : 'Nothing is overdue.'}>
-            <Grid label="Overdue" num={[2, 3, 4]} cols={['Business', 'What for', 'Billed', 'Paid', 'Still owed', 'Late', '']} empty="Nothing is overdue."
-              onRow={(i) => open(late[Number(i)].b.id, 'Charges and payments')}
-              rows={late.map((r) => [<Two a={r.b.name} b={`${r.b.type} · ${planLabel(r.b)}`} />, r.what,
-                n(r.amount), n(r.paid + r.discount), n(r.left), <Chip color="rose">{r.late} days</Chip>,
-                <Button size="small" variant="secondary" onClick={() => act('pay', r.b.id)}>Record payment</Button>])} />
-          </Section>
           <Charts list={list} />
-          <Section title="Sales and commission by month" action={<Button size="small" variant="secondary" onClick={() => setParams({ screen: 'commission' })}>Open</Button>}>
-            <Grid label="By month" num={[1, 2, 3]} cols={['Month', 'Sales by businesses', 'Our commission', 'Billed', 'To bill']}
-              rows={Object.entries(MONTHS).filter(([m]) => m >= overview.from.slice(0, 7) && m <= overview.to.slice(0, 7)).map(([m, l]) => {
-                const ready = list.filter((b) => billState(b, m) === 'Ready to bill').length;
-                return [l, n(list.reduce((t, b) => t + totalSales(b, m), 0)), n(list.reduce((t, b) => t + commission(b, m), 0)), n(list.reduce((t, b) => t + (billed(b, m)?.amount || 0), 0)),
-                  m === CUR ? <Status s="Month running" /> : ready ? <Chip color="yellow">{ready} to bill</Chip> : <Status s="Billed" />];
-              })} />
-          </Section>
+          <DataTable title="Needs attention" noun="late bill" rows={late} onOpen={(r) => open(r.b.id, 'Charges and payments')}
+            actions={(r) => [{ icon: RiBankCardLine, label: 'Record payment', onClick: () => act('pay', r.b.id) }, { icon: RiStore2Line, label: 'Open business', onClick: () => open(r.b.id) }]}
+            cols={[bizCol(), { label: 'What for', cell: (r) => r.what }, { label: 'Billed', sort: (r) => r.amount, cell: (r) => <Money v={r.amount} /> }, { label: 'Still owed', sort: (r) => r.left, cell: (r) => <Money v={r.left} /> },
+              { label: 'Late', sort: (r) => r.late, cell: (r) => <Chip color="rose">{r.late} days</Chip> }]} />
+          <DataTable title="Sales and commission by month" noun="month" pageSize={6} min="min-w-[760px]" rows={MONTH_KEYS.filter((m) => m >= overview.from.slice(0, 7) && m <= overview.to.slice(0, 7)).reverse().map((id) => ({ id }))}
+            cols={[nameCol('Month', (r) => MONTHS[r.id], (r) => r.id),
+              { label: 'Sales by businesses', cell: (r) => n(list.reduce((t, b) => t + totalSales(b, r.id), 0)) },
+              { label: 'Our commission', cell: (r) => <Money v={list.reduce((t, b) => t + commission(b, r.id), 0)} /> },
+              { label: 'Billed', cell: (r) => n(list.reduce((t, b) => t + (billed(b, r.id)?.amount || 0), 0)) },
+              { label: 'To bill', cell: (r) => { const ready = list.filter((b) => billState(b, r.id) === 'Ready to bill').length; return r.id === CUR ? <Status s="Month running" /> : ready ? <Chip color="yellow">{ready} to bill</Chip> : <Status s="Billed" />; } }]} />
         </>}
 
         {screen === 'businesses' && <>
           <Stats stats={cards} />
-          <ListCard count={shown.length} noun="business" plural="businesses" filters={<>
-            <Pick aria-label="Business type" options={['All types', 'Spa', 'Salon', 'Beauty', 'Cleaning']} value={type} onChange={setType} />
-            <Pick aria-label="Payment state" options={['All payments', 'Overdue', 'Due', 'Paid']} value={money} onChange={setMoney} />
-            <Input aria-label="Search businesses" placeholder="Search" leadingIcon={RiSearchLine} className="w-56" value={q} onChange={setQ} />
-          </>}>
-          <Grid label="Businesses" num={[2, 3, 4]} empty="No business matches." onRow={(i) => open(shown[Number(i)].b.id)}
-            cols={['Business', 'Plan', 'Sales this month', 'Commission this month', 'Still owed', 'Payment', 'Account']}
-            rows={shown.map(({ b, s }) => [
-              <Two a={b.name} b={`${b.type} · ${b.branches} ${b.branches > 1 ? 'branches' : 'branch'}`} />,
-              <Two a={planLabel(b)} b={b.plan ? `${n(feeOf(b))} + VAT` : 'Commission only'} />,
-              n(totalSales(b)), <Two a={n(commission(b))} b={`${rulesAt(b).length || 'No'} ${rulesAt(b).length === 1 ? 'rate' : 'rates'}`} />,
-              n(s.owed), <Status s={s.state} />, <Status s={b.status} />])} />
-          </ListCard>
+          <DataTable noun="business" plural="businesses" button={<Button className="shrink-0" leadingIcon={RiAddLine} onClick={() => setAdding({})}>Add business</Button>} rows={list.filter((b) => (type === 'All types' || b.type === type) && (plan === 'All plans' || planName(b.plan) === plan) && (money === 'All payments' || statement(b).state === money))}
+            search={(b) => `${b.name} ${b.owner || ''}`} onOpen={(b) => open(b.id)}
+            filters={<><Filter label="Type" options={TYPE_OPTIONS} value={type} onChange={setType} /><Filter label="Plan" options={['All plans', ...Object.values(PLAN_NAME), 'No plan']} value={plan} onChange={setPlan} /><Filter label="Payment" options={['All payments', 'Paid', 'Due', 'Overdue']} value={money} onChange={setMoney} /></>}
+            cols={[bizCol((b) => b, (b) => `${b.type} · ${b.branches} ${b.branches > 1 ? 'branches' : 'branch'}`), { label: 'Plan', cell: (b) => planName(b.plan) }, { label: 'Sales this month', sort: totalSales, cell: (b) => n(totalSales(b)) },
+              { label: 'Commission', sort: (b) => commission(b), cell: (b) => <Money v={commission(b)} /> }, { label: 'Still owed', sort: (b) => statement(b).owed, cell: (b) => n(statement(b).owed) }, { label: 'Payment', cell: (b) => <Status s={statement(b).state} /> }]}
+            actions={(b) => [{ icon: RiBankCardLine, label: 'Record payment', onClick: () => act('pay', b.id) }, { icon: RiEditLine, label: 'Change plan', onClick: () => act('plan', b.id) }, { icon: RiEyeLine, label: 'Open business', onClick: () => open(b.id) }, { icon: RiReceiptLine, label: 'Add a charge', onClick: () => act('charge', b.id) }]} />
         </>}
 
         {isBusiness && <Business key={current.id} b={current} tab={tab} setTab={(t) => open(current.id, t)} act={act} update={update} month={month} setMonth={setMonth} bill={bill} onHistory={() => navigate(`/platform/dashboard/${current.id}`)} />}
 
         {screen === 'commission' && <Commission list={list} setMonth={setMonth} open={open} bill={bill} />}
-        {screen === 'charges' && <Charges lines={lines} open={open} act={act} />}
+        {screen === 'charges' && <Charges rows={invoices} open={open} act={act} show={(no) => setPicked({ no })} />}
         {screen === 'payments' && <Payments list={list} />}
         {screen === 'plans' && <Plans list={list} onSave={(plan, price) => run(['platform_set_price', { p_plan: plan, p_price: price }])} onDeal={update} />}
         {screen === 'plans' && <Extras coupons={data.coupons} addons={data.addons} onAdd={(p_kind, p_name, p_detail) => run(['platform_add_extra', { p_kind, p_name, p_detail }])} />}
         {screen === 'assistant' && <div className="min-h-0 flex-1"><PlatformChat messages={messages} send={send} /></div>}
         {screen === 'notices' && <PlatformNotices bare />}
       </main>
-      {screen !== 'assistant' && screen !== 'inbox' && !dock && <Button iconOnly leadingIcon={RiSparklingLine} aria-label="Open Assistant" onClick={() => setDock(true)} className="fixed right-6 bottom-6 z-dropdown rounded-full" />}
+      {screen !== 'assistant' && screen !== 'inbox' && !dock && <Button iconOnly leadingIcon={RiSparklingLine} aria-label="Open Assistant" onClick={() => setDock(true)} className="fixed right-6 bottom-6 z-dropdown rounded-full max-lg:hidden" />}
       {screen !== 'assistant' && dock && (
-        <aside aria-label="Assistant" className="fixed inset-3 z-modal flex flex-col overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default lg:sticky lg:inset-auto lg:top-3 lg:z-auto lg:h-[calc(100dvh-24px)] lg:w-[400px] lg:shrink-0 lg:rounded-[20px] lg:border-border-button-default">
+        <aside aria-label="Assistant" className="fixed inset-3 z-modal flex flex-col overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default lg:sticky lg:inset-auto lg:top-3 lg:z-auto lg:h-[calc(100dvh-24px-var(--app-banner-h,0px))] lg:w-[400px] lg:shrink-0 lg:rounded-[20px] lg:border-border-button-default">
           <AssistantHeader title={messages[0]?.content || 'New chat'} expanded={false} onNew={() => setChatId(null)} onExpand={() => { setDock(false); go({ screen: 'assistant' }); }} onClose={() => setDock(false)} />
           <PlatformChat docked messages={messages} send={send} />
         </aside>
@@ -991,10 +1017,11 @@ export default function PlatformApp() {
           if (v.name.trim() && v.name !== me.name) { const { error: e } = await supabasePlatform.auth.updateUser({ data: { name: v.name.trim() } }); if (e) setError(e.message); else setName(v.name.trim()); }
           if (v.vat !== SETTINGS.vat || v.dueDays !== SETTINGS.dueDays) await run(['platform_save_settings', { p_vat: v.vat, p_due_days: v.dueDays }]);
         }} />}
+      {adding && <AddBusiness lead={adding.lead} planOptions={planOptions} planName={planName} fee={(plan, people, branches) => planFee(plan, people, branches, false, PRICES)} onClose={() => setAdding(null)} onCreated={load} />}
       {panel?.kind === 'search' && <QuickSearch list={list} onClose={done} open={open} />}
       {panel?.kind === 'pay' && target && <RecordPayment key={target.id} b={target} list={panel.pick ? list : null} onPick={(id) => setPanel({ ...panel, id })} onClose={done} onSave={(l) => update(target.id, {}, l)} />}
       {panel?.kind === 'charge' && target && <AddCharge b={target} onClose={done} onSave={(l) => update(target.id, {}, l)} />}
-      {panel?.kind === 'rule' && target && <AddRule b={target} onClose={done} onSave={(r) => run(['platform_set_rate', { p_org: target.id, p_name: r.name, p_of: r.of, p_value: r.value, p_from: `${r.from}-01` }])} />}
+      {panel?.kind === 'rule' && target && <AddRule key={`${target.id}-${panel.extra?.id || 'new'}`} b={target} rule={panel.extra} onClose={done} onSave={(r) => run(['platform_set_rate', { p_org: target.id, p_name: r.name, p_of: r.of, p_value: r.value, p_from: `${r.from}-01` }])} />}
       {panel?.kind === 'bill' && <BillCommission rows={list.filter((b) => panel.ids.includes(b.id))} month={month} onClose={done}
         onVat={(id, on) => billingRpc('platform_set_billing', { p_org: id, p_patch: { commissionVat: on } }).then(load).catch((e) => setError(e.message))}
         onSave={() => run(...list.filter((b) => panel.ids.includes(b.id) && billState(b, month) === 'Ready to bill').map((b) => ['platform_bill_commission', { p_org: b.id, p_month: `${month}-01` }]))} />}

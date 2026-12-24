@@ -35,5 +35,11 @@ export const getOrgVoucherSales = (orgId, from, to) =>
 
 export const formatNPR = (amount) => `NPR ${Number(amount || 0).toLocaleString('en-IN')}`;
 
+export const createBusiness = async (body) => {
+  const { data, error } = await supabasePlatform.functions.invoke('platform-create-business', { body });
+  // A refused request carries its reason in the response body.
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || error.message);
+  return data;
+};
 export const billingData = () => supabasePlatform.rpc('platform_billing_data').then(unwrap);
 export const billingRpc = (fn, args) => supabasePlatform.rpc(fn, args).then(unwrap);

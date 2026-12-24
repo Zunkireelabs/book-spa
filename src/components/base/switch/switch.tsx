@@ -102,7 +102,7 @@ export function SwitchTrack({
         s.trackRadius[shape],
         state.isSelected
           ? cx("bg-linear-to-b from-accent-500 to-accent-600", s.onShadow)
-          : "bg-background-tertiary-default",
+          : "bg-background-tertiary-default [.dark_&]:bg-neutral-700",
         state.isDisabled && "opacity-50",
         state.isFocusVisible && "ring-2 ring-border-focus-ring ring-offset-2",
       )}

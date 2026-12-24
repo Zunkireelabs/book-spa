@@ -404,6 +404,8 @@ deno_version = 2
 verify_jwt = true
 [functions.send-message]
 verify_jwt = false
+[functions.platform-create-business]
+verify_jwt = true
 [functions.marketplace-create-booking]
 verify_jwt = false
 [functions.website-lead]
