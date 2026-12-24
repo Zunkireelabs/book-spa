@@ -20,6 +20,7 @@
         "react-is": "^19.0.0",
         "react-router-dom": "^6.30.6",
         "recharts": "^2.15.2",
+        "three": "^0.170.0",
         "xlsx": "^0.18.5"
     },
     "scripts": {
