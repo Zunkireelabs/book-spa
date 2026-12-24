@@ -13,7 +13,10 @@ const ChristmasSnow = () => {
     const el = box.current;
     if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true }); } catch { return undefined; } // no WebGL: no snow, nothing else changes
+    try { renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, failIfMajorPerformanceCaveat: true }); } catch { return undefined; } // no WebGL: no snow, nothing else changes
+    // Software-only drawing (no graphics card) costs several CPU cores: no snow there either.
+    const gl = renderer.getContext(); const info = gl.getExtension('WEBGL_debug_renderer_info');
+    if (info && /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))) { renderer.dispose(); return undefined; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     el.appendChild(renderer.domElement);
     Object.assign(renderer.domElement.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
