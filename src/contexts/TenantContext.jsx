@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { fetchOrganizationBySlug, fetchBusinessProfile } from '../services/orgLookup';
+import { fetchOrganizationBySlug } from '../services/orgLookup';
 
 const TenantContext = createContext(null);
 
@@ -16,7 +16,6 @@ export const TenantProvider = ({ children }) => {
   const { orgSlug } = useParams();
   const [org, setOrg] = useState(null);
   const [industry, setIndustry] = useState(null);
-  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -31,10 +30,7 @@ export const TenantProvider = ({ children }) => {
       setLoading(true);
       setError(null);
 
-      const [{ data, error: fetchError }, businessProfile] = await Promise.all([
-        fetchOrganizationBySlug(orgSlug),
-        fetchBusinessProfile(orgSlug),
-      ]);
+      const { data, error: fetchError } = await fetchOrganizationBySlug(orgSlug);
 
       if (fetchError || !data) {
         setError('Organization not found');
@@ -44,7 +40,6 @@ export const TenantProvider = ({ children }) => {
 
       setOrg(data);
       setIndustry(data.industries || null);
-      setProfile(businessProfile);
       setLoading(false);
     }
 
@@ -111,11 +106,6 @@ export const TenantProvider = ({ children }) => {
     enableGroupBooking: org?.enable_group_booking !== false,
     logoUrl: org?.logo_url || null,
     heroImageUrl: org?.hero_image_url || null,
-    orgAbout: profile?.about || '',
-    orgAmenities: profile?.amenities || [],
-    includedWithVisit: profile?.included_with_visit || [],
-    optionalExtras: profile?.optional_extras || [],
-    cancellationPolicy: profile?.cancellation_policy || '',
 
     // Loading state
     loading,
