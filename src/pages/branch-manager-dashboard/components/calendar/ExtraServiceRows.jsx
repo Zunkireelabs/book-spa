@@ -9,9 +9,7 @@ import ServicePickRow from '../../../../components/ui/ServicePickRow';
 import StaffPickRow from '../../../../components/ui/StaffPickRow';
 import StaffPicker from '../../../../components/ui/StaffPicker';
 import RoomPickRow from '../../../../components/ui/RoomPickRow';
-import ModalShell from '../../../../components/ui/ModalShell';
-import EditLineSheet from '../../../../components/ui/EditLineSheet';
-import { useAuth } from '../../../../contexts/AuthContext';
+import useServicePickerData from '../../../../hooks/useServicePickerData';
 import { DropdownItem } from 'components/base/dropdown/dropdown';
 import SideMenu, { MENU_DIVIDER } from '../../../../components/ui/SideMenu';
 import { staffDayRanges, pickedRowStatusMulti, rangeLabel, ownRowBookings } from '../../../../utils/staffFit';
@@ -28,12 +26,13 @@ import { Checkbox } from 'components/base/checkbox/checkbox';
 // bookings) for ITS OWN staff and time, and reports the reason upward, so Create stays off with the reason on THIS row (nothing is made before every row passes).
 const ExtraRow = ({
   r, i, t, svc, patch, remove, problem, ownProblem, onProblem, errorRow, errorText, flashRow, editMode = false, errorStaff = false, isFirst = false, solo = false, first1 = null, confirm = null, tick = null, staffRing = '', flat = false,
-  services, branchId, tiers = {}, rowSaved = null, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
+  services, branchId, tiers = {}, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, siblings = [], offset = 0, isLast = true, rooms = null, roomBookings = [],
 }) => {
   const [open, setOpen] = React.useState(false);   // a finished service above the one being added folds to a summary (like the booked services); tap to edit
   const [snap, setSnap] = React.useState(null);   // the values when Edit opened: Cancel puts them back, Save changes keeps them
   const [editing, setEditing] = React.useState(false);   // wizard + rooms: tapping the folded card brings back Service / Staff / Room; it folds again once a room is picked (no Cancel / Save step)
   const [roomPicked, setRoomPicked] = React.useState(false);   // the card stays open on its Room row until a room (or "Any available") is picked, then folds
+  const edit = () => { if (!!confirm && !flat && rooms?.length > 0) { setEditing(true); return; } setSnap({ serviceId: r.serviceId, therapistId: r.therapistId, start: r.start }); setOpen(true); };
   const [staffOpen, setStaffOpen] = React.useState(false);   // person cards: the folded card's staff name opens the staff list
   const [changeSig, setChangeSig] = React.useState(0);   // the ⋮ menu's Change service: opens this card's service picker
   const needsStaff = !svc || svc.requires_therapist !== false;
@@ -83,20 +82,6 @@ const ExtraRow = ({
             renderPicker={staffPicker}
           />
   );
-  const pricePopup = priceDraft !== null && (
-    <ModalShell sheet onClose={() => setPriceDraft(null)} className="sm:max-w-[380px] rounded-t-2xl sm:rounded-spa-lg" data-price-popup>
-      <div className="space-y-3 p-5">
-        <h2 className="text-[16px] font-semibold">Change price · {svc?.name}</h2>
-        <NumberField min="0" step="50" value={priceDraft} aria-label={`Price of service ${n} in NPR`} onChange={(e) => setPriceDraft(e.target.value)} />
-        {listPrice != null && <p className="text-caption-1-medium text-text-secondary">List price {formatNPR(listPrice)}</p>}
-        <div className="flex justify-end gap-2">
-          {typedPrice && listPrice != null && Number(r.price) !== listPrice && <Button variant="ghost" size="sm" onClick={() => { patch(r.key, { price: '' }); setPriceDraft(null); }}>Use list price</Button>}
-          <Button variant="secondary" size="sm" onClick={() => setPriceDraft(null)}>Cancel</Button>
-          <Button size="sm" disabled={priceDraft === '' || !Number.isFinite(Number(priceDraft))} onClick={() => { patch(r.key, { price: Number(priceDraft) === listPrice ? '' : priceDraft }); setPriceDraft(null); }}>Apply</Button>
-        </div>
-      </div>
-    </ModalShell>
-  );
   const needRoom = rooms?.length > 0 && !!svc && !roomPicked && !r.roomId && !r.bookingId;
   if ((!isLast || ((!!confirm || flat) && !needRoom)) && !open && !editing && svc && !shown && !locked) {
     const who = picked[0]?.name;
@@ -137,13 +122,11 @@ const ExtraRow = ({
         <span className="block order-4"><SideMenu label={`Actions for service ${n}`}>{(close) => (<>
           <DropdownItem onSelect={() => { close(); edit(); }}><Icon name="Pencil" size={18} className="text-text-tertiary" />Edit</DropdownItem>
           <DropdownItem onSelect={() => { close(); edit(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
-            {canViewPrices && !locked && r.bookingId && <DropdownItem onSelect={() => { close(); setPriceSheet(true); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
           {(!solo || flat || !editMode) && <>{MENU_DIVIDER}
           <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem></>}
         </>)}</SideMenu></span>
       </div>
       {needsStaff && staffOpen && <div className="border-t border-border pt-2">{staffPicker(() => setStaffOpen(false))}</div>}
-      {priceSheet && <EditLineSheet priceOnly bookingId={r.bookingId} role={viewer?.role} onClose={() => setPriceSheet(false)} onSaved={() => { setPriceSheet(false); setPriceSaved(true); }} />}
       </div>
     );
   }
@@ -156,7 +139,6 @@ const ExtraRow = ({
           {locked ? <span className="inline-flex items-center gap-1 text-caption-1-medium text-text-secondary" data-row-locked><Icon name="Lock" size={12} /> {locked}</span> : solo ? null : (
           <SideMenu label={`Actions for service ${n}`}>{(close) => (<>
             <DropdownItem onSelect={() => { close(); setChangeSig((v) => v + 1); }}><Icon name="ArrowLeftRight" size={18} className="text-text-tertiary" />Change service</DropdownItem>
-            {canViewPrices && !locked && r.bookingId && <DropdownItem onSelect={() => { close(); setPriceSheet(true); }}><Icon name="Tag" size={18} className="text-text-tertiary" />Change price</DropdownItem>}
             {MENU_DIVIDER}
             <DropdownItem onSelect={() => { close(); remove(r.key); }} className="text-error"><Icon name="Trash2" size={18} />Remove service</DropdownItem>
           </>)}</SideMenu>)}
@@ -223,15 +205,16 @@ const ExtraRow = ({
 };
 
 const ExtraServiceRows = ({
-  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', rooms = null, roomBookings = [], rowSaved = null, branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
+  rows, setRows, times, services, first, firstCard, canAdd = true, hideTotal = false, flat = false, tick = null, staffRing = '', rooms = null, roomBookings = [], branchId, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate,
   allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset = 0, addTo = null, errorRow = null, errorText = '', flashRow = null, problems = {}, ownProblems = {}, onProblem = () => {}, onRemoved = null, editMode = false, errorStaff = false,
 }) => {
+  const { tiers } = useServicePickerData(branchId);   // tier prices, for the card's price only
   const patch = (key, p) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
   const remove = (key) => { const gone = rows.find((r) => r.key === key); if (gone?.bookingId) onRemoved?.(gone.bookingId); setRows((rs) => rs.filter((r) => r.key !== key)); };
   const byId = new Map((services || []).map((s) => [s.id, s]));
   const sum = bookingTotal(first, rows, services);
 
-  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, rowSaved, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
+  const shared = { flat, confirm: firstCard?.confirm, tick, services, branchId, tiers, canViewPrices, pickerPeople, dayBookings, dayOff, bookingDate, allowStaffOverlap, staffLabel, staffLabelPlural, branchHours, offset, rooms, roomBookings };
   // Service 1 (the panel's own service): the same card as every extra, mapped onto the panel's state. Its start IS the top date/time field.
   const f = firstCard;
   const firstStartMin = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(f?.start || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; })();

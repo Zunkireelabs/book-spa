@@ -47,7 +47,7 @@ import { shouldShowFillFree } from '../../../../utils/serviceCatalog';
 import { fieldForErrorCode } from '../../../../utils/quickCreateErrorField';
 import { useOrg } from '../../../../contexts/OrgContext';
 import ExtraServiceRows from './ExtraServiceRows';
-import { rowTimes, rowsIncompleteReason, stackGuestStarts, toGroupServices, ownOverlaps, staffRowProblem, newRow, bookingTotal, minToClock } from './multiServiceRows';
+import { rowTimes, rowsIncompleteReason, toGroupServices, ownOverlaps, staffRowProblem, newRow, bookingTotal, minToClock } from './multiServiceRows';
 import InlineServicePicker from './InlineServicePicker';
 import QuickCreateReview from './QuickCreateReview';
 import Tooltip from '../../../../components/ui/Tooltip';
@@ -412,7 +412,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const activeRows = canMulti ? extraRows : [];
   const tick = !edit && !addMode && activeRows.length > 0;   // checkboxes only where there is a choice: a new booking with 2+ services
   const [confirmingKey, setConfirmingKey] = useState(null); // the row whose Confirm was clicked: only its icon spins
-  const onlyRowRef = useRef(null); // a row's own Confirm sets this: that submit books only that service
+  const onlyRowRef = useRef(null); // a row's own Confirm sets this: the save then confirms only that service
   const skip = new Set(); // no tick boxes: every service in the booking is included
   const allSkipped = tick && skip.has('first') && activeRows.every((r) => skip.has(r.key));
   const toggleSkip = (key) => setPicked((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
@@ -540,23 +540,16 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const groupEligibility = useServiceEligibility(bookingMode === 'group');
   const guestCards = multiServiceBookings && (serviceMode === 'different' || !!groupServiceId);   // each person gets the Individual service cards; Together pre-fills Service 1
   const guestServiceId = (p) => (serviceMode === 'same' ? groupServiceId : p.serviceId);
-  // Where each person starts. A start typed by hand stays. Otherwise it is the booking time, pushed to when the same staff member is free
-  // if an earlier person (or their extra services) already has them then: three people with one stylist queue up one after another.
-  const guestStarts = useMemo(() => {
-    if (bookingMode !== 'group' || !guestCards || !bookingTime) return [];
-    return stackGuestStarts(people.map((p) => ({ staffId: p.therapistId, manual: clockToMin(p.start), dur: svcDur(guestServiceId(p)) })), clockToMin(bookingTime) ?? 0, allowStaffOverlap,
-      (i, start) => rowTimes(people[i].extraRows, services, minToClock(start), svcDur(guestServiceId(people[i])), freeFrom).map((t, k) => ({ staffId: people[i].extraRows[k].therapistId, start: t.startMin, end: t.endMin })), freeFrom).map(minToClock);
-  }, [bookingMode, guestCards, bookingTime, people, serviceMode, groupServiceId, services, freeFrom, allowStaffOverlap]); // eslint-disable-line react-hooks/exhaustive-deps
   const guestSlots = useMemo(() => {
     if (bookingMode !== 'group' || !bookingTime) return [];
     const [h, m] = bookingTime.split(':').map(Number);
     return people.map((p, idx) => {
       const sid = guestServiceId(p);
       const dur = (services || []).find((t) => t.id === sid)?.duration_minutes || 60;
-      const start = (guestCards && clockToMin(guestStarts[idx])) || h * 60 + m;
+      const start = (guestCards && clockToMin(p.start)) || h * 60 + m;
       return { idx, staffId: p.therapistId || '', start, end: start + dur, serviceId: sid || null };
     });
-  }, [bookingMode, bookingTime, people, serviceMode, guestCards, groupServiceId, services, guestStarts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bookingMode, bookingTime, people, serviceMode, guestCards, groupServiceId, services]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupRanges = useMemo(() => (bookingMode === 'group' && bookingDate && dayBookings ? staffDayRanges(dayBookings, { date: bookingDate }) : {}), [bookingMode, bookingDate, dayBookings]);
   const groupOff = dayOff;
   const groupHeld = useMemo(() => staffHeldByOthers(guestSlots, { allowOverlap: allowStaffOverlap }), [guestSlots, allowStaffOverlap]);
@@ -837,6 +830,8 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
             ? Number(referringRewardAmount)
             : undefined,
         };
+    // A row's own Confirm: every service is saved, only that one is confirmed; the position matches the order the services are made in.
+    if (only && !edit && bookingMode === 'individual') payload.confirmOnly = only === 'first' ? 0 : outRows.findIndex((r) => r.key === only) + 1;
     // Confirmation step OFF (migration 531): the new booking(s) are confirmed right after they are made (quickCreateSubmit), a refusal is shown, never swallowed.
     const err = await onSubmit(edit || useConfirmationStep !== false ? payload : { ...payload, confirmAfterCreate: true });
     if (err) {
@@ -1235,8 +1230,6 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
   const confirmFor = (key) => inlineConfirm ? <>{rowStateLabel(key)}<Tooltip label={rowUnsaved(key) ? 'Save this service' : createDisabled && disabledReason ? disabledReason : 'Saved, not confirmed yet. Confirm booking'} className="contents"><span className="relative inline-flex" data-qc-row-state={rowUnsaved(key) ? 'unsaved' : curRowSigs[key] ? 'saved' : undefined}><Button key="create" variant="ghost" size="sm" type="button" onClick={() => { if (rowUnsaved(key)) setSavedRows((r) => ({ ...r, [key]: curRowSigs[key] })); else { onlyRowRef.current = key; setConfirmingKey(key); document.getElementById('quick-create-form')?.requestSubmit(); } }} iconOnly iconName="CheckCircle" className={curRowSigs[key] && !rowUnsaved(key) ? 'text-warning' : 'text-primary'} aria-label={rowUnsaved(key) ? 'Save service' : 'Confirm booking'} disabled={rowUnsaved(key) ? false : submitting ? confirmingKey === key : createDisabled} loading={submitting && confirmingKey === key} />{rowUnsaved(key) && <span role="img" aria-label="Not saved yet" className="pointer-events-none absolute end-1 top-1 size-2.5 rounded-full bg-warning ring-2 ring-white" />}</span></Tooltip></> : null;
   const confirmBtn = inlineConfirm ? confirmFor : null;
   const showAddService = wizard && !inlinePick && (canMulti || (servicesBelow && !serviceId) || (customerEntered && !serviceId));
-  const showSave = needsSave && !addingService;
-  const globalConfirm = inlineConfirm && tick && !needsSave ? <Button key="create-all" size="sm" type="submit" form="quick-create-form" iconName="Check" aria-label="Confirm booking (all ticked services)" data-qc-confirm-all disabled={createDisabled} loading={submitting}>Confirm</Button> : null;
   const footerNode = wizard && step < 3 && (!wizCheckout || inlineConfirm) && !activeError && !comboPastMidnight ? null : (
     <div key="actions" className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-3 gap-y-2">
       {/* Phone: the reason gets its own full-width line (max 2 lines) above the buttons; from sm it sits beside them as before. */}
@@ -1598,7 +1591,7 @@ const QuickCreatePanel = ({ slotInfo, services, servicesLoading, therapists, roo
                   // Removing Service 1 promotes Service 2 into the panel's own service (its start only if it was set by hand).
                   onRemove: removeFirstService,
                 }}
-                staffRing={fieldRing('staff')} rooms={rooms} roomBookings={bookings} rowSaved={(k) => !!curRowSigs[k] && !rowUnsaved(k)}
+                staffRing={fieldRing('staff')} rooms={rooms} roomBookings={bookings}
                 onRemoved={(id) => setRemovedIds((ids) => [...ids, id])}
                 branchId={branchId} canViewPrices={canViewPrices} pickerPeople={pickerPeople} dayBookings={dayBookings} dayOff={dayOff}
                 branchHours={branchHours} bookingDate={bookingDate} allowStaffOverlap={allowStaffOverlap} staffLabel={staffLabel} staffLabelPlural={staffLabelPlural}

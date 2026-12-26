@@ -428,6 +428,27 @@ describe('QuickCreatePanel smoke', () => {
     expect(payload.multiServices).toHaveLength(2); // both services are saved; the second stays waiting
     expect(payload.confirmOnly).toBe(0); // only the first is confirmed
   });
+  it.each([0, 1, 2])('with three services, the Confirm on service %i sends that position', async (n) => {
+    orgMock.multi = true;
+    const onSubmit = vi.fn(async () => null);
+    const slot = newBookingSlot({
+      today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },
+      prefill: { fullName: 'Hema Devi', phone: '+9779841000000' },
+    });
+    const extra = ['Facial', 'Scrub'].map((name, i) => ({ id: `s${i + 2}`, name, duration_minutes: 30, requires_therapist: true }));
+    render(<QuickCreatePanel {...props} onSubmit={onSubmit} services={[...props.services, ...extra]} slotInfo={slot} />);
+    fireEvent.click(screen.getByRole('button', { name: /Massage/ }));
+    for (const name of [/Facial/, /Scrub/]) {
+      fireEvent.click(document.querySelector('[data-add-service]'));
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    screen.getAllByRole('button', { name: 'Save service' }).forEach((b) => fireEvent.click(b));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm booking' })[n]);
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.multiServices).toHaveLength(3);
+    expect(payload.confirmOnly).toBe(n);
+  });
   it('birthday and notes open from the buttons beside the drawer', () => {
     const slot = newBookingSlot({
       today: '2026-11-20', nowHM: '17:20', branchHours: { openTime: '09:00:00', closeTime: '21:00:00' },

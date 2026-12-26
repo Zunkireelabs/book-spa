@@ -22,7 +22,6 @@ import {
   deleteService,
   fetchTierPricesByService,
   fetchServiceComboPrices,
-  updateServicePricing,
 } from '../../../../services/api';
 import { usePaged, ListFooter } from '../Area/listKit';
 import { useIndustry } from '../../../../hooks/useIndustry';
@@ -44,31 +43,6 @@ const tierRangeLabel = (service, tiers) => {
 const offerBadge = (s) => (s.offer_enabled
   ? (s.offer_type === 'percent' ? `-${s.offer_value}%` : 'Offer')
   : s.category_offer_percent ? `-${s.category_offer_percent}%` : 'Offer');
-
-// Click a price to change it: Enter or leaving the box saves, Escape cancels.
-const PriceEdit = ({ name, value, onSave }) => {
-  const [draft, setDraft] = useState(null);
-  const done = useRef(false); // Enter/Escape also blur the box: act once
-  const finish = (save) => {
-    if (done.current) return;
-    done.current = true;
-    const n = Number(draft);
-    if (save && n > 0 && n !== Number(value)) onSave(n);
-    setDraft(null);
-  };
-  const keep = (e) => e.stopPropagation(); // the table row must not react
-  return (
-    <span onClick={keep} onPointerDown={keep} onKeyDown={keep}>
-      {draft === null ? (
-        <Button variant="ghost" size="sm" className="-ml-2.5" aria-label={`Change price of ${name}, now ${formatNPR(value)}`} onClick={() => { done.current = false; setDraft(String(Math.round(value))); }}>{formatNPR(value)}</Button>
-      ) : (
-        <Input autoFocus onFocus={(e) => e.target.select()} aria-label={`New price for ${name} (NPR)`} size="small" className="w-28" inputMode="numeric" value={draft}
-          onChange={(v) => setDraft(v.replace(/\D/g, ''))} onBlur={() => finish(true)}
-          onKeyDown={(e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); }} />
-      )}
-    </span>
-  );
-};
 
 const ServiceManagementPanel = () => {
   const navigate = useNavigate();
@@ -179,15 +153,6 @@ const ServiceManagementPanel = () => {
   const setAdding = (o) => setParams((p) => { const n = new URLSearchParams(p); o ? n.set('add', '1') : n.delete('add'); return n; }, { replace: true });
   const handleOpenCreate = () => setAdding(true);
   const handleOpenEdit = (service) => navigate(`/${orgSlug}/services/${service.id}`);
-
-  const savePrice = async (service, price, isUndo = false) => {
-    setError(null);
-    const result = await updateServicePricing({ serviceId: service.id, priceNpr: price });
-    if (result.error) { setError(friendlyError(result.error, 'Price change failed.')); return; }
-    await loadServices();
-    flash(service.id);
-    if (!isUndo) showUndo({ msg: `${service.name} is now ${formatNPR(price)}`, undo: async () => { clearTimeout(undoTimer.current); setUndoToast(null); await savePrice(service, Number(service.price_npr), true); } });
-  };
 
   const handleToggle = async (service) => {
     if (service.is_active) {
@@ -358,8 +323,6 @@ const ServiceManagementPanel = () => {
                           </span>
                         </span>
                       </div>
-                    ) : s.is_combo || s.price_type === 'tiered' || !(Number(s.price_npr) > 0) ? (
-                      priceText(s) // several numbers or none: changed on the service page
                     ) : (
                       <span className="whitespace-nowrap">{priceText(s)}</span>
                     )}

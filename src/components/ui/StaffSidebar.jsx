@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Button from 'components/ui/Button';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../AppIcon';
@@ -30,7 +30,7 @@ let pendingRead = { key: '', at: 0, count: 0 }; // the approval badge's last rea
 export const APPROVALS_REUSE_MS = 120000;
 export const APPROVALS_POLL_MS = 120000;
 
-// mobileOpen / onMobileClose / onMobileOpen: the phone drawer (mockup 3B), opened by "More" in the bottom bar; AppShell holds the state.
+// mobileOpen / onMobileOpen / onMobileClose: the phone More list, opened by "More" in the bottom bar; AppShell holds the state.
 const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: propBranch, mobileOpen = false, onMobileClose, onMobileOpen, onActiveLabel }) => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -52,7 +52,6 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
   useEffect(() => { onMobileClose?.(); }, [location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back closes the open drawer: it takes one history entry while open. shortcut: picking a row leaves that entry behind (same page), so one extra Back is a no-op.
-  const swipe = useRef(null);
   useEffect(() => {
     if (!mobileOpen) return undefined;
     window.history.pushState({ ...window.history.state, zunNavDrawer: true }, '');
@@ -204,18 +203,26 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
         <AppSidebar className="h-full" collapsed={isCollapsed} onCollapsedChange={setIsCollapsed} brand={brand} {...sidebarProps} />
       </div>
 
-      {/* Phone: "More" slides her full sidebar in from the right (Sadin 22 Dec). It stops above the bottom bar, so the bar stays visible and tappable.
-          Closes on ✕, a tap outside, a swipe right, or Back. */}
-      <div className={`lg:hidden fixed inset-x-0 top-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.25rem)] z-modal overflow-hidden ${mobileOpen ? '' : 'pointer-events-none'}`} inert={mobileOpen ? undefined : true} aria-hidden={!mobileOpen}>
-        <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${mobileOpen ? 'opacity-100' : 'opacity-0'}`} onClick={onMobileClose} />
-        <div
-          onTouchStart={(e) => { swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
-          onTouchEnd={(e) => {
-            const t = swipe.current; swipe.current = null;
-            if (t && e.changedTouches[0].clientX - t.x > 70 && Math.abs(e.changedTouches[0].clientY - t.y) < 50) onMobileClose?.();
-          }}
-          className={`absolute right-3 top-3 bottom-2 max-w-[calc(100vw-24px)] transition-transform duration-300 ease-out ${mobileOpen ? '' : 'translate-x-[calc(100%+12px)]'}`}>
-          <AppSidebar className="h-full" mobile onClose={onMobileClose} brand={brand} {...sidebarProps} />
+      {/* Phone bottom bar: main pages + More (opens the sheet below). Hidden while a panel is open (.js-mobile-floating-ui). */}
+      <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-staff-sidebar rounded-full border border-separator-border bg-background-primary-default p-1.5 shadow-spa-elevated">
+        <div className="flex items-center justify-between gap-0.5">
+          {mobilePrimary.map((item) => {
+            const badge = item.id === 'inbox' ? inboxUnread : (item.id === 'dashboard' ? pendingApprovals : 0);
+            const on = !assistantCrumb && item.id === active.itemId;
+            return (
+              <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
+                className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 ${on ? 'bg-background-tertiary-default text-text-primary' : 'text-text-secondary'}`}>
+                <Icon name={item.icon} size={20} />
+                <span className="text-[11px] font-medium leading-none">{item.label}</span>
+                {badge > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-error px-1 text-[10px] font-semibold text-white">{badge > 9 ? '9+' : badge}</span>}
+              </Link>
+            );
+          })}
+          <button type="button" onClick={onMobileOpen} aria-label="More" aria-expanded={mobileOpen}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-1 py-1.5 ${mobileOpen || !onPrimary ? 'bg-background-tertiary-default text-text-primary' : 'text-text-secondary'}`}>
+            <Icon name="MoreHorizontal" size={20} />
+            <span className="text-[11px] font-medium leading-none">More</span>
+          </button>
         </div>
       </nav>
 
@@ -268,29 +275,6 @@ const StaffSidebar = ({ userRole: propRole, userName: propName, branchName: prop
           </div>
         </div>
       )}
-
-      {/* Phone bottom tab bar (BoardUI look): the four main pages and More, which opens the drawer. Hidden while a panel is open (js-mobile-floating-ui). */}
-      <nav aria-label="Main" className="js-mobile-floating-ui lg:hidden fixed inset-x-3 z-staff-sidebar bottom-[max(0.75rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-3xl border border-border-button-white bg-background-secondary-default p-1.5 shadow-sidebar">
-        <div className="flex items-stretch gap-1">
-          {phonePrimaryIds.map((id) => flatItems.find((i) => i.id === id)).filter(Boolean).map((item) => {
-            const on = active.tabId === item.id && !mobileOpen && !onAssistantPage && !location.pathname.endsWith('/messages'); // while the drawer is open only More is lit
-            const badge = item.id === 'dashboard' ? pendingApprovals : 0;
-            return (
-              <Link key={item.id} to={item.path} aria-label={item.label} aria-current={on ? 'page' : undefined}
-                className={`relative flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 rounded-2lg px-1 py-1.5 spa-transition-fast ${on ? 'bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-nav-selected' : 'text-text-secondary hover:bg-background-secondary-hover'}`}>
-                <Icon name={item.icon} size={20} />
-                <span className="max-w-full truncate text-caption-2-medium leading-none">{item.label}</span>
-                {badge > 0 && <span className="absolute right-2 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold text-white">{badge > 9 ? '9+' : badge}</span>}
-              </Link>
-            );
-          })}
-          <button type="button" onClick={() => (mobileOpen ? onMobileClose?.() : onMobileOpen?.())} aria-label="More" aria-haspopup="dialog" aria-expanded={mobileOpen}
-            className={`flex min-h-touch flex-1 flex-col items-center justify-center gap-0.5 rounded-2lg px-1 py-1.5 spa-transition-fast ${mobileOpen || active.tabId === 'more' ? 'bg-linear-to-b from-accent-500 to-accent-600 text-white shadow-nav-selected' : 'text-text-secondary hover:bg-background-secondary-hover'}`}>
-            <Icon name="MoreHorizontal" size={20} />
-            <span className="text-caption-2-medium leading-none">More</span>
-          </button>
-        </div>
-      </nav>
 
       {showNewBookingFab && (
         <Link to={`${basePath}?view=calendar&newBooking=1`} aria-label="New booking"

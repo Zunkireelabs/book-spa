@@ -229,3 +229,24 @@ describe('confirmation step OFF (migration 531): confirm right after create, nev
     expect(updateBookingStatus).toHaveBeenCalledTimes(1);
   });
 });
+
+// The New booking form's per-service Confirm: every service is saved, only the clicked position is confirmed.
+describe("a row's own Confirm (confirmOnly)", () => {
+  const three = { ...form, multiServices: [{ id: 's1' }, { id: 's2' }, { id: 's3' }] };
+  it.each([[0, 'a'], [1, 'b'], [2, 'c']])('position %i confirms only booking %s', async (confirmOnly, id) => {
+    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, error: null });
+    await submitQuickCreate({ formData: { ...three, confirmOnly }, branchId: 'br', guard });
+    expect(updateBookingStatus.mock.calls).toEqual([[{ bookingId: id, newStatus: 'Confirmed' }]]);
+  });
+  it('a refusal is shown, not swallowed', async () => {
+    createBookingGroup.mockResolvedValueOnce({ data: { bookings: [{ id: 'a' }, { id: 'b' }] }, error: null });
+    updateBookingStatus.mockResolvedValueOnce({ data: null, error: { code: 'DAY_LOCKED', message: 'This day has been closed.' } });
+    const r = await submitQuickCreate({ formData: { ...three, confirmOnly: 1 }, branchId: 'br', guard });
+    expect(r.toast.type).toBe('error');
+    expect(r.toast.msg).toMatch(/Booked, but not confirmed: .*It is still waiting/);
+  });
+  it('no row Confirm: nothing is confirmed', async () => {
+    await submitQuickCreate({ formData: form, branchId: 'br', guard });
+    expect(updateBookingStatus).not.toHaveBeenCalled();
+  });
+});

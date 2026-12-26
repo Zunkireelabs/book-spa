@@ -25,15 +25,18 @@ export async function submitQuickCreate(args) {
   const r = await createAll({ ...args, madeIds });
   // Confirmation step OFF (migration 531): new bookings skip Pending. Same call the walk-in auto-confirm in CreateBookingHost makes (updateBookingStatus -> state machine + server checks),
   // but a refusal is never swallowed: the booking stays Waiting and the toast says why in plain words.
-  if (r.error || !args.formData.confirmAfterCreate || !madeIds.length) return r;
+  // confirmOnly: the New booking form's per-service Confirm (every service is saved, only that position is confirmed).
+  const { confirmAfterCreate, confirmOnly } = args.formData;
+  const ids = confirmAfterCreate ? madeIds : [madeIds[confirmOnly]].filter(Boolean);
+  if (r.error || !ids.length) return r;
   const refused = [];
-  for (const bookingId of madeIds) {
+  for (const bookingId of ids) {
     const c = await updateBookingStatus({ bookingId, newStatus: 'Confirmed' });
     if (c?.error) refused.push(c.error);
   }
   if (!refused.length) return r;
   const why = friendlyError(refused[0], 'it could not be confirmed.');
-  const which = refused.length === madeIds.length ? (madeIds.length > 1 ? 'They are' : 'It is') : `${refused.length} of ${madeIds.length} are`;
+  const which = refused.length === ids.length ? (ids.length > 1 ? 'They are' : 'It is') : `${refused.length} of ${ids.length} are`;
   return { ...r, toast: { msg: `Booked, but not confirmed: ${why} ${which} still waiting for confirmation.`, type: 'error' } };
 }
 
