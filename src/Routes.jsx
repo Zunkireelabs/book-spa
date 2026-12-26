@@ -1,4 +1,6 @@
 import React, { lazy, Suspense } from "react";
+// Keeps the snow wrapper in the entry chunk: as its own file, a failed download would take the page down (ZNLY-566).
+import 'components/ui/ChristmasSnowLayer';
 import { DirtyGuardProvider } from "contexts/DirtyGuardContext";
 import { BrowserRouter, Routes as RouterRoutes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import ScrollToTop from "components/ScrollToTop";

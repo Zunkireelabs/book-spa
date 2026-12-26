@@ -7,7 +7,8 @@ import { Card } from './CustomerVisitRow';
 // same protection applies in the Edit window's photo tab.
 const CustomerFilesTab = ({ customer }) => (
   <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
-    <Card title="Photos"><CustomerPhotosTab customerId={customer.id} branchId={customer.branchId} /></Card>
+    {/* the photos tab brings its own heading and Add photo button */}
+    <Card><CustomerPhotosTab customerId={customer.id} branchId={customer.branchId} /></Card>
     <Card title="Documents"><CustomerDocumentsTab customerId={customer.id} branchId={customer.branchId} /></Card>
   </div>
 );

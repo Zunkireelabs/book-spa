@@ -129,6 +129,7 @@ async function clearAvailabilityOverride(bookingId) {
 import { resolveJunctionRoomId, countOverlappingRoomRows } from './roomOverrideHelpers';
 import { getPeriodRange, getTodayISO } from '../utils/periodPresets';
 import { transferOccurrencesForDate } from '../utils/transferOccurrences';
+import { preparePhoto, thumbPathFor } from '../lib/shrinkPhoto';
 import { inChunks, failOpenAfter, IN_CHUNK, customerSearchFilter } from './queryHelpers';
 import { isNewTenant } from '../lib/dashboardTenant';
 import { createSharedRead } from '../lib/sharedRead';
@@ -11186,7 +11187,7 @@ export async function uploadOrgBrandingImage(kind, file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `${kind}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `branding/${profile.org_id}/${fileName}`;
+    const filePath = `${profile.org_id}/branding/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -11228,7 +11229,7 @@ export async function uploadBranchPhoto(branchId, file) {
 
     const fileExt = file.name.split('.').pop();
     const fileName = `branch-${resolveBranchId(branchId)}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-    const filePath = `branding/${profile.org_id}/${fileName}`;
+    const filePath = `${profile.org_id}/branding/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('service-images')
@@ -11324,6 +11325,17 @@ async function withSignedCustomerFileUrls(rows, urlField) {
   return list.map(({ storage_path: path, ...row }) => (path ? { ...row, [urlField]: byPath.get(path) || null } : row));
 }
 
+// Photo rows also get thumb_url. Both files are signed in the one call; older photos have no small copy, so the tile
+// falls back to the full one.
+async function withSignedPhotoUrls(rows) {
+  const list = rows || [];
+  const thumbs = list.map((r) => (r.storage_path ? { storage_path: thumbPathFor(r.storage_path) } : {}));
+  const signed = await withSignedCustomerFileUrls([...list, ...thumbs], 'photo_url');
+  return list.map((_, i) => ({ ...signed[i], thumb_url: signed[list.length + i].photo_url || signed[i].photo_url }));
+}
+
+const photoFilePaths = (paths) => paths.filter(Boolean).flatMap((p) => [p, thumbPathFor(p)]);
+
 const removeCustomerFiles = async (paths) => {
   const list = (paths || []).filter(Boolean);
   if (!list.length) return;
@@ -11347,17 +11359,26 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
     if (!allowedTypes.includes(file.type)) {
       return { data: null, error: { code: 'INVALID_FILE_TYPE', message: 'Only JPEG, PNG, WebP, and GIF images are allowed.' } };
     }
-    if (file.size > 2 * 1024 * 1024) {
-      return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'Image must be less than 2.0MB.' } };
+    const { photo, thumb } = await preparePhoto(file);
+    if (photo.size > 10 * 1024 * 1024) { // the customer-files bucket limit (migration-339)
+      return { data: null, error: { code: 'FILE_TOO_LARGE', message: 'Photo must be less than 10MB.' } };
     }
 
     if (!profile.org_id) return { data: null, error: { code: 'NO_ORG', message: 'Your account is not linked to an organization.' } };
-    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'photos', file);
+    const filePath = customerFilePath(profile.org_id, branchId, customerId, 'photos', photo);
 
     const { error: uploadError } = await supabase.storage
       .from(CUSTOMER_FILES_BUCKET)
-      .upload(filePath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+      .upload(filePath, photo, { contentType: photo.type, cacheControl: '3600', upsert: false });
     if (uploadError) throw uploadError;
+
+    // The small copy is a speed-up only: if it fails, the photo is still saved and the tile uses the full file.
+    if (thumb) {
+      const { error: thumbError } = await supabase.storage
+        .from(CUSTOMER_FILES_BUCKET)
+        .upload(thumbPathFor(filePath), thumb, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false });
+      if (thumbError) console.error('[API] customer photo small copy error:', thumbError.message);
+    }
 
     const { data, error } = await supabase
       .from('customer_photos')
@@ -11365,11 +11386,11 @@ export async function uploadCustomerPhoto(customerId, branchId, file) {
       .select('id, customer_id, photo_url, storage_path, uploaded_by, created_at')
       .single();
     if (error) {
-      await removeCustomerFiles([filePath]);
+      await removeCustomerFiles(photoFilePaths([filePath]));
       throw error;
     }
 
-    const [row] = await withSignedCustomerFileUrls([data], 'photo_url');
+    const [row] = await withSignedPhotoUrls([data]);
     return { data: row, error: null };
   } catch (error) {
     console.error('[API] uploadCustomerPhoto error:', error.message);
@@ -11399,18 +11420,32 @@ export async function fetchCustomerAvatarUrls(customerIds) {
   }
 }
 
-export async function fetchCustomerPhotos(customerId) {
+export async function fetchCustomerPhotos(customerId, { limit } = {}) {
   try {
     if (!customerId) return { data: [], error: null };
-    const { data, error } = await supabase
+    let query = supabase
       .from('customer_photos')
       .select('id, customer_id, photo_url, storage_path, uploaded_by, created_at')
       .eq('customer_id', customerId)
       .order('created_at', { ascending: false });
+    if (limit) query = query.limit(limit);
+    const { data, error } = await query;
     if (error) throw error;
-    return { data: await withSignedCustomerFileUrls(data, 'photo_url'), error: null };
+    return { data: await withSignedPhotoUrls(data), error: null };
   } catch (error) {
     console.error('[API] fetchCustomerPhotos error:', error.message);
+    return { data: null, error };
+  }
+}
+
+// The number only: no rows and no signed links.
+export async function countCustomerPhotos(customerId) {
+  try {
+    const { count, error } = await supabase.from('customer_photos').select('id', { count: 'exact', head: true }).eq('customer_id', customerId);
+    if (error) throw error;
+    return { data: count || 0, error: null };
+  } catch (error) {
+    console.error('[API] countCustomerPhotos error:', error.message);
     return { data: null, error };
   }
 }
@@ -11425,7 +11460,7 @@ export async function deleteCustomerPhoto(photoId) {
 
     const { data: deleted, error } = await supabase.from('customer_photos').delete().eq('id', photoId).select('storage_path');
     if (error) throw error;
-    await removeCustomerFiles((deleted || []).map((r) => r.storage_path));
+    await removeCustomerFiles(photoFilePaths((deleted || []).map((r) => r.storage_path)));
     return { data: { success: true }, error: null };
   } catch (error) {
     console.error('[API] deleteCustomerPhoto error:', error.message);
@@ -12632,7 +12667,7 @@ export async function deleteCustomer(customerId) {
         supabase.from('customer_photos').select('storage_path').eq('customer_id', customerId).not('storage_path', 'is', null),
         supabase.from('customer_documents').select('storage_path').eq('customer_id', customerId).not('storage_path', 'is', null),
       ]);
-      [...(photos || []), ...(docs || [])].forEach((r) => filePaths.push(r.storage_path));
+      filePaths.push(...photoFilePaths((photos || []).map((r) => r.storage_path)), ...(docs || []).map((r) => r.storage_path));
     } catch (err) {
       console.error('[API] deleteCustomer file lookup error:', err.message);
     }

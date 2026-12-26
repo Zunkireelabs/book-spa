@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import StaffSidebar from './StaffSidebar';
 import { useSidebarCollapsed } from 'hooks/useSidebarCollapsed';
@@ -8,6 +8,11 @@ import { CommandPaletteProvider } from '../CommandPalette/useCommandPalette';
 import NotificationToasts from './NotificationToasts';
 import AssistantDock from './AIAssistant/AssistantDock';
 import AIAssistantContext from 'contexts/AIAssistantContext';
+import ChristmasSnowLayer from './ChristmasSnowLayer';
+import { lazyDecoration } from './lazyDecoration';
+import { CHRISTMAS_ENABLED } from '../../lib/featureFlags';
+
+const ChristmasSleigh = lazyDecoration(() => import('./ChristmasSleigh'));
 
 // The scroller of the content frame (desktop). Pages that need to scroll programmatically use this instead of `window`.
 const ScrollerContext = createContext(null);
@@ -59,6 +64,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
 
   return (
     <CommandPaletteProvider>
+    <ChristmasSnowLayer />
     <div className={`app-shell min-h-[calc(100dvh-var(--app-banner-h))] bg-surface-dim lg:h-[calc(100dvh-var(--app-banner-h))] lg:overflow-hidden ${fill ? 'h-[calc(100dvh-var(--app-banner-h))] overflow-hidden' : ''}`}>
       <StaffSidebar {...sidebar} onActiveLabel={(label, to) => { setCrumb(label); setCrumbTo(to || null); }} mobileOpen={menuOpen} onMobileOpen={() => setMenuOpen(true)} onMobileClose={() => setMenuOpen(false)} />
 
@@ -67,6 +73,7 @@ const AppShell = ({ sidebar, header, banner = null, floating = null, aside, asid
         {banner}
         {floating}
 
+        {CHRISTMAS_ENABLED && <Suspense fallback={null}><ChristmasSleigh /></Suspense>}
         <div className={`relative z-0 flex lg:pt-2 ${asideOpen || (dockOpen && desktop) ? 'gap-2 sm:gap-3' : ''} ${fill ? 'flex-1 min-h-0' : 'flex-1 min-h-[calc(100dvh-48px-var(--app-banner-h))] lg:min-h-0'}`}>
           <main className="app-shell-frame px-gutter relative flex flex-col flex-1 min-w-0 min-h-0 overflow-clip bg-surface-dim">
             {desktop && headerBar}

@@ -22,13 +22,13 @@ const TONE_COLOR = { success: 'lime', warning: 'yellow', neutral: 'neutral' };
 // `title` is the small grey label; `headline` + `sub` the big figure under it; `link` / `action` the control at the right.
 export const Card = ({ title, headline, sub, link, onLink, action, className = '', children }) => (
   <section className={`flex w-full min-w-0 flex-col gap-3 rounded-[20px] border border-separator-border bg-background-primary-default px-3 py-2.5 ${className}`}>
-    <div className="flex items-center justify-between gap-2">
+    {(title || headline || action || link) && <div className="flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="text-body-medium text-text-secondary">{title}</p>
         {headline && <div className="flex items-baseline gap-1"><p className="text-title-1-medium whitespace-nowrap tabular-nums text-text-primary">{headline}</p>{sub && <span className="text-caption-1-medium text-text-secondary">{sub}</span>}</div>}
       </div>
       {action || (link && <Button variant="secondary" size="sm" onClick={onLink}>{link}</Button>)}
-    </div>
+    </div>}
     <div className="flex flex-col gap-3">{children}</div>
   </section>
 );
