@@ -203,6 +203,8 @@ const MemberDiscountCard = ({ md, ctx, serviceLabel, busy, onApply, onDecline })
   );
 };
 
+const sectionHead = 'font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary whitespace-nowrap';
+
 const STATUS_STYLES = {
   pending: 'bg-warning/10 text-warning',
   confirmed: 'bg-success/10 text-success',
@@ -2390,7 +2392,6 @@ const BookingActionModal = ({
                   const copyBtn = (value, label) => (
                     <Tooltip label={label} className="contents"><Button variant="ghost" size="xs" iconOnly iconName="Copy" onClick={() => copy(value)} aria-label={label} className="opacity-0 group-hover:opacity-100 focus:opacity-100" /></Tooltip>
                   );
-                  const sectionHead = 'font-body font-medium text-caption-1-medium uppercase tracking-wider text-text-tertiary whitespace-nowrap';
                   return (
                     <>
 
